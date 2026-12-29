@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -1054,7 +1055,7 @@ func TestQueryCostOfReadingWhatAManagerReported(t *testing.T) {
 				if len(e.Rows) != min(200, (items+1)/2) {
 					return fmt.Errorf("%d events read, want %d", len(e.Rows), min(200, (items+1)/2))
 				}
-				l, err := gw.ReportedLogs(ctx, id, storage.Trailing(24*time.Hour), 200, storage.LogFilter{}, all)
+				l, err := gw.ReportedLogs(ctx, id, storage.Trailing(24*time.Hour), 200, storage.LogFilter{}, all, all)
 				if err != nil {
 					return err
 				}
@@ -1112,7 +1113,7 @@ func TestQueryCostOfReadingWhatAManagerReportedOnOneThing(t *testing.T) {
 					if len(e.Rows) != 1 {
 						return fmt.Errorf("%s: %d events, want 1", one.Kind, len(e.Rows))
 					}
-					l, err := gw.ReportedLogs(ctx, id, storage.Trailing(24*time.Hour), 200, storage.LogFilter{}, all, one)
+					l, err := gw.ReportedLogs(ctx, id, storage.Trailing(24*time.Hour), 200, storage.LogFilter{}, all, all, one)
 					if err != nil {
 						return err
 					}
@@ -2891,6 +2892,57 @@ func TestQueryCostOfCheckingWhatABatchCreateReachesInManyLocations(t *testing.T)
 				return scope.Set{LocationIDs: []string{hq.ID}, IDs: []string{hq.ID}}
 			}, false)
 			return func() error { return gw.CheckPlanReach(ctx, systems, sc) }
+		},
+	})
+}
+
+// Naming an outpost asks whether it serves a place the caller can read
+// (ADR-4190). The check is one statement, however many places the fleet has and
+// however many of them bind the outpost or pin to it.
+func TestQueryCostOfChoosingAnOutpost(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "name an outpost for an endpoint, for a caller whose rights are at one location, in a growing fleet",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"edge-1", "edge-2"} {
+				if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: name}, all, all); err != nil {
+					t.Fatal(err)
+				}
+			}
+			hq, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq", LocationType: "building"}, all, all)
+			if err != nil {
+				t.Fatal(err)
+			}
+			panel, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel", LocationName: &hq.Name}, all, all, all, all, all)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Component: &panel.ID, Transport: "icmp", Params: []byte(`{"target":"10.30.0.5"}`)}, all)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The rest of the fleet: a location each, bound to the outpost asked
+			// for, with a component in it whose endpoint is pinned to it.
+			db.Exec(t, `insert into location (name, location_type) select 'cost-' || n, l.location_type from location l, generate_series(1, $1::int) n where l.name = 'hq'`, items)
+			db.Exec(t, `insert into component (name, product_id, location_id) select 'cost-' || l.name, (select id from product limit 1), l.id from location l where l.name like 'cost-%'`)
+			db.Exec(t, `insert into outpost_binding (owner_kind, location_id, outpost_id) select 'location', l.id, o.user_id from location l, outpost o where l.name like 'cost-%' and o.name = 'edge-2'`)
+			db.Exec(t, `insert into endpoint (name, component, transport, params, outpost_id) select 'icmp', c.id, 'icmp', '{"target":"10.40.0.1"}', o.user_id from component c, outpost o where c.name like 'cost-%' and o.name = 'edge-2'`)
+			db.Exec(t, `analyze`)
+			at := scope.Set{LocationIDs: []string{hq.ID}}
+			may := storage.OutpostChoice{Locations: scope.Set{IDs: []string{hq.ID}}, Components: at}
+			name := "edge-2"
+			return func() error {
+				_, err := gw.UpdateEndpoint(ctx, "", ep.ID, storage.EndpointPatch{Outpost: &name, Choice: may}, all, all)
+				if !errors.Is(err, storage.ErrOutpostNotFound) {
+					return fmt.Errorf("an outpost that serves only other places = %v, want ErrOutpostNotFound", err)
+				}
+				return nil
+			}
 		},
 	})
 }

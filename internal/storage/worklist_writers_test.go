@@ -91,7 +91,7 @@ func newWritersFixture(t *testing.T) *writersFixture {
 		}
 		comp, outpost := e.comp, e.outpost
 		if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-			Driver: &drv, Component: &comp, Outpost: &outpost,
+			Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 			Inputs:     map[string]string{"host": "10.20.4." + string(rune('1'+i)), "community": e.secret},
 			SecretRead: all, SecretBind: all, CanAdmin: true,
 		}, all); err != nil {
@@ -213,7 +213,7 @@ func TestWorklistWritersPathEdges(t *testing.T) {
 	// in-band endpoint on the task's outpost, so amp-b gains one on edge-a.
 	comp, outpost := "amp-b", "edge-a"
 	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-		Transport: "tcp", Component: &comp, Outpost: &outpost, Params: []byte(`{"target":"10.20.4.9:23"}`),
+		Transport: "tcp", Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost, Params: []byte(`{"target":"10.20.4.9:23"}`),
 	}, all); err != nil {
 		t.Fatal(err)
 	}

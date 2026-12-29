@@ -64,7 +64,7 @@ func attachFerritePDUAPI(t *testing.T, f *depFixture, pdu string) {
 	}
 	drv, outpost := "ferrite-pdu-api", f.outpost
 	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-		Driver: &drv, Component: &pdu, Outpost: &outpost,
+		Driver: &drv, Component: &pdu, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Inputs:     map[string]string{"host": "10.20.9.20", "login": login},
 		SecretRead: all, SecretBind: all, CanAdmin: true,
 	}, all); err != nil {

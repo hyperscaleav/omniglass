@@ -189,7 +189,7 @@ func (s *gateStack) port(protocol string) int {
 func (s *gateStack) attach(comp, drv, outpostName string, port int) *storage.Endpoint {
 	s.t.Helper()
 	ep, err := s.gw.CreateEndpoint(s.ctx, "", storage.EndpointSpec{
-		Driver: &drv, Component: &comp, Outpost: &outpostName,
+		Driver: &drv, Component: &comp, Outpost: &outpostName, Choice: storage.AnyOutpost,
 		Inputs:     map[string]string{"host": s.ip, "port": fmt.Sprint(port), "login": "panel-login"},
 		SecretRead: s.all, SecretBind: s.all, CanAdmin: true,
 	}, s.all)
@@ -328,7 +328,7 @@ func TestTheSSHProbeCredentialIsGated(t *testing.T) {
 	params := func(pw string) json.RawMessage {
 		return json.RawMessage(fmt.Sprintf(`{"target":"%s:%d","username":"admin","password":%q}`, s.ip, s.port("ssh"), pw))
 	}
-	ep, err := s.gw.CreateEndpoint(s.ctx, "", storage.EndpointSpec{Transport: "ssh", Component: &comp, Outpost: &outpostName, Params: params("wrong")}, s.all)
+	ep, err := s.gw.CreateEndpoint(s.ctx, "", storage.EndpointSpec{Transport: "ssh", Component: &comp, Outpost: &outpostName, Choice: storage.AnyOutpost, Params: params("wrong")}, s.all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -372,7 +372,7 @@ func TestADriverEndpointEditsItsAddressInPlace(t *testing.T) {
 	}
 	drv, comp, outpost := "newtron-nvp-telnet", "panel-e", "edge-e"
 	ep, err := s.gw.CreateEndpoint(s.ctx, "", storage.EndpointSpec{
-		Driver: &drv, Component: &comp, Outpost: &outpost,
+		Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Inputs:     map[string]string{"host": s.ip, "port": "2399", "login": "stale-login"},
 		SecretRead: s.all, SecretBind: s.all, CanAdmin: true,
 	}, s.all)

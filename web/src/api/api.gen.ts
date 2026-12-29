@@ -1748,7 +1748,7 @@ export type CreateSystemInputBody = {
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   name?: string;
-  /** The outpost the endpoints of the slots' components are placed on; needed when any slot attaches */
+  /** The outpost the endpoints of the slots' components are placed on; needed when any slot attaches. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read */
   outpost?: string;
   /** Parent system name; omit for a root system */
   parent?: string;
@@ -4143,7 +4143,7 @@ export type CreateEndpointInputBody = {
   label?: string;
   /** Mark the endpoint a management path (a BMC, a management port) that answers through a reboot of its device, so a reboot's hold leaves its gate open */
   out_of_band?: boolean;
-  /** Outpost placement, by name or id. Omit it to leave the endpoint to the outpost bound above it, or to the server when nothing is bound there */
+  /** Outpost placement, by name or id. Omit it to leave the endpoint to the outpost bound above it, or to the server when nothing is bound there. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read */
   outpost?: string;
   /** Address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss); an attach derives them from the inputs instead */
   params?: unknown;
@@ -11414,13 +11414,14 @@ export type ReportedEventsOutputBody = {
 };
 
 /**
- * What the line landed on: always a component, since a system keeps no log of its own
+ * What the line landed on
  */
 export type ReportedLogBodyOwnerKind = typeof ReportedLogBodyOwnerKind[keyof typeof ReportedLogBodyOwnerKind];
 
 
 export const ReportedLogBodyOwnerKind = {
   component: 'component',
+  system: 'system',
 } as const;
 
 export type ReportedLogBody = {
@@ -11434,11 +11435,11 @@ export type ReportedLogBody = {
   labels?: unknown;
   /** The raw log text */
   message: string;
-  /** The component it landed on, by its current name */
+  /** The component or system it landed on, by its current name */
   owner: string;
   /** Its uuid, the stable form of owner */
   owner_id: string;
-  /** What the line landed on: always a component, since a system keeps no log of its own */
+  /** What the line landed on */
   owner_kind: ReportedLogBodyOwnerKind;
   /** What an operator reads for it; absent when it has no label, and owner stands in */
   owner_label?: string;
@@ -11458,7 +11459,7 @@ export type ReportedLogsOutputBody = {
   /** The managing component */
   component: string;
   /**
-     * The lines the managing component reported on components the caller may view, newest first, the newest 200
+     * The lines the managing component reported on components and systems the caller may view, newest first, the newest 200
      * @nullable
      */
   logs: ReportedLogBody[] | null;
@@ -11830,7 +11831,7 @@ export type ViewFilterBody = {
 };
 
 /**
- * The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope. Log lines belong to components
+ * The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope.
  */
 export type ViewBindingBodyKind = typeof ViewBindingBodyKind[keyof typeof ViewBindingBodyKind];
 
@@ -11881,7 +11882,7 @@ export type ViewBindingBody = {
      * @nullable
      */
   keys?: string[] | null;
-  /** The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope. Log lines belong to components */
+  /** The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope. */
   kind: ViewBindingBodyKind;
   /**
      * An event or log page's size; 100 when unset
@@ -11976,19 +11977,19 @@ export type ViewLogBody = {
   attributes?: unknown;
   /** History rows only */
   correlation_id?: string;
-  /** The writing component's uuid */
+  /** The uuid of the component or system the line is about */
   entity: string;
   facility?: string;
   id: number;
   instance?: string;
   /** History rows only */
   labels?: unknown;
-  /** The component that manages the writer and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line the component reported itself, and when scheduled_by is set */
+  /** The component that manages what the line is about and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line a component reported itself, and when scheduled_by is set */
   managed_by?: UpstreamComponentBody;
   message: string;
   /** When the server received the line, the order the read pages in */
   received_at?: string;
-  /** The component that schedules the writer and the line came through (#3739), named as managed_by names its component. Absent otherwise */
+  /** The component that schedules what the line is about and the line came through (#3739), named as managed_by names its component. Absent otherwise */
   scheduled_by?: UpstreamComponentBody;
   severity?: string;
   /** The channel it arrived on */
@@ -12256,7 +12257,7 @@ export type SetMetricTypeRetentionBody = {
 export type SetOutpostBindingBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both */
+  /** The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read */
   outpost?: string;
   /** true makes the server collect under this owner, whatever is bound above. Give this or outpost, not both */
   server_collects?: boolean;
@@ -12844,7 +12845,7 @@ export type SystemHealthListOutputBody = {
 export type SystemLogBody = {
   /** Structured fields parsed from the line, when present */
   attributes?: unknown;
-  /** The member component the line is about */
+  /** The member component the line is about; empty for a line about the system itself */
   component: string;
   /** Threads related lines and their derived events */
   correlation_id?: string;
@@ -12854,13 +12855,13 @@ export type SystemLogBody = {
   instance?: string;
   /** Freeform classification labels, when present */
   labels?: unknown;
-  /** The component that manages the member and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line the member reported itself, and when scheduled_by is set */
+  /** The component that manages what the line is about and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line the member reported itself, and when scheduled_by is set */
   managed_by?: UpstreamComponentBody;
   /** The raw log text */
   message: string;
   /** When the server received the line, beside the time it claims; absent for a line stored before it was recorded */
   received_at?: string;
-  /** The component that schedules the member and the line came through (#3739), named as managed_by names its component. Absent otherwise */
+  /** The component that schedules what the line is about and the line came through (#3739), named as managed_by names its component. Absent otherwise */
   scheduled_by?: UpstreamComponentBody;
   /** The line's severity, when classified */
   severity?: string;
@@ -13235,7 +13236,7 @@ export type UpdateEndpointInputBody = {
   label?: string;
   /** Mark the endpoint a management path that answers through a reboot of its device (true), or an ordinary one (false). Omit to leave it alone */
   out_of_band?: boolean;
-  /** Pin the endpoint to an outpost, by name or id. An empty string clears the endpoint's own outpost pin, so it follows its location, component and platform bindings again. Not with pinned_to_server true */
+  /** Pin the endpoint to an outpost, by name or id. An empty string clears the endpoint's own outpost pin, so it follows its location, component and platform bindings again. Not with pinned_to_server true. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read */
   outpost?: string;
   /** Replace the address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss). On a driver-attached endpoint only the timeout is set here: its address derives from its host and port inputs */
   params?: unknown;
@@ -13656,12 +13657,12 @@ export type UpdateTagInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * The value enum a bound value must belong to; omit for free text
+     * The value enum a bound value must belong to; an empty list makes it free text; omit to leave unchanged
      * @nullable
      */
   allowed_values?: string[] | null;
   /**
-     * Entity kinds this key may bind to; omit for universal
+     * Entity kinds this key may bind to; an empty list makes it universal; omit to leave unchanged
      * @nullable
      */
   applies_to?: string[] | null;
@@ -13670,7 +13671,7 @@ export type UpdateTagInputBody = {
      * @maxLength 200
      */
   label?: string;
-  /** Whether bindings cascade to descendants; defaults true */
+  /** Whether bindings cascade to descendants; omit to leave unchanged */
   propagates?: boolean;
 };
 
@@ -20426,7 +20427,7 @@ export const getSetComponentOutpostBindingUrl = (name: string,) => {
 }
 
 /**
- * Sets the outpost that collects every unpinned endpoint on this component and on the components below it in the component tree, ahead of any location or platform binding. One binding per component: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by component:update; the read and update scopes drive the 404 versus 403 split.
+ * Sets the outpost that collects every unpinned endpoint on this component and on the components below it in the component tree, ahead of any location or platform binding. One binding per component: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. An outpost the caller may not choose answers as one that does not exist, a 422: without a fleet-wide outpost:read, choose one that already serves a location or component you can read. Gated by component:update; the read and update scopes drive the 404 versus 403 split.
  * @summary Set a component's outpost
  */
 export const setComponentOutpostBinding = async (name: string,
@@ -20861,7 +20862,7 @@ export const getListComponentReportedLogsUrl = (name: string,
 }
 
 /**
- * Returns the log lines the component reported on the components it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the managing component and is not here. Gated by component:read on the managing component; each component is held to component:read, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.
+ * Returns the log lines the component reported on the components and systems it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. Gated by component:read on the managing component; each owner is held to its own tier's view, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.
  * @summary List the log lines a component reported on others
  */
 export const listComponentReportedLogs = async (name: string,
@@ -24651,7 +24652,7 @@ export const getSetLocationOutpostBindingUrl = (name: string,) => {
 }
 
 /**
- * Sets the outpost that collects every unpinned endpoint on the components placed at this location and below it, unless a deeper location or a component binds another. One binding per location: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by location:update; the read and update scopes drive the 404 versus 403 split.
+ * Sets the outpost that collects every unpinned endpoint on the components placed at this location and below it, unless a deeper location or a component binds another. One binding per location: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. An outpost the caller may not choose answers as one that does not exist, a 422: without a fleet-wide outpost:read, choose one that already serves a location or component you can read. Gated by location:update; the read and update scopes drive the 404 versus 403 split.
  * @summary Set a location's outpost
  */
 export const setLocationOutpostBinding = async (name: string,
@@ -27314,7 +27315,7 @@ export const getSetPlatformOutpostBindingUrl = () => {
 }
 
 /**
- * Sets the outpost that collects every unpinned endpoint no location or component binds: the floor of placement. One binding for the platform: this creates it or changes it. server_collects true makes the server collect, which is also what an install with no binding does. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it. platform:update counts only from a grant over the whole install.
+ * Sets the outpost that collects every unpinned endpoint no location or component binds: the floor of placement. One binding for the platform: this creates it or changes it. server_collects true makes the server collect, which is also what an install with no binding does. An outpost the caller may not choose answers as one that does not exist, a 422: without a fleet-wide outpost:read, choose one that already serves a location or component you can read. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it. platform:update counts only from a grant over the whole install.
  * @summary Set the platform's outpost
  */
 export const setPlatformOutpostBinding = async (setOutpostBindingBody: NonReadonly<SetOutpostBindingBody>, options?: Parameters<typeof ogFetch>[1]): Promise<setPlatformOutpostBindingResponse> => {
@@ -32131,8 +32132,8 @@ export const getListSystemLogsUrl = (name: string,
 }
 
 /**
- * Returns the raw log lines of the members the caller's component:read admits, merged newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400) and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources those members' lines carry in the window. Gated by system:read; an out-of-scope system is a non-disclosing 404.
- * @summary List a system's members' recent log lines
+ * Returns the system's own log lines, those a service reported about it, and the raw log lines of the members the caller's component:read admits, merged newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400) and capped, each member's line naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources those lines carry in the window. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * @summary List a system's recent log lines, members included
  */
 export const listSystemLogs = async (name: string,
     params?: ListSystemLogsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemLogsResponse> => {
@@ -33901,7 +33902,7 @@ export const getUpdateTagUrl = (name: string,) => {
 }
 
 /**
- * Replaces a key's governance fields (applies_to, propagates) and patches its label; the name is fixed. Gated by tag:update (all-scope).
+ * Patches a key's label and governance fields; the name is fixed. The fields present in the body change and the rest are left alone; an empty list or string clears. Gated by tag:update (all-scope).
  * @summary Update a tag key
  */
 export const updateTag = async (name: string,

@@ -349,6 +349,10 @@ Binding an outpost to a location makes every endpoint under it collect there, wi
 endpoints. Removing the binding moves them back to what resolves above. The outposts whose work
 changed are told at once, so the move shows on their worklists within a second.
 
+Naming an outpost, in a pin or a binding, is held to what you can read: without a fleet-wide
+`outpost:read` it must be one that already serves a location or component you can read
+([which outposts you may choose](/concepts/access/identity-access/#which-outposts-you-may-choose)).
+
 An endpoint and a component read both say where the endpoint is collected and why. The read has a
 `placement` with the outpost and its source: `pin`, `driver`, `component`, `location`, `platform` or `default`
 (the server), and the name of the component, location or driver the answer sits on.

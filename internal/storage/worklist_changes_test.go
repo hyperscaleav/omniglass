@@ -90,7 +90,7 @@ func TestWorklistChangesAnnounceTheOutpostsAWriteTouches(t *testing.T) {
 
 	comp, drv, a, b := "panel-n", "panel-proto", "edge-a", "edge-b"
 	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-		Driver: &drv, Component: &comp, Outpost: &a,
+		Driver: &drv, Component: &comp, Outpost: &a, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.20.4.70"}, SecretRead: all, SecretBind: all, CanAdmin: true,
 	}, all)
 	if err != nil {
@@ -103,7 +103,7 @@ func TestWorklistChangesAnnounceTheOutpostsAWriteTouches(t *testing.T) {
 	}
 	expectChanges(t, changes, "an address edit", a)
 
-	if _, err := gw.UpdateEndpoint(ctx, "", ep.ID, storage.EndpointPatch{Outpost: &b}, all, all); err != nil {
+	if _, err := gw.UpdateEndpoint(ctx, "", ep.ID, storage.EndpointPatch{Outpost: &b, Choice: storage.AnyOutpost}, all, all); err != nil {
 		t.Fatal(err)
 	}
 	expectChanges(t, changes, "a move between outposts", a, b)

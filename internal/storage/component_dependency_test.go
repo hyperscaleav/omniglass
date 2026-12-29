@@ -78,7 +78,7 @@ func (f *depFixture) endpoint(t *testing.T, comp, transport string, oob bool) st
 	t.Helper()
 	outpost := f.outpost
 	it, err := f.gw.CreateEndpoint(context.Background(), "", storage.EndpointSpec{
-		Transport: transport, Component: &comp, Outpost: &outpost, OutOfBand: oob, Params: bareTarget(transport),
+		Transport: transport, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost, OutOfBand: oob, Params: bareTarget(transport),
 	}, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("create %s endpoint on %s: %v", transport, comp, err)
@@ -92,7 +92,7 @@ func (f *depFixture) attach(t *testing.T, comp, drv string) string {
 	t.Helper()
 	outpost := f.outpost
 	it, err := f.gw.CreateEndpoint(context.Background(), "", storage.EndpointSpec{
-		Driver: &drv, Component: &comp, Outpost: &outpost, Inputs: map[string]string{"host": "10.20.9.10"},
+		Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost, Inputs: map[string]string{"host": "10.20.9.10"},
 	}, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("attach %s to %s: %v", drv, comp, err)

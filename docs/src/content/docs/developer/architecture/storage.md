@@ -291,7 +291,7 @@ relationship says which component or system it is
 - **Its source:** `upstream_component_id`, the service, and `record_id`, the record it named.
 - **Its subject:** the owner arc, as on any row. With no live relationship the owner is the record itself:
   `owner_kind` is `record`, the arc is empty, and no read or rule of a component or system finds the row. A log
-  line has no owner kind: its `component_id` is empty.
+  line has no owner kind: its `component_id` and `system_id` are both empty.
 
 A landing works out each record's subject from the live relationships, and reads them again in its own transaction,
 holding the service's records with a shared lock. If one changed, the batch lands nothing and is worked out

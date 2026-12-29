@@ -846,17 +846,19 @@ is about. The managing component's own page shows it too, so you can read it fro
   carries `relationship_ended` and the console says so.
 - **Only a managing component is asked.** A component says `reports_on_others` once it manages or
   schedules anything, or did. A page asks for the three reads only then.
-- **A log line lands once.** If its record is linked to a component, the line is stored there and not
-  also on the managing component. A line about a system stays on the managing component. A line of a
-  record with no link shows on the managing component's Logs, to anyone who may update that component,
-  until the record is linked. Then it moves to the component the link names.
+- **A log line lands once.** If its record is linked to a component or a system, the line is stored
+  there and not also on the managing component. A line of a record with no link shows on the managing
+  component's Logs, to anyone who may update that component, until the record is linked. Then it moves to
+  what the link names.
+- **A system's lines are on its Timeline.** They show under **Logs** beside its members' lines, each
+  naming the managing component it came through, and `GET /systems/{name}/logs` lists them with an empty
+  `component`.
 
 The reads are `GET /components/{name}/reported/values`, `.../reported/events` and
 `.../reported/logs`. They need `component:read` on the managing component. Each takes `owner_kind`
 (`component` or `system`) and `owner` (a name or an id), together, to read only what was reported on that
 one thing; the side panel asks this way. The owner is checked as the reader's own view of it: one the
-reader may not view answers exactly as one that does not exist. Logs narrowed to a system are empty,
-since a system's lines stay on the managing component. The `omniglass component` commands in the CLI are
+reader may not view answers exactly as one that does not exist. The `omniglass component` commands in the CLI are
 generated from them.
 
 ## The tables
@@ -989,8 +991,6 @@ generated from them.
 - **A property reported before its stamp was kept is not on the managing component's list.** The list
   finds a property through the stamp each landing writes ([#3091](https://github.com/hyperscaleav/omniglass/issues/3091)).
   An older one is on its owner and not on the managing component's list.
-- **A log line about a system stays on the managing component.** A system has no log of its own yet
-  ([#3772](https://github.com/hyperscaleav/omniglass/issues/3772)).
 - **A system's own values show one service for each key.** When two services report the same key on a
   system, the newest value is the one a system rule reads, so only that service is listed.
 - **A service leaves a list at the next evaluation unless its relationship ended.** If its endpoint is

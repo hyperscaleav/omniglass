@@ -90,7 +90,7 @@ func TestAnInstanceCommandSettlesOnItsInstanceFromAnotherEndpoint(t *testing.T) 
 			t.Fatalf("create driver %s: %v", d.name, err)
 		}
 		drv := d.name
-		if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost,
+		if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 			Inputs: map[string]string{"host": d.host}}, all); err != nil {
 			t.Fatalf("attach %s: %v", d.name, err)
 		}

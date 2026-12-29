@@ -1,3 +1,4 @@
+import { revalidate as refetch } from "@solidjs/router";
 import { describe, it, expect, afterEach } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import Users from "./Users";
@@ -520,6 +521,49 @@ describe("edit as a URL fact", () => {
     const line = await screen.findByText("sso: sign-in refused");
     expect(line.tagName).toBe("CODE");
     expect(line.closest("p")?.textContent).not.toContain("`");
+  });
+});
+
+describe("saving a user (#4182)", () => {
+  it("sends no name when only someone else changed it (#4202)", async () => {
+    const list = structuredClone(seed);
+    await mount({ list, over: { "PATCH /users/{id}": {} } });
+    fireEvent.click(screen.getByText("Alice Ng"));
+    const blade = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>("aside[data-blade]");
+      if (!el) throw new Error("no blade yet");
+      return el;
+    });
+    await current.settle();
+    fireEvent.click(within(blade).getByLabelText("Edit"));
+    await current.settle();
+    list.find((u) => u.person?.username === "alice")!.person!.label = "New from B";
+    refetch();
+    await current.settle();
+    fireEvent.click(within(blade).getByRole("button", { name: "Save" }));
+    await current.settle();
+    expect(current.calls.filter((c) => c.method === "PATCH")).toEqual([]);
+  });
+
+  it("leaves what someone else changed", async () => {
+    const list = structuredClone(seed);
+    await mount({ list, over: { "PATCH /users/{id}": {} } });
+    fireEvent.click(screen.getByText("Alice Ng"));
+    const blade = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>("aside[data-blade]");
+      if (!el) throw new Error("no blade yet");
+      return el;
+    });
+    await current.settle();
+    fireEvent.click(within(blade).getByLabelText("Edit"));
+    await current.settle();
+    list.find((u) => u.person?.username === "alice")!.person!.email = "theirs@example.com";
+    refetch();
+    await current.settle();
+    fireEvent.input(within(blade).getByLabelText("Name"), { target: { value: "Mine" } });
+    fireEvent.click(within(blade).getByRole("button", { name: "Save" }));
+    await current.settle();
+    expect(current.calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([{ label: "Mine" }]);
   });
 });
 

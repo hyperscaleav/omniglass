@@ -1,4 +1,5 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
+import { changedFields, hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import Page from "../components/Page";
 import Button from "../components/Button";
@@ -34,7 +35,7 @@ import {
   type RuleMatch,
   type Subscription,
   type SubscriptionDraft,
-  type Transition,
+  type Transition, subscriptionFields
 } from "../lib/subscriptions";
 import { confirmDelete } from "../lib/confirm";
 import Tooltip from "../components/ui/Tooltip";
@@ -264,7 +265,9 @@ function SubscriptionForm(p: {
   onCancel: () => void;
 }): JSX.Element {
   const writes = useSubscriptionWrites();
-  const start = p.rule ? draftFrom(p.rule) : emptyDraft();
+  // The rule as the drawer opened on it, which a save compares with (#4182).
+  const opened = p.rule;
+  const start = opened ? draftFrom(opened) : emptyDraft();
   const ident = createIdentity({ display: start.label, name: p.rule?.name });
   const [on, setOn] = createSignal<Transition[]>(start.on);
   const [when, setWhen] = createSignal(start.when);
@@ -291,8 +294,12 @@ function SubscriptionForm(p: {
     setWhenRefused(null);
     setNameRefused(null);
     try {
-      const saved = p.rule ? await writes.update(p.rule.name, draft()) : await writes.create(draft());
-      p.onDone(saved);
+      let saved = opened;
+      if (opened) {
+        const changed = changedFields(subscriptionFields(start), subscriptionFields(draft()));
+        if (hasChanges(changed)) saved = await writes.update(opened.name, changed);
+      } else saved = await writes.create(draft());
+      p.onDone(saved!);
     } catch (e) {
       const w = whenError(e);
       const status = (e as { status?: number } | null)?.status;

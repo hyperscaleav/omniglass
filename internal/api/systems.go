@@ -161,7 +161,7 @@ type createSystemInputBody struct {
 	// Slots and Outpost create the system's components with it (#3289,
 	// ADR-3287): system_slots_create.go.
 	Slots   map[string]slotChoiceBody `json:"slots,omitempty" doc:"A product per slot of the standard the system is built to, by slot name: each slot named gets a component of its product, filled to the slot's quorum and assigned, in the same transaction; a slot left out lands empty and understaffed. The product must be one of the slot's pinned products when it pins any, else a product of a type it accepts (a 422 naming the slot otherwise). Needs standard_id naming a standard you hold, and beside system:create the permissions the create's own description lists"`
-	Outpost string                    `json:"outpost,omitempty" doc:"The outpost the endpoints of the slots' components are placed on; needed when any slot attaches"`
+	Outpost string                    `json:"outpost,omitempty" doc:"The outpost the endpoints of the slots' components are placed on; needed when any slot attaches. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read"`
 }
 
 type createSystemInput struct {

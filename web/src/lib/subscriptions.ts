@@ -122,13 +122,13 @@ export async function createSubscription(d: SubscriptionDraft): Promise<Subscrip
   return data as Subscription;
 }
 
-// updateSubscription sends every editable field, so the drawer's draft is what
-// the rule becomes (an empty when returns it to always holding).
-export async function updateSubscription(name: string, d: SubscriptionDraft): Promise<Subscription> {
-  const { data, error } = await api.PATCH("/auth/me/action-rules/{name}", {
-    params: { path: { name } },
-    body: { label: d.label.trim(), on: d.on, when: d.when.trim(), channels: d.channels, enabled: d.enabled },
-  });
+// subscriptionFields is a draft's editable fields in the wire's shape (an empty
+// when returns the rule to always holding).
+export const subscriptionFields = (d: SubscriptionDraft) => ({ label: d.label.trim(), on: d.on, when: d.when.trim(), channels: d.channels, enabled: d.enabled });
+
+// updateSubscription sends the fields it is given, the ones the drawer changed.
+export async function updateSubscription(name: string, body: Partial<ReturnType<typeof subscriptionFields>>): Promise<Subscription> {
+  const { data, error } = await api.PATCH("/auth/me/action-rules/{name}", { params: { path: { name } }, body });
   if (error) throw error;
   return data as Subscription;
 }
@@ -164,8 +164,8 @@ export function useSubscriptionWrites() {
       await refresh();
       return s;
     },
-    update: async (name: string, d: SubscriptionDraft) => {
-      const s = await updateSubscription(name, d);
+    update: async (name: string, body: Partial<ReturnType<typeof subscriptionFields>>) => {
+      const s = await updateSubscription(name, body);
       await refresh();
       return s;
     },

@@ -87,7 +87,7 @@ func TestOutpostSSHSessionPinsTheHostKeyAndRefusesAChange(t *testing.T) {
 	}
 	comp, drv, outpostName := "panel-1", "newtron-nvp-ssh", "edge-h"
 	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-		Driver: &drv, Component: &comp, Outpost: &outpostName,
+		Driver: &drv, Component: &comp, Outpost: &outpostName, Choice: storage.AnyOutpost,
 		Inputs:     map[string]string{"host": panelIP, "port": fmt.Sprint(sshPort), "login": "panel-login"},
 		SecretRead: all, SecretBind: all, CanAdmin: true,
 	}, all)

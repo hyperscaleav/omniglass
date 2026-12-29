@@ -13,12 +13,12 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// LogLineWrite is one raw log line to persist (ADR-0066): untyped arrival,
-// component-owned (#589 narrowed log_line to the one owner that emits logs).
-// The binding stays explicit (OwnerKind + OwnerID) so a caller that still
-// carries another owner is refused by name (reject-not-project) instead of
-// silently projected onto the component arm; an outpost's self-logs are
-// OutpostLogWrite rows on outpost_log, not this. Severity and facility are the
+// LogLineWrite is one raw log line to persist (ADR-0066): untyped arrival, about
+// a component or, for a line a service reports, a system (#3772). The binding
+// stays explicit (OwnerKind + OwnerID) so a caller that carries another owner
+// is refused by name (reject-not-project) instead of silently projected onto
+// one; an outpost's self-logs are OutpostLogWrite rows on outpost_log, not
+// this. Severity and facility are the
 // retention/routing axes (empty is stored as NULL so the partial indexes stay
 // tight); Attributes and Labels are freeform jsonb, nil when absent. A log
 // line is not an event: no catalog gate.
@@ -35,8 +35,8 @@ type LogLineWrite struct {
 	CorrelationID string
 	TS            time.Time
 	// UpstreamID is the component the line came through (#3739): set on a
-	// line the ingest placed on the component its record is about, empty on a
-	// line a component reported itself.
+	// line the ingest placed on what its record is about, empty on a line a
+	// component reported itself. A system's line always names one.
 	UpstreamID string
 	// Record is the record of UpstreamID the line names, nil for none. With no
 	// link the record is the line's owner (OwnerKind 'record').
@@ -94,6 +94,9 @@ type LogLine struct {
 	// ComponentID is the component the line is about, on the reads that mix
 	// several (a managing component's reported lines).
 	ComponentID string
+	// SystemID is the system the line is about, on those reads: Component is
+	// then the system's name and ComponentID is empty.
+	SystemID string
 }
 
 // logUpstreamCols reads the component a line came through, the three
@@ -103,7 +106,7 @@ type LogLine struct {
 var logUpstreamCols = `coalesce(log_line.upstream_component_id::text, ''),
 	coalesce((select c.name from component c where c.id = log_line.upstream_component_id), ''),
 	case when log_line.upstream_component_id is null then '' else ` +
-	upstreamThroughSQL("log_line.upstream_component_id", "log_line.component_id", "null::uuid") + ` end`
+	upstreamThroughSQL("log_line.upstream_component_id", "log_line.component_id", "log_line.system_id") + ` end`
 
 // logArrival is when a component's line arrived, the axis its reads window
 // and order on (#1145): the time a line claims may come from its payload, so
@@ -153,9 +156,9 @@ func (f LogFilter) where(args []any) (string, []any, error) {
 	return cond, args, nil
 }
 
-// InsertLogLines writes raw component log rows in one transaction. A binding
-// carrying any other owner is refused loudly: log_line is component-only
-// (#589), and a named error here beats a NULL tripping the NOT NULL opaquely.
+// InsertLogLines writes raw log rows in one transaction. A binding carrying
+// any other owner is refused loudly (logLineOwner), and a named error here
+// beats a NULL tripping the check opaquely.
 // Mirrors InsertEvents, minus the event_type catalog lookup: the log lane is
 // untyped.
 func (p *PG) InsertLogLines(ctx context.Context, lines []LogLineWrite) error {
@@ -165,7 +168,7 @@ func (p *PG) InsertLogLines(ctx context.Context, lines []LogLineWrite) error {
 	return p.sampleWrite(ctx, "insert log lines", func(ctx context.Context, tx pgx.Tx) error { return p.writeLogLines(ctx, tx, lines) })
 }
 
-// writeLogLines is the component log-line write path, in the caller's
+// writeLogLines is the log-line write path, in the caller's
 // transaction: InsertLogLines' own, or an ingest batch's (LandBatch). The
 // lines land in one statement, in their order (#1582).
 func (p *PG) writeLogLines(ctx context.Context, tx pgx.Tx, lines []LogLineWrite) error {
@@ -175,7 +178,8 @@ func (p *PG) writeLogLines(ctx context.Context, tx pgx.Tx, lines []LogLineWrite)
 	n := len(lines)
 	clock := sampleClock{q: tx}
 	ts := make([]time.Time, n)
-	arcs := make([]string, n)
+	arcs, systems := make([]string, n), make([]string, n)
+	owners := make([]string, n)
 	instances := make([]string, n)
 	sources := make([]string, n)
 	messages := make([]string, n)
@@ -183,8 +187,8 @@ func (p *PG) writeLogLines(ctx context.Context, tx pgx.Tx, lines []LogLineWrite)
 	sevs, facs, attrs, labels, corrs := make([]*string, n), make([]*string, n), make([]*string, n), make([]*string, n), make([]*string, n)
 	for i, l := range lines {
 		upstreams[i], records[i] = l.UpstreamID, l.Record.id()
-		if l.OwnerKind != "component" && l.OwnerKind != ownerRecord {
-			return fmt.Errorf("storage: log line %s: log_line is component-owned (#589), refusing owner_kind %q (an outpost's self-logs land in outpost_log)", l.OwnerID, l.OwnerKind)
+		if err := logLineOwner(l); err != nil {
+			return err
 		}
 		ts[i] = l.TS
 		if ts[i].IsZero() {
@@ -200,8 +204,11 @@ func (p *PG) writeLogLines(ctx context.Context, tx pgx.Tx, lines []LogLineWrite)
 		if err != nil {
 			return fmt.Errorf("storage: log line %s: %w", l.OwnerID, err)
 		}
-		if l.OwnerKind != ownerRecord {
-			arcs[i] = arc
+		switch l.OwnerKind {
+		case "component":
+			arcs[i], owners[i] = arc, arc
+		case "system":
+			systems[i], owners[i] = arc, arc
 		}
 		// Every writer's line is held here to what the lane shares (#1145):
 		// the severity on RFC 5424's canonical set (a word the table does not
@@ -221,20 +228,20 @@ func (p *PG) writeLogLines(ctx context.Context, tx pgx.Tx, lines []LogLineWrite)
 	// order by construction, not by trusting the sequence to follow the
 	// insert's row order (the pattern InsertEvents uses).
 	rows, err := tx.Query(ctx, `with u as (
-			select * from unnest($1::timestamptz[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $10::text[], $11::text[], $12::text[])
-				with ordinality as u(ts, arc, instance, source, severity, facility, message, attributes, labels, correlation_id, upstream, record, ord)
+			select * from unnest($1::timestamptz[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $10::text[], $11::text[], $12::text[], $13::text[])
+				with ordinality as u(ts, arc, instance, source, severity, facility, message, attributes, labels, correlation_id, upstream, record, system, ord)
 		), a as (
 			select u.ord, nextval(pg_get_serial_sequence('log_line', 'id')) as id from u
 		), ins as (
-			insert into log_line (id, ts, component_id, instance, source, severity, facility, message, attributes, labels, correlation_id, upstream_component_id, record_id)
+			insert into log_line (id, ts, component_id, instance, source, severity, facility, message, attributes, labels, correlation_id, upstream_component_id, record_id, system_id)
 			overriding system value
 			select a.id, u.ts, nullif(u.arc, '')::uuid, u.instance, u.source, u.severity, u.facility, u.message, u.attributes::jsonb, u.labels::jsonb, u.correlation_id,
-				nullif(u.upstream, '')::uuid, nullif(u.record, '')::uuid
+				nullif(u.upstream, '')::uuid, nullif(u.record, '')::uuid, nullif(u.system, '')::uuid
 			from u join a on a.ord = u.ord
 			returning id, received_at
 		)
 		select a.id, ins.received_at from a join ins on ins.id = a.id order by a.ord`,
-		ts, arcs, instances, sources, sevs, facs, messages, attrs, labels, corrs, upstreams, records)
+		ts, arcs, instances, sources, sevs, facs, messages, attrs, labels, corrs, upstreams, records, systems)
 	type landedLine struct {
 		id       int64
 		received time.Time
@@ -253,11 +260,20 @@ func (p *PG) writeLogLines(ctx context.Context, tx pgx.Tx, lines []LogLineWrite)
 		return fmt.Errorf("storage: insert log lines: %d rows landed for a batch of %d", len(landed), n)
 	}
 	for i, l := range landed {
-		landedRows(ctx, tail.Row{Lane: tail.LaneLog, OwnerKind: lines[i].OwnerKind, OwnerID: arcs[i], Instance: instances[i], TS: ts[i],
+		landedRows(ctx, tail.Row{Lane: tail.LaneLog, OwnerKind: lines[i].OwnerKind, OwnerID: owners[i], Instance: instances[i], TS: ts[i],
 			ID: l.id, ReceivedAt: l.received, Message: messages[i], Severity: nullText(sevs[i]), Facility: nullText(facs[i]), Channel: sources[i],
 			Attributes: nullJSON(attrs[i]), UpstreamID: upstreams[i]})
 	}
 	return nil
+}
+
+// logLineOwner refuses a line about something that keeps no log: anything but
+// a component, a record, or a system a service reported on.
+func logLineOwner(l LogLineWrite) error {
+	if l.OwnerKind == "component" || l.OwnerKind == ownerRecord || (l.OwnerKind == "system" && l.UpstreamID != "") {
+		return nil
+	}
+	return fmt.Errorf("storage: log line %s: a log line is about a component or, when a service reports it, a system (#3772), refusing owner_kind %q (an outpost's self-logs land in outpost_log)", l.OwnerID, l.OwnerKind)
 }
 
 // nullText is a nullable text column's value, "" for NULL.
@@ -394,7 +410,7 @@ func ownLinesSQL(unlinked bool, rest string) string {
 		return about
 	}
 	return `(` + about + `
-		union all (select * from log_line where upstream_component_id = $1::uuid and num_nonnulls(component_id) = 0` + rest + `))`
+		union all (select * from log_line where upstream_component_id = $1::uuid and num_nonnulls(component_id, system_id) = 0` + rest + `))`
 }
 
 // ListComponentLogs returns a component's raw log lines newest-first, inside
@@ -497,12 +513,22 @@ func (p *PG) ListOutpostLogs(ctx context.Context, outpostName string, rng Histor
 	return out, nil
 }
 
-// ListSystemLogs returns the members' raw log lines merged newest first
-// (#793), each naming the component that wrote it: the workspace's Logs tab,
-// narrowed by filter (#1145). Mirrors ListSystemEvents; log lines are
-// component-owned (#589), so the system's own arc contributes nothing here.
-// compRead, the caller's component:read set, decides which members' lines it
-// names (#3040), injected into the query as ListSystemEvents does.
+// systemLinesSQL is the log lines on a system's page ($1): those about it, and
+// those about the members pred admits (#793).
+//
+// Each is a range of an index of its own, newest first, as ownLinesSQL's are.
+// rest is what follows each one's where.
+func systemLinesSQL(pred, rest string) string {
+	return `((select * from log_line where system_id = $1::uuid` + rest + `)
+		union all (select * from log_line where log_line.component_id in (select m.upstream_component_id from membership_relationship m
+			where m.downstream_system_id = $1::uuid and m.upstream_component_id is not null) and ` + pred + rest + `))`
+}
+
+// ListSystemLogs returns the system's own lines and its members' raw lines
+// merged newest first (#793, #3772), each member's line naming the component
+// that wrote it: the system's own name no component. compRead, the caller's
+// component:read set, decides which members' lines it names (#3040), injected
+// into the query as ListSystemEvents does.
 func (p *PG) ListSystemLogs(ctx context.Context, systemID string, rng HistoryRange, limit int, filter LogFilter, compRead scope.Set) ([]LogLine, error) {
 	if err := checkScopeWiring(compRead, "component"); err != nil {
 		return nil, err
@@ -514,18 +540,13 @@ func (p *PG) ListSystemLogs(ctx context.Context, systemID string, rng HistoryRan
 	}
 	f := newReadFilter(componentTable, compRead, len(args)+1)
 	args = append(args, f.Args...)
-	rows, err := p.pool.Query(ctx, f.With+fmt.Sprintf(`
+	page := ` order by ` + logArrival + ` desc, id desc limit $2`
+	rows, err := p.pool.Query(ctx, f.With+`
 		select log_line.id, ts,
 			coalesce((select c.name from component c where c.id = log_line.component_id), ''),
 			instance, source,
-			coalesce(severity, ''), coalesce(facility, ''), message, attributes, labels, coalesce(correlation_id, ''), received_at, %s
-		from log_line
-		where log_line.component_id in (select m.upstream_component_id from membership_relationship m
-			where m.downstream_system_id = $1::uuid and m.upstream_component_id is not null)
-		  and %s
-		  and %s%s
-		order by %s desc, log_line.id desc
-		limit $2`, logUpstreamCols, f.Pred("log_line.component_id"), bound, cond, logArrival), args...)
+			coalesce(severity, ''), coalesce(facility, ''), message, attributes, labels, coalesce(correlation_id, ''), received_at, `+logUpstreamCols+`
+		from `+systemLinesSQL(f.Pred("log_line.component_id"), " and "+bound+cond+page)+` log_line`+page, args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list system logs %s: %w", systemID, err)
 	}
@@ -541,10 +562,9 @@ func (p *PG) ListSystemLogs(ctx context.Context, systemID string, rng HistoryRan
 	return out, rows.Err()
 }
 
-// ListSystemLogSources lists the channels the members' lines inside window
-// arrived on (#1145), sorted. compRead keeps it to the members whose lines
-// ListSystemLogs would name (#3040), so a member outside the caller's
-// component:read does not show its channel names.
+// ListSystemLogSources lists the channels the lines ListSystemLogs would show
+// inside window arrived on (#1145), sorted, so a member outside the caller's
+// component:read does not show its channel names (#3040).
 func (p *PG) ListSystemLogSources(ctx context.Context, systemID string, rng HistoryRange, compRead scope.Set) ([]string, error) {
 	if err := checkScopeWiring(compRead, "component"); err != nil {
 		return nil, err
@@ -552,11 +572,7 @@ func (p *PG) ListSystemLogSources(ctx context.Context, systemID string, rng Hist
 	bound, args := rng.predicate(logArrival, systemID)
 	f := newReadFilter(componentTable, compRead, len(args)+1)
 	args = append(args, f.Args...)
-	return p.logSources(ctx, f.With+fmt.Sprintf(`
-		select distinct source from log_line
-		where log_line.component_id in (select m.upstream_component_id from membership_relationship m
-			where m.downstream_system_id = $1::uuid and m.upstream_component_id is not null)
-		  and %s
-		  and source <> '' and %s
-		order by source limit 50`, f.Pred("log_line.component_id"), bound), args)
+	return p.logSources(ctx, f.With+`
+		select distinct source from `+systemLinesSQL(f.Pred("log_line.component_id"), " and source <> '' and "+bound)+` log_line
+		order by source limit 50`, args)
 }
