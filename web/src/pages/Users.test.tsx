@@ -515,6 +515,63 @@ describe("edit as a URL fact", () => {
     await waitFor(() => expect(screen.getByText("Save")).toBeTruthy());
   });
 
+  // The edit request belongs to the panel it was made for (#4241).
+  const blade = () => document.querySelector<HTMLElement>("aside[data-blade]");
+  const closers: [string, () => void][] = [
+    ["Close", () => fireEvent.click(within(blade()!).getByRole("button", { name: "Close" }))],
+    ["Escape", () => fireEvent.keyDown(window, { key: "Escape" })],
+    ["a click outside", () => fireEvent.click(document.querySelector(".bg-black\\/45")!)],
+  ];
+  it.each(closers)("opens the next user to read after %s closed one that was being edited", async (_, close) => {
+    window.history.pushState({}, "", `/?open=${uuidFor("u-alice")}&edit=1`);
+    const { server } = await mount();
+    await waitFor(() => expect(screen.getByText("Save")).toBeTruthy());
+    close();
+    await server.settle();
+    await waitFor(() => expect(blade()).toBeNull());
+    expect(window.location.search).toBe("");
+    fireEvent.click(screen.getByText("ingest-bot"));
+    await server.settle();
+    await waitFor(() => expect(blade()).toBeTruthy());
+    await server.settle();
+    expect(within(blade()!).getByLabelText("Edit")).toBeTruthy();
+    expect(within(blade()!).queryByRole("button", { name: "Save" })).toBeNull();
+    expect(window.location.search).not.toContain("edit=1");
+  });
+
+  it.each([
+    ["keeps edit mode when they choose to stay", false],
+    ["drops it when they choose to discard", true],
+  ])("asks before closing typed changes, and %s", async (_, discard) => {
+    const address = `?open=${uuidFor("u-alice")}&edit=1`;
+    window.history.pushState({}, "", `/${address}`);
+    const { server } = await mount();
+    await waitFor(() => expect(screen.getByText("Save")).toBeTruthy());
+    fireEvent.input(within(blade()!).getByLabelText("Name"), { target: { value: "Mine" } });
+    const asked = answerConfirms(discard);
+    fireEvent.click(within(blade()!).getByRole("button", { name: "Close" }));
+    await server.settle();
+    expect(asked).toHaveBeenCalledWith("Discard your unsaved changes? What you typed is lost.");
+    if (discard) {
+      await waitFor(() => expect(blade()).toBeNull());
+      expect(window.location.search).toBe("");
+    } else {
+      expect(window.location.search).toBe(address);
+      expect(within(blade()!).getByRole("button", { name: "Save" })).toBeTruthy();
+    }
+  });
+
+  it("drops a left over ?edit=1 when a row is opened", async () => {
+    window.history.pushState({}, "", "/?edit=1");
+    const { server } = await mount();
+    fireEvent.click(screen.getByText("Alice Ng"));
+    await server.settle();
+    await waitFor(() => expect(blade()).toBeTruthy());
+    await server.settle();
+    expect(within(blade()!).queryByRole("button", { name: "Save" })).toBeNull();
+    expect(window.location.search).toBe(`?open=${uuidFor("u-alice")}`);
+  });
+
   it("lists a person's identity links and links a new one by iss|sub", async () => {
     const { server } = await mount();
     fireEvent.click(screen.getByText("Alice Ng"));
