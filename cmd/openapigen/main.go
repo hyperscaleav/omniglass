@@ -4,6 +4,9 @@
 // source of truth; the committed spec files are derived artifacts. It also writes
 // the console's copy of the shared lists (web/src/lib/shared_lists.gen.ts).
 //
+// It also writes api/dashboard.schema.json, the JSON Schema of the dashboard
+// document on its own (#1829), from the same Go types.
+//
 // The JSON is written canonical (canonicalJSON): pretty-printed with its keys
 // sorted, so a route change rewrites only its own lines. Written as Huma emits it
 // (one line), any two API changes conflicted on the whole file (#1095).
@@ -43,12 +46,18 @@ func main() {
 		log.Fatal(err)
 	}
 
+	dashboardDoc, err := api.DashboardSchemaJSON()
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	if err := os.MkdirAll("api", 0o755); err != nil {
 		log.Fatal(err)
 	}
 	writeFile(filepath.Join("api", "openapi.json"), jsonDoc)
 	writeFile(filepath.Join("api", "openapi.yaml"), append(yamlDoc, '\n'))
 	writeFile(filepath.Join("web", "src", "lib", "shared_lists.gen.ts"), api.SharedListsTS())
+	writeFile(filepath.Join("api", "dashboard.schema.json"), dashboardDoc)
 }
 
 func writeFile(path string, body []byte) {

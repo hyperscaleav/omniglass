@@ -27,6 +27,7 @@ var readAnywhere = map[string]string{
 	"tag":       "the tag vocabulary, and the values in use for a key",
 	"role":      "the shipped roles, the same on every install; it names nobody who holds one",
 	"settings":  "the settings of the install, held by the permission alone (ADR-0034)",
+	"dashboard": "the shared dashboards: the document alone, whose data each reader fetches in their own scope (ADR-1829)",
 	// The catalogs: what a thing in the fleet may be.
 	"command_type": "a catalog", "component_type": "a catalog", "driver": "a catalog", "event_type": "a catalog",
 	"location_type": "a catalog", "metric_type": "a catalog", "notification_type": "a catalog", "product": "a catalog",

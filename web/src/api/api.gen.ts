@@ -5302,6 +5302,349 @@ export type CriteriaErrorBody = {
   message: string;
 };
 
+export type DashboardTemplateRef = {
+  /**
+     * The template's name
+     * @minLength 1
+     * @maxLength 100
+     */
+  name: string;
+  /**
+     * The template's version when it was copied
+     * @maxLength 64
+     */
+  version?: string;
+};
+
+export type ViewFilterBody = {
+  /**
+     * Components of this product (name or uuid). Component bindings only
+     * @maxLength 200
+     */
+  product?: string;
+  /**
+     * Components that are members of this system (name or uuid). Component bindings only
+     * @maxLength 200
+     */
+  system?: string;
+  /**
+     * Systems of this system type (name or uuid). System bindings only
+     * @maxLength 200
+     */
+  system_type?: string;
+};
+
+/**
+ * The kind of thing it picks, one a view binding can read
+ */
+export type DashboardVariableKind = typeof DashboardVariableKind[keyof typeof DashboardVariableKind];
+
+
+export const DashboardVariableKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+export type DashboardVariable = {
+  /**
+     * What it starts on: a list of names, uuids or dotted addresses, at most one unless multi is true
+     * @maxItems 200
+     * @nullable
+     */
+  default?: string[] | null;
+  /** Narrows what may be picked, as a binding's filter does. A person is only ever offered what they can see */
+  filter?: ViewFilterBody;
+  /** The kind of thing it picks, one a view binding can read */
+  kind: DashboardVariableKind;
+  /**
+     * What people see in place of the name
+     * @maxLength 200
+     */
+  label?: string;
+  /** Whether more than one may be picked at once. Its value is a list either way */
+  multi?: boolean;
+  /**
+     * The name a widget uses it by, unique in the dashboard
+     * @minLength 1
+     * @maxLength 100
+     * @pattern ^[a-z0-9][a-z0-9-]*$
+     */
+  name: string;
+};
+
+/**
+ * The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope.
+ */
+export type ViewBindingBodyKind = typeof ViewBindingBodyKind[keyof typeof ViewBindingBodyKind];
+
+
+export const ViewBindingBodyKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+/**
+ * The primitive read: metric and property answer one series per entity, key and instance; event and log answer rows, newest first, a page at a time
+ */
+export type ViewBindingBodyPrimitive = typeof ViewBindingBodyPrimitive[keyof typeof ViewBindingBodyPrimitive];
+
+
+export const ViewBindingBodyPrimitive = {
+  metric: 'metric',
+  property: 'property',
+  event: 'event',
+  log: 'log',
+} as const;
+
+/**
+ * Log bindings: only lines at this severity or more severe
+ */
+export type ViewBindingBodySeverity = typeof ViewBindingBodySeverity[keyof typeof ViewBindingBodySeverity];
+
+
+export const ViewBindingBodySeverity = {
+  emergency: 'emergency',
+  alert: 'alert',
+  critical: 'critical',
+  error: 'error',
+  warning: 'warning',
+  notice: 'notice',
+  info: 'info',
+  debug: 'debug',
+} as const;
+
+export type ViewBindingBody = {
+  /** Narrows a kind selector; refused beside refs */
+  filter?: ViewFilterBody;
+  /** An absolute range's start. Give from (and optionally to), or window_seconds */
+  from?: string;
+  /**
+     * The metric, property or event type names read. Required for metric and property; unset on an event binding reads every type; refused on a log binding
+     * @maxItems 50
+     * @nullable
+     */
+  keys?: string[] | null;
+  /** The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope. */
+  kind: ViewBindingBodyKind;
+  /**
+     * An event or log page's size; 100 when unset
+     * @minimum 1
+     * @maximum 1000
+     */
+  limit?: number;
+  /**
+     * An event or log read's next_page, to read further back
+     * @maxLength 64
+     */
+  page?: string;
+  /** The primitive read: metric and property answer one series per entity, key and instance; event and log answer rows, newest first, a page at a time */
+  primitive: ViewBindingBodyPrimitive;
+  /**
+     * Literal entities, by name, uuid or dotted address. One outside the caller's scope is the same 404 as one that does not exist. Unset, the binding selects every visible entity of the kind that filter keeps
+     * @maxItems 200
+     * @nullable
+     */
+  refs?: string[] | null;
+  /** Log bindings: only lines at this severity or more severe */
+  severity?: ViewBindingBodySeverity;
+  /**
+     * Log bindings: only lines that arrived on this channel
+     * @maxLength 100
+     */
+  source?: string;
+  /**
+     * Buckets a metric or property read on an epoch-aligned grid of this width (at most 5000 buckets). An hour-multiple step reaching past the raw retention answers the older hours from the hourly trends. Unset, the raw points
+     * @minimum 1
+     * @maximum 2592000
+     */
+  step_seconds?: number;
+  /** An absolute range's end, exclusive; unset is now. Needs from */
+  to?: string;
+  /**
+     * A relative range: this many seconds back from now
+     * @minimum 1
+     * @maximum 63072000
+     */
+  window_seconds?: number;
+};
+
+export type DashboardGrid = {
+  /**
+     * Its height in rows
+     * @minimum 1
+     * @maximum 1000
+     */
+  h: number;
+  /**
+     * Its width in columns; x plus w is at most 24
+     * @minimum 1
+     * @maximum 24
+     */
+  w: number;
+  /**
+     * The column its left edge is in, from 0. The grid has 24
+     * @minimum 0
+     * @maximum 23
+     */
+  x: number;
+  /**
+     * The row its top edge is in, from 0
+     * @minimum 0
+     * @maximum 10000
+     */
+  y: number;
+};
+
+/**
+ * Settings for this type of widget. What they mean is not checked. Every value is kept as sent, though not the order of the keys. A number may take 100 characters written out in full
+ */
+export type DashboardWidgetOptions = {[key: string]: unknown};
+
+export type DashboardWidget = {
+  /** The query the widget reads by, exactly what POST /views:run takes. It is stored as written and run as whoever opens the dashboard, so they see only what their own scope reaches. Its range may be left out, for whoever runs it to fill in */
+  binding?: ViewBindingBody;
+  /** Where it sits */
+  grid: DashboardGrid;
+  /**
+     * The widget's own id, unique in the dashboard. You choose it, and it stays the same however the widget is moved or changed
+     * @minLength 1
+     * @maxLength 100
+     * @pattern ^[a-z0-9][a-z0-9-]*$
+     */
+  id: string;
+  /**
+     * The heading over the widget
+     * @maxLength 200
+     */
+  label?: string;
+  /** Settings for this type of widget. What they mean is not checked. Every value is kept as sent, though not the order of the keys. A number may take 100 characters written out in full */
+  options?: DashboardWidgetOptions;
+  /**
+     * Where it comes when the widgets stack in one column on a narrow screen, lowest first. Unset, widgets stack in reading order: top to bottom, then left to right
+     * @minimum 0
+     * @maximum 10000
+     */
+  stack_order?: number;
+  /**
+     * The kind of widget that draws it. Any name is accepted
+     * @minLength 1
+     * @maxLength 64
+     * @pattern ^[a-z0-9][a-z0-9-]*$
+     */
+  type: string;
+  /**
+     * The dashboard variable whose picks the binding reads. The binding names the same kind and gives no refs or filter of its own
+     * @maxLength 100
+     */
+  variable?: string;
+};
+
+/**
+ * A saved set of widgets on a grid, each with the query it reads by, that everybody opens and each person reads in their own scope.
+ */
+export type DashboardBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  created_at: string;
+  description?: string;
+  /** The dashboard's uuid, the stable form of its name */
+  id: string;
+  label?: string;
+  name: string;
+  /** builtin for a dashboard Omniglass ships, local for one made here (ADR-0318). Its address is /dashboards/{namespace}/{name} */
+  namespace: string;
+  /** Shipped with Omniglass and read-only */
+  official: boolean;
+  /** Goes up by one with every change to the dashboard. Send back the one you read when you replace its widgets or variables */
+  revision: number;
+  /** The version of the document format it is written in */
+  schema_version: number;
+  /** The template it was copied from, for the record */
+  template_ref?: DashboardTemplateRef;
+  updated_at: string;
+  /**
+     * What a person picks to point the dashboard at something
+     * @nullable
+     */
+  variables: DashboardVariable[] | null;
+  /**
+     * What the dashboard shows, each with the query it reads by and never its data
+     * @nullable
+     */
+  widgets: DashboardWidget[] | null;
+};
+
+/**
+ * The version of the document format. This server reads version 1 and refuses any other
+ */
+export type DashboardDocumentSchemaVersion = typeof DashboardDocumentSchemaVersion[keyof typeof DashboardDocumentSchemaVersion];
+
+
+export const DashboardDocumentSchemaVersion = {
+  NUMBER_1: 1,
+} as const;
+
+export type DashboardDocument = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * What the dashboard is for
+     * @maxLength 2000
+     */
+  description?: string;
+  /**
+     * What people see in place of the name
+     * @maxLength 200
+     */
+  label?: string;
+  /**
+     * The dashboard's name, unique among yours (lowercase letters, digits and hyphens). Fixed once created
+     * @minLength 1
+     * @maxLength 100
+     * @pattern ^[a-z0-9][a-z0-9-]*$
+     */
+  name: string;
+  /**
+     * The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
+     * @pattern ^[a-z0-9][a-z0-9-]*$
+     */
+  namespace?: string;
+  /** The version of the document format. This server reads version 1 and refuses any other */
+  schema_version: DashboardDocumentSchemaVersion;
+  /** The template this dashboard was copied from, for the record. Nothing is read from it again: the copy is its own dashboard */
+  template_ref?: DashboardTemplateRef;
+  /**
+     * What a person picks to point the dashboard at something
+     * @maxItems 20
+     * @nullable
+     */
+  variables?: DashboardVariable[] | null;
+  /**
+     * What the dashboard shows
+     * @maxItems 100
+     * @nullable
+     */
+  widgets?: DashboardWidget[] | null;
+};
+
+export type DashboardSummaryBody = {
+  created_at: string;
+  description?: string;
+  /** The dashboard's uuid, the stable form of its name */
+  id: string;
+  label?: string;
+  name: string;
+  /** builtin for a dashboard Omniglass ships, local for one made here (ADR-0318). Its address is /dashboards/{namespace}/{name} */
+  namespace: string;
+  /** Shipped with Omniglass and read-only */
+  official: boolean;
+  /** Goes up by one with every change to the dashboard */
+  revision: number;
+  /** The version of the document format it is written in */
+  schema_version: number;
+  updated_at: string;
+};
+
 export type DatabaseSettings = {
   /**
      * Milliseconds a query may run before the server logs it as slow (its statement's shape and duration, never its values) and counts it; 0 turns the log off
@@ -7503,6 +7846,13 @@ export type ListComponentsOutputBody = {
   next_page_token?: string;
   /** How many components matched the filters, before limit capped the page. With no filter, how many the caller may read. */
   total: number;
+};
+
+export type ListDashboardsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** @nullable */
+  dashboards: DashboardSummaryBody[] | null;
 };
 
 export type ListDependencyProposalsOutputBody = {
@@ -11814,120 +12164,6 @@ export type RunEndpointPollOutputBody = {
   took_ms: number;
 };
 
-export type ViewFilterBody = {
-  /**
-     * Components of this product (name or uuid). Component bindings only
-     * @maxLength 200
-     */
-  product?: string;
-  /**
-     * Components that are members of this system (name or uuid). Component bindings only
-     * @maxLength 200
-     */
-  system?: string;
-  /**
-     * Systems of this system type (name or uuid). System bindings only
-     * @maxLength 200
-     */
-  system_type?: string;
-};
-
-/**
- * The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope.
- */
-export type ViewBindingBodyKind = typeof ViewBindingBodyKind[keyof typeof ViewBindingBodyKind];
-
-
-export const ViewBindingBodyKind = {
-  component: 'component',
-  system: 'system',
-} as const;
-
-/**
- * The primitive read: metric and property answer one series per entity, key and instance; event and log answer rows, newest first, a page at a time
- */
-export type ViewBindingBodyPrimitive = typeof ViewBindingBodyPrimitive[keyof typeof ViewBindingBodyPrimitive];
-
-
-export const ViewBindingBodyPrimitive = {
-  metric: 'metric',
-  property: 'property',
-  event: 'event',
-  log: 'log',
-} as const;
-
-/**
- * Log bindings: only lines at this severity or more severe
- */
-export type ViewBindingBodySeverity = typeof ViewBindingBodySeverity[keyof typeof ViewBindingBodySeverity];
-
-
-export const ViewBindingBodySeverity = {
-  emergency: 'emergency',
-  alert: 'alert',
-  critical: 'critical',
-  error: 'error',
-  warning: 'warning',
-  notice: 'notice',
-  info: 'info',
-  debug: 'debug',
-} as const;
-
-export type ViewBindingBody = {
-  /** Narrows a kind selector; refused beside refs */
-  filter?: ViewFilterBody;
-  /** An absolute range's start. Give from (and optionally to), or window_seconds */
-  from?: string;
-  /**
-     * The metric, property or event type names read. Required for metric and property; unset on an event binding reads every type; refused on a log binding
-     * @maxItems 50
-     * @nullable
-     */
-  keys?: string[] | null;
-  /** The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope. */
-  kind: ViewBindingBodyKind;
-  /**
-     * An event or log page's size; 100 when unset
-     * @minimum 1
-     * @maximum 1000
-     */
-  limit?: number;
-  /**
-     * An event or log read's next_page, to read further back
-     * @maxLength 64
-     */
-  page?: string;
-  /** The primitive read: metric and property answer one series per entity, key and instance; event and log answer rows, newest first, a page at a time */
-  primitive: ViewBindingBodyPrimitive;
-  /**
-     * Literal entities, by name, uuid or dotted address. One outside the caller's scope is the same 404 as one that does not exist. Unset, the binding selects every visible entity of the kind that filter keeps
-     * @maxItems 200
-     * @nullable
-     */
-  refs?: string[] | null;
-  /** Log bindings: only lines at this severity or more severe */
-  severity?: ViewBindingBodySeverity;
-  /**
-     * Log bindings: only lines that arrived on this channel
-     * @maxLength 100
-     */
-  source?: string;
-  /**
-     * Buckets a metric or property read on an epoch-aligned grid of this width (at most 5000 buckets). An hour-multiple step reaching past the raw retention answers the older hours from the hourly trends. Unset, the raw points
-     * @minimum 1
-     * @maximum 2592000
-     */
-  step_seconds?: number;
-  /** An absolute range's end, exclusive; unset is now. Needs from */
-  to?: string;
-  /**
-     * A relative range: this many seconds back from now
-     * @minimum 1
-     * @maximum 63072000
-     */
-  window_seconds?: number;
-};
-
 export type RunViewsInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -13208,6 +13444,99 @@ export type UpdateComponentTypeInputBody = {
      * @pattern ^([a-z0-9][a-z0-9-]*)?$
      */
   stem?: string;
+};
+
+/**
+ * The version of the document format variables and widgets are written in. Required to change either
+ */
+export type UpdateDashboardInputBodySchemaVersion = typeof UpdateDashboardInputBodySchemaVersion[keyof typeof UpdateDashboardInputBodySchemaVersion];
+
+
+export const UpdateDashboardInputBodySchemaVersion = {
+  NUMBER_1: 1,
+} as const;
+
+export type UpdateDashboardInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * What the dashboard is for (empty clears it)
+     * @maxLength 2000
+     */
+  description?: string;
+  /**
+     * What people see in place of the name (empty clears it)
+     * @maxLength 200
+     */
+  label?: string;
+  /**
+     * The dashboard's revision when you read it. Required to change variables or widgets, since a list replaces the whole one stored. If the dashboard has changed since, nothing is written and the answer is a 409
+     * @minimum 1
+     */
+  revision?: number;
+  /** The version of the document format variables and widgets are written in. Required to change either */
+  schema_version?: UpdateDashboardInputBodySchemaVersion;
+  /**
+     * Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED; send ["*"] for full replacement. A field this resource does not patch is a 422 naming it
+     * @nullable
+     */
+  update_mask?: string[] | null;
+  /**
+     * The whole list of variables, replacing the one stored; an empty list clears it
+     * @maxItems 20
+     * @nullable
+     */
+  variables?: DashboardVariable[] | null;
+  /**
+     * The whole list of widgets, replacing the one stored; an empty list clears it. To change one widget, patch it by its id
+     * @maxItems 100
+     * @nullable
+     */
+  widgets?: DashboardWidget[] | null;
+};
+
+/**
+ * Settings for this type of widget, replacing all of the ones stored; an empty object clears them
+ */
+export type UpdateDashboardWidgetInputBodyOptions = {[key: string]: unknown};
+
+export type UpdateDashboardWidgetInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The query the widget reads by, replacing the one stored. Name binding in update_mask with no value here to CLEAR it */
+  binding?: ViewBindingBody;
+  /** Where it sits, all four numbers */
+  grid?: DashboardGrid;
+  /**
+     * The heading over the widget (empty clears it)
+     * @maxLength 200
+     */
+  label?: string;
+  /** Settings for this type of widget, replacing all of the ones stored; an empty object clears them */
+  options?: UpdateDashboardWidgetInputBodyOptions;
+  /**
+     * Where it comes when the widgets stack in one column, lowest first. Name stack_order in update_mask with no value here to CLEAR it back to reading order
+     * @minimum 0
+     * @maximum 10000
+     */
+  stack_order?: number;
+  /**
+     * The kind of widget that draws it
+     * @minLength 1
+     * @maxLength 64
+     * @pattern ^[a-z0-9][a-z0-9-]*$
+     */
+  type?: string;
+  /**
+     * Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (binding or stack_order back to unset); send ["*"] for full replacement. A field this resource does not patch is a 422 naming it
+     * @nullable
+     */
+  update_mask?: string[] | null;
+  /**
+     * The dashboard variable whose picks the binding reads (empty clears it)
+     * @maxLength 100
+     */
+  variable?: string;
 };
 
 export type UpdateDriverInputBody = {
@@ -21634,6 +21963,276 @@ export const renderComponentLabel = async (renderComponentLabelInputBody: NonRea
   {
     ...options,
     ...jsonRequestOptions('POST', renderComponentLabelInputBody, options?.headers)
+  }
+);}
+
+
+
+export type listDashboardResponse200 = {
+  data: ListDashboardsOutputBody
+  status: 200
+}
+
+export type listDashboardResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listDashboardResponseSuccess = (listDashboardResponse200) & {
+  headers: Headers;
+};
+export type listDashboardResponseError = (listDashboardResponseDefault) & {
+  headers: Headers;
+};
+
+export type listDashboardResponse = (listDashboardResponseSuccess | listDashboardResponseError)
+
+export const getListDashboardUrl = () => {
+
+
+
+
+  return `/dashboards`
+}
+
+/**
+ * Lists every dashboard, by name, without its variables and widgets: read one to get its whole document. Dashboards are shared by the whole install, so every reader gets the same list. Gated by dashboard:read.
+ * @summary List dashboards
+ */
+export const listDashboard = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listDashboardResponse> => {
+
+  return ogFetch<listDashboardResponse>(getListDashboardUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type createDashboardResponse201 = {
+  data: DashboardBody
+  status: 201
+}
+
+export type createDashboardResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type createDashboardResponseSuccess = (createDashboardResponse201) & {
+  headers: Headers;
+};
+export type createDashboardResponseError = (createDashboardResponseDefault) & {
+  headers: Headers;
+};
+
+export type createDashboardResponse = (createDashboardResponseSuccess | createDashboardResponseError)
+
+export const getCreateDashboardUrl = () => {
+
+
+
+
+  return `/dashboards`
+}
+
+/**
+ * Stores a new dashboard, sent whole as JSON or as YAML (Content-Type application/yaml); the answer is always JSON. A document that is not valid is a 422 that names the field of each problem. The shape is checked first and what it says second, so fixing one round can bring out another. A schema_version this server does not know is refused before anything else is read. What a binding or a variable names is not looked up, so a dashboard may name a component that does not exist yet, or one you cannot see. A taken name is a 409. Audited. Gated by dashboard:create. dashboard:create counts only from a grant over the whole install.
+ * @summary Create a dashboard
+ */
+export const createDashboard = async (dashboardDocument: NonReadonly<DashboardDocument>, options?: Parameters<typeof ogFetch>[1]): Promise<createDashboardResponse> => {
+
+  return ogFetch<createDashboardResponse>(getCreateDashboardUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', dashboardDocument, options?.headers)
+  }
+);}
+
+
+
+export type deleteDashboardResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteDashboardResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deleteDashboardResponseSuccess = (deleteDashboardResponse204) & {
+  headers: Headers;
+};
+export type deleteDashboardResponseError = (deleteDashboardResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteDashboardResponse = (deleteDashboardResponseSuccess | deleteDashboardResponseError)
+
+export const getDeleteDashboardUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/dashboards/${namespace}/${name}`
+}
+
+/**
+ * Removes a dashboard. One Omniglass ships is read-only (409). Audited. Gated by dashboard:delete. dashboard:delete counts only from a grant over the whole install. Hard delete: the row is removed.
+ * @summary Delete a dashboard
+ */
+export const deleteDashboard = async (namespace: string,
+    name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteDashboardResponse> => {
+
+  return ogFetch<deleteDashboardResponse>(getDeleteDashboardUrl(namespace,name),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type getDashboardResponse200 = {
+  data: DashboardBody
+  status: 200
+}
+
+export type getDashboardResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getDashboardResponseSuccess = (getDashboardResponse200) & {
+  headers: Headers;
+};
+export type getDashboardResponseError = (getDashboardResponseDefault) & {
+  headers: Headers;
+};
+
+export type getDashboardResponse = (getDashboardResponseSuccess | getDashboardResponseError)
+
+export const getGetDashboardUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/dashboards/${namespace}/${name}`
+}
+
+/**
+ * Returns one dashboard, whole. It holds each widget's query and none of its data, so every reader gets the same document: run a widget's binding through POST /views:run to read what your own scope reaches. Gated by dashboard:read.
+ * @summary Get a dashboard
+ */
+export const getDashboard = async (namespace: string,
+    name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getDashboardResponse> => {
+
+  return ogFetch<getDashboardResponse>(getGetDashboardUrl(namespace,name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type updateDashboardResponse200 = {
+  data: DashboardBody
+  status: 200
+}
+
+export type updateDashboardResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type updateDashboardResponseSuccess = (updateDashboardResponse200) & {
+  headers: Headers;
+};
+export type updateDashboardResponseError = (updateDashboardResponseDefault) & {
+  headers: Headers;
+};
+
+export type updateDashboardResponse = (updateDashboardResponseSuccess | updateDashboardResponseError)
+
+export const getUpdateDashboardUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/dashboards/${namespace}/${name}`
+}
+
+/**
+ * Changes a dashboard's label, description, variables or widgets, sent as JSON or as YAML. A field left out stays as it is; a list you send replaces the whole list. To replace a list, send the revision you read and the schema_version it is written in: if somebody has changed the dashboard since, nothing is written and the answer is a 409. The dashboard is checked as it would be after the change, and one that would not be valid is a 422 that names the field of each problem. Its name and template_ref are fixed at creation. One Omniglass ships is read-only (409). Audited. Gated by dashboard:update. dashboard:update counts only from a grant over the whole install.
+ * @summary Update a dashboard
+ */
+export const updateDashboard = async (namespace: string,
+    name: string,
+    updateDashboardInputBody: NonReadonly<UpdateDashboardInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<updateDashboardResponse> => {
+
+  return ogFetch<updateDashboardResponse>(getUpdateDashboardUrl(namespace,name),
+  {
+    ...options,
+    ...jsonRequestOptions('PATCH', updateDashboardInputBody, options?.headers)
+  }
+);}
+
+
+
+export type updateDashboardWidgetResponse200 = {
+  data: DashboardBody
+  status: 200
+}
+
+export type updateDashboardWidgetResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type updateDashboardWidgetResponseSuccess = (updateDashboardWidgetResponse200) & {
+  headers: Headers;
+};
+export type updateDashboardWidgetResponseError = (updateDashboardWidgetResponseDefault) & {
+  headers: Headers;
+};
+
+export type updateDashboardWidgetResponse = (updateDashboardWidgetResponseSuccess | updateDashboardWidgetResponseError)
+
+export const getUpdateDashboardWidgetUrl = (namespace: string,
+    name: string,
+    widget: string,) => {
+
+
+
+
+  return `/dashboards/${namespace}/${name}/widgets/${widget}`
+}
+
+/**
+ * Changes one widget of a dashboard by its id, sent as JSON or as YAML, and leaves every other widget alone. A field left out stays as it is, so moving a widget takes only its grid. Two people changing two widgets at once both keep their change. The answer is the whole dashboard. It needs no revision, since it replaces nothing it does not name. To add or remove a widget, send the dashboard's whole widget list. An id the dashboard does not have is a 404. One Omniglass ships is read-only (409). Audited. Gated by dashboard:update. dashboard:update counts only from a grant over the whole install.
+ * @summary Update one widget
+ */
+export const updateDashboardWidget = async (namespace: string,
+    name: string,
+    widget: string,
+    updateDashboardWidgetInputBody: NonReadonly<UpdateDashboardWidgetInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<updateDashboardWidgetResponse> => {
+
+  return ogFetch<updateDashboardWidgetResponse>(getUpdateDashboardWidgetUrl(namespace,name,widget),
+  {
+    ...options,
+    ...jsonRequestOptions('PATCH', updateDashboardWidgetInputBody, options?.headers)
   }
 );}
 
