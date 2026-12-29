@@ -741,8 +741,8 @@ export function rowMenuGroups(t: Target, c: { canAlarm: boolean; canRemove: bool
       label: "Inspect",
       items: [
         ...(origin ? [{ label: "Source", testid: "menu-source", detail: <span data-testid="menu-source-detail">{origin.summary}</span> }] : []),
-        ...(rule ? [{ label: `${rule.kind === "calculated" ? "Calc rule" : "Event rule"} ${rule.rule}`, testid: "menu-rule", onSelect: () => c.onRule(rule.kind === "calculated" ? calcRuleHref(rule.rule_id!) : ruleHref(rule.rule_id!)) }] : []),
-        { label: "History", testid: "menu-history", onSelect: c.onHistory },
+        ...(rule ? [{ label: `${rule.kind === "calculated" ? "Calc rule" : "Event rule"} ${rule.rule}`, testid: "menu-rule", reads: true, onSelect: () => c.onRule(rule.kind === "calculated" ? calcRuleHref(rule.rule_id!) : ruleHref(rule.rule_id!)) }] : []),
+        { label: "History", testid: "menu-history", reads: true, onSelect: c.onHistory },
       ],
     },
     {

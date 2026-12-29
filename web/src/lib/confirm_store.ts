@@ -20,6 +20,9 @@ export type ConfirmRequest = {
   // The confirm button's label: the verb ("Delete", "Revoke", "Discard").
   confirmLabel: string;
   tone?: ConfirmTone;
+  // Confirming changes nothing on the server (discarding what was typed), so a
+  // read-only session may (#4252).
+  reads?: boolean;
   // What else the act costs, asked of the server once, as the dialog opens
   // (#3820), or null for nothing to say. The confirm button waits for the
   // answer, so nobody confirms before the warning shows.

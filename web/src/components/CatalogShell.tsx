@@ -41,7 +41,7 @@ const CatalogShell: ParentComponent = (props) => {
 
   return (
     <div class="flex h-full flex-col gap-3 min-[1100px]:flex-row min-[1100px]:items-start min-[1100px]:gap-4">
-      <Button class="justify-between min-[1100px]:hidden" expanded={open()} controls="catalog-subrail" onClick={() => setOpen(!open())}>
+      <Button reads class="justify-between min-[1100px]:hidden" expanded={open()} controls="catalog-subrail" onClick={() => setOpen(!open())}>
         <span class="truncate">Catalog: {current()}</span>
         <ChevronDown size={14} />
       </Button>
