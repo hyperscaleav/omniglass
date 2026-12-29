@@ -189,8 +189,10 @@ access. The setting is empty by default. It is a platform setting, changed like 
   forecast yet, so it neither warns nor counts against `max_utilization`, and a ceiling on it cannot be saved; the capacity page lists it as
   not yet calibrated ([#3411](https://github.com/hyperscaleav/omniglass/issues/3411)). `max_systems`
   needs no calibration.
-- **The plan limit does not check the evaluation queue, the database pool or the server CPU.** Their
-  forecasts are hidden until they pass their accuracy check, so they neither warn nor count against
-  `max_utilization`
+- **The plan limit does not check the evaluation queue, the database pool or the server CPU.** A write
+  is not priced against your catalog, so the evaluation queue neither warns nor counts against
+  `max_utilization`, even when the capacity page shows its range
+  ([#4222](https://github.com/hyperscaleav/omniglass/issues/4222)). The database pool's and the server
+  CPU's forecasts are hidden until they pass their accuracy check, so they do not count either
   ([#3612](https://github.com/hyperscaleav/omniglass/issues/3612)). `max_systems` is unchanged.
 - **Events, closed alarms and the audit log have no retention window.** Each is kept indefinitely, but for the events of a thing nobody linked, which go with it, as above. Tracked in [#1159](https://github.com/hyperscaleav/omniglass/issues/1159), [#1339](https://github.com/hyperscaleav/omniglass/issues/1339), and [#1340](https://github.com/hyperscaleav/omniglass/issues/1340).
