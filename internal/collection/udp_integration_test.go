@@ -223,6 +223,9 @@ func TestDatagramWithNoRetriesSendsOnce(t *testing.T) {
 	if !errors.Is(err, collection.ErrNoAnswer) {
 		t.Fatalf("err = %v, want no answer", err)
 	}
+	if !collection.AnswerLost(err) {
+		t.Fatalf("err = %v, want its answer marked lost", err)
+	}
 	if r, ok := collection.Classify(err); !ok || r != collection.Timedout {
 		t.Fatalf("classify = %q, %v; want timeout", r, ok)
 	}

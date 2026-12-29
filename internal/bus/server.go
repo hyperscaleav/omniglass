@@ -1255,7 +1255,12 @@ func (s *Server) recordCommandStatus(ctx context.Context, outpost string, data [
 		slog.Warn("command execution report could not be parsed", "facility", "command", "outpost", outpost, "error", err.Error())
 		return collection.AckRefused
 	}
-	err := s.store.RecordCommandExecution(ctx, outpost, st.ID, st.Error, st.Reply)
+	var err error
+	if st.Unanswered {
+		err = s.store.RecordUnansweredExecution(ctx, outpost, st.ID, st.Error)
+	} else {
+		err = s.store.RecordCommandExecution(ctx, outpost, st.ID, st.Error, st.Reply)
+	}
 	s.request(requestCommandReport, err)
 	if err != nil {
 		slog.Warn("command execution report rejected", "facility", "command", "outpost", outpost, "command", st.ID, "error", err.Error())
@@ -1268,7 +1273,16 @@ func (s *Server) recordCommandStatus(ctx context.Context, outpost string, data [
 			// and the failure is recorded on the command in text that
 			// stores, so the operator sees why it has no reply.
 			failure := fmt.Sprintf("the execution report could not be stored: %v", err)
-			if rerr := s.store.RecordCommandExecution(ctx, outpost, st.ID, failure, ""); rerr != nil && !errors.Is(rerr, storage.ErrCommandNotDispatchedHere) {
+			// A run the outpost reported clean, or unanswered, did not
+			// fail because its report could not be stored: what is
+			// observed still decides it (#4253).
+			record := s.store.RecordUnansweredExecution
+			if st.Error != "" && !st.Unanswered {
+				record = func(ctx context.Context, name string, id int64, execErr string) error {
+					return s.store.RecordCommandExecution(ctx, name, id, execErr, "")
+				}
+			}
+			if rerr := record(ctx, outpost, st.ID, failure); rerr != nil && !errors.Is(rerr, storage.ErrCommandNotDispatchedHere) {
 				slog.Warn("command execution failure could not be recorded", "facility", "command", "outpost", outpost, "command", st.ID, "error", rerr.Error())
 				return collection.AckRefused
 			}

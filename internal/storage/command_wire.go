@@ -596,12 +596,29 @@ func (p *PG) recordCommandLatency(ctx context.Context, tx pgx.Tx, id int64, m Pl
 // the report itself (#1630): settled when the outpost carried it out, failed
 // with the masked execution error when it did not.
 //
+// An execution error fails any other command at once too (#4253): the run
+// failed, so a value that matches says nothing about it. The one exception is
+// a command whose answer was lost (RecordUnansweredExecution).
+//
 // When the binding settles from the response (ADR-0141), the reply decides
 // the command in the same transaction: a value it carries is recorded as an
 // observation of the target on the dispatched endpoint and settles or fails
 // the command against its intent; a confirmation settles it; a reply that
 // fails the binding's reading, or an execution error, fails it at once.
 func (p *PG) RecordCommandExecution(ctx context.Context, outpost string, commandID int64, execErr, reply string) error {
+	return p.recordExecution(ctx, outpost, commandID, execErr, reply, false)
+}
+
+// RecordUnansweredExecution is RecordCommandExecution for a command that went
+// out and drew no answer: nobody knows whether it ran, so on a settleable
+// command what is observed still decides it (#4253). A fire-and-forget command,
+// and one that settles from its reply, have nothing else to decide them and
+// fail as with any execution error.
+func (p *PG) RecordUnansweredExecution(ctx context.Context, outpost string, commandID int64, execErr string) error {
+	return p.recordExecution(ctx, outpost, commandID, execErr, "", true)
+}
+
+func (p *PG) recordExecution(ctx context.Context, outpost string, commandID int64, execErr, reply string, unanswered bool) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin record execution: %w", err)
@@ -662,8 +679,14 @@ func (p *PG) RecordCommandExecution(ctx context.Context, outpost string, command
 			// the report itself is the outcome (#1630).
 			r := reportOutcome(storedErr)
 			o = &r
-		} else if o, err = p.settleFromResponse(ctx, sp, commandID, ownerKind, arc, instance, commandType, endpointID, storedErr, reply); err != nil || o == nil {
+		} else if o, err = p.settleFromResponse(ctx, sp, commandID, ownerKind, arc, instance, commandType, endpointID, storedErr, reply); err != nil {
 			return err
+		} else if o == nil && storedErr != "" && !unanswered {
+			r := reportOutcome(storedErr)
+			o = &r
+		}
+		if o == nil {
+			return nil
 		}
 		o.reason = mask(o.reason)
 		now, err := dbNow(ctx, sp)
@@ -707,10 +730,10 @@ func fireAndForget(ctx context.Context, q querier, commandID int64) (bool, error
 	return !opens, nil
 }
 
-// reportOutcome is a fire-and-forget command's outcome read off its execution
-// report (#1630): carried out cleanly it settles, and an execution error
-// (already masked) fails it with that error as the reason. Either way the
-// reply decided it.
+// reportOutcome is a command's outcome read off its execution report: a
+// fire-and-forget command carried out cleanly settles (#1630), and an execution
+// error (already masked) fails any command with that error as the reason
+// (#4253). Either way the reply decided it.
 func reportOutcome(execErr string) settlementOutcome {
 	if execErr != "" {
 		return settlementOutcome{status: "failed", by: SettledByReply, reason: "the execution failed: " + execErr}
@@ -720,10 +743,8 @@ func reportOutcome(execErr string) settlementOutcome {
 
 // recordRenderFault stamps a command whose binding cannot render as executed
 // with the render error, on the endpoint it would have gone out on, so it
-// stops being redelivered and the fault is visible on the row. A
-// fire-and-forget command, which only its report could decide, is failed at
-// once with its lifecycle event (#1630); a settleable one is left to its
-// settle-check, whose observation still decides it.
+// stops being redelivered and the fault is visible on the row. It was never
+// sent, so it is failed at once with its lifecycle event (#1630, #4253).
 func (p *PG) recordRenderFault(ctx context.Context, id int64, endpointID string, fault error) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -736,18 +757,12 @@ func (p *PG) recordRenderFault(ctx context.Context, id int64, endpointID string,
 		return fmt.Errorf("storage: record render fault for command %d: %w", id, err)
 	}
 	if tag.RowsAffected() == 1 {
-		ff, err := fireAndForget(ctx, tx, id)
+		now, err := dbNow(ctx, tx)
 		if err != nil {
 			return err
 		}
-		if ff {
-			now, err := dbNow(ctx, tx)
-			if err != nil {
-				return err
-			}
-			if err := recordOutcome(ctx, tx, id, reportOutcome(storedText(fault.Error())), now); err != nil {
-				return fmt.Errorf("storage: fail command %d on its render fault: %w", id, err)
-			}
+		if err := recordOutcome(ctx, tx, id, reportOutcome(storedText(fault.Error())), now); err != nil {
+			return fmt.Errorf("storage: fail command %d on its render fault: %w", id, err)
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {

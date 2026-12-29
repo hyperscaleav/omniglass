@@ -213,7 +213,7 @@ The issue records; the wire actuates
   `${value}` is the intended value, `${arg.key}` an issue param. A substituted value carrying a
   control character is refused, so an operator's value can never smuggle a second line onto the
   device. The outpost receives a finished instruction, never a template; a binding that cannot
-  render is recorded terminal in `exec_error`.
+  render is never sent: the command fails, with the render error in `exec_error`.
 - **At-least-once, idempotent.** Each take stamps `dispatched_at`, the first `first_dispatched_at`,
   and counts `delivery_count`. A take whose report never lands is redelivered after 30 s of silence,
   and after ten minutes is no longer delivered. The outpost remembers each command's outcome by id,
@@ -260,8 +260,19 @@ The window bounds how long a command waits for its evidence, not when it may set
 - `settle: { from: response, success: { regex: ... } }`: the reply only confirms (`OK`).
 - `settle: { from: observe }`, the default: the next observation of the target decides.
 
-An execution error fails a response-settled command at once, and a sweep every few seconds judges
-each command whose window has passed, so one nothing settles reaches `timed-out` on its own.
+**A run that failed fails the command.** When the outpost reports an execution error (the connection
+was refused, the component said no, the outpost could not send it), the command is `failed` at once,
+with that error as its reason, even when the value it reads already matches
+([#4253](https://github.com/hyperscaleav/omniglass/issues/4253)). One case is left open: the command
+went out and no answer came back, so nobody knows whether it ran. Then what is observed still decides
+it. A command that settles from its reply, or one that sets nothing, has nothing else to go on, and
+fails. A command a new reading already settled before the report arrived stays `settled`.
+
+The computed settlement looks only at readings, so it can say `settled` for a command recorded
+`failed`. The recorded status is the outcome.
+
+A sweep every few seconds judges each command whose window has passed, so one nothing settles reaches
+`timed-out` on its own.
 
 **Which observation judges it** follows its
 [instance](/concepts/telemetry/properties/#the-instance-dimension-many-values-of-one-name-on-one-owner): a

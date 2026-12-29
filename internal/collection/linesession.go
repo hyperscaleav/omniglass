@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
@@ -176,6 +177,8 @@ type lineAsk struct {
 	// gone is closed when the exchange gave up without recycling the
 	// connection (a shaped timeout or abandonment): the reader drops it.
 	gone chan struct{}
+	// wrote is set once the request is on the wire (AnswerLost).
+	wrote *atomic.Bool
 }
 
 func (a *lineAsk) abandoned() bool {
@@ -369,6 +372,7 @@ func (r *reader) arm(ask lineAsk) bool {
 	// The deadline bounded this write only: a later write on the connection
 	// (a telnet negotiation reply) must not inherit it once it has passed.
 	_ = c.c.SetWriteDeadline(time.Time{})
+	ask.wrote.Store(true)
 	r.armed = &ask
 	return true
 }
@@ -429,7 +433,7 @@ func (c *lineConn) Exchange(ctx context.Context, line string, reply *driver.Repl
 		return "", fmt.Errorf("collection: line session %s: %w", c.target, c.Err())
 	default:
 	}
-	ask := lineAsk{line: line, reply: reply, timeout: timeout, answer: make(chan lineAnswer, 1), gone: make(chan struct{})}
+	ask := lineAsk{line: line, reply: reply, timeout: timeout, answer: make(chan lineAnswer, 1), gone: make(chan struct{}), wrote: &atomic.Bool{}}
 	c.asks <- ask // capacity 1, and xmu admits one ask at a time
 	// Interrupt the reader's blocked read so it takes the ask now.
 	_ = c.c.SetReadDeadline(time.Now())
@@ -438,30 +442,30 @@ func (c *lineConn) Exchange(ctx context.Context, line string, reply *driver.Repl
 	select {
 	case a := <-ask.answer:
 		if a.err != nil {
-			return "", a.err
+			return "", lostIf(ask.wrote.Load(), a.err)
 		}
 		if a.refused {
 			return "", &RefusedError{Request: line, Line: a.line}
 		}
 		return a.line, nil
 	case <-c.done:
-		return "", fmt.Errorf("collection: line session %s: %w", c.target, c.Err())
+		return "", lostIf(ask.wrote.Load(), fmt.Errorf("collection: line session %s: %w", c.target, c.Err()))
 	case <-ctx.Done():
 		if reply != nil {
 			close(ask.gone) // shaped: the late answer cannot be misrouted
-			return "", fmt.Errorf("collection: line session %s: %w", c.target, ctx.Err())
+			return "", lostAnswer{fmt.Errorf("collection: line session %s: %w", c.target, ctx.Err())}
 		}
 		// The caller gave up (its deadline or a cancel), not the device:
 		// recycled, since the reply may still come, but never recorded as
 		// the device's timeout.
 		c.fail(fmt.Errorf("exchange abandoned (%v); connection recycled", ctx.Err()))
-		return "", fmt.Errorf("collection: line session %s: %w", c.target, ctx.Err())
+		return "", lostAnswer{fmt.Errorf("collection: line session %s: %w", c.target, ctx.Err())}
 	case <-t.C:
 		if reply != nil {
 			close(ask.gone)
-			return "", fmt.Errorf("collection: line session %s: %q got no answer within %s: %w", c.target, line, timeout, ErrNoAnswer)
+			return "", lostAnswer{fmt.Errorf("collection: line session %s: %q got no answer within %s: %w", c.target, line, timeout, ErrNoAnswer)}
 		}
 		c.fail(ErrExchangeTimeout)
-		return "", fmt.Errorf("collection: line session %s: no answer within %s: %w", c.target, timeout, ErrExchangeTimeout)
+		return "", lostAnswer{fmt.Errorf("collection: line session %s: no answer within %s: %w", c.target, timeout, ErrExchangeTimeout)}
 	}
 }

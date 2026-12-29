@@ -32,6 +32,9 @@ func (f fakeStore) PendingOutpostCommands(context.Context, string) ([]storage.Co
 func (f fakeStore) RecordCommandExecution(context.Context, string, int64, string, string) error {
 	return nil
 }
+func (f fakeStore) RecordUnansweredExecution(context.Context, string, int64, string) error {
+	return nil
+}
 func (f fakeStore) SweepCommandSettlements(context.Context) error    { return nil }
 func (f fakeStore) SweepEventRules(context.Context, time.Time) error { return nil }
 func (f fakeStore) CalcTick(context.Context) (storage.CalcDrain, error) {

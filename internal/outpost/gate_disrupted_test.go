@@ -106,7 +106,7 @@ func TestADisruptiveDeliveryClosesItsHoldSetBeforeItSends(t *testing.T) {
 		disruptedProbe("t-3", "ep-3", "10.20.4.50:23"),
 	})
 	line := &gateCheckingLine{sessions: m}
-	if _, out := executeDelivery(t.Context(), &collection.Runner{Line: line}, reboot(15, 300), m); out != "" {
+	if _, out, _ := executeDelivery(t.Context(), &collection.Runner{Line: line}, reboot(15, 300), m); out != "" {
 		t.Fatalf("the reboot failed: %s", out)
 	}
 	if len(line.sent) != 1 || line.sent[0] != "REBOOT" {
@@ -140,7 +140,7 @@ func TestANonDisruptiveCommandClosesNoGate(t *testing.T) {
 	m.reconcile([]collection.TaskSpec{disruptedProbe("t-1", "ep-1", "10.20.4.40:23")})
 	d := reboot(0, 0)
 	d.Disruptive, d.HoldEndpoints, d.CommandType, d.Line = false, nil, "set-input", "SET INPUT hdmi2"
-	if _, out := executeDelivery(t.Context(), &collection.Runner{Line: &lineRecorder{}}, d, m); out != "" {
+	if _, out, _ := executeDelivery(t.Context(), &collection.Runner{Line: &lineRecorder{}}, d, m); out != "" {
 		t.Fatalf("the command failed: %s", out)
 	}
 	if r, held := m.holding("ep-1"); held {
@@ -166,7 +166,7 @@ func TestADisruptedEndpointIsQuietThenReleasedByItsOwnUpOrTheBackstop(t *testing
 	}
 
 	since := l.now
-	if _, out := executeDelivery(t.Context(), l.runner, reboot(15, 60), l.sessions); out != "" {
+	if _, out, _ := executeDelivery(t.Context(), l.runner, reboot(15, 60), l.sessions); out != "" {
 		t.Fatalf("the reboot failed: %s", out)
 	}
 	dials, pings := dialer.dials(), pinger.count()
@@ -306,7 +306,7 @@ func TestADisruptedEndpointHoldsItsPollsAndAnswersAtOnce(t *testing.T) {
 
 	named := "disrupted by reboot (command 42) since 2026-11-09T14:03:00Z"
 	line := &lineRecorder{}
-	_, out := executeDelivery(t.Context(), &collection.Runner{Line: line}, collection.CommandDelivery{
+	_, out, _ := executeDelivery(t.Context(), &collection.Runner{Line: line}, collection.CommandDelivery{
 		ID: 43, CommandType: "set-input", Transport: "tcp", Target: "10.20.4.40:23", EndpointID: "ep-1", Line: "SET INPUT hdmi2"}, l.sessions)
 	if want := "outpost: the endpoint is " + named + ", so the command was not sent"; out != want {
 		t.Fatalf("a command answered %q, want %q", out, want)

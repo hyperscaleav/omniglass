@@ -243,4 +243,8 @@ type CommandStatus struct {
 	// Reply is the device's answer to the command, which a binding that
 	// settles from the response reads on the server (ADR-0141).
 	Reply string `json:"reply,omitempty"`
+	// Unanswered says the command went out and no answer came back, so
+	// nobody knows whether it ran (AnswerLost). The server does not fail a
+	// settleable command on such an Error (#4253).
+	Unanswered bool `json:"unanswered,omitempty"`
 }

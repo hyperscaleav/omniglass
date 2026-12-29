@@ -245,7 +245,7 @@ func (r *Runner) DoHTTP(ctx context.Context, x HTTPExchange, secrets map[string]
 		}
 		var err error
 		if gen, headers, err = r.ensureLogin(ctx, x, secrets, gen, why); err != nil {
-			return HTTPAnswer{}, x, err
+			return HTTPAnswer{}, x, neverSent{err}
 		}
 		opened = true
 	}
@@ -265,7 +265,7 @@ func (r *Runner) DoHTTP(ctx context.Context, x HTTPExchange, secrets map[string]
 		}
 		s.lapse(gen)
 		if gen, headers, err = r.ensureLogin(ctx, x, secrets, gen, "the session lapsed"); err != nil {
-			return HTTPAnswer{}, sx, err
+			return HTTPAnswer{}, sx, neverSent{err}
 		}
 		opened = true
 	}

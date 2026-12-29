@@ -77,7 +77,7 @@ func TestADependentsPollsAndProbesAreHeldWhileItsUpstreamIsClosed(t *testing.T) 
 	}
 
 	line := &lineRecorder{}
-	_, out := executeDelivery(t.Context(), &collection.Runner{Line: line}, collection.CommandDelivery{
+	_, out, _ := executeDelivery(t.Context(), &collection.Runner{Line: line}, collection.CommandDelivery{
 		ID: 7, CommandType: "set-input", Transport: "tcp", Target: "10.20.4.40:23", EndpointID: "ep-1", Line: "SET INPUT hdmi2"}, l.sessions)
 	if !strings.HasPrefix(out, "outpost: the endpoint is held by upstream gateway since ") || !strings.HasSuffix(out, ", so the command was not sent") {
 		t.Fatalf("a command answered %q; want it held by upstream gateway since, unsent", out)

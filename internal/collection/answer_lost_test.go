@@ -1,0 +1,88 @@
+package collection_test
+
+import (
+	"context"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/collection"
+	"github.com/hyperscaleav/omniglass/internal/driver"
+)
+
+// closedPort is a loopback address nothing listens on.
+func closedPort(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	_ = l.Close()
+	return addr
+}
+
+// silent accepts connections and never answers.
+func silent(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var held []net.Conn
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			held = append(held, c)
+		}
+	}()
+	t.Cleanup(func() {
+		_ = l.Close()
+		<-done
+		for _, c := range held {
+			_ = c.Close()
+		}
+	})
+	return l.Addr().String()
+}
+
+// TestAnswerLost (#4253): only an exchange that went out and drew no answer
+// is lost; a refused connection, or a failure the component answered, is not.
+func TestAnswerLost(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	line := collection.NewLineExchanger()
+	_, err := line.Exchange(ctx, closedPort(t), "ON", time.Second)
+	if err == nil || collection.AnswerLost(err) {
+		t.Errorf("line, connection refused: lost = true or no error (%v)", err)
+	}
+	_, err = line.Exchange(ctx, silent(t), "ON", 200*time.Millisecond)
+	if err == nil || !collection.AnswerLost(err) {
+		t.Errorf("line, no answer: not lost (%v)", err)
+	}
+
+	post := func(target string) error {
+		_, _, err := (&collection.Runner{HTTPFetch: collection.NewHTTPFetcher()}).DoHTTP(ctx, collection.HTTPExchange{
+			Target: target, Request: driver.Request{Method: http.MethodPost, Path: "/on"}, Timeout: 500 * time.Millisecond, BodyCap: 1024}, nil)
+		return err
+	}
+	if err := post(closedPort(t)); err == nil || collection.AnswerLost(err) {
+		t.Errorf("http, connection refused: lost = true or no error (%v)", err)
+	}
+	if err := post(silent(t)); err == nil || !collection.AnswerLost(err) {
+		t.Errorf("http, no answer: not lost (%v)", err)
+	}
+	refusing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) }))
+	defer refusing.Close()
+	if err := post(strings.TrimPrefix(refusing.URL, "http://")); err != nil {
+		t.Errorf("http, a 403 is an answer: err = %v", err)
+	}
+}

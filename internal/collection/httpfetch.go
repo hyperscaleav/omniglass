@@ -372,8 +372,9 @@ type httpTransportError struct {
 	sent bool
 }
 
-func (e *httpTransportError) Error() string { return e.msg }
-func (e *httpTransportError) Unwrap() error { return e.cause }
+func (e *httpTransportError) Error() string    { return e.msg }
+func (e *httpTransportError) Unwrap() error    { return e.cause }
+func (e *httpTransportError) answerLost() bool { return e.sent }
 
 // Scrub masks every form of the credential a component could echo back in
 // its text (the password, the token, the key, the basic authorization's

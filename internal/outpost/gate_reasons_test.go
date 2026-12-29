@@ -494,7 +494,7 @@ func TestACommandToAnUnreachableEndpointAnswersAtOnce(t *testing.T) {
 	m.gates.verdict("ep-1", "r1", false, gateT0)
 	m.gates.verdict("ep-1", "r1", false, gateT0.Add(time.Second))
 	line := &lineRecorder{}
-	_, out := executeDelivery(t.Context(), &collection.Runner{Line: line}, collection.CommandDelivery{
+	_, out, _ := executeDelivery(t.Context(), &collection.Runner{Line: line}, collection.CommandDelivery{
 		ID: 1, Transport: "tcp", Target: "10.0.0.5:23", EndpointID: "ep-1", Line: "SET INPUT hdmi2"}, m)
 	if want := "outpost: the endpoint is unreachable since 2026-11-09T14:03:00Z (probe r1), so the command was not sent"; out != want {
 		t.Fatalf("outcome %q, want %q", out, want)

@@ -68,7 +68,7 @@ func TestAnHTTPCommandTakesItsCredentialFromTheWorklist(t *testing.T) {
 	runner := &collection.Runner{HTTPFetch: f}
 	d := collection.CommandDelivery{ID: 9, CommandType: "set-volume", Transport: "https", Target: "10.0.0.7:443", EndpointID: "ep-k",
 		Request: &driver.Request{Method: "POST", Path: "/api/audio/volume", Body: json.RawMessage(`{"volume":40}`)}}
-	reply, out := executeDelivery(t.Context(), runner, d, m)
+	reply, out, _ := executeDelivery(t.Context(), runner, d, m)
 	if out != "" {
 		t.Fatalf("actuation failed: %s", out)
 	}
@@ -83,20 +83,20 @@ func TestAnHTTPCommandTakesItsCredentialFromTheWorklist(t *testing.T) {
 	// A refused credential gates the endpoint at the session rung; the next
 	// command fails fast without a request.
 	f.ans = collection.HTTPAnswer{Status: 401}
-	if _, out := executeDelivery(t.Context(), runner, d, m); !strings.Contains(out, "auth") {
+	if _, out, _ := executeDelivery(t.Context(), runner, d, m); !strings.Contains(out, "auth") {
 		t.Fatalf("a 401 = %q, want the auth refusal", out)
 	}
 	if gt, ok := m.refusedAt("ep-k", rungAuthenticated); !ok || gt.rung != rungAuthenticated || gt.class != driver.ClassAuth {
 		t.Fatalf("gate = %+v %v, want auth at the session rung", gt, ok)
 	}
 	sent := len(f.sent)
-	if _, out := executeDelivery(t.Context(), runner, d, m); !strings.Contains(out, "gated") || len(f.sent) != sent {
+	if _, out, _ := executeDelivery(t.Context(), runner, d, m); !strings.Contains(out, "gated") || len(f.sent) != sent {
 		t.Fatalf("a command beneath the gate = %q, sent %d more", out, len(f.sent)-sent)
 	}
 
 	// An endpoint with no task on this outpost has no credential to send.
 	d.EndpointID = "ep-elsewhere"
-	if _, out := executeDelivery(t.Context(), runner, d, m); !strings.Contains(out, "no task") {
+	if _, out, _ := executeDelivery(t.Context(), runner, d, m); !strings.Contains(out, "no task") {
 		t.Fatalf("a command for an unknown endpoint = %q", out)
 	}
 }
@@ -111,11 +111,11 @@ func TestAnHTTPCommandIsNeverSentWhereTheWorklistDoesNotPoint(t *testing.T) {
 	runner := &collection.Runner{HTTPFetch: f}
 	d := collection.CommandDelivery{ID: 10, CommandType: "set-volume", Transport: "https", Target: "10.0.0.99:443", EndpointID: "ep-k",
 		Request: &driver.Request{Method: "POST", Path: "/api/audio/volume", Body: json.RawMessage(`{"volume":40}`)}}
-	if _, out := executeDelivery(t.Context(), runner, d, m); !strings.Contains(out, "moved") || len(f.sent) != 0 {
+	if _, out, _ := executeDelivery(t.Context(), runner, d, m); !strings.Contains(out, "moved") || len(f.sent) != 0 {
 		t.Fatalf("a delivery to another address = %q, sent %d", out, len(f.sent))
 	}
 	d.Target = ""
-	if _, out := executeDelivery(t.Context(), runner, d, m); out != "" || len(f.sent) != 1 || f.sent[0].Target != "10.0.0.7:443" {
+	if _, out, _ := executeDelivery(t.Context(), runner, d, m); out != "" || len(f.sent) != 1 || f.sent[0].Target != "10.0.0.7:443" {
 		t.Fatalf("a delivery naming no address = %q, sent %v", out, f.sent)
 	}
 }

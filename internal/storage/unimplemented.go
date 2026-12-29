@@ -612,6 +612,10 @@ func (UnimplementedGateway) PendingOutpostCommands(context.Context, string) ([]C
 func (UnimplementedGateway) RecordCommandExecution(context.Context, string, int64, string, string) error {
 	return nil
 }
+
+func (UnimplementedGateway) RecordUnansweredExecution(context.Context, string, int64, string) error {
+	return nil
+}
 func (UnimplementedGateway) SweepCommandSettlements(context.Context) error { return nil }
 func (UnimplementedGateway) GetSimImpairment(context.Context, string) (impair.Impairment, error) {
 	return impair.Impairment{}, nil

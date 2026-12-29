@@ -245,6 +245,8 @@ func TestLineSessionReal(t *testing.T) {
 		defer func() { _ = conn.Close() }()
 		if _, err := conn.Exchange(ctx, "SLOW GET INPUT", nil, 100*time.Millisecond); err == nil {
 			t.Fatal("a slow answer arrived inside a 100ms timeout")
+		} else if !collection.AnswerLost(err) {
+			t.Fatalf("err = %v, want its answer marked lost", err)
 		}
 		select {
 		case <-conn.Done():

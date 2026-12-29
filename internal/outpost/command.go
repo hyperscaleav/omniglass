@@ -35,7 +35,9 @@ const commandMemoryTTL = 15 * time.Minute
 type commandOutcome struct {
 	outcome string
 	reply   string
-	at      time.Time
+	// unanswered is collection.CommandStatus.Unanswered.
+	unanswered bool
+	at         time.Time
 }
 
 // pruneCommandMemory drops outcomes older than commandMemoryTTL: they can no
@@ -116,10 +118,10 @@ func runCommands(ctx context.Context, nc *nats.Conn, name, release string, runne
 			continue
 		}
 		o, done := st.executed[d.ID]
-		outcome, reply := o.outcome, o.reply
+		outcome, reply, unanswered := o.outcome, o.reply, o.unanswered
 		if !done {
-			reply, outcome = deliverOnLane(ctx, runner, d, sessions, pool)
-			st.executed[d.ID] = commandOutcome{outcome: outcome, reply: reply, at: now}
+			reply, outcome, unanswered = deliverOnLane(ctx, runner, d, sessions, pool)
+			st.executed[d.ID] = commandOutcome{outcome: outcome, reply: reply, unanswered: unanswered, at: now}
 			if outcome == "" {
 				slog.Info("command actuated", "facility", "command", "command", d.ID, "type", d.CommandType)
 			} else {
@@ -131,7 +133,7 @@ func runCommands(ctx context.Context, nc *nats.Conn, name, release string, runne
 				watch(w)
 			}
 		}
-		report, err := json.Marshal(collection.CommandStatus{ID: d.ID, Error: outcome, Reply: reply})
+		report, err := json.Marshal(collection.CommandStatus{ID: d.ID, Error: outcome, Reply: reply, Unanswered: unanswered})
 		if err != nil {
 			slog.Warn("command report could not be encoded", "facility", "command", "outpost", name, "command", d.ID, "error", err.Error())
 			continue
@@ -200,14 +202,14 @@ func commandLane(d collection.CommandDelivery) string {
 // operator work ahead of the scheduled tasks queued there and never beside
 // another request to the endpoint, and waits for it. With no pool it
 // actuates directly.
-func deliverOnLane(ctx context.Context, runner *collection.Runner, d collection.CommandDelivery, sessions *sessionManager, pool *lanePool) (reply, outcome string) {
-	actuate := func() { reply, outcome = executeDelivery(ctx, runner, d, sessions) }
+func deliverOnLane(ctx context.Context, runner *collection.Runner, d collection.CommandDelivery, sessions *sessionManager, pool *lanePool) (reply, outcome string, unanswered bool) {
+	actuate := func() { reply, outcome, unanswered = executeDelivery(ctx, runner, d, sessions) }
 	if pool == nil {
 		actuate()
-		return reply, outcome
+		return reply, outcome, unanswered
 	}
 	pool.do(commandLane(d), laneOperator, actuate)
-	return reply, outcome
+	return reply, outcome, unanswered
 }
 
 // commandWaits reports a command that waits a tick: an http command whose
@@ -219,7 +221,8 @@ func commandWaits(d collection.CommandDelivery, sessions *sessionManager) bool {
 }
 
 // executeDelivery actuates one rendered command over its transport, returning
-// the device's reply and the failure story (empty on success). A command on
+// the device's reply, the failure story (empty on success), and whether that
+// failure is an answer that never came (collection.AnswerLost). A command on
 // an endpoint the outpost holds a session for rides that session (#817), its
 // answer picked by the binding's reply shape; with none held it falls back
 // to a throwaway connection, unless the command is session-only (#1049), when
@@ -227,13 +230,13 @@ func commandWaits(d collection.CommandDelivery, sessions *sessionManager) bool {
 // actuation; whether the device DID it is settlement's judgment, made on the
 // server from the reply (when the binding settles from the response) or from
 // what is observed next.
-func executeDelivery(ctx context.Context, runner *collection.Runner, d collection.CommandDelivery, sessions *sessionManager) (reply, outcome string) {
+func executeDelivery(ctx context.Context, runner *collection.Runner, d collection.CommandDelivery, sessions *sessionManager) (reply, outcome string, unanswered bool) {
 	if c, closed := sessions.consult(d.EndpointID, rungResponsive, true); closed {
 		// A closed gate (#1056 ruling, #1650, #1651) fails the command fast
 		// with its most causal reason on every path, never a dial the gate
 		// says will not land. Asked here, as the endpoint's lane takes the
 		// command, so a command queued behind a reboot reads the reboot.
-		return "", commandRefusal(c)
+		return "", commandRefusal(c), false
 	}
 	if d.Disruptive {
 		// A disruptive command (#1651) closes the gate of every endpoint of
@@ -253,21 +256,21 @@ func executeDelivery(ctx context.Context, runner *collection.Runner, d collectio
 		// twice, so by default a lost reply fails it.
 		sock := sessions.datagramOf(d.EndpointID)
 		if sock == nil {
-			return "", "outpost: no udp socket is bound for endpoint " + d.EndpointID + ": " + sessions.datagramRefusal(d.EndpointID)
+			return "", "outpost: no udp socket is bound for endpoint " + d.EndpointID + ": " + sessions.datagramRefusal(d.EndpointID), false
 		}
 		ans, err := sock.Exchange(ctx, d.Line, d.Reply, sessions.datagramTimeout(d.EndpointID), d.Retries)
 		if terr, ok := collection.AsTerminal(err); ok {
 			sessions.refuseOver(d.Transport, d.EndpointID, sessions.currentFingerprint(d.EndpointID), terr)
-			return "", err.Error()
+			return "", err.Error(), collection.AnswerLost(err)
 		}
 		var refused *collection.RefusedError
 		if errors.As(err, &refused) {
-			return refused.Line, err.Error()
+			return refused.Line, err.Error(), false
 		}
 		if err != nil {
-			return "", err.Error()
+			return "", err.Error(), collection.AnswerLost(err)
 		}
-		return ans.Line, ""
+		return ans.Line, "", false
 	case collection.IsLineTransport(d.Transport):
 		if held := sessions.lookup(d.EndpointID); held != nil {
 			line, shape := d.Line, d.Reply
@@ -277,7 +280,7 @@ func executeDelivery(ctx context.Context, runner *collection.Runner, d collectio
 				// reuses one.
 				var err error
 				if line, shape, err = d.Reply.Correlated(d.Line, driver.MintCorrelation()); err != nil {
-					return "", err.Error()
+					return "", err.Error(), false
 				}
 			}
 			reply, err := held.Exchange(ctx, line, shape, 0)
@@ -285,31 +288,31 @@ func executeDelivery(ctx context.Context, runner *collection.Runner, d collectio
 			if errors.As(err, &refused) {
 				// The device answered with its refusal: the execution error
 				// carries its text, and the reply carries it too.
-				return refused.Line, err.Error()
+				return refused.Line, err.Error(), false
 			}
 			if err != nil {
-				return "", err.Error()
+				return "", err.Error(), collection.AnswerLost(err)
 			}
-			return reply, ""
+			return reply, "", false
 		}
 		if d.SessionOnly || d.Transport != "tcp" {
 			// The command rides the held session or fails: a throwaway
 			// connection would skip the auth step (#1049).
-			return "", "outpost: no session is held for endpoint " + d.EndpointID + ", and its commands ride only a held session"
+			return "", "outpost: no session is held for endpoint " + d.EndpointID + ", and its commands ride only a held session", false
 		}
 		if runner.Line == nil {
-			return "", "outpost: no line actuator wired"
+			return "", "outpost: no line actuator wired", false
 		}
 		if d.Target == "" {
-			return "", "outpost: command delivery carries no target"
+			return "", "outpost: command delivery carries no target", false
 		}
 		reply, err := runner.Line.Exchange(ctx, d.Target, d.Line, 0)
 		if err != nil {
-			return "", err.Error()
+			return "", err.Error(), collection.AnswerLost(err)
 		}
-		return reply, ""
+		return reply, "", false
 	default:
-		return "", "outpost: no actuator for transport " + d.Transport
+		return "", "outpost: no actuator for transport " + d.Transport, false
 	}
 }
 
@@ -325,25 +328,25 @@ const commandBodyCap = 64 << 10
 // a refused credential or certificate gates the endpoint, and the reply (the
 // answer's body, scrubbed of the credential) goes back for the server to
 // settle from.
-func executeHTTP(ctx context.Context, runner *collection.Runner, d collection.CommandDelivery, sessions *sessionManager) (reply, outcome string) {
+func executeHTTP(ctx context.Context, runner *collection.Runner, d collection.CommandDelivery, sessions *sessionManager) (reply, outcome string, unanswered bool) {
 	if d.Request == nil {
-		return "", "outpost: the http command delivery carries no request"
+		return "", "outpost: the http command delivery carries no request", false
 	}
 	if runner.HTTPFetch == nil {
-		return "", "outpost: no http actuator wired"
+		return "", "outpost: no http actuator wired", false
 	}
 	if gt, gated := sessions.refusedAt(d.EndpointID, rungAuthenticated); gated {
 		// Every http request carries the credential, so a refused one holds
 		// the command too (#1056 ruling), as it holds the poll.
-		return "", "outpost: the endpoint is gated: " + gt.refusal().Error()
+		return "", "outpost: the endpoint is gated: " + gt.refusal().Error(), false
 	}
 	ep, ok := sessions.httpEndpointOf(d.EndpointID)
 	if !ok {
-		return "", "outpost: endpoint " + d.EndpointID + " carries no task on this outpost, so no credential or trust for its command"
+		return "", "outpost: endpoint " + d.EndpointID + " carries no task on this outpost, so no credential or trust for its command", false
 	}
 	cred, err := driver.ResolveHTTPCredential(ep.session, ep.secrets)
 	if err != nil {
-		return "", err.Error()
+		return "", err.Error(), false
 	}
 	// The credential, the session and the trust are the worklist's, so the
 	// address is too: a delivery naming another (the endpoint moved since
@@ -351,7 +354,7 @@ func executeHTTP(ctx context.Context, runner *collection.Runner, d collection.Co
 	// with one component never rides a request to another.
 	target := ep.params.Target
 	if d.Target != "" && target != "" && d.Target != target {
-		return "", "outpost: the endpoint's address moved since this outpost last read its worklist, so the command was not sent to it"
+		return "", "outpost: the endpoint's address moved since this outpost last read its worklist, so the command was not sent to it", false
 	}
 	if target == "" {
 		target = d.Target
@@ -361,7 +364,7 @@ func executeHTTP(ctx context.Context, runner *collection.Runner, d collection.Co
 	if d.Transport == "https" {
 		trust, err := tlsTrustOf(ep.params)
 		if err != nil {
-			return "", fmt.Sprintf("outpost: %v", err)
+			return "", fmt.Sprintf("outpost: %v", err), false
 		}
 		if trust.Mode == driver.TLSModePin {
 			trust.Pin = sessions.certPinOf(ep.task)
@@ -375,14 +378,14 @@ func executeHTTP(ctx context.Context, runner *collection.Runner, d collection.Co
 		if terr, ok := collection.AsTerminal(err); ok {
 			sessions.refuseOver(d.Transport, d.EndpointID, sessions.currentFingerprint(d.EndpointID), terr)
 		}
-		return "", err.Error()
+		return "", err.Error(), collection.AnswerLost(err)
 	}
 	body := collection.Scrub(string(ans.Body), cred, sx.Redact...)
 	if judged := collection.JudgeHTTPAnswer(ans, sx); judged != nil {
 		if terr, ok := collection.AsTerminal(judged); ok {
 			sessions.refuseOver(d.Transport, d.EndpointID, sessions.currentFingerprint(d.EndpointID), terr)
 		}
-		return body, judged.Error()
+		return body, judged.Error(), false
 	}
-	return body, ""
+	return body, "", false
 }

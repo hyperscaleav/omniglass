@@ -446,7 +446,8 @@ func (c *DatagramConn) Exchange(ctx context.Context, line string, reply *driver.
 	for attempt := 1; attempt <= retries+1; attempt++ {
 		sent := time.Now()
 		if _, err := c.conn.WriteToUDP(payload, c.peerAddr()); err != nil {
-			return DatagramAnswer{}, fmt.Errorf("collection: udp send %s: %w", c.cfg.Target, err)
+			// A retry that cannot be sent leaves the earlier sends unanswered.
+			return DatagramAnswer{}, lostIf(attempt > 1, fmt.Errorf("collection: udp send %s: %w", c.cfg.Target, err))
 		}
 		t := time.NewTimer(share)
 		select {
@@ -461,10 +462,10 @@ func (c *DatagramConn) Exchange(ctx context.Context, line string, reply *driver.
 			return c.settle(line, a, DatagramAnswer{Line: a.line, RTT: time.Since(first), Attempts: attempt})
 		case <-c.done:
 			t.Stop()
-			return DatagramAnswer{}, fmt.Errorf("collection: udp %s: %w", c.cfg.Target, c.cause())
+			return DatagramAnswer{}, lostAnswer{fmt.Errorf("collection: udp %s: %w", c.cfg.Target, c.cause())}
 		case <-ctx.Done():
 			t.Stop()
-			return DatagramAnswer{}, fmt.Errorf("collection: udp %s: %w", c.cfg.Target, ctx.Err())
+			return DatagramAnswer{}, lostAnswer{fmt.Errorf("collection: udp %s: %w", c.cfg.Target, ctx.Err())}
 		case <-t.C:
 		}
 	}
@@ -522,6 +523,7 @@ type datagramTimeout struct {
 func (e *datagramTimeout) Error() string {
 	return fmt.Sprintf("collection: udp %s: %q got no answer within %s (%d sent): %v", e.target, e.line, e.timeout, e.attempts, ErrNoAnswer)
 }
-func (e *datagramTimeout) Unwrap() error   { return ErrNoAnswer }
-func (e *datagramTimeout) Timeout() bool   { return true }
-func (e *datagramTimeout) Temporary() bool { return true }
+func (e *datagramTimeout) Unwrap() error    { return ErrNoAnswer }
+func (e *datagramTimeout) answerLost() bool { return true }
+func (e *datagramTimeout) Timeout() bool    { return true }
+func (e *datagramTimeout) Temporary() bool  { return true }

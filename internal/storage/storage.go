@@ -991,6 +991,7 @@ type Gateway interface {
 	// and its execution reports.
 	PendingOutpostCommands(ctx context.Context, name string) ([]CommandDelivery, error)
 	RecordCommandExecution(ctx context.Context, name string, commandID int64, execErr, reply string) error
+	RecordUnansweredExecution(ctx context.Context, name string, commandID int64, execErr string) error
 	// SweepCommandSettlements judges issued commands whose settle window has passed.
 	SweepCommandSettlements(ctx context.Context) error
 	// EnsureMachine and SetMachineToken are the trusted lane's
