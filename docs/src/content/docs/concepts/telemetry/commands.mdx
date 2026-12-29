@@ -260,14 +260,22 @@ The window bounds how long a command waits for its evidence, not when it may set
 - `settle: { from: response, success: { regex: ... } }`: the reply only confirms (`OK`).
 - `settle: { from: observe }`, the default: the next observation of the target decides.
 
-**A run that failed fails the command.** When the outpost reports an execution error (the connection
-was refused, the component said no, the outpost could not send it), the command is `failed` at once,
-with that error as its reason, even when the value it reads already matches
-([#4253](https://github.com/hyperscaleav/omniglass/issues/4253)). One case is left open: the request
-may have run and no answer says so (the connection dropped after it was sent, a gateway answered 504,
-or a success was too long to read). Then what is observed still decides it. A command that settles
-from its reply, or one that sets nothing, has nothing else to go on, and fails. A command already
-recorded `settled` before the report arrived stays `settled`
+**A run that failed fails the command.** A command is `failed` at once, with the error as its
+reason, when we know it did not run or the component itself said no: the connection was refused, the
+component answered with a refusal (a 503 and the driver's own error line included), or the outpost
+did not send it. It fails even when the value it reads already matches
+([#4253](https://github.com/hyperscaleav/omniglass/issues/4253)).
+
+When nobody can know whether it ran, what is observed still decides it. That covers:
+
+- the request went out and no answer came back;
+- the answer was a redirect, a 502 or a 504, or a success too long to read;
+- the outpost was handed the command before and does not remember it (it restarted before it
+  reported), so this failure says nothing about the first try;
+- the outpost runs an older patch release that does not say which of these happened.
+
+A command that settles from its reply, or one that sets nothing, has nothing else to go on, and
+fails. A command already recorded `settled` before the report arrived stays `settled`
 ([ADR-4253](/developer/architecture/decisions/adr-4253/)).
 
 The computed settlement looks only at readings, so it can say `settled` for a command recorded

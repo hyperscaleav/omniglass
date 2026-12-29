@@ -90,10 +90,34 @@ func TestAnswerLost(t *testing.T) {
 	if err := post(long(http.StatusForbidden)); err == nil || collection.AnswerLost(err) {
 		t.Errorf("http, an oversize 403: lost = true or no error (%v)", err)
 	}
-	for status, want := range map[int]bool{http.StatusGatewayTimeout: true, http.StatusServiceUnavailable: false} {
+	for status, want := range map[int]bool{
+		http.StatusGatewayTimeout: true, http.StatusBadGateway: true, http.StatusServiceUnavailable: false,
+		// A redirect often follows a form post that worked.
+		http.StatusFound: true, http.StatusSeeOther: true, http.StatusForbidden: false,
+	} {
 		err := collection.JudgeHTTPAnswer(collection.HTTPAnswer{Status: status}, collection.HTTPExchange{})
 		if err == nil || collection.AnswerLost(err) != want {
 			t.Errorf("http %d: lost = %v, want %v (%v)", status, collection.AnswerLost(err), want, err)
 		}
+	}
+
+	// A component that answers past the cap and ends no line did take the
+	// line.
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	go func() {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		_, _ = c.Read(make([]byte, 64))
+		_, _ = c.Write([]byte(strings.Repeat("x", 70*1024)))
+		_ = c.Close()
+	}()
+	if _, err := line.Exchange(ctx, l.Addr().String(), "ON", 2*time.Second); err == nil || !collection.AnswerLost(err) {
+		t.Errorf("line, an answer past the cap: not lost (%v)", err)
 	}
 }

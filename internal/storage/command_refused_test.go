@@ -200,6 +200,21 @@ func TestASettleableCommandThatCannotRenderFails(t *testing.T) {
 	if status != "failed" || by != storage.SettledByReply || !strings.HasPrefix(reason, "the execution failed: ") || !strings.Contains(reason, "${arg.missing}") {
 		t.Fatalf("unrenderable = %s by %q (%q), want failed naming the render error", status, by, reason)
 	}
+
+	// Delivered before, it may have run then: a fault now proves nothing
+	// (#4253).
+	again, err := r.gw.IssueCommand(r.ctx, r.actor, "component", "broken", "set-input", "", json.RawMessage(`"hdmi2"`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, r.conn, `update command set delivery_count = 1, first_dispatched_at = now() - interval '1 minute',
+		dispatched_at = now() - interval '1 minute' where id = $1`, again.ID)
+	if _, err := r.gw.PendingOutpostCommands(r.ctx, "edge"); err != nil {
+		t.Fatal(err)
+	}
+	if status, reason, _ := commandEnd(t, r.conn, again.ID); status != "issued" {
+		t.Fatalf("unrenderable on a redelivery = %s (%q), want left to its reading", status, reason)
+	}
 }
 
 // TestALostAnswerLeavesTheReadingToDecide (#4253): nobody knows whether a
@@ -213,7 +228,7 @@ func TestALostAnswerLeavesTheReadingToDecide(t *testing.T) {
 			t.Parallel()
 			r := onRig(t)
 			id, issued := r.send(t, "set-outlet", `{"outlet": 1, "state": "on"}`, 100*time.Second)
-			if err := r.gw.RecordUnansweredExecution(context.Background(), r.outpost, id, lost); err != nil {
+			if err := r.gw.RecordUnansweredExecution(context.Background(), r.outpost, id, lost, ""); err != nil {
 				t.Fatal(err)
 			}
 			if status, reason, _ := commandEnd(t, connectDSN(t, r.dsn), id); status == "failed" {
@@ -246,5 +261,37 @@ func TestARefusalForAMissingOutletStillNamesIt(t *testing.T) {
 	want := "instance 1 missing since 2026-11-29 14:02 UTC, so its last reading does not count; the execution failed: http 400: no such outlet"
 	if status != "failed" || reason != want {
 		t.Fatalf("command = %s (%q), want failed with %q", status, reason, want)
+	}
+}
+
+// TestARedeliveryIsMarked (#4253): the outpost is told it has been handed a
+// command before, and the reply of an unanswered run is kept as evidence.
+func TestARedeliveryIsMarked(t *testing.T) {
+	t.Parallel()
+	r := onRig(t)
+	id, _ := r.issueUnsent(t, "set-outlet", `{"outlet": 1, "state": "on"}`, 100*time.Second)
+	pull := func() bool {
+		got, err := r.gw.PendingOutpostCommands(context.Background(), r.outpost)
+		if err != nil || len(got) != 1 || got[0].ID != id {
+			t.Fatalf("pull = %+v, %v, want the command", got, err)
+		}
+		return got[0].Redelivery
+	}
+	if pull() {
+		t.Error("first delivery marked a redelivery")
+	}
+	r.exec(t, `update command set dispatched_at = dispatched_at - interval '31 seconds' where id = $1`, id)
+	if !pull() {
+		t.Error("second delivery not marked")
+	}
+	if err := r.gw.RecordUnansweredExecution(context.Background(), r.outpost, id, "http 302: Found", "moved"); err != nil {
+		t.Fatal(err)
+	}
+	var reply, status string
+	if err := connectDSN(t, r.dsn).QueryRow(context.Background(), `select coalesce(reply, ''), status from command where id = $1`, id).Scan(&reply, &status); err != nil {
+		t.Fatal(err)
+	}
+	if reply != "moved" || status != "issued" {
+		t.Fatalf("reply %q, status %s, want the reply kept and the command left to its reading", reply, status)
 	}
 }

@@ -1223,6 +1223,7 @@ func (s *Server) answerCommands(ctx context.Context, outpost, release string, re
 		reply.Commands = append(reply.Commands, collection.CommandDelivery{
 			ID: d.ID, CommandType: d.CommandType, Transport: d.Transport, Target: d.Target, Line: d.Line,
 			EndpointID: d.EndpointID, Reply: d.Reply, SessionOnly: d.SessionOnly, Retries: d.Retries, Request: d.Request,
+			Redelivery: d.Redelivery,
 			Disruptive: d.Disruptive, QuietSeconds: d.QuietSeconds, HoldSeconds: d.HoldSeconds, HoldEndpoints: d.HoldEndpoints,
 			Watch: settleWatches(d.Watch),
 		})
@@ -1255,9 +1256,16 @@ func (s *Server) recordCommandStatus(ctx context.Context, outpost string, data [
 		slog.Warn("command execution report could not be parsed", "facility", "command", "outpost", outpost, "error", err.Error())
 		return collection.AckRefused
 	}
+	// A report that does not say is from an outpost that cannot tell, so an
+	// error on it proves nothing (#4253). A patch release apart still works
+	// with this server.
+	unanswered := st.Error != ""
+	if st.Unanswered != nil {
+		unanswered = *st.Unanswered
+	}
 	var err error
-	if st.Unanswered {
-		err = s.store.RecordUnansweredExecution(ctx, outpost, st.ID, st.Error)
+	if unanswered {
+		err = s.store.RecordUnansweredExecution(ctx, outpost, st.ID, st.Error, st.Reply)
 	} else {
 		err = s.store.RecordCommandExecution(ctx, outpost, st.ID, st.Error, st.Reply)
 	}
@@ -1276,8 +1284,10 @@ func (s *Server) recordCommandStatus(ctx context.Context, outpost string, data [
 			// A run the outpost reported clean, or unanswered, did not
 			// fail because its report could not be stored: what is
 			// observed still decides it (#4253).
-			record := s.store.RecordUnansweredExecution
-			if st.Error != "" && !st.Unanswered {
+			record := func(ctx context.Context, name string, id int64, execErr string) error {
+				return s.store.RecordUnansweredExecution(ctx, name, id, execErr, "")
+			}
+			if st.Error != "" && !unanswered {
 				record = func(ctx context.Context, name string, id int64, execErr string) error {
 					return s.store.RecordCommandExecution(ctx, name, id, execErr, "")
 				}

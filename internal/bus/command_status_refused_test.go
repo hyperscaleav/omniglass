@@ -26,9 +26,9 @@ func (s *reportStore) RecordCommandExecution(_ context.Context, _ string, _ int6
 	return s.fail(execErr, reply)
 }
 
-func (s *reportStore) RecordUnansweredExecution(_ context.Context, _ string, _ int64, execErr string) error {
+func (s *reportStore) RecordUnansweredExecution(_ context.Context, _ string, _ int64, execErr, reply string) error {
 	s.calls, s.unanswered = append(s.calls, execErr), append(s.unanswered, true)
-	return s.fail(execErr, "")
+	return s.fail(execErr, reply)
 }
 
 // A report the store refuses as data (a reply Postgres will not hold) never
@@ -64,10 +64,13 @@ func TestACommandReportSaysWhetherItsAnswerWasLost(t *testing.T) {
 		fail   bool
 		want   []bool
 	}{
-		"failed run":              {`{"id":7,"error":"refused"}`, false, []bool{false}},
+		"failed run":              {`{"id":7,"error":"refused","unanswered":false}`, false, []bool{false}},
 		"lost answer":             {`{"id":7,"error":"timeout","unanswered":true}`, false, []bool{true}},
-		"failed run, unstorable":  {`{"id":7,"error":"refused","reply":"x"}`, true, []bool{false, false}},
+		"failed run, unstorable":  {`{"id":7,"error":"refused","reply":"x","unanswered":false}`, true, []bool{false, false}},
 		"lost answer, unstorable": {`{"id":7,"error":"timeout","unanswered":true}`, true, []bool{true, true}},
+		// An outpost from before the field cannot say, so the reading decides.
+		"older outpost, an error":  {`{"id":7,"error":"timeout"}`, false, []bool{true}},
+		"older outpost, a success": {`{"id":7}`, false, []bool{false}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			first := true

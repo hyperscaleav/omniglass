@@ -39,8 +39,13 @@ func lostIf(sent bool, err error) error {
 }
 
 // A success the outpost could not read (an oversize body) still says the
-// component took the request (#4253).
-func (e *RequestFault) answerLost() bool { return e.Status >= 200 && e.Status < 300 }
+// component took the request (#4253). So may a redirect: many web pages
+// answer a form post that worked with one. One the driver's auth rules read
+// as a refused sign-in is a TerminalError, not this.
+func (e *RequestFault) answerLost() bool { return e.Status >= 200 && e.Status < 400 }
 
-// A 504 is a gateway that heard nothing back: the request may have run.
-func (e *RetryableAnswer) answerLost() bool { return e.Status == http.StatusGatewayTimeout }
+// A 502 or 504 is something in between that got no good answer: the request
+// may have run. A 503 is a refusal.
+func (e *RetryableAnswer) answerLost() bool {
+	return e.Status == http.StatusBadGateway || e.Status == http.StatusGatewayTimeout
+}

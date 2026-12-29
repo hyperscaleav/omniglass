@@ -55,14 +55,17 @@ func pruneCommandMemory(executed map[int64]commandOutcome, now time.Time) {
 // and whether the last pull failed, so a pull that keeps failing is logged on
 // the transition, not on every tick.
 type commandState struct {
-	executed    map[int64]commandOutcome
+	executed map[int64]commandOutcome
+	// held is each command this process was first handed and has not run
+	// yet, so its later delivery is still the first run (#4253).
+	held        map[int64]bool
 	pullFailing bool
 	// refused is the reason the last pull was refused, logged when it changes.
 	refused string
 }
 
 func newCommandState() *commandState {
-	return &commandState{executed: map[int64]commandOutcome{}}
+	return &commandState{executed: map[int64]commandOutcome{}, held: map[int64]bool{}}
 }
 
 // runCommands runs one pull-execute-report cycle. A pull failure is counted
@@ -115,12 +118,21 @@ func runCommands(ctx context.Context, nc *nats.Conn, name, release string, runne
 	}
 	for _, d := range reply.Commands {
 		if commandWaits(d, sessions) {
+			if !d.Redelivery {
+				st.held[d.ID] = true
+			}
 			continue
 		}
 		o, done := st.executed[d.ID]
 		outcome, reply, unanswered := o.outcome, o.reply, o.unanswered
 		if !done {
 			reply, outcome, unanswered = deliverOnLane(ctx, runner, d, sessions, pool)
+			// A delivery this process never held may have run before a
+			// restart, so failing now proves nothing (#4253).
+			if d.Redelivery && !st.held[d.ID] && outcome != "" {
+				unanswered = true
+			}
+			delete(st.held, d.ID)
 			st.executed[d.ID] = commandOutcome{outcome: outcome, reply: reply, unanswered: unanswered, at: now}
 			if outcome == "" {
 				slog.Info("command actuated", "facility", "command", "command", d.ID, "type", d.CommandType)
@@ -133,7 +145,7 @@ func runCommands(ctx context.Context, nc *nats.Conn, name, release string, runne
 				watch(w)
 			}
 		}
-		report, err := json.Marshal(collection.CommandStatus{ID: d.ID, Error: outcome, Reply: reply, Unanswered: unanswered})
+		report, err := json.Marshal(collection.CommandStatus{ID: d.ID, Error: outcome, Reply: reply, Unanswered: &unanswered})
 		if err != nil {
 			slog.Warn("command report could not be encoded", "facility", "command", "outpost", name, "command", d.ID, "error", err.Error())
 			continue
@@ -309,6 +321,9 @@ func executeDelivery(ctx context.Context, runner *collection.Runner, d collectio
 		reply, err := runner.Line.Exchange(ctx, d.Target, d.Line, 0)
 		if err != nil {
 			return "", err.Error(), collection.AnswerLost(err)
+		}
+		if d.Reply.Fails(reply) {
+			return reply, (&collection.RefusedError{Request: d.Line, Line: reply}).Error(), false
 		}
 		return reply, "", false
 	default:

@@ -1,10 +1,17 @@
 package outpost
 
 import (
+	"encoding/json"
 	"net"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/nats-io/nats-server/v2/server"
+	"github.com/nats-io/nats.go"
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
+	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/nettest"
 )
 
@@ -34,5 +41,108 @@ func TestADeliverySaysWhetherItsAnswerWasLost(t *testing.T) {
 	d.Target = nettest.RefusedAddr(t)
 	if _, out, lost := executeDelivery(t.Context(), runner, d, nil); out == "" || lost {
 		t.Fatalf("refused: outcome %q, unanswered %v, want a failure that never reached the component", out, lost)
+	}
+}
+
+// refusing answers every line with its refusal.
+func refusing(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = c.Read(make([]byte, 64))
+			_, _ = c.Write([]byte("-ERR busy\r\n"))
+			_ = c.Close()
+		}
+	}()
+	return l.Addr().String()
+}
+
+// TestATCPCommandWithNoHeldSessionReadsTheRefusal (#4253): the driver's
+// error shape counts on a throwaway connection as it does on a session.
+func TestATCPCommandWithNoHeldSessionReadsTheRefusal(t *testing.T) {
+	t.Parallel()
+	runner := &collection.Runner{Line: collection.NewLineExchanger()}
+	d := collection.CommandDelivery{ID: 1, CommandType: "set-input", Transport: "tcp", Target: refusing(t), Line: "SET INPUT hdmi2",
+		Reply: &driver.Reply{Prefix: "OK", Error: &driver.Match{Prefix: "-ERR"}}}
+	reply, out, lost := executeDelivery(t.Context(), runner, d, nil)
+	if reply != "-ERR busy" || !strings.Contains(out, "-ERR busy") || lost {
+		t.Fatalf("reply %q, outcome %q, unanswered %v, want the component's refusal", reply, out, lost)
+	}
+}
+
+// TestAFailureOnARedeliveryIsUnanswered (#4253): an outpost that restarted
+// forgot what it ran, so failing the second time proves nothing about the
+// first. One it remembers, or held back itself, is what it was.
+func TestAFailureOnARedeliveryIsUnanswered(t *testing.T) {
+	t.Parallel()
+	ns, err := server.NewServer(&server.Options{Host: "127.0.0.1", Port: -1, NoLog: true, NoSigs: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go ns.Start()
+	t.Cleanup(ns.Shutdown)
+	if !ns.ReadyForConnections(5 * time.Second) {
+		t.Fatal("nats-server not ready")
+	}
+	nc, err := nats.Connect(ns.ClientURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(nc.Close)
+
+	var deliver collection.CommandDelivery
+	reports := make(chan collection.CommandStatus, 1)
+	if _, err := nc.Subscribe(collection.CommandSubject("edge-9"), func(m *nats.Msg) {
+		b, _ := json.Marshal(collection.CommandPullReply{Commands: []collection.CommandDelivery{deliver}})
+		_ = m.Respond(b)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := nc.Subscribe(collection.CommandStatusSubject("edge-9"), func(m *nats.Msg) {
+		var st collection.CommandStatus
+		_ = json.Unmarshal(m.Data, &st)
+		reports <- st
+		_ = m.Respond([]byte(collection.AckOK))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	runner := &collection.Runner{Line: collection.NewLineExchanger()}
+	target := nettest.RefusedAddr(t)
+	run := func(st *commandState, id int64, again bool) bool {
+		deliver = collection.CommandDelivery{ID: id, CommandType: "set-input", Transport: "tcp", Target: target, Line: "ON", Redelivery: again}
+		runCommands(t.Context(), nc, "edge-9", "test", runner, nil, nil, st, nil, nil)
+		select {
+		case r := <-reports:
+			if r.Error == "" || r.Unanswered == nil {
+				t.Fatalf("report = %+v, want a failure that says whether it was answered", r)
+			}
+			return *r.Unanswered
+		case <-time.After(5 * time.Second):
+			t.Fatal("no report")
+			return false
+		}
+	}
+	state := newCommandState()
+	if run(state, 1, false) {
+		t.Error("first delivery: unanswered, want a failed run")
+	}
+	if run(state, 1, true) {
+		t.Error("a remembered outcome sent again: unanswered, want what it was")
+	}
+	if !run(newCommandState(), 2, true) {
+		t.Error("a redelivery this process never saw: failed, want unanswered")
+	}
+	state.held[3] = true
+	if run(state, 3, true) {
+		t.Error("a command this process held back and then ran: unanswered, want a failed run")
 	}
 }

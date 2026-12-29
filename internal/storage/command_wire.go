@@ -58,6 +58,8 @@ const commandOpensIntendedSQL = `(exists (select 1 from property pr where pr.com
 // request (templates resolved against the command's intended value and
 // params), the endpoint target it actuates over, and the transport.
 type CommandDelivery struct {
+	// Redelivery says an outpost has been handed this command before (#4253).
+	Redelivery  bool
 	ID          int64
 	CommandType string
 	Transport   string
@@ -418,7 +420,8 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 	// that pull's to deliver, not this one's (#3266).
 	kept := out[:0]
 	for _, d := range out {
-		if claimed[d.ID] {
+		if n := claimed[d.ID]; n > 0 {
+			d.Redelivery = n > 1
 			kept = append(kept, d)
 		}
 	}
@@ -480,8 +483,8 @@ type dispatch struct {
 // pulls for one outpost at once (a retry landing on a second replica) the
 // second finds the first's rows locked or already stamped and claims none of
 // them. It returns the ids this call claimed; the caller delivers only those.
-func (p *PG) markDispatched(ctx context.Context, delivered []dispatch) (map[int64]bool, error) {
-	claimed := map[int64]bool{}
+func (p *PG) markDispatched(ctx context.Context, delivered []dispatch) (map[int64]int, error) {
+	claimed := map[int64]int{}
 	if len(delivered) == 0 {
 		return claimed, nil
 	}
@@ -532,7 +535,7 @@ func (p *PG) markDispatched(ctx context.Context, delivered []dispatch) (map[int6
 				rows.Close()
 				return fmt.Errorf("storage: scan dispatched command: %w", err)
 			}
-			claimed[f.id] = true
+			claimed[f.id] = count
 			if count == 1 && platform != nil {
 				f.platform = *platform
 				firsts = append(firsts, f)
@@ -615,8 +618,8 @@ func (p *PG) RecordCommandExecution(ctx context.Context, outpost string, command
 // command what is observed still decides it (#4253). A fire-and-forget command,
 // and one that settles from its reply, have nothing else to decide them and
 // fail as with any execution error.
-func (p *PG) RecordUnansweredExecution(ctx context.Context, outpost string, commandID int64, execErr string) error {
-	return p.recordExecution(ctx, outpost, commandID, execErr, "", true)
+func (p *PG) RecordUnansweredExecution(ctx context.Context, outpost string, commandID int64, execErr, reply string) error {
+	return p.recordExecution(ctx, outpost, commandID, execErr, reply, true)
 }
 
 func (p *PG) recordExecution(ctx context.Context, outpost string, commandID int64, execErr, reply string, unanswered bool) error {
@@ -776,12 +779,24 @@ func (p *PG) recordRenderFault(ctx context.Context, id int64, endpointID string,
 		return fmt.Errorf("storage: begin render fault for command %d: %w", id, err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	tag, err := tx.Exec(ctx, `update command set executed_at = now(), exec_error = $2, dispatched_endpoint_id = $3 where id = $1 and executed_at is null`,
-		id, fault.Error(), endpointID)
-	if err != nil {
+	var delivered int
+	err = tx.QueryRow(ctx, `update command set executed_at = now(), exec_error = $2, dispatched_endpoint_id = $3
+		where id = $1 and executed_at is null returning delivery_count`,
+		id, fault.Error(), endpointID).Scan(&delivered)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("storage: record render fault for command %d: %w", id, err)
 	}
-	if tag.RowsAffected() == 1 {
+	stamped := err == nil
+	// Delivered before, it may have run then, so a command a reading can
+	// decide is left to it (#4253).
+	if stamped && delivered > 0 {
+		ff, err := fireAndForget(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		stamped = ff
+	}
+	if stamped {
 		now, err := dbNow(ctx, tx)
 		if err != nil {
 			return err

@@ -55,7 +55,7 @@ func (e *lineExchanger) Exchange(ctx context.Context, target, line string, timeo
 	answer, err := bufio.NewReader(io.LimitReader(conn, maxLineAnswer)).ReadString('\n')
 	if err != nil {
 		if len(answer) >= maxLineAnswer {
-			return "", fmt.Errorf("collection: line read %s: answer exceeded %d bytes with no terminator", target, maxLineAnswer)
+			return "", lostAnswer{fmt.Errorf("collection: line read %s: answer exceeded %d bytes with no terminator", target, maxLineAnswer)}
 		}
 		return "", lostAnswer{fmt.Errorf("collection: line read %s: %w", target, err)}
 	}

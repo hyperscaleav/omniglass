@@ -613,7 +613,7 @@ func (UnimplementedGateway) RecordCommandExecution(context.Context, string, int6
 	return nil
 }
 
-func (UnimplementedGateway) RecordUnansweredExecution(context.Context, string, int64, string) error {
+func (UnimplementedGateway) RecordUnansweredExecution(context.Context, string, int64, string, string) error {
 	return nil
 }
 func (UnimplementedGateway) SweepCommandSettlements(context.Context) error { return nil }

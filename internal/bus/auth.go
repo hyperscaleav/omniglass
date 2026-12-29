@@ -72,7 +72,7 @@ type Store interface {
 	// queue, and record its execution reports.
 	PendingOutpostCommands(ctx context.Context, name string) ([]storage.CommandDelivery, error)
 	RecordCommandExecution(ctx context.Context, name string, commandID int64, execErr, reply string) error
-	RecordUnansweredExecution(ctx context.Context, name string, commandID int64, execErr string) error
+	RecordUnansweredExecution(ctx context.Context, name string, commandID int64, execErr, reply string) error
 	SweepCommandSettlements(ctx context.Context) error
 	// SweepEventRules acts on event rule streaks held for their sustain.
 	SweepEventRules(ctx context.Context, now time.Time) error
