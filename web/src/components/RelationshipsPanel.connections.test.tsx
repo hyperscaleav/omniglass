@@ -444,6 +444,15 @@ describe("the connections on a Relationships tab", () => {
     expect(rowOf(q, "Room display", /^connected to, on port ge33/).getByTestId("port-unknown")).toBeTruthy();
   });
 
+  it("lists what is on a switch's ports in port order, not by the name of what is plugged in", async () => {
+    const q = await mount({ deps: noHosts, rels: [conn("bar-a", "power-1", "network-link", "ge10"), conn("bar-a", "display-1", "network-link", "ge2"), conn("bar-a", "panel-1", "network-link", "ge1")] });
+    expect(rows(q).map((r) => ["Name", "Relationship"].map((c) => flat(cell(r, c))))).toEqual([
+      ["Touch panel", "connected to, on port ge1"],
+      ["Room display", "connected to, on port ge2"],
+      ["Power conditioner", "connected to, on port ge10"],
+    ]);
+  });
+
   const proposal = (over: Partial<Proposal> = {}): Proposal =>
     ({
       id: uuidFor("prop-1"),

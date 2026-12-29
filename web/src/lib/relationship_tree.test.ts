@@ -91,6 +91,33 @@ describe("orderShown", () => {
     const shown = [...rows(), { ...rows()[0]!, key: "by", label: "z-platform", relies: true }];
     expect(orderShown(shown).map((r) => r.label)).toEqual(["c2", "", "Rally Bar", "z-platform", "room", "codec-1"]);
   });
+
+  // What is on this device's ports or outlets, by device name and port, as the list reads it.
+  const plugged = (name: string, port?: string, over: Partial<Relationship> = {}): Relationship =>
+    rel({ id: `${name}:${port}`, type: "connection", kind: "network-link", upstream_id: "P", upstream_port: port, downstream: name, downstream_id: name, key: undefined, value: undefined, ...over });
+  const order = (s: Partial<GridSource>) => orderShown(gridRows(from(s)).map((r) => ({ ...r, label: r.other?.name ?? "", where: "" }))).map((r) => `${r.label} ${r.on}`.trim());
+
+  it("runs what is on a device's ports in port order, counting numbers as numbers, whatever each device is called", () => {
+    expect(order({ relationships: [plugged("a", "Gi1/0/10"), plugged("b", "Gi1/0/2"), plugged("c", "Gi2/0/1"), plugged("d", "Gi1/0/1")] })).toEqual([
+      "d on port Gi1/0/1", "b on port Gi1/0/2", "a on port Gi1/0/10", "c on port Gi2/0/1",
+    ]);
+    const cord = { kind: "power-cord" } as const;
+    expect(order({ relationships: [plugged("a", "10", cord), plugged("b", "2", cord), plugged("c", "1", cord)] })).toEqual(["c from outlet 1", "b from outlet 2", "a from outlet 10"]);
+  });
+
+  it("puts two devices on one port by name, and what names no port after the ports", () => {
+    expect(order({ relationships: [plugged("a"), plugged("z", "ge1"), plugged("m", "ge1"), plugged("b", "ge2"), rel({ downstream: "aa" })] })).toEqual(["m on port ge1", "z on port ge1", "b on port ge2", "a", "aa"]);
+  });
+
+  it("keeps what feeds this device first, by name: that port is on the other one", () => {
+    const feeds = (name: string, port: string) => plugged("p", port, { id: name, upstream: name, upstream_id: name, downstream_id: "P" });
+    expect(order({ relationships: [plugged("a", "ge1"), feeds("sw-b", "ge1"), feeds("sw-a", "ge9")] })).toEqual(["sw-a port ge9", "sw-b port ge1", "a on port ge1"]);
+  });
+
+  it("runs what discovery found on its ports in port order too, after what else is pending", () => {
+    const found = (name: string, port: string) => proposal({ id: name, component: name, component_id: name, upstream_id: "P", upstream_port: port });
+    expect(order({ approvals: [approval({})], proposals: [found("a", "ge10"), found("b", "ge2")] })).toEqual(["c2", "b on port ge2", "a on port ge10"]);
+  });
 });
 
 describe("relationshipTree", () => {

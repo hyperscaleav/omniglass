@@ -612,12 +612,12 @@ after it:
 |---|---|
 | **managed by**, **manages** | A platform reports on the other one, and may pass commands on to it |
 | **scheduled by**, **schedules** | A booking service reports the bookings of a system |
-| **power from**, **power to** | One powers the other, from an outlet |
+| **powered by**, **powers** | One powers the other, from an outlet |
+| **connected to** | A cable joins the two, such as a network link or an HDMI cable, at a port when one is named |
 | **hosted by**, **hosts** | One runs on the other, such as a panel paired to a codec |
-| **path through**, **path for** | One is reached through the other, such as a network switch, at a port |
-| **signal from**, **signal to** | One needs what the other sends: media, audio or control |
 
-What is pending comes first, then what is unmatched, then what this component relies on, then the rest. A thing
+What is pending comes first, then what is unmatched, then what this component relies on, then the rest. What is
+plugged into a switch or a PDU runs in the order of its ports or outlets, so port 2 comes before port 10. A thing
 joined in two ways has a row for each. When every row is joined the same way, as on a platform, the heading says so
 once: **Manages**.
 

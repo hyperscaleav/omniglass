@@ -1,5 +1,6 @@
 import type { Approval } from "./approvals";
 import type { Dependencies, Proposal } from "./dependencies";
+import { naturalCompare } from "./instance_groups";
 import { joinRows, joinedBy, joinedWords, type Joined } from "./joined";
 import { buildPredicate, type Chip, type FilterKey } from "./predicate";
 import type { Relationship, SubjectKind } from "./relationships";
@@ -106,18 +107,27 @@ export type ShownRow = GridRow & { label: string; where: string; health?: string
 const byText = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const RANK: Record<GridState, number> = { pending: 0, unmatched: 1, linked: 2 };
 
-// orderShown puts what someone has to look at first: the pending, newest first as the
-// server lists them, then the unmatched. The links follow, what this page relies on
-// ahead of the rest, systems ahead of components, by name in each.
+// The port or outlet of this page's own that a row is on, "" for none. What feeds this
+// page names a port too, but that one is on the other end.
+const ownPort = (r: GridRow): string => (r.relies ? "" : r.on);
+
+// Port 2 ahead of port 10, and a row on no port after every row that is on one.
+const byPort = (a: string, b: string): number => (a && b ? naturalCompare(a, b) : Number(!a) - Number(!b));
+
+// orderShown puts what someone has to look at first: the pending, as the server lists
+// them, then the unmatched. What discovery found on this page's ports is the last of the
+// pending, in port order. The links follow, what this page relies on ahead of the rest,
+// systems ahead of components. What is on its ports is in port order, the rest by name.
 export function orderShown(rows: ShownRow[]): ShownRow[] {
   return rows
     .map((r, at) => ({ r, at }))
     .sort(
       (a, b) =>
         RANK[a.r.state] - RANK[b.r.state] ||
-        (a.r.state !== "linked" ? a.at - b.at : 0) ||
+        (a.r.state !== "linked" ? Number(!!ownPort(a.r)) - Number(!!ownPort(b.r)) || byPort(ownPort(a.r), ownPort(b.r)) || a.at - b.at : 0) ||
         Number(b.r.relies) - Number(a.r.relies) ||
         Number(b.r.kind === "system") - Number(a.r.kind === "system") ||
+        byPort(ownPort(a.r), ownPort(b.r)) ||
         byText.compare(a.r.label, b.r.label) ||
         byText.compare(a.r.where, b.r.where) ||
         byText.compare(a.r.other?.name ?? "", b.r.other?.name ?? "") ||
