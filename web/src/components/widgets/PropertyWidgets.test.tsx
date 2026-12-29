@@ -153,3 +153,20 @@ it("names a key once above its instances, and never says a value was seen in the
   expect(r.getAllByTestId("property-name").map((n) => n.textContent)).toEqual(["ssh", "tcp", "mode"]);
   await waitFor(() => expect(r.getAllByTestId("property-row")[1].textContent).toContain("seen 0s ago"));
 });
+
+it("opens History by the device's id, so two devices of one name stay apart", async () => {
+  const twins = () =>
+    result({
+      metric: undefined,
+      entities: [AMP, DISPLAY].map((id) => ({ id, name: "amp", kind: "component" })),
+      property: [{ entity: AMP, key: "input", instance: "", carried_in: "usbc", points: [] }],
+    });
+  const s = widgetServer(twins, facts);
+  const r = render(() => <PropertyTimeline binding={binding} options={{}} hub={s.hub} />);
+  await waitFor(() => expect(r.getAllByTestId("property-row")[0].textContent).toContain("seen 1m ago"));
+  fireEvent.keyDown(within(r.getAllByTestId("property-row")[0]).getByRole("button", { name: /Actions for amp/ }), { key: "Enter" });
+  const history = await screen.findByTestId("menu-history");
+  history.focus();
+  fireEvent.keyDown(history, { key: "Enter" });
+  await waitFor(() => expect(window.location.pathname).toBe(`/components/${AMP}`));
+});
