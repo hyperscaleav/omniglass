@@ -29,6 +29,8 @@ const [actingAs, setActingAs] = createSignal<ActingAs | null>(parseMeta(localSto
 
 // actingAs is the reactive acting-as state (null when not impersonating).
 export { actingAs };
+// startedBy is the id of who started the session that is on.
+export const startedBy = () => localStorage.getItem(REAL_USER_KEY);
 
 // endedAs is the session the server ended under this tab's last page, until
 // dismissed. Each tab notes in its own storage whom its page is drawn as, so all

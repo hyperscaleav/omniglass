@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSignal } from "solid-js";
 import { query, useBeforeLeave, useLocation, useNavigate } from "@solidjs/router";
 import { fireEvent, renderRoutes, screen, waitFor, within } from "../testing/render";
@@ -660,6 +660,130 @@ describe("a change of person in another tab", () => {
   });
 });
 
+describe("a sign-in in another tab that does not finish", () => {
+  // Another tab: its own copy of the modules over the same storage. What it
+  // writes reaches this page as the browser sends it, after the write.
+  let b: Auth;
+  let bGate: typeof import("../lib/session_gate");
+  beforeAll(async () => {
+    vi.resetModules();
+    // Not the file's mocked gate, which is this page's own.
+    vi.doUnmock("../lib/session_gate");
+    b = await import("../lib/auth");
+    bGate = await import("../lib/session_gate");
+  });
+  let stop = () => {};
+  beforeEach(() => void (stop = watchOtherTabs({ fresh: () => void fresh(), same: rejoin })));
+  afterEach(() => {
+    stop();
+    vi.restoreAllMocks();
+  });
+  // inOtherTab runs what the other tab does, and hands this page a storage event
+  // for each write. At once, not as a task: jsdom does not draw a box that a
+  // timer's event asks for (the browser specs hold the real order).
+  async function inOtherTab<T>(run: () => Promise<T>): Promise<T | undefined> {
+    const set = Storage.prototype.setItem;
+    const spy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key: string, value: string) {
+      const was = this.getItem(key);
+      set.call(this, key, value);
+      if (was !== value) window.dispatchEvent(new StorageEvent("storage", { key, newValue: value }));
+    });
+    try {
+      return await run().catch(() => undefined);
+    } finally {
+      spy.mockRestore();
+    }
+  }
+  it("is a second tab with a gate of its own", () => {
+    expect(bGate.resetGate).not.toBe(resetGate);
+  });
+  const lost = () => Promise.reject(new TypeError("Failed to fetch"));
+  const down = () => reply({ status: 503, detail: "unavailable" }, 503);
+  type Auth = typeof import("../lib/auth");
+  const password = (a: Auth) => a.useLogin()("ann", "right");
+  const carriesOn = async (server: Server) => {
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByLabelText("Name")).toHaveValue("Acme");
+    expect(localStorage.getItem("og-user")).toBe("u-ann");
+    expect(fresh).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Save"));
+    await waitFor(() => expect(server.callsTo("POST", "/vendors")).toHaveLength(1));
+  };
+
+  it.each([
+    ["a password sign-in got no answer", "POST /auth/login", lost, password],
+    ["a password sign-in got a server error", "POST /auth/login", down, password],
+    ["a guest sign-in got no answer", "POST /auth/guest", lost, (a: Auth) => a.useGuestLogin()()],
+    ["a token sign-in got no answer", "/auth/me", lost, (a: Auth) => a.useTokenLogin()("ogp_x")],
+    ["a token sign-in got a server error", "/auth/me", down, (a: Auth) => a.useTokenLogin()("ogp_x")],
+  ])("does not stop this one: %s", async (_n, route, answer, attempt) => {
+    const server = await work();
+    server.set(route, answer);
+    await inOtherTab(() => attempt(b));
+    server.set("/auth/me", () => session);
+    await carriesOn(server);
+  });
+
+  it("does not stop this one though the server cannot be reached for anything, twice", async () => {
+    const server = await work();
+    server.set("POST /auth/login", lost);
+    server.set("/auth/me", lost);
+    await inOtherTab(() => password(b));
+    await inOtherTab(() => password(b));
+    server.set("/auth/me", () => session);
+    await carriesOn(server);
+  });
+
+  it("leaves a stored token as it was", async () => {
+    const server = await work();
+    server.set("/auth/me/sessions", { sessions: [] });
+    localStorage.setItem("og-token", "ogp_mine");
+    server.set("POST /auth/login", lost);
+    await inOtherTab(() => password(b));
+    expect(localStorage.getItem("og-token")).toBe("ogp_mine");
+  });
+
+  it("stays stopped when the sign-in was taken and only the read of who it was got lost", async () => {
+    const server = await work();
+    server.set("POST /auth/login", () => reply(null, 204));
+    server.set("/auth/me", lost);
+    await inOtherTab(() => password(b));
+    await box();
+    await polled(server);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(localStorage.getItem("og-user")).toBe("");
+  });
+
+  it("stays stopped when its own session had already ended", async () => {
+    const server = await work();
+    session = null;
+    await box();
+    server.set("POST /auth/login", lost);
+    await inOtherTab(() => password(b));
+    await box();
+    await polled(server);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("stays stopped when somebody signs out while the sign-in is out", async () => {
+    const server = await work();
+    let fail!: () => void;
+    server.set("POST /auth/login", () => new Promise((_r, no) => (fail = () => no(new TypeError("Failed to fetch")))));
+    const set = vi.fn();
+    await inOtherTab(async () => {
+      const out = password(b).catch(set);
+      await waitFor(() => expect(fail).toBeDefined());
+      bGate.signedOut();
+      fail();
+      await out;
+    });
+    await box();
+    await polled(server);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(localStorage.getItem("og-user")).toBe("");
+  });
+});
+
 describe("what the other tabs are told", () => {
   const told = () => localStorage.getItem("og-user");
 
@@ -684,7 +808,7 @@ describe("what the other tabs are told", () => {
     await waitFor(() => expect(told()).toBe("u-ann"));
   });
 
-  it("stays that when the answer is lost", async () => {
+  it("stays that when the sign-in was taken and the read of who it was is lost", async () => {
     let lost = false;
     await work({ "/auth/me": () => (lost ? Promise.reject(new TypeError("Failed to fetch")) : signedIn(() => session)({ body: null })) });
     session = null;

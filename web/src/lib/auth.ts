@@ -1,8 +1,9 @@
 import { query } from "@solidjs/router";
 import { api, getToken, setToken, clearToken, throughGate, orMessage } from "../api/client";
 import { actingAs, dismissEnded, forgetImpersonation } from "./impersonation";
+import { noteTyping } from "./lost_typing";
 import { noteReadOnly } from "./read_only";
-import { NOBODY, gateTurn, loadFresh, meet, onHold, pageHeld, pagePerson, reopen, share, sharedUser, signOut, signedOut, welcome } from "./session_gate";
+import { NOBODY, gateTurn, loadFresh, meet, onHold, pageHeld, pagePerson, reopen, sharedUser, signOut, signedOut, startSignIn, welcome } from "./session_gate";
 import { listOf } from "./format";
 import { revalidated, setRead, useRead } from "./read";
 import { SHARED_LISTS, SHARED_LIST_READS } from "./shared_lists.gen";
@@ -77,7 +78,10 @@ async function readMe(): Promise<Me | null> {
   if (error) throw error;
   const me = data as Me;
   const proven = namesOne(me);
-  if (!meet(me.user.id, proven && !getToken())) return loadFresh();
+  if (!meet(me.user.id, proven && !getToken())) {
+    noteTyping();
+    return loadFresh();
+  }
   if (proven && getToken()) void ownToken().then((own) => own && gateTurn() === at && meet(me.user.id, true));
   return settled(me);
 }
@@ -131,14 +135,25 @@ async function settle(me: Me, proven: boolean, next?: string): Promise<void> {
 }
 
 // signingIn stops this browser's other tabs before a sign-in goes out. They hear
-// who it was from arrive; with no answer they stay stopped.
-async function signingIn(attempt: () => Promise<SignInResult>): Promise<SignInResult> {
-  const before = sharedUser();
-  share(NOBODY);
+// who it was from arrive, and go on if it was refused or got no answer. Once the
+// server has set a new cookie (accepted) and who it is cannot be read, they stay
+// stopped.
+async function signingIn(attempt: (accepted: () => void) => Promise<SignInResult>): Promise<SignInResult> {
+  const others = startSignIn();
   dismissEnded();
-  const r = await attempt();
-  if (!r.ok && r.refused && before && sharedUser() === NOBODY) share(before);
-  return r;
+  let cookie = false;
+  const unanswered = () => {
+    if (!cookie) others.unanswered();
+  };
+  try {
+    const r = await attempt(() => (cookie = true));
+    if (!r.ok && r.refused) others.refused();
+    else if (!r.ok) unanswered();
+    return r;
+  } catch (e) {
+    unanswered();
+    throw e;
+  }
 }
 
 // rejoin gives a stopped page back when another tab says its own person is signed
@@ -160,9 +175,7 @@ async function comeBack(): Promise<void> {
 // useLogin posts a username and password to /auth/login. On success the server
 // sets the session cookie; arrive then settles who that is.
 export function useLogin() {
-  return (username: string, password: string, next?: string): Promise<SignInResult> => signingIn(async () => {
-    // Drop any stale bearer token so it cannot shadow the new session cookie.
-    clearToken();
+  return (username: string, password: string, next?: string): Promise<SignInResult> => signingIn(async (accepted) => {
     const { error, response } = await throughGate(() => api.POST("/auth/login", { body: { username, password } }));
     if (response.status === 403) {
       // The password was correct but the account is disabled (a distinct 403).
@@ -174,6 +187,10 @@ export function useLogin() {
     if (error) {
       return { ok: false, message: NOT_REACHED };
     }
+    accepted();
+    // A stale bearer token would shadow the new session cookie. Only now: a
+    // sign-in that failed leaves the other tabs' token where it was.
+    clearToken();
     return arrive(next);
   });
 }
@@ -182,8 +199,7 @@ export function useLogin() {
 // server answers only while guest sign-in is on, setting the session cookie
 // as a password sign-in does.
 export function useGuestLogin() {
-  return (next?: string): Promise<SignInResult> => signingIn(async () => {
-    clearToken();
+  return (next?: string): Promise<SignInResult> => signingIn(async (accepted) => {
     const { error, response } = await throughGate(() => api.POST("/auth/guest", {}));
     if (response.status === 404) {
       return { ok: false, message: "Guest sign-in is off.", refused: true };
@@ -191,21 +207,28 @@ export function useGuestLogin() {
     if (error) {
       return { ok: false, message: NOT_REACHED };
     }
+    accepted();
+    clearToken();
     return arrive(next);
   });
 }
 
 // useTokenLogin stores a pasted bearer token (the optional token path) and
 // validates it by reading /auth/me; a token that did not get in is not left behind.
+// With no answer, the one that was stored before is put back.
 export function useTokenLogin() {
   return (token: string, next?: string): Promise<SignInResult> => signingIn(async () => {
+    const was = getToken();
     setToken(token.trim());
+    // Once somebody has been welcomed, the old token is not theirs.
+    const undo = () => (was && sharedUser() === NOBODY ? setToken(was) : clearToken());
     try {
       const r = await arrive(next);
-      if (!r.ok) clearToken();
+      if (!r.ok && r.refused) clearToken();
+      else if (!r.ok) undo();
       return r;
     } catch (e) {
-      clearToken();
+      undo();
       throw e;
     }
   });

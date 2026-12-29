@@ -27,12 +27,18 @@ type Phase = "in" | "leaving" | "asking" | "out";
 // a sign-out, or the start of a sign-in, until somebody has been read back.
 const USER_KEY = "og-user";
 export const NOBODY = "";
+// The latest sign-in any tab has started, and the latest one that got no answer
+// and so changed nothing (startSignIn).
+const ATTEMPT_KEY = "og-attempt";
+const UNCHANGED_KEY = "og-unchanged";
 
 let person: Person | null = null;
 let phase: Phase = "in";
 // How many times the session has changed under this page. A request carries the
 // turn it was sent on, so a refusal of an old session never shuts a new one out.
 let turn = 0;
+// Shut on another tab's word alone: the server has refused this page nothing.
+let onWord = false;
 let back = Promise.resolve();
 let release = () => {};
 let signingOut: Promise<boolean> | undefined;
@@ -70,8 +76,9 @@ function hold(held: boolean) {
   setSignInNeeded(held);
 }
 
-function shut() {
+function shut(word = false) {
   if (phase === "asking") return;
+  onWord = word;
   phase = "asking";
   place = depthNow();
   back = new Promise((r) => (release = r));
@@ -142,6 +149,7 @@ export async function refused(at: number): Promise<"again" | "over"> {
   if (signingOut) await signingOut;
   if (!person || phase === "out") return "over";
   if (at === turn) {
+    onWord = false;
     // They asked to sign out and were not told it worked. It had.
     if (phase === "leaving") {
       signedOut();
@@ -162,6 +170,8 @@ export function stillIn(at: number): void {
 export function signedOut(): void {
   phase = "out";
   turn++;
+  // A sign-in still out must not bring back who was here before.
+  localStorage.removeItem(ATTEMPT_KEY);
   share(NOBODY);
 }
 
@@ -196,6 +206,29 @@ export function share(id: string) {
   if (sharedUser() !== id) localStorage.setItem(USER_KEY, id);
 }
 
+// startSignIn stops the other tabs before a sign-in goes out: its cookie would be
+// theirs before anybody had read whose it is. What it returns puts them back.
+// refused: the server said no, and they ask it who they are. unanswered: nothing
+// came back, so nothing changed, and they go on without asking a server that may
+// not be there. A later sign-in or a sign-out takes that second one away.
+export function startSignIn(): { refused: () => void; unanswered: () => void } {
+  const before = sharedUser();
+  const id = `${Date.now()}.${Math.random()}`;
+  localStorage.setItem(ATTEMPT_KEY, id);
+  share(NOBODY);
+  const mine = () => !!before && sharedUser() === NOBODY;
+  return {
+    refused: () => {
+      if (mine()) share(before!);
+    },
+    unanswered: () => {
+      if (!mine() || localStorage.getItem(ATTEMPT_KEY) !== id) return;
+      share(before!);
+      localStorage.setItem(UNCHANGED_KEY, id);
+    },
+  };
+}
+
 // What the page does when another tab's news is that it is somebody else's
 // (fresh), or its own person's again (same). The app sets them (index.tsx).
 type Tabs = { fresh: () => void; same: () => void };
@@ -209,9 +242,9 @@ export function heed(): void {
   const id = sharedUser();
   if (!person || phase === "out" || id === null || id === person.id) return;
   if (id !== NOBODY) {
-    shut();
+    shut(true);
     tabs.fresh();
-  } else if (phase === "in") shut();
+  } else if (phase === "in") shut(true);
 }
 
 // loadFresh throws this page away. It never resolves, so nothing after it runs.
@@ -260,11 +293,15 @@ function goBackToPlace() {
 
 // watchOtherTabs follows who the other tabs say is signed in: the page stops when
 // somebody signs out in one of them, loads fresh for somebody else, and goes on for
-// the same person. A page that Back brings out of the browser's memory shut loads
+// the same person, or when a sign-in there got no answer. A page that Back brings out of the browser's memory shut loads
 // fresh. The app calls it once (index.tsx).
 export function watchOtherTabs(on: Partial<Tabs>): () => void {
   tabs = { ...alone, ...on };
   const onStorage = (e: StorageEvent) => {
+    if (e.key === UNCHANGED_KEY) {
+      if (onWord && pageHeld() && sharedUser() === person?.id) reopen();
+      return;
+    }
     if (e.key !== USER_KEY) return;
     if (pageHeld() && person && sharedUser() === person.id) tabs.same();
     else heed();
