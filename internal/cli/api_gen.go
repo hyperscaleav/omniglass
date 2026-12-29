@@ -13381,7 +13381,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "impersonate <id>",
 					Short:   "Impersonate a user (view-as or act-as)",
-					Long:    "Mints a bounded, revocable token to view as (read-only) or act as (full) the target. Gated by user:impersonate (all-scope). Refused on self, on an owner target (owners are un-impersonatable by anyone), when it would grant a capability the caller lacks (the escalation guard), from within an existing impersonation, or to an agent token.",
+					Long:    "Mints a bounded, revocable token to view as (read-only) or act as (full) the target. Gated by user:impersonate, held over the whole fleet. Refused on self, on an owner target (owners are un-impersonatable by anyone), when it would grant a capability the caller lacks (the escalation guard), from within an existing impersonation, or to an agent token.",
 					Example: "  omniglass user impersonate <id> --mode mode",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {

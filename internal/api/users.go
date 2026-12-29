@@ -719,13 +719,7 @@ func normalizeAvatar(imageB64 string) (string, error) {
 // same all-scope 403 for every name. A uuid passes straight through, and the
 // gateway decides it exactly as before.
 func (a *authenticator) resolveUserRef(ctx context.Context, ref string) (string, error) {
-	return a.resolveUserRefFor(ctx, ref, a.canListUsers(ctx))
-}
-
-// resolveUserRefFor is resolveUserRef for a route that decides for itself who may
-// address a user by name (byName).
-func (a *authenticator) resolveUserRefFor(ctx context.Context, ref string, byName bool) (string, error) {
-	if !storage.IsUUID(ref) && !byName {
+	if !storage.IsUUID(ref) && !a.canListUsers(ctx) {
 		return "", mapUserErr(storage.ErrUserForbidden)
 	}
 	id, err := a.gw.ResolveUserRef(ctx, ref)

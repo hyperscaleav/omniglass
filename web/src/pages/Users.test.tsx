@@ -418,6 +418,26 @@ describe("Users page", () => {
     expect(within(blade).queryByText("Reset password")).toBeNull();
   });
 
+  // View as and Act as take user:impersonate over the whole fleet, and an owner
+  // cannot be impersonated: the server's rules, so the kebab offers neither.
+  it.each([
+    ["an admin of the whole fleet, on a person", [">"], "Alice Ng", ["Archive", "View as", "Act as"]],
+    ["someone without the permission over the whole fleet", ["user:read:admin"], "Alice Ng", ["Archive"]],
+    ["an admin of the whole fleet, on an owner", [">"], "Fay Ounder", ["Archive"]],
+  ])("offers View as and Act as only where they work: %s", async (_, fleet_permissions, name, want) => {
+    const owner: User = { id: uuidFor("u-own"), kind: "person", active: true, person: { username: "founder", label: "Fay Ounder" }, grants: [{ id: "g0", role: "owner", scope_kind: "all" }], groups: [] };
+    await mount({ list: [...seed, owner], me: { ...me, fleet_permissions } });
+    fireEvent.click(screen.getByText(name));
+    const blade = await waitFor(() => {
+      const el = document.querySelector("aside[data-blade]");
+      if (!el) throw new Error("no blade yet");
+      return el as HTMLElement;
+    });
+    await current.settle();
+    fireEvent.click(within(blade).getByLabelText("More actions"));
+    expect(["Archive", "View as", "Act as"].filter((l) => within(blade).queryByText(l))).toEqual(want);
+  });
+
   it("resets a user's password from the kebab and confirms", async () => {
     const { server } = await mount({ over: { "POST /users/{id}:resetPassword": reply(null, 204) } });
     fireEvent.click(screen.getByText("Alice Ng"));
