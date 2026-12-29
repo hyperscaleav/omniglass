@@ -41,7 +41,11 @@ export type Call = { method: string; path: string; query: string; body: unknown 
 
 /** reply is an answer with a status other than 200. */
 export function reply(body: unknown, status = 200): Response {
-  return new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  // A 408 or a 5xx goes out as the live server sends its own: problem JSON
+  // naming one of the API's schemas, which the client takes as its refusal.
+  const error = (status === 408 || status >= 500) && typeof body === "object" && body !== null;
+  const sent = error ? { $schema: "http://localhost/api/v1/schemas/ErrorModel.json", ...body } : body;
+  return new Response(status === 204 ? null : JSON.stringify(sent), { status, headers: { "Content-Type": error ? "application/problem+json" : "application/json" } });
 }
 
 const API = "/api/v1";

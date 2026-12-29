@@ -227,7 +227,7 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
 
   **If the server does not answer**, the form says it could not be reached. Your save may or may not
   have worked (the request can arrive and the reply get lost), so check the list before you try again.
-  The same is true when a proxy in front of the server answers with its own error page. A delete or a
+  The same is true when a proxy in front of the server answers with its own page, an error page or a sign-in page. A delete or a
   test send that gets no answer says it may or may not have been removed or sent.
 
   The locked **label** is the real label, rendered by the same rule engine that will stamp it,

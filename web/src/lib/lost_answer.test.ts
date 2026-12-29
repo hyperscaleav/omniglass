@@ -26,7 +26,6 @@ const writes: [string, () => Promise<unknown>][] = [
   ["start linking", () => startSelfLink("password")],
   ["unlink my identity", () => useUnlinkSelf()("l", "password")],
   ["answer a consent", () => answerConsent({ client_id: "c" } as never, true, [])],
-  ["start View as", () => impersonate("u", "Sam", "view_as")],
 ];
 
 describe("a write that answers ok or a message, with no answer from the server", () => {
@@ -35,5 +34,15 @@ describe("a write that answers ok or a message, with no answer from the server",
   it.each(writes)("%s: says so, with care", async (_, write) => {
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
     await expect(write()).resolves.toMatchObject({ ok: false, message: expect.stringMatching(/^The server could not be reached\. This may or may not have been (saved|removed)\./) });
+  });
+});
+
+// Nothing is saved by starting one, and the page has no token to act with.
+describe("starting a View as or Act as session, with no answer from the server", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([["view_as", "View as"], ["act_as", "Act as"]] as const)("%s: says it did not start", async (mode, name) => {
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
+    await expect(impersonate("u", "Sam", mode)).resolves.toEqual({ ok: false, message: `The server could not be reached. ${name} did not start. Try again.` });
   });
 });

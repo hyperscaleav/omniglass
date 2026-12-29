@@ -29,7 +29,7 @@ export const result = (over: Partial<ViewResult> = {}): ViewResult => ({
   ...over,
 });
 
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": status < 400 ? "application/json" : "application/problem+json" } });
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(status < 500 ? body : { $schema: "http://localhost/api/v1/schemas/ErrorModel.json", ...(body as object) }), { status, headers: { "content-type": status < 400 ? "application/json" : "application/problem+json" } });
 
 export function widgetServer(answer: () => ViewResult | { status: number; detail: string }) {
   const runs: unknown[] = [];

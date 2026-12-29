@@ -91,22 +91,44 @@ const SENDS = /(\/notification-targets\/[^/]+:test|\/notifications\/[^/]+:retry|
 // DELETEs that remove nothing: clearing an alarm keeps it in history, and
 // restoring settings puts the defaults back.
 const REMOVES_NOTHING = /(\/alarms\/[^/]+|\/settings\/[^/]+)$/;
+// The POSTs that take something away.
+const REMOVES = /:(purge|revoke|revokeAll|unlink|removeTag|removeAvatar)$/;
+// A dry run says so in its own top-level field, not somewhere inside a value.
+function dryRun(body: BodyInit | null | undefined): boolean {
+  if (typeof body !== "string") return false;
+  try {
+    return (JSON.parse(body) as { validate_only?: unknown } | null)?.validate_only === true;
+  } catch {
+    return false;
+  }
+}
 function deedOf(method: string, url: string, body: BodyInit | null | undefined): Deed {
   if (method === "GET" || method === "HEAD") return null;
   const path = url.split("?")[0];
   if (SAVES_NOTHING.test(path)) return null;
-  if (typeof body === "string" && body.includes('"validate_only":true')) return null;
-  if ((method === "DELETE" && !REMOVES_NOTHING.test(path)) || path.endsWith(":purge")) return "removed";
+  if (dryRun(body)) return null;
+  if ((method === "DELETE" && !REMOVES_NOTHING.test(path)) || REMOVES.test(path)) return "removed";
   return SENDS.test(path) ? "sent" : "saved";
 }
 
-// A 502, 503 or 504 can be the server's own refusal or a proxy's page about a
-// server it got no answer from. The body tells: the server's is its problem
-// shape, JSON that names the same status. Anything else is a lost answer (#4212).
+// The server marks its own errors: problem JSON that names the status and one
+// of the API's own schemas.
+async function ownRefusal(reply: Response): Promise<boolean> {
+  if (!reply.headers.get("Content-Type")?.startsWith("application/problem+json")) return false;
+  const body = (await reply.clone().json().catch(() => null)) as { status?: unknown; $schema?: unknown } | null;
+  return body?.status === reply.status && typeof body.$schema === "string" && body.$schema.includes("/api/v1/schemas/");
+}
+
+// fromServer turns a reply that is not the server's own into a lost answer
+// (#4212). An error from 500 up, and a 408, is a refusal only with the server's
+// mark: a proxy's page says nothing about what the server did. A success is JSON,
+// an event stream or has no content; a proxy's sign-in page answers 200 too.
 async function fromServer(reply: Response): Promise<Response> {
-  if (![502, 503, 504].includes(reply.status)) return reply;
-  const body = (await reply.clone().json().catch(() => null)) as { status?: unknown } | null;
-  if (body?.status === reply.status) return reply;
+  if (reply.status === 408 || reply.status >= 500) {
+    if (await ownRefusal(reply)) return reply;
+  } else if (!reply.ok || reply.status === 204 || reply.status === 205 || /json|text\/event-stream/.test(reply.headers.get("Content-Type") ?? "")) {
+    return reply;
+  }
   throw new Error(`a ${reply.status} that is not the server's own`);
 }
 
