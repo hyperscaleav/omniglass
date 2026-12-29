@@ -773,7 +773,8 @@ the session is gone. A session ends when:
 **An ended session is refused.** Every route that needs a caller answers its token with a 401 whose
 `type` is `urn:omniglass:impersonation-ended`, whatever else the request carries, and an open live view
 closes within one heartbeat. The console then sends nothing more from that page, puts the person's own
-sign-in back, goes Home and says that the session has ended. If the server cannot be reached
+sign-in back, goes Home and says that the session has ended. Other tabs of that browser that were in the
+session load again and say so too. If the server cannot be reached
 on **Stop**, the console says so and stays in the session.
 
 ## Sessions and the self-service surface

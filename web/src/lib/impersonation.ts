@@ -12,6 +12,7 @@ const REAL_TOKEN_KEY = "og-token-real";
 const META_KEY = "og-impersonating";
 const REAL_USER_KEY = "og-user-real";
 const ENDED_KEY = "og-impersonation-ended";
+const DRAWN_KEY = "og-drawn-as";
 
 export type ActingAs = { target: string; mode: "view_as" | "act_as" };
 
@@ -29,13 +30,16 @@ const [actingAs, setActingAs] = createSignal<ActingAs | null>(parseMeta(localSto
 // actingAs is the reactive acting-as state (null when not impersonating).
 export { actingAs };
 
-// endedAs is the session the server ended under the last page, until dismissed. It
-// is read once, off this tab's own storage, so a refresh does not say it again.
+// endedAs is the session the server ended under this tab's last page, until
+// dismissed. Each tab notes in its own storage whom its page is drawn as, so all
+// that were in the session say it, whichever was told, and a refresh does not.
 const [endedAs, setEndedAs] = createSignal<ActingAs | null>(takeEnded());
 function takeEnded(): ActingAs | null {
-  const raw = sessionStorage.getItem(ENDED_KEY);
-  sessionStorage.removeItem(ENDED_KEY);
-  return parseMeta(raw);
+  const was = sessionStorage.getItem(DRAWN_KEY);
+  const now = localStorage.getItem(META_KEY);
+  if (now) sessionStorage.setItem(DRAWN_KEY, now);
+  else sessionStorage.removeItem(DRAWN_KEY);
+  return !now && was === localStorage.getItem(ENDED_KEY) ? parseMeta(was) : null;
 }
 export { endedAs };
 export const dismissEnded = () => setEndedAs(null);
@@ -59,6 +63,7 @@ export async function impersonate(
   }
   // This page is the admin's own: it sends nothing as the target.
   closePage();
+  localStorage.removeItem(ENDED_KEY);
   localStorage.setItem(REAL_TOKEN_KEY, getToken());
   localStorage.setItem(REAL_USER_KEY, pagePerson()?.id ?? "");
   // This browser's other tabs send the same token from here on, so they hear first.
@@ -98,10 +103,10 @@ export async function stopImpersonating(): Promise<{ ok: true } | { ok: false; m
 }
 
 // pageOver is the app's answer to a session the server says has ended (api/client.ts):
-// it leaves a notice for the next page and goes back to the admin's own view.
+// it leaves a notice for this browser's next pages and goes back to the admin's own view.
 export function pageOver(refused: string): void {
-  const was = actingAs();
-  if (was) sessionStorage.setItem(ENDED_KEY, JSON.stringify(was));
+  const was = localStorage.getItem(META_KEY);
+  if (was) localStorage.setItem(ENDED_KEY, was);
   wayBack(refused)();
 }
 

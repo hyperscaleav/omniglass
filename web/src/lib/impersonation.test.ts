@@ -100,6 +100,32 @@ describe("a session the server says has ended", () => {
     expect((await page()).endedAs()).toBeNull();
   });
 
+  it("is said by every tab that was in it, whichever one the server told", async () => {
+    as("view_as");
+    // Two tabs share localStorage; each has a sessionStorage of its own.
+    const other = await page();
+    const itsOwn = { ...sessionStorage };
+    sessionStorage.clear();
+    answer = () => json(ENDED, 401);
+    await settles((await page()).api.GET("/users"));
+    expect((await page()).endedAs()).toEqual({ target: "alice", mode: "view_as" });
+    sessionStorage.clear();
+    expect((await page()).endedAs()).toBeNull();
+    Object.entries(itsOwn).forEach(([k, v]) => sessionStorage.setItem(k, v as string));
+    expect(other.endedAs()).toBeNull();
+    expect((await page()).endedAs()).toEqual({ target: "alice", mode: "view_as" });
+  });
+
+  it("is not said of a later one that was stopped", async () => {
+    as("view_as");
+    answer = () => json(ENDED, 401);
+    await settles((await page()).api.GET("/users"));
+    answer = (path) => (path.endsWith(":impersonate") ? json({ token: "imp" }, 201) : new Response(null, { status: 204 }));
+    await (await page()).impersonate("u1", "alice", "view_as");
+    await (await page()).stopImpersonating();
+    expect((await page()).endedAs()).toBeNull();
+  });
+
   it("is not what any other 401 is", async () => {
     as("view_as");
     answer = () => json({ status: 401, detail: "unauthenticated" }, 401);
