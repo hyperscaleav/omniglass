@@ -1,0 +1,13 @@
+title: The server stops on a wrong role or tool name
+steps:
+  - goto: /settings
+    caption: Agent rules say what an AI agent may do without asking
+  - wait: { text: Settings }
+    caption: A settings file with a typo here used to be ignored
+  - cli:
+      run: |-
+        printf '%s\n' 'agent:' '  tools:' '    delete-componet: never' '  roles:' '    operater: {write: never}' >/tmp/s.yaml
+        OMNIGLASS_SETTINGS_FILE=/tmp/s.yaml OMNIGLASS_DATA_DIR=/tmp/d OMNIGLASS_DSN='postgres://omniglass:omniglass@db:5432/omniglass?sslmode=disable' omniglass server --lab >/dev/null
+      shows: unknown role operater
+      exits: 1
+    caption: Now the server stops and names each one, with its line
