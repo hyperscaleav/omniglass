@@ -1,3 +1,4 @@
+import { changing } from "../lib/read_only";
 import { For, Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { revalidate } from "@solidjs/router";
@@ -115,9 +116,9 @@ export default function TagAdder(props: { kind: EntityKind; name: string; canUpd
                 <span class="opacity-40">=</span>
                 <span>{row().value}</span>
                 <Show when={props.canUpdate}>
-                  <button type="button" class="ml-0.5 inline-flex opacity-60 hover:opacity-100" aria-label={`Remove ${row().key}`} onClick={() => unbind(row().key)}>
+                  <Button intent="bare" class="ml-0.5 inline-flex opacity-60 hover:opacity-100" label={`Remove ${row().key}`} onClick={() => unbind(row().key)}>
                     <X size={11} />
-                  </button>
+                  </Button>
                 </Show>
               </span>
             )}
@@ -155,9 +156,9 @@ export default function TagAdder(props: { kind: EntityKind; name: string; canUpd
                   </For>
                   <Show when={coinable()}>
                     <li>
-                      <button type="button" class="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-sm text-primary hover:bg-base-content/5" onClick={() => setCoining(true)}>
+                      <Button intent="bare" class="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-sm text-primary hover:bg-base-content/5" onClick={() => setCoining(true)}>
                         <Plus size={13} /> Create key "{keyQuery().trim()}"
-                      </button>
+                      </Button>
                     </li>
                   </Show>
                 </ul>
@@ -177,7 +178,7 @@ export default function TagAdder(props: { kind: EntityKind; name: string; canUpd
                 onInput={(e) => setPendValue(e.currentTarget.value)}
                 onFocus={() => setValueFocused(true)}
                 onBlur={() => setTimeout(() => setValueFocused(false), 150)}
-                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } else if (e.key === "Escape") resetAdd(); }}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); changing(commit)(); } else if (e.key === "Escape") resetAdd(); }}
               />
               <Show when={valueFocused() && valueOpts().length}>
                 <ul class="absolute z-30 mt-1 max-h-48 w-full overflow-auto rounded-box border border-base-300 bg-base-100 py-1 shadow-lg">
@@ -194,7 +195,7 @@ export default function TagAdder(props: { kind: EntityKind; name: string; canUpd
               </Show>
             </div>
             <Button square intent="action" icon={Check} label="Add tag" title="Add tag" disabled={busy() || !canAdd()} onClick={commit} />
-            <Button square icon={X} label="Cancel" title="Cancel" onClick={resetAdd} />
+            <Button reads square icon={X} label="Cancel" title="Cancel" onClick={resetAdd} />
           </div>
         </Show>
       </Show>

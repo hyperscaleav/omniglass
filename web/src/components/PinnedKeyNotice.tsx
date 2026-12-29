@@ -137,7 +137,7 @@ export function TrustKeyButton(props: {
       >
         {(why) => (
           <span class="tooltip tooltip-right" data-tip={why()} aria-label={why()} tabindex={0}>
-            <Button size="xs" icon={ShieldCheck} disabled>Trust this key</Button>
+            <Button reads size="xs" icon={ShieldCheck} disabled>Trust this key</Button>
           </span>
         )}
       </Show>

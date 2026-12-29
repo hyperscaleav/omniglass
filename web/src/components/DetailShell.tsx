@@ -1,3 +1,4 @@
+import { changing } from "../lib/read_only";
 import { bindSelectValue } from "../lib/selectvalue";
 import { For, Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
@@ -86,7 +87,7 @@ export function RelatedList(props: {
                 placeholder={props.add!.placeholder}
                 value={toAdd()}
                 onInput={(e) => setToAdd(e.currentTarget.value)}
-                onKeyDown={(e) => { if (e.key === "Enter" && toAdd().trim()) { e.preventDefault(); props.add!.onAdd(toAdd().trim()); setToAdd(""); } }}
+                onKeyDown={(e) => { if (e.key === "Enter" && toAdd().trim()) { e.preventDefault(); changing(props.add!.onAdd)(toAdd().trim()); setToAdd(""); } }}
               />
             }
           >

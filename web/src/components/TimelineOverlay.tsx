@@ -556,7 +556,7 @@ export default function TimelineOverlay(props: {
       <Show when={failed()}>
         <div role="alert" class="alert alert-warning alert-soft py-1 text-xs">
           <span>Some lanes could not be read.</span>
-          <Button size="xs" intent="quiet" onClick={() => void Promise.all([healthQ.refetch(), alarmsQ.refetch(), eventsQ.refetch(), logsQ.refetch(), ...commandsQ().map((q) => q.refetch())])}>
+          <Button reads size="xs" intent="quiet" onClick={() => void Promise.all([healthQ.refetch(), alarmsQ.refetch(), eventsQ.refetch(), logsQ.refetch(), ...commandsQ().map((q) => q.refetch())])}>
             Retry
           </Button>
         </div>
@@ -619,7 +619,7 @@ export default function TimelineOverlay(props: {
           hint="Each alarm raised during the range, its own row, from raise to clear (or to now while still raised), in its severity's color."
           right={
             <Show when={alarms().length > ALARM_ROWS_SHOWN}>
-              <Button size="xs" intent="quiet" onClick={() => setAllAlarms(!allAlarms())}>
+              <Button reads size="xs" intent="quiet" onClick={() => setAllAlarms(!allAlarms())}>
                 {allAlarms() ? `Newest ${ALARM_ROWS_SHOWN}` : alarmsCounted() ? `All ${alarms().length}` : "All"}
               </Button>
             </Show>
@@ -877,13 +877,13 @@ function KeyPicker(props: {
               <p class="menu-title px-1 pt-0 pb-1 text-[10.5px]">{props.suggest!.heading(props.suggest!.keys.length)}</p>
               <For each={toAdd()}>
                 {(k) => (
-                  <Button size="xs" label={`Add ${props.labelOf(k)}`} class="justify-start font-normal" onClick={() => props.onChange(addAll(props.shown, [k], props.all))}>
+                  <Button reads size="xs" label={`Add ${props.labelOf(k)}`} class="justify-start font-normal" onClick={() => props.onChange(addAll(props.shown, [k], props.all))}>
                     + <span class="truncate">{props.labelOf(k)}</span>
                     <span class="ml-auto truncate font-data text-[10px] text-faint">{k}</span>
                   </Button>
                 )}
               </For>
-              <Button size="xs" class="justify-start font-normal" disabled={toAdd().length === 0} onClick={() => props.onChange(addAll(props.shown, toAdd(), props.all))}>
+              <Button reads size="xs" class="justify-start font-normal" disabled={toAdd().length === 0} onClick={() => props.onChange(addAll(props.shown, toAdd(), props.all))}>
                 {props.suggest!.addAll}
               </Button>
             </div>
@@ -928,7 +928,7 @@ function Detail(props: {
         <span class="eyebrow">
           {s().kind === "alarm" ? "Alarm" : s().kind === "events" ? "Events" : s().kind === "logs" ? "Log lines" : "Commands"}
         </span>
-        <Button size="xs" intent="quiet" class="ml-auto" onClick={props.onClose}>
+        <Button reads size="xs" intent="quiet" class="ml-auto" onClick={props.onClose}>
           Close
         </Button>
       </div>

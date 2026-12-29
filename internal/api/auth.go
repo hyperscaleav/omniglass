@@ -1083,7 +1083,7 @@ type meOutput struct {
 		// location or system never reaches.
 		FleetPermissions []string    `json:"fleet_permissions" doc:"The permissions the caller holds on an all-scope grant, flattened like permissions. Writing fleet-wide config (an event rule) needs its permission here; a grant bounded to a location or system does not reach it. A UI hint; the server is the authority."`
 		Grants           []grantBody `json:"grants"`
-		ReadOnly         bool        `json:"read_only" doc:"True when this session can change nothing, its own profile, password, avatar and tokens included (the guest login on a public lab). The console hides the self-service writes then. A UI hint; the server refuses each write itself."`
+		ReadOnly         bool        `json:"read_only" doc:"True when this session can change nothing, its own profile, password, avatar and tokens included: a guest sign-in, or a View as session. False for Act as. The console greys every button that would change something then. A UI hint; the server refuses each write itself."`
 		Agent            string      `json:"agent,omitempty" doc:"Set when the request authenticated with an agent token: the agent acting on this user's behalf. Permissions and fleet_permissions are then the agent's, bounded by its roles and the agent ceiling."`
 	}
 }
@@ -1138,8 +1138,10 @@ func (a *authenticator) meHandler(ctx context.Context, _ *struct{}) (*meOutput, 
 		out.Body.Machine = &machineBody{Name: pr.Machine.Name}
 	}
 	out.Body.Permissions = perms.Strings()
-	// The same test authn applies before it refuses a guest's writes.
-	out.Body.ReadOnly = impersonationMode(ctx) == "" && rbac.GuestOnly(grantRoles(pr))
+	// The same two tests authn applies before it refuses a session's writes: a
+	// view-as session, or a guest signed in as itself.
+	mode := impersonationMode(ctx)
+	out.Body.ReadOnly = mode == "view_as" || (mode == "" && rbac.GuestOnly(grantRoles(pr)))
 	idx, err := a.roleIndex(ctx)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("resolve roles")

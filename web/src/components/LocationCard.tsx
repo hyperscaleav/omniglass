@@ -82,7 +82,7 @@ export default function LocationCard(props: {
           <Show when={can(me.data, "location", "update")}>
             <a href={withBase(`/locations/${p().id}?tab=configure`)} class="text-sm text-base-content/70 hover:underline">Configure location</a>
           </Show>
-          <Button size="sm" intent="quiet" onClick={() => blades.push({ kind: "location", id: p().id })}>Location details</Button>
+          <Button reads size="sm" intent="quiet" onClick={() => blades.push({ kind: "location", id: p().id })}>Location details</Button>
         </section>
       )}
     </Show>

@@ -1,3 +1,4 @@
+import { changing } from "../lib/read_only";
 import { For, Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
@@ -82,7 +83,7 @@ export default function Inbox(): JSX.Element {
       title={title}
       actions={
         <Show when={canRead()}>
-          <Button pressed={unreadOnly()} intent={unreadOnly() ? "action" : "quiet"} title={HINTS.unreadOnly} onClick={() => setUnreadOnly((v) => !v)}>
+          <Button reads pressed={unreadOnly()} intent={unreadOnly() ? "action" : "quiet"} title={HINTS.unreadOnly} onClick={() => setUnreadOnly((v) => !v)}>
             Unread only
           </Button>
           <Button icon={Check} loading={marking() === "all"} disabled={unread() === 0 || marking() !== null} onClick={() => void markAll()}>
@@ -117,7 +118,7 @@ export default function Inbox(): JSX.Element {
         <Show when={inbox.error && !inbox.data}>
           <div role="alert" class="alert alert-error alert-soft flex items-center justify-between" data-testid="inbox-error">
             <span>Could not read your inbox: {describeError(inbox.error)}</span>
-            <Button icon={RotateCcw} loading={inbox.isFetching} onClick={() => void inbox.refetch()}>Retry</Button>
+            <Button reads icon={RotateCcw} loading={inbox.isFetching} onClick={() => void inbox.refetch()}>Retry</Button>
           </div>
         </Show>
 
@@ -135,7 +136,7 @@ export default function Inbox(): JSX.Element {
               <div class="card-body items-center gap-3 p-10 text-center">
                 <span class="text-faint"><Check size={32} /></span>
                 <h2 class="text-base font-semibold">Nothing unread</h2>
-                <Button onClick={() => setUnreadOnly(false)}>Show everything</Button>
+                <Button reads onClick={() => setUnreadOnly(false)}>Show everything</Button>
               </div>
             </section>
           </Show>
@@ -153,7 +154,7 @@ export default function Inbox(): JSX.Element {
             <ul class="divide-y divide-base-300">
               <For each={entries()} keyed={(e) => e.id}>
                 {(row) => (
-                  <InboxRow entry={row()} busy={marking() === row().id} disabled={marking() !== null} onMark={() => void markOne(row())} onFollow={() => follow(row())} />
+                  <InboxRow entry={row()} busy={marking() === row().id} disabled={marking() !== null} onMark={() => void markOne(row())} onFollow={changing(() => follow(row()))} />
                 )}
               </For>
             </ul>

@@ -277,17 +277,18 @@ export default function GrantBuilder(props: {
                 <Show
                   when={c.kind !== "removed"}
                   fallback={
-                    <button type="button" class="ml-px inline-flex text-faint no-underline hover:text-success" aria-label={`Restore ${chipLabel(c.grant)}`} onClick={() => setStaged((s) => unstage(s, c.grant, same()))}>+</button>
+                    <Button reads intent="bare" class="ml-px inline-flex text-faint no-underline hover:text-success" label={`Restore ${chipLabel(c.grant)}`} onClick={() => setStaged((s) => unstage(s, c.grant, same()))}>+</Button>
                   }
                 >
-                  <button
-                    type="button"
+                  <Button
+                    reads={c.kind === "added"}
+                    intent="bare"
                     class="ml-px inline-flex text-faint hover:text-error"
-                    aria-label={`${c.kind === "added" ? "Remove staged" : "Remove"} ${chipLabel(c.grant)}`}
+                    label={`${c.kind === "added" ? "Remove staged" : "Remove"} ${chipLabel(c.grant)}`}
                     onClick={() => drop(c)}
                   >
                     <X size={13} />
-                  </button>
+                  </Button>
                 </Show>
               </Show>
             </Tooltip>
@@ -382,7 +383,7 @@ export default function GrantBuilder(props: {
             <Show when={diff().removes.length}> <span class="font-medium text-error">-{diff().removes.length} to revoke</span></Show>
           </span>
           <span class="flex-1" />
-          <Button size="xs" icon={X} onClick={resetAll} disabled={saving()}>Cancel</Button>
+          <Button reads size="xs" icon={X} onClick={resetAll} disabled={saving()}>Cancel</Button>
           <Button size="xs" intent="action" icon={Save} onClick={save} loading={saving()}>Save grants</Button>
         </div>
       </Show>

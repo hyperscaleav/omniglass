@@ -130,7 +130,7 @@ export default function Approvals(): JSX.Element {
         <Show when={items.error && !items.data}>
           <div role="alert" class="alert alert-error alert-soft flex items-center justify-between" data-testid="approvals-error">
             <span>Could not read what is pending: {describeError(items.error)}</span>
-            <Button icon={RotateCcw} loading={items.isFetching} onClick={() => void items.refetch()}>Retry</Button>
+            <Button reads icon={RotateCcw} loading={items.isFetching} onClick={() => void items.refetch()}>Retry</Button>
           </div>
         </Show>
 
@@ -145,7 +145,7 @@ export default function Approvals(): JSX.Element {
                 <InfoTip text={HINTS.empty} label="Nothing pending" />
               </div>
               <Show when={filtered()}>
-                <Button onClick={() => setParams({ kind: undefined, location: undefined, upstream: undefined }, { replace: true })}>Show everything</Button>
+                <Button reads onClick={() => setParams({ kind: undefined, location: undefined, upstream: undefined }, { replace: true })}>Show everything</Button>
               </Show>
             </div>
           </section>
