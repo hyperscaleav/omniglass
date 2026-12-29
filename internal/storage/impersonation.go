@@ -137,25 +137,26 @@ func (p *PG) EndImpersonationByToken(ctx context.Context, hash []byte) error {
 // session records who started it but not the sign-in it came from, so whatever
 // ends one of a person's sign-ins ends them all (#4251).
 func endImpersonationsBy(ctx context.Context, tx pgx.Tx, userID string) error {
-	if _, err := tx.Exec(ctx, `
-		update impersonation_session set revoked_at = now()
-		where real_actor_user_id = $1 and revoked_at is null and expires_at > now()`, userID); err != nil {
-		return fmt.Errorf("storage: end impersonations by user: %w", err)
-	}
-	return nil
+	return endImpersonationsWhere(ctx, tx, "real_actor_user_id = $1", userID)
 }
 
 // endImpersonationsOf revokes every live session a user is either side of,
 // within tx: a user who is disabled ends them for good, so enabling the user
 // again brings none back.
 func endImpersonationsOf(ctx context.Context, tx pgx.Tx, userID string) error {
-	if err := endImpersonationsBy(ctx, tx, userID); err != nil {
-		return err
-	}
+	return endImpersonationsWhere(ctx, tx, "$1 in (real_actor_user_id, target_user_id)", userID)
+}
+
+// endImpersonationsWhere locks the sessions it ends in id order, so two people
+// cut off at once, each in a session of the other's, never wait on each other.
+func endImpersonationsWhere(ctx context.Context, tx pgx.Tx, whose, userID string) error {
 	if _, err := tx.Exec(ctx, `
 		update impersonation_session set revoked_at = now()
-		where target_user_id = $1 and revoked_at is null and expires_at > now()`, userID); err != nil {
-		return fmt.Errorf("storage: end impersonations of user: %w", err)
+		where id in (
+			select id from impersonation_session
+			where `+whose+` and revoked_at is null and expires_at > now()
+			order by id for update)`, userID); err != nil {
+		return fmt.Errorf("storage: end impersonations: %w", err)
 	}
 	return nil
 }
