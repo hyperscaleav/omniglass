@@ -161,7 +161,7 @@ func registerIdentityLinkRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		if err != nil {
 			return nil, err
 		}
-		if _, err := gw.GetUser(ctx, id, a.scopeFor(ctx, "user", "read")); err != nil {
+		if _, err := gw.GetUser(ctx, id, a.directoryScope(ctx, "user")); err != nil {
 			return nil, mapUserErr(err)
 		}
 		ls, err := gw.ListIdentityLinks(ctx, id)

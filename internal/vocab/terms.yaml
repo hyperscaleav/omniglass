@@ -589,6 +589,17 @@ terms:
     permission: notification_type
     nav: /notifications
     nav_label: Notifications
+  - word: dashboard
+    plural: dashboards
+    definition: A saved set of widgets on a grid, each with the query it reads by, that everybody opens and each person reads in their own scope.
+    audience: operator
+    collection: dashboards
+    schema: DashboardBody
+    permission: dashboard
+  - word: widget
+    plural: widgets
+    definition: One part of a dashboard, such as a chart or a list of events, with its position on the grid and the query it reads by.
+    audience: operator
   - word: variable
     plural: variables
     definition: A named value set at one level of the fleet and inherited below it, written into text as $var.

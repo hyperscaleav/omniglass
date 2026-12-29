@@ -37,6 +37,9 @@ var Subsystems = []Cluster{
 		// its first adopter, though it is catalog-agnostic by design and the
 		// other catalogs carrying `official` join it here as they adopt.
 		"catalog_shadow",
+		// A dashboard (#1829) is a shared row an admin or an agent writes and
+		// nothing in the fleet points at.
+		"dashboard",
 	}},
 	{Name: "telemetry", Tables: []string{
 		"property_type", "metric_type", "metric", "metric_series", "metric_declared", "metric_trend", "metric_trend_dirty", "metric_trend_mark", "metric_block", "metric_block_mark", "property",

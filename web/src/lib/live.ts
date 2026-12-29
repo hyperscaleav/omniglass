@@ -13,6 +13,7 @@
 // web/src a timer may drive a read (polling-guard.test.ts).
 import { liveQuery } from "@solidjs/router";
 import { sendRaw } from "../api/client";
+import { onHold } from "./session_gate";
 import type { ViewBindingBody, ViewChangedEvent, ViewGoneEvent, ViewMarkEvent, ViewResetEvent, ViewRowsEvent, ViewTailBindingBody } from "../api/api.gen";
 
 type ViewBinding = ViewBindingBody;
@@ -133,6 +134,9 @@ export type ViewHubOptions = {
   // hiddenGraceMs is how long a hidden tab keeps its stream.
   hiddenGraceMs?: number;
   visibility?: Visibility;
+  // onHold tells the hub when the sign-in box opens and closes: nothing streams
+  // to a page nobody is signed in to.
+  onHold?: (fn: (held: boolean) => void) => void;
   random?: () => number;
 };
 
@@ -151,10 +155,11 @@ export class ViewHub {
   private firstEventTimer: ReturnType<typeof setTimeout> | undefined;
   private fallbackTimer: ReturnType<typeof setInterval> | undefined;
   private hiddenTimer: ReturnType<typeof setTimeout> | undefined;
-  private paused = false;
+  private hidden = false;
+  private held = false;
   private attempt = 0;
   private seq = 0;
-  private readonly o: Required<Omit<ViewHubOptions, "visibility">> & { visibility?: Visibility };
+  private readonly o: Required<Omit<ViewHubOptions, "visibility" | "onHold">> & { visibility?: Visibility };
 
   constructor(o: ViewHubOptions) {
     this.o = {
@@ -169,6 +174,11 @@ export class ViewHub {
       ...o,
     };
     o.visibility?.addEventListener("visibilitychange", () => this.onVisibility());
+    o.onHold?.((held) => {
+      this.held = held;
+      if (held) this.pause();
+      else this.resume();
+    });
   }
 
   // subscribe follows binding from cursor (its history's), and returns the
@@ -247,7 +257,7 @@ export class ViewHub {
     for (const c of this.streams) c.abort();
     this.streams = [];
     clearTimeout(this.firstEventTimer);
-    if (this.paused) return;
+    if (this.hidden || this.held) return;
     const all = [...this.entries.values()];
     const topics = [...this.topics.keys()];
     if (all.length === 0 && topics.length === 0) {
@@ -274,7 +284,7 @@ export class ViewHub {
   // startFallback refreshes every topic on a slow timer while no stream
   // delivers: the page stays roughly current, never silently frozen.
   private startFallback() {
-    if (this.fallbackTimer !== undefined || this.paused || this.topics.size === 0) return;
+    if (this.fallbackTimer !== undefined || this.hidden || this.held || this.topics.size === 0) return;
     this.fallbackTimer = setInterval(() => {
       for (const l of this.topicListeners()) l.refresh();
     }, this.o.fallbackMs);
@@ -294,20 +304,28 @@ export class ViewHub {
     clearTimeout(this.hiddenTimer);
     if (hidden) {
       this.hiddenTimer = setTimeout(() => {
-        this.paused = true;
-        clearTimeout(this.timer);
-        clearTimeout(this.firstEventTimer);
-        this.stopFallback();
-        for (const c of this.streams) c.abort();
-        this.streams = [];
+        this.hidden = true;
+        this.pause();
       }, this.o.hiddenGraceMs);
       return;
     }
-    if (this.paused) {
-      this.paused = false;
-      this.attempt = 0;
-      this.connect();
+    if (this.hidden) {
+      this.hidden = false;
+      this.resume();
     }
+  }
+
+  private pause() {
+    clearTimeout(this.timer);
+    clearTimeout(this.firstEventTimer);
+    this.stopFallback();
+    for (const c of this.streams) c.abort();
+    this.streams = [];
+  }
+
+  private resume() {
+    this.attempt = 0;
+    this.connect();
   }
 
   private path(list: Entry[], topics: string[]): string {
@@ -412,6 +430,7 @@ export function viewHub(): ViewHub {
   shared ??= new ViewHub({
     open: (url, signal) => sendRaw(url, { signal, headers: { Accept: "text/event-stream" } }),
     visibility: typeof document === "undefined" ? undefined : document,
+    onHold,
   });
   return shared;
 }

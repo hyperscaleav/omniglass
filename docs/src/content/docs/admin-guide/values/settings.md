@@ -24,6 +24,30 @@ key a variable can set, one `OMNIGLASS_SETTING__*` row per key. A scalar or a co
 can come from a variable; a keyed map (`agent.roles`, `agent.tools`) cannot, and is set in the
 settings file or the console.
 
+You can also keep settings in a YAML or JSON file, named by `OMNIGLASS_SETTINGS_FILE`, with a
+section for each namespace:
+
+```yaml
+retention:
+  metric_days: 30
+ui:
+  theme: omniglass-light
+```
+
+The server checks the file and the variables when it starts. If anything is wrong it stops, and
+lists every problem:
+
+```text
+error: server: load settings file:
+/etc/omniglass/settings.yaml: retention.metric_days: expected number >= 1
+/etc/omniglass/settings.yaml: ui.theme: expected value to be one of "omniglass-dark, omniglass-light"
+```
+
+For a name it does not know, the message gives the line number instead, and the real name when one
+is close: `ui: line 4 is not a setting here, did you mean theme?`
+
+Fix each line, or remove it to use the default, and start the server again.
+
 In the console, **Settings** shows every namespace; **Edit** opens each key for change, its save
 button writes that one key, and a notice in the corner (`ui.theme saved`) confirms the save landed. A
 refused value stays on its row, beside the field.
@@ -144,8 +168,8 @@ its utilization before and after. Today only the ingest queue has a forecast a w
 - `max_utilization`: the highest forecast utilization a write may push a queue to, by queue name
   (`ingest`, `evaluation`, `calc_tick`, `database_pool`); `1` is every worker
   busy. Only `ingest` refuses today: the others are accepted and refuse nothing, for the reasons below.
-  `outbox` has no forecast to hold a ceiling against, and `server_cpu` is not a measured queue, so a save
-  from the console, the CLI or the API that names either is refused.
+  `outbox` has no forecast to hold a ceiling against, and `server_cpu` is not a measured queue, so naming
+  either is refused.
 - `max_systems`: the most systems the install may hold.
 
 ```sh
@@ -153,9 +177,8 @@ omniglass setting update capacity --body '{"plan_limit": {"max_utilization": {"i
 omniglass setting update capacity --body '{"plan_limit": null}'    # back to no limit
 ```
 
-A plan limit can also come from the settings file. The server does not check that file's values when it starts, so
-an `outbox` entry there starts fine and refuses nothing. An environment variable cannot hold a plan limit: the server
-does not start with a variable that tries, whatever it says.
+A plan limit can also come from the settings file, where the server checks it when it starts. An environment
+variable cannot hold a plan limit: the server does not start with a variable that tries, whatever it says.
 
 A write over the limit is a `409` problem of type `plan-limit-exceeded` that names the limit, the queue
 and what the write would have brought it to, and nothing is written. A write that does not raise a queue
@@ -183,8 +206,6 @@ access. The setting is empty by default. It is a platform setting, changed like 
 
 ## Limits today
 
-- **The settings file is not checked when the server starts.** A value the console would refuse is accepted
-  there without a word ([#4189](https://github.com/hyperscaleav/omniglass/issues/4189)).
 - **The plan limit checks only the queues the unit-cost table prices.** The outbox queue has no
   forecast yet, so it neither warns nor counts against `max_utilization`, and a ceiling on it cannot be saved; the capacity page lists it as
   not yet calibrated ([#3411](https://github.com/hyperscaleav/omniglass/issues/3411)). `max_systems`

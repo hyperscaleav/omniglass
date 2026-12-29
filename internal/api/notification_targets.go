@@ -257,11 +257,11 @@ func registerNotificationTargetRoutes(api huma.API, a *authenticator, gw storage
 }
 
 // peopleUse is the caller's right over the people a target names: reading
-// the group, the user or the role directory, each its admin-tier read on an
-// all-scope grant (canReadDirectory).
+// the group or the user directory (canReadDirectory), and the roles, whose
+// admin-tier read is GET /roles's own gate, held beside an all-scope role read.
 func peopleUse(ctx context.Context, a *authenticator) storage.PeopleUse {
 	return storage.PeopleUse{Groups: a.canReadDirectory(ctx, "user_group"), Users: a.canReadDirectory(ctx, "user"),
-		Roles: a.canReadDirectory(ctx, "role")}
+		Roles: a.allows(ctx, "role", "read", "admin") && a.scopeFor(ctx, "role", "read").All}
 }
 
 // testSend builds and sends a target's synthetic message.

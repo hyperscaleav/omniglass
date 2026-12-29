@@ -1,4 +1,10 @@
 import { createSignal, onCleanup, type Accessor } from "solid-js";
+import { pageHeld } from "./session_gate";
+
+// Every clock here stands still while the sign-in box is open (#4194).
+const moves = (set: (t: number) => void) => () => {
+  if (!pageHeld()) set(Date.now());
+};
 
 // createClock is a ticking now (#934): the current time, re-read every
 // `every` milliseconds for the life of the owning component. An age read
@@ -7,7 +13,7 @@ import { createSignal, onCleanup, type Accessor } from "solid-js";
 // leaves its last answer standing, so only the clock can say it is old.
 export function createClock(every: number): Accessor<number> {
   const [now, setNow] = createSignal(Date.now());
-  const id = setInterval(() => setNow(Date.now()), every);
+  const id = setInterval(moves(setNow), every);
   onCleanup(() => clearInterval(id));
   return now;
 }
@@ -24,10 +30,11 @@ export const CLOCK_TICK_MS = 1_000;
 export function createMinuteClock(): Accessor<number> {
   const [now, setNow] = createSignal(Date.now());
   let id: ReturnType<typeof setTimeout>;
+  const move = moves(setNow);
   const arm = () => {
     const t = Date.now();
     id = setTimeout(() => {
-      setNow(Date.now());
+      move();
       arm();
     }, (Math.floor(t / 60_000) + 1) * 60_000 - t + 1);
   };

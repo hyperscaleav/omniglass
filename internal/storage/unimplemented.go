@@ -1553,6 +1553,20 @@ func (UnimplementedGateway) PreviewNotificationType(context.Context, string, str
 	return nil, ErrNotificationTypeNotFound
 }
 
+func (UnimplementedGateway) ListDashboards(context.Context) ([]Dashboard, error) { return nil, nil }
+func (UnimplementedGateway) GetDashboard(context.Context, string) (*Dashboard, error) {
+	return nil, ErrDashboardNotFound
+}
+func (UnimplementedGateway) CreateDashboard(context.Context, string, DashboardSpec, scope.Set) (*Dashboard, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) UpdateDashboard(context.Context, string, string, scope.Set, func(*Dashboard) error) (*Dashboard, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) DeleteDashboard(context.Context, string, string, scope.Set) error {
+	return nil
+}
+
 func (UnimplementedGateway) ListNotificationTargets(context.Context, scope.Set) ([]NotificationTarget, error) {
 	return nil, nil
 }
