@@ -1,4 +1,5 @@
 import { api } from "../api/client";
+import { changedFields as changedSpec } from "./changes";
 import type {
   EffectiveSystemEventRuleBody,
   SystemEventRuleBody,
@@ -113,16 +114,13 @@ export async function getCatalogRule(rule: Pick<StandardRule, "name" | "rule_nam
 // changedFields is the part of spec that differs from the catalog rule as it
 // stands: an edit sends only what the author changed.
 export function changedFields(spec: StandardRuleSpec, from: CatalogRule): StandardRuleSpec {
-  const out: Record<string, unknown> = {};
-  const was: Record<string, unknown> = {
+  const was: StandardRuleSpec = {
     label: from.label ?? "", description: from.description ?? "", fire_criteria: from.fire_criteria.expr, clear_criteria: from.clear_criteria?.expr ?? "",
     fire_sustain: from.fire_sustain, clear_sustain: from.clear_sustain, severity: from.severity ?? "",
     message: from.message ?? "", enabled: from.enabled,
     fire_event_type: from.fire_event_type, clear_event_type: from.clear_event_type ?? "", explains: from.explains ?? [],
-  };
-  const same = (a: unknown, b: unknown) => (Array.isArray(a) ? JSON.stringify(a) === JSON.stringify(b) : a === b);
-  for (const [k, v] of Object.entries(spec)) if (v !== undefined && !same(v, was[k])) out[k] = v;
-  return out as StandardRuleSpec;
+  } as StandardRuleSpec;
+  return changedSpec(was, spec);
 }
 
 // updateStandardRule edits the catalog rule: every standard and system it is

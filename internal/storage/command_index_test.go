@@ -58,7 +58,7 @@ func newCommandPullFixture(t *testing.T) *commandPullFixture {
 		t.Fatalf("create driver: %v", err)
 	}
 	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-		Driver: &drv, Component: &comp, Outpost: &outpost, Inputs: map[string]string{"host": "10.20.4.50"},
+		Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost, Inputs: map[string]string{"host": "10.20.4.50"},
 	}, all); err != nil {
 		t.Fatalf("attach: %v", err)
 	}

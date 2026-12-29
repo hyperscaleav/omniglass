@@ -738,7 +738,7 @@ func TestPlatformSimulationViewAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	comp, outpost := "panel-1", "site-a"
-	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &comp, Outpost: &outpost,
+	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Params: []byte(`{"target":"127.60.0.1:51325"}`)}, all); err != nil {
 		t.Fatal(err)
 	}

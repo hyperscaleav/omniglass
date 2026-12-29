@@ -1621,7 +1621,7 @@ func placeSiteOutposts(ctx context.Context, gw storage.Gateway, plan *labscenari
 			continue
 		}
 		outpost := labscenario.SiteOutpost(site.Name)
-		if _, err := gw.SetOutpostBinding(ctx, "", "location", site.Name, &outpost, all, all, false, storage.SecretUse{Read: all, Bind: all, CanAdmin: true}); err != nil {
+		if _, err := gw.SetOutpostBinding(ctx, "", "location", site.Name, &outpost, storage.AnyOutpost, all, all, false, storage.SecretUse{Read: all, Bind: all, CanAdmin: true}); err != nil {
 			return fmt.Errorf("bind %s to %s: %w", site.Name, outpost, err)
 		}
 	}

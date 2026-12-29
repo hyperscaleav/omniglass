@@ -88,7 +88,7 @@ func TestOutpostWorklistResolvesEachComponentsOwnSecret(t *testing.T) {
 		if ref == "" {
 			ref = "cred"
 		}
-		ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost,
+		ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 			Inputs: map[string]string{"host": "10.20.4.40", "community": ref}, SecretRead: all, SecretBind: all, CanAdmin: true}, all)
 		if err != nil {
 			t.Fatalf("attach %s: %v", comp, err)
