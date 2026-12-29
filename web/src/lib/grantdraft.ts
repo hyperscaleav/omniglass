@@ -1,11 +1,8 @@
-// grantdraft is the pure staging core behind the grant builder. The admin builds a
-// desired grant set (the draft) on top of the user's current server grants;
-// nothing is sent until save. These framework-agnostic functions compute the
-// draft, its per-chip visual state, the add/remove diff a save applies, and the
-// stage-time validation, so the builder component is a thin shell over tested
-// logic (the same split as predicate.ts behind FilterBar). The invariant: a grant
-// is identified by role + scope, not its server id, so a draft can be diffed
-// against the current set to know exactly what to POST and what to DELETE.
+// grantdraft is the pure core behind the grant builder: what makes two grants the
+// same, how each chip stands, and what may be staged. The staged changes
+// themselves are lib/staged, laid over the user's stored grants; nothing is sent
+// until save. So the builder component is a thin shell over tested logic (the same
+// split as predicate.ts behind FilterBar).
 
 import type { ScopeKind } from "./users";
 
@@ -38,28 +35,21 @@ export function grantKey(g: GrantRef): string {
   return `${g.role}@${g.scope_kind}:${g.scope_id ?? ""}#${g.scope_op ?? "subtree"}`;
 }
 
-// draftFromGrants seeds a draft as a copy of the current grants (nothing changed
-// yet): each existing grant is present and kept.
-export function draftFromGrants(current: ExistingGrant[]): GrantRef[] {
-  return current.map((g) => ({ role: g.role, scope_kind: g.scope_kind, scope_id: g.scope_id, scope_op: g.scope_op }));
-}
-
-// stageGrant appends a grant to the draft, deduped by key (staging an already
-// present role@scope is a no-op).
-export function stageGrant(draft: GrantRef[], add: GrantRef): GrantRef[] {
-  const key = grantKey(add);
-  if (draft.some((g) => grantKey(g) === key)) return draft;
-  return [...draft, add];
-}
-
-// toggleGrant flips a grant's membership in the draft by key: a present grant
-// (kept existing or pending add) is dropped; an absent one is restored from the
-// current set (undo a removal). Toggling an absent key with no current match is a
-// no-op.
-export function toggleGrant(current: ExistingGrant[], draft: GrantRef[], key: string): GrantRef[] {
-  if (draft.some((g) => grantKey(g) === key)) return draft.filter((g) => grantKey(g) !== key);
-  const restore = current.find((g) => grantKey(g) === key);
-  return restore ? [...draft, { role: restore.role, scope_kind: restore.scope_kind, scope_id: restore.scope_id, scope_op: restore.scope_op }] : draft;
+// sameGrant compares grants by what they give. A staged grant holds the picked
+// role's id, and a stored one holds only its role's name, so an id is read as its
+// name first. Two roles may share a name (a built-in and a local one); then the
+// name does not say which role is stored, and nothing matches it by name: the
+// grant is sent, and the server refuses it if it is already there.
+export function sameGrant(roles: { id: string; name: string }[]): (a: GrantRef, b: GrantRef) => boolean {
+  const shared = (name: string) => roles.filter((r) => r.name === name).length > 1;
+  return (a, b) => {
+    if (grantKey(a) === grantKey(b)) return !shared(a.role);
+    const named = (g: GrantRef): GrantRef => {
+      const name = roles.find((r) => r.id === g.role)?.name;
+      return name && !shared(name) ? { ...g, role: name } : g;
+    };
+    return grantKey(named(a)) === grantKey(named(b));
+  };
 }
 
 // A chip's state relative to the current server set: unchanged (kept), removed
@@ -69,51 +59,27 @@ export type ChipState =
   | { kind: "removed"; grant: ExistingGrant }
   | { kind: "added"; grant: GrantRef };
 
-// chipStates renders the draft as one ordered list for the chip row: every current
-// grant first (unchanged if still in the draft, removed if not), then the pending
-// adds in the order they were staged.
-export function chipStates(current: ExistingGrant[], draft: GrantRef[]): ChipState[] {
-  const draftKeys = new Set(draft.map(grantKey));
-  const currentKeys = new Set(current.map(grantKey));
-  const out: ChipState[] = current.map((g) =>
-    draftKeys.has(grantKey(g)) ? { kind: "unchanged", grant: g } : { kind: "removed", grant: g },
-  );
-  for (const g of draft) {
-    if (!currentKeys.has(grantKey(g))) out.push({ kind: "added", grant: g });
-  }
-  return out;
-}
-
-// pendingDiff is what a save applies: adds are draft grants absent from the current
-// set; removes are current grants absent from the draft (carrying their ids).
-export function pendingDiff(current: ExistingGrant[], draft: GrantRef[]): { adds: GrantRef[]; removes: ExistingGrant[] } {
-  const draftKeys = new Set(draft.map(grantKey));
-  const currentKeys = new Set(current.map(grantKey));
-  return {
-    adds: draft.filter((g) => !currentKeys.has(grantKey(g))),
-    removes: current.filter((g) => !draftKeys.has(grantKey(g))),
-  };
-}
-
-// isDirty reports whether the draft differs from the current set (any add or
-// remove), i.e. whether save has anything to do.
-export function isDirty(current: ExistingGrant[], draft: GrantRef[]): boolean {
-  const { adds, removes } = pendingDiff(current, draft);
-  return adds.length > 0 || removes.length > 0;
+// chipStates renders the merge as one ordered list for the chip row: every stored
+// grant in its own order (kept, or marked for removal), then the staged adds in the
+// order they were staged.
+export function chipStates(current: ExistingGrant[], merged: { removes: ExistingGrant[]; adds: GrantRef[] }): ChipState[] {
+  return [
+    ...current.map((grant): ChipState => ({ kind: merged.removes.includes(grant) ? "removed" : "unchanged", grant })),
+    ...merged.adds.map((grant): ChipState => ({ kind: "added", grant })),
+  ];
 }
 
 // A stage-time rejection reason, surfaced before a grant is added to the draft.
 export type StageError = "role-required" | "entity-required" | "duplicate";
 
-// validateStage checks a would-be grant against the draft: a role is required, a
-// scoped kind needs an entity, and the role@scope@operator must not already be
-// staged. The operator is part of the key, so the same role@scope at a different
-// operator is a distinct grant, not a duplicate.
-export function validateStage(draft: GrantRef[], candidate: Partial<GrantRef>): StageError | null {
+// validateStage checks a would-be grant against the grants the save would leave
+// (the draft): a role is required, a scoped kind needs an entity, and the same
+// grant must not be there already. The operator is part of a grant, so the same
+// role@scope at a different operator is a distinct grant, not a duplicate.
+export function validateStage(draft: GrantRef[], candidate: Partial<GrantRef>, same: (a: GrantRef, b: GrantRef) => boolean): StageError | null {
   if (!candidate.role) return "role-required";
   const kind = candidate.scope_kind ?? "all";
   if (kind !== "all" && !candidate.scope_id) return "entity-required";
-  const key = grantKey({ role: candidate.role, scope_kind: kind, scope_id: candidate.scope_id, scope_op: candidate.scope_op });
-  if (draft.some((g) => grantKey(g) === key)) return "duplicate";
-  return null;
+  const grant: GrantRef = { role: candidate.role, scope_kind: kind, scope_id: candidate.scope_id, scope_op: candidate.scope_op };
+  return draft.some((g) => same(g, grant)) ? "duplicate" : null;
 }

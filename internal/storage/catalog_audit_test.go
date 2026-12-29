@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -32,7 +33,7 @@ func TestCatalogAuditImages(t *testing.T) {
 	}
 	find := func(resource, verb string) storage.AuditEntry {
 		t.Helper()
-		entries, err := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: resource, Verb: verb})
+		entries, err := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: resource, Verb: verb}, scope.Set{All: true})
 		if err != nil {
 			t.Fatalf("list audit: %v", err)
 		}

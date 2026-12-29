@@ -51,6 +51,10 @@ describe("missionProblems", () => {
     expect(missionProblems({ missions: [{ ...mission("a", ["web/"]), systems: 0 }] }).join("\n")).toMatch(/`systems` is a positive whole number/);
     expect(missionProblems({ missions: [{ ...mission("a", ["web/"]), systems: 2.5 }] }).join("\n")).toMatch(/`systems` is a positive/);
   });
+  it("lets a mission start from an older release, named in full", () => {
+    expect(missionProblems({ missions: [{ ...mission("a", ["web/"]), from: "0.2.0" }] })).toEqual([]);
+    expect(missionProblems({ missions: [{ ...mission("a", ["web/"]), from: "0.2" }] }).join("\n")).toMatch(/`from` is a released version/);
+  });
 });
 
 describe("the run log", () => {

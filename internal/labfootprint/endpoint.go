@@ -50,9 +50,13 @@ func endpointTable(r closedloop.EndpointReport, b *strings.Builder) {
 		line(p.Protocol+" received", fmt.Sprintf("%s   (%s poll targets; accepted %s, answered %s, refused %s, challenged %s, error %s, dropped %s, withheld %s, streams %s)",
 			count(float64(p.Received)), count(float64(p.PollTargets)), count(float64(p.Accepted)), count(float64(p.Answered)), count(float64(p.Refused)), count(float64(p.Challenged)),
 			count(float64(p.Error)), count(float64(p.Dropped)), count(float64(p.Withheld)), count(float64(p.StreamsOpened))))
-		if p.Latency.N > 0 {
-			line(p.Protocol+" service time", fmt.Sprintf("p50 %.2f ms, p95 %.2f ms, p99 %.2f ms   (%s settled)",
-				p.Latency.P50, p.Latency.P95, p.Latency.P99, count(float64(p.Latency.N))))
+		if q := p.PollRun; q.N > 0 {
+			line(p.Protocol+" poll run", fmt.Sprintf("p50 %.2f ms, p95 %.2f ms, p99 %.2f ms   (%s runs)",
+				q.P50, q.P95, q.P99, count(float64(q.N))))
+		}
+		if q := p.SimulatorAnswer; q.N > 0 {
+			line(p.Protocol+" simulator answer", fmt.Sprintf("p50 %.2f ms, p95 %.2f ms, p99 %.2f ms   (%s settled)",
+				q.P50, q.P95, q.P99, count(float64(q.N))))
 		}
 		line(p.Protocol+" overlap-ratio", fmt.Sprintf("%.3f   (%s requests found their face busy)", p.OverlapRatio, count(float64(p.Overlapped))))
 		var highs []string

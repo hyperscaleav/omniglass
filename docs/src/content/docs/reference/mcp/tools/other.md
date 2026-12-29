@@ -56,7 +56,7 @@ What is wrong now across every component the caller may read, and every system's
 
 List audit-trail events
 
-Recent audit-trail events, newest first, each with the actor and, for an impersonated action, the real actor behind it. Read-only; gated by audit:read:admin (admin/owner only, since the audit trail is admin-sensitive).
+Recent audit-trail events, newest first, each with the actor and, for an impersonated action, the real actor behind it. Read-only; gated by audit:read:admin (admin/owner only, since the audit trail is admin-sensitive), held over the whole fleet: the log is fleet-wide, so a grant at one location, system or component is a 403.
 
 - Route: `GET /api/v1/audit-log`
 - Gate: `audit:read:admin`

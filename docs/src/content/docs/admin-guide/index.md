@@ -19,7 +19,8 @@ Two checks run on every request, both in the app
 every route, and a **scope** the Storage Gateway adds to every query it applies to, so a grant at one
 location reaches only that subtree. An administrator is simply a user whose grants carry the
 admin-tier permissions (`user:*`, `role:read:admin`, `audit:read:admin`, `secret:*`, and so on). The
-surfaces render and refuse along exactly those grants: what an administrator sees is what they may
+audit trail, the users and the user groups belong to the whole fleet, so only a role over the whole fleet opens
+them. The surfaces render and refuse along exactly those grants: what an administrator sees is what they may
 change.
 
 ## Two ways in, one API

@@ -7,13 +7,13 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/closedloop"
 )
 
-const websocketP95 = "endpoint_latency_p95_ms/websocket"
+const websocketP95 = "poll_run_p95_ms/websocket"
 
 // websocketRuns is one clean run a value, each with that websocket p95 in ms.
 func websocketRuns(p95 ...float64) []ScaleReport {
 	return runsWith(len(p95), func(i int, r *ScaleReport) {
 		r.Endpoints.Protocols = append(r.Endpoints.Protocols, closedloop.EndpointProtocol{
-			Protocol: "websocket", Latency: closedloop.Quantiles{P95: p95[i]}})
+			Protocol: "websocket", PollRun: closedloop.Quantiles{P95: p95[i], N: 1000}})
 	})
 }
 
@@ -71,7 +71,7 @@ func TestPerfTableNamesTheFloorWhereItApplies(t *testing.T) {
 		switch {
 		case strings.Contains(line, websocketP95) && !strings.Contains(line, "0.02 ms"):
 			t.Errorf("websocket row does not show the floor: %s", line)
-		case strings.Contains(line, "endpoint_latency_p95_ms/http") && !strings.Contains(line, "20%"):
+		case strings.Contains(line, "poll_run_p95_ms/http") && !strings.Contains(line, "20%"):
 			t.Errorf("a 12 ms figure does not show its percent: %s", line)
 		}
 	}

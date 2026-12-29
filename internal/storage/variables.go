@@ -27,6 +27,14 @@ var (
 	// default window past what a rule reading it can read (#3172).
 	ErrVariableRefused  = errors.New("storage: variable write refused")
 	ErrUnknownValueType = errors.New("storage: unknown value_type")
+	// ErrPlatformForbidden is a change to a platform variable or secret by a
+	// caller without the platform right for it (canPlatform). It comes wrapped
+	// with the row's own ErrVariableForbidden or ErrSecretForbidden.
+	ErrPlatformForbidden = errors.New("storage: the caller may not change the whole install")
+	// ErrPlatformReach is the same change by a caller who has the platform right
+	// but holds the variable or secret right over less than everything. It comes
+	// wrapped the same way.
+	ErrPlatformReach = errors.New("storage: the caller's right on this kind of row does not reach the whole install")
 )
 
 // Variable is one cascaded, plaintext value: its name (the cascade key), its
@@ -488,7 +496,7 @@ order by r.name, r.band desc, r.depth asc`
 func (p *PG) resolveVariableOwner(ctx context.Context, q querier, kind string, name *string, create, ownerRead scope.Set) (*string, error) {
 	if kind == "platform" {
 		if !create.All {
-			return nil, ErrVariableForbidden
+			return nil, fmt.Errorf("%w: %w", ErrVariableForbidden, ErrPlatformReach)
 		}
 		return nil, nil
 	}
@@ -583,12 +591,15 @@ func (p *PG) variableRowForAction(ctx context.Context, q querier, ref string, re
 	} else if !ok {
 		return variableRow{}, ErrVariableNotFound
 	}
+	if row.ownerKind == "platform" && !canPlatform {
+		return variableRow{}, fmt.Errorf("%w: %w", ErrVariableForbidden, ErrPlatformForbidden)
+	}
+	if row.ownerKind == "platform" && !action.All {
+		return variableRow{}, fmt.Errorf("%w: %w", ErrVariableForbidden, ErrPlatformReach)
+	}
 	if ok, err := p.variableOwnerInScope(ctx, q, row.ownerKind, row.ownerID, action); err != nil {
 		return variableRow{}, err
 	} else if !ok {
-		return variableRow{}, ErrVariableForbidden
-	}
-	if row.ownerKind == "platform" && !canPlatform {
 		return variableRow{}, ErrVariableForbidden
 	}
 	return row, nil

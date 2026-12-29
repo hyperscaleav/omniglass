@@ -111,9 +111,12 @@ strips the parameter with a history replace, so a refresh keeps the mode and Bac
 edit someone left (`web/src/lib/editurl.ts`). Every state a URL reaches is one the
 [docs screenshot pipeline](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/docs-with-everything.md) can capture.
 
-One edit slot per host knows an editor is open, and three rules hang off it: a delete invalidates every
-read that held the row, a failed save keeps the editor open with the server's reason beside Save, and
-leaving Configure with unsaved drafts asks first (`web/src/lib/leave_guard.ts`). A changed route id
+One edit slot per host knows an editor is open, and four rules hang off it: a delete invalidates every
+read that held the row, a failed save keeps the editor open with the server's reason beside Save,
+leaving Configure with unsaved drafts asks first (`web/src/lib/leave_guard.ts`), and a blade's fields hold
+still while its save is on the way. A page reads its data again each time its browser tab is come back
+to, so an editor never copies the stored rows into its draft and resets it when they change. A list
+editor keeps only the changes and lays them over the rows as they now read (`web/src/lib/staged.ts`). A changed route id
 keys a fresh Configure face, so one entity's half-typed edit never shows under another.
 
 ## Tooltips, not prose
