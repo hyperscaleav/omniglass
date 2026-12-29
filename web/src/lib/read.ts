@@ -21,6 +21,7 @@
 import { createEffect, createMemo, createSignal, createStore, flush, mapArray, onCleanup, untrack } from "solid-js";
 import { query, revalidate } from "@solidjs/router";
 import { queryRetry } from "./queryDefaults";
+import { pageHeld } from "./session_gate";
 
 // A read's source: a router query() or liveRead(), called with its arguments.
 export type ReadSource = ((...args: never) => Promise<unknown> | AsyncIterable<unknown>) & {
@@ -73,7 +74,7 @@ export const readDefaults: { retry: Retry } = { retry: queryRetry };
 const onFocus = new Set<() => string | undefined>();
 if (typeof document !== "undefined") {
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState !== "visible") return;
+    if (document.visibilityState !== "visible" || pageHeld()) return;
     const keys = new Set<string>();
     for (const due of onFocus) {
       const k = due();
@@ -338,7 +339,7 @@ export function useRead<S extends ReadSource, const P extends Readonly<ArgsOf<S>
     (p) => {
       if (!p) return;
       const id = setInterval(() => {
-        if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+        if (pageHeld() || (typeof document !== "undefined" && document.visibilityState === "hidden")) return;
         revalidate(p.k);
       }, p.ms);
       return () => clearInterval(id);

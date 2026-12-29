@@ -111,17 +111,40 @@ describe("a session the server says has ended", () => {
 });
 
 describe("another tab", () => {
+  const OWN = "u-admin";
+  const ALICE = "u-alice";
   it.each([
-    ["stopped it", () => as("view_as"), () => { localStorage.removeItem("og-impersonating"); localStorage.removeItem("og-token"); }],
-    ["started one", () => {}, () => as("act_as")],
-  ])("%s: this page loads fresh before it sends anything", async (_n, before, change) => {
-    before();
+    ["ended one", "imp", ALICE, OWN, "own"],
+    ["started one", "own", OWN, ALICE, "imp"],
+  ])("%s: this page sends nothing under the new token, and loads fresh", async (_n, token, mine, theirs, next) => {
+    if (token === "imp") as("act_as", "own");
+    else localStorage.setItem("og-token", token);
     const p = await page();
+    const gate = await import("./session_gate");
+    const fresh = vi.fn();
+    const stop = gate.watchOtherTabs({ fresh });
+    gate.meet(mine, false);
     await p.api.GET("/users");
-    change();
+    // What the other tab leaves behind, in the order it writes it.
+    localStorage.setItem("og-user", theirs);
+    localStorage.setItem("og-token", next);
     expect(await settles(p.api.PATCH("/auth/me", { body: { label: "x" } }))).toBe(false);
     expect(sent.map((r) => r.method)).toEqual(["GET"]);
-    expect(went).toHaveBeenCalledExactlyOnceWith("/web");
+    expect(fresh).toHaveBeenCalled();
+    stop();
+  });
+
+  it("is told whose page it is before the token goes back", async () => {
+    as("view_as", "own");
+    localStorage.setItem("og-user-real", OWN);
+    localStorage.setItem("og-user", ALICE);
+    answer = () => json(ENDED, 401);
+    const p = await page();
+    const wrote = vi.spyOn(Storage.prototype, "setItem");
+    await settles(p.api.GET("/users"));
+    const keys = wrote.mock.calls.map(([k]) => k).filter((k) => k !== "og-impersonation-ended");
+    expect(keys).toEqual(["og-user", "og-token"]);
+    expect(localStorage.getItem("og-user")).toBe(OWN);
   });
 
   it("already put a newer token back: it is left alone", async () => {

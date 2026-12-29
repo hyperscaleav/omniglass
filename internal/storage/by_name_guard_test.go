@@ -20,7 +20,7 @@ var namespacedTables = []string{
 	"metric_type", "property_type", "event_type", "command_type",
 	"component_type", "system_type", "location_type", "secret_type",
 	"notification_type", "component_event_rule", "action_rule", "component_calc_rule", "system_calc_rule",
-	"vendor", "product", "driver", "standard", "role",
+	"vendor", "product", "driver", "standard", "role", "dashboard",
 }
 
 // byNameAllowed are the statements that compare a namespaced table's name on

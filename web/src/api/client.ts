@@ -1,4 +1,5 @@
 import type { paths } from "./paths.gen";
+import { callStarted, closePage, gateTurn, heed, leftOnPurpose, pageClosed, pageHeld, refused, signedInAgain, stillIn, unasked } from "../lib/session_gate";
 
 // Typed client over the Huma API. Two auth paths, both accepted by the server: a
 // human signs in with a password and gets an httpOnly session cookie (sent
@@ -78,107 +79,153 @@ async function answered<T>(reply: Promise<T>, url: string, init: RequestInit): P
   }
 }
 
-// onUnauthorized fires when a request to a protected route is rejected with 401,
-// which means a session that WAS valid has ended (expired, revoked by a password
-// reset, or the account locked out). The app registers a handler (in index.tsx)
-// that drops the cached user so the AuthGuard bounces to /login immediately,
-// rather than waiting for /auth/me to refetch on its own. Nil until registered.
+// onUnauthorized fires when a request to a protected route is rejected with 401
+// and there is nobody to ask to sign in again (they signed out, or never signed
+// in). The app registers a handler (in index.tsx) that drops the cached user, so
+// the AuthGuard goes to /login. A session that ends under a person at work is
+// the session gate's instead (lib/session_gate.ts). Nil until registered.
 let onUnauthorized: (() => void) | null = null;
 export function setUnauthorizedHandler(fn: () => void): void {
   onUnauthorized = fn;
 }
 
-// The View as or Act as session this page was drawn under, as the browser's tabs
-// share it (null for none). lib/impersonation owns what it says.
-const ACTING_KEY = "og-impersonating";
-let drawnAs = localStorage.getItem(ACTING_KEY);
-// setActing stores it, and says this page is drawn under it from now on.
-export function setActing(meta: string | null): void {
-  if (meta === null) localStorage.removeItem(ACTING_KEY);
-  else localStorage.setItem(ACTING_KEY, meta);
-  drawnAs = meta;
-}
-
-// A page is over when it was drawn for one person and its requests would go out
-// as another: its View as or Act as session ended, or another tab started or
-// stopped one (#4251). It sends nothing more, and no request of its own is ever
-// answered or sent again; the app loads it fresh. The handler (index.tsx) is told
-// the token the server refused, or null when another tab made the change.
-let over = false;
-let onPageOver: ((refused: string | null) => void) | null = null;
-export function setPageOverHandler(fn: (refused: string | null) => void): void {
+// pageOver closes a page whose View as or Act as session the server says has
+// ended (#4251). The refused request is not answered or sent again: the handler
+// (index.tsx) is told its token, and loads the page fresh.
+let onPageOver: ((refused: string) => void) | null = null;
+export function setPageOverHandler(fn: (refused: string) => void): void {
   onPageOver = fn;
 }
-export function closePage(): void {
-  over = true;
-}
-function pageOver(refused: string | null): Promise<never> {
-  if (!over) {
-    over = true;
+function pageOver(refused: string): Promise<never> {
+  if (!pageClosed()) {
+    closePage();
     onPageOver?.(refused);
   }
   return new Promise(() => {});
 }
 
-// endingOnPurpose runs a request that ends the session itself (Stop, Sign out),
-// so another request refused meanwhile is not news.
-let onPurpose = false;
-export async function endingOnPurpose<T>(ask: () => Promise<T>): Promise<T> {
-  onPurpose = true;
-  try {
-    return await ask();
-  } finally {
-    onPurpose = false;
-  }
-}
-
-// impersonationEnded reads the server's reason off a 401. The page's own sign-in
+// sessionEnded reads the server's reason off a 401. The person's own sign-in
 // having ended is a different 401, with no such type.
-const ENDED_TYPE = "urn:omniglass:impersonation-ended";
-async function impersonationEnded(response: Response): Promise<boolean> {
+async function sessionEnded(response: Response): Promise<boolean> {
   const body = (await response.clone().json().catch(() => null)) as { type?: unknown } | null;
-  return body?.type === ENDED_TYPE;
+  return body?.type === "urn:omniglass:impersonation-ended";
 }
 
 // The auth endpoints handle their own 401s (an anonymous /auth/me, a bad-password
-// /auth/login, the public /auth/status), so a 401 from them is not a "bumped
-// session" and must not trigger the global bounce.
+// /auth/login, the public /auth/status), so a 401 from them does not call it.
 function isAuthEndpoint(url: string): boolean {
   return /\/auth\/(me|login|status)$/.test(url.split("?")[0]);
 }
 
+// throughGate marks the requests ask makes, before it first waits, as the sign-in
+// and sign-out ones: they go out while the page's own requests are held, and
+// their 401 is their own answer.
+let through = false;
+export function throughGate<T>(ask: () => Promise<T>): Promise<T> {
+  through = true;
+  try {
+    return ask();
+  } finally {
+    through = false;
+  }
+}
+
+// passesGate says whether the request being made goes out while the gate is shut:
+// one marked by throughGate, or the read of which ways to sign in there are.
+const passesGate = (url: string) => through || url === "/auth/status";
+
+// counted runs one call, from the request to its body, as one the gate counts.
+async function counted<T>(run: () => Promise<T>): Promise<T> {
+  const over = callStarted();
+  try {
+    return await run();
+  } finally {
+    over();
+  }
+}
+
+// notDone answers a write the ended session refused, or that was never sent, a
+// later step of a save under way included. It is not sent by itself: the person
+// presses Save again.
+const notDone = () =>
+  new Response(JSON.stringify({ status: 401, title: "Unauthorized", detail: "Your session ended, so this was not saved. Try again." }), {
+    status: 401,
+    headers: { "Content-Type": "application/json" },
+  });
+
 // send is the one transport: it resolves a route-relative url under the api base,
 // includes credentials (the console is same-origin, served by the binary with vite
 // proxying /api in dev, so the session cookie rides anyway; include is for
-// robustness), attaches a stored bearer token on top of the cookie (the server
-// accepts either), and on a 401 from any other route signals that the session has
-// ended so the guard can redirect. A page that is over sends nothing. It defers to
-// the current global fetch on every call so tests can stub it.
+// robustness), and attaches a stored bearer token on top of the cookie (the server
+// accepts either). While the session gate is shut nothing goes out and no answer
+// comes back; once the same person is signed in, what saves nothing is sent
+// (again). It defers to the current global fetch on every call so tests can stub it.
 async function send(url: string, init: RequestInit): Promise<{ request: Request; response: Response }> {
-  if (over || localStorage.getItem(ACTING_KEY) !== drawnAs) return pageOver(null);
-  const request = new Request(`${BASE_URL}${url}`, { redirect: "follow", ...init, credentials: "include" });
-  const token = getToken();
-  if (token) request.headers.set("Authorization", `Bearer ${token}`);
-  const response = await answered(globalThis.fetch(request), url, init);
-  // Stop reads its own 401: the session had ended already, not the person's sign-in.
-  if (response.status === 401 && url !== "/auth/me:stopImpersonation") {
-    if (token && (await impersonationEnded(response))) return onPurpose ? new Promise(() => {}) : pageOver(token);
-    if (!isAuthEndpoint(request.url)) onUnauthorized?.();
+  const passes = passesGate(url);
+  const again = !mayHaveSaved((init.method ?? "GET").toUpperCase(), url, init.body);
+  for (;;) {
+    if (pageClosed()) return new Promise(() => {});
+    const request = new Request(`${BASE_URL}${url}`, { redirect: "follow", ...init, credentials: "include" });
+    // Another tab may have signed out, or signed somebody else in.
+    if (!passes) heed();
+    if (!passes && pageHeld()) {
+      await signedInAgain();
+      if (!again) return { request, response: notDone() };
+      continue;
+    }
+    if (!passes && !again && unasked()) return { request, response: notDone() };
+    const at = gateTurn();
+    const token = getToken();
+    if (token) request.headers.set("Authorization", `Bearer ${token}`);
+    const ask = answered(globalThis.fetch(request), url, init);
+    if (passes) return { request, response: await ask };
+    const response = await quietly(ask);
+    if (response.status !== 401) {
+      if (response.ok) stillIn(at);
+      return { request, response };
+    }
+    // Not the person's own sign-in: nobody needs to sign in again.
+    if (token && (await sessionEnded(response)) && !(await leftOnPurpose())) return pageOver(token);
+    // The refused token is dead. Another tab may have stored a new one since.
+    if (token && getToken() === token) clearToken();
+    if ((await refused(at)) === "over") {
+      if (!isAuthEndpoint(request.url)) onUnauthorized?.();
+      return { request, response };
+    }
+    if (!again) return { request, response: notDone() };
   }
-  return { request, response };
+}
+
+// quietly holds an answer, or its failure, that lands while the gate is shut.
+async function quietly<T>(reply: Promise<T>): Promise<T> {
+  try {
+    return await reply;
+  } finally {
+    if (pageHeld()) await signedInAgain();
+  }
+}
+
+// textOf reads a reply's body, which can still be arriving as the gate shuts.
+function textOf(response: Response, url: string, init: RequestInit, passes: boolean): Promise<string> {
+  const text = answered(response.text(), url, init);
+  return passes ? text : quietly(text);
 }
 
 // sendRaw is send for a caller that reads the response itself, a streamed one
 // included (omnibot's :run event stream).
-export async function sendRaw(url: string, init: RequestInit): Promise<Response> {
-  return (await send(url, init)).response;
+export function sendRaw(url: string, init: RequestInit): Promise<Response> {
+  return counted(async () => (await send(url, init)).response);
 }
 
 // ogFetch is the mutator orval's generated operations call (orval.config.mjs), so
 // each of them goes through send and returns orval's { data, status, headers }.
-export async function ogFetch<T>(url: string, init: RequestInit): Promise<T> {
+export function ogFetch<T>(url: string, init: RequestInit): Promise<T> {
+  return counted(() => fetched<T>(url, init));
+}
+async function fetched<T>(url: string, init: RequestInit): Promise<T> {
+  const passes = passesGate(url);
   const { response } = await send(url, init);
-  const text = [204, 205, 304].includes(response.status) ? "" : await answered(response.text(), url, init);
+  const text = [204, 205, 304].includes(response.status) ? "" : await textOf(response, url, init, passes);
   const data = text ? JSON.parse(text) : {};
   return { data, status: response.status, headers: response.headers } as T;
 }
@@ -231,13 +278,14 @@ async function call(method: string, route: string, init: { params?: Params; body
   if (body !== undefined && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   const url = routeUrl(route, params);
   const sent = { ...rest, method, headers, body: body === undefined ? undefined : JSON.stringify(body) };
+  const passes = passesGate(url);
   const { request, response } = await send(url, sent);
   const length = response.headers.get("Content-Length");
   const chunked = response.headers.get("Transfer-Encoding")?.includes("chunked");
   if (response.status === 204 || request.method === "HEAD" || (length === "0" && !chunked)) {
     return response.ok ? { data: undefined, response } : { error: undefined, response };
   }
-  const text = await answered(response.text(), url, sent);
+  const text = await textOf(response, url, sent, passes);
   if (response.ok) return { data: text ? JSON.parse(text) : undefined, response };
   let error: unknown = text;
   try {
@@ -251,7 +299,7 @@ async function call(method: string, route: string, init: { params?: Params; body
 
 function verb<M extends Method>(method: M) {
   return <R extends Routes<M>>(route: R, ...init: InitArg<Op<R, M>>): Promise<ApiResult<Op<R, M>>> =>
-    call(method.toUpperCase(), route, init[0] as Parameters<typeof call>[2]) as Promise<ApiResult<Op<R, M>>>;
+    counted(() => call(method.toUpperCase(), route, init[0] as Parameters<typeof call>[2])) as Promise<ApiResult<Op<R, M>>>;
 }
 
 export const api = {

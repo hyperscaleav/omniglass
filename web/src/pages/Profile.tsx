@@ -67,9 +67,9 @@ export default function Profile() {
   const [revoking, setRevoking] = createSignal<string | null>(null);
   async function revoke(s: Session) {
     setRevoking(s.id);
-    const r = await revokeSession(s.id);
-    // Revoking the current session signs it out: the auth guard redirects on the
-    // /auth/me invalidation, so no page-level note is needed. Only a failure surfaces.
+    const r = await revokeSession(s);
+    // Revoking the current session signs it out and the auth guard redirects, so no
+    // page-level note is needed. Only a failure surfaces.
     if (!r.ok) setProfileMsg({ tone: "error", text: r.message });
     setRevoking(null);
   }
