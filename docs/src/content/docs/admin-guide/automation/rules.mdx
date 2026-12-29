@@ -404,7 +404,7 @@ A transport's probe must land the key; one that does not is refused, naming the 
 components and transports the rule fits, by that same check, and only where you may bind. Every binding write takes `rule:read`. Binding to a component
 takes `component:update` over that component. Binding to a product takes `product:update`
 and `component:update`, each on an all-scope grant, since a product binding reaches every component of it
-wherever it sits; binding to a transport takes `rule:update` and the same all-scope `component:update`.
+wherever it sits; binding to a transport takes `rule:update` and `component:update`, each on an all-scope grant too.
 The same holds for overriding or removing one. Every binding write is audited.
 
 A binding may **override** the rule where it binds: whether it evaluates there, its severity, its fire
