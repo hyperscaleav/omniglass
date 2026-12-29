@@ -442,7 +442,7 @@ export default function ContractEditor(props: {
                       required
                     </label>
                     <Button square size="xs" intent="action" icon={Check} label={`Save ${r.name}`} title="Save" disabled={busy()} onClick={() => saveEdit(r)} />
-                    <Button square size="xs" icon={X} label="Cancel" title="Cancel" onClick={() => setEditing(null)} />
+                    <Button reads square size="xs" icon={X} label="Cancel" title="Cancel" onClick={() => setEditing(null)} />
                   </div>
                 </Show>
               </div>
@@ -487,7 +487,7 @@ export default function ContractEditor(props: {
                   required
                 </label>
                 <Button square size="xs" intent="action" icon={Plus} label={lane().declareLabel} title="Declare" disabled={busy()} onClick={declare} />
-                <Button square size="xs" icon={X} label="Cancel declaration" title="Cancel" onClick={resetAdd} />
+                <Button reads square size="xs" icon={X} label="Cancel declaration" title="Cancel" onClick={resetAdd} />
               </div>
             </Show>
           </div>

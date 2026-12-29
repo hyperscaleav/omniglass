@@ -26,7 +26,7 @@ export default function ImpersonationBanner() {
               {a().mode === "view_as" ? "read-only" : "changes are attributed to both you and them"}
             </span>
             <span class="flex-1" />
-            <Button intent="warn" size="xs" class="h-5 min-h-0" onClick={() => void stop()}>Stop</Button>
+            <Button reads intent="warn" size="xs" class="h-5 min-h-0" onClick={() => void stop()}>Stop</Button>
           </div>
         )}
       </Show>
@@ -38,7 +38,7 @@ export default function ImpersonationBanner() {
               {e().mode === "act_as" ? " Anything you had not saved was not sent." : ""}
             </span>
             <span class="flex-1" />
-            <Button intent="quiet" size="xs" class="h-5 min-h-0" onClick={dismissEnded}>Dismiss</Button>
+            <Button reads intent="quiet" size="xs" class="h-5 min-h-0" onClick={dismissEnded}>Dismiss</Button>
           </div>
         )}
       </Show>

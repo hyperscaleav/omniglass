@@ -16,6 +16,8 @@ export type PropertyWords = {
   name: (row: { label: string; key: string }) => string;
   // A row's name with its key's label, however many the binding reads.
   full: (row: { label: string; key: string }) => string;
+  // A key's catalog label, else the key.
+  label: (key: string) => string;
   // A value's place in the palette, the same in every row.
   color: (key: string, value: string) => number;
 };
@@ -45,15 +47,14 @@ export default function PropertyWidget(props: {
       const index = new Map<string, number>();
       for (const [key, values] of seen) {
         const all = [...values];
-        for (const v of all) index.set(`${key}\u0000${v}`, valueColorIndex(declared.get(key), v, all));
+        for (const v of all) index.set(`${key}\u0000${v}`, valueColorIndex(declared.get(key), v, all, key));
       }
       return index;
     });
-    const full = (row: { label: string; key: string }) => {
-      const type = types.data?.find((t) => t.name === row.key);
-      return `${row.label} · ${entityLabel({ name: row.key, label: type?.label })}`;
-    };
+    const label = (key: string) => entityLabel({ name: key, label: types.data?.find((t) => t.name === key)?.label });
+    const full = (row: { label: string; key: string }) => `${row.label} · ${label(row.key)}`;
     return {
+      label,
       name: (row) => ((binding().keys?.length ?? 0) <= 1 ? row.label : full(row)),
       full,
       color: (key, value) => palette().get(`${key}\u0000${value}`) ?? 0,

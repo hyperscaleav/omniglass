@@ -17,8 +17,8 @@ export default function Pager(props: { total: number; page: number; size: number
     <nav aria-label={props.label ?? "Pages"} class="flex items-center gap-2 text-xs text-muted">
       <span class="tnum" data-testid="pager-range">{props.total === 0 ? "0" : `${from()}-${to()}`} of {props.total}</span>
       <Show when={last() > 0}>
-        <Button square size="xs" icon={ChevronLeft} label="Previous page" disabled={page() === 0} onClick={() => props.onPage(page() - 1)} />
-        <Button square size="xs" icon={ChevronRight} label="Next page" disabled={page() >= last()} onClick={() => props.onPage(page() + 1)} />
+        <Button reads square size="xs" icon={ChevronLeft} label="Previous page" disabled={page() === 0} onClick={() => props.onPage(page() - 1)} />
+        <Button reads square size="xs" icon={ChevronRight} label="Next page" disabled={page() >= last()} onClick={() => props.onPage(page() + 1)} />
       </Show>
     </nav>
   );

@@ -368,7 +368,7 @@ function RevealedUrl(p: { target: NotificationTarget }): JSX.Element {
         <Show when={canReveal()}>
           <Show
             when={whole() === null}
-            fallback={<Button size="xs" icon={EyeOff} onClick={() => setWhole(null)}>Hide</Button>}
+            fallback={<Button reads size="xs" icon={EyeOff} onClick={() => setWhole(null)}>Hide</Button>}
           >
             <Button size="xs" icon={Eye} loading={busy()} onClick={() => void reveal()} title="Show the whole URL (audited)">Reveal</Button>
           </Show>

@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -8,10 +9,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/correlate"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Component dependency sentinels (#1648).
@@ -146,6 +147,8 @@ type componentDependencyAudit struct {
 	Outlet    string `json:"outlet,omitempty"`
 	Port      string `json:"port,omitempty"`
 	Role      string `json:"role,omitempty"`
+	// MovedTo is the connection that took this one's place (#3752).
+	MovedTo string `json:"moved_to,omitempty"`
 }
 
 func (d *ComponentDependency) audit() componentDependencyAudit {
@@ -154,9 +157,11 @@ func (d *ComponentDependency) audit() componentDependencyAudit {
 
 const dependencyCols = `d.id, d.component_id, dc.name, d.upstream_id, uc.name, d.kind, coalesce(d.outlet, ''), coalesce(d.port, ''), coalesce(d.signal, ''), d.created_at`
 
-const dependencyFrom = ` from component_dependency d
+const dependencyEnds = `
 	join component dc on dc.id = d.component_id
 	join component uc on uc.id = d.upstream_id`
+
+var dependencyFrom = ` from ` + dependencyRowsSQL + ` d` + dependencyEnds
 
 func scanDependency(row pgx.Row) (*ComponentDependency, error) {
 	var d ComponentDependency
@@ -184,8 +189,8 @@ func resolveUpstream(ctx context.Context, q querier, ref string, read scope.Set)
 // in one transaction with its audit row. The dependent resolves in read then
 // update (the edge is a fact about it); the upstream in read only. An edge
 // whose upstream already reaches the dependent through edges of the same kind
-// is a cycle and refused: a per-kind advisory lock serializes the check and
-// the insert, so two racing creates cannot close one between them.
+// is a cycle and refused: a lock on the kind serializes the check and the
+// insert (lockLinks), so two racing creates cannot close one between them.
 func (p *PG) CreateComponentDependency(ctx context.Context, actorID, component string, spec ComponentDependencySpec, read, update scope.Set) (*ComponentDependency, error) {
 	if err := ValidateDependencyEdge(spec); err != nil {
 		return nil, err
@@ -204,7 +209,7 @@ func (p *PG) CreateComponentDependency(ctx context.Context, actorID, component s
 	if err != nil {
 		return nil, err
 	}
-	after, err := insertDependency(ctx, tx, actorID, dep.ID, up.ID, spec, "")
+	after, err := insertDependency(ctx, tx, actorID, dep.ID, up.ID, spec)
 	if err != nil {
 		return nil, err
 	}
@@ -246,12 +251,12 @@ func (p *PG) rejudgePortRules(ctx context.Context, d *ComponentDependency) {
 	}
 }
 
-// insertDependency writes the edge from dep to up, both already resolved in
-// the caller's scope, with its audit row, inside tx: the self and cycle
-// checks under the kind's advisory lock, the insert, a path edge's worklist
-// announcement, and the withdrawal of any open proposal of the same edge but
-// keep (an accept's own). spec's shape is the caller's to have validated.
-func insertDependency(ctx context.Context, tx pgx.Tx, actorID, depID, upID string, spec ComponentDependencySpec, keep string) (*ComponentDependency, error) {
+// insertDependency declares the edge from dep to up, both already resolved in
+// the caller's scope, with its audit row, inside tx: a host link as a row of
+// component_dependency, any other as a connection (writeConnection). It
+// withdraws any open proposal of the same edge. spec's shape is the caller's to
+// have validated.
+func insertDependency(ctx context.Context, tx pgx.Tx, actorID, depID, upID string, spec ComponentDependencySpec) (*ComponentDependency, error) {
 	if depID == upID {
 		return nil, fmt.Errorf("%w: a component does not depend on itself", ErrDependencyInvalid)
 	}
@@ -262,53 +267,92 @@ func insertDependency(ctx context.Context, tx pgx.Tx, actorID, depID, upID strin
 	if err := lockAdvisory(ctx, tx, "dependency_proposal:"+SourceSwitchTables); err != nil {
 		return nil, err
 	}
-	if err := lockAdvisory(ctx, tx, "component_dependency:"+spec.Kind); err != nil {
+	after, err := makeDependency(ctx, tx, actorID, depID, upID, spec)
+	if err != nil {
 		return nil, err
 	}
-	var cycle bool
-	if err := tx.QueryRow(ctx, `
-		with recursive up(id) as (
-			select upstream_id from component_dependency where component_id = $1 and kind = $3
-			union
-			select d.upstream_id from component_dependency d join up on d.component_id = up.id where d.kind = $3
-		)
-		select exists(select 1 from up where id = $2)`, upID, depID, spec.Kind).Scan(&cycle); err != nil {
-		return nil, fmt.Errorf("storage: check dependency cycle: %w", err)
+	return after, withdrawDeclaredProposals(ctx, tx, after, "")
+}
+
+func makeDependency(ctx context.Context, tx pgx.Tx, actorID, depID, upID string, spec ComponentDependencySpec) (*ComponentDependency, error) {
+	if spec.Kind == DependencyHost {
+		return insertHostLink(ctx, tx, actorID, depID, upID)
 	}
-	if cycle {
-		return nil, ErrDependencyCycle
+	made := connectionFor(depID, upID, spec, claimHand)
+	kind, _ := connection.KindByName(made.Kind)
+	protocols := make([]string, len(kind.Carries))
+	for i, c := range kind.Carries {
+		protocols[i] = c.Protocol
+	}
+	if err := lockLinks(ctx, tx, protocols); err != nil {
+		return nil, err
+	}
+	// The routes hold one dependency of a kind between two components, so one
+	// signal role is refused beside another, though the two cables share no
+	// protocol and the write rule would take both.
+	var exists bool
+	if err := tx.QueryRow(ctx, `select exists (select 1`+dependencyFrom+` where d.component_id = $1::uuid and d.upstream_id = $2::uuid and d.kind = $3)`,
+		depID, upID, spec.Kind).Scan(&exists); err != nil {
+		return nil, fmt.Errorf("storage: read component dependency: %w", err)
+	}
+	if exists {
+		return nil, ErrDependencyExists
+	}
+	_, after, err := writeConnection(ctx, tx, actorID, made)
+	return after, err
+}
+
+// connectionFor is the connection a dependency other than a host link is
+// stored as: from the upstream's outlet or port to the dependent, whose own
+// port the routes do not name.
+func connectionFor(depID, upID string, spec ComponentDependencySpec, source string) connectionSpec {
+	return connectionSpec{Kind: connectionKindOf(spec.Kind, spec.Role), FromID: upID, FromPort: cmp.Or(spec.Outlet, spec.Port), ToID: depID, Source: source}
+}
+
+// insertHostLink records that dep runs on up, and its copy in the table the
+// walks read.
+func insertHostLink(ctx context.Context, tx pgx.Tx, actorID, depID, upID string) (*ComponentDependency, error) {
+	if err := lockLinks(ctx, tx, []string{connection.ProtocolHost}); err != nil {
+		return nil, err
+	}
+	if err := refuseLoop(ctx, tx, depID, upID, connection.ProtocolHost); err != nil {
+		return nil, err
 	}
 	var id string
-	err := tx.QueryRow(ctx, `insert into component_dependency (component_id, upstream_id, kind, outlet, port, signal)
-		values ($1, $2, $3, nullif($4, ''), nullif($5, ''), nullif($6, '')) returning id`, depID, upID, spec.Kind, spec.Outlet, spec.Port, spec.Role).Scan(&id)
-	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) {
-			switch pgErr.Code {
-			case "23505":
-				return nil, ErrDependencyExists
-			case "23514":
-				return nil, fmt.Errorf("%w: %s", ErrDependencyInvalid, pgErr.ConstraintName)
-			}
-		}
-		return nil, fmt.Errorf("storage: insert component dependency: %w", err)
+	if err := tx.QueryRow(ctx, `insert into component_dependency (component_id, upstream_id, kind) values ($1, $2, $3) returning id`,
+		depID, upID, DependencyHost).Scan(&id); err != nil {
+		return nil, connectionWriteErr(err)
+	}
+	if _, err := tx.Exec(ctx, `insert into connection_edge (host_dependency_id, protocol, provider_component_id, dependent_component_id, reached_through)
+		values ($1, $2, $3, $4, false)`, id, connection.ProtocolHost, upID, depID); err != nil {
+		return nil, connectionWriteErr(err)
 	}
 	after, err := scanDependency(tx.QueryRow(ctx, `select `+dependencyCols+dependencyFrom+` where d.id = $1`, id))
 	if err != nil {
 		return nil, fmt.Errorf("storage: read component dependency: %w", err)
 	}
-	if spec.Kind == DependencyPath {
-		if err := announceOutpostsOf(ctx, tx, pathEdgeOutpostsSQL, depID, upID); err != nil {
-			return nil, err
+	return after, recordDependencyMade(ctx, tx, actorID, after)
+}
+
+// recordDependencyMade writes a new link's audit row and, for one its
+// dependent is reached through, tells the outposts that poll both ends.
+func recordDependencyMade(ctx context.Context, tx pgx.Tx, actorID string, d *ComponentDependency) error {
+	if d.Kind == DependencyPath {
+		if err := announceOutpostsOf(ctx, tx, pathEdgeOutpostsSQL, d.ComponentID, d.UpstreamID); err != nil {
+			return err
 		}
 	}
-	if err := withdrawDeclaredProposals(ctx, tx, after, keep); err != nil {
-		return nil, err
+	return writeAuditRes(ctx, tx, actorID, "create", "component_dependency", d.ID, nil, d.audit())
+}
+
+// recordDependencyEnd is recordDependencyMade for a link that is gone.
+func recordDependencyEnd(ctx context.Context, tx pgx.Tx, actorID string, d *ComponentDependency) error {
+	if d.Kind == DependencyPath {
+		if err := announceOutpostsOf(ctx, tx, pathEdgeOutpostsSQL, d.ComponentID, d.UpstreamID); err != nil {
+			return err
+		}
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "create", "component_dependency", after.ID, nil, after.audit()); err != nil {
-		return nil, err
-	}
-	return after, nil
+	return writeAuditRes(ctx, tx, actorID, "delete", "component_dependency", d.ID, d.audit(), nil)
 }
 
 // withdrawDeclaredProposals deletes, in tx, every open proposal of exactly
@@ -381,11 +425,11 @@ func (p *PG) ListComponentDependencies(ctx context.Context, component string, re
 // state a path edge's port reads as (#2875).
 const PortLinkKey = correlate.LinkKey
 
-// dependentPortsSQL is the ports of component col that a path dependency
-// names, sorted: a rule's component.dependent_ports (#2895).
+// dependentPortsSQL is the ports of component col that a network link leaves
+// from, sorted: a rule's component.dependent_ports (#2895).
 func dependentPortsSQL(col string) string {
-	return `array(select distinct d.port from component_dependency d where d.upstream_id = ` + col +
-		` and d.kind = 'path' and d.port is not null and d.port <> '' order by d.port)`
+	return `array(select distinct d.provider_port from connection_edge d where d.provider_component_id = ` + col +
+		` and d.protocol = '` + connection.ProtocolNetwork + `' and d.provider_port is not null order by d.provider_port)`
 }
 
 // PortLinkRule is the shipped event rule on PortLinkKey (#2895): a port with
@@ -455,15 +499,19 @@ func (p *PG) DeleteComponentDependency(ctx context.Context, actorID, component, 
 	if err != nil {
 		return fmt.Errorf("storage: read component dependency: %w", err)
 	}
-	if kind == DependencyPath {
-		if err := announceOutpostsOf(ctx, tx, pathEdgeOutpostsSQL, dep.ID, up.ID); err != nil {
-			return err
+	if kind == DependencyHost {
+		// Its copy in connection_edge goes with it.
+		tag, err := tx.Exec(ctx, `delete from component_dependency where id = $1`, before.ID)
+		if err != nil {
+			return fmt.Errorf("storage: delete component dependency: %w", err)
 		}
+		if tag.RowsAffected() == 0 {
+			return ErrDependencyNotFound // another delete took it first
+		}
+	} else if err := endConnection(ctx, tx, before.ID); err != nil {
+		return err
 	}
-	if _, err := tx.Exec(ctx, `delete from component_dependency where id = $1`, before.ID); err != nil {
-		return fmt.Errorf("storage: delete component dependency: %w", err)
-	}
-	if err := writeAuditRes(ctx, tx, actorID, "delete", "component_dependency", before.ID, before.audit(), nil); err != nil {
+	if err := recordDependencyEnd(ctx, tx, actorID, before); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {

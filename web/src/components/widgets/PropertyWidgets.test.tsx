@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, waitFor, within } from "../../testing/render";
+import { fireEvent, render, screen, waitFor, within } from "../../testing/render";
 import { at, result, widgetServer, AMP, DISPLAY } from "../../testing/widget_server";
 import type { ViewBinding } from "../../lib/binding";
 import PropertyDistribution from "./PropertyDistribution";
@@ -56,7 +56,10 @@ describe("PropertyDistribution", () => {
     const r = render(() => <PropertyDistribution binding={binding} options={{}} hub={s.hub} />);
     await waitFor(() => expect(r.getAllByTestId("property-row")).toHaveLength(2));
     const values = within(r.getAllByTestId("property-row")[0]).getAllByTestId("share-entry");
-    expect(values.map((v) => v.textContent)).toEqual(["hdmi167%1×", "usbc33%1×"]);
+    expect(values.map((v) => v.textContent)).toEqual(["hdmi167%1 timelast 3m ago", "usbc33%1 timenow"]);
+    // One stacked bar for the row, not a bar for each value.
+    expect(r.getAllByTestId("property-row")[0].querySelectorAll("[data-segment]")).toHaveLength(2);
+    expect(r.getAllByTestId("property-row")[0].querySelectorAll(".og-statestrip")).toHaveLength(1);
     expect(r.getAllByTestId("property-row")[1].textContent).toContain("No values");
   });
 });
@@ -72,6 +75,13 @@ describe("the property widgets' faces", () => {
     const s = widgetServer(() => ({ status: 503, detail: "view snapshot busy; retry" }));
     const r = render(() => <PropertyDistribution binding={binding} options={{}} hub={s.hub} />);
     await waitFor(() => expect(r.getByRole("button", { name: "Retry" })).toBeTruthy());
+    expect(r.getByRole("alert").textContent).toBe("Couldn't load this.Retry");
+  });
+
+  it("say a setting is wrong in plain words", async () => {
+    const s = widgetServer(() => ({ status: 422, detail: "validation failed: bindings[0].window_seconds: expected number >= 1" }));
+    const r = render(() => <PropertyDistribution binding={binding} options={{}} hub={s.hub} />);
+    await waitFor(() => expect(r.getByRole("alert").textContent).toBe("This widget's settings are not valid."));
   });
 
   it("say when the selector matched nothing", async () => {
@@ -87,4 +97,59 @@ describe("the property widgets' faces", () => {
     expect(r.getByRole("alert").textContent).toBe("This widget reads properties only.");
     expect(s.runs).toEqual([]);
   });
+});
+
+// The reads behind a row's last seen time and its menu.
+const facts = (url: string) => {
+  if (url.includes("/auth/me")) return { permissions: [], fleet_permissions: [], grants: [], user: { id: "u", kind: "human" }, read_only: false };
+  if (url.includes("/reachability")) return { endpoints: [{ endpoint: "tcp", transport: "tcp", last_seen: at(-120), layers: [], history: [] }, { endpoint: "ssh", transport: "ssh", layers: [], history: [] }] };
+  if (url.includes("/instances")) return { keys: [] };
+  if (url.includes("/properties") && !url.includes("/property-types")) {
+    return { properties: [{ property_type_name: "input", property_type_id: "p", data_type: "string", label: "Input", value: "usbc", observed_at: at(-60), value_origin: { kind: "polled", label: "snmp", summary: "Read by the system poll." }, is_set: false, from_contract: true, required: false }] };
+  }
+  return undefined;
+};
+
+describe("a property row", () => {
+  it("says when it was last seen and offers its source and history", async () => {
+    const s = widgetServer(history, facts);
+    const r = render(() => <PropertyTimeline binding={binding} options={{}} hub={s.hub} />);
+    await waitFor(() => expect(r.getAllByTestId("property-row")[0].textContent).toContain("seen 1m ago"));
+    fireEvent.keyDown(within(r.getAllByTestId("property-row")[0]).getByRole("button", { name: /Actions for amp/ }), { key: "Enter" });
+    const source = await screen.findByTestId("menu-source");
+    expect(screen.getByTestId("menu-history")).toBeTruthy();
+    source.focus();
+    fireEvent.keyDown(source, { key: "Enter" });
+    await waitFor(() => expect(screen.getByTestId("menu-detail").textContent).toContain("Read by the system poll."));
+  });
+
+  it("groups a device's instances under its name", async () => {
+    const two = () => result({ metric: undefined, property: ["ssh", "tcp"].map((instance) => ({ entity: AMP, key: "input", instance, carried_in: "hdmi1", points: [] })) });
+    const s = widgetServer(two, facts);
+    const r = render(() => <PropertyTimeline binding={{ ...binding, refs: ["amp"] }} options={{}} hub={s.hub} />);
+    await waitFor(() => expect(r.getAllByTestId("property-row").length).toBeGreaterThan(1));
+    expect(r.getAllByTestId("property-group")[0].textContent).toBe("amp");
+    const names = r.getAllByTestId("property-name").map((n) => n.textContent);
+    expect(names.slice(0, 2)).toEqual(["ssh", "tcp"]);
+    await waitFor(() => expect(r.getAllByTestId("property-row")[1].textContent).toContain("seen 2m ago"));
+  });
+});
+
+it("names a key once above its instances, and never says a value was seen in the future", async () => {
+  const rows = () =>
+    result({
+      metric: undefined,
+      entities: [{ id: AMP, name: "amp", kind: "component" }],
+      property: [
+        ...["ssh", "tcp"].map((instance) => ({ entity: AMP, key: "input", instance, carried_in: "hdmi1", points: [] })),
+        { entity: AMP, key: "mode", instance: "", carried_in: "a", points: [] },
+      ],
+    });
+  const later = (url: string) => (url.includes("/reachability") ? { endpoints: [{ endpoint: "tcp", transport: "tcp", last_seen: at(30), layers: [], history: [] }] } : facts(url));
+  const s = widgetServer(rows, later);
+  const r = render(() => <PropertyTimeline binding={{ ...binding, refs: ["amp"], keys: ["input", "mode"] }} options={{}} hub={s.hub} />);
+  await waitFor(() => expect(r.getAllByTestId("property-row")).toHaveLength(3));
+  expect(r.getAllByTestId("property-key").map((n) => n.textContent)).toEqual(["Input"]);
+  expect(r.getAllByTestId("property-name").map((n) => n.textContent)).toEqual(["ssh", "tcp", "mode"]);
+  await waitFor(() => expect(r.getAllByTestId("property-row")[1].textContent).toContain("seen 0s ago"));
 });

@@ -43,6 +43,20 @@ describe("ModalDialog keyboard contract", () => {
     await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
   });
 
+  // The first focus is placed two frames after the panel is drawn. A person who
+  // is in a field by then stays there, or what they type lands in another one:
+  // a password in the username box (#4344).
+  it.each([
+    ["", undefined],
+    [" with initialFocus", (p: HTMLElement) => p.querySelector<HTMLElement>("input")],
+  ])("leaves the focus where the person put it before the first focus lands%s", async (_, initialFocus) => {
+    render(() => <Harness initialFocus={initialFocus} />);
+    await openIt();
+    screen.getByText("Second").focus();
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))));
+    expect(document.activeElement).toBe(screen.getByText("Second"));
+  });
+
   it("closes on Esc and hands the focus back to the trigger", async () => {
     render(() => <Harness />);
     const { trigger, panel } = await openIt();

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook } from "../testing/render";
-import { useLogin, useTokenLogin, useLogout, useUpdateProfile, useChangePassword, can, type Me } from "./auth";
+import { useLogin, useTokenLogin, useLogout, useUpdateProfile, useChangePassword, can, dropUser, type Me } from "./auth";
+import { noteReadOnly, readOnly } from "./read_only";
 import { getToken, setToken } from "../api/client";
 
 // can() is a pure UI hint over the flattened permissions. The server joins a
@@ -95,6 +96,17 @@ describe("auth hooks", () => {
     expect(getToken()).toBe(""); // the stale token was cleared
     const login = calls.find((c) => c.url.endsWith("/auth/login"));
     expect(login?.auth).toBeNull(); // no stale bearer rode along to shadow the cookie
+  });
+
+  // The one place the console learns a session is read-only (#4252).
+  it.each([true, false])("takes read_only %s from /auth/me, and forgets it with the session", async (is) => {
+    noteReadOnly(!is);
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) =>
+      Promise.resolve((input as Request).url.endsWith("/auth/me") ? jsonResponse({ ...me, read_only: is }, 200) : jsonResponse(null, 204)));
+    await renderHook(useLogin).result("dev", "dev");
+    expect(readOnly()).toBe(is);
+    dropUser();
+    expect(readOnly()).toBe(false);
   });
 
   it("useLogin reports a 401 as invalid credentials", async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STATE_HEX, declaredValues, stateFill, stateTone, valueColorIndex } from "./state_palette";
+import { STATE_COLORS, declaredValues, stateFill, stateTone, valueColorIndex } from "./state_palette";
 
 describe("valueColorIndex", () => {
   const declared = ["hdmi1", "hdmi2", "hdmi3", "dp1", "usbc"];
@@ -16,8 +16,8 @@ describe("valueColorIndex", () => {
   it("puts an undeclared value after the declared ones, alphabetically among those seen", () => {
     expect(valueColorIndex(declared, "vga", ["vga", "aux"])).toBe(6);
     expect(valueColorIndex(declared, "aux", ["vga", "aux"])).toBe(5);
-    expect(valueColorIndex(undefined, "on", ["on", "off"])).toBe(1);
-    expect(valueColorIndex(undefined, "off", ["on", "off"])).toBe(0);
+    expect(valueColorIndex(undefined, "b", ["b", "a"])).toBe(1);
+    expect(valueColorIndex(undefined, "a", ["b", "a"])).toBe(0);
   });
 });
 
@@ -36,10 +36,39 @@ describe("declaredValues", () => {
 
 describe("tones", () => {
   it("draws the three validated hues first, then the same hues at a quieter step", () => {
-    expect(stateFill(0)).toBe(STATE_HEX[0]);
-    expect(stateFill(2)).toBe(STATE_HEX[2]);
-    expect(stateFill(3)).toContain(STATE_HEX[0]);
-    expect(stateFill(3)).not.toBe(STATE_HEX[0]);
+    expect(stateFill(0)).toBe(STATE_COLORS[0]);
+    expect(stateFill(2)).toBe(STATE_COLORS[2]);
+    expect(stateFill(3)).toContain(STATE_COLORS[0]);
+    expect(stateFill(3)).not.toBe(STATE_COLORS[0]);
     expect(stateTone(1)).not.toBe(stateTone(4));
+  });
+});
+
+describe("values that carry a meaning", () => {
+  const color = (v: string, declared?: string[], key?: string) => stateFill(valueColorIndex(declared, v, [v], key));
+
+  it("draws on and true in the platform teal, off and false in grey, wherever they are declared", () => {
+    for (const v of ["on", "true", "yes"]) expect(color(v, ["false", "true"])).toBe("var(--og-up)");
+    for (const v of ["off", "false", "no"]) expect(color(v, ["off", "on"])).toBe("var(--og-unknown)");
+  });
+
+  it("gives a session state the tone the console's session pill has", () => {
+    const states = ["establishing", "up", "recovering", "down", "rejected"];
+    expect(states.map((v) => color(v, states, "session-state"))).toEqual([
+      "var(--og-incomplete)",
+      "var(--color-success)",
+      "var(--color-info)",
+      "var(--color-error)",
+      "var(--color-warning)",
+    ]);
+  });
+
+  it("keys no other property on those words", () => {
+    expect(color("up", ["up", "down"], "link-state")).toBe("var(--og-up)");
+    expect(color("down", ["up", "down"], "link-state")).toBe(STATE_COLORS[1]);
+  });
+
+  it("has no orange among the values that only differ", () => {
+    expect(STATE_COLORS).toEqual(["var(--og-up)", "#7a5fe0", "#9e4766"]);
   });
 });

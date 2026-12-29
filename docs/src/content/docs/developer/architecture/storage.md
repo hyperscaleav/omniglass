@@ -119,7 +119,9 @@ costs.
   everything else "current" (a series' latest value, a system's health) is an indexed read of the
   series, with no SQL view and no maintained cache in the schema. A maintained table has to be earned
   by a measured read profile, and each bulk read is held to its index by an access-path assertion
-  ([ADR-0094](/developer/architecture/decisions/adr-0094/)).
+  ([ADR-0094](/developer/architecture/decisions/adr-0094/)). `connection_edge` has earned it: which component
+  depends on which is read with every alarm, command and poll, and it is written in the same transaction as the
+  connections and host links it comes from ([ADR-3752](/developer/architecture/decisions/adr-3752/)).
 - **A transaction takes its health locks once.** The health recompute locks every owner it visits in
   one order: components, then systems, then locations, each by id
   ([owners lock by id](/concepts/health-and-alarms/health/#owners-lock-by-id-in-one-order)). The order
@@ -161,7 +163,10 @@ A change that reshapes the schema and needs rows for the shape to be usable neve
   ([ADR-0087](/developer/architecture/decisions/adr-0087/)),
   `reserved_key`, which mirrors the names `writerclass` reserves, and `port_type`, the port types
   the driver spec checks a `port` against
-  ([ADR-3808](/developer/architecture/decisions/adr-3808/)).
+  ([ADR-3808](/developer/architecture/decisions/adr-3808/)). The kinds of connection, their
+  media and their protocols (`connection_kind`, `connection_medium`, `connection_protocol`) are written the same
+  way but never deleted, since a stored connection names them. What a kind carries (`connection_kind_protocol`) is
+  held to the list. A connection keeps its own copy from when it was made.
 - **One-time data backfills** (dbmate, data only): transform existing operator rows to meet a new
   constraint, run once, and change nothing on a second run.
 
@@ -381,6 +386,11 @@ signed-in caller reads it; an admin writes it on the [Settings page](/admin-guid
 | info and notice log lines | `retention.log_info_days` | 14 |
 | warning log lines | `retention.log_warning_days` | 30 |
 | error and worse log lines | `retention.log_error_days` | 90 |
+
+Health changes have no window. `health_transition` keeps every row for as long as its component, system or
+location exists, and no pass deletes from it
+([health](/concepts/health-and-alarms/health/#health-is-recorded-as-a-transition)). The `health` series on the property
+lane, which the console and the API read, follows the property window like any other.
 
 A metric or property type can keep a window of its own (`POST /metric-types/{namespace}/{name}:setRetention`
 and the property twin), which the boot seed never writes. Setting one is a platform change, so it takes

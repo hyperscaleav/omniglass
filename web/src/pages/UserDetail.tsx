@@ -1,3 +1,4 @@
+import { changing } from "../lib/read_only";
 import { entityLabel } from "../lib/entities";
 import { changedFields, hasChanges } from "../lib/changes";
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
@@ -352,14 +353,14 @@ export function UserDetail(props: { id: string }) {
             <div class="flex flex-col gap-2 rounded-box border border-warning/40 bg-warning/10 p-3">
               <div class="flex items-center justify-between">
                 <span class="eyebrow">Reset password{pr().person ? ` for ${pr().person!.username}` : ""}</span>
-                <Button square size="xs" icon={X} label="Close" onClick={() => setResetting(false)} />
+                <Button reads square size="xs" icon={X} label="Close" onClick={() => setResetting(false)} />
               </div>
               <PasswordField id="reset-pw" value={resetPw()} onInput={(v) => { setResetPw(v); setResetPwErr(null); setResetDone(false); }} username={pr().person?.username} serverError={resetPwErr()} generate />
               <Show when={resetDone()}>
                 <p class="text-xs text-success">Password set. Copy it above and share it with the user; they can change it after signing in.</p>
               </Show>
               <div class="flex justify-end gap-2">
-                <Button onClick={() => setResetting(false)} disabled={resetBusy()}>Close</Button>
+                <Button reads onClick={() => setResetting(false)} disabled={resetBusy()}>Close</Button>
                 <Button intent="action" onClick={doReset} loading={resetBusy()} disabled={!resetPw() || !!passwordError(resetPw(), pr().person?.username)}>Set password</Button>
               </div>
             </div>
@@ -407,7 +408,7 @@ export function UserDetail(props: { id: string }) {
                         accept="image/jpeg,image/png,image/webp"
                         class="hidden"
                         ref={avatarFileInput}
-                        onChange={onPickAvatar}
+                        onChange={changing(onPickAvatar)}
                       />
                       <Button size="sm" onClick={() => avatarFileInput?.click()}>Upload</Button>
                       <Show when={pr().person?.has_avatar}>

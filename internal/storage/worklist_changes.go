@@ -128,12 +128,11 @@ var pathEdgeOutpostsSQL = `
 // pathDependentOutpostsSQL selects the outposts whose worklist carries component $2
 // as a path upstream, by name: a rename changes each of them.
 var pathDependentOutpostsSQL = `
-	select pi.outpost_id, i.transport from component_dependency d
+	select pi.outpost_id, i.transport from ` + linkedPairsSQL("e.provider_component_id = $2 and e.reached_through") + ` d
 	join endpoint i on i.component = d.component_id and not i.out_of_band
-	` + placementForSQL("i", "pi", `select i2.id from endpoint i2 join component_dependency d2 on d2.component_id = i2.component where d2.upstream_id = $2 and d2.kind = 'path'`) + `
+	` + placementForSQL("i", "pi", `select i2.id from endpoint i2 join connection_edge d2 on d2.dependent_component_id = i2.component where d2.provider_component_id = $2 and d2.reached_through`) + `
 	join endpoint u on u.component = d.upstream_id and not u.out_of_band
-	` + placementForSQL("u", "pu", `select id from endpoint where component = $2`) + ` and ` + sameCollectorSQL("u", "pu", "i", "pi") + `
-	where d.upstream_id = $2 and d.kind = 'path'`
+	` + placementForSQL("u", "pu", `select id from endpoint where component = $2`) + ` and ` + sameCollectorSQL("u", "pu", "i", "pi")
 
 // componentOutpostsSQL selects the outposts of component $2's own endpoints: a
 // relocation changes the location secrets only they resolve.

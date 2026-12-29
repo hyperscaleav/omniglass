@@ -74,7 +74,7 @@ export const ComponentDependencyBodyPortState = {
 } as const;
 
 /**
- * What flows from the upstream on a signal edge (media, audio or control), which says in words what stops when the upstream does; set on a signal edge only
+ * What flows from the upstream on a signal edge (media, audio or control), which says in words what stops when the upstream does. An upstream that is out explains a missing signal on a media or audio edge, never on a control one, which carries commands and no picture; set on a signal edge only
  */
 export type ComponentDependencyBodyRole = typeof ComponentDependencyBodyRole[keyof typeof ComponentDependencyBodyRole];
 
@@ -102,7 +102,7 @@ export type ComponentDependencyBody = {
   port?: string;
   /** The port's link as the upstream last reported it (its link-state of that port): down explains the component being dark, the way an outlet switched off does; unknown while the upstream reports none. Present when port is */
   port_state?: ComponentDependencyBodyPortState;
-  /** What flows from the upstream on a signal edge (media, audio or control), which says in words what stops when the upstream does; set on a signal edge only */
+  /** What flows from the upstream on a signal edge (media, audio or control), which says in words what stops when the upstream does. An upstream that is out explains a missing signal on a media or audio edge, never on a control one, which carries commands and no picture; set on a signal edge only */
   role?: ComponentDependencyBodyRole;
   /** Name of the component it depends on */
   upstream: string;
@@ -10003,7 +10003,7 @@ export type MeOutputBody = {
   /** @nullable */
   permissions: string[] | null;
   person?: PersonBody;
-  /** True when this session can change nothing, its own profile, password, avatar and tokens included (the guest login on a public lab). The console hides the self-service writes then. A UI hint; the server refuses each write itself. */
+  /** True when this session can change nothing, its own profile, password, avatar and tokens included: a guest sign-in, or a View as session. False for Act as. The console greys every button that would change something then. A UI hint; the server refuses each write itself. */
   read_only: boolean;
   user: UserStruct;
 };

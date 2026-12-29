@@ -211,7 +211,7 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   // keeps one colour in every row, view and range.
   const typesQ = useRead(propertiesQuery, () => can(me.data, "property", "read") && ([] as const), { staleTime: 300_000 });
   const declared = createMemo(() => declaredValues(typesQ.data ?? []));
-  const colorOf = (key: string, value: string, seen: readonly string[]) => valueColorIndex(declared().get(key), value, seen);
+  const colorOf = (key: string, value: string, seen: readonly string[]) => valueColorIndex(declared().get(key), value, seen, key);
   const trendOf = (e: TelemetryEntry): RowTrend | undefined => (e.kind === "key" ? keyTrend(trendsQ.data, e.row) : e.kind === "item" ? itemTrend(trendsQ.data, e.item) : undefined);
   const trendWindow = () => trendsQ.data && { from: trendsQ.data.from, to: trendsQ.data.to, stepMs: trendsQ.data.stepMs };
 
@@ -736,8 +736,8 @@ export function rowMenuGroups(t: Target, c: { canAlarm: boolean; canRemove: bool
       label: "Inspect",
       items: [
         ...(origin ? [{ label: "Source", testid: "menu-source", detail: <span data-testid="menu-source-detail">{origin.summary}</span> }] : []),
-        ...(rule ? [{ label: `${rule.kind === "calculated" ? "Calc rule" : "Event rule"} ${rule.rule}`, testid: "menu-rule", onSelect: () => c.onRule(rule.kind === "calculated" ? calcRuleHref(rule.rule_id!) : ruleHref(rule.rule_id!)) }] : []),
-        { label: "History", testid: "menu-history", onSelect: c.onHistory },
+        ...(rule ? [{ label: `${rule.kind === "calculated" ? "Calc rule" : "Event rule"} ${rule.rule}`, testid: "menu-rule", reads: true, onSelect: () => c.onRule(rule.kind === "calculated" ? calcRuleHref(rule.rule_id!) : ruleHref(rule.rule_id!)) }] : []),
+        { label: "History", testid: "menu-history", reads: true, onSelect: c.onHistory },
       ],
     },
     {

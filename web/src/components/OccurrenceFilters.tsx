@@ -80,7 +80,7 @@ export default function OccurrenceFilters(p: {
         </div>
       </Show>
       <Show when={p.kind === "events" && has("key")}>
-        <Show when={p.keys?.length} fallback={text("key", "Key", "call-started", "w-36")}>
+        <Show when={p.keys?.length} fallback={text("key", "Key", "any key", "w-36")}>
           <div class="flex items-center gap-1.5">
             <span class="whitespace-nowrap" aria-hidden="true">Key</span>
             <select
@@ -95,7 +95,7 @@ export default function OccurrenceFilters(p: {
           </div>
         </Show>
       </Show>
-      <Show when={p.kind === "events" && has("source")}>{text("source", "Source", "xapi", "w-28")}</Show>
+      <Show when={p.kind === "events" && has("source")}>{text("source", "Source", "any source", "w-28")}</Show>
       <Show when={has("q")}>{text("q", "Contains", "message text", "w-40")}</Show>
     </div>
   );

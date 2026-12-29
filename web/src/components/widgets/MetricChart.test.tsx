@@ -41,7 +41,7 @@ describe("MetricChart", () => {
     let fail = true;
     const s = widgetServer(() => (fail ? { status: 503, detail: "view snapshot busy; retry" } : result()));
     const r = render(() => <MetricChart binding={binding} options={{}} hub={s.hub} />);
-    await waitFor(() => expect(r.getByRole("alert").textContent).toContain("view snapshot busy"));
+    await waitFor(() => expect(r.getByRole("alert").textContent).toContain("Couldn't load this."));
     fail = false;
     r.getByRole("button", { name: "Retry" }).click();
     await waitFor(() => expect(r.getByTestId("timeseries-chart")).toBeTruthy());

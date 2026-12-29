@@ -180,10 +180,13 @@ func (r *install020) reads(on string, values ...float64) {
 	}
 }
 
-// to030 upgrades to 0.3.0: every migration before the one under test.
+// to030 upgrades to 0.3.0, and runs every migration since but the one under test.
 func (r *install020) to030() {
 	r.t.Helper()
 	migrateBelow(r.t, r.conn, after020, metricSeriesDoubtVersion)
+	// The store and the boot seed here are this release's, so they need the
+	// tables of the migrations after the one under test. Only that one waits.
+	migrateBelow(r.t, r.conn, metricSeriesDoubtVersion+"0", "3")
 	r.open()
 }
 

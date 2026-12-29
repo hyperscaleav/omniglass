@@ -286,7 +286,8 @@ an operator page.
   alone, with no column header row above it. A create form opens on Label, then the derived Name
   (`IdentityFields`, which owns both fields and their hints), then the kind-specific fields;
   `catalog_create_order.test.tsx` fails a catalog page that opens on anything else.
-- **A read-only row draws a note, never dead buttons.** The footer is `PanelFooter`: destructive at
+- **A read-only row draws a note, never dead buttons.** (A read-only session is another thing: see
+  [below](#a-read-only-session-greys-what-changes-something).) The footer is `PanelFooter`: destructive at
   the left, the primary at the right. A locked official row replaces both with one note, "Official,
   read-only"; a kind whose API has no write route (secret types, templates) draws no write button
   at all and says why in one line. `catalog_readonly.test.tsx` reads "has a write route" from the
@@ -374,6 +375,31 @@ color lives in the tokens, not the markup. A `style-guard` test scans the source
 build on **any** raw daisyUI color/emphasis button class (`btn-primary`, `btn-ghost`, `btn-outline`,
 `btn-soft`, `btn-error`, `btn-success`, `btn-warning`, and the rest), so the vocabulary cannot drift
 back to one-off styling.
+
+### A read-only session greys what changes something
+
+A guest and a View as session can change nothing (`read_only` on `GET /auth/me`, #4252). One rule in
+`web/src/lib/read_only.ts` covers both, and the shared controls apply it, so a page writes no check:
+
+- **`can(...)` decides which buttons show. The session decides which are grey.** Never test for View
+  as or a guest in a page.
+- **A control changes something unless you say it reads.** `Button` greys by default. Mark it `reads`
+  when it cancels, closes, retries a read, pages, filters, copies, opens or previews. The same prop is
+  on a `Menu` item, `ConfirmDialog`, a toast's action and the form and blade action slots.
+  A `Popover` that holds only changes takes `changes`.
+- **`reads` follows the server.** A `POST` the server lets a guest send is a read. One it refuses is
+  not, even when it only checks something.
+- **Grey is not gone.** The button stays in the tab order as `aria-disabled`, its tooltip ends with the
+  reason, and `aria-description` gives a screen reader the same words. Pressing it does nothing.
+- **An open form keeps its typing.** Its save turns grey, Enter sends nothing, and Cancel and Discard
+  work. A form that only reads (a sign-in, a time range) says `data-reads`.
+- **Anything that is not a shared control** (a key, a drop, a file input, a select that saves) wraps its
+  handler in `changing(...)`. A button with no button look is `<Button intent="bare">`, never a raw
+  `<button>`.
+
+`read-only-guard.test.ts` follows each handler to the request it sends, and fails a `reads` control, a
+raw element or a key handler that reaches a write. It also counts raw `<button>`s by file, so a new
+one is a choice. `web/e2e/read-only.spec.ts` checks the hover and the focus in a real browser.
 
 The primary button (and every other primary-filled surface: solid badges, selected chips, avatars)
 is the **bright brand teal** with a dark ink foreground, driven by the theme's own `--color-primary`
@@ -499,7 +525,7 @@ values. The rules for each are under [Rows with actions](#rows-with-actions); th
 | `FlatTable` | `components/FlatTable.tsx` | aligned columns under one header, sortable headers, heading rows for a grouping, a fixed 40px trailing actions cell, `rowKey` with `cellAt` / `trailingAt` for a polled list, `onRowClick` for a row that opens something, a column's own `head`. `FlatList` draws it; a tab with a toolbar of its own consumes it directly |
 | `Menu` | `components/ui/Menu.tsx` | a row's **⋯** actions, grouped under eyebrow headings, with a detail swapped into the same panel (Back); the one wrapper over Kobalte's dropdown |
 | `TelemetryTrend` | `components/TelemetryTrend.tsx` | the Trend cell: a sparkline, a state strip, an envelope or a share over time in one 16px box, all on one shared cursor with a readout tooltip |
-| `lib/state_palette` | `lib/state_palette.ts` | a property value's colour: its position in the catalog's declared values (blue, copper, berry, then the same hues at a quieter step), a steady value grey in the list, the same colour in the drawer and the Timeline's Properties lane. No green, amber or red |
+| `lib/state_palette` | `lib/state_palette.ts` | a property value's colour: on, true and yes are the platform teal (`--og-up`), off, false and no are grey; other values take their position in the catalog's declared values (teal, violet, berry, then the same at a quieter step); a session state takes its pill's tone; a steady value grey in the list, the same colour in the drawer and the Timeline's Properties lane. No orange among values that only differ |
 | Metric widgets | `components/widgets/` (`widget_types.ts`) | `metric-chart`, `sparkline-row` and `metric-card`: a view binding in, one series per entity out, filling its box. Loading, no access, a failed read and no entities are one shared face (`ViewWidget`) |
 | Property and list widgets | `components/widgets/` | `property-timeline`, `property-distribution`, `event-list` and `log-list`, on the same shell as the metric ones (`ViewWidget`). The lists are `OccurrenceRow` and `OccurrenceFilters`, never a second row or filter bar |
 | Time widgets | `components/widgets/` | `timeline` and `health-timeline`. A time lane's marks are `TimelineLanes` (shared with the overlay timeline); health stretches are `HealthHistory`. Many systems are counted by health, never one health |

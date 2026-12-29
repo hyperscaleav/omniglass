@@ -6,6 +6,7 @@ import { Popover as K } from "@kobalte/core/popover";
 import { Tooltip as KT } from "@kobalte/core/tooltip";
 import { TOOLTIP_CLASS, TOOLTIP_THROUGH_CLASS } from "./Tooltip";
 import type { Placement } from "./placement";
+import { readOnlyReason, withReason } from "../../lib/read_only";
 
 // Popover: a floating panel opened by a button (#2485), over Kobalte Popover:
 // a menu of choices, the column picker. Kobalte owns open on click, Esc and
@@ -19,6 +20,8 @@ import type { Placement } from "./placement";
 // contentLabel names it. titleThrough is the Tooltip's `through` for
 // the title. open/onOpenChange control it, so a choice in the panel can close it. initialFocus picks what takes the focus as the panel
 // opens (the choice already made, #2304), else Kobalte's first focusable.
+// changes says everything in the panel changes something (New, Snooze), so a
+// read-only session greys the button and never opens it (#4252).
 // Kobalte 2 moves the focus into a modal popover only, so this one does it: to
 // the element initialFocus names, else the panel's first focusable, else the panel.
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -33,6 +36,7 @@ export type PopoverProps = Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "co
   contentClass?: string;
   contentLabel?: string;
   titleThrough?: boolean;
+  changes?: boolean;
   initialFocus?: (panel: HTMLElement) => HTMLElement | null | undefined;
   children: JSX.Element;
 };
@@ -60,26 +64,33 @@ export default function Popover(props: PopoverProps) {
   let opener: HTMLElement | null = null;
   const root = props;
   const own = props;
-  const trigger = omit(props, "placement", "gutter", "open", "onOpenChange", "content", "contentClass", "contentLabel", "titleThrough", "initialFocus", "children");
+  const trigger = omit(props, "placement", "gutter", "open", "onOpenChange", "content", "contentClass", "contentLabel", "titleThrough", "changes", "initialFocus", "children", "title");
+  const refused = () => (props.changes ? readOnlyReason() : undefined);
+  const title = () => {
+    const why = refused();
+    return why ? withReason(props.title as string | undefined, why) : props.title;
+  };
+  const off = () => (refused() ? { "aria-disabled": "true" as const, "aria-description": refused() } : {});
   // The title's tip closes while the panel is open, so it never lies over it
   // (#3901). Opening or closing the panel drops the tip until the next hover or
   // focus, whether the trigger or the caller does it.
   const [ownOpen, setOwnOpen] = createSignal(false);
   const [tip, setTip] = createSignal(false);
-  const isOpen = () => props.open ?? ownOpen();
+  const isOpen = () => !refused() && (props.open ?? ownOpen());
   createEffect(isOpen, () => { setTip(false); }, { defer: true });
   const change = (o: boolean) => {
+    if (refused()) return;
     setOwnOpen(o);
     props.onOpenChange?.(o);
   };
   return (
     <K placement={root.placement ?? "bottom-end"} gutter={root.gutter ?? 4} open={isOpen()} onOpenChange={change}>
-      <Show when={trigger.title} fallback={<K.Trigger {...trigger}>{own.children}</K.Trigger>}>
+      <Show when={title()} fallback={<K.Trigger {...trigger}>{own.children}</K.Trigger>}>
         {/* a title is a tooltip (#2486): shown on hover and keyboard focus, not the native attribute */}
         <KT open={tip() && !isOpen()} onOpenChange={(o) => setTip(o && !isOpen())} gutter={4} openDelay={150} closeDelay={own.titleThrough ? 0 : 100} ignoreSafeArea={own.titleThrough}>
-          <KT.Trigger as={K.Trigger} {...(trigger as object)} title={undefined}>{own.children}</KT.Trigger>
+          <KT.Trigger as={K.Trigger} {...(trigger as object)} {...off()}>{own.children}</KT.Trigger>
           <KT.Portal>
-            <KT.Content class={own.titleThrough ? TOOLTIP_THROUGH_CLASS : TOOLTIP_CLASS} style={layerStyle("tooltip")}>{trigger.title}</KT.Content>
+            <KT.Content class={own.titleThrough ? TOOLTIP_THROUGH_CLASS : TOOLTIP_CLASS} style={layerStyle("tooltip")}>{title()}</KT.Content>
           </KT.Portal>
         </KT>
       </Show>

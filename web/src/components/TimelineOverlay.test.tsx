@@ -144,10 +144,10 @@ describe("TimelineOverlay", () => {
     await waitFor(() => expect(screen.getAllByTestId("timeline-property-row")).toHaveLength(2));
     const fills = (row: HTMLElement) => [...row.querySelectorAll("rect")].map((r) => (r as unknown as SVGElement).style.fill).filter(Boolean);
     const [reach, power] = screen.getAllByTestId("timeline-property-row");
-    await waitFor(() => expect(fills(power)).toEqual(["rgb(198, 117, 68)", "rgb(54, 144, 227)", "rgb(198, 117, 68)"]));
-    // power declares off then on: off is the first hue (blue), on the second (copper).
+    await waitFor(() => expect(fills(power)).toEqual(["var(--og-up)", "var(--og-unknown)", "var(--og-up)"]));
+    // power: on is teal, off is grey.
     // endpoint-reachable declares nothing: down sorts before up.
-    expect(fills(reach)).toEqual(["rgb(198, 117, 68)", "rgb(54, 144, 227)", "rgb(198, 117, 68)"]);
+    expect(fills(reach)).toEqual(["rgb(122, 95, 224)", "var(--og-up)", "rgb(122, 95, 224)"]);
   });
 
   it("names the managing component an event came through where the event opens, linked to it (#3739)", async () => {
