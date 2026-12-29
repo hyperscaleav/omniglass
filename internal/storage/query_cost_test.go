@@ -1825,6 +1825,7 @@ func approveCostPath(name, kind string) querycost.Path {
 			"from property_observed o join service_record r":    own,
 			"delete from unmatched_record where":                own,
 			"delete from service_record_field":                  own,
+			"delete from value_lost":                            own,
 			"insert into audit_log":                             own,
 			"begin":                                             own,
 			"commit":                                            own,

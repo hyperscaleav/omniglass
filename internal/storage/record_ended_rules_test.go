@@ -271,6 +271,7 @@ func TestAnAlarmAnotherValueHoldsUpStaysWhenALinkEnds(t *testing.T) {
 // A record that goes quiet is still linked. A link that ended beside it took
 // nothing the alarm stood on.
 func TestAQuietRecordStillLinkedKeepsItsAlarm(t *testing.T) {
+	t.Parallel()
 	r := newEndedRig(t)
 	_, err := r.gw.CreateMetricType(r.ctx, "", storage.MetricTypeSpec{Name: "trouble", DataType: "float"})
 	r.must(err)
@@ -293,6 +294,7 @@ func TestAQuietRecordStillLinkedKeepsItsAlarm(t *testing.T) {
 
 // Deleting the service takes what it reported with it, and ends its links.
 func TestAnAlarmEndsWithTheServiceBehindItsValue(t *testing.T) {
+	t.Parallel()
 	for _, c := range endedCases {
 		t.Run(c.name, func(t *testing.T) {
 			r := newEndedRig(t)
@@ -317,6 +319,7 @@ func TestAnAlarmEndsWithTheServiceBehindItsValue(t *testing.T) {
 
 // The purge takes the values before any rule has looked.
 func TestAnAlarmEndsWhenItsLinkIsEndedAndPurgedAtOnce(t *testing.T) {
+	t.Parallel()
 	for _, system := range []bool{false, true} {
 		c := endedCases[0]
 		t.Run(map[bool]string{false: "calc", true: "system"}[system], func(t *testing.T) {
@@ -341,6 +344,7 @@ func TestAnAlarmEndsWhenItsLinkIsEndedAndPurgedAtOnce(t *testing.T) {
 // The key held a pushed value before a rule worked it out. That one does not come
 // back, and nothing is worked out again with nothing new.
 func TestAnEndedCalculatedValueIsWorkedOutOnce(t *testing.T) {
+	t.Parallel()
 	r := newEndedRig(t)
 	_, err := r.gw.CreatePropertyType(r.ctx, "", storage.PropertyTypeSpec{Name: "mood", DataType: "string"})
 	r.must(err)
@@ -366,6 +370,7 @@ func TestAnEndedCalculatedValueIsWorkedOutOnce(t *testing.T) {
 // A link that ended before a component's own endpoint reported is no reason to end
 // what the endpoint raised.
 func TestAnOldEndedLinkEndsNoLaterAlarm(t *testing.T) {
+	t.Parallel()
 	for _, old := range []bool{false, true} {
 		t.Run(map[bool]string{false: "no old link", true: "old ended link"}[old], func(t *testing.T) {
 			r := newEndedRig(t)
@@ -402,7 +407,7 @@ func TestAnOldEndedLinkEndsNoLaterAlarm(t *testing.T) {
 // upgrade ends it.
 func TestTheUpgradeEndsWhatAnOldEndedLinkHeldUp(t *testing.T) {
 	t.Parallel()
-	raw, err := db.FS.ReadFile("migrations/20261229180704_ended_links_look_again.sql")
+	raw, err := db.FS.ReadFile("migrations/" + endedLinksFile)
 	if err != nil {
 		t.Fatal(err)
 	}
