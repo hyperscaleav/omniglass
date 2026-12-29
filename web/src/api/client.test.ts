@@ -292,8 +292,9 @@ describe("client, a proxy's page and the words for a delete and a send (#4212)",
   });
 
   it("does not say removed for a DELETE that removes nothing: clearing an alarm, restoring settings", async () => {
-    await expect.soft(words(api.DELETE("/components/{name}/alarms/{id}", { params: { path: { name: "x", id: uuidFor("an-alarm") } } }))).resolves.toBe(may("saved"));
-    await expect.soft(words(api.DELETE("/settings/{namespace}", { params: { path: { namespace: "ui" } } }))).resolves.toBe(may("saved"));
+    lost();
+    await expect(words(api.DELETE("/components/{name}/alarms/{id}", { params: { path: { name: "x", id: uuidFor("an-alarm") } } }))).resolves.toBe(may("saved"));
+    await expect(words(api.DELETE("/settings/{namespace}", { params: { path: { namespace: "ui" } } }))).resolves.toBe(may("saved"));
   });
 
   it("says a delete may or may not have been removed", async () => {
