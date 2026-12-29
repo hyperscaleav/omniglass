@@ -8,16 +8,17 @@
 // range. A value the catalog does not declare (or a key that declares none)
 // sorts after the declared ones, alphabetically among the values seen.
 //
-// On, true and yes are the platform teal, off, false and no are grey: the two
-// read as a state that holds and one that does not, never as good and bad.
+// On, true and yes are the platform teal; off, false, no and idle are grey: the
+// two read as a state that holds and one that does not, never as good and bad.
 // Values that only differ (HDMI 1, HDMI 2) take teal, violet and berry, none
 // of them a warning colour. Those three pass the dataviz validator with every
 // pair in play on both themes, but for the teal token's lightness on dark
 // (L 0.756), which is the platform's own. A fourth value and on repeats them at
 // a quieter step, told apart by the hairline between segments and named in
 // every segment's tip and the cursor's readout, never by colour alone. A
-// session state takes the tone its pill has (components/SessionPill). A value
-// that held the whole range is quiet grey, whatever it is.
+// session state takes the tone its pill has (components/SessionPill). Only the
+// Telemetry list's trend draws a value that held the whole range quiet grey
+// (STEADY_TONE): a widget gives a value one colour however long it held.
 
 export const STATE_COLORS = ["var(--og-up)", "#7a5fe0", "#9e4766"] as const;
 
@@ -29,15 +30,15 @@ const TONES = ["bg-[var(--og-up)]", "bg-[#7a5fe0]", "bg-[#9e4766]", "bg-[var(--o
 const GREY = -1;
 const MEANT: Record<number, { tone: string; fill: string }> = {
   [GREY]: { tone: "bg-[var(--og-unknown)]", fill: "var(--og-unknown)" },
-  [-6]: { tone: "bg-[var(--og-incomplete)]", fill: "var(--og-incomplete)" },
-  [-5]: { tone: "bg-success", fill: "var(--color-success)" },
+  [-6]: { tone: "bg-info", fill: "var(--color-info)" },
+  [-5]: { tone: "bg-[var(--og-up)]", fill: "var(--og-up)" },
   [-4]: { tone: "bg-info", fill: "var(--color-info)" },
   [-3]: { tone: "bg-error", fill: "var(--color-error)" },
   [-2]: { tone: "bg-warning", fill: "var(--color-warning)" },
 };
 const SESSION: Record<string, number> = { establishing: -6, up: -5, recovering: -4, down: -3, rejected: -2 };
 const ON = new Set(["on", "true", "yes"]);
-const OFF = new Set(["off", "false", "no"]);
+const OFF = new Set(["off", "false", "no", "idle"]);
 
 export const STEADY_TONE = "bg-base-content/20";
 export const STEADY_FILL = "color-mix(in oklch, var(--color-base-content) 20%, transparent)";

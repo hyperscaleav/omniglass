@@ -7,7 +7,7 @@ import StateStrip from "../StateStrip";
 import { fmtTime } from "../../lib/format";
 import type { NoOptions } from "../../lib/widget_options";
 import type { PropertyRow, PropertyViewModel } from "../../lib/property_series";
-import { STEADY_TONE, stateTone } from "../../lib/state_palette";
+import { stateTone } from "../../lib/state_palette";
 import { valueSpanTip } from "../../lib/timeline_lanes";
 import PropertyRows, { type RowExtras } from "./PropertyRows";
 import PropertyWidget, { type PropertyWords } from "./PropertyWidget";
@@ -38,8 +38,6 @@ export default function PropertyTimeline(props: WidgetProps<NoOptions>): JSX.Ele
 
 function Row(props: { row: PropertyRow; view: PropertyViewModel; words: PropertyWords; extras: RowExtras }): JSX.Element {
   const from = () => props.view.now - props.view.windowMs;
-  // A value that held the whole window is quiet grey, whatever it is.
-  const steady = () => props.row.spans.length === 1 && props.row.spans[0].from <= from();
   const segments = () => {
     const spans = props.row.spans;
     // The stretches before the first known value, and after now in a range
@@ -63,7 +61,7 @@ function Row(props: { row: PropertyRow; view: PropertyViewModel; words: Property
         <Show when={props.row.spans.length} fallback={<span class="text-xs text-faint">No values</span>}>
           <StateStrip
             segments={segments()}
-            tone={(v) => (v === "" ? "bg-transparent" : steady() ? STEADY_TONE : stateTone(props.words.color(props.row.key, v)))}
+            tone={(v) => (v === "" ? "bg-transparent" : stateTone(props.words.color(props.row.key, v)))}
             track="gap-px rounded-sm bg-base-content/10"
             height="h-3"
           />

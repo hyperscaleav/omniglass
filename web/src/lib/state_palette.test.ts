@@ -52,11 +52,16 @@ describe("values that carry a meaning", () => {
     for (const v of ["off", "false", "no"]) expect(color(v, ["off", "on"])).toBe("var(--og-unknown)");
   });
 
+  it("draws idle in grey, as off is: nothing is happening", () => {
+    expect(color("idle", ["idle", "ringing"])).toBe("var(--og-unknown)");
+    expect(color("ringing", ["idle", "ringing"])).toBe(STATE_COLORS[1]);
+  });
+
   it("gives a session state the tone the console's session pill has", () => {
     const states = ["establishing", "up", "recovering", "down", "rejected"];
     expect(states.map((v) => color(v, states, "session-state"))).toEqual([
-      "var(--og-incomplete)",
-      "var(--color-success)",
+      "var(--color-info)",
+      "var(--og-up)",
       "var(--color-info)",
       "var(--color-error)",
       "var(--color-warning)",
