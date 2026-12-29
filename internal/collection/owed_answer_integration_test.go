@@ -65,6 +65,10 @@ var owedCases = map[string][]turn{
 		{shape: ack, answer: "-ERR busy", after: 550 * time.Millisecond, want: "lost"},
 		{shape: ack, want: "lost"},
 	},
+	"an unshaped ask keeps its own answer": {
+		{shape: ack, want: "lost"},
+		{shape: nil, answer: "OK", want: "OK"},
+	},
 	// The first answer never comes (a lost datagram): the next exchange
 	// still reads its own, and the one after is clean.
 	"a lost answer does not cost the next": {
