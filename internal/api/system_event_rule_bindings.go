@@ -230,8 +230,8 @@ func (a *authenticator) systemBindingGate(ctx context.Context, point string) err
 		}
 		return nil
 	}
-	if !a.allows(ctx, point, "update") {
-		return huma.Error403Forbidden("binding a system event rule to a " + point + " takes " + point + ":update")
+	if err := a.requireAt(ctx, "binding a system event rule to a "+point+" takes "+point+":update", point, "update"); err != nil {
+		return err
 	}
 	// A standard binding reaches every system built to it, wherever it
 	// sits, so it takes an all-scope grant (the Gateway holds the same line).

@@ -107,6 +107,7 @@ describe("writerLabel", () => {
     expect(writerLabel({ written_by: { rule: "room-mean", rule_id: "r1" }, writer_class: "driver" })).toEqual({ kind: "rule", rule: "room-mean", rule_id: "r1" });
     expect(writerLabel({ writer_class: "outpost-probe" })).toMatchObject({ kind: "class", text: "outpost probe" });
     expect(writerLabel({ writer_class: "collected" })).toMatchObject({ kind: "class", text: "driver" });
+    expect(writerLabel({ writer_class: "alarm-lifecycle" })).toMatchObject({ kind: "class", text: "person" });
     expect(writerLabel({})).toBeNull();
   });
 });

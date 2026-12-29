@@ -46,7 +46,7 @@ import CatalogKey from "../components/CatalogKey";
 // "Kestrel VRoom"), on the flat FlatList surface. A product is addressed by
 // its kebab name (ADR-0062: the uuid is identity, the name is what an operator
 // reads and types); official rows are read-only,
-// same as the Types catalog's official rows: the Edit / Delete pair greys. A
+// same as the Types catalog's official rows: the footer says so in place of Edit / Delete. A
 // product carries a kind (device/app/service; vm retired, folded into app,
 // ADR-0086), a required component_type (the component type every product
 // is classified under, ADR-0085, picked from the Types tree; also what a
@@ -117,7 +117,7 @@ export default function Products() {
 }
 
 // productBlade renders an id on the shared blade stack. An official row is
-// read-only (the Edit / Delete pair greys); a custom row carries Edit +
+// read-only (the footer says so in place of Edit / Delete); a custom row carries Edit +
 // Delete.
 export const productBlade: BladeDef = {
   Title: (p) => <ProductBladeTitle id={p.id} />,
@@ -220,7 +220,7 @@ function ProductBladeBody(p: { id: string }): JSX.Element {
       row() && !row()!.official && can(me.data, "product", "delete")
         ? { label: "Delete", tone: "danger", onClick: removeProduct }
         : undefined,
-    locked: () => catalogLock(row(), me.data, "product"),
+    locked: () => catalogLock(row()),
   });
 
   return (

@@ -60,15 +60,12 @@ export function missingNeeds(needs: Perm[], allow: (resource: string, action: st
   return needs.filter(([r, a]) => !allow(r, a));
 }
 
-// FLEET_NEEDS are the start's needs the route holds to an all-scope grant:
-// the rules it writes are catalog rules bound across the fleet.
-const FLEET_NEEDS = new Set(["rule:create", "system:update"]);
-
-// startMissing is what a start needs that me lacks, judged as the route
-// judges it: a fleet need counts only an all-scope grant (canFleet), so a
-// location-scoped user is never offered a Start the server refuses.
+// startMissing is what a start needs that me lacks, judged as the route judges it,
+// so a location-scoped user is never offered a Start the server refuses. can holds
+// the list writes to a grant over everything already; the rules a start binds reach
+// every system of the standard, so system:update is held to one here.
 export function startMissing(t: Template, me: Me | null | undefined): Perm[] {
-  return missingNeeds(startNeeds(t), (r, a) => (FLEET_NEEDS.has(`${r}:${a}`) ? canFleet(me, r, a) : can(me, r, a)));
+  return missingNeeds(startNeeds(t), (r, a) => (r === "system" && a === "update" ? canFleet(me, r, a) : can(me, r, a)));
 }
 
 export const permText = (ps: Perm[]): string => ps.map(([r, a]) => `${r}:${a}`).join(", ");

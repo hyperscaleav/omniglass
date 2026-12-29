@@ -94,7 +94,7 @@ export default function Metrics(): JSX.Element {
 
 // metricBlade renders one metric type on the shared blade stack. The title is
 // what the list shows, the label, falling back to the name; official
-// metric types are read-only (the Edit / Delete pair greys).
+// metric types are read-only (the footer says so in place of Edit / Delete).
 export const metricBlade: BladeDef = {
   Title: (p) => <MetricBladeTitle name={p.id} />,
   Body: (p) => <MetricBladeBody name={p.id} />,
@@ -195,7 +195,7 @@ function MetricBladeBody(p: { name: string }): JSX.Element {
       row() && !row()!.official && can(me.data, "metric_type", "delete")
         ? { label: "Delete", tone: "danger", onClick: removeMetric }
         : undefined,
-    locked: () => catalogLock(row(), me.data, "metric_type"),
+    locked: () => catalogLock(row()),
   });
 
   return (
