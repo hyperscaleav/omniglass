@@ -43,6 +43,28 @@ have answered again. A query's name joins its group with a slash (`user-groups/m
 inline create knows the row it made) sets it with `setRead`: every read of the key on screen shows it
 at once, and a `revalidate` after it keeps that answer up until the server's lands.
 
+A list that has never loaded is not an empty list. When its read has failed and there is nothing to
+show, the shared list and outline pieces show the error, with no "none yet" line and no count
+(`unread` in `web/src/lib/unread.ts`, `LoadFailed` for a list inside a panel). A list that loaded once
+and failed to read again keeps its rows.
+
+## Whose answer it is
+
+A proxy can answer for the server, with a success as well as an error. So `send` asks for proof that
+the server wrote a reply:
+
+- **An error from 500 up, or a 408,** is `application/problem+json` with `$schema` and the reply's own
+  `status`. Other errors, such as a 403 or a 404, are taken as they come.
+- **A success in JSON** carries `$schema`, pointing under `/api/v1/schemas/`. The server puts it on
+  every JSON answer.
+- **A success with no body** is a 204.
+- **A live stream** counts only for a request that asked for one.
+
+Anything else reads as "the server could not be reached".
+
+A 204 has no body to carry a mark, and requiring a new header would refuse the answers of a server
+from before this rule. So a proxy that answers a write with an empty 204 reads as saved.
+
 ## When the session ends
 
 A page belongs to the person `/auth/me` named when it loaded. When the server refuses their session, the
