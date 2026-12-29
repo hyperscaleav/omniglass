@@ -285,7 +285,8 @@ truth, a worn lamp or a due filter.
 **system**. One rule bound to three standards evaluates on all their systems without a copy. A system
 reached at more than one level evaluates the rule once and opens one alarm. A system built to no
 standard can carry a rule of its own, bound to it, that reads its own slots and members. Binding a rule at the
-platform, or overriding it there, needs the same fleet-wide grants a standard binding needs. Every
+platform, overriding it there or removing it takes the right to edit rules, `rule:update`, on an all-scope
+grant, on top of `system:update` on one. Every
 rule kind binds this way ([ADR-3224](/developer/architecture/decisions/adr-3224/)).
 
 A rule is shaped like an event rule: a **fire criteria**, an optional **clear criteria** (absent, it

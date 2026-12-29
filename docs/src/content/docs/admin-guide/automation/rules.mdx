@@ -409,6 +409,11 @@ and `component:update`, each on an all-scope grant, since a product binding reac
 wherever it sits; binding to a transport takes `rule:update` and `component:update`, each on an all-scope grant too.
 The same holds for overriding or removing one. Every binding write is audited.
 
+A [system event rule](/admin-guide/catalog/standards/#system-event-rules) binds to a standard, to one system, or
+to the **platform**, which is every system. A platform binding changes what every system is judged by, so making,
+overriding or removing one takes `rule:update` and `system:update`, each on an all-scope grant. Of the shipped
+roles, `admin` and `owner` hold both. Someone with `deploy` over everything still binds a rule to one system.
+
 A binding may **override** the rule where it binds: whether it evaluates there, its severity, its fire
 and clear criteria, and its sustains, each left out to inherit the rule's. A component's own binding
 wins over its product's (or its transport's), and either over the rule; the rule's own **Enabled**

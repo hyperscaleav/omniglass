@@ -424,6 +424,8 @@ operator over everything still edits the types their role names.
 
 - **What is kept under a list follows it:** a product's properties and metrics, a standard's slots, and a rule's
   binding to a product, a standard or a transport.
+- **So does a system event rule's binding to the platform.** It applies the rule to every system, so it takes
+  `rule:update` and `system:update`, each from a grant over everything.
 - **A row of its own does not:** a rule bound to one component or system, and a tag's value on one, take that
   row's own permission from a grant that covers it.
 - **Reading a list, a preview and a check that saves nothing** need no more than they did.
