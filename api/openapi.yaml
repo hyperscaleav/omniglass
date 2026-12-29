@@ -563,7 +563,7 @@ components:
           $ref: "#/components/schemas/AlarmCauseBody"
           description: "What a component's alarm was put down to directly: the alarm that caused it, the correlation rule that linked the two and the relationship it went through. root_alarm names the start of the chain, which may be further up. Kept once the alarm stands on its own (promoted_at), as root_alarm is. Absent for an alarm nothing caused and for a system's own"
         caused:
-          description: "Whether another alarm caused this one. A component's alarm is caused only where the cause is defined: a component it depends on stopped answering, so it stopped answering too or has no signal, or the switch port it is plugged into went dark. A system's is caused by the alarms of its members, or by a rule that explains it. A caused alarm is grouped under root_alarm, and its notifications are written suppressed as caused by an upstream outage while it is one (its clear too, unless its raise was told). False for a root"
+          description: Whether another alarm caused this one. A component's alarm is caused only where a correlation rule that is on links it to an alarm on something it depends on (cause names the two). A system's is caused by the alarms of its members, or by a rule that explains it. A caused alarm is grouped under root_alarm, and its notifications are written suppressed as caused by an upstream outage while it is one (its clear too, unless its raise was told). False for a root
           type: boolean
         cleared_at:
           description: Null while the alarm is active

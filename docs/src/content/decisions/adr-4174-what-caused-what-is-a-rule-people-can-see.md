@@ -15,7 +15,8 @@ refs: [4174, 2895, 3737, 3752, 3869, 4196, 3635, 3638, 4166, 4197, 4198]
      `source-down`. Like a shipped action rule, only the switch of a shipped rule is the operator's, and an upgrade
      keeps the choice. An operator's own rule is off until it is switched on.
   3. **A rule has a time limit, and the three ship with ten minutes.** This is the one change in what they do.
-     An alarm may still be noticed up to five minutes before its cause, and never more than the limit. The limit
+     An alarm may still be noticed up to five minutes before its cause, and never more than the limit. The root it
+     names is held to the five minutes alone. The limit
      holds all the way up a chain: the strictest rule on the way decides. An outage older than the limit also
      stops the search there.
   4. **An alarm keeps how it was linked:** its direct cause, the rule and the relationship. The API answers

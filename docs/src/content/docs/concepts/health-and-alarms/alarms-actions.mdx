@@ -798,18 +798,19 @@ Anything no rule covers stands alone: it has a line of its own, and people are t
 display behind a dead switch is still a worn lamp. An alarm raised by hand stands alone too, since no
 rule says what it is about.
 
-- **The root is the nearest upstream that stopped answering.** Its alarm must be at a
-  [severity level](#severity-a-catalog-of-named-levels) that takes its component out, and its rule must read
-  `endpoint-reachable`: a switch that runs hot explains nothing behind it, however severe its alarm.
+- **The root is the nearest upstream that a rule fits.** The shipped `upstream-down` and `source-down` ask for one
+  that stopped answering: its alarm must be at a [severity level](#severity-a-catalog-of-named-levels) that takes its
+  component out, and its rule must read `endpoint-reachable`. So with the shipped rules a switch that runs hot explains
+  nothing behind it, however severe its alarm. A rule of your own names its own related event and effect.
   Among several at one distance, one that opened more than five minutes before the others wins. Closer than
   that, a component that stopped answering wins over a port. An upstream whose alarm is itself caused passes its
   own root on, so when a PDU takes down a switch and the switch takes down a display, both alarms name
   the PDU's. A shipped rule speaks of the shipped keys: an alarm on a key of your own with the same name is
   not one it covers.
 - **A port speaks for what is plugged into it.** On a network link that names a port, an open alarm on
-  the switch about that port explains the component plugged into it, and no other. Only a rule on the
-  port's `link-state` speaks for a port
-  (a warning on a port's error counter roots nothing), and one ships: **`port-link-down`** fires when
+  the switch about that port explains the component plugged into it, and no other. The shipped
+  `switch-port-down` listens to a port's `link-state` alone
+  (a warning on a port's error counter roots nothing), and one event rule on it ships: **`port-link-down`** fires when
   a port a network link names reads `down` for 15 s, raising one `average` alarm on the switch
   about that port: a dark port is the switch's problem, so the switch reads degraded, not out. An
   alarm about a port explains that port's dependents alone, whatever its level, and the queue lists
@@ -840,9 +841,10 @@ rule says what it is about.
 - **When the rules cannot be asked, nothing is linked.** If the check fails or takes more than five
   seconds, the alarm stands alone and people are told. The server logs a warning.
 - **An alarm that opened long before the outage is not caused by it.** A display can be noticed a minute
-  before the switch that took it down, so an alarm may open up to five minutes before its root (and never more than the rule's time limit). One
-  that opened earlier had already failed for another reason, and stands alone. The time is compared
-  with the root the alarm would name, not with a step on the way there, so no alarm is ever shown under
+  before the switch that took it down, so an alarm may open up to five minutes before its root. It may not open longer before its direct cause
+  than the rule's time limit, when that is shorter. One
+  that opened earlier had already failed for another reason, and stands alone. The five minutes are compared
+  with the root the alarm would name, not only with a step on the way there, so no alarm is ever shown under
   one that opened more than five minutes after it. If a switch's alarm moves under a PDU's that opened
   too late for a display under that switch, the display's alarm stands alone and people are told. A
   switch that comes back and fails again is a new outage: a display that never recovered from the first
@@ -1128,6 +1130,7 @@ with the targets it sends to and its opt-outs, and the `notification` delivery r
 ## Limits today
 
 - **A correlation rule reads two alarms and a dependency.** It has no condition of its own ([#4197](https://github.com/hyperscaleav/omniglass/issues/4197)), it cannot name an event that no value stands behind or only show two alarms as related ([#4198](https://github.com/hyperscaleav/omniglass/issues/4198)), and it cannot look at what depends on a component ([#4166](https://github.com/hyperscaleav/omniglass/issues/4166)).
+- **A check that failed is not tried again for the alarms below.** When the rules cannot be asked as an outage opens, the alarms already open below it stay on their own. Tracked in [#4413](https://github.com/hyperscaleav/omniglass/issues/4413).
 - **Nothing shows what a correlation rule would do before you switch it on or off.** So a switch moves no open alarm. One already grouped by a rule you switch off or delete stays grouped, and people are not told about it, until its cause clears or something else has it checked. Tracked in [#4197](https://github.com/hyperscaleav/omniglass/issues/4197).
 - **A second way up is not weighed.** A display with two power supplies is grouped under a PDU that failed in the last ten minutes even when the other still feeds it, and a display is grouped under a failed core switch even when the switch between them still answers. Tracked in [#3638](https://github.com/hyperscaleav/omniglass/issues/3638).
 - **No flows or lineage guard.** An action rule runs one `notify` step. There are no multi-step flows (notify, wait, re-check, escalate), no action runs a command, and there is no lineage guard that would suppress an action whose own command caused the event it reacts to. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344).
