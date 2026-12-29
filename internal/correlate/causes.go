@@ -20,8 +20,9 @@ const (
 type Cause struct {
 	// Key is the value the cause's rule reads.
 	Key string `json:"key"`
-	// Along is the kinds of dependency it travels along, as the API and the
-	// docs name them.
+	// Along is the kinds of dependency it travels along, as the docs name
+	// them, a signal with its role. A test in internal/storage holds it to
+	// Protocols.
 	Along []string `json:"along"`
 	// Protocols is the same, as what one component depends on another for: the
 	// connection protocols it travels along. The walk reads these. A signal
@@ -49,7 +50,7 @@ var Causes = []Cause{
 	{Key: LinkKey, Along: []string{"path"}, OnPort: true, Causes: ReachableKey,
 		Protocols: []string{connection.ProtocolNetwork},
 		Says:      "a switch port goes dark", Then: "the component plugged into that port stops answering"},
-	{Key: ReachableKey, Along: []string{"signal"}, Causes: SignalKey,
+	{Key: ReachableKey, Along: []string{"signal (media)", "signal (audio)"}, Causes: SignalKey,
 		Protocols: []string{connection.ProtocolVideo, connection.ProtocolAudio},
 		Says:      "a component stops answering", Then: "a component it feeds has no signal"},
 }
