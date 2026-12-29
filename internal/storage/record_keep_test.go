@@ -28,9 +28,7 @@ func (r *startRig) mentions(service, record string, at time.Time) {
 		b.Unmatched = []storage.UnmatchedRecordWrite{{ManagedByID: r.ids[service], Key: key.Key, Value: record, Count: 2, FirstAt: at, LastAt: at}}
 	}
 	f.Events = []storage.EventWrite{{OwnerKind: kind, OwnerID: owner, Key: "rule-fired", Message: "call dropped", Source: service + "/push", TS: at, Record: ref}}
-	if kind != "system" {
-		f.LogLines = []storage.LogLineWrite{{OwnerKind: kind, OwnerID: owner, UpstreamID: r.ids[service], Message: "call dropped", Source: "push", TS: at, Record: ref}}
-	}
+	f.LogLines = []storage.LogLineWrite{{OwnerKind: kind, OwnerID: owner, UpstreamID: r.ids[service], Message: "call dropped", Source: "push", TS: at, Record: ref}}
 	_, err = r.gw.LandBatch(r.ctx, b)
 	r.must(err)
 }

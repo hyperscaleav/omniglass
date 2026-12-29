@@ -12,13 +12,13 @@ import (
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
 )
 
-// logsHeld is every log line, as component, message and the managing component it came
+// logsHeld is every log line, as what it is about, message and the managing component it came
 // through ("-" for none), sorted.
 func (f *fanIngest) logsHeld(t *testing.T) []string {
 	t.Helper()
-	rows, err := f.conn.Query(f.ctx, `select coalesce(c.name, 'record ' || r.value), l.message, coalesce(o.name, '-'), l.instance
+	rows, err := f.conn.Query(f.ctx, `select coalesce(c.name, 'system ' || y.name, 'record ' || r.value), l.message, coalesce(o.name, '-'), l.instance
 		from log_line l left join component c on c.id = l.component_id left join component o on o.id = l.upstream_component_id
-		left join service_record r on r.id = l.record_id`)
+		left join system y on y.id = l.system_id left join service_record r on r.id = l.record_id`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,10 +46,10 @@ func (f *fanIngest) withCodec(t *testing.T) {
 }
 
 // TestALogLineLandsOnItsRecordsComponentOnce is #3739's landing: a log line
-// naming a record lands once on the component the record is about, naming the managing
-// component it came through, on both arrivals. A line naming no record, an
-// unmatched one, an invalid one, and one about a system (which keeps no log)
-// stay on the managing component. A batch of log lines alone lands too.
+// naming a record lands once on the component or system the record is about, naming
+// the managing component it came through, on both arrivals (#3772). A line
+// naming no record and an invalid one stay on the managing component; an
+// unmatched one is kept under its record. A batch of log lines alone lands too.
 func TestALogLineLandsOnItsRecordsComponentOnce(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -69,10 +69,10 @@ func TestALogLineLandsOnItsRecordsComponentOnce(t *testing.T) {
 	}
 	want := []string{
 		"codec-1|on the codec|meetings-cloud|[]",
-		"meetings-cloud|about a system|-|[]",
 		"meetings-cloud|about nothing|-|[]",
 		"meetings-cloud|invalid record|-|[]",
 		"record zr-x|unmatched record|meetings-cloud|[]",
+		"system room-a|about a system|meetings-cloud|[]",
 	}
 	for _, lane := range []string{"webhook", "outpost"} {
 		f := newFanIngest(t)

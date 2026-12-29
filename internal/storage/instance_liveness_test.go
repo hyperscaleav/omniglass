@@ -64,7 +64,7 @@ func newLivenessRig(t *testing.T) *livenessRig {
 		t.Fatalf("create driver: %v", err)
 	}
 	name, node, c := "emitter", "edge", "panel-1"
-	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &name, Component: &c, Outpost: &node,
+	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &name, Component: &c, Outpost: &node, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.0.0.1"}}, all); err != nil {
 		t.Fatalf("attach: %v", err)
 	}

@@ -23,7 +23,7 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`unsnooze-system-alarm`](#unsnooze-system-alarm) | End a system alarm's snooze | `alarm:snooze` | adds |
 | [`list-system-events`](#list-system-events) | List a system's recent events, members included | `system:read` | read-only, idempotent |
 | [`get-system-health`](#get-system-health) | Read a system's health | `system:read` | read-only, idempotent |
-| [`list-system-logs`](#list-system-logs) | List a system's members' recent log lines | `system:read` | read-only, idempotent |
+| [`list-system-logs`](#list-system-logs) | List a system's recent log lines, members included | `system:read` | read-only, idempotent |
 | [`list-system-members`](#list-system-members) | List the components in a system | `system:read` | read-only, idempotent |
 | [`add-system-member`](#add-system-member) | Put a component in a system | `system:update` | destructive, idempotent |
 | [`list-system-metrics`](#list-system-metrics) | List a system's effective metrics | `system:read` | read-only, idempotent |
@@ -68,7 +68,7 @@ Creates a system, optionally with a component for each slot it is given a produc
 | `label` | string | no | What an operator reads; the name is the address |
 | `location` | string | no | Location name this system is placed at |
 | `name` | string | no | Name, unique within its placement (the address; lowercase letters, digits, hyphens). Omit to have the platform generate one from the system_type's stem. |
-| `outpost` | string | no | The outpost the endpoints of the slots' components are placed on; needed when any slot attaches |
+| `outpost` | string | no | The outpost the endpoints of the slots' components are placed on; needed when any slot attaches. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read |
 | `parent` | string | no | Parent system name; omit for a root system |
 | `slots` | object | no | A product per slot of the standard the system is built to, by slot name: each slot named gets a component of its product, filled to the slot's quorum and assigned, in the same transaction; a slot left out lands empty and understaffed. The product must be one of the slot's pinned products when it pins any, else a product of a type it accepts (a 422 naming the slot otherwise). Needs standard_id naming a standard you hold, and beside system:create the permissions the create's own description lists |
 | `standard_id` | string | no | The standard it conforms to, by handle or uuid; omit for a one-off system |
@@ -212,9 +212,9 @@ The system's current health and why. The health is the last one recorded: the wo
 
 ## `list-system-logs`
 
-List a system's members' recent log lines
+List a system's recent log lines, members included
 
-Returns the raw log lines of the members the caller's component:read admits, merged newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400) and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources those members' lines carry in the window. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+Returns the system's own log lines, those a service reported about it, and the raw log lines of the members the caller's component:read admits, merged newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400) and capped, each member's line naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources those lines carry in the window. Gated by system:read; an out-of-scope system is a non-disclosing 404.
 
 - Route: `GET /api/v1/systems/{name}/logs`
 - Gate: `system:read`

@@ -36,7 +36,7 @@ func newPortRig(t *testing.T) *portRig {
 		t.Fatal(err)
 	}
 	drv, comp, outpost := "gantry-poe-snmp", "sw-g", f.outpost
-	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost,
+	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.20.9.31", "community": "sw-g-community"}, SecretRead: all, SecretBind: all, CanAdmin: true}, all)
 	if err != nil {
 		t.Fatalf("attach gantry-poe-snmp: %v", err)

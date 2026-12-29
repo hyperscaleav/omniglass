@@ -8292,12 +8292,19 @@
       "name": "record_id",
       "type": "uuid",
       "nullable": true
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
      }
     ],
     "checks": [
      {
       "name": "log_line_subject_check",
-      "expr": "CHECK (((component_id IS NOT NULL) OR (record_id IS NOT NULL)))"
+      "expr": "CHECK (((num_nonnulls(component_id, system_id) \u003c= 1) AND (num_nonnulls(component_id, system_id, record_id) \u003e= 1)))"
      }
     ]
    },

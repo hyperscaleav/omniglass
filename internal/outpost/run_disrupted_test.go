@@ -156,7 +156,7 @@ func (s *httpStack) rebootingDriver(shipped, name string) {
 // runs against it.
 func (s *httpStack) attachBareTCP(comp, outpostName, target string) *storage.Endpoint {
 	s.t.Helper()
-	ep, err := s.gw.CreateEndpoint(s.ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &comp, Outpost: &outpostName,
+	ep, err := s.gw.CreateEndpoint(s.ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &comp, Outpost: &outpostName, Choice: storage.AnyOutpost,
 		Params: []byte(`{"target":"` + target + `"}`)}, s.all)
 	if err != nil {
 		s.t.Fatalf("attach bare tcp: %v", err)

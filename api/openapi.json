@@ -5802,7 +5802,7 @@
             "type": "boolean"
           },
           "outpost": {
-            "description": "Outpost placement, by name or id. Omit it to leave the endpoint to the outpost bound above it, or to the server when nothing is bound there",
+            "description": "Outpost placement, by name or id. Omit it to leave the endpoint to the outpost bound above it, or to the server when nothing is bound there. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read",
             "type": "string"
           },
           "params": {
@@ -7403,7 +7403,7 @@
             "type": "string"
           },
           "outpost": {
-            "description": "The outpost the endpoints of the slots' components are placed on; needed when any slot attaches",
+            "description": "The outpost the endpoints of the slots' components are placed on; needed when any slot attaches. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read",
             "type": "string"
           },
           "parent": {
@@ -21157,7 +21157,7 @@
             "type": "string"
           },
           "owner": {
-            "description": "The component it landed on, by its current name",
+            "description": "The component or system it landed on, by its current name",
             "type": "string"
           },
           "owner_id": {
@@ -21165,9 +21165,10 @@
             "type": "string"
           },
           "owner_kind": {
-            "description": "What the line landed on: always a component, since a system keeps no log of its own",
+            "description": "What the line landed on",
             "enum": [
-              "component"
+              "component",
+              "system"
             ],
             "type": "string"
           },
@@ -21220,7 +21221,7 @@
             "type": "string"
           },
           "logs": {
-            "description": "The lines the managing component reported on components the caller may view, newest first, the newest 200",
+            "description": "The lines the managing component reported on components and systems the caller may view, newest first, the newest 200",
             "items": {
               "$ref": "#/components/schemas/ReportedLogBody"
             },
@@ -23060,7 +23061,7 @@
             "type": "string"
           },
           "outpost": {
-            "description": "The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both",
+            "description": "The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read",
             "type": "string"
           },
           "server_collects": {
@@ -25723,7 +25724,7 @@
             "description": "Structured fields parsed from the line, when present"
           },
           "component": {
-            "description": "The member component the line is about",
+            "description": "The member component the line is about; empty for a line about the system itself",
             "type": "string"
           },
           "correlation_id": {
@@ -25743,7 +25744,7 @@
           },
           "managed_by": {
             "$ref": "#/components/schemas/UpstreamComponentBody",
-            "description": "The component that manages the member and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line the member reported itself, and when scheduled_by is set"
+            "description": "The component that manages what the line is about and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line the member reported itself, and when scheduled_by is set"
           },
           "message": {
             "description": "The raw log text",
@@ -25756,7 +25757,7 @@
           },
           "scheduled_by": {
             "$ref": "#/components/schemas/UpstreamComponentBody",
-            "description": "The component that schedules the member and the line came through (#3739), named as managed_by names its component. Absent otherwise"
+            "description": "The component that schedules what the line is about and the line came through (#3739), named as managed_by names its component. Absent otherwise"
           },
           "severity": {
             "description": "The line's severity, when classified",
@@ -27765,7 +27766,7 @@
             "type": "boolean"
           },
           "outpost": {
-            "description": "Pin the endpoint to an outpost, by name or id. An empty string clears the endpoint's own outpost pin, so it follows its location, component and platform bindings again. Not with pinned_to_server true",
+            "description": "Pin the endpoint to an outpost, by name or id. An empty string clears the endpoint's own outpost pin, so it follows its location, component and platform bindings again. Not with pinned_to_server true. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read",
             "type": "string"
           },
           "params": {
@@ -28633,7 +28634,7 @@
             "type": "string"
           },
           "allowed_values": {
-            "description": "The value enum a bound value must belong to; omit for free text",
+            "description": "The value enum a bound value must belong to; an empty list makes it free text; omit to leave unchanged",
             "items": {
               "type": "string"
             },
@@ -28643,7 +28644,7 @@
             ]
           },
           "applies_to": {
-            "description": "Entity kinds this key may bind to; omit for universal",
+            "description": "Entity kinds this key may bind to; an empty list makes it universal; omit to leave unchanged",
             "items": {
               "type": "string"
             },
@@ -28658,7 +28659,7 @@
             "type": "string"
           },
           "propagates": {
-            "description": "Whether bindings cascade to descendants; defaults true",
+            "description": "Whether bindings cascade to descendants; omit to leave unchanged",
             "type": "boolean"
           }
         },
@@ -29311,7 +29312,7 @@
             ]
           },
           "kind": {
-            "description": "The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope. Log lines belong to components",
+            "description": "The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope.",
             "enum": [
               "component",
               "system"
@@ -29568,7 +29569,7 @@
             "type": "string"
           },
           "entity": {
-            "description": "The writing component's uuid",
+            "description": "The uuid of the component or system the line is about",
             "type": "string"
           },
           "facility": {
@@ -29586,7 +29587,7 @@
           },
           "managed_by": {
             "$ref": "#/components/schemas/UpstreamComponentBody",
-            "description": "The component that manages the writer and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line the component reported itself, and when scheduled_by is set"
+            "description": "The component that manages what the line is about and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line a component reported itself, and when scheduled_by is set"
           },
           "message": {
             "type": "string"
@@ -29598,7 +29599,7 @@
           },
           "scheduled_by": {
             "$ref": "#/components/schemas/UpstreamComponentBody",
-            "description": "The component that schedules the writer and the line came through (#3739), named as managed_by names its component. Absent otherwise"
+            "description": "The component that schedules what the line is about and the line came through (#3739), named as managed_by names its component. Absent otherwise"
           },
           "severity": {
             "type": "string"
@@ -35821,7 +35822,7 @@
         "x-removal": "hard"
       },
       "put": {
-        "description": "Sets the outpost that collects every unpinned endpoint on this component and on the components below it in the component tree, ahead of any location or platform binding. One binding per component: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by component:update; the read and update scopes drive the 404 versus 403 split.",
+        "description": "Sets the outpost that collects every unpinned endpoint on this component and on the components below it in the component tree, ahead of any location or platform binding. One binding per component: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. An outpost the caller may not choose answers as one that does not exist, a 422: without a fleet-wide outpost:read, choose one that already serves a location or component you can read. Gated by component:update; the read and update scopes drive the 404 versus 403 split.",
         "operationId": "set-component-outpost-binding",
         "parameters": [
           {
@@ -36363,7 +36364,7 @@
     },
     "/components/{name}/reported/logs": {
       "get": {
-        "description": "Returns the log lines the component reported on the components it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the managing component and is not here. Gated by component:read on the managing component; each component is held to component:read, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.",
+        "description": "Returns the log lines the component reported on the components and systems it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. Gated by component:read on the managing component; each owner is held to its own tier's view, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.",
         "operationId": "list-component-reported-logs",
         "parameters": [
           {
@@ -40944,7 +40945,7 @@
         "x-removal": "hard"
       },
       "put": {
-        "description": "Sets the outpost that collects every unpinned endpoint on the components placed at this location and below it, unless a deeper location or a component binds another. One binding per location: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by location:update; the read and update scopes drive the 404 versus 403 split.",
+        "description": "Sets the outpost that collects every unpinned endpoint on the components placed at this location and below it, unless a deeper location or a component binds another. One binding per location: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. An outpost the caller may not choose answers as one that does not exist, a 422: without a fleet-wide outpost:read, choose one that already serves a location or component you can read. Gated by location:update; the read and update scopes drive the 404 versus 403 split.",
         "operationId": "set-location-outpost-binding",
         "parameters": [
           {
@@ -43648,7 +43649,7 @@
         "x-removal": "hard"
       },
       "put": {
-        "description": "Sets the outpost that collects every unpinned endpoint no location or component binds: the floor of placement. One binding for the platform: this creates it or changes it. server_collects true makes the server collect, which is also what an install with no binding does. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it. platform:update counts only from a grant over the whole install.",
+        "description": "Sets the outpost that collects every unpinned endpoint no location or component binds: the floor of placement. One binding for the platform: this creates it or changes it. server_collects true makes the server collect, which is also what an install with no binding does. An outpost the caller may not choose answers as one that does not exist, a 422: without a fleet-wide outpost:read, choose one that already serves a location or component you can read. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it. platform:update counts only from a grant over the whole install.",
         "operationId": "set-platform-outpost-binding",
         "requestBody": {
           "content": {
@@ -49155,7 +49156,7 @@
     },
     "/systems/{name}/logs": {
       "get": {
-        "description": "Returns the raw log lines of the members the caller's component:read admits, merged newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400) and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources those members' lines carry in the window. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+        "description": "Returns the system's own log lines, those a service reported about it, and the raw log lines of the members the caller's component:read admits, merged newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400) and capped, each member's line naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources those lines carry in the window. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
         "operationId": "list-system-logs",
         "parameters": [
           {
@@ -49261,7 +49262,7 @@
             "description": "Error"
           }
         },
-        "summary": "List a system's members' recent log lines",
+        "summary": "List a system's recent log lines, members included",
         "x-omniglass-mcp": {},
         "x-omniglass-permission": "system:read"
       }
@@ -51177,7 +51178,7 @@
         "x-removal": "hard"
       },
       "patch": {
-        "description": "Replaces a key's governance fields (applies_to, propagates) and patches its label; the name is fixed. Gated by tag:update (all-scope).",
+        "description": "Patches a key's label and governance fields; the name is fixed. The fields present in the body change and the rest are left alone; an empty list or string clears. Gated by tag:update (all-scope).",
         "operationId": "update-tag",
         "parameters": [
           {

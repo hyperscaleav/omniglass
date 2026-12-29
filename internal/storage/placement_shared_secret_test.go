@@ -75,7 +75,7 @@ func TestAMoveWithASharedSecretNeedsBindOnEveryCopy(t *testing.T) {
 
 			noAdmin := storage.SecretUse{Read: all, Bind: all} // no admin tier
 			x := "edge-x"
-			_, err = gw.SetOutpostBinding(ctx, "", "location", "site-l", &x, all, all, true, noAdmin)
+			_, err = gw.SetOutpostBinding(ctx, "", "location", "site-l", &x, storage.AnyOutpost, all, all, true, noAdmin)
 			if tc.wantErr {
 				if !errors.Is(err, storage.ErrSecretForbidden) {
 					t.Fatalf("the move with a copy the caller cannot bind: err = %v, want ErrSecretForbidden", err)

@@ -117,7 +117,7 @@ func TestOutletCommandsBecomeSetOutlet(t *testing.T) {
 		t.Fatal(err)
 	}
 	drv, outpost, name := "my-pdu", "edge", "power-1"
-	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &name, Outpost: &outpost,
+	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &name, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.0.0.9"}}, all); err != nil {
 		t.Fatalf("attach the operator's driver: %v", err)
 	}

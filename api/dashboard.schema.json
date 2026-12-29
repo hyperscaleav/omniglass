@@ -197,7 +197,7 @@
           ]
         },
         "kind": {
-          "description": "The entity kind the selector names. The binding needs \u003ckind\u003e:read on top of view:read, and resolves only inside that read's scope. Log lines belong to components",
+          "description": "The entity kind the selector names. The binding needs \u003ckind\u003e:read on top of view:read, and resolves only inside that read's scope.",
           "enum": [
             "component",
             "system"
