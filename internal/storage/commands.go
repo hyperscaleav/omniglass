@@ -200,7 +200,7 @@ func (p *PG) recordIssue(ctx context.Context, tx pgx.Tx, actorID, ownerKind, own
 	// An instance param names a row of its target's table (the architect's
 	// ruling of 2026-11-30 on #2910), not a number in a fixed range.
 	if ct.InstanceParam != "" {
-		if err := checkInstanceRow(ctx, tx, ownerKind, arc, ct.TargetPropertyType+ct.TargetMetricType, ct.InstanceParam, instance); err != nil {
+		if err := checkInstanceRow(ctx, tx, ownerKind, arc, ct, instance); err != nil {
 			return nil, err
 		}
 	}
