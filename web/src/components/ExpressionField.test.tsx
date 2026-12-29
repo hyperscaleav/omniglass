@@ -7,8 +7,9 @@ import { undo } from "@codemirror/commands";
 import ExpressionField from "./ExpressionField";
 import FieldRow from "./FieldRow";
 import { expressionText, typeExpression } from "./ExpressionField.testing";
+import { marked } from "../testing/server";
 
-const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+const json = (body: unknown) => new Response(JSON.stringify(marked(body)), { status: 200, headers: { "Content-Type": "application/json" } });
 
 const bindings = [
   { name: "value", type: "float64", doc: "The sample's value" },

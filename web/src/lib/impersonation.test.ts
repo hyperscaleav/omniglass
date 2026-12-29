@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { marked } from "../testing/server";
 
 // A View as or Act as session belongs to the page as much as to the browser
 // (#4251). When it ends, the page goes back to the person's own view and sends
@@ -7,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const ENDED = { type: "urn:omniglass:impersonation-ended", title: "Impersonation ended", status: 401, detail: "This View as or Act as session has ended." };
 const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  new Response(JSON.stringify(status < 300 ? marked(body) : body), { status, headers: { "Content-Type": "application/json" } });
 
 let sent: { method: string; path: string; bearer: string | null }[];
 let answer: (path: string, method: string) => Response | Promise<Response>;

@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { render, screen } from "../testing/render";
 import SelfIdentityLinks from "./SelfIdentityLinks";
+import { marked } from "../testing/server";
 
 // A refused self-link comes back to the profile with ?sso_error=<code>
 // (#2362): the card shows that code's fixed message, and the generic one for
@@ -15,8 +16,8 @@ function mount(path: string) {
   window.history.pushState({}, "", path);
   vi.stubGlobal("fetch", vi.fn((req: Request) => {
     const p = new URL(req.url).pathname;
-    if (p.endsWith("/auth/status")) return Promise.resolve(Response.json({ bootstrapped: true, lab: false, sso_providers: ["default"] }));
-    if (p.endsWith("/auth/me/identity-links")) return Promise.resolve(Response.json({ links: [] }));
+    if (p.endsWith("/auth/status")) return Promise.resolve(Response.json(marked({ bootstrapped: true, lab: false, sso_providers: ["default"] })));
+    if (p.endsWith("/auth/me/identity-links")) return Promise.resolve(Response.json(marked({ links: [] })));
     return Promise.resolve(new Response("{}", { status: 404 }));
   }));
   return render(() => <SelfIdentityLinks />);

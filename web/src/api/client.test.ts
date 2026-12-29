@@ -3,6 +3,7 @@ import { uuidFor } from "../lib/testids";
 import { api, clearToken, setToken, setUnauthorizedHandler, writesOut, sendRaw } from "./client";
 import { getCalcRule, previewDeleteOutpost } from "./api.gen";
 import { describeError } from "../lib/format";
+import { marked } from "../testing/server";
 
 // The global 401 interceptor: a 401 from a PROTECTED route means a session that was
 // valid has ended (expired, reset, locked out), so it fires the registered handler
@@ -43,7 +44,7 @@ describe("client 401 interceptor", () => {
   });
 
   it("does not fire on a successful protected request", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } })));
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(marked({ users: [] }))));
     await api.GET("/users");
     expect(fired).toBe(0);
   });
@@ -59,7 +60,7 @@ describe("client requests", () => {
     vi.stubGlobal("fetch", vi.fn(async (req: Request) => { seen.push(req); return response(); }));
   }
   const json = (body: unknown, status = 200) =>
-    new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+    new Response(JSON.stringify(status < 300 ? marked(body) : body), { status, headers: { "Content-Type": "application/json" } });
 
   afterEach(() => {
     clearToken();
@@ -126,7 +127,7 @@ describe("client requests", () => {
   it("returns a success's parsed body as data", async () => {
     stub(() => json({ users: [] }));
     const { data, error, response } = await api.GET("/users");
-    expect(data).toEqual({ users: [] });
+    expect(data).toEqual(marked({ users: [] }));
     expect(error).toBeUndefined();
     expect(response.status).toBe(200);
   });
@@ -154,7 +155,7 @@ describe("client requests", () => {
   });
 
   it("returns no data for an empty success body", async () => {
-    stub(() => new Response("", { status: 200, headers: { "Content-Type": "application/json", "Content-Length": "0" } }));
+    stub(() => new Response(null, { status: 204, headers: { "Content-Length": "0" } }));
     const { data } = await api.GET("/users");
     expect(data).toBeUndefined();
   });
@@ -172,14 +173,14 @@ describe("ogFetch", () => {
     const seen: Request[] = [];
     vi.stubGlobal("fetch", vi.fn(async (req: Request) => {
       seen.push(req);
-      return new Response(JSON.stringify({ name: "r" }), { status: 200, headers: { "Content-Type": "application/json" } });
+      return new Response(JSON.stringify(marked({ name: "r" })), { status: 200, headers: { "Content-Type": "application/json" } });
     }));
     setToken("ogp_test");
     const res = await getCalcRule("local", "r");
     expect(seen[0].url).toBe(`${location.origin}/api/v1/calc-rules/local/r`);
     expect(seen[0].headers.get("Authorization")).toBe("Bearer ogp_test");
     expect(res.status).toBe(200);
-    expect(res.data).toEqual({ name: "r" });
+    expect(res.data).toEqual(marked({ name: "r" }));
   });
 });
 
@@ -328,7 +329,7 @@ describe("client, a proxy's page and the words for a delete and a send (#4212)",
     answer(() => new Response(null, { status: 204 }));
     expect(await words(api.DELETE("/components/{name}", { params: { path: { name: "x" } } }))).toBe("answered");
     answer(() => new Response("event: done\n\n", { status: 200, headers: { "Content-Type": "text/event-stream" } }));
-    await expect(sendRaw("/assistant/conversations/x:run", { method: "POST" })).resolves.toMatchObject({ status: 200 });
+    await expect(sendRaw("/assistant/conversations/x:run", { method: "POST", headers: { Accept: "text/event-stream" } })).resolves.toMatchObject({ status: 200 });
   });
 
   // Only the request's own field makes it a dry run, not text inside a value.
@@ -384,5 +385,73 @@ describe("client, a proxy's page and the words for a delete and a send (#4212)",
     const [write] = writesOut();
     release(Response.json({ title: "Unauthorized", status: 401, detail: "unauthenticated" }, { status: 401 }));
     expect(describeError(await write.done)).toBe("Your session ended, so this was not saved. Try again.");
+  });
+});
+
+// #4398: a 2xx in JSON is the server's only when it carries the server's mark,
+// a $schema under /api/v1/schemas/, as every JSON answer of the server does.
+describe("client, a 2xx that is not the server's own (#4398)", () => {
+  const READ = "The server could not be reached.";
+  const may = (done: string) => `${READ} This may or may not have been ${done}. Check before you try again.`;
+  const JSON_TYPE = { "Content-Type": "application/json" };
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  const words = (p: Promise<{ error?: unknown }>) => p.then((r) => (r.error === undefined ? "answered" : describeError(r.error)), describeError);
+  const answer = (make: () => Response) => vi.stubGlobal("fetch", vi.fn(async () => make()));
+  const vendor = () => api.POST("/vendors", { body: { name: "x" } as never });
+
+  it.each([
+    ["another program's object", JSON.stringify({ login: "https://sso.example" })],
+    ["a list", "[]"],
+    ["an empty object", "{}"],
+    ["a bare value", "true"],
+    ["null", "null"],
+    ["a $schema that is not the API's", JSON.stringify({ $schema: "https://json-schema.org/draft/2020-12/schema" })],
+    ["a $schema that is not text", JSON.stringify({ $schema: ["/api/v1/schemas/Vendor.json"] })],
+    ["the mark one level down", JSON.stringify({ data: { $schema: "http://host/api/v1/schemas/Vendor.json" } })],
+    ["no body", ""],
+    ["a cut body", '{"$schema":"http://host/api/v1/schemas/Vendor.json",'],
+  ])("does not read %s answered 200 or 201 as saved or as data", async (_, body) => {
+    for (const status of [200, 201]) {
+      answer(() => new Response(body, { status, headers: JSON_TYPE }));
+      expect(await words(vendor())).toBe(may("saved"));
+      expect(await words(api.GET("/vendors"))).toBe(READ);
+      expect(await words(getCalcRule("local", "x") as never)).toBe(READ);
+    }
+  });
+
+  it("tells a closed form the same, not that it went through", async () => {
+    answer(() => new Response('{"login":"https://sso.example"}', { status: 200, headers: JSON_TYPE }));
+    const sending = vendor().catch(() => {});
+    const [write] = writesOut();
+    await expect(write.done.then(() => "went through", describeError)).resolves.toBe(may("saved"));
+    await sending;
+  });
+
+  it("does not take an event stream for the answer to a request that asked for none", async () => {
+    answer(() => new Response("event: done\n\n", { status: 200, headers: { "Content-Type": "text/event-stream" } }));
+    expect(await words(vendor())).toBe(may("saved"));
+  });
+
+  // The other side: each kind of good answer the server gives.
+  it.each([
+    [200, { $schema: "http://localhost:8080/api/v1/schemas/Vendor.json", name: "x" }],
+    [201, { $schema: "https://og.example/api/v1/schemas/Vendor.json", name: "x" }],
+    [202, { $schema: "http://host/api/v1/schemas/CommandOutputBody.json" }],
+  ])("takes the server's own %i", async (status, body) => {
+    answer(() => new Response(JSON.stringify(body), { status, headers: JSON_TYPE }));
+    const got = await vendor();
+    expect(got.error).toBeUndefined();
+    expect(got.data).toEqual(body);
+  });
+
+  it("takes a 204, and an event stream that was asked for", async () => {
+    answer(() => new Response(null, { status: 204 }));
+    expect(await words(api.DELETE("/components/{name}", { params: { path: { name: "x" } } }))).toBe("answered");
+    answer(() => new Response("event: done\n\n", { status: 200, headers: { "Content-Type": "text/event-stream" } }));
+    const stream = { headers: { Accept: "text/event-stream" } };
+    await expect(sendRaw("/views:watch", stream)).resolves.toMatchObject({ status: 200 });
+    await expect(sendRaw("/assistant/conversations/x:run", { method: "POST", ...stream })).resolves.toMatchObject({ status: 200 });
   });
 });

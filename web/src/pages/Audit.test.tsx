@@ -5,6 +5,7 @@ import { AUDIT_PAGE, AUDIT_LOADING_ROWS, type AuditEvent } from "../lib/audit";
 import { uuidFor } from "../lib/testids";
 import { tipOf } from "../test-tip";
 import { fmtTime } from "../lib/format";
+import { marked } from "../testing/server";
 
 // The Audit page renders the trail newest-first (resolving the actor to a name and
 // marking an impersonated action), and wears the list-view standard: the shared
@@ -50,7 +51,7 @@ beforeEach(() => {
     beforeParams.push(before);
     // A page older than the newest page is empty (nothing further back).
     const events = before ? [] : seed;
-    return new Response(JSON.stringify({ events }), { status: 200, headers: { "Content-Type": "application/json" } });
+    return new Response(JSON.stringify(marked({ events })), { status: 200, headers: { "Content-Type": "application/json" } });
   });
 });
 
@@ -63,7 +64,7 @@ describe("Audit page", () => {
     const gate = new Promise<void>((r) => (release = r));
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
       await gate;
-      return new Response(JSON.stringify({ events: seed }), { status: 200, headers: { "Content-Type": "application/json" } });
+      return new Response(JSON.stringify(marked({ events: seed })), { status: 200, headers: { "Content-Type": "application/json" } });
     });
     render(() => <Audit />);
     expect(screen.getAllByTestId("list-loading-row")).toHaveLength(AUDIT_LOADING_ROWS);
@@ -118,14 +119,14 @@ describe("Audit page", () => {
   });
 
   it("filters a retired resource name as the server resolves it, from the map the server sends", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify(marked({
       events: [
         { id: "old", ts: "2026-07-07T10:02:00Z", actor: "u-bob", actor_name: "bob", verb: "create", resource: "standard_rule", current_resource: "system_event_rule", resource_id: "r-1" },
         { id: "new", ts: "2026-07-07T10:01:00Z", actor: "u-bob", actor_name: "bob", verb: "rename", resource: "system_event_rule", current_resource: "system_event_rule", resource_id: "r-1" },
         { id: "cmp", ts: "2026-07-07T10:00:00Z", actor: "u-bob", actor_name: "bob", verb: "patch", resource: "component_event_rule", current_resource: "component_event_rule", resource_id: "r-2" },
       ],
       retired_resources: { standard_rule: ["system_event_rule"] },
-    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    })), { status: 200, headers: { "Content-Type": "application/json" } }));
     const { findByText, getByRole, queryByText } = render(() => <Audit />);
     await findByText("patch");
     const input = getByRole("combobox") as HTMLInputElement;
@@ -150,7 +151,7 @@ describe("Audit page", () => {
       const url = typeof input === "string" ? input : (input as Request).url;
       const before = new URL(url, "http://local").searchParams.get("before");
       beforeParams.push(before);
-      return new Response(JSON.stringify({ events: before ? [] : full }), { status: 200, headers: { "Content-Type": "application/json" } });
+      return new Response(JSON.stringify(marked({ events: before ? [] : full })), { status: 200, headers: { "Content-Type": "application/json" } });
     });
 
     const { findByText, getByText } = render(() => <Audit />);
@@ -382,7 +383,7 @@ describe("Audit change table, humanized (#2447)", () => {
     const one: AuditEvent[] = [
       { id: "9", ts: "2026-07-07T10:00:00Z", actor: "u-root", actor_name: "root", verb: "update", resource: "outpost", resource_id: "edge-hq", old: { LastOrphanedAt: null, PlatformComponentID: "a", CreatedAt: "2026-11-23T16:27:54.419556Z" }, new: { LastOrphanedAt: "2026-11-24T01:02:03Z", PlatformComponentID: "a", CreatedAt: "2026-11-23T16:27:54.419556Z" } },
     ];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({ events: one }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify(marked({ events: one })), { status: 200, headers: { "Content-Type": "application/json" } }));
     const { findByText } = render(() => <Audit />);
     fireEvent.click(await findByText("update"));
     const dialog = await screen.findByRole("dialog");

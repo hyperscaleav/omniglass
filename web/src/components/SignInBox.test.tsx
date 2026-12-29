@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSignal } from "solid-js";
 import { query, useBeforeLeave, useLocation, useNavigate } from "@solidjs/router";
 import { fireEvent, renderRoutes, screen, waitFor, within } from "../testing/render";
-import { reply, serve, type Server, type Table } from "../testing/server";
+import { reply, serve, type Server, type Table, marked } from "../testing/server";
 import { api, setPageOverHandler, setUnauthorizedHandler } from "../api/client";
 import { can, dropUser, meQuery, rejoin, useMe, type Me } from "../lib/auth";
 import { useRevokeSession } from "../lib/sessions";
@@ -212,7 +212,7 @@ describe("a session that ends while somebody is working", () => {
     const sent = server.calls.length;
     const shown = [screen.getByTestId("count").textContent, screen.getByTestId("now").textContent];
     // An answer from before the session ended waits too.
-    answer(Response.json({ approvals: [] }));
+    answer(Response.json(marked({ approvals: [] })));
     document.dispatchEvent(new Event("visibilitychange"));
     await polled(server);
     expect(server.calls.length).toBe(sent);
@@ -234,7 +234,7 @@ describe("a session that ends while somebody is working", () => {
     await signIn("ann");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     answer(refusal());
-    await waitFor(() => expect(landed).toHaveBeenCalledWith(expect.objectContaining({ data: { approvals: [] } })));
+    await waitFor(() => expect(landed).toHaveBeenCalledWith(expect.objectContaining({ data: marked({ approvals: [] }) })));
     expect(server.callsTo("GET", "/approvals")).toHaveLength(2);
     expect(screen.queryByRole("dialog")).toBeNull();
   });

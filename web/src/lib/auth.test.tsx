@@ -3,6 +3,7 @@ import { renderHook } from "../testing/render";
 import { useLogin, useTokenLogin, useLogout, useUpdateProfile, useChangePassword, can, dropUser, type Me } from "./auth";
 import { noteReadOnly, readOnly } from "./read_only";
 import { getToken, setToken } from "../api/client";
+import { marked } from "../testing/server";
 
 // can() is a pure UI hint over the flattened permissions. The server joins a
 // resource's actions into one string ("create,update,delete"), so can() must
@@ -63,7 +64,7 @@ describe("can", () => {
 // assert the request shape (no stale bearer rides along) and the localStorage
 // side effects without a server.
 function jsonResponse(body: unknown, status = 200): Response {
-  const payload = body === null ? null : JSON.stringify(body);
+  const payload = body === null ? null : JSON.stringify(status < 300 ? marked(body) : body);
   return new Response(payload, { status, headers: { "Content-Type": "application/json" } });
 }
 

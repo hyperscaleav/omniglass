@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { answer, argSummary, ask, closed, groupThoughts, stepFailed, thoughtSummary, initialRun, omnibotFacts, readEvents, reduce, runOmnibot, RunRefused, RunUnmatched, unmatched, type RunState, type Step } from "./assistant";
+import { marked } from "../testing/server";
 
 // The panel's data layer (#1167): the reader turns a :run stream into AG-UI
 // events, and the reducer folds them into what the panel shows. The fixtures
@@ -197,7 +198,7 @@ describe("a recording that has no answer (#2443)", () => {
   });
 
   it("reads the mode and prompts the server reports, and never guesses a recording", async () => {
-    const reply = (body: unknown) => vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(body));
+    const reply = (body: unknown) => vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(marked(body)));
     reply({ conversations: [], omnibot: { mode: "replay", prompts: ["Tag it"] } });
     expect(await omnibotFacts()).toEqual({ mode: "replay", prompts: ["Tag it"] });
     reply({ conversations: [], omnibot: { mode: "live", prompts: null } });

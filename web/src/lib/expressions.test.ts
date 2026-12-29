@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { caretOf, validateExpression, previewEventRule } from "./expressions";
+import { marked } from "../testing/server";
 
 describe("a diagnostic's position", () => {
   it("points a caret under the column on its line", () => {
@@ -15,7 +16,7 @@ describe("a diagnostic's position", () => {
 
 describe("the expression routes", () => {
   afterEach(() => vi.restoreAllMocks());
-  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+  const json = (body: unknown) => new Response(JSON.stringify(marked(body)), { status: 200, headers: { "Content-Type": "application/json" } });
 
   it("POSTs a source to validate and returns the answer", async () => {
     const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(json({ ok: true, diagnostics: [], bindings: [] }));

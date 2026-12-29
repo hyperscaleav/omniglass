@@ -7,6 +7,7 @@ import TimeseriesChart from "./TimeseriesChart";
 import { CursorProvider, createCursor } from "../lib/cursor";
 import type { TimeRange } from "../lib/time_range";
 import { ago as agoMs, freezeClock, FROZEN_NOW } from "../testing/clock";
+import { marked } from "../testing/server";
 
 // The overlay timeline (#2425): one component's or system's history on one
 // axis, read over the page's range. Tested on its own against the real reads,
@@ -37,7 +38,7 @@ type Read = { path: string; search: URLSearchParams; body?: { bindings: { primit
 // When the stubbed component's health was first recorded; unset reads as long ago.
 let firstRecorded: string | undefined;
 function stub(reads: Read[], permissions: string[] = ["*:*"], fleet: string[] = permissions) {
-  const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
+  const json = (b: unknown) => new Response(JSON.stringify(marked(b)), { status: 200, headers: { "content-type": "application/json" } });
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {

@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { api } from "../api/client";
-import { serve, reply, assertAnswered } from "./server";
+import { serve, reply, assertAnswered, marked } from "./server";
 
 // The helper under test is the app's own client reaching a stubbed fetch, so
 // each case calls api.GET and friends, the way a page does.
@@ -13,13 +13,13 @@ describe("serve", () => {
     serve({ "/locations": { locations: [{ name: "a" }] } });
     const { data, response } = await api.GET("/locations");
     expect(response.status).toBe(200);
-    expect(data).toEqual({ locations: [{ name: "a" }] });
+    expect(data).toEqual(marked({ locations: [{ name: "a" }] }));
   });
 
   it("fills a {name} from the path, decoded, and hands it to the answer", async () => {
     serve({ "/components/{name}/metrics": (req) => ({ metrics: [req.params.name] }) });
     const { data } = await api.GET("/components/{name}/metrics", { params: { path: { name: "a b" } } });
-    expect(data).toEqual({ metrics: ["a b"] });
+    expect(data).toEqual(marked({ metrics: ["a b"] }));
   });
 
   it("prefers a path with no braces over a pattern, and the longer pattern over the shorter", async () => {
@@ -28,16 +28,16 @@ describe("serve", () => {
       "/components/panel-1": { which: "exact" },
       "/components/{name}/metrics": { which: "metrics" },
     });
-    expect((await api.GET("/components/{name}", { params: { path: { name: "panel-1" } } })).data).toEqual({ which: "exact" });
-    expect((await api.GET("/components/{name}", { params: { path: { name: "other" } } })).data).toEqual({ which: "pattern" });
-    expect((await api.GET("/components/{name}/metrics", { params: { path: { name: "other" } } })).data).toEqual({ which: "metrics" });
+    expect((await api.GET("/components/{name}", { params: { path: { name: "panel-1" } } })).data).toEqual(marked({ which: "exact" }));
+    expect((await api.GET("/components/{name}", { params: { path: { name: "other" } } })).data).toEqual(marked({ which: "pattern" }));
+    expect((await api.GET("/components/{name}/metrics", { params: { path: { name: "other" } } })).data).toEqual(marked({ which: "metrics" }));
   });
 
   it("keys a write by its method and gives the answer the parsed body", async () => {
     const server = serve({ "POST /locations": (req) => reply({ echoed: req.body }, 201) });
     const { data, response } = await api.POST("/locations", { body: { name: "hq" } } as never);
     expect(response.status).toBe(201);
-    expect(data).toEqual({ echoed: { name: "hq" } });
+    expect(data).toEqual(marked({ echoed: { name: "hq" } }));
     expect(server.callsTo("POST", "/locations")).toEqual([{ method: "POST", path: "/locations", query: "", body: { name: "hq" } }]);
   });
 
@@ -52,19 +52,19 @@ describe("serve", () => {
   it("passes the query string to the answer and records it", async () => {
     const server = serve({ "/audit": (req) => ({ seen: req.query.get("limit") }) });
     const { data } = await api.GET("/audit" as never, { params: { query: { limit: 5 } } } as never);
-    expect(data).toEqual({ seen: "5" });
+    expect(data).toEqual(marked({ seen: "5" }));
     expect(server.calls[0].query).toBe("?limit=5");
   });
 
   it("set changes an answer from then on", async () => {
     const server = serve({ "/systems": { systems: [] } });
     server.set("/systems", { systems: [{ name: "s" }] });
-    expect((await api.GET("/systems")).data).toEqual({ systems: [{ name: "s" }] });
+    expect((await api.GET("/systems")).data).toEqual(marked({ systems: [{ name: "s" }] }));
   });
 
   it("an answer may be async and may return a Response of its own", async () => {
     serve({ "/a": async () => ({ ok: true }), "/b": () => reply({ detail: "no" }, 403) });
-    expect((await get("/a")).data).toEqual({ ok: true });
+    expect((await get("/a")).data).toEqual(marked({ ok: true }));
     const b = await get("/b");
     expect(b.response.status).toBe(403);
     expect(b.error).toEqual({ detail: "no" });
