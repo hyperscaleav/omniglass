@@ -1,4 +1,4 @@
-import { createEffect, type Accessor } from "solid-js";
+import { createEffect, onCleanup, type Accessor } from "solid-js";
 
 // bindSelectValue: the one answer to "a <select> was told its value before its
 // options existed".
@@ -16,6 +16,10 @@ import { createEffect, type Accessor } from "solid-js";
 // VALUE changes, and in the losing order the value never changes: the options do.
 // So the control owns its value through this effect instead, which tracks the
 // option sources as well and re-applies on whichever input arrives second.
+//
+// The options can also be rebuilt after the sources have settled (an option list
+// that reads its own copy of a collection answers on its own time), so the value
+// is applied again whenever the control's options change.
 //
 // Use it as the ref, and drop the `value=` prop (leaving both is the bug back,
 // half the time):
@@ -41,6 +45,12 @@ export function bindSelectValue(
   ...options: [Accessor<unknown>, ...Accessor<unknown>[]]
 ): (el: HTMLSelectElement) => void {
   let select: HTMLSelectElement | undefined;
+  let latest: string | undefined;
+  const apply = () => {
+    if (select && latest !== undefined) select.value = latest;
+  };
+  const rebuilt = new MutationObserver(apply);
+  onCleanup(() => rebuilt.disconnect());
   createEffect(
     () => {
       // Read every source so this re-runs when a collection lands or is
@@ -50,10 +60,12 @@ export function bindSelectValue(
       return value();
     },
     (v) => {
-      if (select) select.value = v;
+      latest = v;
+      apply();
     },
   );
   return (el) => {
     select = el;
+    rebuilt.observe(el, { childList: true, subtree: true });
   };
 }

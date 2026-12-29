@@ -1,28 +1,27 @@
 import { describe, it, expect } from "vitest";
 import { createSignal, flush } from "solid-js";
 import { renderRoot } from "../testing/render";
-import { changedFields } from "./changes";
-import { followServer, landedFields, readFields } from "./follow_server";
+import { changedKeys, changedWith, followServer, landedFields, readFields } from "./follow_server";
 
 type F = { a: string; b: string };
 const start: F = { a: "a0", b: "b0" };
 
 // A form and the server it saves to. A save sends the fields that differ from
 // their base; its answer lands, is refused, or is lost after the server took it.
-function world() {
+function world(together: readonly (keyof F)[] = []) {
   let base = start, draft = start, server = start;
   const sent: Partial<F>[] = [];
   return {
     type: (k: keyof F, v: string) => void (draft = { ...draft, [k]: v }),
     other: (k: keyof F, v: string) => void (server = { ...server, [k]: v }),
-    read: () => void ({ base, draft } = readFields(base, draft, server)),
+    read: () => void ({ base, draft } = readFields(base, draft, server, together)),
     save: (answer: "landed" | "refused" | "lost" = "landed", during: () => void = () => {}) => {
       const at = draft;
-      const body = changedFields(base, at);
+      const body = changedWith(base, at, together);
       sent.push(body);
       during();
       if (answer !== "refused") server = { ...server, ...body };
-      if (answer === "landed") base = landedFields(base, at, Object.keys(body) as (keyof F)[]);
+      if (answer === "landed") base = landedFields(base, at, changedKeys(base, at, together));
     },
     sent,
     draft: () => draft,
@@ -52,6 +51,29 @@ const table: [string, (w: World) => void, Partial<F>[], F, F?][] = [
   ["answer lost, then a read", (w) => { w.type("a", "me"); w.save("lost"); w.read(); w.save(); }, [{ a: "me" }, { a: "me" }], { a: "me", b: "b0" }],
   ["answer lost, with typing during it", (w) => { w.type("a", "me"); w.save("lost", () => w.type("a", "more")); w.read(); w.save(); }, [{ a: "me" }, { a: "more" }], { a: "more", b: "b0" }],
 ];
+
+// The same, where the two fields are one to the person.
+const grouped: typeof table = [
+  ["one changed, someone else changed the other, no read", (w) => { w.type("a", "me"); w.other("b", "them"); w.save(); }, [{ a: "me", b: "b0" }], { a: "me", b: "b0" }],
+  ["one changed, someone else changed the other, then a read", (w) => { w.type("a", "me"); w.other("b", "them"); w.read(); w.save(); }, [{ a: "me", b: "b0" }], { a: "me", b: "b0" }],
+  ["the other one changed", (w) => { w.type("b", "mine"); w.other("a", "them"); w.save(); }, [{ a: "a0", b: "mine" }], { a: "a0", b: "mine" }],
+  ["put back", (w) => { w.type("a", "me"); w.type("a", "a0"); w.other("b", "them"); w.save(); }, [{}], { a: "a0", b: "b0" }, { a: "a0", b: "them" }],
+  ["landing moves both bases", (w) => { w.type("a", "me"); w.save(); w.other("b", "them"); w.read(); w.save(); }, [{ a: "me", b: "b0" }, {}], { a: "me", b: "them" }],
+  ["typed during a save", (w) => { w.type("a", "me"); w.save("landed", () => w.type("b", "mine")); w.read(); w.save(); }, [{ a: "me", b: "b0" }, { a: "me", b: "mine" }], { a: "me", b: "mine" }],
+  ["refused, then again", (w) => { w.type("a", "me"); w.save("refused"); w.other("b", "them"); w.read(); w.save(); }, [{ a: "me", b: "b0" }, { a: "me", b: "b0" }], { a: "me", b: "b0" }],
+];
+
+describe("the rule for fields that are one to the person", () => {
+  for (const [name, run, sends, shows, stored] of grouped) {
+    it(name, () => {
+      const w = world(["a", "b"]);
+      run(w);
+      expect(w.sent).toEqual(sends);
+      expect(w.draft()).toEqual(shows);
+      expect(w.server()).toEqual(stored ?? shows);
+    });
+  }
+});
 
 describe("the rule a form save follows", () => {
   for (const [name, run, sends, shows, stored] of table) {

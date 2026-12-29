@@ -1,6 +1,6 @@
 import RuleSeverity from "./RuleSeverity";
-import { changedFields, hasChanges } from "../lib/changes";
-import { followServer } from "../lib/follow_server";
+import { hasChanges } from "../lib/changes";
+import { changedKeys, changedWith, followServer } from "../lib/follow_server";
 import { RULE_FIELD_LABELS } from "../lib/rule_words";
 import SeverityOptions from "./SeverityOptions";
 import { For, Show, createMemo, createSignal, untrack, useContext } from "solid-js";
@@ -411,6 +411,8 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
     explains: [...(r?.explains ?? [])].sort(),
   });
   type Fields = ReturnType<typeof fieldsOf>;
+  // The two criteria are one field to a read and a save (lib/follow_server).
+  const TOGETHER: (keyof Fields)[] = ["fire", "clear"];
   const first = untrack(() => fieldsOf(p.rule));
   const [name, setName] = createSignal(first.name);
   const [draft, setDraft] = createSignal<RuleDraft>(draftOf(untrack(() => p.rule)));
@@ -421,6 +423,7 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
   const form = followServer({
     row: () => p.rule,
     fieldsOf,
+    together: TOGETHER,
     draft: held,
     load: ({ name, fireType, clearType, explains, ...rule }) => {
       setName(name);
@@ -470,8 +473,8 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
         return;
       }
       const base = form.base!;
-      const changed = changedFields(wireOf(base), spec);
-      const inPatch = (Object.keys(changedFields(base, sent)) as (keyof Fields)[]).filter((k) => k !== "name");
+      const changed = changedWith(wireOf(base), spec, ["fire_criteria", "clear_criteria"]);
+      const inPatch = changedKeys(base, sent, TOGETHER).filter((k) => k !== "name");
       // The writes go to the rule's name as it is now: someone else may have
       // renamed it.
       let saved = p.rule!;

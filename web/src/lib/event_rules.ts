@@ -1,3 +1,4 @@
+import { changedWith } from "./follow_server";
 import { api } from "../api/client";
 import type { CatalogNameRef } from "./catalog_key";
 import type { CreateEventRuleInputBody, CriteriaBody, CriteriaInput, EventRuleBody, EventRuleStateOutputBody, RuleFiringBody, RuleOpenAlarmBody, RuleStreakBody, UpdateEventRuleInputBody } from "../api/api.gen";
@@ -458,30 +459,42 @@ export function createBody(d: RuleDraft, dataType?: string): CreateEventRule {
 
 const sameSustain = (a: string, b: string) => sustainWords(sustainOut(a)) === sustainWords(sustainOut(b));
 
+// What a rule reads and both its criteria, as a write states them.
+export const CRITERIA_TOGETHER = ["sample_key", "fire", "clear"] as const;
+const judged = (d: RuleDraft, dataType?: string) => ({
+  sample_key: d.sampleKey,
+  fire: fireOut(d, dataType),
+  clear: d.clearMode === "custom" ? clearOut(d, dataType) : null,
+});
+
 // changedBody: the PATCH an edit sends, carrying only the fields that differ
 // from their base (lib/follow_server); absent is unchanged on the server.
 // Restating an unchanged field is not harmless: the server evaluates what it is
-// sent. Choosing "the opposite" over a rule that had a clear criterion says so
-// with clear_negates, since an absent clear_criteria changes nothing.
-export function changedBody(d: RuleDraft, base: RuleDraft, dataType?: string): UpdateEventRule {
+// sent. A save names what the rule reads and its criteria in together
+// (CRITERIA_TOGETHER), so it sends them all when one differs; a preview does
+// not, since a criterion it sends stands in place of each owner's override.
+// Choosing "the opposite" says so with clear_negates, since an absent
+// clear_criteria changes nothing.
+export function changedBody(d: RuleDraft, base: RuleDraft, dataType?: string, together: typeof CRITERIA_TOGETHER | readonly [] = []): UpdateEventRule {
   const body: UpdateEventRule = {};
   if (d.label.trim() !== base.label.trim()) body.label = d.label.trim();
   if (d.description.trim() !== base.description.trim()) body.description = d.description.trim();
   if (d.message.trim() !== base.message.trim()) body.message = d.message.trim();
-  if (d.sampleKey !== base.sampleKey) body.sample_key = d.sampleKey;
+  const now = judged(d, dataType);
+  const reads = changedWith(judged(base, dataType), now, together);
+  if (reads.sample_key !== undefined) body.sample_key = now.sample_key;
   // A side whose stored criteria do not compile always rides.
-  const fire = fireOut(d, dataType);
-  if (d.fireBroken || JSON.stringify(fire) !== JSON.stringify(fireOut(base, dataType))) body.fire_criteria = fire;
+  if (reads.fire !== undefined || d.fireBroken) body.fire_criteria = now.fire;
+  if (reads.clear !== undefined || (d.clearBroken && now.clear)) {
+    if (now.clear) body.clear_criteria = now.clear;
+    else body.clear_negates = true;
+  }
   if (!sameSustain(d.fireSustain, base.fireSustain)) body.fire_sustain = sustainOut(d.fireSustain);
   if (!sameSustain(d.clearSustain, base.clearSustain)) body.clear_sustain = sustainOut(d.clearSustain);
   if (d.severity !== base.severity) body.severity = d.severity;
   if (d.fireEventType !== base.fireEventType) body.fire_event_type = d.fireEventType;
   if (d.clearEventType !== base.clearEventType) body.clear_event_type = d.clearEventType;
   if (d.enabled !== base.enabled) body.enabled = d.enabled;
-  if (d.clearMode === "custom") {
-    const clear = clearOut(d, dataType);
-    if (d.clearBroken || base.clearMode !== "custom" || JSON.stringify(clear) !== JSON.stringify(clearOut(base, dataType))) body.clear_criteria = clear;
-  } else if (base.clearMode === "custom") body.clear_negates = true;
   return body;
 }
 

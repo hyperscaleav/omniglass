@@ -7,8 +7,11 @@ import { createEffect, untrack } from "solid-js";
 //    sent. It never touches the draft.
 // 2. A read gives a field whose draft equals its base the server's value, for
 //    both. Any other field keeps both.
-// 3. A save sends the fields whose draft differs from their base
-//    (changedFields, lib/changes).
+// 3. A save sends the fields whose draft differs from their base (changedWith).
+//
+// Fields held together are one field to all three: touching one holds them all,
+// one that differs sends them all, and landing moves all their bases. Sending
+// part of them would store a mix neither person saw.
 //
 // So a base never takes a value the form did not show or send: not the server's
 // whole row after a save, which holds other people's newest values.
@@ -16,9 +19,19 @@ import { createEffect, untrack } from "solid-js";
 // untouched says a field still holds its base.
 export const untouched = (base: unknown, draft: unknown): boolean => JSON.stringify(base) === JSON.stringify(draft);
 
-// readFields is rule 2, field by field. Keys in together are one field to the
-// person (a criterion's operator, value and expression), so touching one holds
-// them all.
+// changedKeys names the fields a save sends (rule 3), and whose bases it moves.
+export function changedKeys<T extends object>(base: T, draft: T, together: readonly (keyof T)[] = []): (keyof T)[] {
+  const differ = (k: keyof T) => !untouched(base[k], draft[k]);
+  const all = together.some(differ);
+  return (Object.keys(draft) as (keyof T)[]).filter((k) => differ(k) || (all && together.includes(k)));
+}
+
+// changedWith is those fields' values, the body of a write.
+export function changedWith<T extends object>(base: T, draft: T, together: readonly (keyof T)[] = []): Partial<T> {
+  return Object.fromEntries(changedKeys(base, draft, together).map((k) => [k, draft[k]])) as Partial<T>;
+}
+
+// readFields is rule 2.
 export function readFields<T extends object>(base: T, draft: T, server: T, together: readonly (keyof T)[] = []): { base: T; draft: T } {
   const next = { base: { ...base }, draft: { ...draft } };
   const held = together.some((k) => !untouched(base[k], draft[k]));

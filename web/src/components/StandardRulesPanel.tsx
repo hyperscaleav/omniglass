@@ -1,6 +1,6 @@
-import { followServer } from "../lib/follow_server";
+import { changedWith, followServer } from "../lib/follow_server";
 import { For, Show, createEffect, createMemo, createSignal, useContext } from "solid-js";
-import { changedFields, hasChanges } from "../lib/changes";
+import { hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { useRead, revalidated } from "../lib/read";
 import Button from "./Button";
@@ -54,6 +54,7 @@ function RuleEditForm(p: { std: { namespace: string; id: string }; rule: Standar
   const form = followServer({
     row: () => catalog.data,
     fieldsOf: draftOf,
+    together: ["fire", "clear"],
     draft: () => draft() ?? undefined,
     load: setDraft,
   });
@@ -66,7 +67,7 @@ function RuleEditForm(p: { std: { namespace: string; id: string }; rule: Standar
     const spec = specOf(d);
     if (typeof spec === "string") { setErr(spec); return; }
     // The stored fields as a write states them, so both sides read alike.
-    const changed = changedFields(specOf(c) as typeof spec, spec);
+    const changed = changedWith(specOf(c) as typeof spec, spec, ["fire_criteria", "clear_criteria"]);
     setBusy(true);
     setErr(null);
     try {

@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, untrack, useContext } from "solid-js";
-import { changedFields, hasChanges } from "../lib/changes";
+import { hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { RULE_FIELD_LABELS } from "../lib/rule_words";
 import SeverityOptions from "../components/SeverityOptions";
@@ -86,7 +86,7 @@ import {
   opLabel,
   previewBody,
   readValue,
-  changedBody,
+  changedBody, CRITERIA_TOGETHER,
   toBuilder,
   toExpression,
   updateEventRule,
@@ -103,7 +103,7 @@ import TierFilter from "../components/TierFilter";
 import type { Chip } from "../lib/predicate";
 import { withBase } from "../lib/base";
 import { createFormSave, whenGone } from "../lib/leave_guard";
-import { followServer } from "../lib/follow_server";
+import { changedKeys, followServer } from "../lib/follow_server";
 import { toast } from "../components/ui/Toast";
 
 // Event rules (Catalog > Event rules, #921): both event rule catalogs on one
@@ -1126,8 +1126,8 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
       // The fields as this save took them; what is typed from here on is not in it.
       const sent: RuleDraft = { ...d, previewAt: null };
       const to = sent.name.trim();
-      const body = changedBody(sent, base, dataType());
-      const inPatch = (Object.keys(changedFields(base, sent)) as (keyof RuleDraft)[]).filter((k) => k !== "name");
+      const body = changedBody(sent, base, dataType(), CRITERIA_TOGETHER);
+      const inPatch = changedKeys(base, sent, CRITERIA_FIELDS).filter((k) => k !== "name");
       // The writes go to the rule's name as it is now: someone else may have
       // renamed it.
       let saved = p.rule!;
