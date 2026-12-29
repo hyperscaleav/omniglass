@@ -27,8 +27,8 @@ type Phase = "in" | "leaving" | "asking" | "out";
 // a sign-out, or the start of a sign-in, until somebody has been read back.
 const USER_KEY = "og-user";
 export const NOBODY = "";
-// The latest sign-in any tab has started, and the latest one that got no answer
-// and so changed nothing (startSignIn).
+// The sign-ins still out in any tab, with who was signed in before the first of
+// them, and the last one to end with nothing changed (startSignIn).
 const ATTEMPT_KEY = "og-attempt";
 const UNCHANGED_KEY = "og-unchanged";
 
@@ -207,27 +207,43 @@ export function share(id: string) {
 }
 
 // startSignIn stops the other tabs before a sign-in goes out: its cookie would be
-// theirs before anybody had read whose it is. What it returns puts them back.
-// refused: the server said no, and they ask it who they are. unanswered: nothing
-// came back, so nothing changed, and they go on without asking a server that may
-// not be there. A later sign-in or a sign-out takes that second one away.
-export function startSignIn(): { refused: () => void; unanswered: () => void } {
+// theirs before anybody had read whose it is. What it returns ends it. accepted:
+// the server set a new cookie. refused: it said no, and they ask it who they are.
+// unanswered: nothing came back, so nothing changed, and once no other sign-in is
+// out they go on, without asking a server that may not be there. A sign-in that
+// never ends (its tab closed) leaves them stopped.
+export function startSignIn(): { accepted: () => void; refused: () => void; unanswered: () => void } {
   const before = sharedUser();
   const id = `${Date.now()}.${Math.random()}`;
-  localStorage.setItem(ATTEMPT_KEY, id);
+  const out = before ? { was: before, open: [] } : attempts();
+  if (out) keep({ was: out.was, open: [...out.open, id] });
   share(NOBODY);
-  const mine = () => !!before && sharedUser() === NOBODY;
+  // ended takes this one off the list, and answers it if it was still there.
+  const ended = () => {
+    const now = attempts();
+    if (!now?.open.includes(id)) return null;
+    const left = { was: now.was, open: now.open.filter((o) => o !== id) };
+    keep(left);
+    return left;
+  };
   return {
+    accepted: () => localStorage.removeItem(ATTEMPT_KEY),
     refused: () => {
-      if (mine()) share(before!);
+      ended();
+      if (before && sharedUser() === NOBODY) share(before);
     },
     unanswered: () => {
-      if (!mine() || localStorage.getItem(ATTEMPT_KEY) !== id) return;
-      share(before!);
+      const left = ended();
+      if (!left || left.open.length || sharedUser() !== NOBODY) return;
+      localStorage.removeItem(ATTEMPT_KEY);
+      share(left.was);
       localStorage.setItem(UNCHANGED_KEY, id);
     },
   };
 }
+type Attempts = { was: string; open: string[] };
+const attempts = () => JSON.parse(localStorage.getItem(ATTEMPT_KEY) ?? "null") as Attempts | null;
+const keep = (a: Attempts) => localStorage.setItem(ATTEMPT_KEY, JSON.stringify(a));
 
 // What the page does when another tab's news is that it is somebody else's
 // (fresh), or its own person's again (same). The app sets them (index.tsx).

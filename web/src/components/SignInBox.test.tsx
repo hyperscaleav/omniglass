@@ -734,6 +734,56 @@ describe("a sign-in in another tab that does not finish", () => {
     await carriesOn(server);
   });
 
+  it("carries on once the last of two sign-ins that got no answer is over", async () => {
+    const server = await work();
+    const fail: (() => void)[] = [];
+    server.set("POST /auth/login", () => new Promise((_r, no) => fail.push(() => no(new TypeError("Failed to fetch")))));
+    await inOtherTab(async () => {
+      const first = password(b).catch(() => {});
+      await waitFor(() => expect(fail).toHaveLength(1));
+      const second = password(b).catch(() => {});
+      await waitFor(() => expect(fail).toHaveLength(2));
+      fail[0]();
+      await first;
+      expect(localStorage.getItem("og-user")).toBe("");
+      fail[1]();
+      await second;
+    });
+    await carriesOn(server);
+  });
+
+  it("stays stopped when one of two sign-ins was taken and not read", async () => {
+    const server = await work();
+    const answer: ((r: unknown) => void)[] = [];
+    server.set("POST /auth/login", () => new Promise((r) => answer.push(r)));
+    server.set("/auth/me", lost);
+    await inOtherTab(async () => {
+      const first = password(b).catch(() => {});
+      await waitFor(() => expect(answer).toHaveLength(1));
+      const second = password(b).catch(() => {});
+      await waitFor(() => expect(answer).toHaveLength(2));
+      answer[0](reply(null, 204));
+      await first;
+      answer[1](down());
+      await second;
+    });
+    expect(localStorage.getItem("og-user")).toBe("");
+  });
+
+  it("forgets an Act as once a password sign-in is taken, and not before", async () => {
+    const server = await work();
+    const acting = '{"target":"bob","mode":"act_as"}';
+    localStorage.setItem("og-impersonating", acting);
+    localStorage.setItem("og-token", "ogp_as_x");
+    server.set("/auth/me/sessions", { sessions: [] });
+    server.set("POST /auth/login", lost);
+    await inOtherTab(() => password(b));
+    expect(localStorage.getItem("og-impersonating")).toBe(acting);
+    server.set("POST /auth/login", () => reply(null, 204));
+    await inOtherTab(() => password(b));
+    expect(localStorage.getItem("og-impersonating")).toBeNull();
+  });
+
   it("leaves a stored token as it was", async () => {
     const server = await work();
     server.set("/auth/me/sessions", { sessions: [] });

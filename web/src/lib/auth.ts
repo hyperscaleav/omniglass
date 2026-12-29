@@ -142,16 +142,17 @@ async function signingIn(attempt: (accepted: () => void) => Promise<SignInResult
   const others = startSignIn();
   dismissEnded();
   let cookie = false;
-  const unanswered = () => {
-    if (!cookie) others.unanswered();
+  const accepted = () => {
+    cookie = true;
+    others.accepted();
   };
   try {
-    const r = await attempt(() => (cookie = true));
+    const r = await attempt(accepted);
     if (!r.ok && r.refused) others.refused();
-    else if (!r.ok) unanswered();
+    else if (!r.ok && !cookie) others.unanswered();
     return r;
   } catch (e) {
-    unanswered();
+    if (!cookie) others.unanswered();
     throw e;
   }
 }
@@ -172,6 +173,11 @@ async function comeBack(): Promise<void> {
   await settle(me, proven);
 }
 
+function dropToken() {
+  clearToken();
+  forgetImpersonation();
+}
+
 // useLogin posts a username and password to /auth/login. On success the server
 // sets the session cookie; arrive then settles who that is.
 export function useLogin() {
@@ -189,8 +195,9 @@ export function useLogin() {
     }
     accepted();
     // A stale bearer token would shadow the new session cookie. Only now: a
-    // sign-in that failed leaves the other tabs' token where it was.
-    clearToken();
+    // sign-in that failed leaves the other tabs' token where it was. A View as
+    // or Act as ends with its token.
+    dropToken();
     return arrive(next);
   });
 }
@@ -208,7 +215,7 @@ export function useGuestLogin() {
       return { ok: false, message: NOT_REACHED };
     }
     accepted();
-    clearToken();
+    dropToken();
     return arrive(next);
   });
 }
