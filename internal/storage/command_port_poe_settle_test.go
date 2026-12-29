@@ -49,7 +49,7 @@ func newPortRig(t *testing.T) *portRig {
 		t.Fatal(err)
 	}
 	api := "gantry-poe-api"
-	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &api, Component: &comp, Outpost: &outpost,
+	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &api, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.20.9.31", "login": "sw-g-login"}, SecretRead: all, SecretBind: all, CanAdmin: true}, all); err != nil {
 		t.Fatalf("attach gantry-poe-api: %v", err)
 	}
