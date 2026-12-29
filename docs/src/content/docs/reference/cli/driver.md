@@ -19,7 +19,7 @@ Create a driver
 omniglass driver create [flags]
 ```
 
-Creates a custom (non-official) driver. Gated by driver:create.
+Creates a custom (non-official) driver. Gated by driver:create. driver:create counts only from a grant over the whole install.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -43,7 +43,7 @@ Delete a driver
 omniglass driver delete <id>
 ```
 
-Deletes a custom driver, refused if official (422). Gated by driver:delete. Hard delete: the row is removed.
+Deletes a custom driver, refused if official (422). Gated by driver:delete. driver:delete counts only from a grant over the whole install. Hard delete: the row is removed.
 
 Example:
 
@@ -116,7 +116,7 @@ Rename a driver
 omniglass driver rename <id> [flags]
 ```
 
-Moves a custom driver's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official driver keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by driver:rename.
+Moves a custom driver's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official driver keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by driver:rename. driver:rename counts only from a grant over the whole install.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -136,7 +136,7 @@ Update a driver
 omniglass driver update <id> [flags]
 ```
 
-Patches a custom driver's label, version or spec. Official drivers are read-only (422). A spec edit that changes the driver's collector moves its endpoints, and takes secret:bind on the secrets they carry (403 without it). Gated by driver:update.
+Patches a custom driver's label, version or spec. Official drivers are read-only (422). A spec edit that changes the driver's collector moves its endpoints, and takes secret:bind on the secrets they carry (403 without it). Gated by driver:update. driver:update counts only from a grant over the whole install.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|

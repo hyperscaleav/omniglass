@@ -32,7 +32,8 @@ declares.
 
 **Start from this template** in the panel's footer opens the standard form, which needs
 `standard:create`. A template that ships system event rules writes them and binds them to the new
-standard, so it also needs `rule:create`, `rule:read`, `standard:update` and `system:update`. A panel
+standard, so it also needs `rule:read`, `rule:create`, `standard:update` and `system:update`. Each but
+`rule:read` counts only from a grant over [everything](/admin-guide/catalog/#who-may-change-a-list). A panel
 shown to someone without what it needs names what is missing under **To start one** instead of offering
 the action.
 

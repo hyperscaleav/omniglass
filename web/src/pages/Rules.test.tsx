@@ -370,9 +370,8 @@ describe("Rules page", () => {
     fireEvent.click(screen.getByText("Too hot"));
     const b = await blade();
     expect(within(b).queryByText("Enable")).toBeNull();
-    const editBtn = within(b).getByLabelText("Edit") as HTMLButtonElement;
-    expect(editBtn.disabled).toBe(true);
-    expect(editBtn.closest(".tooltip")?.getAttribute("data-tip")).toBe("Requires rule:update");
+    expect(within(b).queryByLabelText("Edit")).toBeNull();
+    expect(within(b).queryByText("Delete")).toBeNull();
   });
 
   it("offers no rule write to a caller whose rule permissions stop at one location", async () => {
@@ -381,9 +380,8 @@ describe("Rules page", () => {
     fireEvent.click(screen.getByText("Too hot"));
     const b = await blade();
     expect(within(b).queryByText("Enable")).toBeNull();
-    expect(within(b).queryByText("Delete")?.closest("button")?.disabled ?? true).toBe(true);
-    const editBtn = within(b).getByLabelText("Edit") as HTMLButtonElement;
-    expect(editBtn.disabled).toBe(true);
+    expect(within(b).queryByLabelText("Edit")).toBeNull();
+    expect(within(b).queryByText("Delete")).toBeNull();
   });
 
   it("lists every rule to a caller scoped to one location, like a catalog, but offers it no write", async () => {

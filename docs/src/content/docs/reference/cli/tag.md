@@ -19,7 +19,7 @@ Clear a platform tag value
 omniglass tag clearPlatform <name>
 ```
 
-Removes the platform-tier binding for a key. Gated by tag:update (all-scope) and platform:update. platform:update counts only from a grant over the whole install.
+Removes the platform-tier binding for a key. Gated by tag:update and platform:update. tag:update counts only from a grant over the whole install. platform:update counts only from a grant over the whole install.
 
 Example:
 
@@ -35,7 +35,7 @@ Mint a tag key
 omniglass tag create [flags]
 ```
 
-Adds a key to the governed vocabulary. The name is normalized (a lowercase identifier); the optional label is what an operator reads instead. Gated by tag:create (all-scope, an admin action).
+Adds a key to the governed vocabulary. The name is normalized (a lowercase identifier); the optional label is what an operator reads instead. Gated by tag:create. tag:create counts only from a grant over the whole install.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -59,7 +59,7 @@ Delete a tag key
 omniglass tag delete <name>
 ```
 
-Removes a key from the vocabulary, cascading its bindings. Gated by tag:delete (all-scope). Hard delete: the row is removed.
+Removes a key from the vocabulary, cascading its bindings. Gated by tag:delete. tag:delete counts only from a grant over the whole install. Hard delete: the row is removed.
 
 Example:
 
@@ -91,7 +91,7 @@ Set a platform tag value
 omniglass tag setPlatform <name> [flags]
 ```
 
-Binds an install-wide default value for a key at the platform tier. Gated by tag:update (all-scope) and platform:update. platform:update counts only from a grant over the whole install.
+Binds an install-wide default value for a key at the platform tier. Gated by tag:update and platform:update. tag:update counts only from a grant over the whole install. platform:update counts only from a grant over the whole install.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -111,7 +111,7 @@ Update a tag key
 omniglass tag update <name> [flags]
 ```
 
-Patches a key's label and governance fields; the name is fixed. The fields present in the body change and the rest are left alone; an empty list or string clears. Gated by tag:update (all-scope).
+Patches a key's label and governance fields; the name is fixed. The fields present in the body change and the rest are left alone; an empty list or string clears. Gated by tag:update. tag:update counts only from a grant over the whole install.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|

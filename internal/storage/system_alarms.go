@@ -34,8 +34,11 @@ type SystemAlarmSpec struct {
 	// StandardRuleID is the standard rule that raised it (#3205), nil when
 	// none did.
 	StandardRuleID *string
-	// RootAlarmID is the open alarm that explains it (#3209), "" for none.
+	// RootAlarmID is the open alarm that explains it (#3209), "" for none, when
+	// the caller knows it. A rule's raise sets ask instead, and its root is
+	// chosen once its event is written (#4196).
 	RootAlarmID string
+	ask         *rootAsk
 	// OpensAt is the newest input change its rule read (#3656), nil for
 	// now: it opens then, never before its root nor the system's last
 	// alarm change (systemAlarmOpensSQL).
@@ -62,18 +65,20 @@ const (
 // transaction, through the same guarded conditional insert a component's
 // raise uses (ADR-0075): a raise landing on an open alarm of the same
 // (system, dedup_key) returns it and writes nothing. A new alarm writes its
-// slots, an audit row, the system's health chain and its notifications.
-func (p *PG) raiseSystemAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, sys ownerRef, spec SystemAlarmSpec) (*Alarm, bool, error) {
+// slots, the event that opens it (opening, #4196), its root, an audit row, the
+// system's health chain and its notifications.
+func (p *PG) raiseSystemAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, sys ownerRef, spec SystemAlarmSpec, opening alarmOpening) (*Alarm, bool, error) {
 	if spec.DedupKey == "" {
 		return nil, false, fmt.Errorf("%w: a system alarm needs a dedup key", ErrAlarmInvalid)
 	}
 	var id string
+	var eventID int64
 	err := tx.QueryRow(ctx, `
-		insert into alarm (owner_kind, system_id, severity, message, dedup_key, system_event_rule_id, root_alarm_id, raised_at, upstream_component_ids)
-		select 'system', t.s, $2, $3, $4, $5::uuid, nullif(t.root, '')::uuid, `+systemAlarmOpensSQL+`, $8::uuid[]
-		from (select $1::uuid as s, $6::text as root, $7::timestamptz as at) t
+		insert into alarm (owner_kind, system_id, severity, message, dedup_key, system_event_rule_id, raised_at, upstream_component_ids, opening_event_id)
+		select 'system', t.s, $2, $3, $4, $5::uuid, `+systemAlarmOpensSQL+`, $7::uuid[], coalesce(nullif($8::bigint, 0), `+nextEventIDSQL+`)
+		from (select $1::uuid as s, $6::timestamptz as at) t
 		on conflict (system_id, dedup_key) where cleared_at is null and system_id is not null do nothing
-		returning id`, sys.ID, spec.Severity, spec.Message, spec.DedupKey, spec.StandardRuleID, spec.RootAlarmID, spec.OpensAt, managerArray(spec.ManagedBy)).Scan(&id)
+		returning id, opening_event_id`, sys.ID, spec.Severity, spec.Message, spec.DedupKey, spec.StandardRuleID, spec.OpensAt, managerArray(spec.ManagedBy), opening.eventID).Scan(&id, &eventID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		existing, gerr := scanAlarm(tx.QueryRow(ctx, `select `+alarmCols+` from alarm a
 			where a.system_id = $1::uuid and a.dedup_key = $2 and a.cleared_at is null`, sys.ID, spec.DedupKey))
@@ -94,6 +99,22 @@ func (p *PG) raiseSystemAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, 
 		if _, err := tx.Exec(ctx, insertAlarmSlotsSQL, sa, sn, sc, sk); err != nil {
 			return nil, false, fmt.Errorf("storage: name the slots of alarm %s: %w", id, err)
 		}
+	}
+	if opening.write != nil {
+		if err := opening.write(id, eventID); err != nil {
+			return nil, false, err
+		}
+	}
+	root := spec.RootAlarmID
+	if spec.ask != nil {
+		roots, err := systemAlarmRoots(ctx, tx, []rootAsk{*spec.ask}, []string{id})
+		if err != nil {
+			return nil, false, err
+		}
+		root = roots[0]
+	}
+	if err := rootOpenedSystemAlarms(ctx, tx, []string{id}, []string{root}); err != nil {
+		return nil, false, err
 	}
 	a, err := scanAlarm(tx.QueryRow(ctx, `select `+alarmCols+` from alarm a where a.id = $1::uuid`, id))
 	if err != nil {

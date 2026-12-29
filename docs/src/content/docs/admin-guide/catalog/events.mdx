@@ -41,9 +41,9 @@ to every reader; the write gates decide who may change it.
 - Pick a row to open its **detail blade**. The footer **Edit** pencil (with `event_type:update`)
   edits the label and description; the name is fixed at creation, since it is what every
   occurrence and every push is typed by. **Delete** (with `event_type:delete`) removes a custom
-  event type, behind a confirm. A verb you lack greys just that button, its hover reason naming
-  the permission (`Requires event_type:update`, `Requires event_type:delete`); the pair never
-  disappears.
+  event type, behind a confirm.
+  **New**, **Edit** and **Delete** show only to someone whose grant covers
+  [everything](/admin-guide/catalog/#who-may-change-a-list).
 - An event type can carry a **payload schema** (a JSON Schema for the occurrence payload, for
   example a `required` call id on `call-started`), shown read-only on the blade. The console
   does not edit the schema; set it through the API. A schema whose
@@ -85,7 +85,9 @@ writers:
 - A **caused** occurrence is the record a [command](/admin-guide/catalog/commands/) writes when it is
   issued: every invocation lands a `command-issued` event beside the command row, and its terminal
   status lands `command-settled`, `command-failed` or `command-timed-out`, naming the command. Only a
-  command writes one: a push or an event rule naming any of them is refused.
+  command writes one: a push or an event rule naming any of them is refused. A person raising an alarm
+  by hand lands an `alarm-raised` event, and clearing it an `alarm-cleared`, each naming the person.
+  Nothing else may write those two either.
 
 - A **derived** occurrence is one an [event rule](/admin-guide/automation/rules/) writes: its fire event when
   it fires and its clear event when it clears, once per transition, naming the rule and carrying the alarm

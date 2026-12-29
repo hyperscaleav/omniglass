@@ -4,7 +4,16 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
+
+// testOpening is the fire event of a rule no test stood up.
+func testOpening(ctx context.Context, tx pgx.Tx, systemID string) alarmOpening {
+	return alarmOpening{write: func(alarmID string, eventID int64) error {
+		return writeSystemRuleEvent(ctx, tx, &SystemEventRule{Name: "test-rule"}, genericFireEvent, systemID, alarmID, nil, "", eventMark{id: eventID})
+	}}
+}
 
 // ExportRaiseSystemAlarm raises a system's own alarm through the raise seam a
 // standard rule uses (#3204), so a test of the owner arc, its health and its
@@ -16,7 +25,7 @@ func (p *PG) ExportRaiseSystemAlarm(ctx context.Context, systemID string, spec S
 		return nil, false, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	a, created, err := p.raiseSystemAlarmTx(ctx, tx, "", ownerRef{ID: systemID}, spec)
+	a, created, err := p.raiseSystemAlarmTx(ctx, tx, "", ownerRef{ID: systemID}, spec, testOpening(ctx, tx, systemID))
 	if err != nil {
 		return nil, false, err
 	}
@@ -129,7 +138,7 @@ func (p *PG) ExportRaiseSystemAlarmAs(ctx context.Context, actorID, systemID str
 		return nil, false, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	a, created, err := p.raiseSystemAlarmTx(ctx, tx, actorID, ownerRef{ID: systemID}, spec)
+	a, created, err := p.raiseSystemAlarmTx(ctx, tx, actorID, ownerRef{ID: systemID}, spec, testOpening(ctx, tx, systemID))
 	if err != nil {
 		return nil, false, err
 	}
@@ -205,7 +214,7 @@ func (p *PG) ExportRaiseSystemAlarmLate(ctx context.Context, systemID string, me
 	if _, err := tx.Exec(ctx, `select now()`); err != nil {
 		return nil, err
 	}
-	a, _, err := p.raiseSystemAlarmTx(ctx, tx, "", ownerRef{ID: systemID}, meanwhile())
+	a, _, err := p.raiseSystemAlarmTx(ctx, tx, "", ownerRef{ID: systemID}, meanwhile(), testOpening(ctx, tx, systemID))
 	if err != nil {
 		return nil, err
 	}

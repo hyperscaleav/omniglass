@@ -80,7 +80,7 @@ export default function EventTypes(): JSX.Element {
 }
 
 // eventTypeBlade renders one event type on the shared blade stack. The title is the
-// mono key; official event types are read-only (the Edit / Delete pair greys).
+// mono key; official event types are read-only (the footer says so in place of Edit / Delete).
 export const eventTypeBlade: BladeDef = {
   Title: (p) => <EventTypeBladeTitle name={p.id} />,
   Body: (p) => <EventTypeBladeBody name={p.id} />,
@@ -159,7 +159,7 @@ function EventTypeBladeBody(p: { name: string }): JSX.Element {
       row() && !row()!.official && can(me.data, "event_type", "delete")
         ? { label: "Delete", tone: "danger", onClick: removeEventType }
         : undefined,
-    locked: () => catalogLock(row(), me.data, "event_type"),
+    locked: () => catalogLock(row()),
   });
 
   return (

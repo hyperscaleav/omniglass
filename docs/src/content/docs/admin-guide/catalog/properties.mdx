@@ -46,9 +46,9 @@ every reader; the write gates decide who may change it.
   the label and description; the name and data type are fixed at creation, since
   changing a property's type under the values that already use it is unsafe and a name is what every
   driver and contract maps onto. **Delete** (with
-  `property_type:delete`) removes a custom property, behind a confirm. A verb you lack greys just
-  that button, its hover reason naming the permission (`Requires property_type:update`,
-  `Requires property_type:delete`); the pair never disappears.
+  `property_type:delete`) removes a custom property, behind a confirm.
+  **New**, **Edit** and **Delete** show only to someone whose grant covers
+  [everything](/admin-guide/catalog/#who-may-change-a-list).
 - A property can carry a **validation** JSON Schema (for example a `pattern` on a MAC address or an
   `enum` on a discrete value), shown read-only on the blade. The
   console does not edit the schema; set it through the API. A schema whose

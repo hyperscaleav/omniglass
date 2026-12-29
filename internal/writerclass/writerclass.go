@@ -4,14 +4,15 @@
 // The Storage Gateway checks every sample and event write against it, the way it
 // injects scope on every query, so no route can forget to.
 //
-// Three classes form the reserved system family, fixed and internal: outpost-probe
+// Four classes form the reserved system family, fixed and internal: outpost-probe
 // (the keys an outpost's own probes and session machine write, declared in
 // probekeys), platform (keys only the Omniglass process itself writes: the
 // health rollup's verdict, the webhook receiver's counts, and its
-// self-monitoring, an outpost's self-report among it) and
+// self-monitoring, an outpost's self-report among it),
 // command-lifecycle (the events a command's own lifecycle writes:
 // command-issued, and its terminal command-settled, command-failed or
-// command-timed-out). Their names are declared in code and reserved against
+// command-timed-out) and alarm-lifecycle (the events a person's own raise and
+// clear of an alarm write: alarm-raised and alarm-cleared). Their names are declared in code and reserved against
 // operator-created types. The other two are resolved from the catalogs: calc (a
 // calc rule names the key as its output) and collected (every other key: a
 // driver's emits on the outpost lane, a push, the observers fusion reconciles by
@@ -39,16 +40,21 @@ const (
 	OutpostProbe     Class = "outpost-probe"
 	Platform         Class = "platform"
 	CommandLifecycle Class = "command-lifecycle"
+	AlarmLifecycle   Class = "alarm-lifecycle"
 	Calc             Class = "calc"
 	Collected        Class = "collected"
 )
 
 // Classes is every writer class, the reserved family first.
-func Classes() []Class { return []Class{OutpostProbe, Platform, CommandLifecycle, Calc, Collected} }
+func Classes() []Class {
+	return []Class{OutpostProbe, Platform, CommandLifecycle, AlarmLifecycle, Calc, Collected}
+}
 
 // Reserved reports a class of the reserved system family: fixed, internal, its
 // keys declared in code and their names closed to operator-created types.
-func (c Class) Reserved() bool { return c == OutpostProbe || c == Platform || c == CommandLifecycle }
+func (c Class) Reserved() bool {
+	return c == OutpostProbe || c == Platform || c == CommandLifecycle || c == AlarmLifecycle
+}
 
 // Writer is the entry point a write comes through, which the gateway matches
 // against the key's class. Each writer fixes the provenance it writes.
@@ -84,11 +90,14 @@ const (
 	KeyPin Writer = "key-pin"
 	// EventRule is an event rule's fire or clear event.
 	EventRule Writer = "event-rule"
+	// HandAlarm is a person raising an alarm, or clearing one they or another
+	// person raised (#4196).
+	HandAlarm Writer = "hand-alarm"
 )
 
 // Writers is every writer.
 func Writers() []Writer {
-	return []Writer{Outpost, Push, Fanout, CalcRule, Process, Command, CommandReply, Operator, KeyPin, EventRule}
+	return []Writer{Outpost, Push, Fanout, CalcRule, Process, Command, CommandReply, Operator, KeyPin, EventRule, HandAlarm}
 }
 
 // Health is the platform key the health rollup writes: the rolled-up verdict
@@ -621,6 +630,23 @@ var commandLifecycle = map[string]string{
 	CommandTimedOut: "a command timing out: its settle window closed with no evidence",
 }
 
+// The events a hand-raised alarm lands on its component's timeline (#4196): a
+// person raising it, and a person clearing it. The notification types of the
+// same names are the messages an action rule sends about any alarm.
+const (
+	AlarmRaised  = "alarm-raised"
+	AlarmCleared = "alarm-cleared"
+)
+
+// alarmLifecycle maps each event of a hand-raised alarm to what it says. Only a
+// person's own raise or clear writes one: a push, an outpost, a driver or an
+// event rule landing one would say a person did what nobody did. A rule's alarm
+// has the rule's own events.
+var alarmLifecycle = map[string]string{
+	AlarmRaised:  "a person raising an alarm, on the component it is about",
+	AlarmCleared: "a person clearing an alarm a person raised",
+}
+
 // CommandOutcomeEvent is the lifecycle event a command's terminal status
 // writes, and false for a status that is not terminal.
 func CommandOutcomeEvent(status string) (string, bool) {
@@ -655,6 +681,7 @@ func Pinnable(key string) bool { return pinnable[key] != "" }
 //   - platform: the process alone.
 //   - command-lifecycle: a command alone, its issue landing command-issued
 //     and its terminal status the outcome event.
+//   - alarm-lifecycle: a person's own raise or clear of an alarm alone.
 //   - calc: the rule that outputs it, and an operator's declared value, which
 //     resolves ahead of the calculated one by design (properties page).
 //   - collected: every observer (the outpost lane carrying a driver's emits, a
@@ -666,6 +693,7 @@ var admits = map[Class][]Writer{
 	OutpostProbe:     {Outpost},
 	Platform:         {Process},
 	CommandLifecycle: {Command},
+	AlarmLifecycle:   {HandAlarm},
 	Calc:             {CalcRule, Operator},
 	Collected:        {Outpost, Push, Fanout, Command, CommandReply, Operator, EventRule},
 }
@@ -689,22 +717,24 @@ func Reserved(name string) (Class, bool) {
 	if _, ok := platformKey(name); ok {
 		return Platform, true
 	}
-	if _, ok := lifecycleKey(name); ok {
+	if keyIn(commandLifecycle, name) {
 		return CommandLifecycle, true
+	}
+	if keyIn(alarmLifecycle, name) {
+		return AlarmLifecycle, true
 	}
 	return "", false
 }
 
-// lifecycleKey resolves name to its command lifecycle event,
-// case-insensitively.
-func lifecycleKey(name string) (string, bool) {
+// keyIn reports whether name is one of keys, case-insensitively.
+func keyIn(keys map[string]string, name string) bool {
 	name = strings.TrimSpace(name)
-	for k := range commandLifecycle {
+	for k := range keys {
 		if strings.EqualFold(k, name) {
-			return k, true
+			return true
 		}
 	}
-	return "", false
+	return false
 }
 
 // platformKey resolves name to its platform key, case-insensitively.
@@ -726,6 +756,9 @@ func ReservedNames() []string {
 		out = append(out, k)
 	}
 	for k := range commandLifecycle {
+		out = append(out, k)
+	}
+	for k := range alarmLifecycle {
 		out = append(out, k)
 	}
 	slices.Sort(out)
@@ -762,6 +795,8 @@ func Refusal(c Class, key string, w Writer, rule string) string {
 		return key + " is a platform key: only " + by + " writes it"
 	case CommandLifecycle:
 		return key + " is a command's lifecycle event: only a command's issue writes it"
+	case AlarmLifecycle:
+		return key + " is a hand-raised alarm's event: only a person raising or clearing an alarm writes it"
 	case Calc:
 		if rule == "" {
 			return key + " is written by a calc rule: only that rule writes it"
@@ -777,6 +812,7 @@ var classDoc = map[Class]string{
 	OutpostProbe:     "what an outpost's own probes and session machine write: the outpost's account of an endpoint",
 	Platform:         "what only the Omniglass process writes about itself or its rollups",
 	CommandLifecycle: "the events a command's own lifecycle writes on its owner's timeline",
+	AlarmLifecycle:   "the events a person's own raise and clear of an alarm write on its component's timeline",
 	Calc:             "a key a calc rule names as its output",
 	Collected:        "every other key: what a driver's emits, a push, a command or an operator say",
 }
@@ -793,6 +829,7 @@ var writerDoc = map[Writer]string{
 	Operator:     "an operator's declared value",
 	KeyPin:       "an operator's key pin (an ssh host key, a tls certificate's public key), through an endpoint's :retry",
 	EventRule:    "an event rule's fire or clear event",
+	HandAlarm:    "a person raising an alarm, or clearing one a person raised",
 }
 
 // ClassFact is one class as data: what it holds, and who may write it.
@@ -839,6 +876,11 @@ func Facts() []ClassFact {
 			slices.Sort(f.Keys)
 		case CommandLifecycle:
 			for k := range commandLifecycle {
+				f.Keys = append(f.Keys, k)
+			}
+			slices.Sort(f.Keys)
+		case AlarmLifecycle:
+			for k := range alarmLifecycle {
 				f.Keys = append(f.Keys, k)
 			}
 			slices.Sort(f.Keys)
