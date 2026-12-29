@@ -1,0 +1,174 @@
+package api_test
+
+import (
+	"encoding/json"
+	"maps"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+// correlationWire is the read that says why an alarm is grouped, or is not.
+type correlationWire struct {
+	Caused    bool                 `json:"caused"`
+	Cause     *causeWire           `json:"cause"`
+	RootAlarm *struct{ ID string } `json:"root_alarm"`
+	Rules     []struct {
+		Rule         string         `json:"rule"`
+		Failed       string         `json:"failed"`
+		AlarmID      string         `json:"alarm_id"`
+		Relationship *causeEdgeWire `json:"relationship"`
+	} `json:"rules"`
+}
+
+type causeEdgeWire struct{ ID, Name, Protocol, Port string }
+
+type causeWire struct {
+	Component    string         `json:"component"`
+	ComponentID  string         `json:"component_id"`
+	AlarmID      string         `json:"alarm_id"`
+	Rule         string         `json:"rule"`
+	Relationship *causeEdgeWire `json:"relationship"`
+}
+
+func (f *dependencyE2E) correlation(tok, comp, alarm string) (correlationWire, string) {
+	f.t.Helper()
+	raw := f.c.do(tok, http.MethodGet, "/components/"+comp+"/alarms/"+alarm+":correlation", nil, http.StatusOK)
+	var w correlationWire
+	if err := json.Unmarshal(raw, &w); err != nil {
+		f.t.Fatal(err)
+	}
+	return w, string(raw)
+}
+
+// The API answers "why was this grouped?" and "why was this not grouped?", and
+// a reader who may not open the other component learns its name from a cause and
+// nothing at all from a rule that did not fit (ADR-3869, ADR-3633).
+func TestAnAlarmSaysWhyItIsGroupedOrNotOverHTTP(t *testing.T) {
+	t.Parallel()
+	f := newDependencyE2E(t)
+	codecOnly := userWithGrants(t, f.ctx, f.dsn, "codec-viewer",
+		[]grant{{role: "viewer", scopeKind: "component", scopeID: f.ids["codec-1"]}})
+	f.c.do(f.owner, http.MethodPost, "/components/codec-1/dependencies", depBody("pdu-1", "power", "3"), http.StatusCreated)
+	child := f.stopAnswering("codec-1", "codec unreachable")
+
+	alone, _ := f.correlation(f.owner, "codec-1", child)
+	said := map[string]string{}
+	for _, r := range alone.Rules {
+		said[r.Rule] = r.Failed
+		if r.Rule == "upstream-down" && (r.Relationship == nil || r.Relationship.Name != "pdu-1" || r.Relationship.Protocol != "ac_power" || r.Relationship.Port != "3") {
+			t.Errorf("upstream-down looked along %+v, want ac_power from pdu-1's 3", r.Relationship)
+		}
+	}
+	if want := map[string]string{"upstream-down": "related_event", "switch-port-down": "relationship", "source-down": "event"}; alone.Caused || alone.Cause != nil || !maps.Equal(said, want) {
+		t.Errorf("an alarm that stands alone says %+v, want %v", alone, want)
+	}
+	hidden := func(raw string, names bool) {
+		t.Helper()
+		if strings.Contains(raw, f.ids["pdu-1"]) || strings.Contains(raw, "ac_power") || !names && strings.Contains(raw, "pdu-1") {
+			t.Errorf("a reader who may not open pdu-1 is told: %s", raw)
+		}
+	}
+	scoped, raw := f.correlation(codecOnly, "codec-1", child)
+	hidden(raw, false)
+	for _, r := range scoped.Rules {
+		if r.Rule == "upstream-down" && r.Failed != "relationship" {
+			t.Errorf("to a reader of the codec alone upstream-down failed on %q, want relationship", r.Failed)
+		}
+	}
+
+	root := f.stopAnswering("pdu-1", "secret pdu message")
+	got, _ := f.correlation(f.owner, "codec-1", child)
+	if !got.Caused || got.RootAlarm == nil || got.RootAlarm.ID != root || len(got.Rules) != 0 || got.Cause == nil ||
+		got.Cause.AlarmID != root || got.Cause.Component != "pdu-1" || got.Cause.Rule != "upstream-down" ||
+		got.Cause.Relationship == nil || *got.Cause.Relationship != (causeEdgeWire{f.ids["pdu-1"], "pdu-1", "ac_power", "3"}) {
+		t.Errorf("a grouped alarm says %+v cause %+v, want pdu-1's alarm by upstream-down over ac_power from 3", got, got.Cause)
+	}
+	scoped, raw = f.correlation(codecOnly, "codec-1", child)
+	hidden(raw, true)
+	if !scoped.Caused || scoped.Cause == nil || scoped.Cause.Component != "pdu-1" || scoped.Cause.Rule != "upstream-down" ||
+		scoped.Cause.AlarmID != "" || scoped.Cause.ComponentID != "" || scoped.Cause.Relationship != nil {
+		t.Errorf("a reader of the codec alone is told the cause %+v, want pdu-1 by name and the rule", scoped.Cause)
+	}
+	hidden(string(f.c.do(codecOnly, http.MethodGet, "/components/codec-1/alarms", nil, http.StatusOK)), true)
+	hidden(string(f.c.do(codecOnly, http.MethodGet, "/alarms", nil, http.StatusOK)), true)
+
+	f.c.do(codecOnly, http.MethodGet, "/components/pdu-1/alarms/"+root+":correlation", nil, http.StatusNotFound)
+	f.c.do(f.owner, http.MethodGet, "/components/codec-1/alarms/"+root+":correlation", nil, http.StatusNotFound)
+	f.c.do(f.owner, http.MethodGet, "/components/codec-1/alarms/nonsense:correlation", nil, http.StatusNotFound)
+}
+
+// A correlation rule is written like any other rule, on an all-scope grant. A
+// key nothing reads yet is refused by name, and a shipped rule takes its switch
+// alone.
+func TestCorrelationRulesOverHTTP(t *testing.T) {
+	t.Parallel()
+	f := newDependencyE2E(t)
+	viewer := userWithGrants(t, f.ctx, f.dsn, "viewer-1", []grant{{role: "viewer", scopeKind: "all"}})
+	body := func(change map[string]any) map[string]any {
+		b := map[string]any{"name": "network-lost", "event": map[string]any{"sample_key": "signal-state"},
+			"related_event": map[string]any{"sample_key": "endpoint-reachable", "alarm_effect": "outage"},
+			"relationship":  map[string]any{"side": "upstream", "protocols": []string{"network"}}, "time_limit": "10m", "cause": true}
+		maps.Copy(b, change)
+		return b
+	}
+	const rules = "/correlation-rules"
+	for name, c := range map[string]struct {
+		change map[string]any
+		says   string
+	}{
+		"when":            {map[string]any{"when": "related.up"}, "when is not read yet"},
+		"event_type":      {map[string]any{"event": map[string]any{"event_type": "rule-fired"}}, "event_type is not read yet"},
+		"caused":          {map[string]any{"related_event": map[string]any{"sample_key": "endpoint-reachable", "caused": true}}, "caused is not read yet"},
+		"downstream":      {map[string]any{"relationship": map[string]any{"side": "downstream", "protocols": []string{"network"}}}, "side downstream is not read yet"},
+		"not a cause":     {map[string]any{"cause": false}, "set it to true"},
+		"an old protocol": {map[string]any{"relationship": map[string]any{"side": "upstream", "protocols": []string{"path"}}}, "is not one a connection carries"},
+		"a bad limit":     {map[string]any{"time_limit": "soon"}, "is not a duration"},
+		"an unknown key":  {map[string]any{"explains": []string{"x"}}, "unexpected property"},
+	} {
+		if raw := f.c.do(f.owner, http.MethodPost, rules, body(c.change), http.StatusUnprocessableEntity); !strings.Contains(string(raw), c.says) {
+			t.Errorf("%s: %s, want it to say %q", name, raw, c.says)
+		}
+	}
+	f.c.do(viewer, http.MethodPost, rules, body(nil), http.StatusForbidden)
+	var made struct {
+		Namespace string `json:"namespace"`
+		TimeLimit string `json:"time_limit"`
+		Enabled   bool   `json:"enabled"`
+	}
+	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, rules, body(nil), http.StatusCreated), &made); err != nil {
+		t.Fatal(err)
+	}
+	if made.Namespace != "local" || made.TimeLimit != "10m0s" || made.Enabled {
+		t.Errorf("made %+v, want a local rule of ten minutes, off", made)
+	}
+	f.c.do(f.owner, http.MethodPost, rules, body(nil), http.StatusConflict)
+	f.c.do(f.owner, http.MethodPatch, rules+"/local/network-lost", map[string]any{"enabled": true, "time_limit": "5m"}, http.StatusOK)
+	if raw := f.c.do(f.owner, http.MethodPatch, rules+"/local/network-lost", map[string]any{"when": "x"}, http.StatusUnprocessableEntity); !strings.Contains(string(raw), "when is not read yet") {
+		t.Errorf("a patch with when: %s", raw)
+	}
+
+	f.c.do(f.owner, http.MethodPatch, rules+"/builtin/upstream-down", map[string]any{"enabled": false}, http.StatusOK)
+	f.c.do(f.owner, http.MethodPatch, rules+"/builtin/upstream-down", map[string]any{"time_limit": "1h"}, http.StatusConflict)
+	f.c.do(f.owner, http.MethodDelete, rules+"/builtin/upstream-down", nil, http.StatusConflict)
+	f.c.do(f.owner, http.MethodGet, rules+"/builtin/no-such-rule", nil, http.StatusNotFound)
+	var list struct {
+		Rules []struct {
+			Name     string `json:"name"`
+			Enabled  bool   `json:"enabled"`
+			Official bool   `json:"official"`
+		} `json:"correlation_rules"`
+	}
+	if err := json.Unmarshal(f.c.do(viewer, http.MethodGet, rules, nil, http.StatusOK), &list); err != nil {
+		t.Fatal(err)
+	}
+	on := map[string]bool{}
+	for _, r := range list.Rules {
+		on[r.Name] = r.Enabled
+	}
+	if want := map[string]bool{"network-lost": true, "source-down": true, "switch-port-down": true, "upstream-down": false}; !maps.Equal(on, want) {
+		t.Errorf("rules on = %v, want %v", on, want)
+	}
+	f.c.do(f.owner, http.MethodDelete, rules+"/local/network-lost", nil, http.StatusNoContent)
+	f.c.do(f.owner, http.MethodGet, rules+"/local/network-lost", nil, http.StatusNotFound)
+}

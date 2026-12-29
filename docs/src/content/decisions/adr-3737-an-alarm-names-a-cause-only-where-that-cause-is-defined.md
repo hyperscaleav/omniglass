@@ -1,7 +1,7 @@
 ---
 title: "An alarm names a cause only where that cause is defined"
 date: 2026-12-17
-status: "Accepted, amended (#3752)"
+status: "Accepted, amended (#3752, #4174)"
 summary: "One alarm caused another only by a defined cause: what its rule reads, the kind of relationship, and what the caused alarm's rule reads. There are three, in one list in the code. Everything else stands alone and people are told, and so does an alarm that opened more than five minutes before the outage."
 refs: [3737, 2895, 3099, 3101, 3663, 3730, 3736, 3638, 3752, 3756]
 ---
@@ -19,6 +19,8 @@ refs: [3737, 2895, 3099, 3101, 3663, 3730, 3736, 3638, 3752, 3756]
      stops answering causes what it feeds by `signal` to have no signal (`signal-state`).
      **Amended (#3752):** only along the roles `media` and `audio`, since `control` carries commands
      ([ADR-3752](/developer/architecture/decisions/adr-3752/)). The server and the docs table read the same list.
+     **Amended (#4174):** the three are now shipped correlation rules in a table, each with a time limit and a switch
+     ([ADR-4174](/developer/architecture/decisions/adr-4174/)).
   2. **Anything else stands alone.** It has its own line and people are told. This includes an alarm raised by
      hand, since no rule says what it is about. The key must be the shipped one: an operator's own key of the
      same name is not a cause.

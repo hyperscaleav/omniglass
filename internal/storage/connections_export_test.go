@@ -55,10 +55,16 @@ func (p *PG) ExportEdgeScans(ctx context.Context, component, port, endpoint, col
 	out := map[string]int64{}
 	for name, read := range map[string]func(pgx.Tx) error{
 		"the round of an alarm": func(tx pgx.Tx) error {
-			_, _, err := readRound(ctx, tx, []string{alarmID}, true)
+			_, _, err := p.readRound(ctx, tx, []string{alarmID}, true, 0)
 			return err
 		},
-		"the marks a round leaves": func(tx pgx.Tx) error { return markMovedRoots(ctx, tx, []string{alarmID}) },
+		"the marks a round leaves": func(tx pgx.Tx) error {
+			set, err := readRuleSet(ctx, tx)
+			if err != nil {
+				return err
+			}
+			return markMovedRoots(ctx, tx, set, []string{alarmID})
+		},
 		"the hold on a port's link": func(tx pgx.Tx) error {
 			_, err := portHeld(ctx, tx, EventRule{Name: "scan"}, component, port, time.Now())
 			return err
@@ -81,7 +87,7 @@ func (p *PG) ExportEdgeScans(ctx context.Context, component, port, endpoint, col
 			_, err := tx.Exec(ctx, `select * from (`+pathDependentOutpostsSQL+`) o where $1::text is not null`, "scan", component)
 			return err
 		},
-		"the check for a new root": func(tx pgx.Tx) error { return recheckBelow(ctx, tx, []string{component}) },
+		"the check for a new root": func(tx pgx.Tx) error { return p.recheckBelow(ctx, tx, []string{component}) },
 		"the simulator's power feeds": func(tx pgx.Tx) error {
 			return simPowerFeeds(ctx, tx, []SimDevice{{ComponentID: component}})
 		},

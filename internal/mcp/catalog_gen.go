@@ -247,6 +247,18 @@ var catalog = []tooldef.Def{
 		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"id\":{\"description\":\"The alarm id\",\"type\":\"string\"},\"name\":{\"description\":\"The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)\",\"type\":\"string\"}},\"required\":[\"id\",\"name\"],\"type\":\"object\"}",
 	},
 	{
+		Name:        "get-component-alarm-correlation",
+		Title:       "Read why an alarm is grouped, or why it is not",
+		Description: "For an alarm another caused: its direct cause, the correlation rule that linked the two and the relationship it went through. For an open alarm that stands alone: each correlation rule and the first thing about it that did not fit, judged now. A component the caller may not read is left out before the rules are asked, so a rule whose only fit is on one reads as finding no relationship. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.",
+		Method:      "GET",
+		Path:        "/components/{name}/alarms/{id}:correlation",
+		Permission:  "alarm:read",
+		PathParams:  []string{"name", "id"},
+		Annotations: tooldef.Annotations{ReadOnly: true, Destructive: false, Idempotent: true, OpenWorld: false},
+		Class:       tooldef.ClassRead,
+		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"id\":{\"description\":\"The alarm id\",\"type\":\"string\"},\"name\":{\"description\":\"The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)\",\"type\":\"string\"}},\"required\":[\"id\",\"name\"],\"type\":\"object\"}",
+	},
+	{
 		Name:        "snooze-component-alarm",
 		Title:       "Snooze an alarm",
 		Description: "Snoozes the alarm, by its component and dedup_key, for a duration from now (1m to 7d), so every notification any alarm of that dedup key would send, a raise or a clear, on any channel, is written suppressed with the reason instead, and a message already waiting to be retried is suppressed when its turn comes. Snoozing a snoozed alarm replaces the deadline. It changes nothing else: it does not acknowledge, does not recompute health, a snoozed alarm stays in the unacknowledged queue, and a clear does not end it. It notifies nothing itself. When the snooze ends, at its deadline or by :unsnooze, with an alarm of that dedup key still raised, that alarm is announced again as raised to whoever the action rules reach then. Audited on this alarm. Gated by alarm:snooze, whose scope is resolved on the component tier from that permission; a component outside the caller's component:read is a non-disclosing 404, and one it can read but not snooze on is a 403.",

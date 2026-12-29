@@ -132,3 +132,6 @@ refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927, 3
   it, of a kind a defined cause travels along. An alarm whose root has cleared counts, since one opening below it names it.
   The sweep checks a mark twice, the second time once every older transaction has ended, and finds the late alarm then. Not
   every alarm that moves is marked: 5,000 displays behind a switch would write 5,000 marks that find nothing.
+- **Amended (2026-12-29, #4174):** the causes are correlation rules, and each has a time limit. An outage older than it
+  explains nothing new, and among several at one distance the earliest wins only when it opened more than five
+  minutes before the others ([ADR-4174](/developer/architecture/decisions/adr-4174/)).

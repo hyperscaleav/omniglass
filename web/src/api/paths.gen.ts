@@ -766,6 +766,16 @@ export interface paths {
       error: og.acknowledgeComponentAlarmResponseError["data"];
     };
   };
+  "/components/{name}/alarms/{id}:correlation": {
+    get: {
+      path: { "name": string; "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getComponentAlarmCorrelationResponseSuccess["data"];
+      error: og.getComponentAlarmCorrelationResponseError["data"];
+    };
+  };
   "/components/{name}/alarms/{id}:snooze": {
     post: {
       path: { "name": string; "id": string };
@@ -1286,6 +1296,50 @@ export interface paths {
       bodyRequired: true;
       data: og.renderComponentLabelResponseSuccess["data"];
       error: og.renderComponentLabelResponseError["data"];
+    };
+  };
+  "/correlation-rules": {
+    get: {
+      path: never;
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listCorrelationRuleResponseSuccess["data"];
+      error: og.listCorrelationRuleResponseError["data"];
+    };
+    post: {
+      path: never;
+      query: never;
+      body: NonNullable<Parameters<typeof og.createCorrelationRule>[0]>;
+      bodyRequired: true;
+      data: og.createCorrelationRuleResponseSuccess["data"];
+      error: og.createCorrelationRuleResponseError["data"];
+    };
+  };
+  "/correlation-rules/{namespace}/{name}": {
+    get: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getCorrelationRuleResponseSuccess["data"];
+      error: og.getCorrelationRuleResponseError["data"];
+    };
+    delete: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.deleteCorrelationRuleResponseSuccess["data"];
+      error: og.deleteCorrelationRuleResponseError["data"];
+    };
+    patch: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.updateCorrelationRule>[2]>;
+      bodyRequired: true;
+      data: og.updateCorrelationRuleResponseSuccess["data"];
+      error: og.updateCorrelationRuleResponseError["data"];
     };
   };
   "/dashboards": {

@@ -6538,6 +6538,40 @@
       "nullable": true,
       "fk": true,
       "fk_target": "event.id"
+     },
+     {
+      "name": "cause_alarm_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "alarm.id"
+     },
+     {
+      "name": "correlation_rule_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "correlation_rule.id"
+     },
+     {
+      "name": "cause_component_id",
+      "type": "uuid",
+      "nullable": true
+     },
+     {
+      "name": "cause_protocol",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "cause_port",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "event_at",
+      "type": "timestamp with time zone",
+      "nullable": true
      }
     ],
     "checks": [
@@ -8252,6 +8286,187 @@
      {
       "name": "component_event_rule_variable_read_entry_key",
       "definition": "CREATE UNIQUE INDEX component_event_rule_variable_read_entry_key ON public.component_event_rule_variable_read USING btree (rule_id, binding_id, variable_name) NULLS NOT DISTINCT"
+     }
+    ]
+   },
+   "correlation_rule": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "namespace",
+      "type": "text",
+      "nullable": false,
+      "default": "'local'::text"
+     },
+     {
+      "name": "name",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "label",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "description",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "event_sample_key",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "event_event_type",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "related_sample_key",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "related_event_type",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "related_alarm_effect",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "related_caused",
+      "type": "boolean",
+      "nullable": true
+     },
+     {
+      "name": "side",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "protocols",
+      "type": "ARRAY",
+      "nullable": false
+     },
+     {
+      "name": "same_port",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
+     },
+     {
+      "name": "time_limit",
+      "type": "interval",
+      "nullable": false
+     },
+     {
+      "name": "cause",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
+     },
+     {
+      "name": "enabled",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
+     },
+     {
+      "name": "official",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ],
+    "checks": [
+     {
+      "name": "correlation_rule_builtin_official_check",
+      "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
+     },
+     {
+      "name": "correlation_rule_effect_check",
+      "expr": "CHECK ((related_alarm_effect = ANY (ARRAY[''::text, 'outage'::text, 'degraded'::text])))"
+     },
+     {
+      "name": "correlation_rule_event_check",
+      "expr": "CHECK (((event_sample_key = ''::text) \u003c\u003e (event_event_type = ''::text)))"
+     },
+     {
+      "name": "correlation_rule_namespace_check",
+      "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
+     },
+     {
+      "name": "correlation_rule_protocols_check",
+      "expr": "CHECK ((cardinality(protocols) \u003e 0))"
+     },
+     {
+      "name": "correlation_rule_related_check",
+      "expr": "CHECK (((related_sample_key = ''::text) \u003c\u003e (related_event_type = ''::text)))"
+     },
+     {
+      "name": "correlation_rule_side_check",
+      "expr": "CHECK ((side = ANY (ARRAY['upstream'::text, 'downstream'::text])))"
+     },
+     {
+      "name": "correlation_rule_time_limit_check",
+      "expr": "CHECK ((time_limit \u003e '00:00:00'::interval))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "correlation_rule_namespace_name_key",
+      "definition": "CREATE UNIQUE INDEX correlation_rule_namespace_name_key ON public.correlation_rule USING btree (namespace, name)"
+     }
+    ]
+   },
+   "correlation_rule_version": {
+    "columns": [
+     {
+      "name": "only_row",
+      "type": "boolean",
+      "nullable": false,
+      "default": "true",
+      "pk": true
+     },
+     {
+      "name": "version",
+      "type": "bigint",
+      "nullable": false
+     }
+    ],
+    "checks": [
+     {
+      "name": "correlation_rule_version_one_row",
+      "expr": "CHECK (only_row)"
      }
     ]
    },

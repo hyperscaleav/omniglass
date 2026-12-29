@@ -1,0 +1,37 @@
+---
+// The correlation rules that ship, rendered from the boot seed
+// (docs/src/generated/correlation-rules.json, written by make gen via
+// cmd/correlationgen from internal/seed/correlation_rules.yaml, ADR-4174).
+//
+// Usage: <CorrelationRules />
+import facts from '../generated/correlation-rules.json';
+
+if (!facts.rules.length) {
+  throw new Error('CorrelationRules: correlation-rules.json has no rules; run make gen');
+}
+---
+
+<table>
+  <thead>
+    <tr>
+      <th>Rule</th>
+      <th>Says</th>
+      <th>Related event</th>
+      <th>Relationship</th>
+      <th>Event</th>
+      <th>Time limit</th>
+    </tr>
+  </thead>
+  <tbody>
+    {facts.rules.map((r) => (
+      <tr>
+        <td><code>{r.name}</code></td>
+        <td>{r.description}</td>
+        <td><code>{r.related_event.sample_key}</code>{r.related_event.alarm_effect ? ` (${r.related_event.alarm_effect})` : ''}</td>
+        <td>{r.relationship.side}, {r.relationship.protocols.map((p, i) => (<>{i ? ', ' : ''}<code>{p}</code></>))}{r.relationship.same_port ? ', same port' : ''}</td>
+        <td><code>{r.event.sample_key}</code></td>
+        <td>{r.time_limit}</td>
+      </tr>
+    ))}
+  </tbody>
+</table>

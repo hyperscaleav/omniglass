@@ -116,6 +116,14 @@ func alarmProbe(t *testing.T, staffs, roomsN int) (storage.Gateway, *querycount.
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-1", ProductName: &bar}, sc, sc, sc, sc, sc); err != nil {
 		t.Fatalf("create component: %v", err)
 	}
+	// A gateway's first raise reads the correlation rules, which it then keeps
+	// (#4174): no raise measured is the first.
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "first-1"}, sc, sc, sc, sc, sc); err != nil {
+		t.Fatalf("create component: %v", err)
+	}
+	if _, err := gw.RaiseAlarm(ctx, "", "first-1", storage.AlarmSpec{Severity: "high", DedupKey: "first"}); err != nil {
+		t.Fatalf("first raise: %v", err)
+	}
 	std := "probe-std"
 	for i := range staffs {
 		name := fmt.Sprintf("sys-%d", i)
@@ -202,7 +210,8 @@ func TestAlarmRecomputeCostIsFlatInAlarmCount(t *testing.T) {
 	// ceiling is the cost at every shape, not the cost at the smallest one.
 	// A person's raise and clear each write their event, one insert (#4196).
 	const ceiling = 24
-	const correlation = 0
+	// The round's read sits inside a savepoint, its start and its end (#4174).
+	const correlation = 2
 
 	quiet, qc := alarmProbe(t, 1, 1)
 	lonelyRaise, lonelyClear, lonelyOpen := measureRaiseClear(t, quiet, qc, 0)
@@ -263,10 +272,14 @@ func TestAlarmRecomputeCostIsFlatInTheOwnersItTouches(t *testing.T) {
 			// the records. A person's raise and clear each write their event
 			// (#4196).
 			const want = 19 + 4 + 1
-			if raise != want || clear != want {
-				t.Errorf("the alarm recompute cost %d statements to raise and %d to clear with %d slots filled over %d ancestor locations, want %d to raise and %d to clear whatever the slots and locations (19, #674, #3447's batched systems, #3204's system alarm read, #618's savepointed action rule read and #1987's platform flag, the four #3366's batched locations cost, and #4196's event; a raise's root choosing nets zero, #3632).\n"+
+			// A raise's root choosing is read inside a savepoint, so a rule that
+			// cannot be asked never loses the alarm (#4174): its start and its
+			// end. The rules themselves are read once and kept (alarmProbe).
+			const guarded = 2
+			if raise != want+guarded || clear != want {
+				t.Errorf("the alarm recompute cost %d statements to raise and %d to clear with %d slots filled over %d ancestor locations, want %d to raise and %d to clear whatever the slots and locations (19, #674, #3447's batched systems, #3204's system alarm read, #618's savepointed action rule read and #1987's platform flag, the four #3366's batched locations cost, and #4196's event; a raise's root choosing nets zero, #3632, but for #4174's savepoint).\n"+
 					"If a term grew with the owners, the write path got worse in a dimension nothing else measures: a lock, a read or a record is being made one owner at a time again.",
-					raise, clear, tc.staffs, tc.rooms+2, want, want)
+					raise, clear, tc.staffs, tc.rooms+2, want+guarded, want)
 			}
 		})
 	}

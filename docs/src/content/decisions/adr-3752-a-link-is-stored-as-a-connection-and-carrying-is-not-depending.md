@@ -53,7 +53,8 @@ refs: [3752, 3624, 3779, 3808, 2895, 1652, 1648, 2875, 3635, 3663]
     dependent to be checked again ([#3663](https://github.com/hyperscaleav/omniglass/issues/3663)). It
     also sees the rows a deleted component takes with it.
   - Storing which alarm causes which on the protocol. The list stays in the code, and each cause names the
-    protocols it travels along.
+    protocols it travels along. **Amended (#4174):** the list is the correlation rules, and each names its protocols
+    ([ADR-4174](/developer/architecture/decisions/adr-4174/)).
   - Marking a network link as carrying PoE because the switch reports power on the port. That is a
     reading, and it changes; the link is what was declared.
   - Making the move in one migration. The tables, the rows and the dropped columns are three, so the
