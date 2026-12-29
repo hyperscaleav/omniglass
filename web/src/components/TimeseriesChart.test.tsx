@@ -266,6 +266,36 @@ describe("TimeseriesChart with several series (#1831)", () => {
   ];
   const lines = (el: Element) => [...el.querySelectorAll("path[data-testid=chart-line]")];
 
+  it("steps the keyboard cursor past an instant two series share", () => {
+    const at = (h: number) => new Date(now - h * 3600_000).toISOString();
+    const points = [{ ts: at(3), value: 1 }, { ts: at(2), value: 2 }, { ts: at(1), value: 3 }];
+    let seen: number | undefined;
+    function Probe() {
+      const cursor = useCursor();
+      createEffect(() => cursor.at(), (t) => void (seen = t));
+      return null;
+    }
+    const { getByTestId } = render(() => (
+      <CursorProvider>
+        <Probe />
+        <TimeseriesChart series={[{ id: "a", label: "a", color: "#000", samples: points }, { id: "b", label: "b", color: "#111", samples: points }]} now={now} windowMs={24 * 3600_000} />
+      </CursorProvider>
+    ));
+    const svg = getByTestId("timeseries-chart");
+    const press = (key: string) => {
+      fireEvent.keyDown(svg, { key });
+      flush();
+    };
+    press("Home");
+    expect(seen).toBe(Date.parse(at(3)));
+    press("ArrowRight");
+    expect(seen).toBe(Date.parse(at(2)));
+    press("ArrowRight");
+    expect(seen).toBe(Date.parse(at(1)));
+    press("ArrowLeft");
+    expect(seen).toBe(Date.parse(at(2)));
+  });
+
   it("draws one line per series, each with its own colour and dash, on one value axis", () => {
     const { getByTestId } = render(() => <TimeseriesChart series={series} now={now} windowMs={24 * 3600_000} />);
     const svg = getByTestId("timeseries-chart");

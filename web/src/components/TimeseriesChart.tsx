@@ -140,7 +140,8 @@ export default function TimeseriesChart(props: {
     cursor.set(timeAtX(((e.clientX - r.left) / r.width) * W(), frame()));
   };
   const onKey = (e: KeyboardEvent) => {
-    const pts = points();
+    // By instant: series often share one, and a step must leave it.
+    const pts = points().filter((p, i, all) => i === 0 || p.t !== all[i - 1].t);
     if (pts.length === 0) return;
     const at = cursor.at();
     const here = at === undefined ? pts.length - 1 : pts.indexOf(nearestByTime(pts, at)!);

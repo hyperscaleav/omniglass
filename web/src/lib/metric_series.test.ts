@@ -85,3 +85,18 @@ describe("foldMetricState", () => {
     expect(foldMetricState(raw, s, { binding: 0 }, t0)).toBe(s);
   });
 });
+
+describe("a row stamped ahead of the server's clock", () => {
+  it("does not move the window, so it cannot empty the other series", () => {
+    const s = foldMetricState(raw, initMetricState(result(), t0), { binding: 0, metric: [sample(idB, 3600, 9)] }, t0 + 1000);
+    const v = metricView(raw, s, t0 + 1000);
+    expect(v.now).toBe(t0 + 1000);
+    expect(v.series[0].samples).toHaveLength(2);
+    expect(v.series[1].last).toBe(9);
+  });
+
+  it("ends the window at a row only a little ahead, between two clock ticks", () => {
+    const s = foldMetricState(raw, initMetricState(result(), t0), { binding: 0, metric: [sample(idA, 8, 7)] }, t0);
+    expect(metricView(raw, s, t0).now).toBe(t0 + 8000);
+  });
+});

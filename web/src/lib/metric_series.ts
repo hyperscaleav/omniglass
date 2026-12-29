@@ -12,7 +12,7 @@ export type MetricState = {
   from: number;
   to: number;
   receivedAt: number;
-  // The newest live row's time.
+  // The newest live row's time, rows stamped far ahead left out.
   newest: number;
   series: ReadonlyMap<string, Held>;
 };
@@ -47,11 +47,20 @@ export function initMetricState(r: ViewResult, receivedAt: number): MetricState 
   };
 }
 
+// How far a live row may end the window past the server's clock: enough for a
+// row that lands between two clock ticks. A fast device clock stamps further,
+// and must not push every other series out of the window.
+const AHEAD_MS = 30_000;
+
+// serverNow is the server's clock at this tab's clock: the history's end plus
+// the time since it arrived.
+const serverNow = (s: MetricState, clock: number) => s.to + Math.max(clock - s.receivedAt, 0);
+
 // windowAt is the range on screen at clock. A range with an end holds still.
-// Any other ends now, as the server's clock had it: the history's end plus
-// the time since it arrived, so a browser set wrong does not move the window.
+// Any other ends now, as the server's clock had it, so a browser set wrong
+// does not move the window.
 function windowAt(b: ViewBinding, s: MetricState, clock: number): { now: number; windowMs: number } {
-  const now = b.to ? s.to : Math.max(s.to + Math.max(clock - s.receivedAt, 0), s.newest);
+  const now = b.to ? s.to : Math.max(serverNow(s, clock), s.newest);
   return { now, windowMs: b.window_seconds ? b.window_seconds * 1000 : Math.max(now - s.from, 1) };
 }
 
@@ -62,7 +71,8 @@ export function foldMetricState(b: ViewBinding, s: MetricState, t: ViewTail, clo
     landed.set(id, [...(landed.get(id) ?? []), m]);
   }
   if (landed.size === 0) return s;
-  const newest = Math.max(s.newest, ...(t.metric ?? []).map((m) => Date.parse(m.ts)));
+  const limit = serverNow(s, clock) + AHEAD_MS;
+  const newest = Math.max(s.newest, ...(t.metric ?? []).map((m) => Date.parse(m.ts)).filter((ts) => ts <= limit));
   const { now, windowMs } = windowAt(b, { ...s, newest }, clock);
   const series = new Map(s.series);
   for (const [id, rows] of landed) {
