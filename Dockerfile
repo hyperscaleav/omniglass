@@ -73,10 +73,14 @@ ARG VERSION=dev
 # TARGETOS/TARGETARCH are provided by buildx per target in the platform list.
 ARG TARGETOS
 ARG TARGETARCH
+# The hash of the evaluation code is stamped too (#3620), read from this
+# tree by cmd/evaluatorhash, run natively before the cross-compile, so every
+# image build stamps it with no build argument to forget.
 RUN --mount=type=secret,id=extra_ca --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     [ ! -f /run/secrets/extra_ca ] || export SSL_CERT_FILE=/run/secrets/extra_ca; \
+    h=$(CGO_ENABLED=0 go run ./cmd/evaluatorhash) && \
     CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -tags web \
-      -ldflags "-X main.version=${VERSION} -s -w" \
+      -ldflags "-X main.version=${VERSION} -X github.com/hyperscaleav/omniglass/internal/capacity.evaluatorHash=${h} -s -w" \
       -o /out/omniglass ./cmd/omniglass && \
     mkdir -p /out/data
 
@@ -91,8 +95,9 @@ ARG HOSTARCH=amd64
 RUN --mount=type=secret,id=extra_ca --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     [ ! -f /run/secrets/extra_ca ] || export SSL_CERT_FILE=/run/secrets/extra_ca; \
     ext=""; [ "${HOSTOS}" = windows ] && ext=".exe"; \
+    h=$(CGO_ENABLED=0 go run ./cmd/evaluatorhash) && \
     CGO_ENABLED=0 GOOS=${HOSTOS} GOARCH=${HOSTARCH} go build -trimpath -tags web \
-      -ldflags "-X main.version=${VERSION} -s -w" \
+      -ldflags "-X main.version=${VERSION} -X github.com/hyperscaleav/omniglass/internal/capacity.evaluatorHash=${h} -s -w" \
       -o /out/host/omniglass${ext} ./cmd/omniglass
 
 FROM scratch AS hostbin

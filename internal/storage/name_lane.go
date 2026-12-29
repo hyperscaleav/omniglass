@@ -142,7 +142,7 @@ var namespacedCatalogs = map[string]bool{
 	"component_type": true, "system_type": true, "location_type": true, "secret_type": true,
 	"notification_type": true, "component_event_rule": true, "system_event_rule": true, "action_rule": true, "component_calc_rule": true, "system_calc_rule": true,
 	"vendor": true, "product": true, "driver": true, "standard": true, "role": true,
-	"notification_target": true,
+	"notification_target": true, "dashboard": true,
 }
 
 // resolveRefIn turns a catalog ref (a name or a uuid) into the row's uuid:

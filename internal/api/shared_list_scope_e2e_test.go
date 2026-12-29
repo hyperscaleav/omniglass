@@ -20,7 +20,7 @@ var sharedListResources = []string{
 	"vendor", "product", "driver", "standard",
 	"component_type", "system_type", "location_type",
 	"property_type", "metric_type", "event_type", "command_type", "notification_type",
-	"tag", "rule", "severity_level",
+	"tag", "rule", "severity_level", "dashboard",
 }
 
 // operatorListWrites are the list writes the seeded operator role holds. An
@@ -29,6 +29,7 @@ var operatorListWrites = []string{
 	"property_type:create", "property_type:update", "metric_type:create", "metric_type:update",
 	"event_type:create", "event_type:update", "command_type:create", "command_type:update",
 	"notification_type:create", "notification_type:update",
+	"dashboard:create", "dashboard:update",
 }
 
 // isSharedListWrite reports whether a stamp is a change to a shared list. A read
@@ -154,10 +155,13 @@ func (f *listFixture) row(collection string) (body map[string]any, ok bool) {
 		body["subject"], body["text"] = "A subject", "A text"
 	case "severity-levels":
 		body["color"], body["rank"] = "orange", 100+f.n
+	case "dashboards":
+		body["schema_version"] = 1
+		body["widgets"] = []map[string]any{{"id": "a", "type": "text", "grid": map[string]any{"x": 0, "y": 0, "w": 4, "h": 2}}}
 	case "event-rules":
 		body["sample_key"], body["fire_criteria"], body["fire_event_type"] = "endpoint-reachable", down, "rule-fired"
 	case "system-event-rules":
-		body["fire_criteria"], body["fire_event_type"] = map[string]any{"expr": `slot.sensor["signal-state"] == "absent"`}, "rule-fired"
+		body["fire_criteria"], body["fire_event_type"] = map[string]any{"expr": `any(members, .alarm_effect == "outage")`}, "rule-fired"
 	case "action-rules":
 		body["on"], body["targets"] = []string{"raised"}, []string{"ops-chat"}
 	case "calc-rules", "system-calc-rules":
@@ -171,10 +175,12 @@ func (f *listFixture) row(collection string) (body map[string]any, ok bool) {
 	return body, true
 }
 
-// point is the shared row a rule binds to on a list's bindings route: a product
-// or a transport for a component's rule, a standard for a system's.
+// point is the shared point a rule binds to on a list's bindings route: a product
+// or a transport for a component's rule, a standard or the platform for a system's.
 func point(collection, perm string) map[string]any {
 	switch {
+	case perm == "rule:update" && collection == "system-event-rules":
+		return map[string]any{"platform": true}
 	case perm == "rule:update":
 		return map[string]any{"transport": "tcp"}
 	case strings.HasPrefix(collection, "system-"):
@@ -260,13 +266,18 @@ func (f *listFixture) request(w sharedListWrite) (path string, body any, known b
 		child, childBody = at+"/properties/builtin/serial-number", map[string]any{}
 	case "slots":
 		child, childBody, put = at+"/slots/screen", map[string]any{"label": "Screen", "quorum": 1}, http.MethodPatch
+	case "widgets":
+		return at + "/widgets/a", map[string]any{"label": "Changed"}, true
 	case "bindings":
 		childBody, put, status = point(collection, w.perm), http.MethodPost, http.StatusCreated
 		if w.method == http.MethodPost {
 			return at + "/bindings", childBody, true
 		}
 		for kind, name := range childBody {
-			child = at + "/bindings/" + kind + ":" + name.(string)
+			child = at + "/bindings/" + kind
+			if name, ok := name.(string); ok {
+				child += ":" + name
+			}
 		}
 	default:
 		return unknown()
@@ -382,6 +393,9 @@ func TestSharedListWriteNeedsAWholeInstallGrant(t *testing.T) {
 				want := r.w.perm + " from a grant over the whole install"
 				if r.w.platform != "" && code == http.StatusForbidden && strings.Contains(string(out), r.w.platform+" from a grant over the whole install") {
 					want = "" // the list right was there, and the platform one was not
+				}
+				if r.w.perm == r.w.conditional && strings.Contains(string(out), r.w.alternate+" from a grant over the whole install") {
+					want = "" // refused by the route's own gate, before the point is read
 				}
 				if code != http.StatusForbidden || !strings.Contains(string(out), want) {
 					t.Errorf("%s %s = %d %s, want a 403 naming %q", r.w.method, r.path, code, out, want)
@@ -516,6 +530,6 @@ var sharedListTables = []string{
 	"vendor", "product", "driver", "standard",
 	"component_type", "system_type", "location_type",
 	"property_type", "metric_type", "event_type", "command_type", "notification_type",
-	"tag", "severity_level", "system_slot", "slot_choice", "choice_alternate",
+	"tag", "severity_level", "dashboard", "system_slot", "slot_choice", "choice_alternate",
 	"component_event_rule_binding", "system_event_rule_binding", "component_calc_rule_binding", "system_calc_rule_binding",
 }

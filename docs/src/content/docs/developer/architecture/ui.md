@@ -43,6 +43,38 @@ have answered again. A query's name joins its group with a slash (`user-groups/m
 inline create knows the row it made) sets it with `setRead`: every read of the key on screen shows it
 at once, and a `revalidate` after it keeps that answer up until the server's lands.
 
+## When the session ends
+
+A page belongs to the person `/auth/me` named when it loaded. When the server refuses their session, the
+session gate (`web/src/lib/session_gate.ts`) shuts, and `SignInBox` opens over the page so what they
+typed stays ([ADR-4194](/developer/architecture/decisions/adr-4194/)). Every request goes through one
+`send` (`web/src/api/client.ts`), which asks the gate first, so a page writes no code for this:
+
+- **Many refusals, one box.** Each refused request waits at the same gate.
+- **Nothing is sent and nothing lands.** New requests and late answers wait. The live stream closes, and
+  the timers in `lib/read.ts` and `lib/clock.ts` stop. Everything in the body but the box is `inert`.
+- **A read is sent again** once the person is back, so a page never sees the refusal.
+- **A write is not.** It answers with an error that says to try again. That covers the later steps of a
+  save that was under way, whatever the person presses meanwhile.
+- **The page opens again only for the same person**, by user id, and only when the id names one human
+  both before and after. A guest, a machine user, an agent, an impersonated user, or a token that is not in the
+  person's own list does not count. For anyone else the page loads fresh, without asking about unsaved
+  typing.
+- **Back and Forward are undone** before the router hears of them, so no page changes and no page asks
+  about unsaved typing behind the box.
+- **Other tabs follow.** The tabs share one stored value, `og-user`: who is signed in, or empty from a
+  sign-out or the start of a sign-in until `/auth/me` has answered. Every request checks it first. Empty
+  shuts the gate, somebody else's id loads the page fresh, and the same person's id opens the gate once
+  the server agrees. If the answer is lost, the gate stays shut.
+
+Signing out on purpose opens no box. It counts as done only when the server answers `204`, or `401` for a
+session that was already over. The sign-in page and the box both draw `SignInForm`, so they always offer
+the same ways in.
+
+A form keeps its typing only if it is built once. A form drawn from what the person may do must not be
+built again when `/auth/me` answers: `useMe` keeps the same object when nothing changed, and `FlatList`
+builds its create form once each time it opens.
+
 ## Information architecture
 
 Two layers, deliberately separate:
@@ -113,11 +145,32 @@ edit someone left (`web/src/lib/editurl.ts`). Every state a URL reaches is one t
 
 One edit slot per host knows an editor is open, and four rules hang off it: a delete invalidates every
 read that held the row, a failed save keeps the editor open with the server's reason beside Save,
-leaving Configure with unsaved drafts asks first (`web/src/lib/leave_guard.ts`), and a blade's fields hold
+nothing drops typed text, a staged change or a running save without saying so, and a blade's fields hold
 still while its save is on the way. A page reads its data again each time its browser tab is come back
 to, so an editor never copies the stored rows into its draft and resets it when they change. A list
 editor keeps only the changes and lays them over the rows as they now read (`web/src/lib/staged.ts`). A changed route id
 keys a fresh Configure face, so one entity's half-typed edit never shows under another.
+
+One leave guard holds typed text and running saves (`web/src/lib/leave_guard.ts`), so a page writes none of its own.
+The Configure tab, each blade and each drawer register two facts: something is typed, and a save is
+out. Typed text is read off the fields themselves (`web/src/lib/drawerdraft.ts`), so a new form is
+covered with no wiring. While a panel or Configure is editing, a changed select, checkbox or picker
+counts too. A list that is staged with buttons (grants, members, tag values) binds the slot's `dirty`.
+A New drawer counts typed text only. The router, a page reload, the tab rail and the blade stack ask those facts:
+
+- **Typed text** is asked about before a link, Back, a reload or a close drops it.
+- **While a save is out**, Cancel, Escape, Close and a click outside do nothing.
+- **After 10 seconds with no answer** the panel says the save is still going, and those exits work
+  again, with no question: what was typed has been sent. Configure's **Edit** stays off until the
+  answer is in, so a second edit cannot change what the first goes on to send.
+- **A save that lands late**, after the person left, shows a toast. A refusal is always said, a
+  lost answer says the save may or may not have happened, and nothing late moves them off the page
+  they went to.
+- **A save of several requests** is judged as one: everything saved, nothing saved, or part of it.
+  A slot's `save` gets a `step` to send each request through; a form in a panel runs its save with
+  `createFormSave` and binds its `tell`. Without it each request is reported by itself.
+- **A redirect** (`/components` to Explore, a name to its uuid) is part of the move already
+  answered for, so it goes through `pass()` and asks nothing.
 
 ## Tooltips, not prose
 
@@ -137,6 +190,30 @@ Where a surface draws samples, it binds a [view binding](/developer/architecture
 logs. `createViewBinding` (`web/src/lib/binding.ts`) reads the history through the router's read cache, then
 folds in the live rows from the tab's one `/views:watch` stream, so a chart moves as the server
 records rather than on a poll. Platform health's sparklines are drawn this way.
+
+### Metric widgets
+
+A widget is a piece of a page that is told what to read. Three draw metrics
+(`web/src/components/widgets/`), and each takes a view binding and its own `options`:
+
+| Type | What it draws | Options |
+|---|---|---|
+| `metric-chart` | A chart over the binding's range, one line per entity (and instance). Each key gets its own chart, so two units never share an axis. The legend names every line and reads its value, the latest or the one at the cursor | none |
+| `sparkline-row` | A row per entity and key: the name, a small line, the latest value. The line moves under the other two in a narrow box | none |
+| `metric-card` | A card per entity and key with its current value and unit | `sparkline: true` adds the line. `thresholds` colors a value and marks it with a warning sign: a list of `{ value, tone, when }`, where `tone` is `warning` or `error` and `when` is `above` (the default) or `below` |
+
+`web/src/components/widgets/widget_types.ts` maps each type name, written as a
+[dashboard document](/developer/architecture/dashboards/) writes a widget's `type`, to its component and
+the reader of its options. It is a fixed list in the console: nothing is loaded at run time. A dashboard's
+options are whatever its writer sent, so each reader keeps what it understands and leaves out the rest.
+
+All three read through `createViewBinding`, so they stay live and share the tab's one stream. Units and
+labels come from the metric catalog. Each fills the box it is put in. A window with no samples says so and
+never shows a zero. An entity the reader may not see and one that does not exist read the same.
+
+A line's look is one of the three validated colors of the console's value palette, then the same three
+dashed, then dotted. The name is always beside it, so color is never the only clue. Past nine lines on one
+chart the looks repeat; a sparkline row names each line on its own row instead.
 
 ## Live data: one stream per tab
 
@@ -227,3 +304,4 @@ lacks), never a dash.
 ## Limits today
 
 - **No operator-built dashboards.** Pages are coded in the console; there is no canvas where an operator composes widgets from a binding, a renderer and a field mapping. Tracked in [#1826](https://github.com/hyperscaleav/omniglass/issues/1826).
+- **No page draws the metric widgets.** They are built and tested, and nothing in the console places one. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833).

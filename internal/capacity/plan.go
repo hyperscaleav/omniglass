@@ -99,12 +99,7 @@ func PlanFor(queues []QueueResult, ingestCores, pipelineCores, databaseSeconds f
 			if q.Forecast <= q.Target {
 				continue
 			}
-			now := max(dep.EvaluatorConcurrency, 1)
-			p.Gaps = append(p.Gaps, PlanGap{
-				Queue: q.Queue, Forecast: q.Forecast, WorkersNow: now,
-				WorkersNeeded: max(now+1, roundUp(q.Forecast*float64(now)/q.Target)),
-				Why:           PipelineOneServerWhy(q.Target),
-			})
+			p.Gaps = append(p.Gaps, pipelineGap(q.Queue, q.Forecast, q.Target, dep))
 		case QueueSweep:
 			if q.Forecast <= q.Target {
 				continue
@@ -124,6 +119,18 @@ func PlanFor(queues []QueueResult, ingestCores, pipelineCores, databaseSeconds f
 	}
 	p.Fits = len(p.Gaps) == 0
 	return p
+}
+
+// pipelineGap is the Gap of a pipeline queue (the evaluation queue or the
+// calc tick) whose forecast is over its target: the workers it has on its one
+// server, and the workers that would bring it under.
+func pipelineGap(q Queue, forecast, target float64, dep Deployment) PlanGap {
+	now := max(dep.EvaluatorConcurrency, 1)
+	return PlanGap{
+		Queue: q, Forecast: forecast, WorkersNow: now,
+		WorkersNeeded: max(now+1, roundUp(forecast*float64(now)/target)),
+		Why:           PipelineOneServerWhy(target),
+	}
 }
 
 // roundUp is the whole number at or above v, at least 1; a tiny float error

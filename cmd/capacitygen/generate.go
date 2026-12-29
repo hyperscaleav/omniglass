@@ -20,6 +20,9 @@ type Inputs struct {
 	EvalBench  NamedBytes
 	DriverCost NamedBytes
 	Baselines  []NamedBytes
+	// Catalog is the benched catalog: the lab's catalog as the bench drove
+	// it, which the phase model's rate bounds are read from. Nil writes none.
+	Catalog *capacity.CatalogSnapshot
 }
 
 // evalKinds are the rule kinds the table prices, in order. action_rule is
@@ -284,6 +287,18 @@ func Generate(in Inputs) ([]byte, error) {
 		if f.Classes[i].Host.Name == evalClass {
 			eb, _ := readEvalBench(in.EvalBench)
 			f.Classes[i].Queues = queueRows(eb, f, in.EvalBench.Path)
+		}
+	}
+	pm, err := phaseModel(in.EvalBench)
+	if err != nil {
+		return nil, err
+	}
+	if pm != nil && in.Catalog != nil {
+		pm.RateBounds = capacity.RateBoundsOf(*in.Catalog, pm.Source.Standards)
+	}
+	for i := range f.Classes {
+		if pm != nil && f.Classes[i].Host.Name == evalClass {
+			f.Classes[i].PhaseModel = pm
 		}
 	}
 	return f.JSON()

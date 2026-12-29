@@ -6,6 +6,7 @@ import { assignSlot, unassignSlot } from "./system_slots";
 import { query } from "@solidjs/router";
 import { liveRead } from "./live";
 import { keyPrefix } from "./read";
+import { justSend, type Step } from "./leave_guard";
 
 // The membership data layer: thin typed wrappers over the generated client.
 //
@@ -153,13 +154,13 @@ export function planSystemMove(a: { members: Member[]; to: string; toSlot?: stri
 
 // applyMembershipSteps runs a plan in order against one component, stopping at
 // the first refusal (the thrown error is the server's problem body).
-export async function applyMembershipSteps(component: string, steps: MembershipStep[]): Promise<void> {
+export async function applyMembershipSteps(component: string, steps: MembershipStep[], sent: Step = justSend): Promise<void> {
   for (const s of steps) {
-    if (s.op === "assign") await assignSlot(s.system, s.slot, component);
-    else if (s.op === "unassign") await unassignSlot(s.system, s.slot, component);
-    else if (s.op === "add") await addSystemMember(s.system, component);
-    else if (s.op === "setPrimary") await setPrimaryMember(s.system, component);
-    else await removeSystemMember(s.system, component);
+    if (s.op === "assign") await sent(assignSlot(s.system, s.slot, component));
+    else if (s.op === "unassign") await sent(unassignSlot(s.system, s.slot, component));
+    else if (s.op === "add") await sent(addSystemMember(s.system, component));
+    else if (s.op === "setPrimary") await sent(setPrimaryMember(s.system, component));
+    else await sent(removeSystemMember(s.system, component));
   }
 }
 

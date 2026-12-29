@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/sim/impair"
@@ -107,7 +108,7 @@ func (p *PG) OutpostsSimDevices(ctx context.Context, names []string, read, simRe
 		placed[name] = foldAliases(placed[name], func(id string) bool { return opens[id] && sees[id] })
 		lists = append(lists, placed[name])
 	}
-	if err := p.simPowerFeeds(ctx, lists...); err != nil {
+	if err := simPowerFeeds(ctx, p.pool, lists...); err != nil {
 		return nil, err
 	}
 	return placed, nil
@@ -206,7 +207,7 @@ func (p *PG) PusherSimImpairments(ctx context.Context, names []string) (map[stri
 
 // simPowerFeeds fills each device's PoweredBy from its power dependencies
 // (#2915), in one read.
-func (p *PG) simPowerFeeds(ctx context.Context, lists ...[]SimDevice) error {
+func simPowerFeeds(ctx context.Context, q querier, lists ...[]SimDevice) error {
 	// A component placed on two outposts is in two lists.
 	at := map[string][]*SimDevice{}
 	var ids []string
@@ -219,10 +220,10 @@ func (p *PG) simPowerFeeds(ctx context.Context, lists ...[]SimDevice) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	rows, err := p.pool.Query(ctx, `
-		select component_id::text, upstream_id::text, outlet from component_dependency
-		where kind = 'power' and component_id = any($1::uuid[])
-		order by component_id, upstream_id, outlet`, ids)
+	rows, err := q.Query(ctx, `
+		select distinct dependent_component_id::text, provider_component_id::text, provider_port from connection_edge
+		where protocol = '`+connection.ProtocolACPower+`' and provider_port is not null and dependent_component_id = any($1::uuid[])
+		order by 1, 2, 3`, ids)
 	if err != nil {
 		return fmt.Errorf("storage: sim power feeds: %w", err)
 	}

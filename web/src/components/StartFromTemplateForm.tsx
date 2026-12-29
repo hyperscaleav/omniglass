@@ -8,6 +8,7 @@ import { useMe, can } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { byLabel, entityLabel } from "../lib/entities";
 import { nameStemError } from "../lib/validate";
+import { notSaved, whenGone } from "../lib/leave_guard";
 import { locationsQuery } from "../lib/locations";
 import { outpostsQuery } from "../lib/outposts";
 import { standardsQuery } from "../lib/standards";
@@ -52,6 +53,7 @@ export function ErrorAlert(props: { err: string | null }): JSX.Element {
 export function useSubmit(run: () => Promise<string>, onDone: (href: string) => void) {
   const [busy, setBusy] = createSignal(false);
   const [err, setErr] = createSignal<string | null>(null);
+  const gone = whenGone();
   const submit = async () => {
     setBusy(true);
     setErr(null);
@@ -59,6 +61,7 @@ export function useSubmit(run: () => Promise<string>, onDone: (href: string) => 
       onDone(await run());
     } catch (e) {
       setErr(describeError(e));
+      if (gone()) notSaved("It was not created.", e);
     } finally {
       setBusy(false);
     }

@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { createEffect } from "solid-js";
+import { createEffect, createSignal, flush } from "solid-js";
 import { render, cleanup, fireEvent } from "../testing/render";
 import TimeseriesChart from "./TimeseriesChart";
 import { CursorProvider, useCursor } from "../lib/cursor";
@@ -256,5 +256,99 @@ describe("TimeseriesChart as a synced sparkline (#3094)", () => {
       </CursorProvider>
     ));
     expect(queryByTestId("spark-cursor-dot")).toBeNull();
+  });
+});
+
+describe("TimeseriesChart with several series (#1831)", () => {
+  const series = [
+    { id: "a", label: "amp", color: "#111111", samples: [{ ts: "2026-08-20T05:00:00Z", value: 10 }, { ts: "2026-08-20T16:00:00Z", value: 20 }] },
+    { id: "b", label: "display", color: "#222222", dash: "4 2", samples: [{ ts: "2026-08-20T05:00:00Z", value: 90 }, { ts: "2026-08-20T16:00:00Z", value: 100 }] },
+  ];
+  const lines = (el: Element) => [...el.querySelectorAll("path[data-testid=chart-line]")];
+
+  it("steps the keyboard cursor past an instant two series share", () => {
+    const at = (h: number) => new Date(now - h * 3600_000).toISOString();
+    const points = [{ ts: at(3), value: 1 }, { ts: at(2), value: 2 }, { ts: at(1), value: 3 }];
+    let seen: number | undefined;
+    function Probe() {
+      const cursor = useCursor();
+      createEffect(() => cursor.at(), (t) => void (seen = t));
+      return null;
+    }
+    const { getByTestId } = render(() => (
+      <CursorProvider>
+        <Probe />
+        <TimeseriesChart series={[{ id: "a", label: "a", color: "#000", samples: points }, { id: "b", label: "b", color: "#111", samples: points }]} now={now} windowMs={24 * 3600_000} />
+      </CursorProvider>
+    ));
+    const svg = getByTestId("timeseries-chart");
+    const press = (key: string) => {
+      fireEvent.keyDown(svg, { key });
+      flush();
+    };
+    press("Home");
+    expect(seen).toBe(Date.parse(at(3)));
+    press("ArrowRight");
+    expect(seen).toBe(Date.parse(at(2)));
+    press("ArrowRight");
+    expect(seen).toBe(Date.parse(at(1)));
+    press("ArrowLeft");
+    expect(seen).toBe(Date.parse(at(2)));
+  });
+
+  it("draws one line per series, each with its own colour and dash, on one value axis", () => {
+    const { getByTestId } = render(() => <TimeseriesChart series={series} now={now} windowMs={24 * 3600_000} />);
+    const svg = getByTestId("timeseries-chart");
+    expect(lines(svg).map((p) => [(p as SVGElement).style.stroke, p.getAttribute("stroke-dasharray")])).toEqual([
+      ["rgb(17, 17, 17)", null],
+      ["rgb(34, 34, 34)", "4 2"],
+    ]);
+    // One domain for both: the low series sits below the high one.
+    const firstY = (p: Element) => Number(p.getAttribute("d")!.match(/^M[\d.]+,([\d.]+)/)![1]);
+    expect(firstY(lines(svg)[0])).toBeGreaterThan(firstY(lines(svg)[1]) + 50);
+  });
+
+  it("leaves end values to the reader's legend, so they cannot collide", () => {
+    const { getByTestId } = render(() => <TimeseriesChart series={series} now={now} windowMs={24 * 3600_000} />);
+    const texts = [...getByTestId("timeseries-chart").querySelectorAll("text")].map((t) => t.textContent);
+    expect(texts).not.toContain("20.0");
+    expect(texts).not.toContain("100.0");
+  });
+
+  it("says there are no samples when no series has any", () => {
+    const { getByText } = render(() => <TimeseriesChart series={series.map((s) => ({ ...s, samples: [] }))} now={now} windowMs={3600_000} />);
+    expect(getByText("No samples in the window.")).toBeTruthy();
+  });
+});
+
+describe("TimeseriesChart end marks with named series (#1831)", () => {
+  const one = [{ id: "a", label: "amp", color: "#111111", samples: [{ ts: "2026-08-20T16:00:00Z", value: 20 }] }];
+
+  it("ends each line on a dot in its own colour, so a lone sample still shows", () => {
+    const { getAllByTestId } = render(() => <TimeseriesChart series={one} now={now} windowMs={24 * 3600_000} />);
+    const dots = getAllByTestId("chart-end-dot");
+    expect(dots).toHaveLength(1);
+    expect((dots[0] as unknown as SVGElement).style.fill).toBe("rgb(17, 17, 17)");
+  });
+
+  it("prints no end value, even for one series: the legend reads it", () => {
+    const { getByTestId } = render(() => <TimeseriesChart series={one} now={now} windowMs={24 * 3600_000} />);
+    // The end value is the one 11px text; a tick is 9px.
+    expect(getByTestId("timeseries-chart").querySelectorAll("text[font-size='11']")).toHaveLength(0);
+    expect(getByTestId("timeseries-chart").querySelector(".fill-primary\\/10")).toBeNull();
+  });
+});
+
+describe("TimeseriesChart under a sliding window (#1831)", () => {
+  it("moves its time ticks in place rather than building new ones", () => {
+    const [at, setAt] = createSignal(now);
+    const { getByTestId } = render(() => <TimeseriesChart samples={samples} now={at()} windowMs={24 * 3600_000} />);
+    const ticks = () => [...getByTestId("timeseries-chart").querySelectorAll("text")].filter((t) => /^\d{1,2}:\d{2}/.test(t.textContent ?? ""));
+    const before = ticks();
+    const first = before[0].textContent;
+    setAt(now + 90 * 60_000);
+    flush();
+    expect(ticks()[0].textContent).not.toBe(first);
+    ticks().forEach((t, i) => expect(t).toBe(before[i]));
   });
 });

@@ -60,6 +60,12 @@ An effective value resolves from ordered layers, the more specific winning:
    not live in a process's environment.
 4. **The platform binding**: what an admin sets in the console or the API, stored in Postgres.
 
+A wrong value in the file or the environment would otherwise be served to every reader, so the
+server checks both when it starts, with the same check a console save gets. It does not start if
+either holds an unknown section or key, a value of the wrong type or outside what the setting
+accepts, or, in the file, a name with no value. It lists every problem at once, each with the file's
+path or the variable's name, and never prints the value, which may be a secret.
+
 The merge is a deep merge in map space, so a key's **presence** decides: a key set to `false`
 shadows, an absent key inherits. Every resolved key reports where it came from: the admin read
 returns the effective document beside a `sources` map (each `namespace.key` to the winning layer, or
@@ -125,4 +131,5 @@ omniglass setting list
 - **No per-key CLI flags.** `omniglass setting update` takes the change as a `--body` JSON document, not one flag per key. Tracked in [#1914](https://github.com/hyperscaleav/omniglass/issues/1914).
 - **Platform level only.** A `profile` namespace takes no binding per user group or per user, so a person cannot set their own preferences. Tracked in [#270](https://github.com/hyperscaleav/omniglass/issues/270).
 - **No locks.** The resolver honors and reports a stored lock, but nothing writes one, and with one level there is nothing beneath it to lock. Tracked in [#270](https://github.com/hyperscaleav/omniglass/issues/270).
-- **The file is not authority.** The settings file is not validated against a generated JSONSchema at boot, has no read-only mode that makes it win over the console, and is not reloaded by a signal. Tracked in [#270](https://github.com/hyperscaleav/omniglass/issues/270).
+- **The file is not authority.** The settings file has no read-only mode that makes it win over the console, and is not reloaded by a signal. Tracked in [#270](https://github.com/hyperscaleav/omniglass/issues/270).
+- **Agent override names are checked only on a save.** A role or tool name that does not exist, under `agent` in the file, is accepted and does nothing. Tracked in [#4200](https://github.com/hyperscaleav/omniglass/issues/4200).

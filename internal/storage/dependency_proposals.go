@@ -244,52 +244,81 @@ func markDecided(ctx context.Context, tx pgx.Tx, actorID string, d *DependencyPr
 // AcceptDependencyProposal makes an open proposal the declared edge, in one
 // transaction with its audit rows: the edge is created as a create would
 // (the cycle check included), or, when the two components already have an
-// edge of the kind, that edge moves to the proposed outlet or port. It
+// edge of the kind, it moves to the proposed outlet or port: the connection
+// there ends and a new one takes its place (writeConnection). It
 // returns the accepted proposal and the edge as now declared.
 func (p *PG) AcceptDependencyProposal(ctx context.Context, actorID, id string, read, update scope.Set) (*DependencyProposal, *ComponentDependency, error) {
-	tx, d, err := p.decideProposal(ctx, id, read, update)
+	// The delete of either component takes the proposal and the link from the
+	// other end, so the two can cross.
+	a, err := retryDeadlock(ctx, func() (acceptedProposal, error) { return p.acceptProposalOnce(ctx, actorID, id, read, update) })
 	if err != nil {
 		return nil, nil, err
+	}
+	p.rejudgePortRules(ctx, a.moved)
+	p.rejudgePortRules(ctx, a.edge)
+	return a.proposal, a.edge, nil
+}
+
+// acceptedProposal is what one accept did. moved is the edge as it was, nil
+// when there was none.
+type acceptedProposal struct {
+	proposal    *DependencyProposal
+	moved, edge *ComponentDependency
+}
+
+func (p *PG) acceptProposalOnce(ctx context.Context, actorID, id string, read, update scope.Set) (acceptedProposal, error) {
+	var none acceptedProposal
+	tx, d, err := p.decideProposal(ctx, id, read, update)
+	if err != nil {
+		return none, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	spec := ComponentDependencySpec{Upstream: d.UpstreamID, Kind: d.Kind, Outlet: d.Outlet, Port: d.Port}
 	if err := ValidateDependencyEdge(spec); err != nil {
-		return nil, nil, err
+		return none, err
 	}
-	before, err := scanDependency(tx.QueryRow(ctx, `select `+dependencyCols+dependencyFrom+`
-		where d.component_id = $1 and d.upstream_id = $2 and d.kind = $3 for update of d`, d.ComponentID, d.UpstreamID, d.Kind))
-	var edge *ComponentDependency
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		if edge, err = insertDependency(ctx, tx, actorID, d.ComponentID, d.UpstreamID, spec, d.ID); err != nil {
-			return nil, nil, err
-		}
-	case err != nil:
-		return nil, nil, fmt.Errorf("storage: read component dependency: %w", err)
-	default:
-		if _, err := tx.Exec(ctx, `update component_dependency set outlet = nullif($2, ''), port = nullif($3, '') where id = $1`,
-			before.ID, spec.Outlet, spec.Port); err != nil {
-			return nil, nil, fmt.Errorf("storage: move component dependency: %w", err)
-		}
-		if edge, err = scanDependency(tx.QueryRow(ctx, `select `+dependencyCols+dependencyFrom+` where d.id = $1`, before.ID)); err != nil {
-			return nil, nil, fmt.Errorf("storage: read component dependency: %w", err)
-		}
-		if err := withdrawDeclaredProposals(ctx, tx, edge, d.ID); err != nil {
-			return nil, nil, err
-		}
-		if err := writeAuditRes(ctx, tx, actorID, "update", "component_dependency", edge.ID, before.audit(), edge.audit()); err != nil {
-			return nil, nil, err
-		}
+	// decideProposal holds the source's lock, so no pass and no create of the
+	// same edge runs beside this.
+	before, edge, err := acceptEdge(ctx, tx, actorID, d, spec)
+	if err != nil {
+		return none, err
+	}
+	if err := withdrawDeclaredProposals(ctx, tx, edge, d.ID); err != nil {
+		return none, err
 	}
 	if err := markDecided(ctx, tx, actorID, d, ProposalAccepted, "accept"); err != nil {
-		return nil, nil, err
+		return none, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return nil, nil, fmt.Errorf("storage: commit accept dependency proposal: %w", err)
+		return none, fmt.Errorf("storage: commit accept dependency proposal: %w", err)
 	}
-	p.rejudgePortRules(ctx, before)
-	p.rejudgePortRules(ctx, edge)
-	return d, edge, nil
+	return acceptedProposal{proposal: d, moved: before, edge: edge}, nil
+}
+
+// acceptEdge writes the edge an accepted proposal names, and returns the one it
+// moved, nil for none, with the edge as now declared. A proposal names no input
+// port, so at most one connection makes way for it today. Once one can name an
+// input (#4167), several can, and the caller must have the ports of each evaluated again.
+func acceptEdge(ctx context.Context, tx pgx.Tx, actorID string, d *DependencyProposal, spec ComponentDependencySpec) (*ComponentDependency, *ComponentDependency, error) {
+	if spec.Kind != DependencyHost {
+		ended, made, err := writeConnection(ctx, tx, actorID, connectionFor(d.ComponentID, d.UpstreamID, spec, claimProposal))
+		if err != nil || len(ended) == 0 {
+			return nil, made, err
+		}
+		return &ended[0], made, nil
+	}
+	there, err := scanDependency(tx.QueryRow(ctx, `select `+dependencyCols+dependencyFrom+`
+		where d.component_id = $1 and d.upstream_id = $2 and d.kind = $3`, d.ComponentID, d.UpstreamID, d.Kind))
+	if errors.Is(err, pgx.ErrNoRows) {
+		made, err := insertHostLink(ctx, tx, actorID, d.ComponentID, d.UpstreamID)
+		return nil, made, err
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("storage: read component dependency: %w", err)
+	}
+	// A host link names no outlet and no port, so one already there is the
+	// edge proposed.
+	return there, there, writeAuditRes(ctx, tx, actorID, "update", "component_dependency", there.ID, there.audit(), there.audit())
 }
 
 // DismissDependencyProposal turns an open proposal down, in one transaction
@@ -323,7 +352,7 @@ func reconcileProposals(ctx context.Context, tx pgx.Tx, source, upstreamID strin
 	kept := []string{}
 	for _, e := range found {
 		var declared bool
-		if err := tx.QueryRow(ctx, `select exists(select 1 from component_dependency
+		if err := tx.QueryRow(ctx, `select exists(select 1 from `+dependencyRowsSQL+` d
 			where component_id = $1 and upstream_id = $2 and kind = $3 and coalesce(outlet, '') = $4 and coalesce(port, '') = $5)`,
 			e.ComponentID, e.UpstreamID, e.Kind, e.Outlet, e.Port).Scan(&declared); err != nil {
 			return 0, 0, fmt.Errorf("storage: read declared edge: %w", err)

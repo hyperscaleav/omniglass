@@ -3,9 +3,10 @@ import { type ParentComponent } from "solid-js";
 import { render } from "@solidjs/web";
 import { createRouter } from "@solidjs/router";
 import "./app.css";
-import { setUnauthorizedHandler, clearToken } from "./api/client";
-import { meQuery } from "./lib/auth";
-import { setRead } from "./lib/read";
+import { setPageOverHandler, setUnauthorizedHandler } from "./api/client";
+import { dropUser, rejoin } from "./lib/auth";
+import { pageOver } from "./lib/impersonation";
+import { watchOtherTabs } from "./lib/session_gate";
 import App from "./App";
 import AppRoot from "./components/AppRoot";
 import { AuthGuard } from "./components/AuthGuard";
@@ -17,13 +18,14 @@ import { BASE } from "./lib/base";
 const root = document.getElementById("root");
 if (!root) throw new Error("missing #root element");
 
-// When a protected request 401s, the session has ended (expired, reset, or locked
-// out): drop any stale bearer and null the cached user so the AuthGuard
-// redirects to /login on the spot, carrying the current path to return to.
-setUnauthorizedHandler(() => {
-  clearToken();
-  setRead(meQuery, [], null);
-});
+// A protected request refused with nobody to ask to sign in again (they signed
+// out): drop the cached user so the AuthGuard redirects to /login on the spot,
+// carrying the current path to return to. A session that ends under somebody at
+// work opens the sign-in box over the page instead (AppRoot, lib/session_gate).
+setUnauthorizedHandler(dropUser);
+// A View as or Act as session that ended goes back to the person's own view.
+setPageOverHandler(pageOver);
+watchOtherTabs({ same: () => void rejoin() });
 
 // ProtectedShell gates the console: AuthGuard intercepts /auth/me and redirects
 // unauthenticated callers to /login; App renders the rail + top bar around the

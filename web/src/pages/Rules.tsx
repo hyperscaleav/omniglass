@@ -102,6 +102,7 @@ import RuleBindings from "../components/RuleBindings";
 import TierFilter from "../components/TierFilter";
 import type { Chip } from "../lib/predicate";
 import { withBase } from "../lib/base";
+import { createFormSave, whenGone } from "../lib/leave_guard";
 
 // Event rules (Catalog > Event rules, #921): both event rule catalogs on one
 // page (#3329, architect ruling), as Calc rules serves both calc tiers. A row's
@@ -428,34 +429,38 @@ export default function Rules(): JSX.Element {
         </Show>
       </div>
       <Show when={editing() ? editRow() : undefined}>
-        {(r) => (
-          <Drawer open={true} onClose={() => backToBlade(r())} title={<span>Edit {entityLabel(r())}</span>}>
-            {(() => {
-              const row = r();
-              return row.tier === "system"
-                ? (
-                  <SystemEventRuleForm
-                    mode="edit"
-                    rule={row}
-                    onSaved={async (saved) => {
-                      await revalidated(SYSTEM_EVENT_RULES_KEY);
-                      backToBlade({ ...saved, tier: "system" });
-                    }}
-                  />
-                )
-                : (
-                  <RuleForm
-                    mode="edit"
-                    rule={row}
-                    onSaved={async (saved) => {
-                      await revalidated(EVENT_RULES_KEY);
-                      backToBlade({ ...saved, tier: "component" });
-                    }}
-                  />
-                );
-            })()}
-          </Drawer>
-        )}
+        {(r) => {
+          // Closed while unanswered: the late answer moves nothing (#4180).
+          const gone = whenGone();
+          return (
+            <Drawer open={true} onClose={() => backToBlade(r())} title={<span>Edit {entityLabel(r())}</span>}>
+              {(() => {
+                const row = r();
+                return row.tier === "system"
+                  ? (
+                    <SystemEventRuleForm
+                      mode="edit"
+                      rule={row}
+                      onSaved={async (saved) => {
+                        await revalidated(SYSTEM_EVENT_RULES_KEY);
+                        if (!gone()) backToBlade({ ...saved, tier: "system" });
+                      }}
+                    />
+                  )
+                  : (
+                    <RuleForm
+                      mode="edit"
+                      rule={row}
+                      onSaved={async (saved) => {
+                        await revalidated(EVENT_RULES_KEY);
+                        if (!gone()) backToBlade({ ...saved, tier: "component" });
+                      }}
+                    />
+                  );
+              })()}
+            </Drawer>
+          );
+        }}
       </Show>
     </RulesUiContext>
   );
@@ -1057,7 +1062,9 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   }
 
   const actions = useFormActions();
+  const saves = createFormSave();
   actions.bind({
+    tell: saves.tell,
     submitLabel: p.mode === "create" ? "Create rule" : "Save rule",
     submitIcon: p.mode === "create" ? Plus : Save,
     submit: () => void submit(),
@@ -1094,10 +1101,12 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
       const body = updateBody(d, was, dataType());
       let saved = was;
       // A rename alone, or nothing at all, sends no PATCH.
-      if (hasChanges(body)) saved = await updateEventRule(was, body);
-      // What landed is what a retry compares with, should the rename fail.
-      opened = saved;
-      if (to !== was.name) saved = await renameEventRule(was, to);
+      await saves.run(async (step) => {
+        if (hasChanges(body)) saved = await step(updateEventRule(was, body));
+        // What landed is what a retry compares with, should the rename fail.
+        opened = saved;
+        if (to !== was.name) saved = await step(renameEventRule(was, to));
+      });
       await revalidated(EVENT_RULES_KEY);
       p.onSaved(saved);
     } catch (e) {

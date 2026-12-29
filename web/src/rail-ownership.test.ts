@@ -68,7 +68,7 @@ describe("action rail ownership", () => {
   // form of an entity.
   it("no form draws its own submit row", () => {
     const allowlist: Record<string, string> = {
-      "pages/Login.tsx": "sign-in, before any shell exists",
+      "components/SignInForm.tsx": "sign-in, before any shell exists or over one whose session ended",
       "components/ForceChangePassword.tsx": "a full-screen gate, not an entity form",
       "components/TimeRangePicker.tsx": "an inline popover control (Apply)",
       "components/OmnibotPanel.tsx": "a chat composer (Send)",

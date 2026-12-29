@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderHook } from "../testing/render";
 import { ViewHub, bindingKey, createViewBinding, foldMetricBuckets, laterCursor, sseParser, type ViewBinding, type ViewTail } from "./binding";
 import type { ChartBucket } from "./chart";
+import { FakeStream } from "../testing/view_stream";
 
 const metric = (keys: string[]): ViewBinding => ({ primitive: "metric", kind: "component", refs: ["server"], keys, window_seconds: 3600, step_seconds: 60 });
 
@@ -52,36 +53,6 @@ describe("foldMetricBuckets", () => {
     expect(given).toEqual([bucket(0, [1])]);
   });
 });
-
-// A fake stream the hub opens: the test writes the server's events into it.
-class FakeStream {
-  path: string;
-  signal: AbortSignal;
-  private ctl!: ReadableStreamDefaultController<Uint8Array>;
-  readonly response: Response;
-  constructor(path: string, signal: AbortSignal, status = 200) {
-    this.path = path;
-    this.signal = signal;
-    const body = new ReadableStream<Uint8Array>({ start: (c) => (this.ctl = c) });
-    signal.addEventListener("abort", () => {
-      try {
-        this.ctl.close();
-      } catch {
-        // already closed
-      }
-    });
-    this.response = new Response(body, { status, headers: { "content-type": "text/event-stream" } });
-  }
-  bindings(): (ViewBinding & { cursor: string })[] {
-    return JSON.parse(new URLSearchParams(this.path.split("?")[1]).get("bindings")!);
-  }
-  send(event: string, data: unknown, id = "") {
-    this.ctl.enqueue(new TextEncoder().encode(`${id ? `id: ${id}\n` : ""}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
-  }
-  end() {
-    this.ctl.close();
-  }
-}
 
 describe("ViewHub", () => {
   let opened: FakeStream[];

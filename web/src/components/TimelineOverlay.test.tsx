@@ -59,7 +59,7 @@ function stub(reads: Read[], permissions: string[] = ["*:*"], fleet: string[] = 
       if (path === "/components/disp/commands")
         return json({ commands: [{ id: 7, command_type: "power", component: "disp", component_id: "disp", status: "settled", phase: "settled", issued_at: ago(30), deadline: ago(29), delivery_count: 1 }] });
       if (path === "/components/disp/alarms/a1:timeline") return json({ entries: [{ at: ago(40), kind: "audit", what: "raised" }] });
-      if (path === "/auth/me") return json({ username: "dev", permissions, fleet_permissions: fleet });
+      if (path === "/auth/me") return json({ user: { id: "u-dev", kind: "person" }, person: { username: "dev" }, grants: [], permissions, fleet_permissions: fleet });
       if (path === "/event-rules") return json({ event_rules: [{ id: uuidFor("tl-rule-1"), name: "reachability-lost", sample_lane: "property", sample_key: "endpoint-reachable" }] });
       if (path === "/components/disp/properties") return json({ properties: [{ property_type_name: "power", property_type_id: "p", data_type: "string", from_contract: true, is_set: false, required: false }] });
       if (path === "/property-types") return json({ properties: [{ name: "power", data_type: "string", validation: { enum: ["off", "on"] } }] });

@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/egress"
@@ -90,6 +91,9 @@ type Gateway interface {
 	BeginImpersonation(ctx context.Context, realActorID, targetID, mode string, ttl time.Duration) (string, *ImpersonationSession, error)
 	AuthenticateImpersonation(ctx context.Context, hash []byte) (pr *User, realActorID, mode, sessionID string, err error)
 	EndImpersonation(ctx context.Context, sessionID string) error
+	// EndImpersonationByToken revokes the live session a token hash names, for a
+	// sign-out made with that token.
+	EndImpersonationByToken(ctx context.Context, hash []byte) error
 	// AuthenticatePassword verifies a human's password against their argon2id
 	// credential and resolves the user. Returns ErrBadCredentials for an
 	// unknown user, no password set, or a wrong password.
@@ -1337,6 +1341,9 @@ type Gateway interface {
 	// ReconcilePortTypes holds the port type catalog table to the shipped
 	// port types (#3808, boot seed).
 	ReconcilePortTypes(ctx context.Context, types []connection.PortType) error
+	// SeedConnectionCatalog writes the shipped media, protocols and kinds of
+	// connection (#3752, boot seed).
+	SeedConnectionCatalog(ctx context.Context, media []connection.Medium, protocols []connection.Protocol, kinds []connection.Kind) error
 	DeleteComponentDependency(ctx context.Context, actorID, component, kind, upstream string, read, update scope.Set) error
 	// Dependency proposals (#2875, ADR-2875): edges a discovery source found
 	// evidence for, listed within the caller's component read on both ends and
@@ -1520,6 +1527,12 @@ type Gateway interface {
 	// queue and driver-task figures for the capacity view (#3281). The caller
 	// gates it on a fleet-wide read.
 	CapacityInputs(ctx context.Context) (*CapacityInputs, error)
+	// CatalogStructure reads the catalog as the capacity estimator reads it
+	// (#3619): the standards in use and their slots and rules, the component,
+	// calc and platform rules, the endpoints, the products' keys and the
+	// platform's servers and outposts, every rate zero. The caller gates it on
+	// a fleet-wide read.
+	CatalogStructure(ctx context.Context) (capacity.CatalogSnapshot, error)
 	// CountProductComponents is how many components are of a product, by name
 	// or uuid (#3281, the admission of a driver set on a product).
 	CountProductComponents(ctx context.Context, product string) (int, error)
@@ -1599,6 +1612,15 @@ type Gateway interface {
 	UpdateNotificationType(ctx context.Context, actorID, ref string, patch NotificationTypePatch) (*NotificationType, error)
 	DeleteNotificationType(ctx context.Context, actorID, ref string) error
 	PreviewNotificationType(ctx context.Context, ref, componentID, alarmID, transition string, subject, text *string) (*NotificationPreview, error)
+	// The dashboard catalog (#1829): shared by the whole install, so a read
+	// takes no scope and a write takes an all-scope grant (else
+	// ErrDashboardForbidden). The list leaves the document out. edit changes
+	// the row under its lock and refuses the write by returning an error.
+	ListDashboards(ctx context.Context) ([]Dashboard, error)
+	GetDashboard(ctx context.Context, ref string) (*Dashboard, error)
+	CreateDashboard(ctx context.Context, actorID string, spec DashboardSpec, create scope.Set) (*Dashboard, error)
+	UpdateDashboard(ctx context.Context, actorID, ref string, action scope.Set, edit func(*Dashboard) error) (*Dashboard, error)
+	DeleteDashboard(ctx context.Context, actorID, ref string, action scope.Set) error
 	// The notification_target (#618): admin-only, every operation an
 	// all-scope grant (else ErrNotificationTargetForbidden). The URL is
 	// sensitive: reads carry it for the API to mask, the reveal audits it.

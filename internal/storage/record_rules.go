@@ -118,14 +118,14 @@ func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps []string) erro
 		from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 		cross join lateral (`+metricNewestSQL("s.id", days)+`) n
 		where s.owner_id = any($1::uuid[]) and s.owner_kind = 'component' and s.provenance in ('observed', 'calculated') and `+read+`'metric')
-			and `+linkStandsSQL("s.upstream_component_id", "s.record_id", "'component'", "s.owner_id")+`
+			and `+linkStandsSQL("s.upstream_component_id", "s.record_id", "n.ts", "'component'", "s.owner_id")+`
 		union all
 		select o.owner_id::text, 'property', t.name, o.instance, n.source, n.ts, 0, coalesce(n.value #>> '{}', '')
 		from property_observed o join property_type_in_effect() t on t.id = o.property_type_id
 		cross join lateral (select p.source, p.ts, p.value from property p
 			where p.component_id = o.owner_id and p.property_type_id = o.property_type_id and p.instance = o.instance
 				and p.provenance = o.provenance and `+observerStampSQL("p.source", "p.upstream_component_id")+` = o.observer
-				and `+linkStandsSQL("p.upstream_component_id", "p.record_id", "'component'", "p.component_id")+`
+				and `+linkStandsSQL("p.upstream_component_id", "p.record_id", "p.ts", "'component'", "p.component_id")+`
 			order by p.ts desc, p.id desc limit 1) n
 		where o.owner_id = any($1::uuid[]) and o.provenance in ('observed', 'calculated') and `+read+`'property')`, comps)
 	if err != nil {

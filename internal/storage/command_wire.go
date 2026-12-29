@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/hyperscaleav/omniglass/internal/key"
 	"log/slog"
 	"maps"
 	"slices"
@@ -15,7 +14,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/driver"
+	"github.com/hyperscaleav/omniglass/internal/key"
 	"github.com/hyperscaleav/omniglass/internal/metrictime"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 	"github.com/jackc/pgx/v5"
@@ -403,7 +404,7 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		// record too, since that component is often read by another outpost.
 		delivered = append(delivered, dispatch{id: r.id, endpointID: r.endpointID, holds: r.managed && d.Disruptive})
 	}
-	if err := p.holdSets(ctx, asks); err != nil {
+	if err := holdSets(ctx, p.pool, asks); err != nil {
 		return nil, err
 	}
 	for _, a := range asks {
@@ -1034,7 +1035,7 @@ type holdAsk struct {
 // edges among them, and their endpoints placed on the delivering outpost. It
 // is two statements however many commands a pull reboots. The walk is a union
 // recursive CTE, so a cycle that got in anyway terminates.
-func (p *PG) holdSets(ctx context.Context, asks []holdAsk) error {
+func holdSets(ctx context.Context, q querier, asks []holdAsk) error {
 	if len(asks) == 0 {
 		return nil
 	}
@@ -1051,20 +1052,24 @@ func (p *PG) holdSets(ctx context.Context, asks []holdAsk) error {
 		targets[i], outposts[i], power[i] = a.Target, a.Outpost, a.Power
 		reached(a.Target, i)
 	}
-	rows, err := p.pool.Query(ctx, `
+	// What goes down with a reboot of the component above it, and what goes
+	// down with the port that feeds it.
+	rebooted, switchedOff := textArraySQL(connection.TakenDownBy(connection.Reboot)), textArraySQL(connection.TakenDownBy(connection.PortCommand))
+	rows, err := q.Query(ctx, `
 		with recursive ask as (
 			select ord, target::uuid as target, power from unnest($1::text[], $2::bool[]) with ordinality as a(target, power, ord)
 		),
 		reach(ord, power, target, id) as (
 			select ord, power, target, target from ask
 			union
-			select r.ord, r.power, r.target, d.component_id from component_dependency d join reach r on d.upstream_id = r.id
-			where d.kind = 'host' or (d.kind = 'power' and r.power and d.upstream_id = r.target)
+			select r.ord, r.power, r.target, d.dependent_component_id from connection_edge d join reach r on d.provider_component_id = r.id
+			where d.protocol = any(`+rebooted+`) or (d.protocol = any(`+switchedOff+`) and r.power and d.provider_component_id = r.target)
 		)
-		select r.ord - 1, d.component_id::text, d.upstream_id::text, d.kind, coalesce(d.outlet, '')
-		from component_dependency d join reach r on d.upstream_id = r.id
-		where d.kind in ('host', 'power')
-		order by r.ord, d.upstream_id, d.component_id, d.kind, d.outlet`, targets, power)
+		select distinct r.ord - 1, d.dependent_component_id::text, d.provider_component_id::text,
+			case when d.protocol = any(`+rebooted+`) then '`+DependencyHost+`' else '`+DependencyPower+`' end, coalesce(d.provider_port, '')
+		from connection_edge d join reach r on d.provider_component_id = r.id
+		where d.protocol = any(`+rebooted+`) or d.protocol = any(`+switchedOff+`)
+		order by 1, 3, 2, 4, 5`, targets, power)
 	if err != nil {
 		return fmt.Errorf("storage: hold-set edges: %w", err)
 	}
@@ -1085,7 +1090,7 @@ func (p *PG) holdSets(ctx context.Context, asks []holdAsk) error {
 	components := slices.Sorted(maps.Keys(reach))
 	slices.Sort(outposts)
 	for _, outpost := range slices.Compact(outposts) { // one, the outpost pulling
-		rows, err := p.pool.Query(ctx, `select e.id::text, e.component::text, coalesce(pl.outpost_id::text, ''), e.out_of_band from endpoint e
+		rows, err := q.Query(ctx, `select e.id::text, e.component::text, coalesce(pl.outpost_id::text, ''), e.out_of_band from endpoint e
 			`+placementForSQL("e", "pl", `select e2.id from endpoint e2 where e2.component = any($1::uuid[])`)+`
 			where e.component = any($1::uuid[]) and `+collectedByIDSQL("pl.outpost_id", "e.transport", "$2::text"), components, outpost)
 		if err != nil {

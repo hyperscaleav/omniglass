@@ -122,6 +122,10 @@ function TagBladeBody(p: { name: string }): JSX.Element {
   const [isEnum, setIsEnum] = createSignal(false);
   const [allowedValues, setAllowedValues] = createSignal<string[]>([]);
 
+  // What the drafts held when edit began: a value added or taken away with a
+  // button leaves no field to read (#4181).
+  const drafts = () => JSON.stringify([appliesTo().toSorted(), propagates(), isEnum(), allowedValues()]);
+  const [seeded, setSeeded] = createSignal<string | null>(null, { ownedWrite: true });
   // Fill the drafts from the row as it stands; bound below, the slot runs this
   // on entering edit and again on reseed (#748).
   const fieldsOf = (t?: Tag) => ({
@@ -142,6 +146,7 @@ function TagBladeBody(p: { name: string }): JSX.Element {
     setPropagates(opened.propagates);
     setIsEnum(opened.allowed_values.length > 0);
     setAllowedValues(opened.allowed_values);
+    setSeeded(JSON.stringify([opened.applies_to.toSorted(), opened.propagates, opened.allowed_values.length > 0, opened.allowed_values]));
     setErr(null);
   };
 
@@ -176,6 +181,7 @@ function TagBladeBody(p: { name: string }): JSX.Element {
   edit.bind({
     editable: () => !!tag() && can(me.data, "tag", "update"),
     seed: seedDrafts,
+    dirty: () => seeded() !== null && drafts() !== seeded(),
     save,
     destructive: () => (tag() && can(me.data, "tag", "delete") ? { label: "Delete", tone: "danger", onClick: removeTag } : undefined),
   });

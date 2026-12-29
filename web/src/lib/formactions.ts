@@ -35,6 +35,12 @@ export type FormBinding = {
   submitIcon?: Component<{ size?: number }>;
   // Absent -> no submit button (see the destructive-only case above).
   submit?: () => void;
+  // Reports how the save that is out ends, once the panel is gone; false when
+  // none is (createFormSave). Without it each request is reported by itself.
+  tell?: () => boolean;
+  // What the panel says while its save is slow, where the usual words are not
+  // enough.
+  slowNote?: string;
   // In flight: the submit button spins and both buttons disable.
   busy?: () => boolean;
   // The form is incomplete or invalid, so submit is not offered.

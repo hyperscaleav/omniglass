@@ -85,3 +85,16 @@ func TestBasisLabels(t *testing.T) {
 		t.Fatal("basis labels")
 	}
 }
+
+// The shipped table carries its phase model, rate bounds included, into the
+// costs the routes read.
+func TestTheSizingCostsCarryThePhaseModel(t *testing.T) {
+	f, err := ParseUnitCosts(generated.UnitCostsJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := SizingFromFile(f)
+	if c.PhaseModel == nil || len(c.PhaseModel.Phases) != len(CostPhases) || len(c.PhaseModel.RateBounds) == 0 {
+		t.Fatalf("phase model = %+v", c.PhaseModel)
+	}
+}

@@ -31,10 +31,7 @@ function ExpandButton(props: { to: string }) {
       icon={Maximize}
       title="Expand"
       label="Expand"
-      onClick={() => {
-        blades.close();
-        navigate(props.to);
-      }}
+      onClick={() => blades.dismiss("close", () => navigate(props.to))}
     />
   );
 }

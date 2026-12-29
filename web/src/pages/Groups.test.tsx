@@ -11,6 +11,7 @@ import { answerConfirms } from "../lib/confirm.testkit";
 import { pageHeader } from "../lib/handover";
 import { comeBack } from "../testing/tab";
 import { serve, reply, type Server, type Req } from "../testing/server";
+import { held, PARTLY, shortSaveWait, toastTitles } from "../testing/slow_save";
 
 // The Groups page is a config over the shared FlatList (rooted on group): a row per
 // group opens the group blade (members drill into the member's user blade), and a
@@ -564,5 +565,33 @@ describe("staged changes to a group and a tab switch", () => {
     await comeBack(server);
     await save(server);
     expect(writes(server)).toEqual([]);
+  });
+});
+
+describe("a group save left before its end", () => {
+  shortSaveWait();
+
+  it("says part was saved when the last of it is refused", async () => {
+    const h = held();
+    const { server } = await mount();
+    server.set("PATCH /user-groups/{group}", () => ({ ...group, label: "Crew" }));
+    server.set("POST /user-groups/{group}/idp-mappings", h.route);
+    fireEvent.click(screen.getByText("Help Desk"));
+    await current.settle();
+    const b = await waitFor(() => {
+      const el = asides()[0];
+      if (!el) throw new Error("no blade yet");
+      return el as HTMLElement;
+    });
+    fireEvent.click(within(b).getByLabelText("Edit"));
+    fireEvent.input(await within(b).findByPlaceholderText("Field Crew"), { target: { value: "Crew" } });
+    const claim = within(b).getByPlaceholderText(/groups claim value/);
+    fireEvent.input(claim, { target: { value: "av-support" } });
+    fireEvent.keyDown(claim, { key: "Enter" });
+    fireEvent.click(within(b).getByText("Save"));
+    await screen.findByText(/Still saving/);
+    fireEvent.click(within(b).getByRole("button", { name: "Close" }));
+    h.answer(reply({ title: "Conflict", status: 409, detail: "claim taken" }, 409));
+    await waitFor(() => expect(toastTitles()).toEqual([PARTLY]));
   });
 });

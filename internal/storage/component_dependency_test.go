@@ -367,13 +367,13 @@ func TestComponentDependencyUpstreamOutOfScope(t *testing.T) {
 
 // TestComponentDependencySchemaRefusesBadEdges pins the table's own
 // constraints, beneath the gateway's checks: a write that skips the gateway
-// still cannot record a self edge, a power edge with no outlet, a host edge
-// with one, an unknown kind or a duplicate.
+// still cannot record a self edge, a kind other than host (those are
+// connections, #3752) or a duplicate.
 func TestComponentDependencySchemaRefusesBadEdges(t *testing.T) {
 	t.Parallel()
 	f := newDepFixture(t)
 	ctx := context.Background()
-	for _, c := range []string{"pdu-s", "codec-s"} {
+	for _, c := range []string{"chassis-s", "codec-s"} {
 		f.component(t, c)
 	}
 	conn, err := pgx.Connect(ctx, f.dsn)
@@ -381,55 +381,26 @@ func TestComponentDependencySchemaRefusesBadEdges(t *testing.T) {
 		t.Fatalf("connect: %v", err)
 	}
 	defer conn.Close(ctx)
-	insert := func(comp, upstream, kind string, outlet *string) error {
-		_, err := conn.Exec(ctx, `insert into component_dependency (component_id, upstream_id, kind, outlet)
-			select c.id, u.id, $3, $4 from component c, component u where c.name = $1 and u.name = $2`,
-			comp, upstream, kind, outlet)
+	insert := func(comp, upstream, kind string) error {
+		_, err := conn.Exec(ctx, `insert into component_dependency (component_id, upstream_id, kind)
+			select c.id, u.id, $3 from component c, component u where c.name = $1 and u.name = $2`, comp, upstream, kind)
 		return err
 	}
-	three := "3"
-	refused := []struct {
-		name, comp, upstream, kind string
-		outlet                     *string
-		constraint                 string
-	}{
-		{"self edge", "codec-s", "codec-s", "host", nil, "component_dependency_self_check"},
-		{"power with no outlet", "codec-s", "pdu-s", "power", nil, "component_dependency_outlet_check"},
-		{"host with an outlet", "codec-s", "pdu-s", "host", &three, "component_dependency_outlet_check"},
-		{"unknown kind", "codec-s", "pdu-s", "cooling", nil, "component_dependency_kind_check"},
-	}
-	for _, r := range refused {
-		if err := insert(r.comp, r.upstream, r.kind, r.outlet); err == nil || !strings.Contains(err.Error(), r.constraint) {
+	for _, r := range []struct{ name, upstream, kind, constraint string }{
+		{"self edge", "codec-s", "host", "component_dependency_self_check"},
+		{"power", "chassis-s", "power", "component_dependency_kind_check"},
+		{"path", "chassis-s", "path", "component_dependency_kind_check"},
+		{"unknown kind", "chassis-s", "cooling", "component_dependency_kind_check"},
+	} {
+		if err := insert("codec-s", r.upstream, r.kind); err == nil || !strings.Contains(err.Error(), r.constraint) {
 			t.Errorf("%s = %v, want refused by %s", r.name, err, r.constraint)
 		}
 	}
-	if err := insert("codec-s", "pdu-s", "power", &three); err != nil {
-		t.Fatalf("valid power edge: %v", err)
+	if err := insert("codec-s", "chassis-s", "host"); err != nil {
+		t.Fatalf("valid host edge: %v", err)
 	}
-	if err := insert("codec-s", "pdu-s", "power", &three); err == nil || !strings.Contains(err.Error(), "component_dependency_edge_key") {
+	if err := insert("codec-s", "chassis-s", "host"); err == nil || !strings.Contains(err.Error(), "component_dependency_edge_key") {
 		t.Errorf("duplicate edge = %v, want refused by component_dependency_edge_key", err)
-	}
-	// A signal edge names its role, and no other kind does (#3099).
-	insertRole := func(kind string, role *string) error {
-		_, err := conn.Exec(ctx, `insert into component_dependency (component_id, upstream_id, kind, signal)
-			select c.id, u.id, $1, $2 from component c, component u where c.name = 'pdu-s' and u.name = 'codec-s'`, kind, role)
-		return err
-	}
-	media, video := "media", "video"
-	for _, r := range []struct {
-		name, kind string
-		role       *string
-	}{
-		{"signal with no role", "signal", nil},
-		{"signal with an unknown role", "signal", &video},
-		{"host with a role", "host", &media},
-	} {
-		if err := insertRole(r.kind, r.role); err == nil || !strings.Contains(err.Error(), "component_dependency_signal_check") {
-			t.Errorf("%s = %v, want refused by component_dependency_signal_check", r.name, err)
-		}
-	}
-	if err := insertRole("signal", &media); err != nil {
-		t.Fatalf("valid signal edge: %v", err)
 	}
 }
 

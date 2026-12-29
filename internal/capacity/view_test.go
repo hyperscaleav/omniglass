@@ -178,3 +178,21 @@ func TestEveryForecastQueueNamesItsUnit(t *testing.T) {
 		}
 	}
 }
+
+// The priced range lands on the evaluation queue alone, and is carried there
+// even where the gate withholds it: whether a reader sees it is Withheld's
+// to say.
+func TestTheRangeLandsOnTheEvaluationQueue(t *testing.T) {
+	for _, verdict := range []string{VerdictProven, VerdictUnproven} {
+		v := BuildLiveView(nil, vol(100, 10, 5), gateCosts(verdict), deployment(), nil, gateCatalog(10))
+		ev := vq(v, QueueEvaluation)
+		if !ev.HasRange || ev.ForecastLow <= 0 || ev.ForecastLow > ev.ForecastHigh {
+			t.Errorf("%s: evaluation = %+v, want a range", verdict, ev)
+		}
+		for _, q := range v.Queues {
+			if q.Queue != QueueEvaluation && q.HasRange {
+				t.Errorf("%s: %s carries the range", verdict, q.Queue)
+			}
+		}
+	}
+}

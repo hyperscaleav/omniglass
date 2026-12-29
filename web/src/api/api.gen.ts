@@ -74,7 +74,7 @@ export const ComponentDependencyBodyPortState = {
 } as const;
 
 /**
- * What flows from the upstream on a signal edge (media, audio or control), which says in words what stops when the upstream does; set on a signal edge only
+ * What flows from the upstream on a signal edge (media, audio or control), which says in words what stops when the upstream does. An upstream that is out explains a missing signal on a media or audio edge, never on a control one, which carries commands and no picture; set on a signal edge only
  */
 export type ComponentDependencyBodyRole = typeof ComponentDependencyBodyRole[keyof typeof ComponentDependencyBodyRole];
 
@@ -102,7 +102,7 @@ export type ComponentDependencyBody = {
   port?: string;
   /** The port's link as the upstream last reported it (its link-state of that port): down explains the component being dark, the way an outlet switched off does; unknown while the upstream reports none. Present when port is */
   port_state?: ComponentDependencyBodyPortState;
-  /** What flows from the upstream on a signal edge (media, audio or control), which says in words what stops when the upstream does; set on a signal edge only */
+  /** What flows from the upstream on a signal edge (media, audio or control), which says in words what stops when the upstream does. An upstream that is out explains a missing signal on a media or audio edge, never on a control one, which carries commands and no picture; set on a signal edge only */
   role?: ComponentDependencyBodyRole;
   /** Name of the component it depends on */
   upstream: string;
@@ -2421,19 +2421,23 @@ export type CapacityQueueBody = {
   calibration_factor?: number;
   /** The queue whose measured maximum already holds this one's work (the calc tick and the sweep, on the evaluation pipeline's one worker): this row is shown for its own figures and is read through that queue */
   counted_in?: string;
-  /** The model's utilization at the deployment's current volumes: 1 (100 percent) is the very limit of what the queue can keep up with (see basis); past it its backlog grows without end. Absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue */
+  /** The model's utilization at the deployment's current volumes: 1 (100 percent) is the very limit of what the queue can keep up with (see basis); past it its backlog grows without end. On the evaluation row, the high end of its range (forecast_utilization_high) when one is priced. Absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue */
   forecast_utilization?: number;
-  /** Why this queue's forecast is left out: the forecast, headroom, full_at_systems and late_at_systems are absent and its scale action is none. Today the evaluation queue's, the database pool's and the server CPU's, until its forecast passes its accuracy check (#3612); its actual utilization, backlog and target still stand. Absent when the forecast is shown */
+  /** The high end of the evaluation queue's forecast: the catalog priced with every rate at the highest the evaluation bench saw. Never below forecast_utilization_low. Only on the evaluation row, and absent with the forecast */
+  forecast_utilization_high?: number;
+  /** The low end of the evaluation queue's forecast, in forecast_utilization's unit: this install's catalog priced with every rate (samples, changes and faults a second of each kind of key) at the lowest the evaluation bench saw. Until the install measures its own rates the evaluation forecast is this range, and forecast_utilization carries its high end. Only on the evaluation row, and absent with the forecast */
+  forecast_utilization_low?: number;
+  /** Why this queue's forecast is left out: the forecast, headroom, full_at_systems and late_at_systems are absent and its scale action is none. On the evaluation row, not current when the cost model was measured on older evaluation code, not proven while the cost model has not passed its check on kinds of systems it was not fitted on, and not priced when there is no cost model, this install's catalog could not be read or priced with it, or a system is built to no standard (#4227). The database pool's and the server CPU's are left out as not proven until their own forecasts pass a check (#3612). Its actual utilization, backlog and target still stand. Absent when the forecast is shown */
   forecast_withheld?: string;
   /** True when full_at_systems is the largest fleet the bench has measured, not where the queue reaches 100 percent: it keeps up at least that far, and nothing larger is claimed */
   full_at_least: boolean;
-  /** The systems at which the queue reaches 100 percent and cannot keep up; absent when it cannot be said, and -1 when the queue never gets there */
+  /** The systems at which the queue reaches 100 percent and cannot keep up; absent when it cannot be said, and -1 when the queue never gets there. On the evaluation row, the systems at which the high end of its range gets there, grown at this install's mix of standards: the earliest it may fill */
   full_at_systems?: number;
   /** The room left before the queue's target, never below 0; absent with the forecast */
   headroom?: number;
   /** True when late_at_systems is the largest fleet the bench has measured, not where the queue reaches its target: it is not late at least that far, and nothing larger is claimed */
   late_at_least: boolean;
-  /** The systems at which the queue reaches its target and its work starts to land late; absent when it cannot be said, and -1 when the queue never gets there */
+  /** The systems at which the queue reaches its target and its work starts to land late; absent when it cannot be said, and -1 when the queue never gets there. On the evaluation row, read from the high end of its range, as full_at_systems is */
   late_at_systems?: number;
   /** What made the bench's first late step late for this queue: calc_tick (a calc tick ran past its second), sweep (a sweep ran past its 5 seconds) or ingest (a landing started past its second); absent when no step fell late */
   late_cause?: CapacityQueueBodyLateCause;
@@ -2606,7 +2610,7 @@ export type CapacityBody = {
      * @nullable
      */
   roles: CapacityRoleBody[] | null;
-  /** How many systems one server holds before one of its queues reaches its target (each queue's target field) or its estimated CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate) and while the evaluation forecast is not proven (forecast_withheld on the evaluation queue) */
+  /** How many systems one server holds before one of its queues reaches its target (each queue's target field) or its estimated CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate), and left out while the evaluation unit costs it reads have not passed an accuracy check (#3612) */
   systems_per_server?: number;
   /** True when systems_per_server is the largest fleet the bench has measured: one server holds at least that many, and no larger fleet is claimed */
   systems_per_server_at_least: boolean;
@@ -5076,7 +5080,7 @@ export type CreateSystemEventRuleInputBody = {
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   namespace?: string;
-  /** Bind the new rule at the platform (every system) in the same write; its criteria then read only members, unslotted, slots and system, and name no slot, since no slot name is common to every system. Takes what a platform binding takes: rule:read and system:update on an all-scope grant */
+  /** Bind the new rule at the platform (every system) in the same write; its criteria then read only members, unslotted, slots and system, and name no slot, since no slot name is common to every system. Takes what a platform binding takes: rule:update, system:update, system:read and component:read on all-scope grants */
   platform?: boolean;
   /** The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone */
   severity?: string;
@@ -5300,6 +5304,349 @@ export type CriteriaErrorBody = {
   /** The 1-based line of the fault, when it has one */
   line?: number;
   message: string;
+};
+
+export type DashboardTemplateRef = {
+  /**
+     * The template's name
+     * @minLength 1
+     * @maxLength 100
+     */
+  name: string;
+  /**
+     * The template's version when it was copied
+     * @maxLength 64
+     */
+  version?: string;
+};
+
+export type ViewFilterBody = {
+  /**
+     * Components of this product (name or uuid). Component bindings only
+     * @maxLength 200
+     */
+  product?: string;
+  /**
+     * Components that are members of this system (name or uuid). Component bindings only
+     * @maxLength 200
+     */
+  system?: string;
+  /**
+     * Systems of this system type (name or uuid). System bindings only
+     * @maxLength 200
+     */
+  system_type?: string;
+};
+
+/**
+ * The kind of thing it picks, one a view binding can read
+ */
+export type DashboardVariableKind = typeof DashboardVariableKind[keyof typeof DashboardVariableKind];
+
+
+export const DashboardVariableKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+export type DashboardVariable = {
+  /**
+     * What it starts on: a list of names, uuids or dotted addresses, at most one unless multi is true
+     * @maxItems 200
+     * @nullable
+     */
+  default?: string[] | null;
+  /** Narrows what may be picked, as a binding's filter does. A person is only ever offered what they can see */
+  filter?: ViewFilterBody;
+  /** The kind of thing it picks, one a view binding can read */
+  kind: DashboardVariableKind;
+  /**
+     * What people see in place of the name
+     * @maxLength 200
+     */
+  label?: string;
+  /** Whether more than one may be picked at once. Its value is a list either way */
+  multi?: boolean;
+  /**
+     * The name a widget uses it by, unique in the dashboard
+     * @minLength 1
+     * @maxLength 100
+     * @pattern ^[a-z0-9][a-z0-9-]*$
+     */
+  name: string;
+};
+
+/**
+ * The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope.
+ */
+export type ViewBindingBodyKind = typeof ViewBindingBodyKind[keyof typeof ViewBindingBodyKind];
+
+
+export const ViewBindingBodyKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+/**
+ * The primitive read: metric and property answer one series per entity, key and instance; event and log answer rows, newest first, a page at a time
+ */
+export type ViewBindingBodyPrimitive = typeof ViewBindingBodyPrimitive[keyof typeof ViewBindingBodyPrimitive];
+
+
+export const ViewBindingBodyPrimitive = {
+  metric: 'metric',
+  property: 'property',
+  event: 'event',
+  log: 'log',
+} as const;
+
+/**
+ * Log bindings: only lines at this severity or more severe
+ */
+export type ViewBindingBodySeverity = typeof ViewBindingBodySeverity[keyof typeof ViewBindingBodySeverity];
+
+
+export const ViewBindingBodySeverity = {
+  emergency: 'emergency',
+  alert: 'alert',
+  critical: 'critical',
+  error: 'error',
+  warning: 'warning',
+  notice: 'notice',
+  info: 'info',
+  debug: 'debug',
+} as const;
+
+export type ViewBindingBody = {
+  /** Narrows a kind selector; refused beside refs */
+  filter?: ViewFilterBody;
+  /** An absolute range's start. Give from (and optionally to), or window_seconds */
+  from?: string;
+  /**
+     * The metric, property or event type names read. Required for metric and property; unset on an event binding reads every type; refused on a log binding
+     * @maxItems 50
+     * @nullable
+     */
+  keys?: string[] | null;
+  /** The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope. */
+  kind: ViewBindingBodyKind;
+  /**
+     * An event or log page's size; 100 when unset
+     * @minimum 1
+     * @maximum 1000
+     */
+  limit?: number;
+  /**
+     * An event or log read's next_page, to read further back
+     * @maxLength 64
+     */
+  page?: string;
+  /** The primitive read: metric and property answer one series per entity, key and instance; event and log answer rows, newest first, a page at a time */
+  primitive: ViewBindingBodyPrimitive;
+  /**
+     * Literal entities, by name, uuid or dotted address. One outside the caller's scope is the same 404 as one that does not exist. Unset, the binding selects every visible entity of the kind that filter keeps
+     * @maxItems 200
+     * @nullable
+     */
+  refs?: string[] | null;
+  /** Log bindings: only lines at this severity or more severe */
+  severity?: ViewBindingBodySeverity;
+  /**
+     * Log bindings: only lines that arrived on this channel
+     * @maxLength 100
+     */
+  source?: string;
+  /**
+     * Buckets a metric or property read on an epoch-aligned grid of this width (at most 5000 buckets). An hour-multiple step reaching past the raw retention answers the older hours from the hourly trends. Unset, the raw points
+     * @minimum 1
+     * @maximum 2592000
+     */
+  step_seconds?: number;
+  /** An absolute range's end, exclusive; unset is now. Needs from */
+  to?: string;
+  /**
+     * A relative range: this many seconds back from now
+     * @minimum 1
+     * @maximum 63072000
+     */
+  window_seconds?: number;
+};
+
+export type DashboardGrid = {
+  /**
+     * Its height in rows
+     * @minimum 1
+     * @maximum 1000
+     */
+  h: number;
+  /**
+     * Its width in columns; x plus w is at most 24
+     * @minimum 1
+     * @maximum 24
+     */
+  w: number;
+  /**
+     * The column its left edge is in, from 0. The grid has 24
+     * @minimum 0
+     * @maximum 23
+     */
+  x: number;
+  /**
+     * The row its top edge is in, from 0
+     * @minimum 0
+     * @maximum 10000
+     */
+  y: number;
+};
+
+/**
+ * Settings for this type of widget. What they mean is not checked. Every value is kept as sent, though not the order of the keys. A number may take 100 characters written out in full
+ */
+export type DashboardWidgetOptions = {[key: string]: unknown};
+
+export type DashboardWidget = {
+  /** The query the widget reads by, exactly what POST /views:run takes. It is stored as written and run as whoever opens the dashboard, so they see only what their own scope reaches. Its range may be left out, for whoever runs it to fill in */
+  binding?: ViewBindingBody;
+  /** Where it sits */
+  grid: DashboardGrid;
+  /**
+     * The widget's own id, unique in the dashboard. You choose it, and it stays the same however the widget is moved or changed
+     * @minLength 1
+     * @maxLength 100
+     * @pattern ^[a-z0-9][a-z0-9-]*$
+     */
+  id: string;
+  /**
+     * The heading over the widget
+     * @maxLength 200
+     */
+  label?: string;
+  /** Settings for this type of widget. What they mean is not checked. Every value is kept as sent, though not the order of the keys. A number may take 100 characters written out in full */
+  options?: DashboardWidgetOptions;
+  /**
+     * Where it comes when the widgets stack in one column on a narrow screen, lowest first. Unset, widgets stack in reading order: top to bottom, then left to right
+     * @minimum 0
+     * @maximum 10000
+     */
+  stack_order?: number;
+  /**
+     * The kind of widget that draws it. Any name is accepted
+     * @minLength 1
+     * @maxLength 64
+     * @pattern ^[a-z0-9][a-z0-9-]*$
+     */
+  type: string;
+  /**
+     * The dashboard variable whose picks the binding reads. The binding names the same kind and gives no refs or filter of its own
+     * @maxLength 100
+     */
+  variable?: string;
+};
+
+/**
+ * A saved set of widgets on a grid, each with the query it reads by, that everybody opens and each person reads in their own scope.
+ */
+export type DashboardBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  created_at: string;
+  description?: string;
+  /** The dashboard's uuid, the stable form of its name */
+  id: string;
+  label?: string;
+  name: string;
+  /** builtin for a dashboard Omniglass ships, local for one made here (ADR-0318). Its address is /dashboards/{namespace}/{name} */
+  namespace: string;
+  /** Shipped with Omniglass and read-only */
+  official: boolean;
+  /** Goes up by one with every change to the dashboard. Send back the one you read when you replace its widgets or variables */
+  revision: number;
+  /** The version of the document format it is written in */
+  schema_version: number;
+  /** The template it was copied from, for the record */
+  template_ref?: DashboardTemplateRef;
+  updated_at: string;
+  /**
+     * What a person picks to point the dashboard at something
+     * @nullable
+     */
+  variables: DashboardVariable[] | null;
+  /**
+     * What the dashboard shows, each with the query it reads by and never its data
+     * @nullable
+     */
+  widgets: DashboardWidget[] | null;
+};
+
+/**
+ * The version of the document format. This server reads version 1 and refuses any other
+ */
+export type DashboardDocumentSchemaVersion = typeof DashboardDocumentSchemaVersion[keyof typeof DashboardDocumentSchemaVersion];
+
+
+export const DashboardDocumentSchemaVersion = {
+  NUMBER_1: 1,
+} as const;
+
+export type DashboardDocument = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * What the dashboard is for
+     * @maxLength 2000
+     */
+  description?: string;
+  /**
+     * What people see in place of the name
+     * @maxLength 200
+     */
+  label?: string;
+  /**
+     * The dashboard's name, unique among yours (lowercase letters, digits and hyphens). Fixed once created
+     * @minLength 1
+     * @maxLength 100
+     * @pattern ^[a-z0-9][a-z0-9-]*$
+     */
+  name: string;
+  /**
+     * The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
+     * @pattern ^[a-z0-9][a-z0-9-]*$
+     */
+  namespace?: string;
+  /** The version of the document format. This server reads version 1 and refuses any other */
+  schema_version: DashboardDocumentSchemaVersion;
+  /** The template this dashboard was copied from, for the record. Nothing is read from it again: the copy is its own dashboard */
+  template_ref?: DashboardTemplateRef;
+  /**
+     * What a person picks to point the dashboard at something
+     * @maxItems 20
+     * @nullable
+     */
+  variables?: DashboardVariable[] | null;
+  /**
+     * What the dashboard shows
+     * @maxItems 100
+     * @nullable
+     */
+  widgets?: DashboardWidget[] | null;
+};
+
+export type DashboardSummaryBody = {
+  created_at: string;
+  description?: string;
+  /** The dashboard's uuid, the stable form of its name */
+  id: string;
+  label?: string;
+  name: string;
+  /** builtin for a dashboard Omniglass ships, local for one made here (ADR-0318). Its address is /dashboards/{namespace}/{name} */
+  namespace: string;
+  /** Shipped with Omniglass and read-only */
+  official: boolean;
+  /** Goes up by one with every change to the dashboard */
+  revision: number;
+  /** The version of the document format it is written in */
+  schema_version: number;
+  updated_at: string;
 };
 
 export type DatabaseSettings = {
@@ -7503,6 +7850,13 @@ export type ListComponentsOutputBody = {
   next_page_token?: string;
   /** How many components matched the filters, before limit capped the page. With no filter, how many the caller may read. */
   total: number;
+};
+
+export type ListDashboardsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** @nullable */
+  dashboards: DashboardSummaryBody[] | null;
 };
 
 export type ListDependencyProposalsOutputBody = {
@@ -11814,120 +12168,6 @@ export type RunEndpointPollOutputBody = {
   took_ms: number;
 };
 
-export type ViewFilterBody = {
-  /**
-     * Components of this product (name or uuid). Component bindings only
-     * @maxLength 200
-     */
-  product?: string;
-  /**
-     * Components that are members of this system (name or uuid). Component bindings only
-     * @maxLength 200
-     */
-  system?: string;
-  /**
-     * Systems of this system type (name or uuid). System bindings only
-     * @maxLength 200
-     */
-  system_type?: string;
-};
-
-/**
- * The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope.
- */
-export type ViewBindingBodyKind = typeof ViewBindingBodyKind[keyof typeof ViewBindingBodyKind];
-
-
-export const ViewBindingBodyKind = {
-  component: 'component',
-  system: 'system',
-} as const;
-
-/**
- * The primitive read: metric and property answer one series per entity, key and instance; event and log answer rows, newest first, a page at a time
- */
-export type ViewBindingBodyPrimitive = typeof ViewBindingBodyPrimitive[keyof typeof ViewBindingBodyPrimitive];
-
-
-export const ViewBindingBodyPrimitive = {
-  metric: 'metric',
-  property: 'property',
-  event: 'event',
-  log: 'log',
-} as const;
-
-/**
- * Log bindings: only lines at this severity or more severe
- */
-export type ViewBindingBodySeverity = typeof ViewBindingBodySeverity[keyof typeof ViewBindingBodySeverity];
-
-
-export const ViewBindingBodySeverity = {
-  emergency: 'emergency',
-  alert: 'alert',
-  critical: 'critical',
-  error: 'error',
-  warning: 'warning',
-  notice: 'notice',
-  info: 'info',
-  debug: 'debug',
-} as const;
-
-export type ViewBindingBody = {
-  /** Narrows a kind selector; refused beside refs */
-  filter?: ViewFilterBody;
-  /** An absolute range's start. Give from (and optionally to), or window_seconds */
-  from?: string;
-  /**
-     * The metric, property or event type names read. Required for metric and property; unset on an event binding reads every type; refused on a log binding
-     * @maxItems 50
-     * @nullable
-     */
-  keys?: string[] | null;
-  /** The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope. */
-  kind: ViewBindingBodyKind;
-  /**
-     * An event or log page's size; 100 when unset
-     * @minimum 1
-     * @maximum 1000
-     */
-  limit?: number;
-  /**
-     * An event or log read's next_page, to read further back
-     * @maxLength 64
-     */
-  page?: string;
-  /** The primitive read: metric and property answer one series per entity, key and instance; event and log answer rows, newest first, a page at a time */
-  primitive: ViewBindingBodyPrimitive;
-  /**
-     * Literal entities, by name, uuid or dotted address. One outside the caller's scope is the same 404 as one that does not exist. Unset, the binding selects every visible entity of the kind that filter keeps
-     * @maxItems 200
-     * @nullable
-     */
-  refs?: string[] | null;
-  /** Log bindings: only lines at this severity or more severe */
-  severity?: ViewBindingBodySeverity;
-  /**
-     * Log bindings: only lines that arrived on this channel
-     * @maxLength 100
-     */
-  source?: string;
-  /**
-     * Buckets a metric or property read on an epoch-aligned grid of this width (at most 5000 buckets). An hour-multiple step reaching past the raw retention answers the older hours from the hourly trends. Unset, the raw points
-     * @minimum 1
-     * @maximum 2592000
-     */
-  step_seconds?: number;
-  /** An absolute range's end, exclusive; unset is now. Needs from */
-  to?: string;
-  /**
-     * A relative range: this many seconds back from now
-     * @minimum 1
-     * @maximum 63072000
-     */
-  window_seconds?: number;
-};
-
 export type RunViewsInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -13208,6 +13448,99 @@ export type UpdateComponentTypeInputBody = {
      * @pattern ^([a-z0-9][a-z0-9-]*)?$
      */
   stem?: string;
+};
+
+/**
+ * The version of the document format variables and widgets are written in. Required to change either
+ */
+export type UpdateDashboardInputBodySchemaVersion = typeof UpdateDashboardInputBodySchemaVersion[keyof typeof UpdateDashboardInputBodySchemaVersion];
+
+
+export const UpdateDashboardInputBodySchemaVersion = {
+  NUMBER_1: 1,
+} as const;
+
+export type UpdateDashboardInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * What the dashboard is for (empty clears it)
+     * @maxLength 2000
+     */
+  description?: string;
+  /**
+     * What people see in place of the name (empty clears it)
+     * @maxLength 200
+     */
+  label?: string;
+  /**
+     * The dashboard's revision when you read it. Required to change variables or widgets, since a list replaces the whole one stored. If the dashboard has changed since, nothing is written and the answer is a 409
+     * @minimum 1
+     */
+  revision?: number;
+  /** The version of the document format variables and widgets are written in. Required to change either */
+  schema_version?: UpdateDashboardInputBodySchemaVersion;
+  /**
+     * Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED; send ["*"] for full replacement. A field this resource does not patch is a 422 naming it
+     * @nullable
+     */
+  update_mask?: string[] | null;
+  /**
+     * The whole list of variables, replacing the one stored; an empty list clears it
+     * @maxItems 20
+     * @nullable
+     */
+  variables?: DashboardVariable[] | null;
+  /**
+     * The whole list of widgets, replacing the one stored; an empty list clears it. To change one widget, patch it by its id
+     * @maxItems 100
+     * @nullable
+     */
+  widgets?: DashboardWidget[] | null;
+};
+
+/**
+ * Settings for this type of widget, replacing all of the ones stored; an empty object clears them
+ */
+export type UpdateDashboardWidgetInputBodyOptions = {[key: string]: unknown};
+
+export type UpdateDashboardWidgetInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The query the widget reads by, replacing the one stored. Name binding in update_mask with no value here to CLEAR it */
+  binding?: ViewBindingBody;
+  /** Where it sits, all four numbers */
+  grid?: DashboardGrid;
+  /**
+     * The heading over the widget (empty clears it)
+     * @maxLength 200
+     */
+  label?: string;
+  /** Settings for this type of widget, replacing all of the ones stored; an empty object clears them */
+  options?: UpdateDashboardWidgetInputBodyOptions;
+  /**
+     * Where it comes when the widgets stack in one column, lowest first. Name stack_order in update_mask with no value here to CLEAR it back to reading order
+     * @minimum 0
+     * @maximum 10000
+     */
+  stack_order?: number;
+  /**
+     * The kind of widget that draws it
+     * @minLength 1
+     * @maxLength 64
+     * @pattern ^[a-z0-9][a-z0-9-]*$
+     */
+  type?: string;
+  /**
+     * Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (binding or stack_order back to unset); send ["*"] for full replacement. A field this resource does not patch is a 422 naming it
+     * @nullable
+     */
+  update_mask?: string[] | null;
+  /**
+     * The dashboard variable whose picks the binding reads (empty clears it)
+     * @maxLength 100
+     */
+  variable?: string;
 };
 
 export type UpdateDriverInputBody = {
@@ -16388,7 +16721,7 @@ export const getLogoutUrl = () => {
 }
 
 /**
- * Revokes the session token and clears the cookie. Public.
+ * Revokes the session token and clears the cookie, and ends every View as or Act as session the person started. Public.
  * @summary Log out the current session
  */
 export const logout = async ( options?: Parameters<typeof ogFetch>[1]): Promise<logoutResponse> => {
@@ -21634,6 +21967,276 @@ export const renderComponentLabel = async (renderComponentLabelInputBody: NonRea
   {
     ...options,
     ...jsonRequestOptions('POST', renderComponentLabelInputBody, options?.headers)
+  }
+);}
+
+
+
+export type listDashboardResponse200 = {
+  data: ListDashboardsOutputBody
+  status: 200
+}
+
+export type listDashboardResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listDashboardResponseSuccess = (listDashboardResponse200) & {
+  headers: Headers;
+};
+export type listDashboardResponseError = (listDashboardResponseDefault) & {
+  headers: Headers;
+};
+
+export type listDashboardResponse = (listDashboardResponseSuccess | listDashboardResponseError)
+
+export const getListDashboardUrl = () => {
+
+
+
+
+  return `/dashboards`
+}
+
+/**
+ * Lists every dashboard, by name, without its variables and widgets: read one to get its whole document. Dashboards are shared by the whole install, so every reader gets the same list. Gated by dashboard:read.
+ * @summary List dashboards
+ */
+export const listDashboard = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listDashboardResponse> => {
+
+  return ogFetch<listDashboardResponse>(getListDashboardUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type createDashboardResponse201 = {
+  data: DashboardBody
+  status: 201
+}
+
+export type createDashboardResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type createDashboardResponseSuccess = (createDashboardResponse201) & {
+  headers: Headers;
+};
+export type createDashboardResponseError = (createDashboardResponseDefault) & {
+  headers: Headers;
+};
+
+export type createDashboardResponse = (createDashboardResponseSuccess | createDashboardResponseError)
+
+export const getCreateDashboardUrl = () => {
+
+
+
+
+  return `/dashboards`
+}
+
+/**
+ * Stores a new dashboard, sent whole as JSON or as YAML (Content-Type application/yaml); the answer is always JSON. A document that is not valid is a 422 that names the field of each problem. The shape is checked first and what it says second, so fixing one round can bring out another. A schema_version this server does not know is refused before anything else is read. What a binding or a variable names is not looked up, so a dashboard may name a component that does not exist yet, or one you cannot see. A taken name is a 409. Audited. Gated by dashboard:create. dashboard:create counts only from a grant over the whole install.
+ * @summary Create a dashboard
+ */
+export const createDashboard = async (dashboardDocument: NonReadonly<DashboardDocument>, options?: Parameters<typeof ogFetch>[1]): Promise<createDashboardResponse> => {
+
+  return ogFetch<createDashboardResponse>(getCreateDashboardUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', dashboardDocument, options?.headers)
+  }
+);}
+
+
+
+export type deleteDashboardResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteDashboardResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deleteDashboardResponseSuccess = (deleteDashboardResponse204) & {
+  headers: Headers;
+};
+export type deleteDashboardResponseError = (deleteDashboardResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteDashboardResponse = (deleteDashboardResponseSuccess | deleteDashboardResponseError)
+
+export const getDeleteDashboardUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/dashboards/${namespace}/${name}`
+}
+
+/**
+ * Removes a dashboard. One Omniglass ships is read-only (409). Audited. Gated by dashboard:delete. dashboard:delete counts only from a grant over the whole install. Hard delete: the row is removed.
+ * @summary Delete a dashboard
+ */
+export const deleteDashboard = async (namespace: string,
+    name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteDashboardResponse> => {
+
+  return ogFetch<deleteDashboardResponse>(getDeleteDashboardUrl(namespace,name),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type getDashboardResponse200 = {
+  data: DashboardBody
+  status: 200
+}
+
+export type getDashboardResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getDashboardResponseSuccess = (getDashboardResponse200) & {
+  headers: Headers;
+};
+export type getDashboardResponseError = (getDashboardResponseDefault) & {
+  headers: Headers;
+};
+
+export type getDashboardResponse = (getDashboardResponseSuccess | getDashboardResponseError)
+
+export const getGetDashboardUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/dashboards/${namespace}/${name}`
+}
+
+/**
+ * Returns one dashboard, whole. It holds each widget's query and none of its data, so every reader gets the same document: run a widget's binding through POST /views:run to read what your own scope reaches. Gated by dashboard:read.
+ * @summary Get a dashboard
+ */
+export const getDashboard = async (namespace: string,
+    name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getDashboardResponse> => {
+
+  return ogFetch<getDashboardResponse>(getGetDashboardUrl(namespace,name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type updateDashboardResponse200 = {
+  data: DashboardBody
+  status: 200
+}
+
+export type updateDashboardResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type updateDashboardResponseSuccess = (updateDashboardResponse200) & {
+  headers: Headers;
+};
+export type updateDashboardResponseError = (updateDashboardResponseDefault) & {
+  headers: Headers;
+};
+
+export type updateDashboardResponse = (updateDashboardResponseSuccess | updateDashboardResponseError)
+
+export const getUpdateDashboardUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/dashboards/${namespace}/${name}`
+}
+
+/**
+ * Changes a dashboard's label, description, variables or widgets, sent as JSON or as YAML. A field left out stays as it is; a list you send replaces the whole list. To replace a list, send the revision you read and the schema_version it is written in: if somebody has changed the dashboard since, nothing is written and the answer is a 409. The dashboard is checked as it would be after the change, and one that would not be valid is a 422 that names the field of each problem. Its name and template_ref are fixed at creation. One Omniglass ships is read-only (409). Audited. Gated by dashboard:update. dashboard:update counts only from a grant over the whole install.
+ * @summary Update a dashboard
+ */
+export const updateDashboard = async (namespace: string,
+    name: string,
+    updateDashboardInputBody: NonReadonly<UpdateDashboardInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<updateDashboardResponse> => {
+
+  return ogFetch<updateDashboardResponse>(getUpdateDashboardUrl(namespace,name),
+  {
+    ...options,
+    ...jsonRequestOptions('PATCH', updateDashboardInputBody, options?.headers)
+  }
+);}
+
+
+
+export type updateDashboardWidgetResponse200 = {
+  data: DashboardBody
+  status: 200
+}
+
+export type updateDashboardWidgetResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type updateDashboardWidgetResponseSuccess = (updateDashboardWidgetResponse200) & {
+  headers: Headers;
+};
+export type updateDashboardWidgetResponseError = (updateDashboardWidgetResponseDefault) & {
+  headers: Headers;
+};
+
+export type updateDashboardWidgetResponse = (updateDashboardWidgetResponseSuccess | updateDashboardWidgetResponseError)
+
+export const getUpdateDashboardWidgetUrl = (namespace: string,
+    name: string,
+    widget: string,) => {
+
+
+
+
+  return `/dashboards/${namespace}/${name}/widgets/${widget}`
+}
+
+/**
+ * Changes one widget of a dashboard by its id, sent as JSON or as YAML, and leaves every other widget alone. A field left out stays as it is, so moving a widget takes only its grid. Two people changing two widgets at once both keep their change. The answer is the whole dashboard. It needs no revision, since it replaces nothing it does not name. To add or remove a widget, send the dashboard's whole widget list. An id the dashboard does not have is a 404. One Omniglass ships is read-only (409). Audited. Gated by dashboard:update. dashboard:update counts only from a grant over the whole install.
+ * @summary Update one widget
+ */
+export const updateDashboardWidget = async (namespace: string,
+    name: string,
+    widget: string,
+    updateDashboardWidgetInputBody: NonReadonly<UpdateDashboardWidgetInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<updateDashboardWidgetResponse> => {
+
+  return ogFetch<updateDashboardWidgetResponse>(getUpdateDashboardWidgetUrl(namespace,name,widget),
+  {
+    ...options,
+    ...jsonRequestOptions('PATCH', updateDashboardWidgetInputBody, options?.headers)
   }
 );}
 
@@ -27187,7 +27790,7 @@ export const getGetPlatformCapacityUrl = () => {
 }
 
 /**
- * Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The forecasts of the evaluation queue, the database pool and the server CPU have not passed their accuracy check (#3612), so their rows carry forecast_withheld in place of the forecast, its headroom, where it fills and where it falls late, the systems one server holds and the server cores that lean on it are left out, and it is never the bottleneck by that forecast; its actual utilization and backlog stand. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.
+ * Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The evaluation queue's forecast is a range, this install's rules priced at the lowest and highest rates the evaluation bench saw, shown only when the cost model has passed its check on kinds of systems it was not fitted on; its single figure, headroom, scale action, where it fills, where it falls late and whether it is the bottleneck are read from the high end. Otherwise, and always for the database pool and the server CPU (#3612), the row carries forecast_withheld in place of the forecast, its headroom, where it fills and where it falls late, it is never the bottleneck by that forecast, and the systems one server holds and the server cores that lean on it are left out; its actual utilization and backlog stand. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.
  * @summary Read how much load Omniglass has and how much it can take
  */
 export const getPlatformCapacity = async ( options?: Parameters<typeof ogFetch>[1]): Promise<getPlatformCapacityResponse> => {
@@ -30916,7 +31519,7 @@ export const getCreateSystemEventRuleUrl = () => {
 }
 
 /**
- * Authors an evaluation over a standard's slots together, compiled at save against the slots it names and the catalog: slot.<name>["<key>"] reads a member's current value of a property or metric by its exact name, slot.<name>["<key>"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A key the catalog does not hold, or an expression that does not compile, is a 422 naming the field, line and column. It names the event type it writes on the system when it fires (required) and, optionally, when it clears; with a severity it also opens the system's alarm while it is fired, and without one it writes its events alone. A new rule is bound nowhere unless the body names a standard or a system to bind it to in the same write, as every rule kind's create may: bind it to a standard or a system (POST /system-event-rules/{namespace}/{name}/bindings) for it to evaluate. A name already taken is a 409. Its criteria evaluate over the members of every system it is bound to, now and later, so writing them also takes component:read and, for the child systems that fill slots, system:read, each on an all-scope grant (else a 403), as an override on a standard binding does; the same-write bind to a standard takes the bind's own system scopes. Audited. Gated by rule:create. rule:create counts only from a grant over the whole install.
+ * Authors an evaluation over a standard's slots together, compiled at save against the slots it names and the catalog: slot.<name>["<key>"] reads a member's current value of a property or metric by its exact name, slot.<name>["<key>"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A key the catalog does not hold, or an expression that does not compile, is a 422 naming the field, line and column. It names the event type it writes on the system when it fires (required) and, optionally, when it clears; with a severity it also opens the system's alarm while it is fired, and without one it writes its events alone. A new rule is bound nowhere unless the body names a standard or a system to bind it to in the same write, as every rule kind's create may: bind it to a standard or a system (POST /system-event-rules/{namespace}/{name}/bindings) for it to evaluate. A name already taken is a 409. Its criteria evaluate over the members of every system it is bound to, now and later, so writing them also takes component:read and, for the child systems that fill slots, system:read, each on an all-scope grant (else a 403), as an override on a standard binding does; the same-write bind takes what the bind takes (at the platform, rule:update and system:update on all-scope grants). Audited. Gated by rule:create. rule:create counts only from a grant over the whole install.
  * @summary Create a system event rule
  */
 export const createSystemEventRule = async (createSystemEventRuleInputBody: NonReadonly<CreateSystemEventRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSystemEventRuleResponse> => {
@@ -31142,7 +31745,7 @@ export const getCreateSystemEventRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Binds a rule to exactly one point: the platform (every system, now and later), a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own slots, its standard's and its own) must declare every slot the criteria in force there read, else a 422 naming the slot; criteria in force at the platform may name no slot (they read each and system), else a 422. A platform binding takes system:update, system:read and component:read on all-scope grants. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next tick, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over the components and system:read over the child systems among them, else a 403: on a system binding over every one filling a slot it reads, on a standard binding (every member of every system built to it, now and later) all-scope grants. standard:update counts only from a grant over the whole install.
+ * Binds a rule to exactly one point: the platform (every system, now and later), a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own slots, its standard's and its own) must declare every slot the criteria in force there read, else a 422 naming the slot; criteria in force at the platform may name no slot (they read each and system), else a 422. A platform binding takes rule:update, system:update, system:read and component:read on all-scope grants. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next tick, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over the components and system:read over the child systems among them, else a 403: on a system binding over every one filling a slot it reads, on a standard binding (every member of every system built to it, now and later) all-scope grants. standard:update counts only from a grant over the whole install. rule:update counts only from a grant over the whole install.
  * @summary Bind a system event rule
  */
 export const createSystemEventRuleBinding = async (namespace: string,
@@ -31188,7 +31791,7 @@ export const getDeleteSystemEventRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system. standard:update counts only from a grant over the whole install. Hard delete: the row is removed.
+ * Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, system:update scoped to the system, or, for the platform binding, rule:update and system:update on all-scope grants. standard:update counts only from a grant over the whole install. rule:update counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Unbind a system event rule
  */
 export const deleteSystemEventRuleBinding = async (namespace: string,
@@ -31236,7 +31839,7 @@ export const getUpdateSystemEventRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Patches a binding's overrides: an absent field is unchanged, null inherits the rule's value again, and a value overrides it. Overriding criteria are held to the binding's standard, as at bind (a 422 names the slot, or the criteria, line and column). Every system the binding reaches is evaluated again in place, as the rule's own edit is: where an override disables the rule, what it held there ends (each firing with its clear event, each alarm with reason rule); otherwise a firing whose condition still holds keeps its open alarm, one that no longer holds clears as resolved, and a severity turned off or on carries to the firings without an event. An official rule's binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system; an overriding criteria also takes component:read over the components and system:read over the child systems it reads, else a 403: on a system binding every one filling a slot it reads, on a standard binding all-scope grants. standard:update counts only from a grant over the whole install.
+ * Patches a binding's overrides: an absent field is unchanged, null inherits the rule's value again, and a value overrides it. Overriding criteria are held to the binding's standard, as at bind (a 422 names the slot, or the criteria, line and column). Every system the binding reaches is evaluated again in place, as the rule's own edit is: where an override disables the rule, what it held there ends (each firing with its clear event, each alarm with reason rule); otherwise a firing whose condition still holds keeps its open alarm, one that no longer holds clears as resolved, and a severity turned off or on carries to the firings without an event. An official rule's binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, system:update scoped to the system, or, for the platform binding, rule:update and system:update on all-scope grants; an overriding criteria also takes component:read over the components and system:read over the child systems it reads, else a 403: on a system binding every one filling a slot it reads, on a standard binding all-scope grants. standard:update counts only from a grant over the whole install. rule:update counts only from a grant over the whole install.
  * @summary Override a system event rule where it is bound
  */
 export const updateSystemEventRuleBinding = async (namespace: string,
@@ -34391,7 +34994,7 @@ export const getListGroupsUrl = () => {
 }
 
 /**
- * Every user group. Gated by user_group:read:admin.
+ * Every user group. Gated by user_group:read:admin, held over the whole fleet.
  * @summary List user groups
  */
 export const listGroups = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listGroupsResponse> => {
@@ -34521,7 +35124,7 @@ export const getGetGroupUrl = (group: string,) => {
 }
 
 /**
- * One user group, by name or uuid. Gated by user_group:read:admin.
+ * One user group, by name or uuid. Gated by user_group:read:admin, held over the whole fleet.
  * @summary Get a user group
  */
 export const getGroup = async (group: string, options?: Parameters<typeof ogFetch>[1]): Promise<getGroupResponse> => {
@@ -34608,7 +35211,7 @@ export const getListGroupGrantsUrl = (group: string,) => {
 }
 
 /**
- * The role x scope grants a group confers on its members. Gated by user_group:read:admin.
+ * The role x scope grants a group confers on its members. Gated by user_group:read:admin, held over the whole fleet.
  * @summary List a group's grants
  */
 export const listGroupGrants = async (group: string, options?: Parameters<typeof ogFetch>[1]): Promise<listGroupGrantsResponse> => {
@@ -34741,7 +35344,7 @@ export const getListGroupIdpMappingsUrl = (group: string,) => {
 }
 
 /**
- * The identity provider groups that put a person in this group: each a value of the provider's groups claim, keyed by its issuer. At each single sign-on sign-in, and each re-check refresh whose id_token carries the claim, a person's idp memberships from that issuer are set to exactly the mapped set. Gated by user_group:read:admin.
+ * The identity provider groups that put a person in this group: each a value of the provider's groups claim, keyed by its issuer. At each single sign-on sign-in, and each re-check refresh whose id_token carries the claim, a person's idp memberships from that issuer are set to exactly the mapped set. Gated by user_group:read:admin, held over the whole fleet.
  * @summary List a group's identity provider mappings
  */
 export const listGroupIdpMappings = async (group: string, options?: Parameters<typeof ogFetch>[1]): Promise<listGroupIdpMappingsResponse> => {
@@ -34874,7 +35477,7 @@ export const getListGroupMembersUrl = (group: string,) => {
 }
 
 /**
- * The users in a group, each with its source: local (an admin added it) or idp (synced from an identity provider's groups claim through a mapping, with the issuer). Gated by user_group:read:admin.
+ * The users in a group, each with its source: local (an admin added it) or idp (synced from an identity provider's groups claim through a mapping, with the issuer). Gated by user_group:read:admin, held over the whole fleet.
  * @summary List a group's members
  */
 export const listGroupMembers = async (group: string, options?: Parameters<typeof ogFetch>[1]): Promise<listGroupMembersResponse> => {
@@ -35057,7 +35660,7 @@ export const getListUsersUrl = (params?: ListUsersParams,) => {
 }
 
 /**
- * Lists all users (people and machine users) with their grants. Gated by user:read:admin.
+ * Lists all users (people and machine users) with their grants. Gated by user:read:admin, held over the whole fleet.
  * @summary List users
  */
 export const listUsers = async (params?: ListUsersParams, options?: Parameters<typeof ogFetch>[1]): Promise<listUsersResponse> => {
@@ -35187,7 +35790,7 @@ export const getGetUserUrl = (id: string,) => {
 }
 
 /**
- * Fetches one user by id with its profile and grants. Gated by user:read:admin.
+ * Fetches one user by id with its profile and grants. Gated by user:read:admin, held over the whole fleet.
  * @summary Get a user
  */
 export const getUser = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<getUserResponse> => {
@@ -35274,7 +35877,7 @@ export const getGetUserAvatarUrl = (id: string,) => {
 }
 
 /**
- * Returns the user's profile picture as a base64-encoded JPEG. Gated by user:read:admin. A user without a picture is a 404.
+ * Returns the user's profile picture as a base64-encoded JPEG. Gated by user:read:admin, held over the whole fleet. A user without a picture is a 404.
  * @summary Get a user's profile picture
  */
 export const getUserAvatar = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<getUserAvatarResponse> => {
@@ -35896,7 +36499,7 @@ export const getImpersonateUserUrl = (id: string,) => {
 }
 
 /**
- * Mints a bounded, revocable token to view as (read-only) or act as (full) the target. Gated by user:impersonate (all-scope). Refused on self, on an owner target (owners are un-impersonatable by anyone), when it would grant a capability the caller lacks (the escalation guard), from within an existing impersonation, or to an agent token.
+ * Mints a bounded, revocable token to view as (read-only) or act as (full) the target. Gated by user:impersonate, held over the whole fleet. Refused on self, on an owner target (owners are un-impersonatable by anyone), when it would grant a capability the caller lacks (the escalation guard), from within an existing impersonation, or to an agent token.
  * @summary Impersonate a user (view-as or act-as)
  */
 export const impersonateUser = async (id: string,

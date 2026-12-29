@@ -30,6 +30,7 @@ import {
   fmtBytes,
   fmtCores,
   fmtRate,
+  forecastText,
   gapText,
   isKindRow,
   keepUpText,
@@ -41,6 +42,7 @@ import {
   planText,
   queueName,
   queueTip,
+  rangeTip,
   retryCapacity,
   sizeCapacity,
   targetText,
@@ -259,7 +261,7 @@ function QueueRow(props: { queue: CapacityQueue }) {
     <li class="grid grid-cols-1 items-center gap-x-4 gap-y-2 py-3 md:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,9rem)]" data-testid="queue" data-queue={q().queue} data-bottleneck={q().bottleneck ? "true" : undefined}>
       <div class={["flex min-w-0 items-center gap-1.5", { "pl-4": kind() }]}>
         <span class={["truncate text-sm font-medium", { "font-normal text-muted": kind() }]}>{queueName(q().queue)}</span>
-        <InfoTip text={q().counted_in ? queueTip(q().queue) : [queueTip(q().queue), limitTip(q())].filter(Boolean).join(" ")} label={queueName(q().queue)} />
+        <InfoTip text={q().counted_in ? queueTip(q().queue) : [queueTip(q().queue), rangeTip(q()), limitTip(q())].filter(Boolean).join(" ")} label={queueName(q().queue)} />
         <Show when={q().bottleneck}>
           <span class="badge badge-sm badge-soft badge-warning" data-testid="bottleneck">Bottleneck</span>
         </Show>
@@ -289,7 +291,7 @@ function QueueRow(props: { queue: CapacityQueue }) {
           </Show>
         }
       >
-        <Bar label="Forecast" ratio={q().forecast_utilization} testid="forecast" scaleAt={q().scale_at} />
+        <Bar label="Forecast" ratio={q().forecast_utilization} text={forecastText(q())} testid="forecast" scaleAt={q().scale_at} />
       </Show>
       <div class="flex min-w-0 flex-col text-xs">
         <Show when={q().counted_in}>
@@ -312,15 +314,17 @@ function QueueRow(props: { queue: CapacityQueue }) {
   );
 }
 
-function Bar(props: { label: string; ratio?: number; testid: string; scaleAt?: number }) {
+// A bar fills to its ratio; text, when given, is the figure it reads (a range's
+// "2% to 7%"), and the fill is the ratio, its high end.
+function Bar(props: { label: string; ratio?: number; text?: string; testid: string; scaleAt?: number }) {
   return (
     <Show when={props.ratio !== undefined}>
       <div class="flex min-w-0 flex-col gap-1" data-testid={props.testid}>
         <div class="flex items-baseline justify-between text-xs">
           <span class="text-muted">{props.label}</span>
-          <span class="font-data tnum" data-testid={`${props.testid}-value`}>{pct(props.ratio!)}</span>
+          <span class="font-data tnum" data-testid={`${props.testid}-value`}>{props.text ?? pct(props.ratio!)}</span>
         </div>
-        <div class="h-2 overflow-hidden rounded-full bg-base-300" role="meter" aria-label={props.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(props.ratio! * 100)}>
+        <div class="h-2 overflow-hidden rounded-full bg-base-300" role="meter" aria-label={props.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(props.ratio! * 100)} aria-valuetext={props.text !== undefined && props.text !== pct(props.ratio!) ? props.text : undefined}>
           <div class={`h-full rounded-full ${FILL[toneOf(props.ratio!, props.scaleAt)]}`} style={{ width: barWidth(props.ratio!) }} />
         </div>
       </div>

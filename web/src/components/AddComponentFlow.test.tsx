@@ -10,6 +10,7 @@ import { type Location } from "../lib/locations";
 import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { reply, serve, type Req, type Server } from "../testing/server";
+import { toasts, clearToasts } from "../lib/toast";
 import { pickInPicker, typeInPicker } from "./ui/Picker.testkit";
 import { pickTree } from "./TreeSelect.testkit";
 import { revalidated } from "../lib/read";
@@ -369,6 +370,59 @@ describe("AddComponentFlow", () => {
     await waitFor(() => expect(screen.getByTestId("landed").textContent).toBe(C_NEW));
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatch(/^POST \/components .*"product":"booking-service"/);
+  });
+
+  it("a create that lands after the person left says so and moves nobody (#4180)", async () => {
+    clearToasts();
+    const calls = stub();
+    let answer!: () => void;
+    const held = new Promise<void>((r) => (answer = r));
+    fake.set("POST /components", async () => {
+      await held;
+      return reply({ id: C_NEW, name: "display-3" }, 201);
+    });
+    await mount("/components/add?product=booking-service");
+    await next();
+    await waitFor(() => expect(current()).toBe("Where"));
+    await next();
+    await waitFor(() => expect(current()).toBe("Endpoint"));
+    await next("Create the component");
+    window.history.pushState({}, "", "/explore");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await screen.findByTestId("explore");
+    answer();
+    await waitFor(() => expect(toasts().map((t) => t.title)).toEqual(["Component created."]));
+    await fake.settle();
+    expect(window.location.pathname).toBe("/explore");
+    toasts()[0].action!.onClick();
+    await waitFor(() => expect(screen.getByTestId("landed").textContent).toBe(C_NEW));
+    expect(calls.some((c) => c.startsWith("DELETE"))).toBe(false);
+    clearToasts();
+  });
+
+  it("a create refused after the person left is still reported (#4180)", async () => {
+    clearToasts();
+    stub();
+    let answer!: () => void;
+    const held = new Promise<void>((r) => (answer = r));
+    fake.set("POST /components", async () => {
+      await held;
+      return reply({ title: "Conflict", status: 409, detail: "name taken" }, 409);
+    });
+    await mount("/components/add?product=booking-service");
+    await next();
+    await waitFor(() => expect(current()).toBe("Where"));
+    await next();
+    await waitFor(() => expect(current()).toBe("Endpoint"));
+    await next("Create the component");
+    window.history.pushState({}, "", "/explore");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await screen.findByTestId("explore");
+    answer();
+    await waitFor(() => expect(toasts().map((t) => t.title)).toEqual(["The component was not saved."]));
+    await fake.settle();
+    expect(window.location.pathname).toBe("/explore");
+    clearToasts();
   });
 
   it("offers that product's driver to no other product", async () => {

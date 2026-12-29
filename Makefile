@@ -36,6 +36,12 @@ SHOTS_VERSION := $(shell git describe --tags --abbrev=0 2>/dev/null || echo $(BU
 # image digest; point it at the local image this build just tagged instead.
 docs-shots docs-shots-check: BUILD_ID := $(SHOTS_VERSION)
 docs-shots docs-shots-check: export OMNIGLASS_LAB_IMAGE := omniglass:dev-$(SHOTS_VERSION)
+# Every build of the server stamps the hash of the evaluation code it was
+# built from (#3620), so the capacity page shows the evaluation forecast only
+# when the cost model was measured on that same code. cmd/evaluatorhash prints
+# the hash; it reads files only. The Dockerfile and .goreleaser.yaml stamp the
+# same variable; a plain go build has no stamp, and the page hides the forecast.
+EVALUATOR_HASH_X := -X github.com/hyperscaleav/omniglass/internal/capacity.evaluatorHash
 HOST_OS := $(shell uname -s | tr '[:upper:]' '[:lower:]' | sed -e 's/^mingw.*/windows/' -e 's/^msys.*/windows/' -e 's/^cygwin.*/windows/')
 HOST_ARCH := $(shell uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')
 # The Go version comes from go.mod alone (#2596); the Dockerfile has no default.
@@ -150,14 +156,15 @@ query-cost:
 	  [ $$rc = 0 ] || echo "failed; the whole output is bin/query-cost.log"; exit $$rc
 
 # Build the single binary with the Go toolchain (no console embedded; serves
-# the build-the-console placeholder under /web), stamped with the build id.
+# the build-the-console placeholder under /web), stamped with the build id and
+# the evaluator hash.
 build:
-	go build -ldflags "-X main.version=$(BUILD_ID)" -o bin/omniglass ./cmd/omniglass
+	h=$$(go run ./cmd/evaluatorhash) && go build -ldflags "-X main.version=$(BUILD_ID) $(EVALUATOR_HASH_X)=$$h" -o bin/omniglass ./cmd/omniglass
 
 # Build the binary WITH the operator console embedded: run the Vite build into
 # internal/webui/dist, then compile with -tags web so go:embed picks it up.
 build-web: web
-	go build -tags web -ldflags "-X main.version=$(BUILD_ID)" -o bin/omniglass ./cmd/omniglass
+	h=$$(go run ./cmd/evaluatorhash) && go build -tags web -ldflags "-X main.version=$(BUILD_ID) $(EVALUATOR_HASH_X)=$$h" -o bin/omniglass ./cmd/omniglass
 
 # Build the SPA into the embed target (internal/webui/dist).
 web:
@@ -395,8 +402,9 @@ GO_TEST_PART ?= 1
 # kept, not re-sorted. It no longer matters to the NET_ADMIN packages, which
 # share one network namespace: each test cleans up after itself, and
 # internal/e2e fails the run if one does not (#3381).
-# With one part, every package.
-go_pkgs_part = $(if $(filter 1,$(GO_TEST_PARTS)),$(1),$(shell printf '%s\n' $(1) | awk -v n=$(GO_TEST_PARTS) -v k=$(GO_TEST_PART) '(NR-1)%n==k-1'))
+# With one part, every package. A second argument names a part other than
+# GO_TEST_PART, so test-go-shards-check can add them all up (#4245).
+go_pkgs_part = $(if $(filter 1,$(GO_TEST_PARTS)),$(1),$(shell printf '%s\n' $(1) | awk -v n=$(GO_TEST_PARTS) -v k=$(or $(2),$(GO_TEST_PART)) '(NR-1)%n==k-1'))
 
 # $(call go_test_parts,<env>,<split package>,<every package of the shard>)
 define go_test_parts
@@ -421,8 +429,7 @@ test-go-rest: test-go-shards-check $(if $(filter $(GO_TEST_PARTS),$(GO_TEST_PART
 # The release builds the binary for Windows and macOS too (.goreleaser.yaml),
 # which the tests, run on Linux, never compile (#4060). This compiles ./cmd/...
 # for each, without cgo as the release does. The last part of test-go-rest runs
-# it, so CI and make test both do: part 1 is CI's slowest job, with little room
-# under its timeout.
+# it, so CI and make test both do: part 1 holds some of the slowest packages.
 CROSS_PLATFORMS ?= windows/amd64 windows/arm64 darwin/amd64 darwin/arm64
 cross-build:
 	@set -e; for p in $(CROSS_PLATFORMS); do \
@@ -432,11 +439,12 @@ cross-build:
 
 # Fails if any package go list reports is in no shard or in two. The rest is
 # derived, so this guards the day someone hand-lists it or names a shard that
-# overlaps another.
+# overlaps another. The rest is counted as the GO_TEST_PARTS parts it is dealt
+# into, so CI, which passes its part count, also guards the split (#4245).
 test-go-shards-check:
 	@d=$$(mktemp -d); trap 'rm -rf $$d' EXIT; \
 	go list ./... | sort > $$d/all; \
-	printf '%s\n' $(GO_PKGS_STORAGE) $(GO_PKGS_DEVSEED) $(GO_PKGS_BUS) $(GO_PKGS_EVALBENCH) $(GO_PKGS_REST) | sort > $$d/sharded; \
+	printf '%s\n' $(GO_PKGS_STORAGE) $(GO_PKGS_DEVSEED) $(GO_PKGS_BUS) $(GO_PKGS_EVALBENCH) $(foreach k,$(shell seq $(GO_TEST_PARTS)),$(call go_pkgs_part,$(GO_PKGS_REST),$(k))) | sort > $$d/sharded; \
 	uniq -d $$d/sharded > $$d/twice; comm -23 $$d/all $$d/sharded > $$d/none; \
 	if [ -s $$d/twice ] || [ -s $$d/none ]; then \
 		[ ! -s $$d/twice ] || { echo "in more than one Go test shard:"; sed 's/^/  /' $$d/twice; }; \
@@ -724,7 +732,7 @@ clean-testcontainers:
 # syft); CI runs the full path. Requires goreleaser
 # (go install github.com/goreleaser/goreleaser/v2@latest).
 release-snapshot:
-	goreleaser release --snapshot --clean --skip=publish,sbom
+	EVALUATOR_HASH=$$(go run ./cmd/evaluatorhash) && export EVALUATOR_HASH && goreleaser release --snapshot --clean --skip=publish,sbom
 
 # Sync go.mod / go.sum to the actual import graph.
 tidy:

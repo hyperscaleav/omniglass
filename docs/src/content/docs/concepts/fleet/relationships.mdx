@@ -952,9 +952,10 @@ generated from them.
 - **Instance parents are still in place.** System parents and component parents still exist beside relationships.
   System parents come out in [#3780](https://github.com/hyperscaleav/omniglass/issues/3780), and component
   parents with runtime bays ([#3635](https://github.com/hyperscaleav/omniglass/issues/3635)).
-- **Manages, schedules and membership are the only types.** Runtime and connection relationships
-  (power, network and signal ride on a connection) come in later phases. Until then a dependency is stored and read
-  on its own, and only the console lists it with the rest. Tracked in
+- **Manages, schedules and membership are the only types.** A power, network or signal link is stored as a
+  connection ([how an edge is stored](/concepts/fleet/core-entities/#how-an-edge-is-stored)), but you still read and
+  write it as a dependency. The relationship list and its history leave it out, and only the console shows it with the
+  rest. Runtime comes in a later phase. Tracked in
   [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
 - **Which systems are inside a system still follows system parents.** A system that fills a slot but
   is not a child counts as outside it when an alarm is read for `own` or `impacted`. System parents come
@@ -980,9 +981,12 @@ generated from them.
   that name.
 - **Both sides must write a value the same way.** The match does not turn `01-23-45` into `01:23:45`. The MAC
   address property only takes lowercase pairs with colons.
-- **Values stored before version 0.3.0 may not name their record.** Metrics do where the service only ever had
-  one relationship to the component. Properties, events and log lines do not. Purging a wrong relationship
-  leaves those older ones on the component.
+- **Values stored before version 0.3.0 may not name their record.** Metrics do where the audit log shows the
+  service only ever had one relationship to the component. Properties, events and log lines do not. Purging a
+  wrong relationship leaves those older ones on the component. One of them counts as the current value only
+  while a relationship stands that was already there when it was reported. A relationship moved to the component on
+  0.2.0 keeps the date it was first made. So if it has reported nothing since and you end the component's other
+  relationship with that service, a value from before the move can count again, and its alarm can open again.
 - **A part of a record is told apart only by its instance.** A camera in a room's record has no page and no
   relationship of its own ([#3840](https://github.com/hyperscaleav/omniglass/issues/3840)).
 - **Unmatched shows a service's 1,024 most recently heard records.** Every record is still matched, but

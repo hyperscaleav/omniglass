@@ -19,11 +19,12 @@ import (
 	"time"
 )
 
-// Edge is one dependency edge: Dependent depends on Upstream, of any kind
-// (power, host, path, signal). Port is a path edge's port on the upstream,
-// "" for none.
+// Edge is one dependency edge: Dependent depends on Upstream for Protocol (a
+// connection protocol: network, ac_power, video, host). Port is the port of the
+// upstream it comes from, "" for none. Two components one cable joins have an
+// edge for each protocol the cable carries.
 type Edge struct {
-	Dependent, Upstream, Kind, Port string
+	Dependent, Upstream, Protocol, Port string
 }
 
 // Alarm is an open alarm: one that may explain others, or one that looks for
@@ -78,12 +79,12 @@ func (a Alarm) rootSince() time.Time {
 }
 
 // explains reports whether a, open on e's upstream, is cause c at work along
-// e: its rule reads the value c names, and e is a kind c travels along. A
+// e: its rule reads the value c names, and c travels along e's protocol. A
 // cause on a port holds on the edge on that port alone, whatever the alarm's
 // level (a port alarm at an outage level says nothing of another port); any
 // other holds on every such edge, when the alarm takes the upstream out.
 func explains(a Alarm, c Cause, e Edge) bool {
-	if a.Component != e.Upstream || a.Key != c.Key || !slices.Contains(c.Along, e.Kind) {
+	if a.Component != e.Upstream || a.Key != c.Key || !slices.Contains(c.Protocols, e.Protocol) {
 		return false
 	}
 	if c.OnPort {
@@ -190,7 +191,7 @@ type state struct{ component, key string }
 
 // offered is the alarms x's component's relationships offer as its root. The
 // walk goes up a level at a time from x, each step a defined cause (Causes):
-// along a kind the cause travels, from what it causes to what it reads, each
+// along a protocol the cause travels, from what it causes to what it reads, each
 // state visited once (a cycle terminates). The first level holding an
 // explaining alarm is the one offered. A component in between needs no alarm
 // of its own: its upstream's outage explains what is below both. An alarm
@@ -217,7 +218,7 @@ func (g *graph) offered(x Alarm) []Alarm {
 					continue
 				}
 				for _, e := range g.up[s.component] {
-					if e.Upstream == x.Component || !slices.Contains(c.Along, e.Kind) {
+					if e.Upstream == x.Component || !slices.Contains(c.Protocols, e.Protocol) {
 						continue
 					}
 					for _, i := range g.byComp[e.Upstream] {
@@ -275,7 +276,7 @@ func (g *graph) below(x Alarm) (map[state]int, map[string]bool) {
 					continue
 				}
 				for _, e := range g.down[s.component] {
-					if d == 1 && !explains(x, c, e) || !slices.Contains(c.Along, e.Kind) {
+					if d == 1 && !explains(x, c, e) || !slices.Contains(c.Protocols, e.Protocol) {
 						continue
 					}
 					if to := (state{e.Dependent, c.Causes}); !visitedAt(depth, to) {
