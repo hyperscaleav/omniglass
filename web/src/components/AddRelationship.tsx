@@ -84,7 +84,7 @@ export default function AddRelationship(props: { component: string; onClose: () 
         </Show>
         <span class="flex items-center gap-1.5">
           <Button size="sm" intent="action" icon={Check} loading={busy()} disabled={!ready()} onClick={() => void add()}>Add relationship</Button>
-          <Button square size="sm" icon={X} label="Cancel" title="Cancel" disabled={busy()} onClick={() => props.onClose()} />
+          <Button reads square size="sm" icon={X} label="Cancel" title="Cancel" disabled={busy()} onClick={() => props.onClose()} />
         </span>
       </div>
       <Show when={refusal()}>

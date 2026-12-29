@@ -41,7 +41,7 @@ import { type Pen, type PenState } from "../lib/namegen";
 export default function PenToggle(props: { pen: Pen; what: string; seed?: () => string }): JSX.Element {
   const held = () => props.pen.overridden() || props.pen.value().trim() !== "";
   return (
-    <Button
+    <Button reads
       square
       size="md"
       class="join-item"

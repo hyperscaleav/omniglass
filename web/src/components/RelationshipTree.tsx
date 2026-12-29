@@ -372,7 +372,7 @@ function Choice(props: { tree: RelationshipTreeProps; row: ShownRow }): JSX.Elem
           label={`${found()} matches for ${props.row.record}`}
           placement="bottom-start"
           class="inline-flex flex-none cursor-pointer items-center gap-0.5 rounded border border-base-content/15 px-1.5 text-[11px] leading-4 text-muted hover:text-base-content"
-          groups={[{ label: "Link it to", items: (a().choices ?? []).map((c) => ({ label: [entityLabel(c), near(c.id)].filter(Boolean).join(", "), onSelect: () => props.tree.d.choose(props.row, c.id) })) }]}
+          groups={[{ label: "Link it to", items: (a().choices ?? []).map((c) => ({ label: [entityLabel(c), near(c.id)].filter(Boolean).join(", "), reads: true, onSelect: () => props.tree.d.choose(props.row, c.id) })) }]}
         >
           {chosen() ? `1 of ${found()}` : `${found()} matches`}
           <ChevronDown size={11} />

@@ -122,7 +122,7 @@ export function DecisionSaid<T>(props: { of: Decisions<T>; class?: string }): JS
           data-testid="approvals-said"
         >
           <span class="flex-1">{s().text}</span>
-          <Button square size="xs" icon={X} label="Dismiss" onClick={() => props.of.dismiss()} />
+          <Button reads square size="xs" icon={X} label="Dismiss" onClick={() => props.of.dismiss()} />
         </div>
       )}
     </Show>

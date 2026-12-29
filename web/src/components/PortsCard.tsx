@@ -100,7 +100,7 @@ export default function PortsCard(props: { read: Read<ListPortsOutputBody> }) {
           {(err) => (
             <div role="alert" class="mt-2 flex items-center gap-2 rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">
               <span class="flex-1">Could not read its ports: {describeError(err())}</span>
-              <Button size="xs" icon={RefreshCw} onClick={() => void portsQ.refetch()}>Retry</Button>
+              <Button reads size="xs" icon={RefreshCw} onClick={() => void portsQ.refetch()}>Retry</Button>
             </div>
           )}
         </Show>

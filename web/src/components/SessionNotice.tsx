@@ -146,12 +146,12 @@ export default function SessionNotice(props: {
             >
               {(why) => (
                 <span class="tooltip tooltip-right" data-tip={why()} aria-label={why()} tabindex={0}>
-                  <Button size="xs" icon={RotateCcw} disabled>Retry</Button>
+                  <Button reads size="xs" icon={RotateCcw} disabled>Retry</Button>
                 </span>
               )}
             </Show>
             <Show when={props.onFix}>
-              <Button size="xs" icon={props.fixIcon ?? Sliders} onClick={() => props.onFix!()}>{props.fixLabel ?? "Open endpoint"}</Button>
+              <Button reads size="xs" icon={props.fixIcon ?? Sliders} onClick={() => props.onFix!()}>{props.fixLabel ?? "Open endpoint"}</Button>
             </Show>
           </div>
         </Show>

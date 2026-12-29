@@ -1,3 +1,4 @@
+import { changing, readOnly } from "../lib/read_only";
 import { entityLabel } from "../lib/entities";
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
@@ -327,6 +328,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
     const [dragIdx, setDragIdx] = createSignal<number | null>(null);
     const canReorder = () =>
       props.canUpdate &&
+      !readOnly() &&
       !holdsSystems(r()) &&
       (r().assigned_to ?? []).length > 1 &&
       (r().positions ?? []).length === (r().assigned_to ?? []).length;
@@ -455,11 +457,11 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
                 draggable={canReorder() ? "true" : "false"}
                 onDragStart={() => canReorder() && setDragIdx(i())}
                 onDragOver={(e) => { if (canReorder()) e.preventDefault(); }}
-                onDrop={() => {
+                onDrop={changing(() => {
                   const from = dragIdx();
                   if (canReorder() && from !== null && from !== i()) void reorder(r().name, r().positions ?? [], from, i());
                   setDragIdx(null);
-                }}
+                })}
                 onDragEnd={() => setDragIdx(null)}
               >
                 <Show when={canReorder()}>
@@ -471,15 +473,15 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
                 <Show when={down().has(c)}> outage</Show>
                 <Show when={recordOf(c)}>{(record) => <Freshness state={record()} />}</Show>
                 <Show when={props.canUpdate && canTakeOut(r(), c)}>
-                  <button
-                    type="button"
+                  <Button
+                    intent="bare"
                     class="ml-0.5 inline-flex shrink-0 opacity-60 hover:opacity-100"
-                    aria-label={`Unassign ${c} from ${r().name}`}
+                    label={`Unassign ${c} from ${r().name}`}
                     disabled={busy()}
                     onClick={() => void (holdsSystems(r()) ? unassignChild(r().name, c) : unassign(r().name, c))}
                   >
                     <X size={11} />
-                  </button>
+                  </Button>
                 </Show>
               </Tooltip>
             )}
@@ -520,7 +522,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
       <Show when={props.canUpdate && holdsSystems(r()) && systems.error && !systems.data}>
         <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs">
           <span>The systems could not be read: {describeError(systems.error)}</span>
-          <Button size="xs" intent="quiet" loading={systems.isFetching} onClick={() => void systems.refetch()}>Retry</Button>
+          <Button reads size="xs" intent="quiet" loading={systems.isFetching} onClick={() => void systems.refetch()}>Retry</Button>
         </div>
       </Show>
       <Show when={props.canUpdate && holdsSystems(r()) && systems.data}>

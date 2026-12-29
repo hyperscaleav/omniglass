@@ -377,7 +377,7 @@ export default function TreeList<N extends ListNode>(props: { config: ListConfig
       headerExtra: (p) => (
         <Show when={index().byId.get(p.id)}>
           {(n) => (
-            <Button square icon={Maximize} title="Open full page" label="Open full page" onClick={() => { blades.close(); openFull(n()); }} />
+            <Button reads square icon={Maximize} title="Open full page" label="Open full page" onClick={() => { blades.close(); openFull(n()); }} />
           )}
         </Show>
       ),
@@ -387,7 +387,7 @@ export default function TreeList<N extends ListNode>(props: { config: ListConfig
   const actions = (
     <>
       <Show when={!cfg.flat}>
-        <Button
+        <Button reads
           square
           icon={viewMode() === "list" ? ListTree : Rows}
           title={viewMode() === "list" ? "Switch to tree view" : "Switch to list view"}
@@ -395,7 +395,7 @@ export default function TreeList<N extends ListNode>(props: { config: ListConfig
         />
       </Show>
       <Show when={!flatten()}>
-        <Button square icon={allExpanded() ? ChevronsDownUp : ChevronsUpDown} title={allExpanded() ? "Collapse all" : "Expand all"} onClick={toggleAll} />
+        <Button reads square icon={allExpanded() ? ChevronsDownUp : ChevronsUpDown} title={allExpanded() ? "Collapse all" : "Expand all"} onClick={toggleAll} />
       </Show>
       <ColumnMenu columns={cfg.columns} columnKeys={cfg.columnKeys} cols={cols} onToggle={toggleCol} onMove={moveCol} />
       <span class="mx-1 h-5 w-px flex-none bg-base-300" />
@@ -524,7 +524,7 @@ export default function TreeList<N extends ListNode>(props: { config: ListConfig
         <td>
           <div class="flex items-center justify-end gap-0.5">
             <div class="flex gap-0.5 opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100">
-            <Button square size="xs" icon={Maximize} title="Open full page" onClick={(e) => { e.stopPropagation(); openFull(n); }} />
+            <Button reads square size="xs" icon={Maximize} title="Open full page" onClick={(e) => { e.stopPropagation(); openFull(n); }} />
             <Show when={rowAllow(n, "update")}>
               <Button square size="xs" icon={Pencil} title="Edit" onClick={(e) => { e.stopPropagation(); ctxFull.openEdit(n); }} />
             </Show>
@@ -594,7 +594,7 @@ export default function TreeList<N extends ListNode>(props: { config: ListConfig
   const FullPage = (props2: { node: N }) => {
     return (
     <section class="fade-in flex max-w-3xl flex-col gap-4">
-      <Button class="flex-none self-start" onClick={back}>{"←"} {cfg.entity.plural}</Button>
+      <Button reads class="flex-none self-start" onClick={back}>{"←"} {cfg.entity.plural}</Button>
       <div class="flex flex-col gap-2">
         <h1 class="text-2xl font-semibold tracking-tight">{props2.node.display}</h1>
       </div>
@@ -614,7 +614,7 @@ export default function TreeList<N extends ListNode>(props: { config: ListConfig
   // of the list it does not belong to.
   const FocusMissView = () => (
     <section class="fade-in flex max-w-3xl flex-col gap-4">
-      <Button class="flex-none self-start" onClick={back}>{"←"} {cfg.entity.plural}</Button>
+      <Button reads class="flex-none self-start" onClick={back}>{"←"} {cfg.entity.plural}</Button>
       <div role="alert" class="alert alert-error alert-soft text-sm">
         <span>No such {cfg.entity.name}. This link may use an old address.</span>
       </div>

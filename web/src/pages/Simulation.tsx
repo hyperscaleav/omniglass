@@ -201,7 +201,7 @@ export default function Simulation(): JSX.Element {
       <Show when={sim.error && !sim.data}>
         <div role="alert" class="alert alert-error alert-soft flex items-center justify-between">
           <span>Could not read the simulated fleet: {describeError(sim.error)}</span>
-          <Button icon={RotateCcw} loading={sim.isFetching} onClick={() => void sim.refetch()}>Retry</Button>
+          <Button reads icon={RotateCcw} loading={sim.isFetching} onClick={() => void sim.refetch()}>Retry</Button>
         </div>
       </Show>
 
@@ -277,7 +277,7 @@ function AddedNote(props: { result: AddSimSystemResult; onDismiss: () => void })
         </Show>
         .
       </span>
-      <Button square size="xs" icon={X} label="Dismiss" onClick={() => props.onDismiss()} />
+      <Button reads square size="xs" icon={X} label="Dismiss" onClick={() => props.onDismiss()} />
     </div>
   );
 }
