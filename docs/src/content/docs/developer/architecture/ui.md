@@ -222,10 +222,10 @@ carried into it, so a binding's `step_seconds` is left off.
 
 | Type | What it draws | Options |
 |---|---|---|
-| `property-timeline` | A row per entity, key and instance: its value bands over the window and its latest value. All rows share one time axis. A value that held the whole window is grey | none |
+| `property-timeline` | A row per entity, key and instance: its value bands over the window and its latest value. All rows share one time axis | none |
 | `property-distribution` | For each row, one bar stacked by each value's share of the time, and under it each value's share, how many times it took that value and when it last held. Values under 1% are counted together. Time before the first known value is not counted | none |
 
-Rows are grouped under their device, so a key read once per endpoint names just the endpoint on each row. With several keys, a key read per endpoint is named once above its rows.
+Rows are grouped under their device, so a key read once per endpoint names just the endpoint on each row. With several keys, a key read per endpoint is a group named once above its rows, and a key with no endpoint is a row of its own beside it.
 Each row also says when its value was last seen, and has the menu a value has in the Telemetry list:
 Source, History (which opens the value on its page) and "Alarm on this".
 

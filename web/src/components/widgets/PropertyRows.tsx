@@ -56,26 +56,42 @@ function Group(props: {
   const headed = () => props.rows.length > 1 || props.rows.some((r) => r.instance);
   const several = () => new Set(props.rows.map((r) => r.key)).size > 1;
   const name = (r: PropertyRow) => (headed() ? r.instance || props.words.label(r.key) : props.words.name(r));
-  // With several keys, a key with instances is named once, above them.
-  const heads = (r: PropertyRow) => several() && !!r.instance && props.rows.find((x) => x.key === r.key)!.id === r.id;
+  // With several keys, a key with instances is a group of its own, named once
+  // above them. A key with none is a row beside the groups, never under one.
+  const grouped = (r: PropertyRow) => several() && !!r.instance;
+  const entries = createMemo(() => {
+    const by = new Map<string, { id: string; key: string; rows: PropertyRow[]; grouped: boolean }>();
+    for (const r of props.rows) {
+      const id = grouped(r) ? `key:${r.key}` : r.id;
+      by.set(id, { id, key: r.key, grouped: grouped(r), rows: [...(by.get(id)?.rows ?? []), r] });
+    }
+    return [...by.values()];
+  });
+  const row = (r: () => PropertyRow) =>
+    props.row(r, {
+      // Indented by the name alone, so every bar keeps the same time axis.
+      name: <span data-testid="property-name" class={["min-w-0 [overflow-wrap:anywhere]", grouped(r()) ? "pl-3 text-muted" : ""]}>{name(r())}</span>,
+      seen: <Seen facts={facts.data} row={r()} now={props.now} />,
+      menu: <RowMenu facts={facts.data} row={r()} kind={props.kind} label={`${r().label}, ${props.words.label(r().key)}`} />,
+    });
   return (
     <li class="flex min-w-0 flex-col gap-1">
       <Show when={headed()}>
         <span data-testid="property-group" class="min-w-0 pt-1 text-sm font-medium [overflow-wrap:anywhere]">{props.rows[0].name}</span>
       </Show>
       <ul class={["flex min-w-0 flex-col divide-y divide-base-content/10", headed() ? "pl-3" : ""]}>
-        <KeyedFor each={props.rows} by={(r) => r.id}>
-          {(row) => (
-            <>
-              <Show when={heads(row())}>
-                <li data-testid="property-key" class="pt-1.5 text-xs text-muted">{props.words.label(row().key)}</li>
-              </Show>
-              {props.row(row, {
-                name: <span data-testid="property-name" class="min-w-0 [overflow-wrap:anywhere]">{name(row())}</span>,
-                seen: <Seen facts={facts.data} row={row()} now={props.now} />,
-                menu: <RowMenu facts={facts.data} row={row()} kind={props.kind} label={`${row().label}, ${props.words.label(row().key)}`} />,
-              })}
-            </>
+        <KeyedFor each={entries()} by={(e) => e.id}>
+          {(entry) => (
+            <Show when={entry().grouped} fallback={row(() => entry().rows[0])}>
+              <li data-testid="property-key-group" class="flex min-w-0 flex-col">
+                <span data-testid="property-key" class="pt-1.5 text-sm">{props.words.label(entry().key)}</span>
+                <ul class="flex min-w-0 flex-col divide-y divide-base-content/10">
+                  <KeyedFor each={entry().rows} by={(r) => r.id}>
+                    {(r) => row(r)}
+                  </KeyedFor>
+                </ul>
+              </li>
+            </Show>
           )}
         </KeyedFor>
       </ul>

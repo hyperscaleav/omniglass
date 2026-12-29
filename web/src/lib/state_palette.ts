@@ -16,8 +16,9 @@
 // (L 0.756), which is the platform's own. A fourth value and on repeats them at
 // a quieter step, told apart by the hairline between segments and named in
 // every segment's tip and the cursor's readout, never by colour alone. A
-// session state takes the tone its pill has (components/SessionPill). A value
-// that held the whole range is quiet grey, whatever it is.
+// session state takes the tone its pill has (components/SessionPill). Only the
+// Telemetry list's trend draws a value that held the whole range quiet grey
+// (STEADY_TONE): a widget gives a value one colour however long it held.
 
 export const STATE_COLORS = ["var(--og-up)", "#7a5fe0", "#9e4766"] as const;
 

@@ -174,3 +174,43 @@ it("opens History by the device's id, so two devices of one name stay apart", as
   fireEvent.keyDown(history, { key: "Enter" });
   await waitFor(() => expect(window.location.pathname).toBe(`/web/components/${AMP}`));
 });
+
+// The classes that fill each row's bar, by the row's name.
+const fills = (r: ReturnType<typeof render>) =>
+  r.getAllByTestId("property-row").map((row) => [...row.querySelectorAll("[data-segment]")].map((e) => e.className.match(/bg-\S+/)?.[0]));
+
+it("gives a value held all window one colour in both widgets", async () => {
+  const held = () =>
+    result({
+      metric: undefined,
+      entities: [{ id: AMP, name: "amp", kind: "component" }],
+      property: [
+        { entity: AMP, key: "session-state", instance: "telnet", carried_in: "rejected", points: [] },
+        { entity: AMP, key: "call-state", instance: "", carried_in: "idle", points: [] },
+      ],
+    });
+  const b = { ...binding, refs: ["amp"], keys: ["session-state", "call-state"] };
+  const t = render(() => <PropertyTimeline binding={b} options={{}} hub={widgetServer(held, facts).hub} />);
+  await waitFor(() => expect(t.getAllByTestId("property-row")).toHaveLength(2));
+  const d = render(() => <PropertyDistribution binding={b} options={{}} hub={widgetServer(held, facts).hub} />);
+  await waitFor(() => expect(d.getAllByTestId("property-row")).toHaveLength(2));
+  expect(fills(t)).toEqual(fills(d));
+  expect(fills(t)[0]).toEqual(["bg-warning"]);
+});
+
+it("keeps a key with no instance outside another key's rows", async () => {
+  const rows = () =>
+    result({
+      metric: undefined,
+      entities: [{ id: AMP, name: "amp", kind: "component" }],
+      property: [
+        { entity: AMP, key: "input", instance: "tcp", carried_in: "hdmi1", points: [] },
+        { entity: AMP, key: "mode", instance: "", carried_in: "a", points: [] },
+      ],
+    });
+  const r = render(() => <PropertyTimeline binding={{ ...binding, refs: ["amp"], keys: ["input", "mode"] }} options={{}} hub={widgetServer(rows, facts).hub} />);
+  await waitFor(() => expect(r.getAllByTestId("property-row")).toHaveLength(2));
+  const groups = r.getAllByTestId("property-key-group");
+  expect(groups).toHaveLength(1);
+  expect(within(groups[0]).getAllByTestId("property-name").map((n) => n.textContent)).toEqual(["tcp"]);
+});
