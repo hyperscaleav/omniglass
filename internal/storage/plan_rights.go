@@ -62,6 +62,7 @@ var planRights = []PlanRight{
 	{"secret", "read", overNamed, func(s *PlanScopes) *scope.Set { return &s.SecretRead }},
 	{"secret", "bind", overNamed, func(s *PlanScopes) *scope.Set { return &s.SecretBind }},
 	{"simulation", "update", overNamed, func(s *PlanScopes) *scope.Set { return &s.SimulationUpdate }},
+	{"outpost", "read", overNamed, func(s *PlanScopes) *scope.Set { return &s.OutpostRead }},
 }
 
 // PlanNeeds are the permissions a create of a system with components must
@@ -482,5 +483,6 @@ func (c planSecretCheck) refusal(ctx context.Context, ps PlannedSystem) error {
 func (sc PlanScopes) endpoint(e EndpointSpec) EndpointSpec {
 	e.SecretRead, e.SecretBind, e.CanAdmin = sc.SecretRead, sc.SecretBind, sc.CanAdmin
 	e.ComponentRead, e.SimulationUpdate = sc.ComponentRead, sc.SimulationUpdate
+	e.Choice = OutpostChoice{Outposts: sc.OutpostRead, Locations: sc.LocationRead, Components: sc.ComponentRead}
 	return e
 }

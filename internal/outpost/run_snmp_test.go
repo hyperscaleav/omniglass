@@ -28,7 +28,7 @@ func (s *gateStack) community(name, value string) *storage.Secret {
 func (s *gateStack) attachSNMP(comp, outpostName, ip string, port int, community string) *storage.Endpoint {
 	s.t.Helper()
 	drv := "snmp-generic"
-	ep, err := s.gw.CreateEndpoint(s.ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpostName,
+	ep, err := s.gw.CreateEndpoint(s.ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpostName, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": ip, "port": fmt.Sprint(port), "community": community}, SecretRead: s.all, SecretBind: s.all, CanAdmin: true}, s.all)
 	if err != nil {
 		s.t.Fatalf("attach snmp-generic to %s: %v", comp, err)

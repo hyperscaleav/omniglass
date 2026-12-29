@@ -120,7 +120,7 @@ func TestCommandWireActuates(t *testing.T) {
 	}
 	comp, drv, outpostA := "switcher-1", "line-proto", "outpost-a"
 	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-		Driver: &drv, Component: &comp, Outpost: &outpostA,
+		Driver: &drv, Component: &comp, Outpost: &outpostA, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": host, "port": port},
 	}, all); err != nil {
 		t.Fatalf("attach: %v", err)

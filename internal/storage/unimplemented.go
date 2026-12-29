@@ -825,7 +825,7 @@ func (UnimplementedGateway) DeleteVariable(context.Context, string, string, scop
 func (UnimplementedGateway) ResolveVariables(context.Context, string, scope.Set) ([]ResolvedVariable, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) SetOutpostBinding(context.Context, string, string, string, *string, scope.Set, scope.Set, bool, SecretUse) (*OutpostBinding, error) {
+func (UnimplementedGateway) SetOutpostBinding(context.Context, string, string, string, *string, OutpostChoice, scope.Set, scope.Set, bool, SecretUse) (*OutpostBinding, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) DeleteOutpostBinding(context.Context, string, string, string, scope.Set, scope.Set, bool, SecretUse) error {

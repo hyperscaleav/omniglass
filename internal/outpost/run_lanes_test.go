@@ -123,7 +123,7 @@ func TestOutpostLandsAnNVPPushOnEveryLane(t *testing.T) {
 	}
 	comp, drv, outpostName := "panel-lanes", "newtron-panel-nvp", "edge-lanes"
 	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-		Driver: &drv, Component: &comp, Outpost: &outpostName,
+		Driver: &drv, Component: &comp, Outpost: &outpostName, Choice: storage.AnyOutpost,
 		Inputs:     map[string]string{"host": panelIP, "port": fmt.Sprint(nvpPort)},
 		SecretRead: all, SecretBind: all, CanAdmin: true,
 	}, all)

@@ -320,7 +320,7 @@ func TestADriverRenameRederivesItsTasks(t *testing.T) {
 	}
 	comp, name, outpost := "panel-n", "panel-proto", "edge-n"
 	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-		Driver: &name, Component: &comp, Outpost: &outpost,
+		Driver: &name, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.20.4.62"}, SecretRead: all, SecretBind: all, CanAdmin: true,
 	}, all)
 	if err != nil {

@@ -37,7 +37,7 @@ func TestListingManyOutpostsCostsAFixedNumberOfStatements(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &cmp.ID, Outpost: &name,
+		if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &cmp.ID, Outpost: &name, Choice: storage.AnyOutpost,
 			Params: []byte(fmt.Sprintf(`{"target":"127.60.0.%d:80"}`, i+1))}, all); err != nil {
 			t.Fatal(err)
 		}

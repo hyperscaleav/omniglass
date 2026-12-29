@@ -30,7 +30,7 @@ func TestAnUnchangedOutpostsWorklistBuildsTheSameBytes(t *testing.T) {
 	if _, err := f.gw.CreateDriver(f.ctx, "", storage.Driver{Name: drv, Label: "Panel HTTPS", Version: "1.0.0", Spec: []byte(httpsPollsSpec)}); err != nil {
 		t.Fatal(err)
 	}
-	ep, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Driver: &drv, Component: &f.component, Outpost: &f.outpost,
+	ep, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Driver: &drv, Component: &f.component, Outpost: &f.outpost, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.0.0.9"}}, f.all)
 	if err != nil {
 		t.Fatal(err)
