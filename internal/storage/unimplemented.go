@@ -222,7 +222,7 @@ func (UnimplementedGateway) PlatformGuest(context.Context) (*User, error) {
 func (UnimplementedGateway) GuestEnabled(context.Context) (bool, error)      { return false, nil }
 func (UnimplementedGateway) TrimSessions(context.Context, string, int) error { return nil }
 func (UnimplementedGateway) ListRoles(context.Context) ([]Role, error)       { return nil, nil }
-func (UnimplementedGateway) ListAuditLog(context.Context, AuditFilter) ([]AuditEntry, error) {
+func (UnimplementedGateway) ListAuditLog(context.Context, AuditFilter, scope.Set) ([]AuditEntry, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) WriteAuthEventFor(context.Context, string, string, string, string) error {
@@ -563,7 +563,7 @@ func (UnimplementedGateway) ReportedValues(context.Context, string, int, scope.S
 func (UnimplementedGateway) ReportedEvents(context.Context, string, HistoryRange, int, scope.Set, scope.Set, ...ReportedOwner) (ReportedEvents, error) {
 	return ReportedEvents{}, nil
 }
-func (UnimplementedGateway) ReportedLogs(context.Context, string, HistoryRange, int, LogFilter, scope.Set, ...ReportedOwner) (ReportedLogs, error) {
+func (UnimplementedGateway) ReportedLogs(context.Context, string, HistoryRange, int, LogFilter, scope.Set, scope.Set, ...ReportedOwner) (ReportedLogs, error) {
 	return ReportedLogs{}, nil
 }
 func (UnimplementedGateway) ListOutpostLogs(context.Context, string, HistoryRange, int) ([]LogLine, error) {
@@ -825,7 +825,7 @@ func (UnimplementedGateway) DeleteVariable(context.Context, string, string, scop
 func (UnimplementedGateway) ResolveVariables(context.Context, string, scope.Set) ([]ResolvedVariable, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) SetOutpostBinding(context.Context, string, string, string, *string, scope.Set, scope.Set, bool, SecretUse) (*OutpostBinding, error) {
+func (UnimplementedGateway) SetOutpostBinding(context.Context, string, string, string, *string, OutpostChoice, scope.Set, scope.Set, bool, SecretUse) (*OutpostBinding, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) DeleteOutpostBinding(context.Context, string, string, string, scope.Set, scope.Set, bool, SecretUse) error {
@@ -1485,6 +1485,10 @@ func (UnimplementedGateway) ResolveRecordOwners(context.Context, map[string][]Id
 	return nil, nil
 }
 func (UnimplementedGateway) SettleRecordValues(context.Context) error { return nil }
+func (UnimplementedGateway) PruneUnmatchedRecords(context.Context, time.Time, int) (int64, error) {
+	return 0, nil
+}
+
 func (UnimplementedGateway) PruneRecords(context.Context, time.Time, int) (int64, error) {
 	return 0, nil
 }

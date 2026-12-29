@@ -1,10 +1,12 @@
 package gantrypoe
 
 import (
+	"encoding/json"
 	"maps"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/sim/behave"
 	"github.com/hyperscaleav/omniglass/sim/spec"
@@ -376,4 +378,160 @@ func TestEachPortDeclaresItsLinkAndThePoEPortsTheirPower(t *testing.T) {
 			}
 		}
 	}
+}
+
+// route finds one of the control face's routes by its match line.
+func route(t *testing.T, match string) spec.HTTPRoute {
+	t.Helper()
+	for _, r := range Spec().HTTP {
+		if r.Match == match {
+			return r
+		}
+	}
+	t.Fatalf("no route %s", match)
+	return spec.HTTPRoute{}
+}
+
+// setPoE sends the switch's control call with the body as written.
+func setPoE(t *testing.T, f *spectest.Fake, body string) spec.HTTPResponse {
+	t.Helper()
+	var parsed map[string]any
+	_ = json.Unmarshal([]byte(body), &parsed)
+	return route(t, "POST /api/ports/poe").Handle(f, spec.HTTPRequest{Method: "POST", Path: "/api/ports/poe", Body: parsed, Raw: []byte(body)})
+}
+
+// Each port serves whether it is set to give power (#4168): the Gantry arc's
+// port column 3, 1 while on and 2 while off, as RFC 3621 writes its own admin
+// switch. A port is set on until something turns it off, a port with no peer
+// included.
+func TestEachPortServesWhetherItIsSetToGivePower(t *testing.T) {
+	f := spectest.NewFake(Spec(), Name)
+	got := oids(f)
+	for _, port := range []int{1, 2, 8} {
+		if v := read(t, got, arcColumn(3)+"."+strconv.Itoa(port)); v != 1 {
+			t.Errorf("port %d PoE setting = %v, want 1 (on)", port, v)
+		}
+	}
+	_ = f.Write(portPath(1, "poe"), "off")
+	got = oids(f)
+	if v := read(t, got, arcColumn(3)+".2"); v != 2 {
+		t.Errorf("port 2 PoE setting after it was turned off = %v, want 2 (off)", v)
+	}
+	if v := read(t, got, arcColumn(3)+".1"); v != 1 {
+		t.Errorf("port 1 PoE setting = %v, want it left on", v)
+	}
+	if v := read(t, got, arcColumn(1)+".2"); v != 0 {
+		t.Errorf("port 2 delivers %v mW with its PoE off, want 0", v)
+	}
+}
+
+// The control face switches a port by the name the port table gives it. A
+// request for on or off writes that state alone; a cycle cuts it and marks
+// when it comes back.
+func TestAPortIsSwitchedByItsName(t *testing.T) {
+	f := spectest.NewFake(Spec(), Name)
+	plug(f, 2, "hq-cam", "02:00:00:00:00:02")
+	res := setPoE(t, f, `{"port": "ge2", "state": "off"}`)
+	if res.Status != 0 || f.Read(portPath(1, "poe")) != "off" || f.Read(portPath(0, "poe")) != "on" {
+		t.Fatalf("off: status %d, ge2 %v, ge1 %v, want only ge2 cut", res.Status, f.Read(portPath(1, "poe")), f.Read(portPath(0, "poe")))
+	}
+	if got := string(res.Body.([]byte)); got != "{\"ok\": true, \"port\": \"ge2\", \"state\": \"off\"}\n" {
+		t.Errorf("answer = %q", got)
+	}
+	if res := setPoE(t, f, `{"port": "ge2", "state": "on"}`); res.Status != 0 || f.Read(portPath(1, "poe")) != "on" {
+		t.Errorf("on: status %d, ge2 %v, want on", res.Status, f.Read(portPath(1, "poe")))
+	}
+}
+
+// A refused request changes nothing and says why in the engine's own words:
+// a state outside the list names the values, a port the switch does not have
+// names the write it could not make.
+func TestARefusedPortSwitchChangesNothing(t *testing.T) {
+	for _, tc := range []struct{ name, body, want string }{
+		{"a state outside the list", `{"port": "ge1", "state": "reboot"}`, `"enum":["on","off","cycle"]`},
+		{"no state", `{"port": "ge1"}`, `"enum":["on","off","cycle"]`},
+		{"a port the switch does not have", `{"port": "ge99", "state": "on"}`, `"error":"mutation failed"`},
+		{"no port", `{"state": "on"}`, `"error":"mutation failed"`},
+		{"a body that is not an object", `[1]`, `the request body is not a JSON object`},
+	} {
+		f := spectest.NewFake(Spec(), Name)
+		res := setPoE(t, f, tc.body)
+		if res.Status != 400 || len(f.Writes) != 0 || !strings.Contains(string(res.Body.([]byte)), tc.want) {
+			t.Errorf("%s: status %d, %d writes, body %s; want a 400 naming %s", tc.name, res.Status, len(f.Writes), res.Body, tc.want)
+		}
+	}
+}
+
+// A cycle cuts the port now and brings it back by itself once the declared
+// delay passes, so a poll sees it off and then on. Another port is left
+// alone, and a port turned off by hand after its cycle stays off.
+func TestACycleCutsAPortAndRestoresItAfterTheDelay(t *testing.T) {
+	tick := tickNamed(t, "poe_cycle")
+	f := spectest.NewFake(Spec(), Name)
+	if got := f.Read(pathCycleDelay); got != 5 && got != int64(5) && got != float64(5) {
+		t.Fatalf("declared cycle delay = %v, want 5 s", got)
+	}
+	if res := setPoE(t, f, `{"port": "ge2", "state": "cycle"}`); res.Status != 0 || f.Read(portPath(1, "poe")) != "off" {
+		t.Fatalf("cycle: status %d, ge2 %v, want it cut at once", res.Status, f.Read(portPath(1, "poe")))
+	}
+	run := func(at time.Duration) {
+		for _, ch := range tick.Run(f, spec.TickContext{Now: f.Clock.Add(at)}) {
+			_ = f.Write(ch.Path, ch.Value)
+		}
+	}
+	run(4 * time.Second)
+	if got := f.Read(portPath(1, "poe")); got != "off" {
+		t.Fatalf("4 s into the cycle ge2 = %v, want still off", got)
+	}
+	run(6 * time.Second)
+	if got := f.Read(portPath(1, "poe")); got != "on" {
+		t.Fatalf("6 s into the cycle ge2 = %v, want on again", got)
+	}
+	if got := f.Read(portPath(0, "poe")); got != "on" {
+		t.Errorf("ge1 = %v after ge2's cycle, want it untouched", got)
+	}
+	_ = setPoE(t, f, `{"port": "ge2", "state": "off"}`)
+	run(120 * time.Second)
+	if got := f.Read(portPath(1, "poe")); got != "off" {
+		t.Errorf("a port turned off after its cycle = %v, want it to stay off", got)
+	}
+}
+
+// The document the control face publishes names the switch and each port with
+// whether its power is on, so a person with the login can see what the
+// control call changed.
+func TestTheDocumentNamesEachPortAndItsPoE(t *testing.T) {
+	f := spectest.NewFake(Spec(), Name)
+	_ = f.Write(portPath(2, "poe"), "off")
+	res := route(t, "GET /switch.json").Handle(f, spec.HTTPRequest{Method: "GET", Path: "/switch.json"})
+	var doc struct {
+		Agent struct{ Model, SerialNumber, Version string }
+		Ports []struct {
+			Name string
+			PoE  int
+		}
+	}
+	if err := json.Unmarshal(res.Body.([]byte), &doc); err != nil {
+		t.Fatalf("decode: %v\n%s", err, res.Body)
+	}
+	if doc.Agent.Model != "PoE 8" || doc.Agent.Version != firmware || len(doc.Ports) != 8 {
+		t.Fatalf("document = %+v, want the 8-port switch's agent and eight ports", doc)
+	}
+	if doc.Ports[0].Name != "ge1" || doc.Ports[0].PoE != 1 || doc.Ports[2].PoE != 0 {
+		t.Errorf("ports = %+v, want ge1 on and ge3 off", doc.Ports[:3])
+	}
+}
+
+// The control face answers behind a login (the switch's web API, beside its
+// SNMP agent), as the PDU's does.
+func TestTheControlFaceIsBehindALogin(t *testing.T) {
+	for _, i := range Spec().Interfaces {
+		if i.Name == "http-api" {
+			if i.Protocol != "http" || i.Port != 80 || i.Auth.Type != "basic" || !i.Auth.Enforce || i.Auth.DefaultUser == "" {
+				t.Errorf("http-api = %+v, want http on 80 with enforced basic auth", i)
+			}
+			return
+		}
+	}
+	t.Error("the switch has no http-api interface")
 }

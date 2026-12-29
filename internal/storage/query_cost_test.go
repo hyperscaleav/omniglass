@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -337,13 +338,6 @@ func landRecordsPath(name string, matched, compared bool) querycost.Path {
 			}
 			db.Exec(t, `update manages_relationship_live set last_reported_at = now() - interval '1 minute'`)
 			db.Exec(t, `delete from match_due`)
-			// As many records again as the batch names, not heard for longer
-			// than the unmatched list keeps one: the landing lets them go.
-			if compared && !matched {
-				db.Exec(t, `insert into service_record (service_id, key_id, value, heard_at)
-					select $1::uuid, (select id from property_type where name = $2), 'old-' || n, now() - $4::interval - interval '1 hour'
-					from generate_series(1, $3::int) n`, id, key, items, storage.UnmatchedMaxAge.String())
-			}
 			return func() error { return land("second", 2) }
 		},
 		Verify: func(t testing.TB, db *querycost.DB, items int) {
@@ -365,17 +359,9 @@ func landRecordsPath(name string, matched, compared bool) querycost.Path {
 					t.Fatal(err)
 				}
 				// Every record keeps what it says, past the unmatched list's
-				// bound too, and the aged ones went, a batch at a time.
-				var aged int
-				if err := db.Conn.QueryRow(ctx, `select count(*) from service_record where value like 'old-%'`).Scan(&aged); err != nil {
-					t.Fatal(err)
-				}
-				wantAged := 0
-				if !matched {
-					wantAged = max(0, items-storage.ServiceRecordAgeBatch)
-				}
-				if kept != 2*items || due != 0 || aged != wantAged {
-					t.Errorf("%d fields kept, %d records due a match again and %d aged ones left, want %d, none and %d", kept, due, aged, 2*items, wantAged)
+				// bound too.
+				if kept != 2*items || due != 0 {
+					t.Errorf("%d fields kept and %d records due a match again, want %d and none", kept, due, 2*items)
 				}
 			}
 			if landed != wantLanded || unmatched != wantUnmatched {
@@ -383,6 +369,42 @@ func landRecordsPath(name string, matched, compared bool) querycost.Path {
 			}
 		},
 	}
+}
+
+// The timed pass over the records of a service gone quiet (#3773): items on the
+// unmatched list with a value kept to read, and items more that keep nothing.
+// One part of each takes them in the same few statements at any number.
+func TestQueryCostOfExpiringUnmatchedRecords(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "expire a quiet service's unmatched records",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw, id := serviceOfRecords(t, db, items, 0)
+			db.Exec(t, `update service_record set heard_at = now() - interval '8 days', has_values = true`)
+			db.Exec(t, `insert into unmatched_record (upstream_component_id, key_id, value, heard_count, first_heard_at, last_heard_at)
+				select service_id, key_id, value, 1, heard_at, heard_at from service_record`)
+			db.Exec(t, `insert into service_record_field (service_id, key_id, value, property_type_id, compared, said_value)
+				select service_id, key_id, value, (select id from property_type where name = 'software-version'), false, '1.0' from service_record`)
+			db.Exec(t, `insert into service_record (service_id, key_id, value, heard_at)
+				select $1::uuid, (select id from property_type where name = 'ucc-room-id'), 'quiet-' || n, now() - interval '8 days'
+				from generate_series(1, $2::int) n`, id, items)
+			db.Exec(t, `analyze`)
+			return func() error {
+				_, err := gw.PruneUnmatchedRecords(context.Background(), time.Now().Add(-7*24*time.Hour), 10000)
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var listed, kept, records int
+			if err := db.Conn.QueryRow(context.Background(), `select (select count(*) from unmatched_record),
+				(select count(*) from service_record_field), (select count(*) from service_record)`).Scan(&listed, &kept, &records); err != nil {
+				t.Fatal(err)
+			}
+			if listed != 0 || kept != 0 || records != items {
+				t.Errorf("%d listed, %d values kept and %d records, want none, none and %d", listed, kept, records, items)
+			}
+		},
+	})
 }
 
 // A service's poll lands on what its records are about, half of them
@@ -1025,7 +1047,7 @@ func TestQueryCostOfReadingWhatAManagerReported(t *testing.T) {
 				if len(e.Rows) != min(200, (items+1)/2) {
 					return fmt.Errorf("%d events read, want %d", len(e.Rows), min(200, (items+1)/2))
 				}
-				l, err := gw.ReportedLogs(ctx, id, storage.Trailing(24*time.Hour), 200, storage.LogFilter{}, all)
+				l, err := gw.ReportedLogs(ctx, id, storage.Trailing(24*time.Hour), 200, storage.LogFilter{}, all, all)
 				if err != nil {
 					return err
 				}
@@ -1083,7 +1105,7 @@ func TestQueryCostOfReadingWhatAManagerReportedOnOneThing(t *testing.T) {
 					if len(e.Rows) != 1 {
 						return fmt.Errorf("%s: %d events, want 1", one.Kind, len(e.Rows))
 					}
-					l, err := gw.ReportedLogs(ctx, id, storage.Trailing(24*time.Hour), 200, storage.LogFilter{}, all, one)
+					l, err := gw.ReportedLogs(ctx, id, storage.Trailing(24*time.Hour), 200, storage.LogFilter{}, all, all, one)
 					if err != nil {
 						return err
 					}
@@ -2862,6 +2884,57 @@ func TestQueryCostOfCheckingWhatABatchCreateReachesInManyLocations(t *testing.T)
 				return scope.Set{LocationIDs: []string{hq.ID}, IDs: []string{hq.ID}}
 			}, false)
 			return func() error { return gw.CheckPlanReach(ctx, systems, sc) }
+		},
+	})
+}
+
+// Naming an outpost asks whether it serves a place the caller can read
+// (ADR-4190). The check is one statement, however many places the fleet has and
+// however many of them bind the outpost or pin to it.
+func TestQueryCostOfChoosingAnOutpost(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "name an outpost for an endpoint, for a caller whose rights are at one location, in a growing fleet",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"edge-1", "edge-2"} {
+				if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: name}, all, all); err != nil {
+					t.Fatal(err)
+				}
+			}
+			hq, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq", LocationType: "building"}, all, all)
+			if err != nil {
+				t.Fatal(err)
+			}
+			panel, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel", LocationName: &hq.Name}, all, all, all, all, all)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Component: &panel.ID, Transport: "icmp", Params: []byte(`{"target":"10.30.0.5"}`)}, all)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The rest of the fleet: a location each, bound to the outpost asked
+			// for, with a component in it whose endpoint is pinned to it.
+			db.Exec(t, `insert into location (name, location_type) select 'cost-' || n, l.location_type from location l, generate_series(1, $1::int) n where l.name = 'hq'`, items)
+			db.Exec(t, `insert into component (name, product_id, location_id) select 'cost-' || l.name, (select id from product limit 1), l.id from location l where l.name like 'cost-%'`)
+			db.Exec(t, `insert into outpost_binding (owner_kind, location_id, outpost_id) select 'location', l.id, o.user_id from location l, outpost o where l.name like 'cost-%' and o.name = 'edge-2'`)
+			db.Exec(t, `insert into endpoint (name, component, transport, params, outpost_id) select 'icmp', c.id, 'icmp', '{"target":"10.40.0.1"}', o.user_id from component c, outpost o where c.name like 'cost-%' and o.name = 'edge-2'`)
+			db.Exec(t, `analyze`)
+			at := scope.Set{LocationIDs: []string{hq.ID}}
+			may := storage.OutpostChoice{Locations: scope.Set{IDs: []string{hq.ID}}, Components: at}
+			name := "edge-2"
+			return func() error {
+				_, err := gw.UpdateEndpoint(ctx, "", ep.ID, storage.EndpointPatch{Outpost: &name, Choice: may}, all, all)
+				if !errors.Is(err, storage.ErrOutpostNotFound) {
+					return fmt.Errorf("an outpost that serves only other places = %v, want ErrOutpostNotFound", err)
+				}
+				return nil
+			}
 		},
 	})
 }

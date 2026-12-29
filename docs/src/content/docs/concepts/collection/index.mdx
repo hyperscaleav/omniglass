@@ -241,8 +241,8 @@ room, one post naming two. A poll or a listener may declare two fields for it:
 Every sample a record yields carries its record key on the wire. A record whose key misses lands
 nothing, and record faults collapse to one per kind per run, so a renamed id field is one fault rather
 than thousands. A log line may name its record the same way a value does. It lands once, on the
-component its record is about, and it names the managing component it came through. A line with no
-record, or about a system, is the managing component's own, since a system keeps no log of its own. A line of a
+component or system its record is about, and it names the managing component it came through. A line with no
+record is the managing component's own. A line of a
 record no relationship matches shows on the managing component's Logs until one does, to anyone who may
 update that component, and the record is listed in its unmatched records. The record key names a record, never an owner: only the
 managing component's [relationships](/concepts/fleet/relationships/) say what the record is about
@@ -569,7 +569,7 @@ one credential. We call it a **service**. Its data lands on the systems and comp
   (`GET /components/{name}/unmatched`, shown to someone who may update the service, with `component:update`
   on it; making a link takes [more than that](/concepts/access/identity-access/#who-decides-a-link)): one row per key and value, with a count, when it was first and last
   heard, and the relationship type that would match it. A service lists at most 1024, and lets go of one it has not heard
-  for seven days. Make the relationship and the values the record sent since it starts show on what it names, with no restart.
+  for seven days (the `retention.unmatched_record_days` setting). Make the relationship and the values the record sent since it starts show on what it names, with no restart.
 
 Treat a vendor's own status as an input to a system's health, not the health: corroborate a reported
 "offline" before marking the system down ([health](/concepts/health-and-alarms/health/)). A
@@ -584,7 +584,7 @@ system as `system["<key>"]`.
     value: "The service's own id for the record",
     heard_count: 'How many samples named it while nothing placed it',
     first_heard_at: 'When the service first reported it',
-    last_heard_at: 'When the service last reported it. Past 1024 rows the least recently heard goes first, and a row not heard for seven days goes too',
+    last_heard_at: 'When the service last reported it. Past 1024 rows the least recently heard goes first, and a row not heard for retention.unmatched_record_days (7 by default) goes too',
     carried_type_ids: 'The metric, property and event types its samples carried, by id; the read names them',
   }}
 />

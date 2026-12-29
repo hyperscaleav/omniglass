@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
@@ -140,7 +141,7 @@ func TestAuditResourceIDOnTheMetricLane(t *testing.T) {
 		t.Fatalf("delete metric type: %v", err)
 	}
 
-	rows, err := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "metric_type", Limit: 50})
+	rows, err := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "metric_type", Limit: 50}, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("list audit: %v", err)
 	}

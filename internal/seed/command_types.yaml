@@ -78,6 +78,10 @@ command_types:
           description: The state to switch the outlet to, or reboot to cycle it off and on.
     target_property_type: outlet-state
     settle_window_seconds: 90
+    # A plain on or off waits for a complete read of the outlet table after
+    # issue (#4176): an unchanged state is not stored again, so the reading
+    # from before the command would otherwise match it.
+    settle_after_seconds: 0
     disruptive: true
     quiet_seconds: 15
     hold_seconds: 300
@@ -87,6 +91,47 @@ command_types:
     value_param: state
     value_map:
       reboot: { intended: "on", through: "off", settle_after_seconds: 10 }
+  # A switch port's power as one command (#4168), built as set-outlet is: port
+  # is the instance it acts on (port ge3 is poe-state[ge3]) and state the value
+  # it intends there. A cycle intends on through off, so it settles only once
+  # the switch's reading was seen off and then on again, never on the reading
+  # from before it, and a plain on or off waits for a complete read after
+  # issue too (settle_after_seconds 0). It holds nothing yet: what a port feeds is read when a
+  # component's own page sends it (#3753).
+  - name: set-port-poe
+    label: Set Port PoE
+    description: >-
+      Turn the power a network switch port gives to what is plugged into it on
+      or off, or cycle it (off, then on again after the switch's cycle delay).
+      A settleable command: it intends the state at the port's instance of
+      poe-state (on, for a cycle) and settles when the switch reports that port
+      in that state within the settle window; a cycle settles only once the
+      port was seen off and then confirmed on after its delay.
+    params_schema:
+      type: object
+      required: [port, state]
+      properties:
+        port:
+          type: string
+          minLength: 1
+          description: >-
+            The port to switch, named as the switch names it (ge3). The issue is
+            checked against the ports the switch's port table read holds, so a
+            switch of any size takes its own ports.
+        state:
+          type: string
+          enum: ["on", "off", cycle]
+          description: The state to set the port's power to, or cycle to turn it off and on again.
+    target_property_type: poe-state
+    settle_window_seconds: 90
+    # A plain on or off settles only on a complete read of the port table at
+    # or after issue: a value that did not change is not stored again, so the
+    # reading from before the command would otherwise match it.
+    settle_after_seconds: 0
+    instance_param: port
+    value_param: state
+    value_map:
+      cycle: { intended: "on", through: "off", settle_after_seconds: 10 }
   # The http drivers' actuations (#902).
   - name: set-volume
     label: Set Volume

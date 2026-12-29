@@ -35,7 +35,8 @@ cascade.
 - **The type is inline**: a `value_type` of `string`, `int`, `float`, `bool` or `json`, stored as
   jsonb and checked against the type on write.
 - **Operators write, admins delete**: `variable:create,update` sits on the operator role, `delete` on
-  admin and owner. A write at the `platform` rung also needs `platform:<action>`.
+  admin and owner. A write at the `platform` rung also needs `platform:<action>` from
+  a grant over the whole install.
 - **One name the platform reads: `calc-window`.** A `json` variable of that name is the
   [default window](/concepts/rules/calculations/#the-default-window) a calc rule's fold reads when its
   input names `window: default`, `{"window": "month", "zone": "America/Denver"}`

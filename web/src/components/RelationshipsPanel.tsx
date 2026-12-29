@@ -22,7 +22,7 @@ import { withBase } from "../lib/base";
 import { entityLabel } from "../lib/entities";
 import { Plus, RefreshCw, Trash, resolveIcon } from "./icons";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
-import { describeError } from "../lib/format";
+import { describeError, listOf } from "../lib/format";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
 import { APPROVALS_PREFIX, approvalsOnQuery, choiceOf, decideApprovals, mayApprove, missingOnService, type ApprovalResult } from "../lib/approvals";
 import { createDecisions } from "../lib/decisions";
@@ -538,5 +538,3 @@ export default function RelationshipsPanel(props: {
     </Show>
   );
 }
-
-const listOf = (words: string[]) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);

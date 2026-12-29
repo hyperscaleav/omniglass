@@ -7,9 +7,10 @@ sidebar:
 
 **Admin > Settings** holds the install-wide settings, grouped in **namespaces** (`retention`,
 `collection`, `notification`, `agent`, and the rest). Reading them takes `settings:read`; changing one
-takes `settings:update` plus `platform:update`, since a platform setting moves every location at
-once. Each value shows which level it comes from (the declared default, the server's settings file,
-an **environment variable**, or an override set here), and restoring one drops the override. The
+takes `settings:update`, plus `platform:update` from a grant over the whole install, since a platform
+setting moves every location at once. Without that grant the page is read-only and says what is missing.
+Each value shows which level it comes from (the declared default, the server's settings file, an
+**environment variable**, or an override set here), and restoring one drops the override. The
 model underneath, including how a setting is declared once in Go and validated from that one
 definition, is [settings](/concepts/values/settings/).
 
@@ -108,6 +109,10 @@ Once it has not reported one of them for the longer of the metric and property w
 that thing goes: values, events and log lines
 ([unmatched records](/concepts/fleet/relationships/#who-reported-a-value-and-what-it-is-about)).
 
+The service's list of those things has a shorter window of its own, `unmatched_record_days`, 7 by default and
+at least 2. A thing not heard for that long leaves the list. Its history stays for the windows above. A thing
+with nothing stored is removed entirely.
+
 A change to a window takes effect at the next pass.
 
 A metric or property type can keep its own window, overriding its lane's: keep a busy probe metric
@@ -119,6 +124,9 @@ omniglass metric-type setRetention tcp-connect-time --days 3
 omniglass property-type setRetention endpoint-reachable --days 365
 omniglass metric-type setRetention tcp-connect-time --days null    # back to metric_days
 ```
+
+Setting one takes the type's own update permission (`metric_type:update` or `property_type:update`), plus
+`platform:update` from a grant over the whole install, since the window applies to every location.
 
 The type's window shows as `retention_days` on `omniglass metric-type get`. A property type keeps the
 floor above (its latest value per series is never removed); a metric type keeps every reading inside
@@ -194,8 +202,7 @@ The numbers in a warning or a refusal describe the whole install, so only someon
 site, gets a warning that names the queue alone and a refusal that says the deployment is at its plan
 limit, naming the limit and the queue but no number. And a write that person may not make at all is
 refused for that first, before any capacity check, so the plan limit never answers in place of their
-access. The setting is empty by default. It is a platform setting, changed with `settings:update` and
-`platform:update`.
+access. The setting is empty by default. It is a platform setting, changed like any other on this page.
 
 ## Limits today
 

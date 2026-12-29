@@ -1,4 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, useContext } from "solid-js";
+import { hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { useRead, revalidated } from "../lib/read";
 import Button from "./Button";
@@ -50,17 +51,22 @@ function RuleEditForm(p: { std: { namespace: string; id: string }; rule: Standar
   // binding overrides here, and sends only what the author changed.
   const catalog = useRead(catalogRuleQuery, () => [p.rule.rule_namespace, p.rule.name] as const);
   const [draft, setDraft] = createSignal<RuleDraft | null>(null);
+  // The catalog rule the draft was made from, which a save compares with (#4182).
+  let opened: typeof catalog.data;
   createEffect(
     () => (draft() === null ? catalog.data : undefined),
     (c) => {
-      if (c) setDraft(draftOf(c));
+      if (c) {
+        opened = c;
+        setDraft(draftOf(c));
+      }
     },
   );
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   async function save() {
     const d = draft();
-    const c = catalog.data;
+    const c = opened;
     if (!d || !c) return;
     const spec = specOf(d);
     if (typeof spec === "string") { setErr(spec); return; }
@@ -68,7 +74,7 @@ function RuleEditForm(p: { std: { namespace: string; id: string }; rule: Standar
     setBusy(true);
     setErr(null);
     try {
-      if (Object.keys(changed).length) await updateStandardRule(p.rule, changed);
+      if (hasChanges(changed)) await updateStandardRule(p.rule, changed);
       await p.onWritten();
       p.onClose();
     } catch (e) {

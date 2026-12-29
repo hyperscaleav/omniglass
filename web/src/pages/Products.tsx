@@ -1,4 +1,5 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
+import { changedFields, hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { Dynamic } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
@@ -148,16 +149,26 @@ function ProductBladeBody(p: { id: string }): JSX.Element {
 
   // Fill the drafts from the row as it stands; bound below, the slot runs this
   // on entering edit and again on reseed (#748).
+  // By uuid, not name (#1434): a vendor or driver the operator's row of the
+  // same name shadows stays the one this product names.
+  const fieldsOf = (r?: Product) => ({
+    label: r?.label ?? "",
+    kind: r?.kind ?? ("device" as ProductKind),
+    component_type: r?.component_type ?? "",
+    icon: r?.icon ?? "",
+    vendor_id: r?.vendor_id ?? "",
+    driver_id: r?.driver_id ?? "",
+  });
+  // The fields as the form opened, which a save compares with (#4182).
+  let opened = fieldsOf();
   const seedDrafts = () => {
-    const r = row();
-    setLabel(r?.label ?? "");
-    setKind(r?.kind ?? "device");
-    setComponentType(r?.component_type ?? "");
-    setIcon(r?.icon ?? "");
-    // By uuid, not name (#1434): a vendor or driver the operator's row of the
-    // same name shadows stays the one this product names.
-    setVendorId(r?.vendor_id ?? "");
-    setDriverId(r?.driver_id ?? "");
+    opened = fieldsOf(row());
+    setLabel(opened.label);
+    setKind(opened.kind);
+    setComponentType(opened.component_type);
+    setIcon(opened.icon);
+    setVendorId(opened.vendor_id);
+    setDriverId(opened.driver_id);
     setErr(null);
   };
 
@@ -181,19 +192,19 @@ function ProductBladeBody(p: { id: string }): JSX.Element {
     setErr(null);
     try {
       // An emptied picker ("None") and an emptied icon ride as "", the
-      // three-state string's clear (#260), never as an omitted field, which the
-      // patch reads as "unchanged" and the refetch would revert.
-      await updateProduct(r, {
+      // three-state string's clear (#260). The type rides only when the
+      // operator changed it, like every field: its picker names a type by
+      // name, which a shadowing local type of that name would otherwise take
+      // over on an unrelated save (#1434).
+      const changed = changedFields(opened, {
         label: label(),
         kind: kind(),
-        // The type rides only when the operator changed it: its picker names a
-        // type by name, which a shadowing local type of that name would take
-        // over on an unrelated save (#1434).
-        component_type: componentType() !== (r.component_type ?? "") ? componentType() : undefined,
+        component_type: componentType(),
         icon: icon(),
         vendor_id: vendorId(),
         driver_id: driverId(),
       });
+      if (hasChanges(changed)) await updateProduct(r, changed);
       await revalidated(productsQuery.key);
     } catch (e) {
       setErr(describeError(e));

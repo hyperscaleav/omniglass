@@ -95,8 +95,8 @@ func TestPlanDriverPreview(t *testing.T) {
 	if err := json.Unmarshal(task.EndpointParams, &params); err != nil || params["target"] != "10.20.4.31:80" {
 		t.Errorf("params = %s (%v)", task.EndpointParams, err)
 	}
-	outpostRows, _ := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "outpost", Verb: "preview"})
-	secretRows, _ := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "secret", Verb: "preview"})
+	outpostRows, _ := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "outpost", Verb: "preview"}, scope.Set{All: true})
+	secretRows, _ := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "secret", Verb: "preview"}, scope.Set{All: true})
 	if len(outpostRows) != 1 || !strings.Contains(string(outpostRows[0].New), "10.20.4.31:80") || len(secretRows) != 1 {
 		t.Errorf("audit: outpost %+v, secret %+v; want one preview row each", outpostRows, secretRows)
 	}
@@ -156,7 +156,7 @@ func TestPlanDriverPreviewRefuses(t *testing.T) {
 	if _, err := gw.PlanDriverPreview(ctx, "", in); !errors.Is(err, storage.ErrOutpostNotFound) {
 		t.Errorf("an unknown outpost = %v, want ErrOutpostNotFound", err)
 	}
-	if rows, _ := gw.ListAuditLog(ctx, storage.AuditFilter{Verb: "preview"}); len(rows) != 0 {
+	if rows, _ := gw.ListAuditLog(ctx, storage.AuditFilter{Verb: "preview"}, scope.Set{All: true}); len(rows) != 0 {
 		t.Errorf("refused previews wrote audit rows: %+v", rows)
 	}
 }
@@ -172,7 +172,7 @@ func TestPlanEndpointRun(t *testing.T) {
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
-	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost,
+	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.20.4.31", "login": "display-login"}, SecretRead: all, SecretBind: all, CanAdmin: true}, all)
 	if err != nil {
 		t.Fatal(err)
@@ -197,7 +197,7 @@ func TestPlanEndpointRun(t *testing.T) {
 	if !found || run.OutpostName != outpost || run.Poll != "identity" || run.Component != comp {
 		t.Errorf("run = %+v (task found %v)", run, found)
 	}
-	if rows, _ := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "endpoint", Verb: "run"}); len(rows) != 1 || rows[0].ResourceID != ep.ID {
+	if rows, _ := gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "endpoint", Verb: "run"}, scope.Set{All: true}); len(rows) != 1 || rows[0].ResourceID != ep.ID {
 		t.Errorf("run audit rows = %+v", rows)
 	}
 

@@ -1,4 +1,5 @@
 import { entityLabel } from "../lib/entities";
+import { changedFields, hasChanges } from "../lib/changes";
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { query, useSearchParams } from "@solidjs/router";
@@ -119,12 +120,15 @@ export function UserDetail(props: { id: string }) {
   let grantCancel: () => void = () => {};
 
   // Seed the profile inputs from the user when edit mode opens.
+  // The fields as the form opened, which a save compares with (#4182).
+  let opened = { username: "", label: "", email: "" };
   createEffect(() => edit.editing(), (isEditing) => {
     if (isEditing) {
       const h = p()?.person;
-      setUsername(h?.username ?? "");
-      setLabel(h?.label ?? "");
-      setEmail(h?.email ?? "");
+      opened = { username: h?.username ?? "", label: h?.label ?? "", email: h?.email ?? "" };
+      setUsername(opened.username);
+      setLabel(opened.label);
+      setEmail(opened.email);
     }
   });
 
@@ -176,13 +180,12 @@ export function UserDetail(props: { id: string }) {
     save: async () => {
       setActErr(null);
       try {
-        const h = p()?.person;
-        if (h) {
-          const patch: UpdateUser = {};
-          if (username().trim() !== h.username) patch.username = username().trim();
-          if (label().trim() !== (h.label ?? "")) patch.label = label().trim();
-          if (email().trim() !== (h.email ?? "")) patch.email = email().trim();
-          if (Object.keys(patch).length) await updateUser(props.id, patch);
+        if (p()?.person) {
+          const wire = (f: typeof opened) => ({ username: f.username.trim(), label: f.label.trim(), email: f.email.trim() });
+          const patch: UpdateUser = changedFields(wire(opened), wire({ username: username(), label: label(), email: email() }));
+          if (hasChanges(patch)) await updateUser(props.id, patch);
+          // What landed is what a retry compares with, should the grants fail.
+          Object.assign(opened, patch);
         }
         await grantCommit();
         await revalidated(USERS_KEY);
