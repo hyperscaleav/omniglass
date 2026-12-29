@@ -75,10 +75,10 @@ test.describe("a component's Relationships tab", () => {
         // The (i) in there has no row under it, so a finger opens it. Its hint is the only
         // one that showed: the row's was asked for first, so it would have come first.
         await page.getByRole("button", { name: "More about Relationship" }).tap();
-        await expect(tip).toContainText("reached through it");
+        await expect(tip).toContainText("This component gets its network from");
         const seen = await page.evaluate(() => (window as unknown as { hintsSeen: string[] }).hintsSeen);
         expect(seen).toHaveLength(1);
-        expect(seen[0]).toContain("reached through it");
+        expect(seen[0]).toContain("This component gets its network from");
         await page.getByRole("dialog").getByRole("button", { name: "Close" }).tap();
         await expect(page.getByTestId("connection-panel")).toHaveCount(0);
         await expect(tip).toHaveCount(0);
