@@ -163,9 +163,10 @@ A change that reshapes the schema and needs rows for the shape to be usable neve
   ([ADR-0087](/developer/architecture/decisions/adr-0087/)),
   `reserved_key`, which mirrors the names `writerclass` reserves, and `port_type`, the port types
   the driver spec checks a `port` against
-  ([ADR-3808](/developer/architecture/decisions/adr-3808/)). The kinds of connection and what they carry
-  (`connection_kind` and the three tables beside it) are written the same way but never deleted, since a stored
-  connection names its kind.
+  ([ADR-3808](/developer/architecture/decisions/adr-3808/)). The kinds of connection, their
+  media and their protocols (`connection_kind`, `connection_medium`, `connection_protocol`) are written the same
+  way but never deleted, since a stored connection names them. What a kind carries (`connection_kind_protocol`) is
+  held to the list. A connection keeps its own copy from when it was made.
 - **One-time data backfills** (dbmate, data only): transform existing operator rows to meet a new
   constraint, run once, and change nothing on a second run.
 

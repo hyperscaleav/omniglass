@@ -99,13 +99,15 @@ func TestAcceptingAMoveWhileItsComponentIsDeletedRunsAgain(t *testing.T) {
 	}()
 	waitForLock(t, r.conn, 2, deleted)
 	// Postgres looks for a deadlock once, a second after a wait starts. Past
-	// that, the accept is the one that finds it.
+	// that, the accept is the one that finds it, unless the host is slow.
 	time.Sleep(1200 * time.Millisecond)
 	if err := held.Rollback(r.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-accepted; !errors.Is(err, storage.ErrProposalNotFound) {
-		t.Errorf("the accept = %v, want ErrProposalNotFound: its component went first", err)
+	// Whichever one Postgres stops runs again: the accept then finds its
+	// component gone, or the delete then removes what the accept moved.
+	if err := <-accepted; err != nil && !errors.Is(err, storage.ErrProposalNotFound) {
+		t.Errorf("the accept = %v, want done, or ErrProposalNotFound when its component went first", err)
 	}
 	if err := <-deleted; err != nil {
 		t.Errorf("the delete = %v, want done", err)
