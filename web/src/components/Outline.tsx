@@ -1,3 +1,4 @@
+import Button from "./Button";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { Dynamic } from "@solidjs/web";
 import Popover from "./ui/Popover";
@@ -384,6 +385,7 @@ function AddMenu(props: { name: string; targets: AddTarget[]; onAdd: (locationId
   const [open, setOpen] = createSignal(false);
   return (
     <Popover
+      changes
       open={open()}
       onOpenChange={setOpen}
       placement="bottom-end"
@@ -402,13 +404,13 @@ function AddMenu(props: { name: string; targets: AddTarget[]; onAdd: (locationId
                 <p class="truncate px-2.5 pb-1 pt-1.5 text-xs text-faint">Under {t.label}</p>
                 <For each={t.kinds}>
                   {(k) => (
-                    <button
-                      type="button"
+                    <Button
+                      intent="bare"
                       class="block w-full cursor-pointer rounded px-2.5 py-1.5 text-left text-sm hover:bg-base-content/[0.06]"
                       onClick={() => { setOpen(false); props.onAdd(t.id, k); }}
                     >
                       {KIND_LABEL[k]}
-                    </button>
+                    </Button>
                   )}
                 </For>
               </div>

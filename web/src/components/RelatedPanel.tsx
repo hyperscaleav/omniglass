@@ -133,7 +133,7 @@ export function EndPanel(props: {
           {(err) => (
             <div role="alert" data-testid="related-failed" class="flex items-center gap-2 rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">
               <span class="flex-1">Could not read what this component reports: {describeError(err())}</span>
-              <Button size="xs" icon={RefreshCw} onClick={retry}>Retry</Button>
+              <Button reads size="xs" icon={RefreshCw} onClick={retry}>Retry</Button>
             </div>
           )}
         </Show>

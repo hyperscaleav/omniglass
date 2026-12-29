@@ -92,7 +92,7 @@ export default function SelfIdentityLinks() {
                 <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
               </Show>
               <div class="flex justify-end gap-2">
-                <Button size="sm" onClick={() => setPending(null)} disabled={busy()}>Cancel</Button>
+                <Button reads size="sm" onClick={() => setPending(null)} disabled={busy()}>Cancel</Button>
                 <Button size="sm" intent={pending() === "link" ? "action" : "danger"} loading={busy()} disabled={!password()} onClick={submitPassword}>
                   {pending() === "link" ? "Continue to the provider" : "Unlink"}
                 </Button>

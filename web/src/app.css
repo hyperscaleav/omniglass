@@ -448,6 +448,12 @@ tr.og-blink > td:first-child { box-shadow: inset 3px 0 0 var(--color-primary); }
   cursor: not-allowed;
 }
 
+/* The same grey for a control that is not a .btn (a chip's X, a menu's row, #4252). */
+button[aria-disabled="true"]:not(.btn) {
+  color: color-mix(in oklab, var(--color-base-content) 35%, transparent) !important;
+  cursor: not-allowed;
+}
+
 /* A tip for a button in a column of them (Tooltip's `through`): the pointer goes
    through the card and the box that places it, to the row underneath. */
 [data-popper-positioner]:has(> .tip-through),

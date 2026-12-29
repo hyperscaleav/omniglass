@@ -78,12 +78,12 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
       <div class={["flex h-14 items-center gap-2", { "justify-center": props.collapsed, "justify-between px-4 pr-2": !props.collapsed }]}>
         <Show when={!props.collapsed} fallback={<BrandMark />}><Lockup /></Show>
         <Show when={!props.collapsed}>
-          <Button square icon={PanelLeft} onClick={props.onToggle} title={props.drawer ? "Close navigation" : "Collapse"} label={props.drawer ? "Close navigation" : "Toggle sidebar"} class="text-faint" />
+          <Button reads square icon={PanelLeft} onClick={props.onToggle} title={props.drawer ? "Close navigation" : "Collapse"} label={props.drawer ? "Close navigation" : "Toggle sidebar"} class="text-faint" />
         </Show>
       </div>
       <Show when={props.collapsed}>
         <div class="flex justify-center pb-1">
-          <Button square icon={PanelLeft} onClick={props.onToggle} title="Expand" label="Toggle sidebar" class="text-faint" />
+          <Button reads square icon={PanelLeft} onClick={props.onToggle} title="Expand" label="Toggle sidebar" class="text-faint" />
         </div>
       </Show>
 
@@ -132,7 +132,7 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
             </Show>
           </Tooltip>
           <Show when={!props.collapsed}>
-            <Button
+            <Button reads
               square
               icon={LogOut}
               title="Sign out"
