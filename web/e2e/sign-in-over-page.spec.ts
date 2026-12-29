@@ -1,4 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { test, expect } from "./lib/test";
 import { gotoSettled, signIn } from "./drive.mjs";
 
 // A session that ends while somebody is typing asks them to sign in over the
