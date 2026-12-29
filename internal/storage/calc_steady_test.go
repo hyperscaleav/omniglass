@@ -1,9 +1,11 @@
 package storage_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/db"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -364,6 +366,15 @@ func TestACalculatedValueSaysWhereItStands(t *testing.T) {
 				if s := standing(tier, map[string]string{"component": r.ids["m1"], "system": sys}[tier]); s.Problem != "" || s.At == nil {
 					t.Errorf("%s over a closed window: %+v, want no problem", tier, s)
 				}
+				// Just past the rollover it is waiting its turn, not overdue.
+				r.exec(`update ` + tier + `_calc_rule_state set window_due_at = now() - interval '5 seconds'`)
+				if s := standing(tier, map[string]string{"component": r.ids["m1"], "system": sys}[tier]); s.Problem != "" {
+					t.Errorf("%s seconds after the rollover: %+v, want no problem", tier, s)
+				}
+				r.exec(`update ` + tier + `_calc_rule_state set window_due_at = now() - interval '61 minutes'`)
+				if s := standing(tier, map[string]string{"component": r.ids["m1"], "system": sys}[tier]); s.Problem != storage.CalcProblemOverdue {
+					t.Errorf("%s an hour after the rollover: %+v, want overdue", tier, s)
+				}
 			}
 			r.exec(`update component_calc_rule_state set error = 'boom'`)
 			r.exec(`update system_calc_rule_state set error = 'boom'`)
@@ -516,4 +527,76 @@ func (r *evalRig) valueOf(key string) (string, storage.CalcStanding) {
 	}
 	r.t.Fatalf("no %s on the component", key)
 	return "", storage.CalcStanding{}
+}
+
+// A key that was pushed and is now another rule's output, at the same value, is
+// a new thing to its reader: it runs, and from then on by the clock.
+func TestCalcReaderOfAKeyARuleTookOverComesDue(t *testing.T) {
+	t.Parallel()
+	r := newEvalRig(t)
+	r.avgRule("reader", "avg-temp", "temp-twice")
+	r.metric("avg-temp", "", 20)
+	pl := storage.NewPipeline(r.gw, storage.PipelineOptions{})
+	tick := func() {
+		t.Helper()
+		if _, err := pl.CalcTick(r.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	due := func() int {
+		return count(t, r.conn, `select count(*) from component_calc_rule_state where rule_id = (select id from component_calc_rule where name = 'reader')
+			and window_due_at between now() + interval '20 minutes' and now() + interval '30 minutes'`)
+	}
+	tick()
+	if got := r.componentState("reader"); got != "20 missing [] stale 0" || due() != 0 {
+		t.Fatalf("over a pushed value: %s, %d due by the clock, want 20 and none", got, due())
+	}
+	r.avgRule("writer", "room-temperature", "avg-temp")
+	r.metric("room-temperature", "", 20)
+	tick()
+	tick()
+	if due() != 1 {
+		t.Error("the reader of another rule's output is not due again by the clock")
+	}
+}
+
+// State an earlier release left on a rule that reads another's output is made
+// due once by the upgrade, and no other rule's is.
+func TestTheUpgradeMakesSteadyChainsDue(t *testing.T) {
+	t.Parallel()
+	r := chain(t, "avg-temp", "max(t)", "max(x)")
+	r.temp("m1", "", 20)
+	r.drain()
+	r.drain()
+	r.exec(`update component_calc_rule_state set window_due_at = null`)
+	r.exec(`update system_calc_rule_state set window_due_at = null`)
+	raw, err := db.FS.ReadFile("migrations/20261229151500_calc_chain_due.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, _, _ := strings.Cut(string(raw), "-- migrate:down")
+	r.exec(up)
+	if got := scalar(t, r.conn, `select string_agg(name, ',' order by name) from (
+		select r.name from component_calc_rule_state s join component_calc_rule r on r.id = s.rule_id where s.window_due_at is not null
+		union all select r.name from system_calc_rule_state s join system_calc_rule r on r.id = s.rule_id where s.window_due_at is not null) x`); got != "next,sys-next" {
+		t.Errorf("due after the upgrade: %q, want the two readers", got)
+	}
+}
+
+// A row a deleted endpoint read is gone for good, as an ended one is: neither
+// makes the values worked out from the rest look wrong.
+func TestAGoneRowIsNoProblemOfACalculatedValue(t *testing.T) {
+	t.Parallel()
+	r := newEvalRig(t)
+	r.avgRule("rule", "room-temperature", "avg-temp")
+	r.metric("room-temperature", "a", 20)
+	r.drain()
+	r.exec(`update component_calc_rule_state set stale = jsonb_build_array(jsonb_build_object('key', 'room-temperature', 'component', component_id, 'instance', 'b'))`)
+	if _, calc := r.valueOf("avg-temp"); calc.Problem != storage.CalcProblemStaleInput {
+		t.Fatalf("a row that may come back: %+v, want a stale input", calc)
+	}
+	r.exec(`insert into deleted_endpoint_instance (component_id, instance, source, ended_at) values ('` + r.comp + `', 'b', 'old', now())`)
+	if _, calc := r.valueOf("avg-temp"); calc.Problem != "" {
+		t.Errorf("a row of a deleted endpoint: %+v, want no problem", calc)
+	}
 }

@@ -43,13 +43,15 @@ func (p *PG) calcStandings(ctx context.Context, ownerKind, ownerID string, lane 
 		ruleIDs[i], typeIDs[i] = r.rule, r.typeID
 	}
 	t := calcTierOf(ownerKind)
-	// A table row that has ended is gone for good, not a value to wait for, so
+	// A table row that has ended, or whose endpoint was deleted, is gone for good, not a value to wait for, so
 	// it is no problem of the values worked out from the others.
 	staleLive := `exists (select 1 from jsonb_to_recordset(s.stale) as l(component text, instance text)
-			where coalesce(l.instance, '') = '' or not exists (select 1 from endpoint e join table_instance ti on ti.endpoint_id = e.id
-				where e.component = l.component::uuid and ti.instance = l.instance and ti.ended_at is not null)
+			where coalesce(l.instance, '') = ''
 			or exists (select 1 from endpoint e join table_instance ti on ti.endpoint_id = e.id
-				where e.component = l.component::uuid and ti.instance = l.instance and ti.ended_at is null))`
+				where e.component = l.component::uuid and ti.instance = l.instance and ti.ended_at is null)
+			or not (exists (select 1 from endpoint e join table_instance ti on ti.endpoint_id = e.id
+					where e.component = l.component::uuid and ti.instance = l.instance and ti.ended_at is not null)
+				or exists (select 1 from deleted_endpoint_instance d where d.component_id = l.component::uuid and d.instance = l.instance)))`
 	rows, err := p.pool.Query(ctx, `select x.id::text, x.type_id::text, case when x.stands is not null then s.computed_at end,
 			case when s.rule_id is null then '`+CalcProblemNotRunning+`'
 			     when s.error <> '' then '`+CalcProblemFailing+`'

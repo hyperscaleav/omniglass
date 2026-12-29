@@ -374,11 +374,12 @@ const calcStaleRecheck = 5 * time.Minute
 // this, not the row's ts, says whether it still stands (#4268).
 //
 // A rule reading nothing but folds over closed spans (previous month) is due
-// again only when the span rolls over, so until then its value stands now,
-// however long ago it was computed.
+// again only when the span rolls over, so its value stands until then, however
+// long ago it was computed; from then it has the same hour as any other to be
+// worked out again.
 func calcWorkedOutSQL(t calcTier, lane rules.Lane, rule, typeID, owner string) string {
-	return `(select case when st.window_due_at > now() and not exists (select 1 from ` + t.input + ` fi where fi.rule_id = st.rule_id and fi.fold is null)
-			then now() else st.computed_at end from ` + t.state + ` st join ` + t.rule + ` wr on wr.id = st.rule_id and wr.` + calcOutputCol(lane) + ` = ` + typeID + `
+	return `(select case when st.window_due_at is not null and not exists (select 1 from ` + t.input + ` fi where fi.rule_id = st.rule_id and fi.fold is null)
+			then least(now(), st.window_due_at) else st.computed_at end from ` + t.state + ` st join ` + t.rule + ` wr on wr.id = st.rule_id and wr.` + calcOutputCol(lane) + ` = ` + typeID + `
 		where st.rule_id = ` + rule + ` and st.` + t.ownerCol + ` = ` + owner + `
 		and st.value is not null and st.error = '' and st.missing = '[]'::jsonb)`
 }
@@ -804,6 +805,10 @@ type calcOutcome struct {
 	// window, or a fold input is next due (foldDue); nil when no windowed
 	// input held a sample and the rule reads no fold.
 	windowDue *time.Time
+	// recheck is how long after this computation the rule runs again whatever
+	// lands, for one that reads another calc rule's output; 0 for any other. It
+	// is added to the database's clock, the one that says when a row is due.
+	recheck time.Duration
 	// span is the first fold input's span (in input order): its window's
 	// resolved span and the part recorded data covers; nil when the rule
 	// reads no fold.
@@ -1088,12 +1093,9 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 		}
 	}
 	if chained {
-		again := calcMarkRecheck
+		out.recheck = calcMarkRecheck
 		if len(out.stale) > 0 {
-			again = calcStaleRecheck
-		}
-		if due := time.Now().Add(again); out.windowDue == nil || due.Before(*out.windowDue) {
-			out.windowDue = &due
+			out.recheck = calcStaleRecheck
 		}
 	}
 	if len(out.missing) > 0 {
@@ -1612,7 +1614,7 @@ func recordCalcState(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner
 	t := calcTierOf(r.OwnerKind)
 	tag, err := tx.Exec(ctx, `insert into `+t.state+` (rule_id, `+owner.col()+`, computed_at, rule_version, value, missing, stale, skipped, error,
 			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through, inputs_captured_at, inputs_changed_at, inputs_print)
-		select $1::uuid, $2::uuid, now(), $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8, case when $9::bool then now() end, $10::timestamptz,
+		select $1::uuid, $2::uuid, now(), $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8, case when $9::bool then now() end, least($10::timestamptz, now() + nullif($17::interval, interval '0')),
 			$11::timestamptz, $12::timestamptz, $13::timestamptz, $14::timestamptz, $15::timestamptz, $15::timestamptz, nullif($16, '')
 		from `+string(t.ownerTable)+` o where o.id = $2::uuid and `+t.boundSQL("$1::uuid", "o")+calcMayLookBackSQL(r)+`
 		on conflict on constraint `+t.state+`_key do update set computed_at = excluded.computed_at, rule_version = excluded.rule_version,
@@ -1625,7 +1627,7 @@ func recordCalcState(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner
 			inputs_print = excluded.inputs_print
 		`,
 		r.ID, owner.id, r.Version, value, jsonList(out.missing, len(out.missing)), jsonList(out.stale, len(out.stale)),
-		jsonList(out.skipped, len(out.skipped)), out.err, out.noMembers, out.windowDue, spanStart, spanEnd, coveredFrom, coveredThrough, zeroNil(out.capturedAt), out.inputsPrint)
+		jsonList(out.skipped, len(out.skipped)), out.err, out.noMembers, out.windowDue, spanStart, spanEnd, coveredFrom, coveredThrough, zeroNil(out.capturedAt), out.inputsPrint, out.recheck)
 	if err != nil {
 		return false, fmt.Errorf("storage: record calc state: %w", err)
 	}
