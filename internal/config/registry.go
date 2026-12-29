@@ -157,6 +157,10 @@ var Registry = []Var{
 		Doc: "the docker CLI's config directory, where omniglass lab run reads the current context and the context store"},
 	{Key: "OMNIGLASS_LAB_IMAGE", Scope: "cli",
 		Doc: "the omniglass image omniglass lab run runs when --image is omitted; one that is not the binary's own build is warned about"},
+	{Key: "OMNIGLASS_LAB_OWNER_PASSWORD", Scope: "cli",
+		Doc: "the password omniglass lab run gives the lab's owner on every start, in place of the well-known one, for a lab other people can reach; everyone the lab seeds with the shared password then gets a random one. It meets the platform's password rules, is never printed, and set but empty is refused; unset means the well-known login"},
+	{Key: "OMNIGLASS_LAB_OWNER_PASSWORD_HASH", Scope: "cli",
+		Doc: "set by omniglass lab run for its seed one-off: a hash of OMNIGLASS_LAB_OWNER_PASSWORD, never set by hand"},
 	{Key: "OMNIGLASS_LAB_OUTPOST_TOKEN_HASH", Scope: "cli",
 		Doc: "set by omniglass lab run for its seed one-off: the hash of the outpost token it minted for this run, never set by hand"},
 	{Key: "OMNIGLASS_LAB_SITE_OUTPOST_TOKEN_HASHES", Scope: "cli",
@@ -196,6 +200,14 @@ func Get(key string) string {
 		panic(fmt.Sprintf("config: env var %s read without a Registry entry; declare it in internal/config/registry.go", key))
 	}
 	return os.Getenv(key)
+}
+
+// Lookup reads a declared variable as Get does, and says whether it is set at
+// all, for a reader that must tell an empty value from none.
+func Lookup(key string) (string, bool) {
+	v := Get(key)
+	_, ok := os.LookupEnv(key)
+	return v, ok
 }
 
 // declared reports whether key is covered by the Registry: an exact entry,

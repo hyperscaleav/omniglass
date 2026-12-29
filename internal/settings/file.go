@@ -43,6 +43,16 @@ func LoadFile(path string) (Doc, error) {
 	return doc, nil
 }
 
+// FileLines finds the line a name is written on in the settings file at path,
+// by the names down to it; 0 when it cannot tell.
+func FileLines(path string) func(...string) int {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return func(...string) int { return 0 }
+	}
+	return keyLines(b)
+}
+
 // parseFile is the pure half of LoadFile: the document, or what is wrong.
 func parseFile(b []byte) (Doc, []string) {
 	top, problem := readDocument(b)

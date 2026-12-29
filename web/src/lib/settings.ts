@@ -1,5 +1,5 @@
 import { query } from "@solidjs/router";
-import { api } from "../api/client";
+import { api, orMessage } from "../api/client";
 import { revalidated, useRead } from "./read";
 
 // The settings data layer: thin typed wrappers over the generated client for the
@@ -71,7 +71,7 @@ export function useSettingsMe() {
 // the read (and /settings/me, since a client-visible change re-themes the SPA). A
 // null value on a key restores that one key to the lower layer.
 export function usePatchNamespace() {
-  return async (
+  return orMessage(async (
     namespace: string,
     patch: Record<string, unknown>,
   ): Promise<{ ok: true } | { ok: false; message: string }> => {
@@ -83,13 +83,13 @@ export function usePatchNamespace() {
     await revalidated(settingsQuery.key);
     await revalidated(settingsMeQuery.key);
     return { ok: true };
-  };
+  });
 }
 
 // useRestoreNamespace drops a namespace's platform override, restoring the env layer,
 // the file layer and the declared defaults, then invalidates the read and /settings/me.
 export function useRestoreNamespace() {
-  return async (namespace: string): Promise<{ ok: true } | { ok: false; message: string }> => {
+  return orMessage(async (namespace: string): Promise<{ ok: true } | { ok: false; message: string }> => {
     const { error, response } = await api.DELETE("/settings/{namespace}", {
       params: { path: { namespace } },
     });
@@ -97,17 +97,17 @@ export function useRestoreNamespace() {
     await revalidated(settingsQuery.key);
     await revalidated(settingsMeQuery.key);
     return { ok: true };
-  };
+  });
 }
 
 // useRestoreAllDefaults removes every platform override (a factory reset), then
 // invalidates the read and /settings/me.
 export function useRestoreAllDefaults() {
-  return async (): Promise<{ ok: true } | { ok: false; message: string }> => {
+  return orMessage(async (): Promise<{ ok: true } | { ok: false; message: string }> => {
     const { error, response } = await api.POST("/settings:restoreDefaults");
     if (error) return { ok: false, message: writeErrorMessage(response.status, "Could not restore defaults.") };
     await revalidated(settingsQuery.key);
     await revalidated(settingsMeQuery.key);
     return { ok: true };
-  };
+  });
 }

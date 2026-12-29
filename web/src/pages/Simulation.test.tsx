@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
+import { clearToasts, toasts } from "../lib/toast";
 import { cleanup, fireEvent, render, screen, waitFor, within, renderRoutes } from "../testing/render";
 import { revalidated, useRead } from "../lib/read";
 import Simulation from "./Simulation";
@@ -1430,6 +1431,20 @@ describe("the fault chip on the component's page", () => {
     stubFetch({ [`GET /components/${DSP}/simulation`]: { simulated: false, connected: false, impairments: { available: false } } });
     await mount(() => <SimFaultChipFor componentId={DSP} />);
     expect(screen.queryByTestId("sim-fault-chip")).toBeNull();
+  });
+
+  it("does not say clearing failed when the change got no answer (#4212)", async () => {
+    clearToasts();
+    stubFetch({
+      [`GET /components/${DISPLAY}/simulation`]: withSurface(simRow(DISPLAY, "display-1", 7, { faults: [poweredOff] })),
+      [fireUrl]: () => Promise.reject(new TypeError("Failed to fetch")),
+    });
+    await mount(() => <SimFaultChipFor componentId={DISPLAY} name="display-1" />);
+    await seedSurface(simRow(DISPLAY, "display-1", 7, { faults: [poweredOff] }));
+    const chip = await screen.findByTestId("sim-fault-chip");
+    fireEvent.click(within(chip).getByRole("button", { name: /Clear the fault/ }));
+    await waitFor(() => expect(toasts().map((t) => t.title)).toEqual(["No answer. It may have worked."]));
+    clearToasts();
   });
 
   it.each([["a viewer", viewer], ["an operator of another location", localOperator]] as const)("shows %s the fault and no clear", async (_who, me) => {

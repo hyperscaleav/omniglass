@@ -1,3 +1,4 @@
+import { mayHaveLanded, NO_ANSWER } from "../api/client";
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useRead } from "../lib/read";
@@ -47,7 +48,7 @@ export default function SimFaultMenu(props: {
     try {
       await applyFaultSteps(props.componentId, a.steps);
     } catch (e) {
-      pushToast({ tone: "error", title: `${a.label} failed`, body: () => <>{describeError(e)}</> });
+      pushToast({ tone: "error", title: mayHaveLanded(e) ? NO_ANSWER : `${a.label} failed`, body: () => <>{describeError(e)}</> });
     } finally {
       setBusy(null);
     }

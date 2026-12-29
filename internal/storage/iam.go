@@ -630,6 +630,38 @@ func (p *PG) guestOnly(ctx context.Context, userID string) bool {
 	return rbac.GuestOnly(roles)
 }
 
+// PeopleWithPassword is the usernames of everyone whose password is the given
+// one, in name order. It is the trusted lane's (a lab's seed, #4375), to find
+// who still has a password the lab gave out. It compares hashes and is no
+// sign-in: it counts no failed attempt, and sees a locked account's too.
+func (p *PG) PeopleWithPassword(ctx context.Context, password string) ([]string, error) {
+	rows, err := p.pool.Query(ctx, `
+		select h.username, c.secret_hash
+		from person h
+		join credential c on c.user_id = h.user_id and c.kind = 'password'
+		order by h.username`)
+	if err != nil {
+		return nil, fmt.Errorf("storage: people with password: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var username string
+		var encoded []byte
+		if err := rows.Scan(&username, &encoded); err != nil {
+			return nil, fmt.Errorf("storage: people with password: %w", err)
+		}
+		ok, err := auth.VerifyPassword(password, string(encoded))
+		if err != nil {
+			return nil, fmt.Errorf("storage: verify %s's password: %w", username, err)
+		}
+		if ok {
+			out = append(out, username)
+		}
+	}
+	return out, rows.Err()
+}
+
 // SetPassword installs or replaces the password credential for a human, returning
 // false if no such username exists. The caller passes the PHC-encoded argon2id
 // hash; cleartext never reaches storage.

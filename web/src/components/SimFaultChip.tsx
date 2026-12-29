@@ -1,3 +1,4 @@
+import { mayHaveLanded, NO_ANSWER } from "../api/client";
 import { Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useRead, setRead } from "../lib/read";
@@ -47,7 +48,7 @@ export default function SimFaultChip(props: {
       const left = skippedRestores(surfaces, held);
       if (left.length) pushToast({ tone: "warning", title: "Some values could not be set back", body: () => <>No route accepts the default for {left.join(", ")}.</> });
     } catch (e) {
-      pushToast({ tone: "error", title: `Could not clear the fault on ${props.name ?? "the component"}`, body: () => <>{describeError(e)}</> });
+      pushToast({ tone: "error", title: mayHaveLanded(e) ? NO_ANSWER : `Could not clear the fault on ${props.name ?? "the component"}`, body: () => <>{describeError(e)}</> });
     } finally {
       setBusy(false);
     }

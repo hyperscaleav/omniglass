@@ -16,7 +16,7 @@
     {
       "name": "seed",
       "image": "omniglass",
-      "command": "lab seed --scenario corporate --systems 20 --user dev --password dev --scene training --omnibot-replay training --keep",
+      "command": "lab seed --scenario corporate --systems 20 --user dev --scene training --omnibot-replay training --keep",
       "user": "the image's (nonroot)",
       "caps": [],
       "sysctls": [],

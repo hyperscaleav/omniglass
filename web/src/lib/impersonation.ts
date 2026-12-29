@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import { query } from "@solidjs/router";
-import { api, getToken, setToken, clearToken, throughGate } from "../api/client";
+import { api, getToken, setToken, clearToken, throughGate, mayHaveLanded } from "../api/client";
 import { NOBODY, closePage, loadFresh, pagePerson, share, signOut } from "./session_gate";
 
 // The impersonation client: an admin views/acts as another user. The server
@@ -47,15 +47,20 @@ export const dismissEnded = () => setEndedAs(null);
 // impersonate starts a view-as / act-as session as the target user: it mints
 // the token, saves the real admin token, swaps to the impersonation token, and
 // refetches everything so the app renders as the target.
-export async function impersonate(
+export const impersonate = async (
   id: string,
   targetName: string,
   mode: "view_as" | "act_as",
-): Promise<{ ok: true } | { ok: false; message: string }> {
-  const { data, error, response } = await api.POST("/users/{id}:impersonate", {
-    params: { path: { id } },
-    body: { mode },
-  });
+): Promise<{ ok: true } | { ok: false; message: string }> => {
+  let reply;
+  try {
+    reply = await api.POST("/users/{id}:impersonate", { params: { path: { id } }, body: { mode } });
+  } catch (e) {
+    if (!mayHaveLanded(e)) throw e;
+    // There is no token to act with, so nothing started for this page.
+    return { ok: false, message: `The server could not be reached. ${mode === "view_as" ? "View as" : "Act as"} did not start. Try again.` };
+  }
+  const { data, error, response } = reply;
   if (error || !data?.token) {
     if (response.status === 403) return { ok: false, message: "You cannot impersonate this user (it exceeds your authority)." };
     if (response.status === 422) return { ok: false, message: "You cannot impersonate yourself." };
@@ -83,7 +88,7 @@ export async function impersonate(
   // acting-as banner survives the reload (it rehydrates from localStorage).
   reboot();
   return { ok: true };
-}
+};
 
 // stopImpersonating ends the session server-side and restores the real admin
 // token, then reboots so the app returns to the admin's own view. When the server

@@ -189,6 +189,7 @@ func (h *harness) bringUpScale(ctx context.Context, cfg ScaleConfig) (func() err
 	ready := filepath.Join(dir, "lab.env")
 	h.say("bringing up the scale lab: %s at %d systems", cfg.Scenario, cfg.Systems)
 	cmd := exec.Command(cfg.Binary, scaleRunArgs(cfg, ready, os.Getpid())...)
+	cmd.Env = labEnviron(os.Environ())
 	cmd.Stdout, cmd.Stderr = cfg.LabLog, cfg.LabLog
 	if err := cmd.Start(); err != nil {
 		_ = os.RemoveAll(dir)
