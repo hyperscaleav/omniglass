@@ -164,6 +164,9 @@ func TestComponentDependencyHostWidensRebootHold(t *testing.T) {
 	if want := sorted(codecAPI, panelAPI); !slices.Equal(d.HoldEndpoints, want) {
 		t.Fatalf("reboot hold set = %v, want the codec's and the hosted panel's in-band endpoints %v", d.HoldEndpoints, want)
 	}
+	if d.HoldReason != "reboot" {
+		t.Errorf("a reboot's hold reason = %q, want reboot", d.HoldReason)
+	}
 }
 
 // outletProtoSpec is a PDU's driver: one binding for the outlet-cycle power
@@ -175,7 +178,7 @@ const outletProtoSpec = `{
 	"commands": [{"command_type": "outlet-cycle", "request": {"line": "CYCLE"}}]
 }`
 
-// TestComponentDependencyPowerCommandHoldsFedComponent pins the power edge:
+// TestComponentDependencyPowerCommandHoldsFedComponent pins the power cord:
 // a command type marked with power_outlet_param, issued on a PDU with the
 // outlet in its params, holds every endpoint of the component fed from that
 // outlet (its BMC loses power too), never the PDU's own and never a
@@ -208,8 +211,8 @@ func TestComponentDependencyPowerCommandHoldsFedComponent(t *testing.T) {
 		t.Fatalf("issue outlet-cycle: %v", err)
 	}
 	d := f.delivery(t, "outlet-cycle")
-	if !d.Disruptive || d.QuietSeconds != 10 || d.HoldSeconds != 120 {
-		t.Errorf("delivery = %+v, want disruptive with quiet 10 and hold 120", d)
+	if !d.Disruptive || d.QuietSeconds != 10 || d.HoldSeconds != 120 || d.HoldReason != "power" {
+		t.Errorf("delivery = %+v, want disruptive with quiet 10, hold 120 and the reason power", d)
 	}
 	if want := sorted(ampAPI, ampBMC); !slices.Equal(d.HoldEndpoints, want) {
 		t.Fatalf("power hold set = %v, want every endpoint of the amp on outlet 2 %v", d.HoldEndpoints, want)

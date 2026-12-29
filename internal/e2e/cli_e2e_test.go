@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -150,8 +151,8 @@ func TestCLIEndToEnd(t *testing.T) {
 		t.Fatalf("healthz exit %d:\n%s", code, out)
 	}
 
-	// Component dependencies (#1648): the generated commands record a codec
-	// fed from a PDU's outlet, list it from the codec's side, and remove it.
+	// Connections (#4165): the generated commands record a codec fed from a
+	// PDU's outlet, list it from the codec's side, and end it.
 	// The test mints its own product rather than borrow a seeded SKU.
 	if out, code := cli("product", "create", "--name", "cli-dep-box", "--label", "CLI dependency box",
 		"--kind", "device", "--component-type", "generic-device"); code != 0 {
@@ -162,20 +163,28 @@ func TestCLIEndToEnd(t *testing.T) {
 			t.Fatalf("component create %s exit %d:\n%s", name, code, out)
 		}
 	}
-	if out, code := cli("component", "dependency", "create", "codec-1", "--upstream", "pdu-1", "--kind", "power", "--outlet", "3"); code != 0 || !strings.Contains(out, `"outlet": "3"`) {
-		t.Fatalf("component dependency create exit %d:\n%s", code, out)
+	cord := []string{"relationship", "create", "--type", "connection", "--kind", "power-cord", "--upstream", "pdu-1", "--downstream-kind", "component", "--downstream", "codec-1"}
+	if out, code := cli(cord...); code == 0 {
+		t.Fatalf("a power cord with no outlet should fail, got exit 0:\n%s", out)
 	}
-	if out, code := cli("component", "dependency", "create", "codec-1", "--upstream", "pdu-1", "--kind", "power"); code == 0 {
-		t.Fatalf("a power dependency with no outlet should fail, got exit 0:\n%s", out)
+	out, code := cli(append(cord, "--upstream-port", "3")...)
+	if code != 0 || !strings.Contains(out, `"upstream_port": "3"`) {
+		t.Fatalf("relationship create exit %d:\n%s", code, out)
 	}
-	if out, code := cli("component", "dependency", "list", "codec-1"); code != 0 || !strings.Contains(out, `"upstream": "pdu-1"`) {
-		t.Fatalf("component dependency list exit %d:\n%s", code, out)
+	var made struct {
+		ID string `json:"id"`
 	}
-	if out, code := cli("component", "dependency", "delete", "codec-1", "power", "pdu-1"); code != 0 {
-		t.Fatalf("component dependency delete exit %d:\n%s", code, out)
+	if err := json.Unmarshal([]byte(out), &made); err != nil {
+		t.Fatalf("decode %s: %v", out, err)
 	}
-	if out, code := cli("component", "dependency", "list", "codec-1"); code != 0 || strings.Contains(out, `"upstream": "pdu-1"`) {
-		t.Fatalf("component dependency list after delete exit %d:\n%s", code, out)
+	if out, code := cli("component", "relationships", "codec-1"); code != 0 || !strings.Contains(out, `"upstream": "pdu-1"`) {
+		t.Fatalf("component relationships exit %d:\n%s", code, out)
+	}
+	if out, code := cli("relationship", "delete", made.ID); code != 0 {
+		t.Fatalf("relationship delete exit %d:\n%s", code, out)
+	}
+	if out, code := cli("component", "relationships", "codec-1"); code != 0 || strings.Contains(out, `"upstream": "pdu-1"`) {
+		t.Fatalf("component relationships after the end exit %d:\n%s", code, out)
 	}
 
 	// Delete the leaf, then it is gone (a second get fails).

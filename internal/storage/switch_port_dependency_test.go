@@ -17,7 +17,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
-// A switch port is a path dependency (#2875): a path edge names the port of
+// A switch port is a network link (#2875): a network link names the port of
 // the switch the component hangs off, the port's link as the switch reports
 // it explains the component, and the switch's LLDP neighbor and forwarding
 // tables propose such edges for an operator to accept or dismiss, never

@@ -18,7 +18,7 @@ import (
 
 // Every write that changes what OutpostWorklist serves, beyond the endpoint
 // writes, announces the outposts it touched (#1997): a secret an endpoint's
-// inputs resolve, a path edge, the platform report window, and a move or a
+// inputs resolve, a network link, the platform report window, and a move or a
 // rename that changes which secret or which upstream name a task carries.
 // Skipped under -short.
 
@@ -220,17 +220,17 @@ func TestWorklistWritersPathEdges(t *testing.T) {
 	}
 	expectChanges(t, f.changes, "a second amp-b endpoint", "edge-a")
 
-	// A path edge rides the dependent's tasks on the outposts the upstream shares.
+	// A network link rides the dependent's tasks on the outposts the upstream shares.
 	if _, err := storagetest.Connect(ctx, gw, "", "amp-a", storagetest.Link{Upstream: "amp-b", Kind: connection.KindNetworkLink}, all); err != nil {
 		t.Fatal(err)
 	}
-	expectChanges(t, f.changes, "a path edge add", "edge-a")
+	expectChanges(t, f.changes, "a network link add", "edge-a")
 
 	// amp-c's outpost holds no amp-b endpoint, so its worklist is unchanged.
 	if _, err := storagetest.Connect(ctx, gw, "", "amp-c", storagetest.Link{Upstream: "amp-b", Kind: connection.KindNetworkLink}, all); err != nil {
 		t.Fatal(err)
 	}
-	f.quiet(t, "a path edge with no shared outpost")
+	f.quiet(t, "a network link with no shared outpost")
 
 	// The upstream's name rides the dependent's worklist too.
 	if _, err := gw.RenameComponent(ctx, "", "amp-b", "amp-b2", all, all, false); err != nil {
@@ -241,7 +241,7 @@ func TestWorklistWritersPathEdges(t *testing.T) {
 	if err := storagetest.Disconnect(ctx, gw, "", "amp-a", connection.KindNetworkLink, "amp-b2", all); err != nil {
 		t.Fatal(err)
 	}
-	expectChanges(t, f.changes, "a path edge delete", "edge-a")
+	expectChanges(t, f.changes, "a network link delete", "edge-a")
 
 	// A host edge, and a rename with no path dependents, change no worklist.
 	if _, err := storagetest.Connect(ctx, gw, "", "amp-a", storagetest.Link{Upstream: "amp-c", Kind: storage.DependencyHost}, all); err != nil {
@@ -257,7 +257,7 @@ func TestWorklistWritersPathEdges(t *testing.T) {
 	if _, err := storagetest.Connect(ctx, gw, "", "amp-a", storagetest.Link{Upstream: "amp-a", Kind: connection.KindNetworkLink}, all); err == nil {
 		t.Fatal("a self edge was accepted")
 	}
-	f.quiet(t, "a refused path edge")
+	f.quiet(t, "a refused network link")
 }
 
 func TestWorklistWritersReportWindow(t *testing.T) {

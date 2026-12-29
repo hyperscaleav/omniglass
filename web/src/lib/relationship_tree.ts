@@ -1,6 +1,6 @@
 import type { Approval } from "./approvals";
 import type { Dependencies, Proposal } from "./dependencies";
-import { DEPENDENCY_WORDS, joinRows, joinedOn, joinedWords, type Joined } from "./joined";
+import { joinRows, joinedBy, joinedWords, type Joined } from "./joined";
 import { buildPredicate, type Chip, type FilterKey } from "./predicate";
 import type { Relationship, SubjectKind } from "./relationships";
 import { whatItIs, type UnmatchedRecord } from "./service_records";
@@ -42,7 +42,7 @@ export type GridSource = {
   unmatched?: UnmatchedRecord[];
 };
 
-const BARE = { on: "", relies: false, record: "", through: "" };
+const BARE = { on: "", cable: "", carries: "", relies: false, record: "", through: "" };
 
 function linkedRow(j: Joined): GridRow {
   return { ...j, state: "linked", kind: j.other.kind === "system" ? "system" : "component" };
@@ -60,7 +60,7 @@ function approvalRow(a: Approval, page: { kind: SubjectKind; id: string }): Grid
   return { ...base, verb: "managed by", relies: true, kind: "component", other: a.upstream, choice: page.id };
 }
 
-// A dependency discovery proposes, from this page's side.
+// A connection discovery proposes, from this page's side.
 function proposalRow(p: Proposal, id: string): GridRow {
   const up = p.component_id === id;
   return {
@@ -69,8 +69,7 @@ function proposalRow(p: Proposal, id: string): GridRow {
     state: "pending",
     kind: "component",
     other: up ? { kind: "component", id: p.upstream_id, name: p.upstream } : { kind: "component", id: p.component_id, name: p.component },
-    ...DEPENDENCY_WORDS[p.kind][up ? "up" : "down"],
-    on: joinedOn(p),
+    ...joinedBy(p.kind, up ? "up" : "down", p.upstream_port),
     relies: up,
     proposal: p,
   };
@@ -101,7 +100,8 @@ export function gridRows(s: GridSource): GridRow[] {
 
 // A row as the list shows it. label is what its name reads. health is undefined when
 // the reader may not read it, and "unknown" when nothing has observed the thing.
-export type ShownRow = GridRow & { label: string; where: string; health?: string };
+// also is the other systems a component is in, beside the one where says.
+export type ShownRow = GridRow & { label: string; where: string; health?: string; also?: string[] };
 
 const byText = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const RANK: Record<GridState, number> = { pending: 0, unmatched: 1, linked: 2 };
@@ -218,7 +218,7 @@ const statuses = (r: ShownRow): string[] => (r.state === "linked" ? ["linked", .
 const distinct = (all: (string | undefined)[]) => [...new Set(all.filter((x): x is string => !!x))].sort();
 const texts = (r: ShownRow): string[] => {
   const u = r.unmatched;
-  return distinct([r.label, r.other?.name, r.what, r.record, joinedWords(r), r.approval?.matched_on.value, u?.key, u?.match?.matched_on.value, ...(u ? whatItIs(u) : []), ...(r.approval?.choices ?? []).flatMap((c) => [c.name, c.label])]);
+  return distinct([r.label, r.other?.name, r.what, r.record, joinedWords(r), r.cable, r.carries, r.approval?.matched_on.value, u?.key, u?.match?.matched_on.value, ...(u ? whatItIs(u) : []), ...(r.approval?.choices ?? []).flatMap((c) => [c.name, c.label])]);
 };
 
 // What the chips filter on. A plain word is looked for in all a row says of itself.

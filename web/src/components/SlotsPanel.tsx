@@ -127,7 +127,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
   const links = useRead(subjectRelationshipsQuery, () => (assigns() ? (["system", props.system] as const) : false));
   const linked = createMemo<Set<string> | undefined>(() => {
     if (!links.data || links.error) return undefined;
-    return new Set(links.data.relationships.filter((r) => r.type === "manages" && r.upstream_kind === "component" && r.downstream_kind === "system" && !r.ended_at).map((r) => r.upstream_id));
+    return new Set(links.data.relationships.filter((r) => r.type === "manages" && r.upstream_kind === "component" && r.downstream_kind === "system" && !r.ended_at).map((r) => r.upstream_id ?? ""));
   });
   const catalog = (): FitCatalog => ({ types: types.data, products: products.data });
   // The health read carries the occupancy-aware arithmetic (short, spare,

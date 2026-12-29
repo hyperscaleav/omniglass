@@ -119,15 +119,14 @@ describe("lines that would read the same", () => {
   });
 });
 
-// A later phase adds power, connection, host and signal relationships, which join
-// two things and carry no data. Rows of those types must not show an undefined
+// A connection joins two things and carries no data. Its row must not show an undefined
 // record, or open a panel framed as what a managing component reports.
 describe("a type that carries no data", () => {
   const joined = (type: string, over: Partial<Relationship> = {}) =>
     rel({ id: uuidFor(`x-${type}`), type, key: undefined, value: undefined, upstream_instance: undefined, upstream_verb: "powers", downstream_verb: "powered by", comes_through: [], ...over } as Partial<Relationship>);
 
-  it.each(["power", "connection", "host", "signal"])("says no record and opens nothing for a %s row", (type) => {
-    const row = panelRow(joined(type), "component", CODEC);
+  it("says no record and opens nothing for a connection", () => {
+    const row = panelRow(joined("connection"), "component", CODEC);
     expect(row.instance).toBe("");
     expect(sentence(row)).toBe("Powered by ucc-platform");
     expect(instanceTip(row)).toBeUndefined();
@@ -140,7 +139,7 @@ describe("a type that carries no data", () => {
   });
 
   it("frames a thing joined both ways as what the managing component reports: only the relationships that carry data", () => {
-    const end = groupByEnd([panelRow(rel(), "component", CODEC), panelRow(joined("power"), "component", CODEC)])[0];
+    const end = groupByEnd([panelRow(rel(), "component", CODEC), panelRow(joined("connection"), "component", CODEC)])[0];
     expect(endCarriesData(end)).toBe(true);
     expect(dataEnd(end)!.rows.map((r) => r.rel.type)).toEqual(["manages"]);
   });

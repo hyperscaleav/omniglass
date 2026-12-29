@@ -4606,9 +4606,18 @@
       "name": "ended_at",
       "type": "timestamp with time zone",
       "nullable": true
+     },
+     {
+      "name": "by",
+      "type": "text",
+      "nullable": false
      }
     ],
     "checks": [
+     {
+      "name": "connection_relationship_by_check",
+      "expr": "CHECK ((by = ANY (ARRAY['hand'::text, 'proposal'::text, 'match'::text, 'derived'::text, 'seed'::text])))"
+     },
      {
       "name": "connection_relationship_ended_check",
       "expr": "CHECK ((ended_at \u003e= created_at))"

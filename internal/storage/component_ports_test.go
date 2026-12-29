@@ -201,7 +201,7 @@ func TestAPortNamesWhatIsPluggedInAndItsSystemOnlyAsFarAsTheReaderReads(t *testi
 		}
 		return strings.Join(out, ",")
 	}
-	if got := ends(ports[1]); got != "cam-a|Camera|Room A|path" {
+	if got := ends(ports[1]); got != "cam-a|Camera|Room A|network-link" {
 		t.Fatalf("ge2 plugged in = %q, want cam-a in Room A", got)
 	}
 	if got := ends(ports[2]); got != "cam-b|Camera|Room B|path" {

@@ -42,7 +42,7 @@ func TestSetOutletHoldsWhatTheOutletFeedsOnlyWhenItCutsIt(t *testing.T) {
 			t.Errorf("set-outlet %s issued at instance %q, want 2", tc.state, cmd.Instance)
 		}
 		d := f.deliveryOf(t, cmd.ID)
-		if tc.holds == nil && (d.Disruptive || len(d.HoldEndpoints) != 0) {
+		if tc.holds == nil && (d.Disruptive || d.HoldReason != "" || len(d.HoldEndpoints) != 0) {
 			t.Errorf("set-outlet on delivery = %+v, want holding nothing", d)
 		}
 		if tc.holds != nil && (!d.Disruptive || d.QuietSeconds <= 0 || !slices.Equal(d.HoldEndpoints, tc.holds)) {

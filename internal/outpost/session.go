@@ -1090,7 +1090,7 @@ func (m *sessionManager) nextHoldExpiry() (time.Time, bool) {
 
 // observe takes each endpoint's fingerprint and published rejection off the
 // worklist: a gate under another fingerprint lifts, one carried back from
-// before a restart is adopted. The path dependencies it carries (#1652) are
+// before a restart is adopted. The network links it carries (#1652) are
 // the gates' topology, taken before the endpoints that left are dropped, so an
 // adopted upstream reason is derived against them.
 func (m *sessionManager) observe(tasks []collection.TaskSpec) {
@@ -1136,7 +1136,7 @@ func (m *sessionManager) observe(tasks []collection.TaskSpec) {
 	m.settle()
 }
 
-// topologyOf is the path dependencies a worklist carries (#1652): each
+// topologyOf is the network links a worklist carries (#1652): each
 // endpoint's component, its path upstreams, and whether it has a probe (a
 // task that is not a baked poll) to wait for once its upstream opens. Only a
 // dependent's task carries its component; an upstream's is read off the edge

@@ -30,7 +30,7 @@ test.describe("a component's Relationships tab", () => {
       // With something it relies on, the tab has a list to filter (#4036).
       const up = await page.request.post("/api/v1/components", { data: { name: `e2e-dep-up-${Date.now()}`, product: "generic-device" } });
       expect(up.ok()).toBeTruthy();
-      expect((await page.request.post(`/api/v1/components/${id}/dependencies`, { data: { upstream: (await up.json()).id, kind: "path" } })).ok()).toBeTruthy();
+      expect((await page.request.post("/api/v1/relationships", { data: { type: "connection", kind: "network-link", upstream: (await up.json()).id, downstream_kind: "component", downstream: id } })).ok()).toBeTruthy();
       await page.goto(`/web/components/${id}?tab=relationships`);
 
       const add = page.getByRole("button", { name: "Add relationship" });
@@ -47,7 +47,7 @@ test.describe("a component's Relationships tab", () => {
       };
       await inside(filter, add);
       // How the two are joined is in sight without scrolling sideways.
-      const how = (await card.getByText("path through", { exact: true }).filter({ visible: true }).boundingBox())!;
+      const how = (await card.getByText("connected to", { exact: true }).filter({ visible: true }).boundingBox())!;
       const box = (await card.boundingBox())!;
       expect(how.x + how.width).toBeLessThanOrEqual(box.x + box.width);
       if (view.oneLine) {
@@ -71,7 +71,7 @@ test.describe("a component's Relationships tab", () => {
           }).observe(document.body, { childList: true, subtree: true });
         });
         await card.getByRole("row").getByText("unknown", { exact: true }).tap();
-        await expect(page.getByTestId("dependency-panel")).toBeVisible();
+        await expect(page.getByTestId("connection-panel")).toBeVisible();
         // The (i) in there has no row under it, so a finger opens it. Its hint is the only
         // one that showed: the row's was asked for first, so it would have come first.
         await page.getByRole("button", { name: "More about Relationship" }).tap();
@@ -80,7 +80,7 @@ test.describe("a component's Relationships tab", () => {
         expect(seen).toHaveLength(1);
         expect(seen[0]).toContain("reached through it");
         await page.getByRole("dialog").getByRole("button", { name: "Close" }).tap();
-        await expect(page.getByTestId("dependency-panel")).toHaveCount(0);
+        await expect(page.getByTestId("connection-panel")).toHaveCount(0);
         await expect(tip).toHaveCount(0);
       }
       // The form opens in the same place, as wide as the rest.

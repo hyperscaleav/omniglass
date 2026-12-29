@@ -35,7 +35,7 @@ screenshots:
       - action: click
         selector: "[data-testid=component-detail] [role=tab]:text-is('Relationships')"
       - action: wait
-        selector: "[data-testid^='dep-down-']"
+        selector: "[data-testid^='to-']"
     alt: "A power conditioner's Relationships tab: one list with seven components it gives power to, each with its location, the outlet that feeds it (power to, outlet 1) and its status."
     # The docs lab collects nothing, so the conditioner has no alarm age,
     # and nothing on the page moves with the clock.

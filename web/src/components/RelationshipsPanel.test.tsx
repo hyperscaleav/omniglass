@@ -127,7 +127,7 @@ async function mount(opts: {
     "/locations": { locations: opts.locations ?? [] },
     "/components": { components: opts.components ?? components },
     "/auth/me": admin,
-    "/components/{name}/dependencies": { component: "x", upstreams: [], dependents: [], hidden: 0 },
+    "/components/{name}/dependencies": { component: "x", upstreams: [], dependents: [] },
     "/components/{name}/reachability": { component: "x", endpoints: [] },
     "/views/fleet": { locations: [], systems: opts.fleet ?? [] },
     // The health of the ones asked for that the reader may read.
@@ -1628,11 +1628,11 @@ describe("RelationshipsPanel", () => {
       expect(hits).toEqual({ relationships: 2, unmatched: 2 });
     });
 
-    it("does not poll the relationships or the records of a component with neither", async () => {
+    it("does not poll the records of a component with none, and polls what it is linked to: a cable can be recorded from the other end", async () => {
       vi.useFakeTimers();
       const { server } = await mount({ settle: false });
       await vi.advanceTimersByTimeAsync(5_200);
-      expect(server.callsTo("GET", `/components/${PLATFORM}/relationships`)).toHaveLength(1);
+      expect(server.callsTo("GET", `/components/${PLATFORM}/relationships`)).toHaveLength(2);
       expect(server.callsTo("GET", `/components/${PLATFORM}/unmatched`)).toHaveLength(1);
       // What is pending may come at any time.
       expect(server.callsTo("GET", "/approvals")).toHaveLength(2);

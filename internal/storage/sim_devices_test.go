@@ -217,9 +217,9 @@ func TestComponentPlaces(t *testing.T) {
 }
 
 // TestOutpostSimDevicesCarryTheirPowerFeeds (#2915): the simulator is handed,
-// for each component it serves, the outlets its power dependencies name (the
+// for each component it serves, the outlets its power cords name (the
 // upstream's component id and the outlet), so what the platform holds about
-// power is what the simulator wires. A host or path edge is no power feed.
+// power is what the simulator wires. A host or network link is no power feed.
 func TestOutpostSimDevicesCarryTheirPowerFeeds(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {

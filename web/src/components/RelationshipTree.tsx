@@ -64,16 +64,18 @@ export type RelationshipTreeProps = {
   now: number;
 };
 
+// What a connection is and what it carries, in one cell: "Network link: Network, PoE".
+const connectionWords = (r: Pick<ShownRow, "cable" | "carries">): string => (r.carries ? `${r.cable}: ${r.carries}` : r.cable);
 const capital = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 
-type Cols = { name: string; location: boolean; relationship: boolean; record: boolean; pick: boolean; fold: boolean };
+type Cols = { name: string; location: boolean; relationship: boolean; connection: boolean; record: boolean; pick: boolean; fold: boolean };
 
-// Three widths of one grid: a page, a side panel (which drops the record, in the row's
-// own panel) and a phone (the name and the status, the rest on a second line).
+// Three widths of one grid: a page, a side panel (which drops the record and what a
+// connection is, both in the row's own panel) and a phone (the name and the status, the rest on a second line).
 function gridStyle(k: Cols): JSX.CSSProperties {
   const tracks = (...xs: (string | false)[]) => xs.filter(Boolean).join(" ");
   return {
-    "--wide": tracks("minmax(0,1fr)", k.location && (k.relationship ? "17rem" : "15rem"), k.relationship && "12rem", k.record && "12.5rem", "7rem"),
+    "--wide": tracks("minmax(0,1fr)", k.location && (k.relationship ? "17rem" : "15rem"), k.relationship && "12rem", k.connection && "13rem", k.record && "12.5rem", "7rem"),
     "--panel": tracks("minmax(0,1fr)", k.location && "11rem", k.relationship && "10rem", "7rem"),
     "--phone": "minmax(0,1fr) 6rem",
   } as JSX.CSSProperties;
@@ -124,7 +126,9 @@ export default function RelationshipTree(props: RelationshipTreeProps): JSX.Elem
       name: same ? capital(joined[0]!) : "Name",
       location: props.rows.some((r) => r.where),
       relationship: joined.length > 0 && !same,
-      record: props.rows.some((r) => r.record),
+      connection: props.rows.some((r) => r.cable),
+      // The record is in the row's own panel, so it gives its room to the connections.
+      record: props.rows.some((r) => r.record) && !props.rows.some((r) => r.cable),
       pick: props.rows.some(props.decidable),
       fold: folds() && !props.filter,
     };
@@ -186,6 +190,7 @@ export default function RelationshipTree(props: RelationshipTreeProps): JSX.Elem
           </span>
           <Show when={cols().location}><span role="columnheader" class={NOT_PHONE}>Location</span></Show>
           <Show when={cols().relationship}><span role="columnheader" class={NOT_PHONE}>Relationship</span></Show>
+          <Show when={cols().connection}><span role="columnheader" class={ON_PAGE}>Connection</span></Show>
           <Show when={cols().record}><span role="columnheader" class={ON_PAGE}>Record</span></Show>
           <span role="columnheader">Status</span>
         </div>
@@ -227,9 +232,10 @@ const rowBase = (l: Line): string => {
   const r = l.row;
   if (!r) return l.key.replace(":", "-");
   if (r.end) return `relationship-${r.end.rows[0]!.rel.id}`;
-  if (r.edge) return `${r.relies ? "dep-up" : "dep-down"}-${r.edge.kind}:${r.edge.component_id}:${r.edge.upstream_id}`;
+  if (r.conn) return `${r.relies ? "from" : "to"}-${r.conn.kind}-${r.conn.id}`;
+  if (r.edge) return `${r.relies ? "from" : "to"}-host-${r.relies ? r.edge.upstream_id : r.edge.component_id}`;
   if (r.approval) return `approval-${r.approval.kind}-${r.record}`;
-  return r.proposal ? `dep-proposal-${r.proposal.id}` : `unmatched-${r.unmatched!.key}-${r.unmatched!.value}`;
+  return r.proposal ? `proposal-${r.proposal.id}` : `unmatched-${r.unmatched!.key}-${r.unmatched!.value}`;
 };
 
 function TreeLine(props: {
@@ -300,7 +306,7 @@ function TreeLine(props: {
             <Show when={choosing(r())} fallback={<span class={["truncate text-sm", { "font-semibold": under().length > 0 && !!r(), "text-muted": !r() }]}>{label()}</span>}>
               <Choice tree={props.tree} row={r()!} />
             </Show>
-            <AlsoIn systems={l().also ?? []} />
+            <AlsoIn systems={l().also ?? (l().depth === 0 ? r()?.also : undefined) ?? []} />
             <Show when={r()}>{(row) => <>{props.tree.marks(row())}</>}</Show>
             <Show when={under().length > 0}><span class={`flex-none text-xs text-faint ${marked() ? ON_PAGE : NOT_PHONE}`}>{under().length} {under().length === 1 ? "component" : "components"}</span></Show>
             <Inside of={l().node?.pending} word="pending" />
@@ -319,6 +325,9 @@ function TreeLine(props: {
       </Show>
       <Show when={props.cols.relationship}>
         <span role="gridcell" class={`flex min-w-0 items-center pr-4 text-[13px] text-base-content/75 ${NOT_PHONE}`}><Show when={r()?.verb}><Truncate through class="min-w-0 leading-5" text={joinedWords(r()!)} /></Show></span>
+      </Show>
+      <Show when={props.cols.connection}>
+        <span role="gridcell" class={`flex min-w-0 items-center pr-4 text-[13px] text-base-content/75 ${ON_PAGE}`}><Show when={r()?.cable}><Truncate through class="min-w-0 leading-5" text={connectionWords(r()!)} /></Show></span>
       </Show>
       <Show when={props.cols.record}>
         <span role="gridcell" class={`min-w-0 pr-4 ${ON_PAGE}`}><Truncate through class="font-data text-xs text-faint" text={r()?.record} /></span>

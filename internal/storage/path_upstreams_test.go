@@ -72,7 +72,7 @@ func TestOutpostWorklistCarriesPathUpstreams(t *testing.T) {
 	}
 
 	if err := storagetest.Disconnect(ctx, f.gw, f.actor, "dev-p", connection.KindNetworkLink, "gw-p", all); err != nil {
-		t.Fatalf("delete path edge: %v", err)
+		t.Fatalf("delete network link: %v", err)
 	}
 	if got := byEndpoint()[devIn].PathUpstreams; len(got) != 0 {
 		t.Fatalf("dev path upstreams after the edge was deleted = %+v; want none", got)

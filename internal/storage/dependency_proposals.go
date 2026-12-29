@@ -40,7 +40,7 @@ const (
 	ProposalDismissed = "dismissed"
 )
 
-// SourceSwitchTables is the source that proposes a path edge on a switch port
+// SourceSwitchTables is the source that proposes a network link on a switch port
 // from the switch's LLDP neighbor and forwarding tables.
 const SourceSwitchTables = "switch-tables"
 

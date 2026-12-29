@@ -1,23 +1,28 @@
-import type { Dependencies, Dependency, DependencyKind } from "./dependencies";
+import { CONNECTION_KINDS, PROTOCOL_LABELS } from "./connections.gen";
+import type { Dependencies, Dependency } from "./dependencies";
 import { carried, endRecords, groupByEnd, panelRow, type PanelEnd, type Relationship, type SubjectKind } from "./relationships";
 
-// What a component or a system is joined to, as one list (#4036). A dependency
-// is a relationship: power, host, path and signal sit beside manages and
-// schedules, from this page's side and in both directions. The API keeps the two
-// in reads of their own until they are one model (#3752), so this joins them.
+// What a component or a system is joined to, as one list (#4036): what manages or
+// schedules it, what it is connected to, and what hosts it, from this page's side and
+// in both directions. A host link has a read of its own until #3635.
 //
 // A row is one thing joined in one way. A thing joined in two ways has a row for
 // each, and a thing a platform knows by two records is one row holding both.
 
 export type Joined = {
   key: string;
+  // The other end; its id is empty where the reader may not open it.
   other: { kind: string; id: string; name: string; label?: string };
-  // How the two are joined, read from this page: "managed by", "power from".
+  // How the two are joined, read from this page: "managed by", "powered by".
   verb: string;
-  // The outlet, the port or the role it is joined on: "outlet 1".
+  // The port it is joined on, from this page: "outlet 1", "on port ge2".
   on: string;
-  // What a dependency means when one of the two goes down.
+  // What it means when one of the two goes down.
   hint?: string;
+  // What the connection is: "Network link".
+  cable: string;
+  // What it carries: "Network, PoE".
+  carries: string;
   // Whether this page relies on the other, so the row comes first.
   relies: boolean;
   // The ID a managing component knows the thing by, and what comes through it.
@@ -25,58 +30,96 @@ export type Joined = {
   through: string;
   // A managed or scheduled row: its relationships, for its side panel.
   end?: PanelEnd;
-  // A dependency: its edge.
+  // A connection: its relationship.
+  conn?: Relationship;
+  // A host link.
   edge?: Dependency;
 };
 
-// The words for a dependency, from the end that needs the other (up) and from the
-// end that is needed (down), each with what it means when one of them goes down.
-// Each keeps the API's kind in it.
-type Side = { verb: string; hint: string };
-export const DEPENDENCY_WORDS: Record<DependencyKind, { up: Side; down: Side }> = {
-  power: {
-    up: { verb: "power from", hint: "It powers this component, from that outlet. When both stop answering, it is named as the cause." },
-    down: { verb: "power to", hint: "This component powers it, from that outlet. When both stop answering, this one is named as the cause." },
-  },
-  host: {
-    up: { verb: "hosted by", hint: "This component runs on it, so a restart there takes this one down too." },
-    down: { verb: "hosts", hint: "It runs on this component, so a restart here takes it down too." },
-  },
-  path: {
-    up: { verb: "path through", hint: "This component is reached through it, at that port. While it does not answer, this one waits, and a port that is down explains why this one is dark." },
-    down: { verb: "path for", hint: "It is reached through this component, at that port. While this one does not answer, it waits, and a port that is down explains why it is dark." },
-  },
-  signal: {
-    up: { verb: "signal from", hint: "This component needs what it sends. This one is still polled, and when it has no signal because the other does not answer, the other is named as the cause." },
-    down: { verb: "signal to", hint: "It needs what this component sends. It is still polled, and when it has no signal because this one does not answer, this one is named as the cause." },
-  },
+type Side = "up" | "down";
+export type Words = Pick<Joined, "verb" | "on" | "hint" | "cable" | "carries">;
+
+// What each way of being joined means when one of the two goes down, from the end that
+// needs the other (up) and from the end that is needed (down). A kind with nothing to
+// say of an outage has no hint.
+const NAMES_CAUSE = {
+  up: "This component needs what it sends. This one is still polled, and when it has no signal because the other does not answer, the other is named as the cause.",
+  down: "It needs what this component sends. It is still polled, and when it has no signal because this one does not answer, this one is named as the cause.",
 };
-export const DEPENDENCY_KINDS = Object.keys(DEPENDENCY_WORDS) as DependencyKind[];
+const HINTS: Record<string, Record<Side, string>> = {
+  host: {
+    up: "This component runs on it, so a restart there takes this one down too.",
+    down: "It runs on this component, so a restart here takes it down too.",
+  },
+  "power-cord": {
+    up: "It powers this component, from that outlet. When both stop answering, it is named as the cause.",
+    down: "This component powers it, from that outlet. When both stop answering, this one is named as the cause.",
+  },
+  "network-link": {
+    up: "This component is reached through it, at that port. While it does not answer, this one waits, and a port that is down explains why this one is dark.",
+    down: "It is reached through this component, at that port. While this one does not answer, it waits, and a port that is down explains why it is dark.",
+  },
+  "hdmi-cable": NAMES_CAUSE,
+  "speaker-wire": NAMES_CAUSE,
+};
 
-// What an edge is joined on: a power edge's outlet, a path edge's port, a signal
-// edge's role.
-export const joinedOn = (d: { outlet?: string; port?: string; role?: string }): string =>
-  d.outlet ? `outlet ${d.outlet}` : d.port ? `port ${d.port}` : (d.role ?? "");
+const kindOf = (name: string | undefined) => CONNECTION_KINDS.find((k) => k.name === name);
 
-// "power from, outlet 1".
+// joinedBy is how a way of being joined reads from one side, in the catalog's words for
+// it: "powered by, outlet 3" on the display, "powers, from outlet 3" on the PDU.
+export function joinedBy(kind: string | undefined, side: Side, port?: string, protocols: string[] = []): Words {
+  const hint = HINTS[kind ?? ""]?.[side];
+  if (kind === "host") return { verb: side === "up" ? "hosted by" : "hosts", on: "", hint, cable: "", carries: "" };
+  const k = kindOf(kind);
+  const at = port ? `${k?.portWord ?? "port"} ${port}` : "";
+  const own = k?.portWord === "outlet" ? "from" : "on";
+  return {
+    verb: (side === "up" ? k?.downstreamVerb : k?.upstreamVerb) ?? "connected to",
+    on: at && side === "down" ? `${own} ${at}` : at,
+    hint,
+    cable: k ? k.label : (kind ?? ""),
+    carries: protocols.map((p) => PROTOCOL_LABELS[p] ?? p).join(", "),
+  };
+}
+
+// "powered by, outlet 1".
 export const joinedWords = (row: Pick<Joined, "verb" | "on">): string => (row.on ? `${row.verb}, ${row.on}` : row.verb);
 
-const edgeRow = (d: Dependency, side: "up" | "down"): Joined => ({
-  key: `${side}:${d.kind}:${side === "up" ? d.upstream_id : d.component_id}`,
+// "Powered by pdu-1, outlet 3".
+export const joinedSentence = (row: Pick<Joined, "verb" | "on">, label: string): string => {
+  const said = `${row.verb} ${label}${row.on ? `, ${row.on}` : ""}`;
+  return said[0]!.toUpperCase() + said.slice(1);
+};
+
+const hostRow = (d: Dependency, side: Side): Joined => ({
+  key: `${side}:host:${side === "up" ? d.upstream_id : d.component_id}`,
   other: side === "up" ? { kind: "component", id: d.upstream_id, name: d.upstream } : { kind: "component", id: d.component_id, name: d.component },
-  verb: DEPENDENCY_WORDS[d.kind][side].verb,
-  hint: DEPENDENCY_WORDS[d.kind][side].hint,
-  on: joinedOn(d),
+  ...joinedBy(d.kind, side),
   relies: side === "up",
   record: "",
   through: "",
   edge: d,
 });
 
+function connectionRow(r: Relationship, kind: SubjectKind, subjectId: string): Joined {
+  const row = panelRow(r, kind, subjectId);
+  const side = row.side === "downstream" ? "up" : "down";
+  return {
+    key: `connection:${r.id}`,
+    other: row.other,
+    ...joinedBy(r.kind, side, r.upstream_port, (r.carries ?? []).map((c) => c.protocol)),
+    relies: side === "up",
+    record: "",
+    through: "",
+    conn: r,
+  };
+}
+
 // joinRows is every row, from whichever of the two reads has answered: one that
 // failed, or is still out, leaves out its own rows and nothing else.
 export function joinRows(kind: SubjectKind, subjectId: string, relationships: Relationship[] | undefined, dependencies: Dependencies | undefined): Joined[] {
-  const rows = (relationships ?? []).map((r) => panelRow(r, kind, subjectId));
+  const all = relationships ?? [];
+  const rows = all.filter((r) => r.type !== "connection").map((r) => panelRow(r, kind, subjectId));
   const managed = [...new Set(rows.map((r) => r.rel.type))].flatMap((type) =>
     groupByEnd(rows.filter((r) => r.rel.type === type)).map(
       (end): Joined => ({
@@ -84,6 +127,8 @@ export function joinRows(kind: SubjectKind, subjectId: string, relationships: Re
         other: end.other,
         verb: end.rows[0]!.verb,
         on: "",
+        cable: "",
+        carries: "",
         relies: end.side === "downstream",
         record: endRecords(end).join(", "),
         through: carried(end.rows.map((r) => r.rel)),
@@ -93,7 +138,8 @@ export function joinRows(kind: SubjectKind, subjectId: string, relationships: Re
   );
   return [
     ...managed,
-    ...(dependencies?.upstreams ?? []).map((d) => edgeRow(d, "up")),
-    ...(dependencies?.dependents ?? []).map((d) => edgeRow(d, "down")),
+    ...all.filter((r) => r.type === "connection").map((r) => connectionRow(r, kind, subjectId)),
+    ...(dependencies?.upstreams ?? []).map((d) => hostRow(d, "up")),
+    ...(dependencies?.dependents ?? []).map((d) => hostRow(d, "down")),
   ];
 }

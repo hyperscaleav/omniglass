@@ -18,7 +18,7 @@ const approval = (over: Partial<Approval>): Approval =>
     permissions: [{ end: "downstream", permission: "component:update" }], missing: [], locations: [], proposed_at: "2026-12-20T10:00:00Z", ...over,
   }) as Approval;
 const proposal = (over: Partial<Proposal>): Proposal =>
-  ({ id: "p1", kind: "path", component: "codec-1", component_id: "C1", upstream: "sw-1", upstream_id: "SW", port: "gi1/0/3", evidence: [], proposed_at: "2026-12-20T09:00:00Z", ...over }) as Proposal;
+  ({ id: "p1", kind: "network-link", component: "codec-1", component_id: "C1", upstream: "sw-1", upstream_id: "SW", upstream_port: "gi1/0/3", evidence: [], proposed_at: "2026-12-20T09:00:00Z", ...over }) as Proposal;
 const record = (over: Partial<UnmatchedRecord>): UnmatchedRecord =>
   ({ key: "ucc-device-id", value: "D9", relationship_type: "manages", downstream_kind: "component", count: 3, says: [], keys_carried: [], values: [], first_heard_at: "", last_heard_at: "", ...over }) as UnmatchedRecord;
 
@@ -28,7 +28,7 @@ const brief = (s: GridSource) => gridRows(s).map((r) => [r.state, r.kind ?? "", 
 describe("gridRows", () => {
   it("is every link, every pending thing and every record linked to nothing, in one list", () => {
     expect(
-      brief(from({ relationships: [rel({})], dependencies: { component: "ucc", upstreams: [], dependents: [], hidden: 0 }, approvals: [approval({})], proposals: [], unmatched: [record({})] })),
+      brief(from({ relationships: [rel({})], dependencies: { component: "ucc", upstreams: [], dependents: [] }, approvals: [approval({})], proposals: [], unmatched: [record({})] })),
     ).toEqual(["linked|component|codec-1|manages||D1", "pending|component|c2|manages||D2", "unmatched|component||||D9"]);
   });
 
@@ -52,9 +52,9 @@ describe("gridRows", () => {
     expect(row!.kind).toBe("system");
   });
 
-  it("reads a proposed dependency from either end, with its port", () => {
-    expect(brief(from({ id: "C1", proposals: [proposal({})] }))).toEqual(["pending|component|sw-1|path through|port gi1/0/3|"]);
-    expect(brief(from({ id: "SW", proposals: [proposal({})] }))).toEqual(["pending|component|codec-1|path for|port gi1/0/3|"]);
+  it("reads a proposed connection from either end, with its port", () => {
+    expect(brief(from({ id: "C1", proposals: [proposal({})] }))).toEqual(["pending|component|sw-1|connected to|port gi1/0/3|"]);
+    expect(brief(from({ id: "SW", proposals: [proposal({})] }))).toEqual(["pending|component|codec-1|connected to|on port gi1/0/3|"]);
   });
 
   it("gives an unmatched record the kind its driver says, and none when it does not say", () => {
@@ -142,9 +142,9 @@ describe("relationshipTree", () => {
     expect(drawn({ relationships: [room("S1"), { ...room("S1"), id: "again", type: "schedules" }, link("C1")] })).toEqual(["s1 [c1]", "s1"]);
   });
 
-  it("never folds what this page relies on, or a dependency", () => {
-    const deps = { component: "x", hidden: 0, upstreams: [{ kind: "power", component: "x", component_id: "P", upstream: "pdu", upstream_id: "C1", outlet: "1" }], dependents: [{ kind: "path", component: "c2", component_id: "C2", upstream: "x", upstream_id: "P", port: "ge2" }] } as unknown as GridSource["dependencies"];
-    expect(drawn({ dependencies: deps, relationships: [link("C3")] })).toEqual(["pdu", "s2 [c3]", "c2"]);
+  it("never folds what this page relies on, or what it is connected to", () => {
+    const conn = (up: string, down: string) => rel({ id: `${up}-${down}`, type: "connection", kind: "network-link", upstream: up.toLowerCase(), upstream_id: up, downstream: down.toLowerCase(), downstream_id: down, key: undefined, value: undefined });
+    expect(drawn({ relationships: [conn("C1", "P"), conn("P", "C2"), link("C3")] })).toEqual(["c1", "s2 [c3]", "c2"]);
   });
 });
 

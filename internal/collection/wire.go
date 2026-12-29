@@ -126,11 +126,11 @@ type TaskSpec struct {
 	// nil for a bare endpoint.
 	Ladder *driver.EffectiveLadder `json:"ladder,omitempty"`
 	// ComponentID is the component the endpoint hangs off (#1652), which a
-	// path dependency names; carried only beside PathUpstreams, since an
+	// network link names; carried only beside PathUpstreams, since an
 	// upstream's component rides the edge that names it.
 	ComponentID string `json:"component_id,omitempty"`
 	// PathUpstreams is every component the endpoint's component is reached
-	// through (a path dependency, #1652), with the upstream's in-band
+	// through (a network link, #1652), with the upstream's in-band
 	// endpoints placed on this outpost. None for an out-of-band endpoint,
 	// which is never held by a path upstream.
 	PathUpstreams []PathUpstream `json:"path_upstreams,omitempty"`
