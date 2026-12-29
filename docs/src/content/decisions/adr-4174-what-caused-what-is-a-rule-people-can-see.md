@@ -41,6 +41,6 @@ refs: [4174, 2895, 3737, 3752, 3869, 4196, 3635, 3638, 4166, 4197, 4198]
 - **Context:** a person could not see why two alarms were grouped, or stop it. The causes also had no limit: a
   display with two power supplies was put under a power strip that died a month before, and nobody was told.
 - **Rejected:** a cause as a field of an event rule, since it speaks of two events and not one. Binding a
-  rule to a product, since a cause that holds for one display holds for all. Checking every open alarm
-  as soon as a rule is switched: an alarm is judged by the rules there are when it is next judged, and showing
-  what a change would do before it is made is [#4197](https://github.com/hyperscaleav/omniglass/issues/4197).
+  rule to a product, since a cause that holds for one display holds for all. Checking the open
+  alarms, or only the ones a rule grouped, as soon as that rule is switched off, changed or deleted. The architect
+  ruled on 2026-12-28 that a rule is previewed before it changes any open alarm, and the preview is [#4197](https://github.com/hyperscaleav/omniglass/issues/4197).

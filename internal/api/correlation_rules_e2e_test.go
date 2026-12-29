@@ -106,7 +106,7 @@ func TestCorrelationRulesOverHTTP(t *testing.T) {
 	f := newDependencyE2E(t)
 	viewer := userWithGrants(t, f.ctx, f.dsn, "viewer-1", []grant{{role: "viewer", scopeKind: "all"}})
 	body := func(change map[string]any) map[string]any {
-		b := map[string]any{"name": "network-lost", "event": map[string]any{"sample_key": "signal-state"},
+		b := map[string]any{"name": "not-a-shipped-rule", "event": map[string]any{"sample_key": "signal-state"},
 			"related_event": map[string]any{"sample_key": "endpoint-reachable", "alarm_effect": "outage"},
 			"relationship":  map[string]any{"side": "upstream", "protocols": []string{"network"}}, "time_limit": "10m", "cause": true}
 		maps.Copy(b, change)
@@ -143,8 +143,8 @@ func TestCorrelationRulesOverHTTP(t *testing.T) {
 		t.Errorf("made %+v, want a local rule of ten minutes, off", made)
 	}
 	f.c.do(f.owner, http.MethodPost, rules, body(nil), http.StatusConflict)
-	f.c.do(f.owner, http.MethodPatch, rules+"/local/network-lost", map[string]any{"enabled": true, "time_limit": "5m"}, http.StatusOK)
-	if raw := f.c.do(f.owner, http.MethodPatch, rules+"/local/network-lost", map[string]any{"when": "x"}, http.StatusUnprocessableEntity); !strings.Contains(string(raw), "when is not read yet") {
+	f.c.do(f.owner, http.MethodPatch, rules+"/local/not-a-shipped-rule", map[string]any{"enabled": true, "time_limit": "5m"}, http.StatusOK)
+	if raw := f.c.do(f.owner, http.MethodPatch, rules+"/local/not-a-shipped-rule", map[string]any{"when": "x"}, http.StatusUnprocessableEntity); !strings.Contains(string(raw), "when is not read yet") {
 		t.Errorf("a patch with when: %s", raw)
 	}
 
@@ -166,9 +166,9 @@ func TestCorrelationRulesOverHTTP(t *testing.T) {
 	for _, r := range list.Rules {
 		on[r.Name] = r.Enabled
 	}
-	if want := map[string]bool{"network-lost": true, "source-down": true, "switch-port-down": true, "upstream-down": false}; !maps.Equal(on, want) {
+	if want := map[string]bool{"not-a-shipped-rule": true, "source-down": true, "switch-port-down": true, "upstream-down": false}; !maps.Equal(on, want) {
 		t.Errorf("rules on = %v, want %v", on, want)
 	}
-	f.c.do(f.owner, http.MethodDelete, rules+"/local/network-lost", nil, http.StatusNoContent)
-	f.c.do(f.owner, http.MethodGet, rules+"/local/network-lost", nil, http.StatusNotFound)
+	f.c.do(f.owner, http.MethodDelete, rules+"/local/not-a-shipped-rule", nil, http.StatusNoContent)
+	f.c.do(f.owner, http.MethodGet, rules+"/local/not-a-shipped-rule", nil, http.StatusNotFound)
 }

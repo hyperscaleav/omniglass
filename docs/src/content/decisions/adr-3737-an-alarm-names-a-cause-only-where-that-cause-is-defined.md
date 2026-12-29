@@ -2,7 +2,7 @@
 title: "An alarm names a cause only where that cause is defined"
 date: 2026-12-17
 status: "Accepted, amended (#3752, #4174)"
-summary: "One alarm caused another only by a defined cause: what its rule reads, the kind of relationship, and what the caused alarm's rule reads. There are three, in one list in the code. Everything else stands alone and people are told, and so does an alarm that opened more than five minutes before the outage."
+summary: "One alarm caused another only by a defined cause: what its rule reads, the kind of relationship, and what the caused alarm's rule reads. Three ship, as correlation rules with a time limit and a switch (ADR-4174). Everything else stands alone and people are told, and so does an alarm that opened more than five minutes before the outage."
 refs: [3737, 2895, 3099, 3101, 3663, 3730, 3736, 3638, 3752, 3756]
 ---
 

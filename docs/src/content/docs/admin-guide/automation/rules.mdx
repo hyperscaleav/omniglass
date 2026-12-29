@@ -631,8 +631,8 @@ omniglass correlation-rule list
 omniglass correlation-rule update builtin/upstream-down --enabled=false
 ```
 
-Switching a rule moves no open alarm at once. Each is judged by the rules that are on when it is next
-judged. A shipped rule takes no other change. To add your own, name both events by the value they
+Switching a rule moves no open alarm. One it already grouped stays grouped, and quiet, until its cause
+clears or it is checked again for another reason. A shipped rule takes no other change. To add your own, name both events by the value they
 read, what the connection between the two components carries, and the longest time between the events:
 
 ```bash
@@ -652,6 +652,6 @@ correlation: `omniglass component alarm correlation display-1 <alarm-id>`.
 ## Limits today
 
 - **Correlation rules are written outside the console.** There is no page for them, so use the CLI or the API. Tracked in [#3759](https://github.com/hyperscaleav/omniglass/issues/3759).
-
+- **Switching a correlation rule off does not split up alarms it already grouped.** That waits for a preview of what would change. Tracked in [#4197](https://github.com/hyperscaleav/omniglass/issues/4197).
 - **Trend rules are written outside the console.** The console drawer does not edit a sample window, so a trend rule is written from the CLI or the API. Tracked in [#2315](https://github.com/hyperscaleav/omniglass/issues/2315).
 - **A product binding does not count a key another component sends.** Bind the rule to each component that gets the key instead. Tracked in [#3859](https://github.com/hyperscaleav/omniglass/issues/3859).

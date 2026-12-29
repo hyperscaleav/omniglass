@@ -248,7 +248,7 @@ func TestEveryWritePathStoresNullForAnUnsetLabel(t *testing.T) {
 			if _, err := gw.CreateCorrelationRule(ctx, "", rule, all); err != nil {
 				t.Fatalf("create correlation_rule: %v", err)
 			}
-			return "name", "network-lost"
+			return "name", "not-a-shipped-rule"
 		},
 		"action_rule": func(t *testing.T) (string, string) {
 			if _, err := gw.CreateNotificationTarget(ctx, "", storage.NotificationTargetSpec{Name: "lbl-hook", Kind: storage.ChannelWebhook, URL: "https://hooks.example.com/x"}, all, storage.SecretUse{}, storage.PeopleUse{}); err != nil {

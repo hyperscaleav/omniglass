@@ -365,10 +365,10 @@ reports none), and a port that is down explains the component plugged into it be
 outlet switched off does. It holds nothing on its own: a down port is an explanation, and the path
 edge's hold still follows the switch's own gate.
 
-Every kind also says which alarm caused which. When a component stops answering, what depends on it by
+Shipped correlation rules read these kinds to say which alarm caused which. When a component stops answering, what depends on it by
 `power`, `host` or `path` stops answering because of it, and what it feeds by `signal` has no signal
 because of it. Any other alarm on the dependent stands alone
-([the causes Omniglass knows](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
+([the rules that ship, and how to add one](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
 A `signal` edge exists for that alone. Its role says what flows. An edge with the role `control` explains no
 alarm: a control processor sends a display commands, not a picture, so when the processor goes down the
 display's missing signal has some other cause.

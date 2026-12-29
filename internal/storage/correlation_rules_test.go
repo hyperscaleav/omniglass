@@ -194,7 +194,7 @@ func TestWithNoRuleOnEveryAlarmStandsAlone(t *testing.T) {
 
 // ownRule is a rule an operator may write: a stream lost for want of a network.
 func ownRule() storage.CorrelationRuleSpec {
-	return storage.CorrelationRuleSpec{Name: "network-lost", Event: storage.CorrelationEvent{SampleKey: correlate.SignalKey},
+	return storage.CorrelationRuleSpec{Name: "not-a-shipped-rule", Event: storage.CorrelationEvent{SampleKey: correlate.SignalKey},
 		Related:      storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: correlate.ReachableKey}, AlarmEffect: "outage"},
 		Relationship: storage.CorrelationRelationship{Side: "upstream", Protocols: []string{"network"}},
 		TimeLimit:    10 * time.Minute, Cause: true, Enabled: true}
@@ -214,10 +214,10 @@ func TestAnOperatorsRuleLinksAlarms(t *testing.T) {
 	}
 	signal := r.noSignal(t, "display-1")
 	got := r.alarm(t, "display-1", signal.ID)
-	if got.RootComponentName != "switch-1" || got.Cause == nil || got.Cause.RuleName != "network-lost" || got.Cause.Protocol != "network" {
-		t.Fatalf("the display's signal alarm = %+v, want it under switch-1 by network-lost", got)
+	if got.RootComponentName != "switch-1" || got.Cause == nil || got.Cause.RuleName != "not-a-shipped-rule" || got.Cause.Protocol != "network" {
+		t.Fatalf("the display's signal alarm = %+v, want it under switch-1 by not-a-shipped-rule", got)
 	}
-	if err := r.gw.DeleteCorrelationRule(r.ctx, "", "network-lost", r.all); err != nil {
+	if err := r.gw.DeleteCorrelationRule(r.ctx, "", "not-a-shipped-rule", r.all); err != nil {
 		t.Fatal(err)
 	}
 	if got := r.alarm(t, "display-1", signal.ID); !got.Caused() || got.Cause == nil || got.Cause.ComponentName != "switch-1" || got.Cause.RuleName != "" {
@@ -266,7 +266,7 @@ func TestACorrelationRuleSaysOnlyWhatIsRead(t *testing.T) {
 		t.Errorf("the same name again = %v, want it taken", err)
 	}
 	none := time.Duration(0)
-	if _, err := r.gw.UpdateCorrelationRule(r.ctx, "", "network-lost", storage.CorrelationRulePatch{TimeLimit: &none}, r.all); !errors.Is(err, storage.ErrCorrelationRuleInvalid) {
+	if _, err := r.gw.UpdateCorrelationRule(r.ctx, "", "not-a-shipped-rule", storage.CorrelationRulePatch{TimeLimit: &none}, r.all); !errors.Is(err, storage.ErrCorrelationRuleInvalid) {
 		t.Errorf("a patch to no time limit = %v, want it refused", err)
 	}
 }
@@ -370,11 +370,11 @@ func TestAnAlarmOpensWhileItsRuleIsWritten(t *testing.T) {
 		write func(r *causeRig) error
 		names string
 	}{
-		"deleted": {func(r *causeRig) error { return r.gw.DeleteCorrelationRule(r.ctx, "", "network-lost", r.all) }, ""},
+		"deleted": {func(r *causeRig) error { return r.gw.DeleteCorrelationRule(r.ctx, "", "not-a-shipped-rule", r.all) }, ""},
 		"changed": {func(r *causeRig) error {
-			_, err := r.gw.UpdateCorrelationRule(r.ctx, "", "network-lost", storage.CorrelationRulePatch{Label: &label}, r.all)
+			_, err := r.gw.UpdateCorrelationRule(r.ctx, "", "not-a-shipped-rule", storage.CorrelationRulePatch{Label: &label}, r.all)
 			return err
-		}, "network-lost"},
+		}, "not-a-shipped-rule"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -549,5 +549,32 @@ func TestEveryShippedCorrelationRuleNamesShippedValues(t *testing.T) {
 	}
 	if want := []string{"source-down", "switch-port-down", "upstream-down"}; !slices.Equal(names, want) {
 		t.Errorf("shipped rules = %v, want %v", names, want)
+	}
+}
+
+// An outage that takes in open alarms writes no shared row lock (a multixact)
+// for them. Locked inside the read's savepoint and written outside it, each
+// row would need one, and a large outage takes in thousands.
+func TestAnOutageTakesInAlarmsWithNoSharedRowLock(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	below := []*storage.Alarm{r.down(t, "display-1"), r.down(t, "decoder-1")}
+	r.down(t, "switch-1")
+	for _, a := range below {
+		if got := r.root(t, a); got != "switch-1" {
+			t.Fatalf("an alarm below the switch is under %q, want switch-1", got)
+		}
+	}
+	if _, err := r.conn.Exec(r.ctx, `create extension pageinspect`); err != nil {
+		t.Fatal(err)
+	}
+	var shared int
+	// 0x1000 is HEAP_XMAX_IS_MULTI.
+	if err := r.conn.QueryRow(r.ctx, `select count(*) from generate_series(0, pg_relation_size('alarm') / current_setting('block_size')::int - 1) p,
+		heap_page_items(get_raw_page('alarm', p::int)) i where i.t_infomask & 4096 <> 0`).Scan(&shared); err != nil {
+		t.Fatal(err)
+	}
+	if shared != 0 {
+		t.Errorf("%d versions of the alarms carry a shared row lock, want none", shared)
 	}
 }

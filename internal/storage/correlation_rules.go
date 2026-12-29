@@ -108,8 +108,8 @@ var (
 // The time limits a rule may set. Below a minute two alarms of one outage are
 // not noticed together; past a week the limit limits nothing.
 const (
-	minCorrelationTimeLimit = time.Minute
-	maxCorrelationTimeLimit = 7 * 24 * time.Hour
+	MinCorrelationTimeLimit = time.Minute
+	MaxCorrelationTimeLimit = 7 * 24 * time.Hour
 )
 
 const correlationRuleCols = `r.id::text, r.name, coalesce(r.label, ''), r.description, r.event_sample_key, r.event_event_type,
@@ -214,8 +214,8 @@ func checkCorrelationRule(ctx context.Context, q querier, r *CorrelationRule, in
 		return invalidCorrelation("relationship: name at least one protocol")
 	case !r.Cause:
 		return invalidCorrelation("cause: set it to true: a rule that only shows two alarms as related is not read yet")
-	case r.TimeLimit < minCorrelationTimeLimit || r.TimeLimit > maxCorrelationTimeLimit:
-		return invalidCorrelation("time_limit: name one from %s to %s", minCorrelationTimeLimit, maxCorrelationTimeLimit)
+	case r.TimeLimit < MinCorrelationTimeLimit || r.TimeLimit > MaxCorrelationTimeLimit:
+		return invalidCorrelation("time_limit: name one from %s to %s", MinCorrelationTimeLimit, MaxCorrelationTimeLimit)
 	}
 	var protocols []string
 	for _, p := range r.Relationship.Protocols {
@@ -331,9 +331,10 @@ func (p *PG) UpsertCorrelationRule(ctx context.Context, spec CorrelationRuleSpec
 }
 
 // UpdateCorrelationRule patches a rule, audited; an all-scope write. A shipped
-// rule takes only its enabled switch. No open alarm is touched: one already
-// grouped keeps its cause until it is next asked, and is then judged by the
-// rules of that moment.
+// rule takes only its enabled switch. No open alarm is touched, by the
+// architect's ruling on #4174: a rule is previewed before it changes any open
+// alarm, and the preview is #4197. One already grouped keeps its cause until it
+// is next asked, and is then judged by the rules of that moment.
 func (p *PG) UpdateCorrelationRule(ctx context.Context, actorID, ref string, patch CorrelationRulePatch, action scope.Set) (*CorrelationRule, error) {
 	if !action.All {
 		return nil, ErrCorrelationRuleForbidden

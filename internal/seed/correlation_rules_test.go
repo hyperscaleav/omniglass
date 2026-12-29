@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -56,5 +57,41 @@ func TestDocsCorrelationRulesAreCurrent(t *testing.T) {
 	}
 	if !bytes.Equal(got, want) {
 		t.Error("docs/src/generated/correlation-rules.json is stale; run make gen")
+	}
+}
+
+// The pages that say these times in words say the ones the code holds.
+func TestThePagesSayTheCorrelationTimesThatShip(t *testing.T) {
+	t.Parallel()
+	words := map[time.Duration]string{5 * time.Minute: "five minutes", 10 * time.Minute: "ten minutes", time.Minute: "one minute", 7 * 24 * time.Hour: "seven days"}
+	notice := words[correlate.NoticeGap]
+	if notice == "" {
+		t.Fatalf("no words for a notice gap of %s: change the pages, then this test", correlate.NoticeGap)
+	}
+	rules, err := seed.CorrelationRules()
+	if err != nil {
+		t.Fatal(err)
+	}
+	limit := words[rules[0].TimeLimit]
+	for _, r := range rules {
+		if limit == "" || words[r.TimeLimit] != limit {
+			t.Fatalf("%s ships with %s and the pages give every shipped rule %q: change the pages, then this test", r.Name, r.TimeLimit, limit)
+		}
+	}
+	for page, says := range map[string][]string{
+		"user-guide/daily-work/alarms.md":               {"opened more than " + notice + " before the outage", "opened more than " + limit + " after it"},
+		"admin-guide/automation/rules.mdx":              {"The time limit is from " + words[storage.MinCorrelationTimeLimit] + " to " + words[storage.MaxCorrelationTimeLimit]},
+		"concepts/health-and-alarms/alarms-actions.mdx": {"may open up to " + notice + " before its root"},
+	} {
+		b, err := os.ReadFile("../../docs/src/content/docs/" + page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := strings.Join(strings.Fields(string(b)), " ")
+		for _, want := range says {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s does not say %q", page, want)
+			}
+		}
 	}
 }

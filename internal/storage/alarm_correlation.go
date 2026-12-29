@@ -128,9 +128,9 @@ func anyOfSQL(col string, keys []string) string {
 // when it reads a value a rule about a port names: any other alarm's instance
 // explains nothing. With $2, each raised alarm that can cause others walks
 // down, and the open, unpromoted alarms below it that it can cause are the
-// round's to adopt: each locked, and one another transaction holds is
-// skipped, never waited on (adoption runs inside an ingest that may hold
-// health locks, and waiting would invert ClearAlarm's row-then-health order).
+// round's to adopt: lockAdopted then locks them, and leaves out one another
+// transaction holds, never waiting on it (adoption runs inside an ingest that may
+// hold health locks, and waiting would invert ClearAlarm's row-then-health order).
 // One that happened too long ago for any of it is left alone: longer than
 // correlate.NoticeGap before the oldest alarm the raise could pass
 // on (earliest: the raise itself, those above it, and the roots they name),
@@ -204,7 +204,6 @@ func roundInputsSQL(rules []correlate.Rule) string {
 		where x.id <> x.src and a.cleared_at is null and a.promoted_at is null and a.id <> all($1::uuid[])
 		  and (coalesce(a.event_at, a.raised_at) >= (select at from earliest)
 			or (r.id is not null and r.cleared_at is null and (x.src, x.src_key, x.port, r.component_id) in (select src, src_key, port, id from down)))
-		for no key update of a skip locked
 	), up(id, key) as (
 		select component_id, key from (select component_id, key from mine union select component_id, key from adopt) s
 		union
@@ -397,6 +396,9 @@ func (p *PG) rootRoundTx(ctx context.Context, tx pgx.Tx, raised []string, adopt 
 	if err != nil {
 		return nil, err
 	}
+	if err := lockAdopted(ctx, tx, &round); err != nil {
+		return nil, err
+	}
 	d := correlate.Decide(round)
 	rooted := map[string]string{}
 	var changed []string
@@ -453,6 +455,37 @@ func movedRootsSQL(rules []correlate.Rule) string {
 		join component_event_rule r on r.id = a.raised_by_rule_id
 		where a.component_id is not null and exists (select 1 from connection_edge d join cause c on d.protocol = any(c.protocols)
 			where d.provider_component_id = a.component_id and c.key = r.sample_key)`
+}
+
+// lockAdopted locks the open alarms a round may move and drops from it each one
+// another transaction holds, or changed since it was read. It waits on no row.
+// The read does not lock them: it runs inside a savepoint, and a row locked in
+// one and then written outside it needs a shared lock record (a multixact) of
+// its own, thousands of them for a large outage (#4174).
+func lockAdopted(ctx context.Context, tx pgx.Tx, round *correlate.Round) error {
+	if len(round.Adopt) == 0 {
+		return nil
+	}
+	named := map[string]string{}
+	for _, a := range round.Alarms {
+		named[a.ID] = a.Named
+	}
+	roots := make([]string, len(round.Adopt))
+	for i, id := range round.Adopt {
+		roots[i] = named[id]
+	}
+	held, err := collectStrings(ctx, tx, `select a.id::text from alarm a join unnest($1::uuid[], $2::text[]) as o(id, root) on o.id = a.id
+		where a.cleared_at is null and a.promoted_at is null and a.root_alarm_id is not distinct from nullif(o.root, '')::uuid
+		for no key update of a skip locked`, round.Adopt, roots)
+	if err != nil {
+		return fmt.Errorf("storage: lock %d alarms an outage may take in: %w", len(roots), err)
+	}
+	mine := map[string]bool{}
+	for _, id := range held {
+		mine[id] = true
+	}
+	round.Adopt = slices.DeleteFunc(round.Adopt, func(id string) bool { return !mine[id] })
+	return nil
 }
 
 // markMovedRoots marks, for the sweep's root check, the components of moved,

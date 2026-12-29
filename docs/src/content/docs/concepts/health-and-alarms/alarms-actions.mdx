@@ -854,8 +854,8 @@ rule says what it is about.
   failing members' alarms were all caused by an outside outage is caused by it, and one with a member that
   failed on its own, or under a root inside the system, names the earliest such root instead. It is
   rooted again whenever its failing members change. The alarm of a system rule that fires on what a service lists
-  is not: a member's alarm is never why the service dropped the system. Among the alarms one step offers,
-  the earliest opened is the root. Rules are evaluated in rounds, and a round roots the alarms it
+  is not: a member's alarm is never why the service dropped the system. Among the alarms offered to a
+  system alarm, the earliest opened is the root. How a component's root is picked is above. Rules are evaluated in rounds, and a round roots the alarms it
   raised together, in the order it raised them: when a PDU, the switch it powers and a display
   behind the switch all go down in one round, the switch's alarm and the display's both name the
   PDU's, as they would had they opened one after another. An alarm that clears in the same round
@@ -1128,7 +1128,7 @@ with the targets it sends to and its opt-outs, and the `notification` delivery r
 ## Limits today
 
 - **A correlation rule reads two alarms and a dependency.** It has no condition of its own ([#4197](https://github.com/hyperscaleav/omniglass/issues/4197)), it cannot name an event that no value stands behind or only show two alarms as related ([#4198](https://github.com/hyperscaleav/omniglass/issues/4198)), and it cannot look at what depends on a component ([#4166](https://github.com/hyperscaleav/omniglass/issues/4166)).
-- **Nothing shows what a correlation rule would do before you switch it on.** Tracked in [#4197](https://github.com/hyperscaleav/omniglass/issues/4197).
+- **Nothing shows what a correlation rule would do before you switch it on or off.** So a switch moves no open alarm. One already grouped by a rule you switch off or delete stays grouped, and people are not told about it, until its cause clears or something else has it checked. Tracked in [#4197](https://github.com/hyperscaleav/omniglass/issues/4197).
 - **A second way up is not weighed.** A display with two power supplies is grouped under a PDU that failed in the last ten minutes even when the other still feeds it, and a display is grouped under a failed core switch even when the switch between them still answers. Tracked in [#3638](https://github.com/hyperscaleav/omniglass/issues/3638).
 - **No flows or lineage guard.** An action rule runs one `notify` step. There are no multi-step flows (notify, wait, re-check, escalate), no action runs a command, and there is no lineage guard that would suppress an action whose own command caused the event it reacts to. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344).
 - **No action-level grouping.** Each alarm dispatches its own notification: alarms that share an owner, a tag or a correlation are not coalesced into one ticket (an alarm caused by an upstream outage is suppressed, not merged), and notifications are not rolled up by location. Tracked in [#1345](https://github.com/hyperscaleav/omniglass/issues/1345).
