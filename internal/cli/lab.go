@@ -95,7 +95,7 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 		},
 	}
 	cmd.Flags().IntVar(&port, "port", lab.DefaultPort, "the console's port on this machine; 0 lets Docker pick a free one, printed when the lab is ready")
-	cmd.Flags().StringVar(&listen, "listen", lab.DefaultListen, "the address the console is published on; anything but loopback exposes the lab, and its well-known login, to your network")
+	cmd.Flags().StringVar(&listen, "listen", lab.DefaultListen, "the address the console is published on; anything but loopback exposes the lab to your network, and its well-known login with it unless "+lab.OwnerPasswordEnv+" gives the owner a password of your own")
 	cmd.Flags().BoolVar(&fresh, "fresh", false, "remove the lab's data first and start over from the seed")
 	cmd.Flags().StringVar(&scenario, "scenario", lab.DefaultScenario, "the world the lab seeds on its first run: "+strings.Join(lab.Scenarios(), ", ")+" (empty is a fresh install with no world)")
 	// The scale lab (#1357): a scenario manifest resolved at a size, brought
@@ -354,7 +354,7 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 			Owner: lab.CurrentOwner(host), WorkDir: wd,
 			Ephemeral: ephemeral, Learner: learner, Cadence: cadence, InduceUnregistered: f.scale.induce, SimClockOffset: f.scale.simClockOffset, HealthHistory: f.scale.healthHistory,
 			NoOutpost: f.script.noOutpost, PlatformHistory: f.script.platformHistory, SSO: f.script.sso, Scene: f.scene, Presentation: f.presentation,
-			ServerEnv: settingsEnv, OmnibotKey: omnibotKey, OmnibotReplay: f.omnibotReplay, Public: f.public, PublicKeep: f.public && f.keep,
+			ServerEnv: settingsEnv, OmnibotKey: omnibotKey, OmnibotReplay: f.omnibotReplay, Public: f.public, PublicKeep: f.public && f.keep, OwnerPassword: f.ownerPassword, OwnerPasswordHash: f.ownerPasswordHash,
 			OneOutpost: f.sandbox, SharedBuffersMiB: buffers,
 		},
 		Sandbox: f.sandbox,
@@ -521,10 +521,13 @@ type labFlags struct {
 	// omnibotReplay names the recording omnibot plays with no live model.
 	omnibotReplay string
 	// public is a public demo's lab (#3226): guest sign-in alone.
-	public  bool
-	script  labScript
-	scale   labScale
-	version string
+	public bool
+	// ownerPassword is the owner's password the environment gave (#4375), and
+	// its hash; empty for the well-known login.
+	ownerPassword, ownerPasswordHash string
+	script                           labScript
+	scale                            labScale
+	version                          string
 	// sandbox runs the lab sealed, in one container (#3945).
 	sandbox bool
 	// imageDigest is the release image's digest stamped into this binary.
@@ -556,6 +559,17 @@ func runLab(ctx context.Context, out io.Writer, version string, f labFlags) erro
 		if f.omnibotKeyEnv != "" {
 			return errors.New("--public plays omnibot's recording, never a live model: drop --omnibot-key-env")
 		}
+	}
+	// A sandbox is handed nothing of this shell's.
+	if password, set := config.Lookup(lab.OwnerPasswordEnv); set && !f.sandbox {
+		if f.public {
+			return fmt.Errorf("--public leaves the guest the only login, so it takes no owner's password: unset %s", lab.OwnerPasswordEnv)
+		}
+		hash, err := hashOwnerPassword(password)
+		if err != nil {
+			return err
+		}
+		f.ownerPassword, f.ownerPasswordHash = password, hash
 	}
 	if err := lab.CheckPresentation(f.presentation); err != nil {
 		return err
@@ -631,7 +645,7 @@ func runLab(ctx context.Context, out io.Writer, version string, f labFlags) erro
 			Owner: lab.CurrentOwner(host), WorkDir: wd,
 			Ephemeral: f.script.ephemeral, NoOutpost: f.script.noOutpost, Cadence: f.script.cadence,
 			PlatformHistory: f.script.platformHistory, SSO: f.script.sso, OmnibotKey: omnibotKey, OmnibotReplay: f.omnibotReplay, Presentation: f.presentation,
-			ServerEnv: settingsEnv, Public: f.public, PublicKeep: f.public && f.keep,
+			ServerEnv: settingsEnv, Public: f.public, PublicKeep: f.public && f.keep, OwnerPassword: f.ownerPassword, OwnerPasswordHash: f.ownerPasswordHash,
 		},
 		Image: choice, Fresh: f.fresh, Hold: true,
 		ReadyFile: f.script.readyFile, WhilePID: f.script.whilePID,
@@ -851,7 +865,10 @@ func runLabSeed(ctx context.Context, out io.Writer, outpost, user, password, out
 	if err := revokeKeptPublicBearers(ctx, gw, public, st.HoldsData); err != nil {
 		return err
 	}
-	pwHash, err := auth.HashPassword(password)
+	if err := endSharedLogins(ctx, gw, st.HoldsData); err != nil {
+		return err
+	}
+	pwHash, err := ownerPasswordHash(public, password)
 	if err != nil {
 		return err
 	}
@@ -913,6 +930,9 @@ func runLabSeed(ctx context.Context, out io.Writer, outpost, user, password, out
 		}
 		summary += ", public: guest sign-in alone"
 	}
+	if err := replaceSharedPasswords(ctx, gw); err != nil {
+		return err
+	}
 	fmt.Fprintln(out, lab.FormatSeedResult(lab.SeedResult{Outpost: present, Summary: summary}))
 	return nil
 }
@@ -931,6 +951,90 @@ func publicOwnerPassword(public, keep, holdsData bool, password string) (string,
 		return "", errors.New("lab seed: a public lab starts from an empty database unless it is kept, and this one holds data; start it with --keep to keep that data, or with --fresh to start over")
 	}
 	return randomPassword()
+}
+
+// hashOwnerPassword is the hash of the password OMNIGLASS_LAB_OWNER_PASSWORD
+// holds (#4375), refused by the rules every password on the platform meets.
+// Set but empty is refused too, so a blank line in a service's settings never
+// puts the well-known login on a network. No refusal carries the value.
+func hashOwnerPassword(password string) (string, error) {
+	if password == "" {
+		return "", fmt.Errorf("%s is set but empty: give it the owner's password, or unset it for the well-known login", lab.OwnerPasswordEnv)
+	}
+	if err := auth.ValidatePassword(password, lab.LoginUser); err != nil {
+		return "", fmt.Errorf("%s: %s (at least %d characters, not a common password, and without the username %q in it)",
+			lab.OwnerPasswordEnv, strings.TrimPrefix(err.Error(), "auth: "), auth.MinPasswordLength, lab.LoginUser)
+	}
+	return auth.HashPassword(password)
+}
+
+// ownerPasswordHash is the hash of the password the seed gives the owner: the
+// one lab run handed it (#4375), or the given password's own.
+func ownerPasswordHash(public bool, password string) (string, error) {
+	hash := config.Get(lab.OwnerPasswordHashEnv)
+	if hash == "" || public {
+		return auth.HashPassword(password)
+	}
+	if _, err := auth.VerifyPassword("", hash); err != nil {
+		return "", fmt.Errorf("lab seed: %s: %w", lab.OwnerPasswordHashEnv, err)
+	}
+	return hash, nil
+}
+
+// endSharedLogins ends, on a kept lab whose owner now has a password of their
+// own (#4375), every earlier session and token when anyone still had the
+// shared password: whoever used it could have been the owner, and so have made
+// a token for anyone. Like revokeKeptPublicBearers it runs before the seed
+// enrolls the outposts and pushers. With nobody on the shared password, a
+// restart ends nothing.
+func endSharedLogins(ctx context.Context, gw *storage.PG, holdsData bool) error {
+	if config.Get(lab.OwnerPasswordHashEnv) == "" || !holdsData {
+		return nil
+	}
+	people, err := gw.PeopleWithPassword(ctx, lab.LoginPassword)
+	if err != nil || len(people) == 0 {
+		return err
+	}
+	if _, err := gw.RevokeAllBearers(ctx, ""); err != nil {
+		return fmt.Errorf("lab seed: revoke the earlier sessions and tokens: %w", err)
+	}
+	return nil
+}
+
+// replaceSharedPasswords gives everyone who still has the shared password a
+// random one nobody is shown, on a lab whose owner has a password of their own
+// (#4375). Someone given a password of their own keeps it. Run last, after the
+// seed has made the scene's people.
+func replaceSharedPasswords(ctx context.Context, gw *storage.PG) error {
+	if config.Get(lab.OwnerPasswordHashEnv) == "" {
+		return nil
+	}
+	people, err := gw.PeopleWithPassword(ctx, lab.LoginPassword)
+	if err != nil {
+		return err
+	}
+	for _, username := range people {
+		if err := setRandomPassword(ctx, gw, username); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// setRandomPassword gives a person a random password nobody is shown.
+func setRandomPassword(ctx context.Context, gw *storage.PG, username string) error {
+	pw, err := randomPassword()
+	if err != nil {
+		return err
+	}
+	hash, err := auth.HashPassword(pw)
+	if err != nil {
+		return err
+	}
+	if _, err := gw.SetPassword(ctx, username, hash); err != nil {
+		return fmt.Errorf("lab seed: disable %s's login: %w", username, err)
+	}
+	return nil
 }
 
 // revokeKeptPublicBearers ends, on a kept public lab (#3577), every session
@@ -984,16 +1088,8 @@ func seedPublicGuest(ctx context.Context, gw *storage.PG) error {
 		if p.Person == nil || p.Person.PlatformGuest {
 			continue
 		}
-		pw, err := randomPassword()
-		if err != nil {
+		if err := setRandomPassword(ctx, gw, p.Person.Username); err != nil {
 			return err
-		}
-		hash, err := auth.HashPassword(pw)
-		if err != nil {
-			return err
-		}
-		if _, err := gw.SetPassword(ctx, p.Person.Username, hash); err != nil {
-			return fmt.Errorf("lab seed: disable %s's login: %w", p.Person.Username, err)
 		}
 	}
 	return nil
@@ -1325,7 +1421,10 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 	if err := revokeKeptPublicBearers(ctx, gw, f.public, st.HoldsData); err != nil {
 		return err
 	}
-	pwHash, err := auth.HashPassword(password)
+	if err := endSharedLogins(ctx, gw, st.HoldsData); err != nil {
+		return err
+	}
+	pwHash, err := ownerPasswordHash(f.public, password)
 	if err != nil {
 		return err
 	}
@@ -1438,6 +1537,9 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 			return err
 		}
 		summary += ", public: guest sign-in alone"
+	}
+	if err := replaceSharedPasswords(ctx, gw); err != nil {
+		return err
 	}
 	fmt.Fprintln(out, lab.FormatSeedResult(lab.SeedResult{Outpost: !f.noOutpost, Summary: summary}))
 	return nil
