@@ -32,7 +32,9 @@ func newGateRig(t *testing.T) *gateRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer gw.Close()
+	// The rig's gateway reads the community, so a pull can render the command.
+	t.Cleanup(gw.Close)
+	f.gw = gw
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{Name: "pdu-g-community", SecretType: "snmp-community", OwnerKind: "platform",
 		Fields: map[string]string{"community": "public"}}, all, true); err != nil {
 		t.Fatal(err)
@@ -43,6 +45,8 @@ func newGateRig(t *testing.T) *gateRig {
 	if err != nil {
 		t.Fatalf("attach ferrite-pdu-snmp: %v", err)
 	}
+	// The API endpoint carries the commands; the walk above reads them back.
+	attachFerritePDUAPI(t, f, "pdu-g")
 	var compID string
 	conn := connectDSN(t, f.dsn)
 	if err := conn.QueryRow(ctx, `select id::text from component where name = 'pdu-g'`).Scan(&compID); err != nil {
@@ -74,9 +78,39 @@ func (r *gateRig) observe(t *testing.T, outlet, value string, at time.Time) {
 		at, r.comp, outlet, value)
 }
 
-// issue issues a command and moves its issue back by ago, so the test reads
-// the delay against a clock it controls; it returns the issue time.
+// issue issues a command the outpost has run at once, moved back by ago, so
+// the test reads the delay against a clock it controls; it returns the issue
+// time.
 func (r *gateRig) issue(t *testing.T, commandType, params string, ago time.Duration) (int64, time.Time) {
+	t.Helper()
+	id, at := r.issueUnsent(t, commandType, params, ago)
+	r.ran(t, id, at)
+	return id, at
+}
+
+// ran stamps the command as the outpost's report of running it at at would.
+func (f *depFixture) ran(t *testing.T, id int64, at time.Time) {
+	t.Helper()
+	mustExec(t, connectDSN(t, f.dsn), `update command set executed_at = $2 where id = $1`, id, at)
+}
+
+// queued is whether the outpost's pull hands it the command.
+func (f *depFixture) queued(t *testing.T, id int64) bool {
+	t.Helper()
+	got, err := f.gw.PendingOutpostCommands(context.Background(), f.outpost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range got {
+		if d.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// issueUnsent issues a command the outpost has not pulled yet.
+func (r *gateRig) issueUnsent(t *testing.T, commandType, params string, ago time.Duration) (int64, time.Time) {
 	t.Helper()
 	cmd, err := r.gw.IssueCommand(context.Background(), r.actor, "component", "pdu-g", commandType, "", nil, json.RawMessage(params))
 	if err != nil {

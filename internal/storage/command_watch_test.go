@@ -18,7 +18,6 @@ func TestADeliveredCommandCarriesASettleWatchOnThePollThatEmitsItsTarget(t *test
 	t.Parallel()
 	r := newGateRig(t)
 	ctx := context.Background()
-	attachFerritePDUAPI(t, r.depFixture, "pdu-g")
 	conn := connectDSN(t, r.dsn)
 	var outlets string
 	if err := conn.QueryRow(ctx, `select id::text from task where endpoint_id = $1::uuid and spec->>'function' = 'outlets'`, r.endpoint).Scan(&outlets); err != nil {
