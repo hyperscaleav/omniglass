@@ -652,7 +652,7 @@ func TestEveryServiceComesUpLinked(t *testing.T) {
 			t.Fatal(err)
 		}
 		n++
-		// A booking service schedules its rooms, a
+		// A booking schedules its rooms, a
 		// schedules row the seed keeps making until bookings come (#3062).
 		// The rest manage what they report on.
 		switch product {

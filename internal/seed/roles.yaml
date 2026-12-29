@@ -190,6 +190,10 @@ roles:
       - "metric_type:*"
       - "event_type:*"
       - "severity_level:*"
+      # schedule is the catalog of named hours (a time zone, weekday hours, exceptions)
+      # (#4172): one schedule can serve many uses, so writing it takes an
+      # all-scope grant. Setting service hours is the owner's own update permission.
+      - "schedule:*"
       - "rule:*"
       - "command_type:*"
       - "notification_type:*"

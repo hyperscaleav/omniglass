@@ -16,6 +16,7 @@ import { calcRulesQuery } from "./calc_rules";
 import { listEventRules } from "./event_rules";
 import { listSystemEventRules } from "./system_event_rules";
 import { severityLevelsQuery } from "./severity";
+import { schedulesQuery } from "./schedule";
 import { tagsQuery } from "./tags";
 import { templatesQuery } from "./templates";
 import { query } from "@solidjs/router";
@@ -166,6 +167,14 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
     entries: [
       // "Types": the Locations header already says where it lives.
       { label: "Types", path: "/location-types", gate: ["location_type", "read"], read: locationTypesQuery },
+    ],
+  },
+  {
+    header: "Time",
+    copy: "A schedule is a time zone, the hours of each weekday and the dates that differ. A location or a system picks one for its service hours.",
+    entries: [
+      // One schedule can serve many uses (#4172); service hours are the first.
+      { label: "Schedules", path: "/schedules", gate: ["schedule", "read"], read: schedulesQuery },
     ],
   },
   {
