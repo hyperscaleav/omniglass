@@ -1,3 +1,4 @@
+import { mayHaveLanded } from "../api/client";
 import { For, Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
@@ -45,13 +46,15 @@ export default function Inbox(): JSX.Element {
   // The id being marked, so only that row's button spins; "all" for the bulk.
   const [marking, setMarking] = createSignal<string | null>(null);
   const [markErr, setMarkErr] = createSignal<string | null>(null);
+  // A lost answer may have marked them, so it is not said to have failed (#4212).
+  const unmarked = (e: unknown) => (mayHaveLanded(e) ? e.detail : `Could not mark read: ${describeError(e)}`);
   async function markOne(e: InboxEntry) {
     setMarking(e.id);
     setMarkErr(null);
     try {
       await marks.one(e.id);
     } catch (err) {
-      setMarkErr(describeError(err));
+      setMarkErr(unmarked(err));
     }
     setMarking(null);
   }
@@ -61,7 +64,7 @@ export default function Inbox(): JSX.Element {
     try {
       await marks.all();
     } catch (err) {
-      setMarkErr(describeError(err));
+      setMarkErr(unmarked(err));
     }
     setMarking(null);
   }
@@ -103,7 +106,7 @@ export default function Inbox(): JSX.Element {
         <Show when={markErr()}>
           {(m) => (
             <div role="alert" class="alert alert-error alert-soft text-sm">
-              <span>Could not mark read: {m()}</span>
+              <span>{m()}</span>
             </div>
           )}
         </Show>

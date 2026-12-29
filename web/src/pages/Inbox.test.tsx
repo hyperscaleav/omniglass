@@ -156,6 +156,17 @@ describe("Inbox", () => {
     expect((screen.getByRole("button", { name: "Mark all read" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("does not say marking failed when it got no answer (#4212)", async () => {
+    await mount({
+      all: { notifications: [unreadOne], unread: 1 },
+      routes: { "POST /auth/me/notifications:markAllRead": () => Promise.reject(new TypeError("Failed to fetch")) },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Mark all read" }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe("The server could not be reached. This may or may not have been saved. Check before you try again."),
+    );
+  });
+
   it("filters to the unread entries", async () => {
     await mount({ all: { notifications: [unreadOne, readOne], unread: 1 }, unread: { notifications: [unreadOne], unread: 1 } });
     expect(await screen.findAllByTestId("inbox-entry")).toHaveLength(2);

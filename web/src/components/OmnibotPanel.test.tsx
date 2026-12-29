@@ -292,7 +292,7 @@ describe("the omnibot panel", () => {
   });
 
   it("names the reason a run failed", async () => {
-    runReply = () => json({ detail: "omnibot has no model on this server" }, 503);
+    runReply = () => json({ title: "Service Unavailable", status: 503, detail: "omnibot has no model on this server" }, 503);
     open();
     send("x");
     const status = await screen.findByTestId("omnibot-status");

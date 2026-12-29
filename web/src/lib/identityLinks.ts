@@ -1,5 +1,5 @@
 import { query } from "@solidjs/router";
-import { api } from "../api/client";
+import { api, orMessage } from "../api/client";
 import { keyPrefix, revalidated, useRead } from "./read";
 
 // The identity-link data layer (#2362): a person signs in by single sign-on
@@ -50,21 +50,21 @@ export function useUserIdentityLinks(id: string) {
 }
 
 export function useLinkIdentity(id: string) {
-  return async (identifier: string): Promise<Result> => {
+  return orMessage(async (identifier: string): Promise<Result> => {
     const { error } = await api.POST("/users/{id}/identity-links", { params: { path: { id } }, body: { identifier } });
     if (error) return { ok: false, message: detail(error, "Could not link that identity.") };
     await revalidated(keyPrefix(userIdentityLinksQuery, id));
     return { ok: true };
-  };
+  });
 }
 
 export function useUnlinkIdentity(id: string) {
-  return async (link: string): Promise<Result> => {
+  return orMessage(async (link: string): Promise<Result> => {
     const { error, response } = await api.DELETE("/users/{id}/identity-links/{link}", { params: { path: { id, link } } });
     if (error && response.status !== 404) return { ok: false, message: detail(error, "Could not unlink that identity.") };
     await revalidated(keyPrefix(userIdentityLinksQuery, id));
     return { ok: true };
-  };
+  });
 }
 
 export function useMyIdentityLinks() {
@@ -74,14 +74,14 @@ export function useMyIdentityLinks() {
 // startSelfLink confirms the password and returns the provider URL the
 // browser goes to; signing in there links that identity and returns to the
 // profile.
-export async function startSelfLink(currentPassword: string): Promise<{ ok: true; url: string } | { ok: false; message: string }> {
+export const startSelfLink = orMessage(async (currentPassword: string): Promise<{ ok: true; url: string } | { ok: false; message: string }> => {
   const { data, error } = await api.POST("/auth/me/identity-links:start", { body: { current_password: currentPassword } });
   if (error || !data) return { ok: false, message: detail(error, "Could not start linking.") };
   return { ok: true, url: data.url };
-}
+});
 
 export function useUnlinkSelf() {
-  return async (link: string, currentPassword: string): Promise<Result> => {
+  return orMessage(async (link: string, currentPassword: string): Promise<Result> => {
     const { error } = await api.POST("/auth/me/identity-links/{link}:unlink", {
       params: { path: { link } },
       body: { current_password: currentPassword },
@@ -89,5 +89,5 @@ export function useUnlinkSelf() {
     if (error) return { ok: false, message: detail(error, "Could not unlink that identity.") };
     await revalidated(myIdentityLinksQuery.key);
     return { ok: true };
-  };
+  });
 }

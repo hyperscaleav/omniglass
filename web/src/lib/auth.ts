@@ -1,5 +1,5 @@
 import { query } from "@solidjs/router";
-import { api, getToken, setToken, clearToken, throughGate } from "../api/client";
+import { api, getToken, setToken, clearToken, throughGate, orMessage } from "../api/client";
 import { actingAs, dismissEnded, forgetImpersonation } from "./impersonation";
 import { NOBODY, gateTurn, loadFresh, meet, onHold, pageHeld, pagePerson, reopen, share, sharedUser, signOut, signedOut, welcome } from "./session_gate";
 import { listOf } from "./format";
@@ -241,21 +241,21 @@ export function useLogout() {
 // administrator, not here), then invalidates /auth/me so the console reflects the
 // change everywhere it is shown.
 export function useUpdateProfile() {
-  return async (patch: { label?: string }): Promise<{ ok: true } | { ok: false; message: string }> => {
+  return orMessage(async (patch: { label?: string }): Promise<{ ok: true } | { ok: false; message: string }> => {
     const { error } = await api.PATCH("/auth/me", { body: patch });
     if (error) {
       return { ok: false, message: "Could not save your profile." };
     }
     await revalidated(meQuery.key);
     return { ok: true };
-  };
+  });
 }
 
 // useChangePassword verifies the current password and sets a new one. A wrong
 // current password is a 403, a too-short new one a 422; both map to a clear
 // message.
 export function useChangePassword() {
-  return async (current: string, next: string): Promise<{ ok: true } | { ok: false; message: string }> => {
+  return orMessage(async (current: string, next: string): Promise<{ ok: true } | { ok: false; message: string }> => {
     const { error, response } = await api.POST("/auth/me:changePassword", {
       body: { current_password: current, new_password: next },
     });
@@ -272,7 +272,7 @@ export function useChangePassword() {
     // force-change gate (and any other user state stays fresh).
     await revalidated(meQuery.key);
     return { ok: true };
-  };
+  });
 }
 
 // Read a File as a base64 string (no data: prefix).
@@ -291,17 +291,17 @@ export function fileToBase64(file: File): Promise<string> {
 // setMyAvatar uploads a chosen image file as the caller's profile picture. The
 // server normalizes it to a 256x256 JPEG; a bad or oversize image is a 422 whose
 // detail surfaces to the operator.
-export async function setMyAvatar(file: File): Promise<{ ok: boolean; message: string }> {
+export const setMyAvatar = orMessage(async (file: File): Promise<{ ok: boolean; message: string }> => {
   const image_base64 = await fileToBase64(file);
   const { error } = await api.POST("/auth/me:setAvatar", { body: { image_base64 } });
   return error ? { ok: false, message: (error as { detail?: string }).detail ?? "Upload failed." } : { ok: true, message: "" };
-}
+});
 
 // removeMyAvatar clears the caller's profile picture (a no-op if none is set).
-export async function removeMyAvatar(): Promise<{ ok: boolean; message: string }> {
+export const removeMyAvatar = orMessage(async (): Promise<{ ok: boolean; message: string }> => {
   const { error } = await api.POST("/auth/me:removeAvatar", {});
   return error ? { ok: false, message: "Remove failed." } : { ok: true, message: "" };
-}
+});
 
 // fetchMyAvatar reads the caller's profile picture and returns it as a data URL,
 // or null when there is no picture (a 404).

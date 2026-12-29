@@ -164,8 +164,9 @@ function MetricBladeBody(p: { name: string }): JSX.Element {
     setErr(null);
     const prec = parsePrecision(precision());
     if (!prec.ok) {
-      setErr("Precision is a whole number of decimal places.");
-      throw new Error("invalid precision"); // keep the blade in edit mode
+      // Thrown with the words as its detail: the footer shows them, and the blade stays in edit.
+      const words = "Precision is a whole number of decimal places.";
+      throw Object.assign(new Error(words), { detail: words });
     }
     try {
       const { precision: places, ...changed } = changedFields<ReturnType<typeof fieldsOf>>(opened, {

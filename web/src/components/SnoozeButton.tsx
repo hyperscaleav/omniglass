@@ -1,3 +1,4 @@
+import { mayHaveLanded } from "../api/client";
 import { For, Show, createSignal } from "solid-js";
 import { revalidated } from "../lib/read";
 import type { JSX } from "@solidjs/web";
@@ -29,14 +30,15 @@ const acting = (verb: string, alarm: Snoozable) => (alarm.message ? `${verb} ${a
 // Alarms box and its alarms panel), and two menus opened together would
 // dismiss each other.
 const [openMenu, setOpenMenu] = createSignal<string | null>(null);
-const [errors, setErrors] = createSignal<Record<string, string>>({});
+const [errors, setErrors] = createSignal<Record<string, Failure>>({});
 // The write Retry replays, held beside its error and keyed the same way, so a
 // row a poll rebuilds still retries what failed.
 const retries = new Map<string, () => Promise<unknown>>();
-const setError = (key: string, msg: string | null) =>
+type Failure = { detail: string; lost: boolean };
+const setError = (key: string, failure: Failure | null) =>
   setErrors((prev) => {
     const next = { ...prev };
-    if (msg) next[key] = msg;
+    if (failure) next[key] = failure;
     else delete next[key];
     return next;
   });
@@ -108,7 +110,7 @@ export function SnoozeControl(props: { componentId: string; owner?: AlarmOwner; 
         SYSTEM_ALARMS_PREFIX,
       ]);
     } catch (e) {
-      setError(key(), describeError(e));
+      setError(key(), { detail: describeError(e), lost: mayHaveLanded(e) });
     } finally {
       setBusy(false);
     }
@@ -160,7 +162,7 @@ export function SnoozeControl(props: { componentId: string; owner?: AlarmOwner; 
         </Popover>
       </Show>
       <Show when={err()}>
-        {(e) => <ActionFailure what={props.alarm.snoozed_until ? "end the snooze" : "snooze"} detail={e()} onRetry={() => { const w = retries.get(key()); if (w) void run(w); }} />}
+        {(e) => <ActionFailure what={props.alarm.snoozed_until ? "end the snooze" : "snooze"} detail={e().detail} lost={e().lost} onRetry={() => { const w = retries.get(key()); if (w) void run(w); }} />}
       </Show>
     </Show>
   );

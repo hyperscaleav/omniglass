@@ -167,7 +167,7 @@ describe("running omnibot", () => {
   });
 
   it("names the server's reason for any other refusal to start", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ detail: "omnibot has no model on this server" }), { status: 503 }));
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ title: "Service Unavailable", status: 503, detail: "omnibot has no model on this server" }), { status: 503 }));
     await expect(runOmnibot("lobby", { prompt: "x" }, () => {})).rejects.toThrow("omnibot has no model on this server");
   });
 });

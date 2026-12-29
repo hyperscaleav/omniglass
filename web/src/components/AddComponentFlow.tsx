@@ -329,7 +329,9 @@ export default function AddComponentFlow(): JSX.Element {
         const why = describeError(kept ? e.cause : e);
         if (kept) await revalidated([componentsQuery.key, endpointsQuery.key, fleetViewQuery.key]);
         if (!kept) return notSaved("The component was not saved.", e);
-        toast.error("Component created, but not all of it was saved.", {
+        // A lost answer is not a refusal here either (#4212).
+        const lost = e.cause instanceof NoAnswerError;
+        toast.error(lost ? `Component created. Check its ${e.at}.` : "Component created, but not all of it was saved.", {
           body: () => why,
           action: { label: "Open", onClick: () => open(e.made.component) },
         });

@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import { query } from "@solidjs/router";
-import { api, getToken, setToken, clearToken, throughGate } from "../api/client";
+import { api, getToken, setToken, clearToken, throughGate, orMessage } from "../api/client";
 import { NOBODY, closePage, loadFresh, pagePerson, share, signOut } from "./session_gate";
 
 // The impersonation client: an admin views/acts as another user. The server
@@ -47,11 +47,11 @@ export const dismissEnded = () => setEndedAs(null);
 // impersonate starts a view-as / act-as session as the target user: it mints
 // the token, saves the real admin token, swaps to the impersonation token, and
 // refetches everything so the app renders as the target.
-export async function impersonate(
+export const impersonate = orMessage(async (
   id: string,
   targetName: string,
   mode: "view_as" | "act_as",
-): Promise<{ ok: true } | { ok: false; message: string }> {
+): Promise<{ ok: true } | { ok: false; message: string }> => {
   const { data, error, response } = await api.POST("/users/{id}:impersonate", {
     params: { path: { id } },
     body: { mode },
@@ -83,7 +83,7 @@ export async function impersonate(
   // acting-as banner survives the reload (it rehydrates from localStorage).
   reboot();
   return { ok: true };
-}
+});
 
 // stopImpersonating ends the session server-side and restores the real admin
 // token, then reboots so the app returns to the admin's own view. When the server
