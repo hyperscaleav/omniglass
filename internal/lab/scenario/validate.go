@@ -639,7 +639,9 @@ func checkZones(m *Manifest) []Problem {
 			probs = append(probs, Problem{Line: z.Line, Message: fmt.Sprintf("%s: %v", field, err)})
 		}
 	}
-	check("time_zone", m.TimeZone)
+	if !m.FollowsHost() {
+		check("time_zone", m.TimeZone)
+	}
 	for _, a := range m.Archetypes {
 		check("archetypes."+a.Name.Name+".time_zone", a.TimeZone)
 	}

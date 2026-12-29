@@ -974,6 +974,9 @@ func (r *Runner) readyBanner(lab *Lab, cfg Config) {
 	} else {
 		r.say("  Sign in    user %s, password %s", user, password)
 	}
+	if cfg.TimeZone != "" {
+		r.say("  Clock      rooms keep %s time (--time-zone names another)", cfg.TimeZone)
+	}
 	r.say("")
 	if lab.Spec.Public && cfg.PublicKeep {
 		r.say("  Stop it    press Ctrl-C here. This kept public lab's data is kept for next time;")

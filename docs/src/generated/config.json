@@ -236,6 +236,16 @@
    "doc": "set by omniglass lab run for its seed one-off: a hash of OMNIGLASS_LAB_OWNER_PASSWORD, never set by hand"
   },
   {
+   "key": "OMNIGLASS_LAB_TIME_ZONE",
+   "scope": "cli",
+   "doc": "the IANA time zone (America/Denver) the rooms of omniglass lab run's lab keep when --time-zone is omitted, or local for this computer's; unset means the scenario's own, which for corporate is this computer's. lab run hands the zone it settled on to its seed one-off in it"
+  },
+  {
+   "key": "TZ",
+   "scope": "cli",
+   "doc": "the standard variable that names this computer's time zone; omniglass lab run reads it first to learn which zone a lab that keeps this computer's time is in"
+  },
+  {
    "key": "OMNIGLASS_LAB_OUTPOST_TOKEN_HASH",
    "scope": "cli",
    "doc": "set by omniglass lab run for its seed one-off: the hash of the outpost token it minted for this run, never set by hand"

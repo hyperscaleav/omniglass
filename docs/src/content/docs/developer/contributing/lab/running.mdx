@@ -422,6 +422,33 @@ to name an image with `--image`, which runs it with the usual warning.
 of those into `omniglass:dev-<build id>` and `bin/omniglass`, so the lab starts with no build. An older
 `main` image whose version label is not its commit needs the `--image` flag the fetch prints. See [fetch or build](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/release-ci.md#fetch-cis-build-or-build-your-own).
 
+## The clock its rooms keep
+
+The rooms hold meetings, so a lab has people in it only during its working day. That day is read on the
+clock of each site's outpost, which keeps one time zone:
+
+| Scenario | Booked meetings | Time zone |
+| --- | --- | --- |
+| `corporate` | 08:00 to 18:00, every day | this computer's |
+| `university` | the class timetable, on days classes run | `America/Denver` |
+
+The lab prints the zone it chose when it is ready. To choose another, name it, or say `local` for this
+computer's:
+
+```bash
+omniglass lab run --time-zone America/New_York
+omniglass lab run --scenario university --time-zone local
+```
+
+`OMNIGLASS_LAB_TIME_ZONE` does the same for every lab you start from a shell. Daylight saving is followed.
+
+On a server, "this computer" is the server, and many servers keep UTC. Set the server's time zone, or name
+one, so the meetings fall in the day of the people who will watch.
+
+A kept lab may start in another zone than last time: its meetings move from then on, and its history stays
+as it was. If this computer does not say which zone it keeps, the lab uses its offset from UTC today and
+says so.
+
 ## Giving the owner a password
 
 Everyone knows the lab's login, so a lab that other people can reach needs a password only you know.

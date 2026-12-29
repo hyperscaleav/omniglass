@@ -176,11 +176,65 @@ archetypes:
 	}
 }
 
-// Corporate stays on UTC: the perf gate's pin and committed baselines read its
-// office hours on that clock (#2874).
-func TestCorporateStaysOnUTCForThePerfGate(t *testing.T) {
-	m, _ := corporate(t)
+// Corporate names no place, so it keeps the clock of wherever it runs (#4301):
+// a lab started in New York holds its office hours, 08:00 to 18:00, there. Told
+// nothing it is UTC, the clock the speed tests' baselines were measured on
+// (#2874).
+func TestCorporateKeepsTheClockOfWhereItRuns(t *testing.T) {
+	m, cat := corporate(t)
+	if !m.FollowsHost() {
+		t.Fatal("corporate does not follow the computer it runs on")
+	}
 	if z := m.ZoneOf("headquarters"); z != "UTC" {
-		t.Errorf("corporate's zone is %q, want UTC until its baselines are re-measured", z)
+		t.Errorf("told no zone, corporate's is %q, want UTC", z)
+	}
+	ny := m.InZone("America/New_York")
+	if ny.FollowsHost() || m.ZoneOf("headquarters") != "UTC" {
+		t.Error("placing the lab changed the manifest it came from, or did not settle the zone")
+	}
+	p, err := Resolve(ny, cat, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loc, _ := time.LoadLocation("America/New_York")
+	worlds, err := SiteWorlds(ny, cat, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := time.Date(2027, 6, 8, 0, 0, 0, 0, loc)
+	booked := 0
+	for name, w := range worlds {
+		cal := w.Calendar()
+		for _, site := range w.Sites {
+			if site.TimeZone != "America/New_York" {
+				t.Errorf("%s: site %s keeps %q", name, site.Name, site.TimeZone)
+			}
+			for _, r := range site.Rooms {
+				for _, e := range cal.Entries(calendar.Room{Site: site.Name, Building: r.Building, Room: r.Name}, day, day.AddDate(0, 0, 1), calendar.MeetingKinds) {
+					booked++
+					if s, end := e.Start.In(loc), e.End.In(loc); s.Before(day.Add(8*time.Hour-calendar.MaxEarlyStart)) || end.After(day.Add(18*time.Hour)) {
+						t.Errorf("%s meets %s to %s New York time, outside 08:00 to 18:00", r.Name, s.Format("15:04"), end.Format("15:04"))
+					}
+				}
+			}
+		}
+	}
+	if booked == 0 {
+		t.Fatal("no room meets on a June day in New York")
+	}
+}
+
+// The university has a place, so it keeps Denver's clock wherever it runs
+// unless a run names another.
+func TestTheUniversityKeepsItsOwnPlace(t *testing.T) {
+	m, err := Shipped("university")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.FollowsHost() {
+		t.Error("the university follows the computer it runs on")
+	}
+	if z := m.InZone("Europe/Paris").ZoneOf("main"); z != "Europe/Paris" {
+		t.Errorf("named another zone, the university keeps %q", z)
 	}
 }
