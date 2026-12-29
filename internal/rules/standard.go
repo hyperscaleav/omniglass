@@ -89,6 +89,7 @@ type StandardEvaluator struct {
 	listSlots                           []string
 	lists                               map[string]bool
 	readsAlarms                         bool
+	beyond                              bool              // see ReadsBeyondValues
 	aggField                            map[[2]string]int // (slot, aggregate) -> field index in its slot record
 	recField                            map[[2]string]int // (source, field) -> field index in its member record
 	recType                             map[string]reflect.Type
@@ -392,6 +393,7 @@ func CompileStandard(spec StandardEnvSpec, fire, clear string) (*StandardEvaluat
 		return "", false, false
 	}
 	for _, s := range srcs {
+		j.beyond = j.beyond || criteriaReadBeyond(s.src)
 		uses, src, bad := slotUses(s.src)
 		if bad != nil {
 			return nil, &CriteriaError{Field: s.field, Err: bad}
@@ -642,6 +644,11 @@ func (j *StandardEvaluator) envType(slots []string) reflect.Type {
 
 // Variables are the variables the criteria read, sorted, each once (#3255).
 func (j *StandardEvaluator) Variables() []string { return slices.Clone(j.vars) }
+
+// ReadsBeyondValues reports whether the criteria read anything that can be known
+// with no value of any key (readBeyond): a member's alarm, a slot's counts, or
+// who is there.
+func (j *StandardEvaluator) ReadsBeyondValues() bool { return j.beyond }
 
 // Reads are the keys the rule reads, by slot: the dispatch index's rows.
 func (j *StandardEvaluator) Reads() []SlotRead { return slices.Clone(j.reads) }

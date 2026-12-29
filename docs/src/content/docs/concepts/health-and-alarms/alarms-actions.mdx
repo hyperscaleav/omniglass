@@ -268,7 +268,8 @@ hold. A static instance or a plain value is never missing, so only a table's row
 **Ending a record's relationship**, or deleting the service that reported the record, clears the alarms that stood
 on the record's value alone, with the reason `link_ended`: the record is not about the component any more
 ([who reported a value](/concepts/fleet/relationships/#who-reported-a-value-and-what-it-is-about)).
-So does an alarm on a value worked out from it, and one a system rule raised on it.
+So does an alarm on a value worked out from it, and one a system rule raised on it. A system rule that also
+reads its members' alarms, how many of them work or who is there keeps its alarm.
 On a component, an alarm whose time had already run out when the relationship ended opens first, and then clears.
 
 **A hand clear leaves the firing.** Firing is the firing row, not the alarm, so the next alarm opens only

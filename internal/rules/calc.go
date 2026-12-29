@@ -197,6 +197,8 @@ type CalcProgram struct {
 	envType   reflect.Type // the expression's input struct
 	// vars are the variables the reduce reads, sorted (#3256).
 	vars []string
+	// beyond is whether the reduce reads more than its inputs' values.
+	beyond bool
 }
 
 // valueGoType is the Go type a value type binds as.
@@ -429,8 +431,13 @@ func CompileCalc(ownerKind string, inputs []TypedInput, reduce CalcReduce, outpu
 		return nil, &CalcError{Field: "reduce.expr", Err: calcDiagnostic(err)}
 	}
 	return &CalcProgram{Env: env, Program: p, ownerKind: ownerKind, inputs: slices.Clone(inputs), output: output, envType: typ,
-		vars: variableNames(uses)}, nil
+		vars: variableNames(uses), beyond: ownerKind == OwnerSystem && calcReadsBeyond(reduce.Expr)}, nil
 }
+
+// ReadsBeyondValues reports whether the reduce reads anything that can be known
+// with no value of any input (readBeyond): which members there are, or which of
+// them have no value.
+func (c *CalcProgram) ReadsBeyondValues() bool { return c.beyond }
 
 // Variables are the variables the reduce reads, sorted, each once (#3256).
 func (c *CalcProgram) Variables() []string { return slices.Clone(c.vars) }

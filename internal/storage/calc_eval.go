@@ -1005,7 +1005,7 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 			return calcOutcome{}, err
 		}
 	}
-	var out calcOutcome
+	out := calcOutcome{held: prog.ReadsBeyondValues()}
 	if owner.kind == rules.OwnerSystem && len(members) == 0 && !allFolded(typed) {
 		// No member to read: nothing is written, so the system keeps its
 		// last calculated value, which the state names unsupported. A rule

@@ -506,6 +506,8 @@ on the current value does not wait.
 that stood on the record's value alone clears, and says `link_ended` as its reason. That holds for an alarm on
 the component's own value, on a [value worked out](/concepts/rules/calculations/) from it, and on the system.
 An alarm that reads another value too, one that is still there, did not stand on the record alone. It stays.
+So does one whose rule also reads its members' alarms, how many of them work or who is there: a component may
+still be down.
 
 **When you purge an ended relationship**, you say it was never true. The values that came through it leave the
 component and go back to the record, with their history. Link the record to the right component, and that one

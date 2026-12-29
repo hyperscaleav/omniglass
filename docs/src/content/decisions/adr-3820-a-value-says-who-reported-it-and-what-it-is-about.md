@@ -47,7 +47,10 @@ refs: [3820, 3624, 3739, 3760, 3778, 3889, 3773, 3840, 3879, 3987, 1282, 2865]
      they held from before the loss is let go of once none of the values they read counts. Working the loss out
      later, from the rows of ended links, was turned down. A purge or a delete takes those rows away, and an old
      ended link would be blamed for a value that is missing for another reason. A calculated value stays stored,
-     and `ended_through` says up to when it is over.
+     and `ended_through` says up to when it is over. A rule that also reads what needs no value (a member's
+     alarm, a slot's counts, who is there) did not stand on the record alone, so what it holds is kept. A
+     setting it compares with, such as a quorum or a variable, does not count. The rest of the
+     expression is not worked out without the lost value, so the alarm waits for the value as any other does.
   9. **Deleting a service deletes everything it reported,** and the console, the API and the CLI say first how
      many components and systems lose history. It is a count with no names, since some may be outside what the
      person may read. That a person learns how many there are outside their access is accepted: leaving them out

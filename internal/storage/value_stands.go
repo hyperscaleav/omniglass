@@ -63,19 +63,23 @@ func newestStandingSQL(kind, newest string) string {
 	return `select n.* from (` + newest + `) d cross join lateral (
 		(select d.* where ` + standsSQL("d", kind, "d.owner_id") + `)
 		union all
-		(` + standingRowSQL(kind, "") + `)
+		(` + standingRowSQL(kind, "", "") + `)
 		limit 1) n`
 }
 
 // standingRowSQL is the newest property row that counts at d, a row with
 // owner_id, property_type_id and instance. without, when set, is an SQL
-// expression of a service whose rows are passed over.
-func standingRowSQL(kind, without string) string {
+// expression of a service whose rows are passed over; only, when set, is one more
+// predicate over the row p.
+func standingRowSQL(kind, without, only string) string {
 	col := kind + "_id"
 	const order = ` order by p.ts desc, p.id desc limit 1`
 	from := `select p.` + col + ` as owner_id, ` + propertyColumns + ` from property p
 			where p.` + col + ` = d.owner_id and p.property_type_id = d.property_type_id and p.instance = d.instance
 				and p.provenance in ('observed', 'calculated')`
+	if only != "" {
+		from += ` and ` + only
+	}
 	link := ""
 	if without != "" {
 		from += ` and p.upstream_component_id is distinct from ` + without
@@ -93,7 +97,8 @@ func standingRowSQL(kind, without string) string {
 // noteLost writes down what the owners of a kind lose with a service: each type
 // it gave them a value of that nothing gives them now. record is the record whose
 // link just ended, or "" for a service about to be deleted, which takes all it
-// reported with it. The time of the loss is set when the rules look again
+// reported with it. A component's rules pass over what an endpoint it no longer has
+// once read (liveInstanceSQL), so that is nothing they are given. The time of the loss is set when the rules look again
 // (settleLost), after which no evaluation can still read the value.
 func (p *PG) noteLost(ctx context.Context, tx pgx.Tx, kind string, owners []string, service, record string) error {
 	if len(owners) == 0 {
@@ -107,6 +112,15 @@ func (p *PG) noteLost(ctx context.Context, tx pgx.Tx, kind string, owners []stri
 	if record == "" {
 		without, others = "$2::uuid", "s.upstream_component_id is distinct from $2::uuid"
 	}
+	args := []any{owners, service, record}
+	liveSample, liveRow := "true", ""
+	if kind == rules.OwnerComponent {
+		args = append(args, transportNames(), nativeKeys())
+		liveSample = liveInstanceSQL("s.instance", "s.source", "s.upstream_component_id", "s.record_id", "n.ts", "'component'", "s.owner_id", "$4::text[]",
+			"(select k.name from metric_type k where k.id = s.metric_type_id)", "$5::text[]")
+		liveRow = "(p.provenance <> 'observed' or " + liveInstanceSQL("p.instance", "p.source", "p.upstream_component_id", "p.record_id", "p.ts", "'component'", "p.component_id", "$4::text[]",
+			"(select k.name from property_type k where k.id = p.property_type_id)", "$5::text[]") + ")"
+	}
 	const said = `upstream_component_id = $2::uuid and (nullif($3, '') is null or x.record_id is null or x.record_id = nullif($3, '')::uuid)`
 	if _, err := tx.Exec(ctx, `insert into value_lost (`+kind+`_id, metric_type_id, property_type_id, said_at)
 		select g.owner_id, g.metric_type_id, null::uuid, g.ts from (
@@ -115,7 +129,7 @@ func (p *PG) noteLost(ctx context.Context, tx pgx.Tx, kind string, owners []stri
 			group by 1, 2) g
 		where not exists (select 1 from metric_series s cross join lateral (`+metricNewestSQL("s.id", days)+`) n
 			where s.owner_id = g.owner_id and s.metric_type_id = g.metric_type_id and s.provenance in ('observed', 'calculated')
-				and `+others+` and `+seriesStandsSQL("s", "n.ts")+`)
+				and `+others+` and `+seriesStandsSQL("s", "n.ts")+` and `+liveSample+`)
 		union all
 		select g.owner_id, null, g.property_type_id, g.ts from (
 			select k.owner_id, k.property_type_id, max(n.ts) as ts
@@ -127,8 +141,8 @@ func (p *PG) noteLost(ctx context.Context, tx pgx.Tx, kind string, owners []stri
 		where not exists (select 1 from (select g.owner_id, g.property_type_id, i.instance from (
 				select distinct o.instance from property_observed o where o.owner_id = g.owner_id and o.property_type_id = g.property_type_id
 				union select '') i) d
-			cross join lateral (`+standingRowSQL(kind, without)+`) n)
-		on conflict (owner_id, type_id) do update set said_at = excluded.said_at, lost_at = 'infinity'`, owners, service, record); err != nil {
+			cross join lateral (`+standingRowSQL(kind, without, liveRow)+`) n)
+		on conflict (owner_id, type_id) do update set said_at = excluded.said_at, lost_at = 'infinity'`, args...); err != nil {
 		return fmt.Errorf("storage: note what was lost with a link: %w", err)
 	}
 	return nil
@@ -157,7 +171,7 @@ func foundAgain(ctx context.Context, tx pgx.Tx, owner, record string) error {
 	return nil
 }
 
-// lostInput is whether nothing the rule reads has a value, so that what it last
+// lostInput is whether nothing the rule reads has a value or can do without one, so that what it last
 // worked out may stand on a link that ended.
 func (o calcOutcome) lostInput() bool {
 	return len(o.missing) > 0 && !o.held && !o.noMembers && o.err == ""
@@ -240,8 +254,9 @@ func currentInputs(r CalcRule) []rules.CalcInput {
 
 // endOnLostLink ends what a system rule holds on a fill when none of the values
 // it reads there still counts and one of them was lost with a link after the rule
-// took hold (ADR-3820 point 6). While any other value it reads stands, it did not
-// stand on the record alone, and is held as for any value that is missing.
+// took hold (ADR-3820 point 6). While any other value it reads stands, or it reads
+// something that needs no value (ReadsBeyondValues), it may not have stood on the
+// record alone, and is held as for any value that is missing.
 func (p *PG) endOnLostLink(ctx context.Context, tx pgx.Tx, sys ownerRef, r evaluatedRule, f slotFill, identity string, h heldFill) error {
 	if f.missing == "" || h.alarmID == "" && !h.firing {
 		return nil
@@ -266,9 +281,10 @@ func (p *PG) endOnLostLink(ctx context.Context, tx pgx.Tx, sys ownerRef, r evalu
 		ClearReasonLinkEnded, "the record it stood on is not about this system any more")
 }
 
-// reads is every key a fill reads and on what, in step, and whether any of them
-// has a value.
+// reads is every key a fill reads and on what, in step, and whether the rule may
+// still stand: one of them has a value, or it reads more than values.
 func (b slotFill) reads(j *rules.StandardEvaluator, system string) (owners, keys []string, held bool) {
+	held = j.ReadsBeyondValues()
 	add := func(owner, key string, has bool) {
 		if owner != "" {
 			owners, keys = append(owners, owner), append(keys, key)

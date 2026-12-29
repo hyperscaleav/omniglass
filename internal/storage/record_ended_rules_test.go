@@ -49,14 +49,21 @@ func (r *endedRig) link(system bool, says ...sent) {
 			r.hand(s.record, "codec-1")
 		}
 	}
-	r.at = time.Now().UTC().Add(2 * time.Second)
-	r.day0 = r.at
-	r.day(0)
+	r.soon()
 	for i, s := range says {
 		s.at = r.at.Add(time.Duration(i-len(says)) * 100 * time.Millisecond)
 		r.sends("cloud", s)
 	}
 	r.settled()
+}
+
+// soon moves the database clock just past the server's, as r.at. It stands still
+// otherwise, and what is reported or lost must come in order.
+func (r *endedRig) soon() {
+	r.t.Helper()
+	r.at = time.Now().UTC().Add(2 * time.Second)
+	r.day0 = r.at
+	r.day(0)
 }
 
 // unlink ends a record's link.
@@ -488,4 +495,209 @@ func TestASteadyValueStillLinkedCountsOnceTheNewerLinkEnds(t *testing.T) {
 	}
 	r.unlink("a")
 	r.wantAlarm("b still says what it said", true)
+}
+
+// down puts codec-2 in the room's one seat and has it say it is off, which opens
+// an alarm on it that means an outage.
+func (r *endedRig) down() {
+	r.t.Helper()
+	_, err := r.gw.SetSystemSlot(r.ctx, "", "system", "room", storage.SystemSlotSpec{Name: "seat", Label: "Seat", Quorum: new(1)})
+	r.must(err)
+	r.must(r.gw.AssignSlot(r.ctx, "", "room", "seat", "codec-2", all, all, all, all))
+	_, err = r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "is-down", SampleKey: "power-state", Fire: exprCriteria(`value == "off"`),
+		Severity: "disaster", FireEventType: "rule-fired"}, all)
+	r.must(err)
+	bindComponents(r.t, r.gw, "is-down", "codec-2")
+	r.must(r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.ids["codec-2"],
+		Key: "power-state", Value: "off", Source: "feed", TS: time.Now().UTC()}}))
+	r.settled()
+	if n := r.count(`select count(*) from alarm a join severity_level l on l.name = a.severity
+		where a.cleared_at is null and a.component_id = $1 and l.health_effect = 'outage'`, r.ids["codec-2"]); n != 1 {
+		r.t.Fatalf("codec-2 has %d open alarms that mean an outage, want 1", n)
+	}
+}
+
+// onSystem fails unless systemAlarm's rule has an alarm open, or none.
+func (r *endedRig) onSystem(when string, open bool) {
+	r.t.Helper()
+	if n := r.count(`select count(*) from alarm a join system_event_rule e on e.id = a.system_event_rule_id
+		where a.cleared_at is null and e.name = 'room-in-trouble'`); (n == 1) != open || n > 1 {
+		r.t.Errorf("%s: %d open alarms on the system, want open %v", when, n, open)
+	}
+}
+
+// besideAlarms are rules true of a member that is down, whatever the record says.
+var besideAlarms = map[string]string{
+	"a member's alarm":     `any(members, .alarm_effect == "outage") || system["power-state"] == "off"`,
+	"any slot's count":     `any(slots, .satisfying < .quorum) || system["power-state"] == "off"`,
+	"a named slot's count": `slot.seat.satisfying < slot.seat.quorum || system["power-state"] == "off"`,
+}
+
+// The room's alarm is about a member that is down. A record that says all is well
+// leaves, and the member is still down.
+func TestAnAlarmAboutAMemberStillDownStaysWhenALinkEnds(t *testing.T) {
+	t.Parallel()
+	raw, err := db.FS.ReadFile("migrations/" + endedLinksFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, _, _ := strings.Cut(string(raw), "-- migrate:down")
+	for name, fire := range besideAlarms {
+		for _, upgrade := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/upgrade=%v", name, upgrade), func(t *testing.T) {
+				t.Parallel()
+				r := newEndedRig(t)
+				r.down()
+				r.systemAlarm("room", fire)
+				r.link(true, well("a"))
+				r.onSystem("codec-2 is down", true)
+				if upgrade {
+					_, err := r.conn.Exec(r.ctx, `update manages_relationship set ended_at = now()`)
+					r.must(err)
+					_, err = r.conn.Exec(r.ctx, up)
+					r.must(err)
+					r.must(r.gw.SettleRecordValues(r.ctx))
+					r.settled()
+				} else {
+					r.unlink("a")
+				}
+				if n := r.count(`select count(*) from value_lost where system_id = $1`, r.ids["room"]); n == 0 {
+					t.Fatal("the room lost nothing, so this proves nothing")
+				}
+				r.onSystem("codec-2 is still down", true)
+			})
+		}
+	}
+}
+
+// A calc rule that also counts the members, or those with no value, works out a
+// value that did not stand on the record alone.
+func TestACalculatedValueThatCountsMembersStaysWhenALinkEnds(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		expr string
+		open bool
+	}{
+		"its value":              {`count(members, .has.n && .value.n == "off") + 0.0`, false},
+		"how many members":       {`any(n, # == "off") ? len(members) + 0.0 : 0.0`, true},
+		"how many have no value": {`count(members, !.has.n) + 1.0`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newEndedRig(t)
+			r.system("lounge", "", "codec-1")
+			_, err := r.gw.SetSystemSlot(r.ctx, "", "system", "lounge", storage.SystemSlotSpec{Name: "seat", Label: "Seat", Quorum: new(0)})
+			r.must(err)
+			r.must(r.gw.AssignSlot(r.ctx, "", "lounge", "seat", "codec-1", all, all, all, all))
+			_, err = r.gw.CreateMetricType(r.ctx, "", storage.MetricTypeSpec{Name: "trouble", DataType: "float"})
+			r.must(err)
+			_, err = r.gw.CreateCalcRule(r.ctx, "", storage.CalcRuleSpec{ComponentRead: all, Name: "trouble", OwnerKind: rules.OwnerSystem,
+				Inputs: []rules.CalcInput{{Alias: "n", Key: "power-state"}}, Reduce: rules.CalcReduce{Expr: c.expr}, OutputKey: "trouble"}, all)
+			r.must(err)
+			r.must(r.gw.BindCalcRuleEverywhere(r.ctx, rules.OwnerSystem, "trouble"))
+			r.systemAlarm("lounge", `system["trouble"] > 0`)
+			r.link(false, troubled("a"))
+			r.onSystem("a is linked", true)
+			r.unlink("a")
+			r.onSystem("nothing is linked", c.open)
+		})
+	}
+}
+
+// codec-2 once had an endpoint of its own that read the value, and it was
+// deleted. No rule reads what it said, so it holds up nothing when the record
+// that was linked since then leaves.
+func TestADeletedEndpointsReadingHoldsUpNoAlarm(t *testing.T) {
+	t.Parallel()
+	raw, err := db.FS.ReadFile("migrations/" + endedLinksFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, _, _ := strings.Cut(string(raw), "-- migrate:down")
+	for name, fire := range map[string]string{"property": `slot.seat["power-state"] == "off"`, "metric": `slot.seat["participant-count"] > 50`} {
+		for _, how := range []string{"ended", "deleted", "upgrade"} {
+			t.Run(name+"/"+how, func(t *testing.T) {
+				t.Parallel()
+				r := newEndedRig(t)
+				_, err := r.gw.SetSystemSlot(r.ctx, "", "system", "room", storage.SystemSlotSpec{Name: "seat", Label: "Seat", Quorum: new(0)})
+				r.must(err)
+				r.must(r.gw.AssignSlot(r.ctx, "", "room", "seat", "codec-2", all, all, all, all))
+				r.systemAlarm("room", fire)
+				_, err = r.conn.Exec(r.ctx, `insert into endpoint (name, transport, component, params) values ('snmp','snmp',$1::uuid,'{}'::jsonb)`, r.ids["codec-2"])
+				r.must(err)
+				r.must(r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.ids["codec-2"],
+					Key: "power-state", Value: "on", Source: "snmp", TS: r.hour(0)}}))
+				r.must(r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.ids["codec-2"],
+					Key: "participant-count", Value: 2, Source: "snmp", TS: r.hour(0)}}))
+				_, err = r.conn.Exec(r.ctx, `delete from endpoint where component = $1::uuid`, r.ids["codec-2"])
+				r.must(err)
+				r.sends("cloud", sent{"a", "idle", 1, r.hour(0)})
+				r.hand("a", "codec-2")
+				r.soon()
+				r.sends("cloud", sent{"a", "off", 90, r.at.Add(-100 * time.Millisecond)})
+				r.settled()
+				r.wantAlarm("a is linked", true)
+				switch how {
+				case "ended":
+					r.unlink("a")
+				case "deleted":
+					r.must(r.gw.DeleteComponent(r.ctx, "", "cloud", all, all, storage.Edits{Components: all, Systems: all}))
+				case "upgrade":
+					_, err = r.conn.Exec(r.ctx, `update manages_relationship set ended_at = now()`)
+					r.must(err)
+					_, err = r.conn.Exec(r.ctx, up)
+					r.must(err)
+					r.must(r.gw.SettleRecordValues(r.ctx))
+				}
+				r.settled()
+				r.wantEnded("nothing is linked")
+			})
+		}
+	}
+}
+
+// Before the upgrade, a deleted endpoint had the last word, and the alarm may stand
+// on it. An older link that ended is no reason to end that alarm.
+func TestTheUpgradeKeepsAnAlarmADeletedEndpointRaised(t *testing.T) {
+	t.Parallel()
+	raw, err := db.FS.ReadFile("migrations/" + endedLinksFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, _, _ := strings.Cut(string(raw), "-- migrate:down")
+	for name, fire := range map[string]string{"property": `slot.seat["power-state"] == "off"`, "metric": `slot.seat["participant-count"] > 50`} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newEndedRig(t)
+			_, err := r.gw.SetSystemSlot(r.ctx, "", "system", "room", storage.SystemSlotSpec{Name: "seat", Label: "Seat", Quorum: new(0)})
+			r.must(err)
+			r.must(r.gw.AssignSlot(r.ctx, "", "room", "seat", "codec-2", all, all, all, all))
+			r.systemAlarm("room", fire)
+			_, err = r.conn.Exec(r.ctx, `insert into endpoint (name, transport, component, params) values ('snmp','snmp',$1::uuid,'{}'::jsonb)`, r.ids["codec-2"])
+			r.must(err)
+			r.sends("cloud", sent{"a", "on", 2, r.hour(0)})
+			r.hand("a", "codec-2")
+			r.sends("cloud", sent{"a", "on", 2, r.hour(0).Add(time.Second)})
+			r.settled()
+			r.soon()
+			_, err = r.conn.Exec(r.ctx, `update manages_relationship set ended_at = now()`)
+			r.must(err)
+			r.must(r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.ids["codec-2"],
+				Key: "power-state", Value: "off", Source: "snmp", TS: r.at.Add(-100 * time.Millisecond)}}))
+			r.must(r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.ids["codec-2"],
+				Key: "participant-count", Value: 90, Source: "snmp", TS: r.at.Add(-100 * time.Millisecond)}}))
+			_, err = r.conn.Exec(r.ctx, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict do nothing`, r.ids["room"])
+			r.must(err)
+			r.settled()
+			r.wantAlarm("its own endpoint says it is in trouble", true)
+			r.soon()
+			_, err = r.conn.Exec(r.ctx, `delete from endpoint where component = $1::uuid`, r.ids["codec-2"])
+			r.must(err)
+			_, err = r.conn.Exec(r.ctx, up)
+			r.must(err)
+			r.must(r.gw.SettleRecordValues(r.ctx))
+			r.settled()
+			r.wantAlarm("upgraded", true)
+		})
+	}
 }
