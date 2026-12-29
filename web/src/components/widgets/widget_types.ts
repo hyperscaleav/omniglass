@@ -2,14 +2,16 @@
 // `type` writes it, with the component that draws it and the reader of its
 // options. Static and in this repo: nothing is loaded at run time.
 import type { Component } from "solid-js";
-import { metricCardOptions, noOptions } from "../../lib/widget_options";
+import { metricCardOptions, noOptions, timelineOptions } from "../../lib/widget_options";
 import EventList from "./EventList";
+import HealthWidget from "./HealthWidget";
 import LogList from "./LogList";
 import MetricCard from "./MetricCard";
 import MetricChart from "./MetricChart";
 import PropertyDistribution from "./PropertyDistribution";
 import PropertyTimeline from "./PropertyTimeline";
 import SparklineRow from "./SparklineRow";
+import TimelineWidget from "./TimelineWidget";
 import type { WidgetProps } from "./ViewWidget";
 
 export type WidgetEntry<O> = {
@@ -27,6 +29,8 @@ export const widgets = {
   "property-timeline": entry(PropertyTimeline, noOptions),
   "event-list": entry(EventList, noOptions),
   "log-list": entry(LogList, noOptions),
+  "health-timeline": entry(HealthWidget, noOptions),
+  "timeline": entry(TimelineWidget, timelineOptions),
 };
 
 export type WidgetType = keyof typeof widgets;

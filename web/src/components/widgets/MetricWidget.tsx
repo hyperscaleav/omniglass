@@ -22,6 +22,7 @@ export type MetricWords = {
 export default function MetricWidget(props: {
   binding: ViewBinding;
   hub?: ViewHub;
+  stacked?: boolean;
   children: (view: () => MetricViewModel, words: MetricWords) => JSX.Element;
 }): JSX.Element {
   // Without the catalog a widget still draws, with keys for labels and no units.
@@ -37,6 +38,7 @@ export default function MetricWidget(props: {
       primitive="metric"
       binding={props.binding}
       hub={props.hub}
+      stacked={props.stacked}
       init={initMetricState}
       fold={(s, t, now) => foldMetricState(props.binding, s, t, now)}
       view={(s, now) => metricView(props.binding, s, now)}

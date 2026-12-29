@@ -43,6 +43,8 @@ export default function ViewWidget<S extends { entities: unknown[] }, V>(props: 
   // Drawn over the widget, and kept while a changed binding reads again.
   head?: (state: () => S | undefined) => JSX.Element;
   children: (view: () => V) => JSX.Element;
+  // One of several in a stack: it takes its own height and does not scroll.
+  stacked?: boolean;
 }): JSX.Element {
   const binding = () => (props.binding.primitive === props.primitive ? props.binding : undefined);
   const { state, error } = createViewBinding<S>({
@@ -66,7 +68,7 @@ export default function ViewWidget<S extends { entities: unknown[] }, V>(props: 
     </div>
   );
   return (
-    <div class="@container flex h-full min-h-0 w-full min-w-0 flex-col gap-3 overflow-auto">
+    <div class={["@container flex w-full min-w-0 flex-col", props.stacked ? "gap-1" : "h-full min-h-0 gap-3 overflow-auto"]}>
       <Show when={binding()} fallback={alert(`This widget reads ${PLURAL[props.primitive]} only.`)}>
         <Show when={!refused()} fallback={alert(UNSEEN)}>
           {props.head?.(state)}

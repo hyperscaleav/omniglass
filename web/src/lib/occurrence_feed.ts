@@ -20,7 +20,7 @@ export type FeedState = ViewClock & {
   more: boolean;
 };
 
-export type FeedViewModel = { rows: Occurrence[]; more: boolean; sources: string[] };
+export type FeedViewModel = { rows: Occurrence[]; more: boolean; sources: string[]; now: number; windowMs: number };
 
 // A row names its owner only where the binding spans several.
 function owner(entities: FeedState["entities"]): (id: string) => string | undefined {
@@ -45,8 +45,9 @@ function fromEventRow(b: ViewBinding, e: ViewEventBody, name: string | undefined
       provenance: e.provenance,
       origin: e.origin,
       attributes: e.attributes,
-      // The view's row carries no rule id (#1832), so the rule is named, not linked.
-      rule: e.derived_by_rule ? { name: e.derived_by_rule, noId: true } : undefined,
+      // A system rule's event never carries the rule's id, so a missing one
+      // does not say the rule is gone.
+      rule: e.derived_by_rule ? { name: e.derived_by_rule, id: e.derived_by_rule_id, noId: b.kind === "system" } : undefined,
       upstream: { managed_by: e.managed_by, scheduled_by: e.scheduled_by },
       // An alarm's timeline is read off its component.
       alarm: e.alarm_id && b.kind === "component" ? { id: e.alarm_id, component: e.entity } : undefined,
@@ -90,5 +91,5 @@ export function foldFeed(b: ViewBinding, s: FeedState, t: ViewTail, clock: numbe
 export function feedView(b: ViewBinding, s: FeedState, clock: number): FeedViewModel {
   const { now, windowMs } = windowAt(b, s, clock);
   const rows = s.rows.filter((h) => h.at >= now - windowMs).map((h) => h.row);
-  return { rows, more: s.more, sources: [...new Set(rows.map((r) => r.source).filter((x): x is string => Boolean(x)))].sort() };
+  return { now, windowMs, rows, more: s.more, sources: [...new Set(rows.map((r) => r.source).filter((x): x is string => Boolean(x)))].sort() };
 }

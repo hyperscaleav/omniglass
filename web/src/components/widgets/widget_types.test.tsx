@@ -3,7 +3,7 @@ import { widgetFor, widgets } from "./widget_types";
 
 describe("the widget types", () => {
   it("names each widget type as a dashboard document writes it", () => {
-    expect(Object.keys(widgets)).toEqual(["metric-chart", "sparkline-row", "metric-card", "property-distribution", "property-timeline", "event-list", "log-list"]);
+    expect(Object.keys(widgets)).toEqual(["metric-chart", "sparkline-row", "metric-card", "property-distribution", "property-timeline", "event-list", "log-list", "health-timeline", "timeline"]);
     for (const type of Object.keys(widgets)) expect(type).toMatch(/^[a-z0-9][a-z0-9-]*$/);
   });
 
@@ -14,7 +14,7 @@ describe("the widget types", () => {
   });
 
   it("answers nothing for a type it does not know, a name every object has included", () => {
-    expect(widgetFor("timeline")).toBeUndefined();
+    expect(widgetFor("gauge")).toBeUndefined();
     expect(widgetFor("constructor")).toBeUndefined();
     expect(widgetFor("metric-card")).toBe(widgets["metric-card"]);
   });

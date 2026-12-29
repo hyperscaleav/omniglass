@@ -14,6 +14,8 @@ import ViewWidget from "./ViewWidget";
 export type PropertyWords = {
   // A row's name, with its key's label when the binding reads several.
   name: (row: { label: string; key: string }) => string;
+  // A row's name with its key's label, however many the binding reads.
+  full: (row: { label: string; key: string }) => string;
   // A value's place in the palette, the same in every row.
   color: (key: string, value: string) => number;
 };
@@ -21,6 +23,7 @@ export type PropertyWords = {
 export default function PropertyWidget(props: {
   binding: ViewBinding;
   hub?: ViewHub;
+  stacked?: boolean;
   children: (view: () => PropertyViewModel, words: PropertyWords) => JSX.Element;
 }): JSX.Element {
   // Stretches come from the changes themselves, never from a bucket grid.
@@ -46,12 +49,13 @@ export default function PropertyWidget(props: {
       }
       return index;
     });
+    const full = (row: { label: string; key: string }) => {
+      const type = types.data?.find((t) => t.name === row.key);
+      return `${row.label} · ${entityLabel({ name: row.key, label: type?.label })}`;
+    };
     return {
-      name: (row) => {
-        if ((binding().keys?.length ?? 0) <= 1) return row.label;
-        const type = types.data?.find((t) => t.name === row.key);
-        return `${row.label} · ${entityLabel({ name: row.key, label: type?.label })}`;
-      },
+      name: (row) => ((binding().keys?.length ?? 0) <= 1 ? row.label : full(row)),
+      full,
       color: (key, value) => palette().get(`${key}\u0000${value}`) ?? 0,
     };
   };
@@ -60,6 +64,7 @@ export default function PropertyWidget(props: {
       primitive="property"
       binding={binding()}
       hub={props.hub}
+      stacked={props.stacked}
       init={initPropertyState}
       fold={(s, t, now) => foldPropertyState(binding(), s, t, now)}
       view={(s, now) => propertyView(binding(), s, now)}

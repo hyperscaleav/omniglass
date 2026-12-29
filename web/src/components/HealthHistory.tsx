@@ -50,6 +50,9 @@ export default function HealthHistory(props: {
   // itself (the history tab's health history list) and would otherwise say
   // everything twice.
   compact?: boolean;
+  // False leaves out the healthy share beside the bar, for a surface whose
+  // range is not the Uptime figure's.
+  share?: boolean;
   // The caller's clock, for a surface whose other readings share one now (the
   // system Activity tab, #2723) so the bar's newest segment ends where they do.
   now?: number;
@@ -104,7 +107,7 @@ export default function HealthHistory(props: {
       {/* In compact form the surface beside this strip owns the number (the
           history tab's uptime card), so the trailing hint would say it twice. */}
       <StateStrip segments={segments()} startLabel={startLabel()} endLabel={startLabel() ? (props.endLabel ?? "now") : undefined} tone={tone} height="h-2.5" title="Health over the recorded window">
-        <Show when={!props.compact}>
+        <Show when={!props.compact && props.share !== false}>
           <Show when={healthy() !== null} fallback={<span class="text-[11px] text-faint">no data</span>}>
             <span class="w-20 shrink-0 text-right text-[11px] tabular-nums text-muted">{healthy()}% healthy</span>
           </Show>

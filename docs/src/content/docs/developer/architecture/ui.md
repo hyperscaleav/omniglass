@@ -238,7 +238,24 @@ binding spans several entities, and a message on one line that opens into the fu
 A filter is added to the binding, so the server narrows the read, and it never widens what the binding
 already asks for. A list holds the binding's `limit` rows, 100 when it has none, and says "Newest" with
 the count when older ones are left out. The source picker offers the sources of the rows on screen. In a
-narrow box the message goes on its own line.
+narrow box the message goes on its own line. An event row links the component rule that made it, and marks
+one that is gone as deleted.
+
+Two draw time:
+
+| Type | What it draws | Options |
+|---|---|---|
+| `timeline` | Metric lines, property bands and event markers on one time axis, with one cursor. Behind a marker are its events' rows | `overlays`: a list of `{ primitive, keys }`, where `primitive` is `metric`, `property` or `event`. A metric or property overlay needs `keys` |
+| `health-timeline` | The recorded health of each system or component over the binding's range, as its stretches. A system also shows Uptime, which is always the last 30 days | none |
+
+A timeline reads its own binding, then one more for each overlay, over the same entities and range. A
+metric is read in buckets, so a long range stays light. An event lane holds the binding's `limit` events,
+1000 when it has none, and says "newest" when older ones are left out.
+
+A health timeline draws the first 20 entities and says how many there are. Health is not a view binding
+primitive, so the widget takes only who and when from the binding and reads health from the health routes.
+A system binding that names no system is the whole fleet. It has no health of its own, so the widget
+counts systems by health, and only for a reader who may see every system.
 
 ## Live data: one stream per tab
 
@@ -330,8 +347,7 @@ lacks), never a dash.
 
 - **No operator-built dashboards.** Pages are coded in the console; there is no canvas where an operator composes widgets from a binding, a renderer and a field mapping. Tracked in [#1826](https://github.com/hyperscaleav/omniglass/issues/1826).
 - **No page draws the widgets.** They are built and tested, and nothing in the console places one. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833).
-- **`event-list` names an event's rule but does not link it.** The view's row carries the rule's name and no id. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).
-- **`event-list` has no alarm timeline on a system.** The view's row does not say which component the alarm is on. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).
-- **A live event row in `event-list` shows less than one read from history.** The stream carries no source, provenance, rule or alarm for an event, so those appear after the list reads again. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).
-- **No timeline or health widget.** A page's Timeline draws one component or system, and no widget does. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).
-- **The list widgets cannot filter by message text, and `event-list` cannot filter by severity or source.** A view binding does not read by them. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).
+- **`event-list` names a system rule but does not link it.** A system rule's event carries no rule id. Tracked in [#4370](https://github.com/hyperscaleav/omniglass/issues/4370).
+- **A live event row in `event-list` shows less than one read from history.** The stream carries no source, provenance, rule or alarm for an event, so those appear after the list reads again. Tracked in [#4371](https://github.com/hyperscaleav/omniglass/issues/4371).
+- **The fleet counts in `health-timeline` do not update on their own.** They are read when the widget opens. Tracked in [#4373](https://github.com/hyperscaleav/omniglass/issues/4373).
+- **The list widgets cannot filter by message text, and `event-list` cannot filter by severity or source.** A view binding does not read by them. Tracked in [#4372](https://github.com/hyperscaleav/omniglass/issues/4372).

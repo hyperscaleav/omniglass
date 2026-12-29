@@ -38,3 +38,23 @@ export function thresholdFor(value: number | undefined, thresholds: Threshold[])
   const past = thresholds.filter((t) => (t.when === "above" ? value > t.value : value < t.value));
   return past.find((t) => t.tone === "error") ?? past[0];
 }
+
+// A lane a timeline lays beside its own binding's: the same entities and
+// range, another primitive.
+export type TimelineLayer = { primitive: "metric" | "property" | "event"; keys?: string[] };
+
+export type TimelineOptions = { overlays: TimelineLayer[] };
+
+export function timelineOptions(raw: unknown): TimelineOptions {
+  const list = (raw as { overlays?: unknown } | null | undefined)?.overlays;
+  const overlays: TimelineLayer[] = [];
+  for (const o of Array.isArray(list) ? list : []) {
+    const { primitive, keys } = (o ?? {}) as { primitive?: unknown; keys?: unknown };
+    if (primitive !== "metric" && primitive !== "property" && primitive !== "event") continue;
+    const names = Array.isArray(keys) ? keys.filter((k): k is string => typeof k === "string") : [];
+    // A metric or property read names its keys.
+    if (primitive !== "event" && names.length === 0) continue;
+    overlays.push(names.length ? { primitive, keys: names } : { primitive });
+  }
+  return { overlays };
+}

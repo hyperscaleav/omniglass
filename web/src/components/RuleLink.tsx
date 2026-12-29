@@ -19,8 +19,8 @@ export const ruleHref = (ref: string) => drawerHref("event_rule", ref);
 // shown as plain text that says the rule is gone, never as a dead link. The
 // link carries the id, not the name: the name shown is the one the event was
 // written under, which a rename since (#977) has moved, and the id has not.
-// noId is for a read that never carries the id (a view's rows): a missing id
-// then says nothing about the rule, so the name stands alone.
+// noId is for an event that never carries the id (a system rule's): a missing
+// id then says nothing about the rule, so the name stands alone.
 export default function RuleLink(props: { name: string; id?: string; noId?: boolean }): JSX.Element {
   return (
     <span class="max-w-[16rem] shrink-0 truncate text-[11px] text-faint">

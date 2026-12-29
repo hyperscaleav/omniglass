@@ -65,6 +65,7 @@ import {
   type TimeWindow,
   type ValueSpan,
 } from "../lib/timeline_lanes";
+import { LaneMarkers, LaneSpans, type MarkerProps } from "./TimelineLanes";
 import UpstreamLink from "./UpstreamLink";
 import Tooltip from "./ui/Tooltip";
 import { withBase } from "../lib/base";
@@ -462,77 +463,9 @@ export default function TimelineOverlay(props: {
     </div>
   );
 
-  const Spans = (p: { spans: ValueSpan[]; height: number; fill: (v: string) => string; labels?: boolean }) => (
-    <For each={p.spans}>
-      {(s) => {
-        const w = () => Math.max(x(s.to) - x(s.from), 1);
-        return (
-          <g onMouseEnter={() => setHovered(spanTip(s))} onMouseLeave={() => setHovered(undefined)}>
-            <rect x={x(s.from)} y={2} width={w()} height={p.height - 4} rx="2" style={{ fill: p.fill(s.value) }}>
-              <title>{spanTip(s)}</title>
-            </rect>
-            <Show when={p.labels && w() > s.value.length * 6 + 8}>
-              <text x={x(s.from) + 4} y={p.height / 2 + 3.5} font-size="10" class="fill-base-content" pointer-events="none">
-                {s.value}
-              </text>
-            </Show>
-          </g>
-        );
-      }}
-    </For>
-  );
+  const Spans = (p: { spans: ValueSpan[]; height: number; fill: (v: string) => string; labels?: boolean }) => <LaneSpans {...p} x={x} tip={spanTip} onHover={setHovered} />;
 
-  const Markers = <T,>(p: { clusters: Cluster<T>[]; height: number; fill: (c: Cluster<T>) => string; tip: (c: Cluster<T>) => string; onPick: (c: Cluster<T>) => void; shape: "dot" | "diamond" | "triangle" }) => (
-    <For each={p.clusters}>
-      {(c) => {
-        const cy = p.height / 2;
-        const many = () => c.items.length > 1;
-        const pick = () => p.onPick(c);
-        return (
-          <g
-            role="button"
-            tabindex="0"
-            aria-label={p.tip(c)}
-            class="cursor-pointer outline-none focus-visible:[&>*:first-child]:stroke-primary"
-            onMouseEnter={() => setHovered(p.tip(c))}
-            onMouseLeave={() => setHovered(undefined)}
-            onFocus={() => {
-              setHovered(p.tip(c));
-              cursor.set((c.from + c.to) / 2);
-            }}
-            onClick={pick}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                pick();
-              }
-            }}
-          >
-            <title>{p.tip(c)}</title>
-            <Show
-              when={many()}
-              fallback={
-                p.shape === "dot" ? (
-                  <circle cx={c.x} cy={cy} r="4" style={{ fill: p.fill(c) }} class="stroke-base-100" stroke-width="1.5" />
-                ) : p.shape === "diamond" ? (
-                  <rect x={c.x - 3.5} y={cy - 3.5} width="7" height="7" transform={`rotate(45 ${c.x} ${cy})`} style={{ fill: p.fill(c) }} class="stroke-base-100" stroke-width="1.5" />
-                ) : (
-                  <path d={`M${c.x - 5},${cy + 4} L${c.x + 5},${cy + 4} L${c.x},${cy - 5} Z`} style={{ fill: p.fill(c) }} class="stroke-base-100" stroke-width="1.5" />
-                )
-              }
-            >
-              <circle cx={c.x} cy={cy} r="8" style={{ fill: p.fill(c) }} class="stroke-base-100" stroke-width="1.5" />
-              <text x={c.x} y={cy + 3.5} text-anchor="middle" font-size="9" class="fill-base-100 font-medium" pointer-events="none">
-                {c.items.length > 99 ? "99+" : c.items.length}
-              </text>
-            </Show>
-            {/* A hit target wider than the mark. */}
-            <rect x={c.x - 9} y={0} width="18" height={p.height} fill="transparent" />
-          </g>
-        );
-      }}
-    </For>
-  );
+  const Markers = <T,>(p: MarkerProps<T>) => <LaneMarkers {...p} onHover={setHovered} onFocusAt={cursor.set} />;
 
   const axisTicks = createMemo(() => {
     const span = win().to - win().from;

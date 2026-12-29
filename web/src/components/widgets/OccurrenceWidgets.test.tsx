@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, waitFor } from "../../testing/render";
+import { cleanup, fireEvent, render, waitFor } from "../../testing/render";
 import { at, result, widgetServer, AMP } from "../../testing/widget_server";
 import type { ViewBinding } from "../../lib/binding";
 import EventList from "./EventList";
@@ -77,10 +77,24 @@ describe("LogList", () => {
 });
 
 describe("EventList", () => {
-  it("names a rule without calling it deleted, since the view carries no rule id", async () => {
-    const s = widgetServer(() => result({ metric: undefined, events: [{ ...event(1, -10), derived_by_rule: "reachability-lost" }], entities: [{ id: AMP, name: "amp", kind: "component" }] }));
-    const r = render(() => <EventList binding={events} options={{}} hub={s.hub} />);
-    const row = await waitFor(() => r.getByTestId("occurrence-row"));
+  const ruled = (extra: Record<string, unknown>, kind: "component" | "system" = "component") => {
+    const s = widgetServer(() => result({ metric: undefined, events: [{ ...event(1, -10), derived_by_rule: "reachability-lost", ...extra }], entities: [{ id: AMP, name: "amp", kind }] }));
+    const r = render(() => <EventList binding={{ ...events, kind }} options={{}} hub={s.hub} />);
+    return waitFor(() => r.getByTestId("occurrence-row"));
+  };
+
+  it("links a live rule and calls one with no id deleted", async () => {
+    const live = await ruled({ derived_by_rule_id: "01a2c2e1-5e1c-7733-bb70-85e8eba58677" });
+    expect(live.querySelector("a")!.getAttribute("href")).toContain("01a2c2e1-5e1c-7733-bb70-85e8eba58677");
+    expect(live.textContent).not.toContain("(deleted)");
+    cleanup();
+    const gone = await ruled({});
+    expect(gone.textContent).toContain("reachability-lost (deleted)");
+    expect(gone.querySelector("a")).toBeNull();
+  });
+
+  it("claims nothing about a system rule, whose events never carry an id", async () => {
+    const row = await ruled({}, "system");
     expect(row.textContent).toContain("by rule reachability-lost");
     expect(row.textContent).not.toContain("(deleted)");
     expect(row.querySelector("a")).toBeNull();

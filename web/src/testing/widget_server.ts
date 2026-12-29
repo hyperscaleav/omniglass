@@ -31,10 +31,13 @@ export const result = (over: Partial<ViewResult> = {}): ViewResult => ({
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": status < 400 ? "application/json" : "application/problem+json" } });
 
-export function widgetServer(answer: () => ViewResult | { status: number; detail: string }) {
+// routes answers the other reads a widget makes; undefined passes on.
+export function widgetServer(answer: () => ViewResult | { status: number; detail: string }, routes?: (url: string) => Response | undefined) {
   const runs: unknown[] = [];
   const opened: FakeStream[] = [];
   vi.stubGlobal("fetch", async (req: Request) => {
+    const own = routes?.(req.url);
+    if (own) return own;
     if (req.url.includes("/metric-types")) return json({ metric_types: [{ name: "temp", label: "Temperature", unit: "C", namespace: "builtin", data_type: "float", official: true }] });
     if (req.url.includes("/property-types")) return json({ properties: [{ name: "input", label: "Input", namespace: "builtin", data_type: "string", validation: { enum: ["hdmi1", "usbc"] }, official: true }] });
     runs.push(await req.json());
