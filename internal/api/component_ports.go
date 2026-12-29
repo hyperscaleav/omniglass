@@ -50,7 +50,7 @@ type portEndBody struct {
 	Name        string `json:"name" doc:"The plugged-in component's name"`
 	Label       string `json:"label" doc:"Its label; empty when it has none"`
 	SystemLabel string `json:"system_label" doc:"The label of the system it serves first, which tells two components of one label apart; empty when it serves none or the reader cannot read that system"`
-	Kind        string `json:"kind" enum:"path,power" doc:"How it hangs off the port: path, reached through a switch port, or power, fed by an outlet"`
+	Kind        string `json:"kind" enum:"hdmi-cable,network-link,power-cord,rs232-control,speaker-wire" doc:"The kind of connection it is plugged in by, such as power-cord or network-link"`
 }
 
 type portBody struct {

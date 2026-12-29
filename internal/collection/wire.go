@@ -126,11 +126,11 @@ type TaskSpec struct {
 	// nil for a bare endpoint.
 	Ladder *driver.EffectiveLadder `json:"ladder,omitempty"`
 	// ComponentID is the component the endpoint hangs off (#1652), which a
-	// path dependency names; carried only beside PathUpstreams, since an
+	// network link names; carried only beside PathUpstreams, since an
 	// upstream's component rides the edge that names it.
 	ComponentID string `json:"component_id,omitempty"`
 	// PathUpstreams is every component the endpoint's component is reached
-	// through (a path dependency, #1652), with the upstream's in-band
+	// through (a network link, #1652), with the upstream's in-band
 	// endpoints placed on this outpost. None for an out-of-band endpoint,
 	// which is never held by a path upstream.
 	PathUpstreams []PathUpstream `json:"path_upstreams,omitempty"`
@@ -204,10 +204,14 @@ type CommandDelivery struct {
 	// sends, the outpost closes the gate of every endpoint in HoldEndpoints
 	// (each endpoint of the component placed on this outpost), runs nothing
 	// against them for QuietSeconds, then reopens each on its own first up
-	// verdict, with HoldSeconds the counted backstop.
+	// verdict, with HoldSeconds the counted backstop. HoldReason is what
+	// happens to what is held, power or reboot (#4165). It is told and changes
+	// nothing the outpost does, so an outpost that does not know it, or a
+	// server that does not send it, holds the same.
 	Disruptive    bool     `json:"disruptive,omitempty"`
 	QuietSeconds  int      `json:"quiet_seconds,omitempty"`
 	HoldSeconds   int      `json:"hold_seconds,omitempty"`
+	HoldReason    string   `json:"hold_reason,omitempty"`
 	HoldEndpoints []string `json:"hold_endpoints,omitempty"`
 	// Watch is the command's settle watch (#2891): each task the outpost
 	// reads every EveryMs for ForMs from receiving it, beside its own

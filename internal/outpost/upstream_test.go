@@ -9,7 +9,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/driver"
 )
 
-// A path dependency (#1652): a component reached through another holds the
+// A network link (#1652): a component reached through another holds the
 // upstream reason while any of its upstream's endpoints has a closed gate,
 // names the root of the closure, waits for its own probe once the upstream
 // opens, and never derives its reason from a closure rooted in itself.

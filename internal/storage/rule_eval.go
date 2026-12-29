@@ -57,7 +57,7 @@ type ruleOwner struct {
 	// typeName is the component's type by name, "" when its product names
 	// none: the criteria's component.type (#957).
 	typeName string
-	// ports is the criteria's component.dependent_ports (#2895).
+	// ports is the criteria's component.connection_ports (#2895).
 	ports []string
 	// bindings is every event rule binding reaching the component: its own,
 	// its product's, and those of the transports its endpoints are on (#3252).
@@ -174,7 +174,7 @@ func (e *ruleEvaluator) ownerFacts(ctx context.Context, tx pgx.Tx, componentID s
 	}
 	o := &ruleOwner{comp: Component{ID: componentID}}
 	var bound []byte
-	if err := tx.QueryRow(ctx, `select c.name, coalesce(ct.name, ''), `+dependentPortsSQL("c.id")+`,
+	if err := tx.QueryRow(ctx, `select c.name, coalesce(ct.name, ''), `+networkPortsSQL("c.id")+`,
 			`+componentBindingsSQL("c.id", "")+` from component c
 		left join product p on p.id = c.product_id left join component_type ct on ct.id = p.component_type_id
 		where c.id = $1::uuid`, componentID).Scan(&o.comp.Name, &o.typeName, &o.ports, &bound); err != nil {
@@ -1962,7 +1962,7 @@ func (p *PG) drifted(c ruleCandidate) bool {
 	action, rank := rules.Hold, -1
 	for _, ov := range c.observers {
 		a, err := p.decideSample(c.rule, rules.Sample{Value: ov.value, Key: c.rule.SampleKey, Instance: c.instance, Source: ov.source,
-			Component: rules.Component{Name: c.componentName, Type: c.componentType, DependentPorts: c.componentPorts}})
+			Component: rules.Component{Name: c.componentName, Type: c.componentType, Ports: rules.NetworkPorts(c.componentPorts)}})
 		if err != nil {
 			continue
 		}
@@ -2372,7 +2372,7 @@ func ruleCandidatesSQL(lane rules.Lane, days string) string {
 				and c.instance = tc.instance)
 			or exists (select 1 from alarm a where a.component_id = tc.component_id and a.cleared_at is null
 				and %[5]s)),
-			st.pending, comp.name, coalesce(ct.name, ''), `+dependentPortsSQL("comp.id")+`, `+componentBindingsSQL("tc.component_id", "r.id")+`
+			st.pending, comp.name, coalesce(ct.name, ''), `+networkPortsSQL("comp.id")+`, `+componentBindingsSQL("tc.component_id", "r.id")+`
 		from touched tc
 		join component comp on comp.id = tc.component_id
 		left join product pr on pr.id = comp.product_id

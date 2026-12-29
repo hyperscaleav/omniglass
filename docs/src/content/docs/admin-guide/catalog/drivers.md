@@ -282,7 +282,7 @@ expression over the row that gives the value to match. `neighbors` declares
 `port-index` is 3. `forwarding` declares `port_of: { lookup: port-index, key: "values['fdb-port']" }`,
 so each address belongs to the port its `fdb-port` value names. This works when the switch names a
 port in these tables by a number its `ports` poll also reports. The server reads these keys on each port to
-[propose which component depends on which port](/concepts/fleet/core-entities/#proposed-dependencies-discovery-proposes-an-operator-decides).
+[propose which component is connected to which port](/concepts/fleet/core-entities/#proposed-connections-discovery-proposes-an-operator-decides).
 A poll that emits `lldp-neighbor-name`, `lldp-neighbor-chassis-id`, `lldp-neighbor-port-id` or
 `fdb-port` must declare `port_of`: without it the server could not tell which port a row is on, so
 the save (or the seed) is refused, naming the poll.

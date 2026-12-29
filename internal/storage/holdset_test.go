@@ -1,11 +1,10 @@
 package storage_test
 
 import (
-	"errors"
 	"slices"
-	"strings"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -19,8 +18,8 @@ func ep(id, comp string, oob bool) storage.HoldEndpoint {
 	return storage.HoldEndpoint{ID: id, ComponentID: comp, Outpost: holdOutpost, OutOfBand: oob}
 }
 
-func edge(dependent, upstream, kind, outlet string) storage.HoldEdge {
-	return storage.HoldEdge{ComponentID: dependent, UpstreamID: upstream, Kind: kind, Outlet: outlet}
+func edge(dependent, upstream, behavior, outlet string) storage.HoldEdge {
+	return storage.HoldEdge{ComponentID: dependent, UpstreamID: upstream, Behavior: behavior, Outlet: outlet}
 }
 
 func assertHold(t *testing.T, got []string, want ...string) {
@@ -55,8 +54,8 @@ func TestHoldSetRebootFollowsHostChain(t *testing.T) {
 	got := storage.ResolveHoldSet(storage.HoldInput{
 		Target: "codec", Outpost: holdOutpost,
 		Edges: []storage.HoldEdge{
-			edge("panel", "codec", "host", ""),
-			edge("cam", "panel", "host", ""),
+			edge("panel", "codec", connection.Reboot, ""),
+			edge("cam", "panel", connection.Reboot, ""),
 		},
 		Endpoints: []storage.HoldEndpoint{
 			ep("codec-api", "codec", false), ep("codec-bmc", "codec", true),
@@ -73,7 +72,7 @@ func TestHoldSetRebootIgnoresContainmentAndPath(t *testing.T) {
 	t.Parallel()
 	got := storage.ResolveHoldSet(storage.HoldInput{
 		Target: "chassis", Outpost: holdOutpost,
-		Edges: []storage.HoldEdge{edge("behind-gw", "chassis", "path", "")},
+		Edges: []storage.HoldEdge{edge("behind-gw", "chassis", "", "")},
 		Endpoints: []storage.HoldEndpoint{
 			ep("chassis-api", "chassis", false),
 			ep("card-api", "card", false), // a child by parent_id, no edge
@@ -91,9 +90,9 @@ func TestHoldSetPowerFollowsOutlet(t *testing.T) {
 	got := storage.ResolveHoldSet(storage.HoldInput{
 		Target: "pdu", Outpost: holdOutpost, Power: true, Outlet: "2",
 		Edges: []storage.HoldEdge{
-			edge("amp", "pdu", "power", "2"),
-			edge("dsp", "pdu", "power", "3"),
-			edge("amp-panel", "amp", "host", ""),
+			edge("amp", "pdu", connection.Power, "2"),
+			edge("dsp", "pdu", connection.Power, "3"),
+			edge("amp-panel", "amp", connection.Reboot, ""),
 		},
 		Endpoints: []storage.HoldEndpoint{
 			ep("pdu-snmp", "pdu", false), ep("pdu-oob", "pdu", true),
@@ -115,8 +114,8 @@ func TestHoldSetHostCycleTerminatesAndStaysOnOutpost(t *testing.T) {
 	got := storage.ResolveHoldSet(storage.HoldInput{
 		Target: "a", Outpost: holdOutpost,
 		Edges: []storage.HoldEdge{
-			edge("b", "a", "host", ""),
-			edge("a", "b", "host", ""),
+			edge("b", "a", connection.Reboot, ""),
+			edge("a", "b", connection.Reboot, ""),
 		},
 		Endpoints: []storage.HoldEndpoint{ep("a-api", "a", false), ep("b-api", "b", false), far},
 	})
@@ -129,7 +128,7 @@ func TestHoldSetPowerWithoutOutletHoldsNothing(t *testing.T) {
 	t.Parallel()
 	got := storage.ResolveHoldSet(storage.HoldInput{
 		Target: "pdu", Outpost: holdOutpost, Power: true,
-		Edges:     []storage.HoldEdge{edge("amp", "pdu", "power", "2")},
+		Edges:     []storage.HoldEdge{edge("amp", "pdu", connection.Power, "2")},
 		Endpoints: []storage.HoldEndpoint{ep("pdu-snmp", "pdu", false), ep("amp-api", "amp", false)},
 	})
 	assertHold(t, got)
@@ -163,57 +162,14 @@ func TestOutletParamReadsStringOrNumber(t *testing.T) {
 	}
 }
 
-// An edge's shape is checked before any row is read: a power edge names its
-// outlet (1 to 64 characters), a path edge may name the upstream's port it
-// hangs off (#2875, 1 to 64 characters), a host edge names neither, and no
-// other kind exists.
-func TestValidateDependencyEdge(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct {
-		kind, outlet, port string
-		ok                 bool
-		role               string
-	}{
-		{"power", "1", "", true, ""},
-		{"power", "", "", false, ""},
-		{"power", strings.Repeat("o", 64), "", true, ""},
-		{"power", strings.Repeat("o", 65), "", false, ""},
-		{"power", "1", "ge1", false, ""},
-		{"host", "", "", true, ""},
-		{"host", "1", "", false, ""},
-		{"host", "", "ge1", false, ""},
-		{"path", "", "", true, ""},
-		{"path", "a", "", false, ""},
-		{"path", "", "ge3", true, ""},
-		{"path", "", strings.Repeat("p", 64), true, ""},
-		{"path", "", strings.Repeat("p", 65), false, ""},
-		{"contains", "", "", false, ""},
-		// A signal edge names its role, and only it does (#3099).
-		{"signal", "", "", true, "media"},
-		{"signal", "", "", true, "audio"},
-		{"signal", "", "", true, "control"},
-		{"signal", "", "", false, ""},
-		{"signal", "", "", false, "video"},
-		{"signal", "1", "", false, "media"},
-		{"signal", "", "ge1", false, "media"},
-		{"path", "", "", false, "media"},
-		{"power", "1", "", false, "audio"},
-	} {
-		err := storage.ValidateDependencyEdge(storage.ComponentDependencySpec{Kind: c.kind, Outlet: c.outlet, Port: c.port, Role: c.role})
-		if c.ok != (err == nil) || (err != nil && !errors.Is(err, storage.ErrDependencyInvalid)) {
-			t.Errorf("ValidateDependencyEdge(%q, %q, %q, %q) = %v, want ok=%v", c.kind, c.outlet, c.port, c.role, err, c.ok)
-		}
-	}
-}
-
-// A signal edge (#3099, ADR-2895) holds nothing: a reboot of a video server
+// A cable that carries a picture (#3099, ADR-2895) holds nothing: a reboot of a video server
 // takes down the server, while the decoder fed its stream stays reachable,
 // and its "no signal" is worth seeing.
 func TestHoldSetRebootIgnoresSignal(t *testing.T) {
 	t.Parallel()
 	got := storage.ResolveHoldSet(storage.HoldInput{
 		Target: "server", Outpost: holdOutpost,
-		Edges: []storage.HoldEdge{edge("decoder", "server", "signal", "")},
+		Edges: []storage.HoldEdge{edge("decoder", "server", "", "")},
 		Endpoints: []storage.HoldEndpoint{
 			ep("server-api", "server", false),
 			ep("decoder-api", "decoder", false),

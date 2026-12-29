@@ -22,7 +22,7 @@ What a client may assume of each tool, and its agent class, are explained on the
 
 List relationships
 
-The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). Memberships are listed only when an end is named, since every component is a member of some system: type=membership with no end is refused (422), so name a system or a component. A row is listed only when the caller can read both its ends; the rest are left out, and not counted. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
+The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). Memberships are listed only when an end is named, since every component is a member of some system: type=membership with no end is refused (422), so name a system or a component. Connections are the same: most components have several. A row is listed only when the caller can read both its ends, but for a connection that feeds a component it can read: that names the upstream and its port, with no upstream_id. The rest are left out, and not counted. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
 
 - Route: `GET /api/v1/relationships`
 - Gate: `component:read`
@@ -33,7 +33,7 @@ The fleet's live relationships, such as a UCC platform that manages a system, na
 |---|---|---|---|
 | `downstream` | string | no | Only relationships whose downstream is this component or system (by name, uuid or dotted address; set downstream_kind too) |
 | `downstream_kind` | string | no | The kind of the downstream named in downstream |
-| `type` | string | no | Only relationships of this type, such as manages. The membership type needs an end named too (upstream or downstream), since every component is a member of some system |
+| `type` | string | no | Only relationships of this type, such as manages. The membership and connection types need an end named too (upstream or downstream): there is at least one of them for most components |
 | `upstream` | string | no | Only relationships whose upstream is this component or system (by name, uuid or dotted address; set upstream_kind too) |
 | `upstream_kind` | string | no | The kind of the upstream named in upstream |
 
@@ -41,7 +41,7 @@ The fleet's live relationships, such as a UCC platform that manages a system, na
 
 Make a relationship
 
-Makes one relationship on one record the upstream reports, named by its key (a registered property type) and value, so the upstream's values for that record land on the downstream. manages: a component (such as a UCC platform) manages a system or another component; a managed component's commands and declared values can also be sent through it, as its driver allows. schedules: a booking service schedules a system, the value its calendar resource ID. A component does not manage itself (422): its own values already land on it. A record has one subject: one that already has a live relationship of either type on this upstream is a 409. A manages relationship that would close a loop of managing components is a 409. A relationship lets the upstream write about the downstream, and lets commands go through the upstream, so making one takes rights on both ends: component:update and command:issue on both components, or, when the downstream is a system, component:update on the upstream and system:update on the system. An end outside the caller's read is a non-disclosing 404. A right the caller lacks on an end it can read is a 403 that names each one and what it is missing on. Gated by component:update. A new relationship takes its record off the upstream's unmatched records. A manages relationship from a service to a system also fills the one open slot of the system that accepts the service's component type, or a type above it, or pins its product; with none or several that fit it only links.
+Makes one relationship. A manages or a schedules relationship is on one record the upstream reports, named by its key (a registered property type) and value, so the upstream's values for that record land on the downstream. manages: a component (such as a UCC platform) manages a system or another component; a managed component's commands and declared values can also be sent through it, as its driver allows. schedules: a booking service schedules a system, the value its calendar resource ID. connection: a cable or a link from the upstream, which feeds, to the downstream, which is fed; it takes a kind and the upstream's port in place of a key and a value. Two components already connected for the same thing are a 409, and so is a connection that would close a loop. A component does not manage itself (422): its own values already land on it. A record has one subject: one that already has a live relationship of either type on this upstream is a 409. A manages relationship that would close a loop of managing components is a 409. A relationship lets the upstream write about the downstream, and lets commands go through the upstream, so making one takes rights on both ends: component:update and command:issue on both components, or, when the downstream is a system, component:update on the upstream and system:update on the system. An end outside the caller's read is a non-disclosing 404. A right the caller lacks on an end it can read is a 403 that names each one and what it is missing on. Gated by component:update. A new relationship takes its record off the upstream's unmatched records. A manages relationship from a service to a system also fills the one open slot of the system that accepts the service's component type, or a type above it, or pins its product; with none or several that fit it only links.
 
 - Route: `POST /api/v1/relationships`
 - Gate: `component:update`
@@ -50,20 +50,22 @@ Makes one relationship on one record the upstream reports, named by its key (a r
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `downstream` | string | yes | Name, uuid or dotted address of the downstream: the system or component the record describes |
-| `downstream_kind` | string | yes | What kind of thing the downstream is: a system or a component for manages, a system for schedules |
-| `key` | string | yes | The record's key: a registered property type naming what kind of id the value is |
-| `type` | string | yes | The relationship type: manages (a component manages a system or another component: its values come in, and commands go out) or schedules (a booking service schedules a system) |
-| `upstream` | string | yes | Name, uuid or dotted address of the upstream: the component that reports the record and manages or schedules what it describes |
+| `downstream` | string | yes | Name, uuid or dotted address of the downstream: the system or component the record describes, or the component a connection feeds |
+| `downstream_kind` | string | yes | What kind of thing the downstream is: a system or a component for manages, a system for schedules, a component for connection |
+| `key` | string | no | For manages and schedules, and required on them: the record's key: a registered property type naming what kind of id the value is |
+| `kind` | string | no | For a connection, and required on one: what it is |
+| `type` | string | yes | The relationship type: manages (a component manages a system or another component: its values come in, and commands go out) or schedules (a booking service schedules a system) or connection (a cable or a link between two components) |
+| `upstream` | string | yes | Name, uuid or dotted address of the upstream: the component that reports the record and manages or schedules what it describes, or, for a connection, the one that feeds the other: the PDU, the switch, the video source |
 | `upstream_instance` | string | no | The row of the upstream it is on: a record, named by its value (the default when omitted) |
 | `upstream_kind` | string | no | What kind of thing the upstream is; component when omitted |
-| `value` | string | yes | The record's value: the upstream's own id for the system or component, 1 to 256 characters |
+| `upstream_port` | string | no | For a connection: the upstream's port it comes from, as the upstream names it. Required for a power cord (the outlet), optional for any other kind |
+| `value` | string | no | For manages and schedules, and required on them: the record's value: the upstream's own id for the system or component, 1 to 256 characters |
 
 ## `delete-relationship`
 
 End a relationship
 
-Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended relationship lands no more of its record's values, and no command goes through an ended manages relationship). A slot it fills is left empty, and audited. A relationship that was never true is removed with :purge once ended. Either side may end it: gated by component:update or system:update, it needs that on the upstream or on the downstream, whichever the caller holds, even when it cannot read the other end. One the caller can read at both ends and update at neither is a 403; any other is a 404, as one that does not exist is; one already ended is a 409. The driver's match never proposes a manages relationship a person ended again. Soft delete: the row is kept, marked removed, so its history stays readable.
+Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended relationship lands no more of its record's values, and no command goes through an ended manages relationship). Ending a connection says the two are no longer wired together. A slot it fills is left empty, and audited. A relationship that was never true is removed with :purge once ended. Either side may end it: gated by component:update or system:update, it needs that on the upstream or on the downstream, whichever the caller holds, even when it cannot read the other end. One the caller can read at both ends and update at neither is a 403; any other is a 404, as one that does not exist is; one already ended is a 409. The driver's match never proposes a manages relationship a person ended again. Soft delete: the row is kept, marked removed, so its history stays readable.
 
 - Route: `DELETE /api/v1/relationships/{id}`
 - Gate: `component:update`

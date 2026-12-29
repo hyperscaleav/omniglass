@@ -11,6 +11,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
 // A component's ports (#3808): the lab switch's ports and the lab PDU's
@@ -187,7 +188,7 @@ func TestAPortNamesWhatIsPluggedInAndItsSystemOnlyAsFarAsTheReaderReads(t *testi
 		}
 	}
 	for comp, port := range map[string]string{"cam-a": "ge2", "cam-b": "ge3"} {
-		if _, err := r.gw.CreateComponentDependency(ctx, r.actor, comp, storage.ComponentDependencySpec{Upstream: "sw-r", Kind: "path", Port: port}, all, all); err != nil {
+		if _, err := storagetest.Connect(ctx, r.gw, r.actor, comp, storagetest.Link{Upstream: "sw-r", Kind: connection.KindNetworkLink, Port: port}, all); err != nil {
 			t.Fatalf("plug %s into %s: %v", comp, port, err)
 		}
 	}
@@ -200,10 +201,10 @@ func TestAPortNamesWhatIsPluggedInAndItsSystemOnlyAsFarAsTheReaderReads(t *testi
 		}
 		return strings.Join(out, ",")
 	}
-	if got := ends(ports[1]); got != "cam-a|Camera|Room A|path" {
+	if got := ends(ports[1]); got != "cam-a|Camera|Room A|network-link" {
 		t.Fatalf("ge2 plugged in = %q, want cam-a in Room A", got)
 	}
-	if got := ends(ports[2]); got != "cam-b|Camera|Room B|path" {
+	if got := ends(ports[2]); got != "cam-b|Camera|Room B|network-link" {
 		t.Fatalf("ge3 plugged in = %q, want cam-b in Room B", got)
 	}
 
@@ -212,7 +213,7 @@ func TestAPortNamesWhatIsPluggedInAndItsSystemOnlyAsFarAsTheReaderReads(t *testi
 	ids := map[string]string{"sw-r": r.ids["sw-r"], "cam-a": componentID(t, r.dsn, "cam-a")}
 	narrow := scope.Set{IDs: []string{ids["sw-r"], ids["cam-a"]}}
 	ports = r.portsOf(t, "sw-r", narrow, scope.Set{})
-	if got := ends(ports[1]); got != "cam-a|Camera||path" {
+	if got := ends(ports[1]); got != "cam-a|Camera||network-link" {
 		t.Fatalf("narrow ge2 = %q, want cam-a with no system named", got)
 	}
 	if got := ends(ports[2]); got != "" {
