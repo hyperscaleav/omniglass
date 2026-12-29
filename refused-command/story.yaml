@@ -1,0 +1,29 @@
+title: A refused command reads as failed
+description: An outlet is already on. The power strip refuses Omniglass when a new "on" is sent, and the command says it failed, with the reason.
+steps:
+  - goto: /components/hq-divisible-conference-1-power-1
+    caption: A power strip. Outlet 1 is already on.
+  - click: { role: tab, name: Timeline }
+    caption: Its commands are on the Timeline tab.
+  - click: { role: button, name: Issue a command }
+    caption: Send "on" to the outlet that is already on.
+  - select: { target: { role: combobox, name: Command }, value: set-outlet }
+    caption: Turn an outlet on or off.
+  - select: { target: { role: combobox, name: Outlet }, value: '1' }
+    caption: Outlet 1.
+  - select: { target: { role: combobox, name: State }, value: 'on' }
+    caption: On.
+  - cli: { run: "omniglass secret update sim-ferrite-login --fields '{\"password\":\"wrong\"}'", shows: sim-ferrite-login, lines: 4 }
+    caption: Before sending, give Omniglass the wrong password for the strip.
+    hold: 4000
+  - click: { role: button, name: Issue, exact: true }
+    caption: Now send it. The strip will not take that password.
+  - wait: { selector: '[data-testid=command-toast]:has-text("401")', timeout: 30000 }
+    caption: It says failed. Before, it said settled.
+    hold: 1500
+  - click: { role: button, name: Open }
+    caption: Go to the command.
+  - wait: { selector: '[data-testid=command-detail] [data-testid=command-reason]:has-text("401")' }
+    caption: 'The reason stays on the command: the strip refused the password (401).'
+    poster: true
+    hold: 2500
