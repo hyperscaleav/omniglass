@@ -291,3 +291,43 @@ it("can move back after a lost answer to a move to another location (#4184)", as
   await move("Floor 1");
   expect(at).toBe("loc-a");
 });
+
+// A place or parent move owes no system anything (#4184).
+for (const [what, to] of [["Another location", "Floor 2"], ["Under a component", "Rack"]] as const) {
+  it(`a lost answer to "${what}" does not stop a move to another system (#4184)`, async () => {
+    let held = [member("sys-a", true)];
+    const server = serve({
+      "POST /components/{name}:move": () => {
+        throw new TypeError("network error");
+      },
+      "/components/{name}/memberships": () => ({ memberships: held }),
+      "/systems/{name}/slots": (req: Req) => (req.params.name.startsWith("sys-") ? { slots: [] } : reply({ title: "Not Found", status: 404, detail: "system not found" }, 404)),
+      "PUT /systems/{name}/members/{component}": (req: Req) => {
+        held = [...held, member(req.params.name, false)];
+        return reply(null, 204);
+      },
+      "POST /systems/{name}/members/{component}:setPrimary": (req: Req) => {
+        held = held.map((m) => ({ ...m, primary: m.system_id === req.params.name }));
+        return reply(null, 204);
+      },
+      "DELETE /systems/{name}/members/{component}": (req: Req) => {
+        held = held.filter((m) => m.system_id !== req.params.name);
+        return reply(null, 204);
+      },
+    });
+    render(() => (
+      <MoveEntity kind="component" id="c1" places={[{ value: "loc-b", label: "Floor 2" }]} parents={[{ value: "rack", label: "Rack" }]}
+        onMoved={() => {}} onPartial={() => {}} members={held} systems={[{ value: "sys-b", label: "Room B" }]} />
+    ));
+    fireEvent.click(screen.getByRole("button", { name: "Move to..." }));
+    const move = async (mode: string, dest: string) => {
+      fireEvent.click(screen.getByRole("radio", { name: mode }));
+      await pickInPicker(screen.getByRole("combobox", { name: "Destination" }), dest);
+      fireEvent.click(screen.getByRole("button", { name: "Move" }));
+      await server.settle();
+    };
+    await move(what, to);
+    await move("Another system", "Room B");
+    expect(held.map((m) => m.system_id)).toEqual(["sys-b"]);
+  });
+}

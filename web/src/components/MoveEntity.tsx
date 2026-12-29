@@ -76,18 +76,21 @@ export default function MoveEntity(props: {
 
   // What a half-done move still has to do (#4184): the systems to leave, and
   // what the component served before the first try, which stays. While it is
-  // held, the page may be out of date, so no choice reads as current.
+  // held, or after a move of any kind that got no answer, the page may be out of
+  // date, so no choice reads as current.
   const [owed, setOwed] = createSignal<{ leave: string[]; had: string[] } | undefined>(undefined);
+  const [unread, setUnread] = createSignal(false);
+  const stale = () => unread() || !!owed();
   const fromSystem = () => props.members?.find((m) => m.primary)?.system_id ?? "";
   const options = createMemo<PickerOption[]>(() => {
     const m = mode();
     if (m === "place") {
-      const list = props.places.map((o) => (o.value === props.currentPlace && !owed() ? { ...o, disabled: true, detail: o.detail ? `${o.detail} (current)` : "current" } : o));
-      return props.currentPlace || owed() ? [{ value: ROOT, label: "No location", detail: "unplaces it" }, ...list] : list;
+      const list = props.places.map((o) => (o.value === props.currentPlace && !stale() ? { ...o, disabled: true, detail: o.detail ? `${o.detail} (current)` : "current" } : o));
+      return props.currentPlace || stale() ? [{ value: ROOT, label: "No location", detail: "unplaces it" }, ...list] : list;
     }
-    if (m === "system") return (props.systems ?? []).map((o) => (o.value === fromSystem() && !owed() ? { ...o, disabled: true, detail: o.detail ? `${o.detail} (current)` : "current" } : o));
-    const list = props.parents.map((o) => (o.value === props.currentParent && !owed() ? { ...o, disabled: true, detail: o.detail ? `${o.detail} (current)` : "current" } : o));
-    return props.currentParent || owed() ? [{ value: ROOT, label: "No parent (top level)", detail: "needs a grant over every location" }, ...list] : list;
+    if (m === "system") return (props.systems ?? []).map((o) => (o.value === fromSystem() && !stale() ? { ...o, disabled: true, detail: o.detail ? `${o.detail} (current)` : "current" } : o));
+    const list = props.parents.map((o) => (o.value === props.currentParent && !stale() ? { ...o, disabled: true, detail: o.detail ? `${o.detail} (current)` : "current" } : o));
+    return props.currentParent || stale() ? [{ value: ROOT, label: "No parent (top level)", detail: "needs a grant over every location" }, ...list] : list;
   });
 
   // The destination system's slots, for the optional slot choice.
@@ -123,6 +126,7 @@ export default function MoveEntity(props: {
     save.tell();
     tries++;
     setOwed(undefined);
+    setUnread(false);
     setOpen(false);
     reset();
   };
@@ -180,6 +184,7 @@ export default function MoveEntity(props: {
       // box opened since as it is.
       if (mine === tries) {
         setOwed(undefined);
+        setUnread(false);
         setDone(`Moved to ${where}.`);
         setOpen(false);
         reset();
@@ -191,7 +196,8 @@ export default function MoveEntity(props: {
       if (mine === tries) setErr(why);
       // Part of it is stored, or may be: show what is.
       if (wrote && (landed || e instanceof NoAnswerError)) {
-        if (mine === tries) {
+        if (mine === tries && !system) setUnread(true);
+        if (mine === tries && system) {
           const left = before?.leave ?? [primary];
           setOwed({ leave: [...new Set([...left, ...(had.includes(to) ? [] : [to])])].filter(Boolean), had });
         }
