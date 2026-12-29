@@ -3,7 +3,7 @@
 // the Telemetry list has for a value (Source, History, Alarm on this).
 import { Show, createMemo } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useNavigate } from "@solidjs/router";
+import { useNavigate } from "../../lib/base";
 
 import KeyedFor from "../KeyedFor";
 import { rowMenuGroups } from "../TelemetryTab";
