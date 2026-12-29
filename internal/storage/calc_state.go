@@ -504,7 +504,7 @@ func (p *PG) PreviewCalcRule(ctx context.Context, spec CalcRuleSpec, components,
 		if row.Missing == nil {
 			row.Missing = []string{}
 		}
-		current, err := currentOutput(ctx, tx, r, o.owner, plan.days)
+		current, _, err := currentOutput(ctx, tx, r, o.owner, plan.days)
 		if err != nil {
 			return nil, err
 		}

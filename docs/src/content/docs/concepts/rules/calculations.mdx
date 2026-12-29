@@ -197,7 +197,7 @@ A rule runs where samples are written, on a durable pending set and a server tic
   mark already present keeps its time, so a burst is one computation. A metric sample marks only when its value
   differs from the series' previous one, and a property sample marks every time (a series with no earlier sample, or an earlier one older than
   an hour, counts as different), so a steady reading writes no mark, except that an owner the rule has not
-  computed on for two hours is marked again so a steady output is refreshed; a rule over a window of samples or a
+  computed on for 25 minutes is marked again so a steady output is refreshed; a rule over a window of samples or a
   fold is marked by every sample, since each one changes what it reads. Creating a binding, and enabling or editing
   a rule, marks every owner it reaches that already holds one of its inputs, so a rule over stable values
   computes at once. A product edit or reclassification that moves a component's type marks the rules it
@@ -208,7 +208,7 @@ A rule runs where samples are written, on a durable pending set and a server tic
   outputs in a statement each, in one transaction committed before the pass moves on. A batch that fails
   is rolled back whole and its marks served one at a time. An owner whose inputs read as they did when
   its rule last ran on it is passed over, its mark spent with nothing computed or written; a server
-  remembers that for about an hour (a little more or less for each owner, so owners do not come due
+  remembers that for about a quarter of an hour (a little more or less for each owner, so owners do not come due
   together), after which the owner is computed again, and forgets it on a restart. A server takes only the
   marks of the evaluation keys it holds: a system rule's mark belongs to its system's key, and a component
   rule's to the component's primary system's key, else its location's, else the fleet's. A component
@@ -223,14 +223,18 @@ A rule runs where samples are written, on a durable pending set and a server tic
   30 s. Latency is up to one tick.
 - **Reducing.** The rule reads each input's current values on the owner, never intended values (a rule
   reads observed and calculated values as truth): each instance's newest value, the aggregate instance
-  `''` only when the key has no other instance there, and an instance whose newest sample is over an hour
-  old left out and named as stale. A missing input (an empty list) is not guessed at: the rule writes
+  `''` only when the key has no other instance there, and an instance last seen over an hour ago left out
+  and named as stale. Last seen is not last changed: a property is stored only when it changes, so the
+  limit is judged on when collection last observed it, and for another rule's output on when that rule
+  last worked it out. A value that holds steady all day is still used while something keeps reading it.
+  A steady output lands nothing on the rules that read it, so such a rule is due again by the clock
+  (`window_due_at`) 25 minutes after it last ran, or 5 when it left an input out as stale. A missing input (an empty list) is not guessed at: the rule writes
   nothing and its state names the missing inputs.
 - **Writing.** The result is written on the aggregate instance through the same sample-write path, as a
   **calculated** sample naming the rule and its version (`source_rule`, `source_rule_version`), so event
-  rules judge it and downstream calc rules are marked in turn. An unchanged result writes no row, except
+  rules judge it and downstream calc rules are marked in turn. An unchanged result the rule wrote itself writes no row (one another rule left is written once under this rule's name), except
   that a metric output whose newest row is over 12 hours old is written again, so a steady value always
-  has a row inside the metric lane's retention: the hour an owner's inputs may go unevaluated ends well
+  has a row inside the metric lane's retention: the time an owner's inputs may go unevaluated ends well
   before that, so the rewrite is reached however steady the inputs.
 - **The value check.** A property output passes the same check ingest applies to the key (its data type,
   enum, pattern or JSON schema). A result it cannot hold is not retried: nothing is written, and the
@@ -483,7 +487,9 @@ Each input binds the list of **every member's values**, in member order (name, t
 is the systems' mean temperature. Beside the lists an expression reads the members as records:
 `members`, each with `id`, `name`, `value.<alias>` (its own value of each input) and `has.<alias>`
 (whether it holds one). One record per member keeps a member's inputs together, so
-`count(members, .has.power && .value.power == "on")` counts members, never a mix of two members' values.
+`count(members, .has.power && .value.power == "on")` counts members, never a mix of two members' values. A
+member's value last seen over an hour ago is left out here too: `.has` is false for it, so a device that went
+quiet does not still count.
 A member with no value of an input is named in the rule's state as skipped; when no member has a value
 the input is missing and nothing is written. The output is a system-owned calculated sample.
 
@@ -516,7 +522,9 @@ from `health` (the availability above, say); that is refused at save.
 
 A rule's **state**, `GET /calc-rules/{namespace}/{name}/state` (`/system-calc-rules/...` for a system rule), is what it last did on each owner: the value, when
 and at which version, the inputs missing, members skipped and instances left out as stale, an error, and
-whether the owner is pending. It lists failing owners first, then pending, then those it wrote nothing
+whether the owner is pending. The value itself carries the short form wherever it is read: `calculated_at`, when its rule last
+worked it out, and `calculation_problem` when the rule failed, left out a stale input, lacks an input, is overdue or no
+longer runs there. The Telemetry tab shows that time, names the rule, and warns on a problem. The state lists failing owners first, then pending, then those it wrote nothing
 for, then those holding a value, at most `limit` (100 by default, up to 1,000), with the `total`. It is
 fenced to the owners the caller may read, and a member the caller may not read is counted, never named.
 
@@ -617,7 +625,7 @@ pins a rule version is a later additive widening.
     missing: 'The inputs with no value on this owner at the last computation',
     skipped: 'A system rule\'s members with no value of an input',
     no_members_since: 'Since when a system has had no slot-bound members',
-    window_due_at: 'When the oldest kept sample of a windowed input leaves its window, or a fold is next due',
+    window_due_at: 'When the oldest kept sample of a windowed input leaves its window, a fold is next due, or a rule reading another calc rule\'s output runs again',
     window_start: 'The span the first fold input resolved its window to, from',
     window_end: 'The span the first fold input resolved its window to, until',
     covered_from: 'Where recorded data began covering that span',

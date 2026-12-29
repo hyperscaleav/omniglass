@@ -3297,6 +3297,21 @@ export type GlanceKeyBody = {
 };
 
 /**
+ * Why the calculated shown value may no longer be true (#4268): its rule's last run failed (failing), the system has no member to read (no_members), an input was not seen for an hour and was left out (stale_input), an input has no value (missing_input), the rule has not run for an hour though it was due (overdue), or the rule is off, unbound or deleted (not_running). Absent when nothing is wrong. The rule's state says which input
+ */
+export type EffectiveMetricBodyCalculationProblem = typeof EffectiveMetricBodyCalculationProblem[keyof typeof EffectiveMetricBodyCalculationProblem];
+
+
+export const EffectiveMetricBodyCalculationProblem = {
+  failing: 'failing',
+  no_members: 'no_members',
+  stale_input: 'stale_input',
+  missing_input: 'missing_input',
+  overdue: 'overdue',
+  not_running: 'not_running',
+} as const;
+
+/**
  * live while the latest complete read of its table saw it (and always for a value that is no table's row), missing once one did not, ended after its table's expiry, an operator's end, or its table no longer read
  */
 export type MetricInstanceBodyPresence = typeof MetricInstanceBodyPresence[keyof typeof MetricInstanceBodyPresence];
@@ -3345,6 +3360,10 @@ export type ObserverBody = {
 };
 
 export type EffectiveMetricBody = {
+  /** When the calc rule last worked out the shown value (#4268). A calculated value is stored only when it moves, so this advances while the value stands still, about every 25 minutes or sooner; a rule over a closed window (previous month) runs again only when the window rolls over. Absent when no calc rule gives the shown value, and when the rule's last run gave no value */
+  calculated_at?: string;
+  /** Why the calculated shown value may no longer be true (#4268): its rule's last run failed (failing), the system has no member to read (no_members), an input was not seen for an hour and was left out (stale_input), an input has no value (missing_input), the rule has not run for an hour though it was due (overdue), or the rule is off, unbound or deleted (not_running). Absent when nothing is wrong. The rule's state says which input */
+  calculation_problem?: EffectiveMetricBodyCalculationProblem;
   /** The numeric value type, from the metric catalog */
   data_type: string;
   /** The contract default; omitted when the contract sets none */
@@ -3395,6 +3414,21 @@ export type EffectiveMetricBody = {
   value_origin?: ValueOriginBody;
 };
 
+/**
+ * Why the calculated value may no longer be true (#4268): its rule's last run failed (failing), the system has no member to read (no_members), an input was not seen for an hour and was left out (stale_input), an input has no value (missing_input), the rule has not run for an hour though it was due (overdue), or the rule is off, unbound or deleted (not_running). Absent when nothing is wrong. The rule's state says which input
+ */
+export type EffectivePropertyBodyCalculationProblem = typeof EffectivePropertyBodyCalculationProblem[keyof typeof EffectivePropertyBodyCalculationProblem];
+
+
+export const EffectivePropertyBodyCalculationProblem = {
+  failing: 'failing',
+  no_members: 'no_members',
+  stale_input: 'stale_input',
+  missing_input: 'missing_input',
+  overdue: 'overdue',
+  not_running: 'not_running',
+} as const;
+
 export type ReconciliationBody = {
   /** True when any live observed instance differs from want; false when nothing is declared, since there is nothing to drift from */
   drift: boolean;
@@ -3418,6 +3452,10 @@ export type ReconciliationBody = {
 };
 
 export type EffectivePropertyBody = {
+  /** When the calc rule last worked out the value (#4268). A calculated value is stored only when it moves, so this advances while the value stands still, about every 25 minutes or sooner; a rule over a closed window (previous month) runs again only when the window rolls over. Absent when no calc rule gives the value, and when the rule's last run gave no value */
+  calculated_at?: string;
+  /** Why the calculated value may no longer be true (#4268): its rule's last run failed (failing), the system has no member to read (no_members), an input was not seen for an hour and was left out (stale_input), an input has no value (missing_input), the rule has not run for an hour though it was due (overdue), or the rule is off, unbound or deleted (not_running). Absent when nothing is wrong. The rule's state says which input */
+  calculation_problem?: EffectivePropertyBodyCalculationProblem;
   /** The declared value type, from the property catalog */
   data_type: string;
   /** The contract default; omitted when the contract sets none */

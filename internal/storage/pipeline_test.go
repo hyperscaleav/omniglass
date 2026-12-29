@@ -41,7 +41,7 @@ func TestPipelineRefreshesASteadyOutputUnderTheSkip(t *testing.T) {
 		t.Fatalf("%d calculated rows after the same input again, want 1 (a steady output is not rewritten inside the refresh)", got)
 	}
 	// The output is thirteen hours old, past its refresh, and the pipeline's
-	// clock two hours on, past its fingerprints' hour.
+	// clock two hours on, past its fingerprints.
 	if _, err := r.conn.Exec(r.ctx, `update metric set ts = ts - interval '13 hours' where source_rule is not null`); err != nil {
 		t.Fatal(err)
 	}

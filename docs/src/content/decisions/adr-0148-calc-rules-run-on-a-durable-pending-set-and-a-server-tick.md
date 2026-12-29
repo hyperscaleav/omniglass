@@ -92,3 +92,6 @@ summary: "Component calc rules run on a durable `calc_pending` set marked in the
   claim (a claim not reached stays pending for the next pass), and the first round always computes
   one claim of each tier. The system event pass still runs
   after the drain on every tick. A pass still marks at most 500 due windows of each tier.
+- **Amended 2026-12-29 (#4268):** "heard from" in point 4 is when a value was last seen, not when its row was
+  stored, and a rule over another rule's output runs again by the clock
+  ([ADR-4268](/developer/architecture/decisions/adr-4268/)).

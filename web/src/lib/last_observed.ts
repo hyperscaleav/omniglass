@@ -26,6 +26,12 @@ export type ObservedSource =
 
 const newest = (xs: (string | undefined)[]) => xs.filter((x): x is string => !!x).sort().at(-1);
 
+// A calculated value is stored only when it moves, so it is dated by when its
+// rule last worked it out (#4268). Without that, its sample's time says only
+// when it last changed.
+const workedOut = (v: { calculated_at?: string; observed_at?: string }): Observation =>
+  v.calculated_at ? { at: v.calculated_at, exact: true } : { at: v.observed_at, exact: false };
+
 export function lastObserved(src: ObservedSource): Observation {
   switch (src.kind) {
     case "metric": {
@@ -33,6 +39,7 @@ export function lastObserved(src: ObservedSource): Observation {
       // instance it shows (a metric is kept on every sample).
       const m = src.metric;
       if (!m.is_sampled) return { exact: false };
+      if (m.source_rule_id) return workedOut(m);
       // The read says it itself (#3091); the guesses below serve a read that does not.
       if (m.observed_at) return { at: m.observed_at, exact: true };
       const shown = (m.instances ?? []).find((i) => i.instance === m.instance)?.ts;
@@ -40,8 +47,9 @@ export function lastObserved(src: ObservedSource): Observation {
       return at ? { at, exact: true } : { exact: false };
     }
     case "property":
-      // The read's own time (#3091), absent for a default, a calc rule's
-      // value, or a value nothing observes: those have no observation.
+      if (src.property.source_rule_id) return workedOut(src.property);
+      // The read's own time (#3091), absent for a default or a value nothing
+      // observes: those have no observation.
       return src.property.observed_at ? { at: src.property.observed_at, exact: true } : { exact: false };
     case "instance": {
       const c = src.cell;
