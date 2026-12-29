@@ -27,8 +27,9 @@ refs: [4196, 4174, 1159]
      event is written as `rule-fired`. The rule still opens its alarm, as it did.
   5. **Alarms from before the upgrade may name no event,** and every reader copes. The clear of a
      hand-raised one writes no event, since no event opened it.
-  6. **The event behind an open alarm is kept.** Nothing deletes events today. When events get a
-     retention setting (#1159), it must skip an event an open alarm names.
+  6. **The event behind an open alarm is kept.** The only events cleaned up today are those of a
+     service's record no link ever claimed, and no alarm names one. When events get a retention
+     setting (#1159), it must skip an event an open alarm names.
 - **Context:** Correlation rules (#4174) read events to choose an alarm's cause, so an alarm with no event
   could not be one they read. A hand raise wrote only an audit row, and an alarm opened by a severity
   edit named nothing. Rejected: finding the event by its `alarm_id`, which a late alarm's event does

@@ -287,7 +287,7 @@ relationship says which component or system it is
 - **Its source:** `upstream_component_id`, the service, and `record_id`, the record it named.
 - **Its subject:** the owner arc, as on any row. With no live relationship the owner is the record itself:
   `owner_kind` is `record`, the arc is empty, and no read or rule of a component or system finds the row. A log
-  line has no owner kind: its `component_id` is empty.
+  line has no owner kind: its `component_id` and `system_id` are both empty.
 
 A landing works out each record's subject from the live relationships, and reads them again in its own transaction,
 holding the service's records with a shared lock. If one changed, the batch lands nothing and is worked out
@@ -383,7 +383,8 @@ signed-in caller reads it; an admin writes it on the [Settings page](/admin-guid
 | error and worse log lines | `retention.log_error_days` | 90 |
 
 A metric or property type can keep a window of its own (`POST /metric-types/{namespace}/{name}:setRetention`
-and the property twin), which the boot seed never writes. An outpost's own logs may keep a band of
+and the property twin), which the boot seed never writes. Setting one is a platform change, so it takes
+`platform:update` from a grant over the whole install. An outpost's own logs may keep a band of
 their own (`retention.outpost_log_debug_days` and its siblings), unset by default, and follow the
 shared band while unset
 ([ADR-1350](/developer/architecture/decisions/adr-1350/)).
@@ -396,6 +397,12 @@ series held as the window opens), since a transition-only series still measured 
 months and a fold carries that value into its span. On the metric lane the floor is the latest row within the
 window. A log line has no floor; an event that named one as its source keeps itself and drops the
 link.
+
+**A silent record leaves the unmatched list on a timer** (`PruneUnmatchedRecords`, the `unmatched_record`
+lane): once it has not been heard for `retention.unmatched_record_days`, its list row and the latest values
+kept for a person to read go. A record no relationship ever named that stores nothing goes entirely. Both
+statements pass over rows someone holds, so a record heard or linked as the pass runs stays. A landing only
+holds the list to its bound.
 
 **A record nobody linked goes whole** (`PruneRecords`, the `record` lane): once its service has not reported it for the
 longer of the metric and property windows, everything it sent goes, the last value and its events too. A record a

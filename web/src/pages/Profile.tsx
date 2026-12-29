@@ -1,4 +1,5 @@
 import { Show, For, createSignal, createEffect } from "solid-js";
+import { changedFields, hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 
 import InfoTip from "../components/InfoTip";
@@ -121,11 +122,14 @@ export default function Profile() {
   // are not clobbered by the query settling.
   const [label, setLabel] = createSignal("");
   const [seeded, setSeeded] = createSignal(false);
+  // The label as last seeded or saved, which a save compares with (#4182).
+  let opened = "";
   createEffect(
     () => me.data?.person,
     (h) => {
       if (h && !seeded()) {
-        setLabel(h.label ?? "");
+        opened = h.label ?? "";
+        setLabel(opened);
         setSeeded(true);
       }
     },
@@ -137,7 +141,10 @@ export default function Profile() {
     e.preventDefault();
     setProfileBusy(true);
     setProfileMsg(null);
-    const r = await updateProfile({ label: label().trim() });
+    const next = label().trim();
+    const changed = changedFields({ label: opened.trim() }, { label: next });
+    const r = hasChanges(changed) ? await updateProfile(changed) : ({ ok: true } as const);
+    if (r.ok) opened = next;
     setProfileMsg(r.ok ? { tone: "success", text: "Profile saved." } : { tone: "error", text: r.message });
     setProfileBusy(false);
   }

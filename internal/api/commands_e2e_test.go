@@ -124,7 +124,7 @@ func TestCommandIssueAPI(t *testing.T) {
 		t.Fatalf("create driver: %v", err)
 	}
 	comp, drv, outpost := "disp-1", "reboot-proto", "edge-1"
-	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost,
+	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.20.4.80"}}, all); err != nil {
 		t.Fatalf("attach: %v", err)
 	}

@@ -82,7 +82,7 @@ func TestTwoPlacementWritesCannotBothPassTheSecretGuard(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		x := "edge-x"
-		_, bindErr = gw.SetOutpostBinding(ctx, "", "location", "site-l", &x, all, all, true, noBind)
+		_, bindErr = gw.SetOutpostBinding(ctx, "", "location", "site-l", &x, storage.AnyOutpost, all, all, true, noBind)
 	}()
 	<-reached // T1 has read its snapshots and holds its uncommitted binding
 

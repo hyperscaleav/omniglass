@@ -78,7 +78,7 @@ func key(c string) string { return "SHA256:" + strings.Repeat(c, 43) }
 func TestTLSPinRidesTheWorklistAndRetryAcceptsAChangedKey(t *testing.T) {
 	t.Parallel()
 	f := newTLSFixture(t)
-	ep, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Transport: "tls", Component: &f.component, Outpost: &f.outpost,
+	ep, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Transport: "tls", Component: &f.component, Outpost: &f.outpost, Choice: storage.AnyOutpost,
 		Params: []byte(`{"target":"10.0.0.9:51326","tls-mode":"pin"}`)}, f.all)
 	if err != nil {
 		t.Fatalf("a tls endpoint: %v", err)
@@ -163,7 +163,7 @@ func TestTLSPinRidesTheWorklistAndRetryAcceptsAChangedKey(t *testing.T) {
 func TestRetryRefusesACertificateOffATLSEndpoint(t *testing.T) {
 	t.Parallel()
 	f := newTLSFixture(t)
-	ep, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Transport: "ssh", Component: &f.component, Outpost: &f.outpost,
+	ep, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Transport: "ssh", Component: &f.component, Outpost: &f.outpost, Choice: storage.AnyOutpost,
 		Params: []byte(`{"target":"10.0.0.9:22"}`)}, f.all)
 	if err != nil {
 		t.Fatal(err)
@@ -185,7 +185,7 @@ func TestTLSModeIsADriverInputThatEditsInPlace(t *testing.T) {
 	t.Parallel()
 	f := newTLSFixture(t)
 	drv := "newtron-nvp-tls"
-	ep, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Driver: &drv, Component: &f.component, Outpost: &f.outpost,
+	ep, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Driver: &drv, Component: &f.component, Outpost: &f.outpost, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.0.0.9"}, SecretRead: f.all, SecretBind: f.all}, f.all)
 	if err != nil {
 		t.Fatalf("attach newtron-nvp-tls: %v", err)
@@ -195,7 +195,7 @@ func TestTLSModeIsADriverInputThatEditsInPlace(t *testing.T) {
 	if params["tls-mode"] != "pin" || params["target"] != "10.0.0.9:51326" {
 		t.Fatalf("attached params %s, want the driver's default mode, pin, and its port", ep.Params)
 	}
-	if _, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Driver: &drv, Component: &f.component, Outpost: &f.outpost,
+	if _, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Driver: &drv, Component: &f.component, Outpost: &f.outpost, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.0.0.9", "tls-mode": "trust-me"}, SecretRead: f.all, SecretBind: f.all}, f.all); err == nil || !strings.Contains(err.Error(), "tls-mode") {
 		t.Fatalf("an attach with an unknown mode = %v, want refused naming tls-mode", err)
 	}
@@ -239,11 +239,11 @@ func TestTLSModeIsADriverInputThatEditsInPlace(t *testing.T) {
 func TestABareTLSEndpointsModeIsCheckedAtWrite(t *testing.T) {
 	t.Parallel()
 	f := newTLSFixture(t)
-	if _, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Transport: "tls", Component: &f.component, Outpost: &f.outpost,
+	if _, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Transport: "tls", Component: &f.component, Outpost: &f.outpost, Choice: storage.AnyOutpost,
 		Params: []byte(`{"target":"10.0.0.9:51326","tls-mode":"pinned"}`)}, f.all); !errors.Is(err, storage.ErrEndpointParamsInvalid) || !strings.Contains(err.Error(), "tls-mode") {
 		t.Fatalf("a bare tls endpoint with mode pinned = %v, want ErrEndpointParamsInvalid naming tls-mode", err)
 	}
-	ep, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Transport: "tls", Component: &f.component, Outpost: &f.outpost,
+	ep, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Transport: "tls", Component: &f.component, Outpost: &f.outpost, Choice: storage.AnyOutpost,
 		Params: []byte(`{"target":"10.0.0.9:51326","tls-mode":"skip"}`)}, f.all)
 	if err != nil {
 		t.Fatalf("a bare tls endpoint with mode skip: %v", err)

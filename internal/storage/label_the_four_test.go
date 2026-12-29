@@ -126,7 +126,7 @@ func TestATagsLabelAndItsNameDoNotDisturbEachOther(t *testing.T) {
 	// nil pointer is "leave", which is a different instruction from "clear" and
 	// has to stay different, or every applies_to edit silently wipes the label.
 	kept, err := gw.UpdateTag(ctx, "", "cost-center", storage.TagPatch{
-		AppliesTo: []string{"component", "system"}, Propagates: true,
+		AppliesTo: []string{"component", "system"}, Propagates: new(true),
 	}, all)
 	if err != nil {
 		t.Fatalf("update governance: %v", err)
@@ -143,7 +143,7 @@ func TestATagsLabelAndItsNameDoNotDisturbEachOther(t *testing.T) {
 	// the spaces and capitals the name rule refuses, which is the point of it.
 	relabelled := "Cost Centre (EMEA)"
 	moved, err := gw.UpdateTag(ctx, "", "cost-center", storage.TagPatch{
-		AppliesTo: []string{"component", "system"}, Propagates: true, Label: &relabelled,
+		AppliesTo: []string{"component", "system"}, Propagates: new(true), Label: &relabelled,
 	}, all)
 	if err != nil {
 		t.Fatalf("relabel: %v", err)
@@ -158,7 +158,7 @@ func TestATagsLabelAndItsNameDoNotDisturbEachOther(t *testing.T) {
 	if _, err := gw.ListTags(ctx); err != nil {
 		t.Fatalf("list tags: %v", err)
 	}
-	if _, err := gw.UpdateTag(ctx, "", "cost-center", storage.TagPatch{Propagates: true}, all); err != nil {
+	if _, err := gw.UpdateTag(ctx, "", "cost-center", storage.TagPatch{Propagates: new(true)}, all); err != nil {
 		t.Errorf("addressing %q after a relabel: %v", "cost-center", err)
 	}
 }

@@ -129,7 +129,7 @@ func TestAWorklistChangeReachesTheOutpostAtOnce(t *testing.T) {
 	first, second := acceptor(t), acceptor(t)
 	comp, drv, outpostName := "panel-n", "panel-nudge", "edge-n"
 	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-		Driver: &drv, Component: &comp, Outpost: &outpostName,
+		Driver: &drv, Component: &comp, Outpost: &outpostName, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "127.0.0.1", "port": first}, SecretRead: all, SecretBind: all, CanAdmin: true,
 	}, all)
 	if err != nil {

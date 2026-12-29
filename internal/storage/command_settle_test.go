@@ -58,7 +58,7 @@ func newSettleRig(t *testing.T, settle string) *settleRig {
 		t.Fatalf("create driver: %v", err)
 	}
 	comp, drv, outpost := "switcher", "settle-proto", "edge"
-	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost,
+	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.20.4.60"}}, all); err != nil {
 		t.Fatalf("attach: %v", err)
 	}
@@ -657,7 +657,7 @@ func TestADriverThatStoppedEmittingDoesNotSettleAnOwnerLevelCommand(t *testing.T
 		t.Fatal(err)
 	}
 	name, comp, node := "observer-proto", "display", "edge"
-	if _, err := r.gw.CreateEndpoint(r.ctx, "", storage.EndpointSpec{Driver: &name, Component: &comp, Outpost: &node,
+	if _, err := r.gw.CreateEndpoint(r.ctx, "", storage.EndpointSpec{Driver: &name, Component: &comp, Outpost: &node, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.20.4.61"}}, all); err != nil {
 		t.Fatal(err)
 	}

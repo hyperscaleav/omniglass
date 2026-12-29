@@ -81,6 +81,11 @@ visible to every reader; the write gates decide who may change it.
   missing, and an outlet the PDU does not have (or one removed) is refused with the outlets it has
   (#2910). Until the table's first complete read lands the rows are unknown and any value the schema
   allows is accepted. The issue form offers the rows themselves, named by the table's row noun.
+- The shipped `set-port-poe` turns the power a switch port gives off or on, or cycles it
+  (`{"port": "ge2", "state": "on" | "off" | "cycle"}`, #4168). `port` says which port, and the state param says on, off or cycle. It
+  settles on `poe-state[ge2]`, and maps `cycle` to `on` through `off` after 10 s, as `set-outlet` does for
+  `reboot`. A plain on or off settles only on a complete read of the port table after it was sent, so a
+  port already in that state does not settle on the reading from before. It is not disruptive: it holds nothing yet (#3753).
 - A settleable command type can say where its **intended value** comes from (#2891, through the
   API): a **value param** (`value_param`) names the param that carries it, one its params schema
   declares and requires (not the instance param) and enumerates with values the target accepts
@@ -103,7 +108,8 @@ visible to every reader; the write gates decide who may change it.
   `settle_after_seconds`, below the settle window, counts an observation only once a complete
   table read confirms the instance at or after issue plus it, and is refused (422) on a target no
   driver reads as a table (an snmp walk or a records poll with no record key), since only a table
-  read confirms a value that has not changed. A **value map** (`value_map`, beside a value param)
+  read confirms a value that has not changed. The shipped `set-outlet` sets it to 0, so a plain
+  `on` or `off` also waits for a read taken after it was sent. A **value map** (`value_map`, beside a value param)
   maps one of the param's values to the value it intends, one it must be seen passing through since
   issue, and its own delay; the shipped `set-outlet` maps `reboot` to `on` through `off` after 10 s,
   so a reboot never settles on the outlet's reading from before it, and one whose off the walk

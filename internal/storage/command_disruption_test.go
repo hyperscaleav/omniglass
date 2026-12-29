@@ -57,16 +57,16 @@ func TestDisruptiveDeliveryNamesItsHoldSet(t *testing.T) {
 	}
 	comp, drv, near, far := "codec-4", "reboot-proto", "edge-4", "edge-far"
 	actuating, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-		Driver: &drv, Component: &comp, Outpost: &near, Inputs: map[string]string{"host": "10.20.4.60"},
+		Driver: &drv, Component: &comp, Outpost: &near, Choice: storage.AnyOutpost, Inputs: map[string]string{"host": "10.20.4.60"},
 	}, all)
 	if err != nil {
 		t.Fatalf("attach: %v", err)
 	}
-	beside, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "icmp", Component: &comp, Outpost: &near, Params: []byte(`{"target":"127.0.0.1"}`)}, all)
+	beside, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "icmp", Component: &comp, Outpost: &near, Choice: storage.AnyOutpost, Params: []byte(`{"target":"127.0.0.1"}`)}, all)
 	if err != nil {
 		t.Fatalf("create icmp endpoint: %v", err)
 	}
-	elsewhere, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "http", Component: &comp, Outpost: &far, Params: []byte(`{"target":"127.0.0.1:1"}`)}, all)
+	elsewhere, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "http", Component: &comp, Outpost: &far, Choice: storage.AnyOutpost, Params: []byte(`{"target":"127.0.0.1:1"}`)}, all)
 	if err != nil {
 		t.Fatalf("create far endpoint: %v", err)
 	}
