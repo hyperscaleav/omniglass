@@ -487,7 +487,9 @@ Each input binds the list of **every member's values**, in member order (name, t
 is the systems' mean temperature. Beside the lists an expression reads the members as records:
 `members`, each with `id`, `name`, `value.<alias>` (its own value of each input) and `has.<alias>`
 (whether it holds one). One record per member keeps a member's inputs together, so
-`count(members, .has.power && .value.power == "on")` counts members, never a mix of two members' values.
+`count(members, .has.power && .value.power == "on")` counts members, never a mix of two members' values. A
+member's value last seen over an hour ago is left out here too: `.has` is false for it, so a device that went
+quiet does not still count.
 A member with no value of an input is named in the rule's state as skipped; when no member has a value
 the input is missing and nothing is written. The output is a system-owned calculated sample.
 

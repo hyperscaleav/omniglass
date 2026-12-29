@@ -1300,8 +1300,8 @@ func readCalcWindows(ctx context.Context, tx pgx.Tx, col string, owners []string
 // per-instance values only, the aggregate instance ” joining only when the
 // key has no other instance on the owner, and an instance whose newest
 // sample is older than CalcStaleAfter left out and returned as stale. own is
-// the aggregate instance's newest value (nil when there is none), the value
-// a system member's record carries. Instances are walked one index probe at
+// the aggregate instance's newest value (nil when there is none, or it is
+// stale), the value a system member's record carries. Instances are walked one index probe at
 // a time (the series index leads with owner, type and instance). Each newest
 // row is by `ts desc, id desc` and must stay so (#712): observed and
 // calculated rows carry a caller-supplied ts, and a late-arriving older sample
@@ -1389,14 +1389,20 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 		}
 		return v, nil
 	}
+	cutoff := time.Now().Add(-CalcStaleAfter)
 	var named []calcInputRow
 	for _, x := range got {
 		if x.writer != "" {
 			out.writer = x.writer
 		}
 		if x.instance == in.Instance {
-			if out.own, err = read(x.raw); err != nil {
-				return calcRead{}, err
+			// A stale value is no more a member's own than it is one of the
+			// list. An output's current value (aggregateOnly) is what is
+			// stored, however old.
+			if aggregateOnly || !x.seen.Before(cutoff) {
+				if out.own, err = read(x.raw); err != nil {
+					return calcRead{}, err
+				}
 			}
 			if in.Instance == "" {
 				continue
@@ -1410,7 +1416,6 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 	if len(named) == 0 {
 		named = got
 	}
-	cutoff := time.Now().Add(-CalcStaleAfter)
 	for _, x := range named {
 		if x.seen.Before(cutoff) {
 			out.stale = append(out.stale, staleInstance{Component: owner.id, Key: in.Key, Instance: x.instance})

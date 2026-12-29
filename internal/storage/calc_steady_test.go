@@ -570,7 +570,7 @@ func TestTheUpgradeMakesSteadyChainsDue(t *testing.T) {
 	r.drain()
 	r.exec(`update component_calc_rule_state set window_due_at = null`)
 	r.exec(`update system_calc_rule_state set window_due_at = null`)
-	raw, err := db.FS.ReadFile("migrations/20261229151500_calc_chain_due.sql")
+	raw, err := db.FS.ReadFile("migrations/20261229185500_calc_chain_due.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -598,5 +598,70 @@ func TestAGoneRowIsNoProblemOfACalculatedValue(t *testing.T) {
 	r.exec(`insert into deleted_endpoint_instance (component_id, instance, source, ended_at) values ('` + r.comp + `', 'b', 'old', now())`)
 	if _, calc := r.valueOf("avg-temp"); calc.Problem != "" {
 		t.Errorf("a row of a deleted endpoint: %+v, want no problem", calc)
+	}
+}
+
+// A system rule that asks each member for its own value (.has, .value) leaves
+// out a member's old one like a list does: a device that went quiet days ago
+// does not still count as in a call.
+func TestCalcMemberRecordLeavesOutAStaleValue(t *testing.T) {
+	t.Parallel()
+	const old = 72 * time.Hour
+	for _, path := range []string{"one mark at a time", "in batches"} {
+		for name, c := range map[string]struct {
+			input rules.CalcInput
+			expr  string
+			land  func(r *systemRig)
+			want  string
+		}{
+			"property": {rules.CalcInput{Alias: "call", Key: "in-call"}, "count(members, .has.call && .value.call) * 1.0", func(r *systemRig) {
+				r.propertyAt(r.ids["m1"], "in-call", "true", time.Now().Add(-old))
+				r.propertyAt(r.ids["m2"], "in-call", "false", time.Now())
+			}, "0 missing [] stale 1"},
+			"metric": {rules.CalcInput{Alias: "t", Key: "room-temperature"}, "count(members, .has.t && .value.t > 25) * 1.0", func(r *systemRig) {
+				r.tempAt("m1", "", 30, time.Now().Add(-old))
+				r.temp("m2", "", 20)
+			}, "0 missing [] stale 1"},
+			// Its named value is current, so it is the one the lists carry; the
+			// member's own is still an old one.
+			"beside a named value": {rules.CalcInput{Alias: "t", Key: "room-temperature"}, "count(members, .has.t && .value.t > 25) * 1.0", func(r *systemRig) {
+				r.tempAt("m1", "", 30, time.Now().Add(-old))
+				r.temp("m1", "rack", 21)
+				r.temp("m2", "", 20)
+			}, "0 missing [] stale 0"},
+			"an input that names the instance": {rules.CalcInput{Alias: "t", Key: "room-temperature", Instance: "rack"}, "count(members, .has.t && .value.t > 25) * 1.0", func(r *systemRig) {
+				r.tempAt("m1", "rack", 30, time.Now().Add(-old))
+				r.temp("m2", "rack", 20)
+			}, "0 missing [] stale 1"},
+			"current values still count": {rules.CalcInput{Alias: "t", Key: "room-temperature"}, "count(members, .has.t && .value.t > 25) * 1.0", func(r *systemRig) {
+				r.temp("m1", "", 30)
+				r.temp("m1", "rack", 21)
+				r.temp("m2", "", 20)
+			}, "1 missing [] stale 0"},
+		} {
+			t.Run(path+"/"+name, func(t *testing.T) {
+				t.Parallel()
+				r := newSystemRig(t)
+				r.assign("sys-1", "left", "m1")
+				r.assign("sys-1", "right", "m2")
+				if _, err := r.createAt(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "calls", OwnerKind: rules.OwnerSystem,
+					Inputs: []rules.CalcInput{c.input}, Reduce: rules.CalcReduce{Expr: c.expr}, OutputKey: "avg-temp"}, storage.CalcRulePoint{System: "sys-1"}); err != nil {
+					t.Fatal(err)
+				}
+				c.land(r)
+				drains(r.evalRig)[path]()
+				if got := r.systemState("calls"); got != c.want {
+					t.Errorf("%s, want %s", got, c.want)
+				}
+			})
+		}
+	}
+}
+
+func (r *systemRig) tempAt(comp, instance string, v float64, at time.Time) {
+	r.t.Helper()
+	if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.ids[comp],
+		Key: "room-temperature", Instance: instance, Value: v, TS: at}}); err != nil {
+		r.t.Fatal(err)
 	}
 }
