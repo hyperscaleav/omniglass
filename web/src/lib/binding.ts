@@ -4,7 +4,7 @@
 // stream (lib/live.ts): the hub collects them, opens /views:watch with each
 // binding's cursor, and hands each its own rows. History and live meet at the
 // cursor the run answered, so a fold sees every row exactly once.
-import { createEffect, createMemo, createSignal } from "solid-js";
+import { createEffect, createMemo, createSignal, untrack } from "solid-js";
 import { query, revalidate } from "@solidjs/router";
 import { api } from "../api/client";
 import type { ViewBindingBody, ViewResultBody, ViewTailBindingBody } from "../api/api.gen";
@@ -60,8 +60,9 @@ export function createViewBinding<T>(o: {
         setState(undefined);
         return;
       }
-      setState(() => o.init(r));
-      return (o.hub ?? viewHub()).subscribe(b, r.cursor, {
+      // init reads the history once, on purpose: a new history runs this again.
+      setState(() => untrack(() => o.init(r)));
+      return (o.hub ?? viewHub()).subscribe(b, untrack(() => r.cursor), {
         rows: (t) => setState((s) => (s === undefined ? s : o.fold(s, t, Date.now()))),
         reset: () => void revalidate(viewRunQuery.keyFor(b)),
       });
