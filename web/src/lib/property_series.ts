@@ -3,7 +3,7 @@
 // instance. No clock of its own: a caller says what time it is.
 import type { ViewBinding, ViewResult, ViewTail } from "./binding";
 import { propertyBands, type ValueSpan } from "./timeline_lanes";
-import { entityNames, newestAfter, viewClock, windowAt, type ViewClock } from "./view_window";
+import { entityNames, newestAfter, serverNow, viewClock, windowAt, type ViewClock } from "./view_window";
 
 type Point = { ts: string; value: string };
 type Held = { entity: string; key: string; instance: string; carried?: string; points: Point[] };
@@ -25,7 +25,9 @@ export type PropertyRow = {
   last?: string;
 };
 
-export type PropertyViewModel = { now: number; windowMs: number; rows: PropertyRow[] };
+// now ends the axis; until is the time that has happened, short of now only in
+// a range that ends later.
+export type PropertyViewModel = { now: number; until: number; windowMs: number; rows: PropertyRow[] };
 
 const seriesId = (entity: string, key: string, instance: string) => `${entity}\u0000${key}\u0000${instance}`;
 
@@ -74,8 +76,9 @@ export function foldPropertyState(b: ViewBinding, s: PropertyState, t: ViewTail,
 export function propertyView(b: ViewBinding, s: PropertyState, clock: number): PropertyViewModel {
   const { now, windowMs } = windowAt(b, s, clock);
   const names = entityNames(s.entities);
-  // A millisecond past now: a change stamped now is the value now.
-  const range = { from: now - windowMs, to: now + 1 };
+  const until = b.to ? Math.max(serverNow(s, clock), s.newest) : now;
+  // A millisecond past the end: a change stamped now is the value now.
+  const range = { from: now - windowMs, to: Math.min(now, until) + 1 };
   const held = [...s.series.values()];
   const rows: PropertyRow[] = [];
   for (const e of s.entities) {
@@ -88,7 +91,7 @@ export function propertyView(b: ViewBinding, s: PropertyState, clock: number): P
       }
     }
   }
-  return { now, windowMs, rows };
+  return { now, until, windowMs, rows };
 }
 
 export type Share = { value: string; ms: number; share: number; times: number };

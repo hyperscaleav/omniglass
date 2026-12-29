@@ -18,7 +18,9 @@ export { ViewHub, VIEW_MAX_BINDINGS, bindingKey, laterCursor, sseParser, viewHub
 export type { SseEvent, StreamOpener, ViewListener } from "./live";
 
 export type ViewBinding = ViewBindingBody;
-export type ViewResult = ViewResultBody;
+// now is the server's clock at the read: a range that ends later or earlier
+// than that does not say it itself.
+export type ViewResult = ViewResultBody & { now?: string };
 // ViewTail is one binding's share of a rows event: the rows landed for it.
 export type ViewTail = ViewTailBindingBody;
 
@@ -27,7 +29,7 @@ export async function runView(b: ViewBinding): Promise<ViewResult> {
   if (res.error) throw res.error;
   const result = res.data?.results?.[0];
   if (!result) throw new Error("views run answered no result");
-  return result;
+  return { ...result, now: res.data?.now };
 }
 
 // The binding is the argument, so two surfaces binding the same read share one.

@@ -1,4 +1,4 @@
-import { For, Show } from "solid-js";
+import { Repeat, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import Tooltip from "./ui/Tooltip";
 
@@ -53,18 +53,23 @@ export default function StateStrip(props: {
     <div class="og-statestrip flex flex-col gap-0.5">
       <div class="flex items-center gap-2">
         <Tooltip as="div" class={`flex ${props.height ?? "h-2"} flex-1 overflow-hidden ${props.track ?? "rounded-full bg-base-300"}`} content={props.title}>
-          <For each={props.segments}>
-            {(s) => (
-              <Show
-                when={s.tip}
-                fallback={<Tooltip as="div" class={props.tone(s.value)} style={{ flex: `${Math.max(s.weight, 0.001)} 1 0%` }} content={s.title} />}
-              >
-                <Tooltip as="div" content={s.tip} class={props.tone(s.value)} style={{ flex: `${Math.max(s.weight, 0.001)} 1 0%` }} data-segment={s.tip}>
-                  {null}
-                </Tooltip>
-              </Show>
-            )}
-          </For>
+          {/* By position, not by object: a caller's clock hands new segments on
+              every tick, and a rebuilt one would drop its hover card. */}
+          <Repeat count={props.segments.length}>
+            {(i) => {
+              const s = () => props.segments[i];
+              return (
+                <Show
+                  when={s()?.tip}
+                  fallback={<Tooltip as="div" class={props.tone(s()?.value)} style={{ flex: `${Math.max(s()?.weight ?? 0, 0.001)} 1 0%` }} content={s()?.title} />}
+                >
+                  <Tooltip as="div" content={s()?.tip} class={props.tone(s()?.value)} style={{ flex: `${Math.max(s()?.weight ?? 0, 0.001)} 1 0%` }} data-segment={s()?.tip}>
+                    {null}
+                  </Tooltip>
+                </Show>
+              );
+            }}
+          </Repeat>
         </Tooltip>
         {props.children}
       </div>

@@ -6,21 +6,23 @@ export type ViewClock = {
   // The range the history answered, and when this tab got it.
   from: number;
   to: number;
+  // The server's clock at the read.
+  asOf: number;
   receivedAt: number;
   // The newest live row's time, rows stamped far ahead left out.
   newest: number;
 };
 
-export const viewClock = (r: ViewResult, receivedAt: number): ViewClock => ({ from: Date.parse(r.from), to: Date.parse(r.to), receivedAt, newest: 0 });
+export const viewClock = (r: ViewResult, receivedAt: number): ViewClock => ({ from: Date.parse(r.from), to: Date.parse(r.to), asOf: Date.parse(r.now ?? r.to), receivedAt, newest: 0 });
 
 // How far a live row may end the window past the server's clock: enough for a
 // row that lands between two clock ticks. A fast device clock stamps further,
 // and must not push everything else out of the window.
 const AHEAD_MS = 30_000;
 
-// serverNow is the server's clock at this tab's clock: the history's end plus
-// the time since it arrived.
-const serverNow = (s: ViewClock, clock: number) => s.to + Math.max(clock - s.receivedAt, 0);
+// serverNow is the server's clock at this tab's clock: its clock at the read
+// plus the time since the history arrived.
+export const serverNow = (s: ViewClock, clock: number) => s.asOf + Math.max(clock - s.receivedAt, 0);
 
 // newestAfter is s.newest once rows stamped at times have landed.
 export function newestAfter(s: ViewClock, times: string[], clock: number): number {

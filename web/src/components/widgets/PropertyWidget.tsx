@@ -1,6 +1,7 @@
 // What the property widgets share (#1832): the property fold on the view
 // widget shell, the catalog's words for its keys and each value's color, and a
 // row per entity.
+import { createMemo } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import type { ViewHub, ViewBinding } from "../../lib/binding";
 import { entityLabel } from "../../lib/entities";
@@ -28,17 +29,32 @@ export default function PropertyWidget(props: {
     return raw;
   };
   const types = useRead(propertiesQuery);
-  const words = (view: () => PropertyViewModel): PropertyWords => ({
-    name: (row) => {
-      if ((binding().keys?.length ?? 0) <= 1) return row.label;
-      const type = types.data?.find((t) => t.name === row.key);
-      return `${row.label} · ${entityLabel({ name: row.key, label: type?.label })}`;
-    },
-    color: (key, value) => {
-      const seen = view().rows.filter((r) => r.key === key).flatMap((r) => r.spans.map((s) => s.value));
-      return valueColorIndex(declaredValues(types.data ?? []).get(key), value, seen);
-    },
-  });
+  const words = (view: () => PropertyViewModel): PropertyWords => {
+    // Worked out once a view: a row asks for a color per band.
+    const palette = createMemo(() => {
+      const seen = new Map<string, Set<string>>();
+      for (const r of view().rows) {
+        const values = seen.get(r.key) ?? new Set<string>();
+        for (const s of r.spans) values.add(s.value);
+        seen.set(r.key, values);
+      }
+      const declared = declaredValues(types.data ?? []);
+      const index = new Map<string, number>();
+      for (const [key, values] of seen) {
+        const all = [...values];
+        for (const v of all) index.set(`${key}\u0000${v}`, valueColorIndex(declared.get(key), v, all));
+      }
+      return index;
+    });
+    return {
+      name: (row) => {
+        if ((binding().keys?.length ?? 0) <= 1) return row.label;
+        const type = types.data?.find((t) => t.name === row.key);
+        return `${row.label} · ${entityLabel({ name: row.key, label: type?.label })}`;
+      },
+      color: (key, value) => palette().get(`${key}\u0000${value}`) ?? 0,
+    };
+  };
   return (
     <ViewWidget
       primitive="property"

@@ -39,15 +39,18 @@ function Row(props: { row: PropertyRow; view: PropertyViewModel; words: Property
   const steady = () => props.row.spans.length === 1 && props.row.spans[0].from <= from();
   const segments = () => {
     const spans = props.row.spans;
-    // The stretch before the first known value is left blank.
+    // The stretches before the first known value, and after now in a range
+    // that ends later, are left blank.
     const gap = spans.length && spans[0].from > from() ? [{ value: "", weight: (spans[0].from - from()) / props.view.windowMs }] : [];
+    const ahead = spans.length ? props.view.now - spans.at(-1)!.to : 0;
     return [
       ...gap,
       ...spans.map((s) => ({
         value: s.value,
         weight: (s.to - s.from) / props.view.windowMs,
-        tip: valueSpanTip(s, (iso) => fmtTime(iso), props.view.now),
+        tip: valueSpanTip(s, (iso) => fmtTime(iso), props.view.until),
       })),
+      ...(ahead > 1000 ? [{ value: "", weight: ahead / props.view.windowMs }] : []),
     ];
   };
   return (

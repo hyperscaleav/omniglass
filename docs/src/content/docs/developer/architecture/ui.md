@@ -330,5 +330,6 @@ lacks), never a dash.
 
 - **No operator-built dashboards.** Pages are coded in the console; there is no canvas where an operator composes widgets from a binding, a renderer and a field mapping. Tracked in [#1826](https://github.com/hyperscaleav/omniglass/issues/1826).
 - **No page draws the widgets.** They are built and tested, and nothing in the console places one. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833).
+- **A live event row in `event-list` shows less than one read from history.** The stream carries no source, provenance, rule or alarm for an event, so those appear after the list reads again. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).
 - **No timeline or health widget.** A page's Timeline draws one component or system, and no widget does. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).
 - **The list widgets cannot filter by message text, and `event-list` cannot filter by severity or source.** A view binding does not read by them. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).

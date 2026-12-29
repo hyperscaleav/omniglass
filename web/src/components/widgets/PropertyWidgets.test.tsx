@@ -32,6 +32,17 @@ describe("PropertyTimeline", () => {
     await waitFor(() => expect(r.getAllByTestId("property-row")[1].textContent).toContain("usbc"));
   });
 
+  it("keeps a band's element through a live change, so its hover card stays", async () => {
+    const s = widgetServer(history);
+    const r = render(() => <PropertyTimeline binding={binding} options={{}} hub={s.hub} />);
+    await waitFor(() => expect(r.getAllByTestId("property-row")).toHaveLength(2));
+    const band = r.getAllByTestId("property-row")[0].querySelector("[data-segment]")!;
+    await waitFor(() => expect(s.opened).toHaveLength(1));
+    s.push(change(DISPLAY, "usbc"));
+    await waitFor(() => expect(r.getAllByTestId("property-row")[1].textContent).toContain("usbc"));
+    expect(band.isConnected).toBe(true);
+  });
+
   it("reads the raw changes, never a bucket grid", async () => {
     const s = widgetServer(history);
     render(() => <PropertyTimeline binding={{ ...binding, step_seconds: 60 }} options={{}} hub={s.hub} />);

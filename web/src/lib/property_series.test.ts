@@ -50,6 +50,21 @@ describe("propertyView", () => {
     expect(held.carried).toBeDefined();
   });
 
+  it("counts no time that has not happened in a range that ends later", () => {
+    const later: ViewBinding = { primitive: "property", kind: "component", refs: ["amp"], keys: ["input"], from: at(-100), to: at(1000) };
+    const r = { ...result(), to: at(1000), now: at(0) };
+    const v = propertyView(later, initPropertyState(r, t0), t0);
+    expect(spans(v)).toEqual([["hdmi1", -100, -60], ["usbc", -60, -20], ["hdmi1", -20, 0]]);
+    expect(Math.round((v.now - t0) / 1000)).toBe(1000);
+    expect(Math.round((v.until - t0) / 1000)).toBe(0);
+  });
+
+  it("knows a range that has ended is over", () => {
+    const past: ViewBinding = { primitive: "property", kind: "component", refs: ["amp"], keys: ["input"], from: at(-100), to: at(0) };
+    const v = propertyView(past, initPropertyState({ ...result(), now: at(500) }, t0), t0);
+    expect(v.until).toBeGreaterThan(v.rows[0].spans.at(-1)!.to);
+  });
+
   it("ignores an event with no property rows", () => {
     const s = initPropertyState(result(), t0);
     expect(foldPropertyState(b, s, { binding: 0 }, t0)).toBe(s);
