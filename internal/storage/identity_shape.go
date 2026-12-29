@@ -197,9 +197,14 @@ var IdentityShapes = map[string]TableIdentity{
 		NoLabel: "a private working name its owner picks to resume by; nobody else reads it, so there is no audience a friendlier string would be for"},
 	"assistant_message": {Shape: ShapeIDOnly, Reason: "one message of a conversation (#2113), keyed by its conversation and place in it; read as the transcript, never named"},
 	"audit_log":         {Shape: ShapeIDOnly}, "command": {Shape: ShapeIDOnly},
-	"component_dependency": {Shape: ShapeIDOnly, Reason: "a dependency edge (#1648), keyed by its dependent, upstream and kind; addressed through its dependent by kind and upstream, never named"},
-	"dependency_proposal":  {Shape: ShapeIDOnly, Reason: "an edge a discovery source proposes (#2875), one row per proposed edge shape; addressed by its uuid on :accept and :dismiss, never named"},
-	"credential":           {Shape: ShapeIDOnly},
+	"component_dependency":             {Shape: ShapeIDOnly, Reason: "a host link (#1648), keyed by its dependent and upstream; addressed through its dependent by kind and upstream, never named"},
+	"connection_relationship":          {Shape: ShapeIDOnly, Reason: "a connection between two components (#3752), addressed through its ends, never named"},
+	"connection_relationship_protocol": {Shape: ShapeIDOnly, Reason: "one protocol a connection carries, keyed by the two"},
+	"connection_claim":                 {Shape: ShapeIDOnly, Reason: "one source that relies on a connection, keyed by the two"},
+	"connection_edge":                  {Shape: ShapeIDOnly, Reason: "one component depending on another for one protocol, worked out from the connections and the host links"},
+	"connection_kind_protocol":         {Shape: ShapeIDOnly, Reason: "one protocol a kind of connection carries, keyed by the two"},
+	"dependency_proposal":              {Shape: ShapeIDOnly, Reason: "an edge a discovery source proposes (#2875), one row per proposed edge shape; addressed by its uuid on :accept and :dismiss, never named"},
+	"credential":                       {Shape: ShapeIDOnly},
 	"oauth_client": {Shape: ShapeIDOnly, Reason: "an MCP client that registered itself (#2048) or is named by its metadata document URL (#2074), addressed by its client id; " +
 		"the name it declared is shown at consent, is not unique and is no key"},
 	"event": {Shape: ShapeIDOnly}, "impersonation_session": {Shape: ShapeIDOnly},
@@ -236,6 +241,7 @@ var IdentityShapes = map[string]TableIdentity{
 	"component_event_due":               {Shape: ShapeIDOnly, Reason: "a series a component event rule reads that a landing marked for the pipeline to evaluate (#3309), keyed by component, lane, key, instance and source; nothing addresses it by name"},
 	"alarm_root_recheck_due":            {Shape: ShapeIDOnly, Reason: "a component whose dependency was removed or changed (#3663), or whose alarm's root got a root of its own (#3741), or whose alarm was a root and got one (#4132), so the quiet alarms on and below it are checked again; the sweep's work list, never named"},
 	"health_recompute_due":              {Shape: ShapeIDOnly, Reason: "a component whose health cause moved under a write that must not wait on its health locks (#3102); the sweep's work list, never named"},
+	"health_transition":                 {Shape: ShapeIDOnly, Reason: "one change to an owner's health (#4170), keyed by its own id, which orders them; read as the owner's history, never named"},
 	"component_event_rule_firing":       {Shape: ShapeIDOnly, Reason: "one place a rule is firing, keyed by rule, component and instance; nothing addresses it by name"},
 	"component_event_rule_binding":      {Shape: ShapeIDOnly, Reason: "where a component event rule applies, a product or a component, with its overrides (#3224); keyed by rule and point"},
 	"component_calc_rule_pending":       {Shape: ShapeIDOnly, Reason: "a component calc rule's pending work on an owner, keyed by rule and owner; nothing addresses it by name"},
@@ -311,7 +317,12 @@ var IdentityShapes = map[string]TableIdentity{
 	"relationship_type": {Shape: ShapeFixedKey, Reason: "keyed by a relationship type's name, a closed set the code declares and the boot seed reconciles the table to"},
 	// port_type is the port type catalog (#3808): the code declares each
 	// type, and the boot seed holds the table to them.
-	"port_type":           {Shape: ShapeFixedKey, Reason: "keyed by a port type's name, a closed set the code declares and the boot seed reconciles the table to"},
+	"port_type": {Shape: ShapeFixedKey, Reason: "keyed by a port type's name, a closed set the code declares and the boot seed reconciles the table to"},
+	// The connection catalog (#3752): the code declares every row, and the
+	// boot seed writes them.
+	"connection_medium":   {Shape: ShapeFixedKey, Reason: "keyed by a medium's name, a closed set the code declares and the boot seed writes"},
+	"connection_protocol": {Shape: ShapeFixedKey, Reason: "keyed by a protocol's name, a closed set the code declares and the boot seed writes"},
+	"connection_kind":     {Shape: ShapeFixedKey, Reason: "keyed by a kind of connection's name, a closed set the code declares and the boot seed writes"},
 	"rule_reconcile_mark": {Shape: ShapeIDOnly},
 	// lease is the clock's job leases (#3301): the code declares each job's name.
 	"system_health_switch": {Shape: ShapeIDOnly},

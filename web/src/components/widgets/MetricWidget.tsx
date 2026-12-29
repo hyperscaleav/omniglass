@@ -88,7 +88,7 @@ export default function MetricWidget(props: {
               <Show when={error()} fallback={<div data-testid="widget-pending" class="skeleton min-h-16 w-full flex-1" />}>
                 <div role="alert" class="alert alert-error alert-soft text-sm">
                   <span class="flex-1">{describeError(error())}</span>
-                  <Button size="xs" onClick={() => void revalidate(viewRunQuery.keyFor(props.binding))}>Retry</Button>
+                  <Button reads size="xs" onClick={() => void revalidate(viewRunQuery.keyFor(props.binding))}>Retry</Button>
                 </div>
               </Show>
             }

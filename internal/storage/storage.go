@@ -1342,6 +1342,9 @@ type Gateway interface {
 	// ReconcilePortTypes holds the port type catalog table to the shipped
 	// port types (#3808, boot seed).
 	ReconcilePortTypes(ctx context.Context, types []connection.PortType) error
+	// SeedConnectionCatalog writes the shipped media, protocols and kinds of
+	// connection (#3752, boot seed).
+	SeedConnectionCatalog(ctx context.Context, media []connection.Medium, protocols []connection.Protocol, kinds []connection.Kind) error
 	DeleteComponentDependency(ctx context.Context, actorID, component, kind, upstream string, read, update scope.Set) error
 	// Dependency proposals (#2875, ADR-2875): edges a discovery source found
 	// evidence for, listed within the caller's component read on both ends and

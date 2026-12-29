@@ -157,7 +157,7 @@
     {
       "table": "component_dependency",
       "shape": "id only",
-      "reason": "a dependency edge (#1648), keyed by its dependent, upstream and kind; addressed through its dependent by kind and upstream, never named",
+      "reason": "a host link (#1648), keyed by its dependent and upstream; addressed through its dependent by kind and upstream, never named",
       "labelled": false
     },
     {
@@ -212,6 +212,54 @@
       "table": "component_type",
       "shape": "key-bearing",
       "labelled": true
+    },
+    {
+      "table": "connection_claim",
+      "shape": "id only",
+      "reason": "one source that relies on a connection, keyed by the two",
+      "labelled": false
+    },
+    {
+      "table": "connection_edge",
+      "shape": "id only",
+      "reason": "one component depending on another for one protocol, worked out from the connections and the host links",
+      "labelled": false
+    },
+    {
+      "table": "connection_kind",
+      "shape": "fixed key, declared by the platform",
+      "reason": "keyed by a kind of connection's name, a closed set the code declares and the boot seed writes",
+      "labelled": false
+    },
+    {
+      "table": "connection_kind_protocol",
+      "shape": "id only",
+      "reason": "one protocol a kind of connection carries, keyed by the two",
+      "labelled": false
+    },
+    {
+      "table": "connection_medium",
+      "shape": "fixed key, declared by the platform",
+      "reason": "keyed by a medium's name, a closed set the code declares and the boot seed writes",
+      "labelled": false
+    },
+    {
+      "table": "connection_protocol",
+      "shape": "fixed key, declared by the platform",
+      "reason": "keyed by a protocol's name, a closed set the code declares and the boot seed writes",
+      "labelled": false
+    },
+    {
+      "table": "connection_relationship",
+      "shape": "id only",
+      "reason": "a connection between two components (#3752), addressed through its ends, never named",
+      "labelled": false
+    },
+    {
+      "table": "connection_relationship_protocol",
+      "shape": "id only",
+      "reason": "one protocol a connection carries, keyed by the two",
+      "labelled": false
     },
     {
       "table": "credential",
@@ -281,6 +329,12 @@
       "table": "health_recompute_due",
       "shape": "id only",
       "reason": "a component whose health cause moved under a write that must not wait on its health locks (#3102); the sweep's work list, never named",
+      "labelled": false
+    },
+    {
+      "table": "health_transition",
+      "shape": "id only",
+      "reason": "one change to an owner's health (#4170), keyed by its own id, which orders them; read as the owner's history, never named",
       "labelled": false
     },
     {

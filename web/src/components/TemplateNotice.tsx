@@ -33,7 +33,7 @@ export default function TemplateNotice(): JSX.Element {
         <span class="flex-1">
           Started from template <strong>{label()}</strong>.
         </span>
-        <Button size="xs" square icon={X} label="Dismiss" onClick={() => setParams({ [FROM_PARAM]: undefined }, { replace: true })} />
+        <Button reads size="xs" square icon={X} label="Dismiss" onClick={() => setParams({ [FROM_PARAM]: undefined }, { replace: true })} />
       </div>
     </Show>
   );

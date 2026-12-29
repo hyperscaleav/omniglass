@@ -113,7 +113,7 @@ export default function RulePreview(p: {
       <Eyebrow
         label="Preview"
         hint={p.hint}
-        right={<Button intent="quiet" size="xs" loading={busy()} disabled={p.ready === false} onClick={() => void run()}>Preview</Button>}
+        right={<Button reads intent="quiet" size="xs" loading={busy()} disabled={p.ready === false} onClick={() => void run()}>Preview</Button>}
       />
       <FieldRow label="Preview at" info={p.pointHint}>
         <div class="flex items-center gap-1.5">
@@ -121,7 +121,7 @@ export default function RulePreview(p: {
             <Picker options={choices()} value={point()} onChange={setPoint} aria-label="Preview at" placeholder={p.placeholder} />
           </div>
           <Show when={point()}>
-            <Button square size="xs" icon={X} label="Clear the preview point" title="Clear" onClick={() => setPoint(null)} />
+            <Button reads square size="xs" icon={X} label="Clear the preview point" title="Clear" onClick={() => setPoint(null)} />
           </Show>
         </div>
       </FieldRow>

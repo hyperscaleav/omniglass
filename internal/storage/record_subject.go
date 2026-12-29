@@ -40,7 +40,8 @@ import (
 //   - property_state_trend, the time in state: the hours a property row leaves
 //     or joins are marked in property_state_trend_dirty, in rowLaneOf.
 //   - property_observed, when a property was last seen: stamped for the new
-//     subject by startProperties, and let go of by heldByLeft.
+//     subject by startProperties, or kept on the record by keepStamps when a
+//     purge leaves it no subject, and let go of by heldByLeft.
 //   - Calculated values and their state: every calc rule of the owner, and of
 //     the systems it is in, is marked, in wakeOwners.
 //   - Component event rules (component_event_due, component_event_rule_state,
@@ -211,10 +212,37 @@ func giveSubject(ctx context.Context, tx pgx.Tx, w subjectWindow) error {
 	if err := noteMoves(ctx, tx, w, to, plan, made); err != nil {
 		return err
 	}
-	if err := newestProperties(ctx, tx, w, to.component, to.system); err != nil || w.kind == ownerRecord {
+	if err := newestProperties(ctx, tx, w, to.component, to.system); err != nil {
 		return err
 	}
+	if w.kind == ownerRecord {
+		return keepStamps(ctx, tx, w)
+	}
 	return startProperties(ctx, tx, w, to.component, to.system)
+}
+
+// keepStamps gives a record the last reported times of the properties a purge
+// takes back to it, from the component or system they leave. That one lets go
+// of them (heldByLeft), and the next link copies them from here
+// (startProperties). Without them no rule finds what the component or system
+// says now (#4257).
+func keepStamps(ctx context.Context, tx pgx.Tx, w subjectWindow) error {
+	if _, err := tx.Exec(ctx, `
+		insert into property_observed (record_id, property_type_id, instance, provenance, observer, observed_at)
+		select r.id, o.property_type_id, o.instance, o.provenance, o.observer, o.observed_at
+		from service_record r join property_observed o on o.owner_id = $2::uuid and o.provenance = 'observed'
+			and o.observer like r.service_id::text || '/%'
+		-- One row by the record's index, never its whole history.
+		cross join lateral (select from property p where p.record_id = $1::uuid and p.property_type_id = o.property_type_id
+			and p.instance = o.instance and p.provenance = 'observed'
+			and regexp_replace(p.source, '^.*/', '') = substr(o.observer, strpos(o.observer, '/') + 1)
+			order by p.ts desc, p.id desc limit 1) said
+		where r.id = $1::uuid
+		on conflict (owner_id, property_type_id, instance, provenance, observer) do update set observed_at = excluded.observed_at
+			where property_observed.observed_at < excluded.observed_at`, w.record, w.was); err != nil {
+		return fmt.Errorf("storage: keep when the record's properties were last reported: %w", err)
+	}
+	return nil
 }
 
 // seriesOwner is what a change of subject makes a series about: the component or

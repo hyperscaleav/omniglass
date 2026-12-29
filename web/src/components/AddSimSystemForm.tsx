@@ -178,7 +178,7 @@ function LoadError(props: { what: string; query: Read<unknown>; testid: string }
     <Show when={props.query.error && !props.query.data}>
       <div role="alert" class="alert alert-error alert-soft text-sm" data-testid={props.testid}>
         <span class="flex-1">Could not read {props.what}: {describeError(props.query.error)}</span>
-        <Button size="xs" icon={RotateCcw} loading={props.query.isFetching} onClick={() => void props.query.refetch()}>Retry</Button>
+        <Button reads size="xs" icon={RotateCcw} loading={props.query.isFetching} onClick={() => void props.query.refetch()}>Retry</Button>
       </div>
     </Show>
   );
@@ -210,7 +210,7 @@ function PlanPreview(props: { plan?: SimSystemPlan; pending: boolean; error: unk
       <Show when={props.error && !props.plan}>
         <div role="alert" class="alert alert-error alert-soft m-3 text-sm">
           <span class="flex-1">Could not plan the system: {describeError(props.error)}</span>
-          <Button size="xs" icon={RotateCcw} loading={props.retrying} onClick={() => props.onRetry()}>Retry</Button>
+          <Button reads size="xs" icon={RotateCcw} loading={props.retrying} onClick={() => props.onRetry()}>Retry</Button>
         </div>
       </Show>
       <Show when={!props.plan && props.pending && !props.error}>

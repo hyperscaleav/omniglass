@@ -2,6 +2,7 @@ import { type Component, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Dynamic } from "@solidjs/web";
 import Tooltip from "./ui/Tooltip";
+import { readOnlyReason, withReason } from "../lib/read_only";
 
 // Button is the console's one button primitive. Every button goes through it so
 // the intent class, size, icon size, leading gap, and the loading spinner are
@@ -16,7 +17,12 @@ import Tooltip from "./ui/Tooltip";
 // - square: icon-only; `label` becomes the aria-label.
 // - class: an escape hatch for layout only (w-full, flex-none, self-start), never
 //   for color/emphasis.
-type Intent = "action" | "quiet" | "danger" | "warn" | "ok";
+// - reads: pressing it changes nothing (Cancel, Retry, a filter, a preview). A
+//   button without it is one that changes something, so a read-only session greys
+//   it and its hint says why (#4252, lib/read_only).
+// - intent "bare": no `btn` look at all, for a chip's X or a menu's row, whose
+//   class says how it looks.
+type Intent = "action" | "quiet" | "danger" | "warn" | "ok" | "bare";
 type Size = "md" | "sm" | "xs";
 
 // Whole class names, written out. Tailwind and daisyUI emit only the classes
@@ -24,7 +30,7 @@ type Size = "md" | "sm" | "xs";
 // stylesheet: `btn-${size}` shipped every "xs" button at the default 40px,
 // larger than an "sm" one, until these were spelled in full. md is daisyUI's
 // default and takes no size class.
-const INTENT_CLASS: Record<Intent, string> = {
+const INTENT_CLASS: Record<Exclude<Intent, "bare">, string> = {
   action: "btn-action",
   quiet: "btn-quiet",
   danger: "btn-danger",
@@ -35,6 +41,7 @@ const SIZE_CLASS: Record<Size, string | null> = { md: null, sm: "btn-sm", xs: "b
 
 export default function Button(props: {
   intent?: Intent;
+  reads?: boolean;
   size?: Size;
   icon?: Component<{ size?: number }>;
   iconTrailing?: boolean;
@@ -63,14 +70,23 @@ export default function Button(props: {
   tabindex?: number;
   class?: string;
   children?: JSX.Element;
+  [data: `data-${string}`]: string | undefined;
 }) {
   const intent = () => props.intent ?? "quiet";
   const size = () => props.size ?? "sm";
   const iconPx = () => (size() === "xs" ? 14 : size() === "md" ? 16 : 15);
-  const cls = () =>
-    ["btn", INTENT_CLASS[intent()], SIZE_CLASS[size()], props.square ? "btn-square" : "gap-1.5", props.square && "og-tap", props.class]
+  const cls = () => {
+    const i = intent();
+    if (i === "bare") return ["og-bare", props.class].filter(Boolean).join(" ");
+    return ["btn", INTENT_CLASS[i], SIZE_CLASS[size()], props.square ? "btn-square" : "gap-1.5", props.square && "og-tap", props.class]
       .filter(Boolean)
       .join(" ");
+  };
+  // Its data- attributes. The names are fixed for the button's life; a function
+  // spread here would make Kobalte read every prop untracked.
+  const data: Record<string, string | undefined> = {};
+  for (const k of Object.keys(props).filter((k): k is `data-${string}` => k.startsWith("data-")))
+    Object.defineProperty(data, k, { enumerable: true, get: () => props[k] });
   const Icon = () => props.icon;
   const iconEl = (
     <Show when={props.loading} fallback={<Show when={Icon()}>{(ic) => <Dynamic component={ic()} size={iconPx()} />}</Show>}>
@@ -87,6 +103,7 @@ export default function Button(props: {
   const aria = () => props.label ?? (props.square ? props.title : undefined);
   const plain = () => (
     <button
+      {...data}
       type={props.type ?? "button"}
       aria-describedby={props.describedBy}
       class={cls()}
@@ -107,17 +124,28 @@ export default function Button(props: {
   // aria-disabled instead (greyed by btn-disabled, click swallowed): it stays
   // focusable and can say why it is off, and it is one element throughout, so
   // a button going disabled or loading never remounts under the focus.
-  const off = () => !!(props.disabled || props.loading);
+  // A read-only session's grey button is off the same way, title or not, and a
+  // screen reader hears the reason with its name.
+  const refused = () => (props.reads ? undefined : readOnlyReason());
+  const off = () => !!(props.disabled || props.loading || refused());
+  const hint = () => {
+    const why = refused();
+    return why ? withReason(props.title, why) : props.title;
+  };
   return (
-    <Show when={props.title} fallback={plain()}>
+    <Show when={hint()} fallback={plain()}>
       <Tooltip
-        content={props.title}
+        {...data}
+        content={hint()}
         through={props.tipThrough}
         type={props.type ?? "button"}
         class={cls()}
         onClick={(e: MouseEvent) => {
           if (off()) {
+            // Nothing at all, as a natively disabled button: not the form, nor
+            // the row it sits in.
             e.preventDefault();
+            e.stopPropagation();
             return;
           }
           props.onClick?.(e);
@@ -125,6 +153,7 @@ export default function Button(props: {
         tabindex={props.tabindex}
         aria-label={aria()}
         aria-disabled={off() ? "true" : undefined}
+        aria-description={refused()}
         aria-pressed={props.pressed === undefined ? undefined : props.pressed ? "true" : "false"}
         aria-expanded={props.expanded === undefined ? undefined : props.expanded ? "true" : "false"}
         aria-controls={props.controls}

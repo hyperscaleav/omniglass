@@ -11,8 +11,8 @@ name: test
 # runs as three and internal/bus as two (#3374): both are bound by a 4-core
 # runner's CPU with their tests already parallel, so more runners is what
 # shortens the wait. internal/evalbench runs as two (#3664): its bench runs take
-# real time, one after another. The rest runs as three, by whole packages, to
-# stay well under its time limit (#4245). The required check is the `test` job
+# real time, one after another. The rest runs as three, by whole packages, with
+# its slow ones placed by name, to stay well under its time limit (#4245). The required check is the `test` job
 # at the bottom, which rolls them up. The integration and e2e tiers use
 # testcontainers-go, which needs a Docker daemon; ubuntu-latest ships one.
 #

@@ -37,6 +37,8 @@ export default function ConfirmDialog(props: {
   cancelLabel?: string;
   onCancel?: () => void;
   tone?: "action" | "danger";
+  // Confirming changes nothing on the server (discarding what was typed).
+  reads?: boolean;
   // A layer from lib/layers, for a confirm asked over a drawer on a blade.
   style?: JSX.CSSProperties;
 }) {
@@ -66,11 +68,12 @@ export default function ConfirmDialog(props: {
       </Show>
       <PanelFooter>
         <div class="ml-auto flex items-center gap-2">
-          <Button icon={props.onCancel ? undefined : X} onClick={() => (props.onCancel ?? props.onClose)()} disabled={props.busy}>
+          <Button reads icon={props.onCancel ? undefined : X} onClick={() => (props.onCancel ?? props.onClose)()} disabled={props.busy}>
             {props.cancelLabel ?? (props.withheld ? "Close" : "Cancel")}
           </Button>
           <Show when={!props.withheld}>
             <Button
+              reads={props.reads}
               intent={props.tone ?? "action"}
               icon={props.confirmIcon}
               loading={props.busy}

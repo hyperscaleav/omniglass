@@ -1,3 +1,4 @@
+import { changing } from "../lib/read_only";
 import { For, Show, createEffect, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import type { SlotOverrideInputBody } from "../api/api.gen";
@@ -98,7 +99,7 @@ export default function SlotOverrides(p: {
   const onEnter = (k: OverrideField) => (e: KeyboardEvent) => {
     if (e.key !== "Enter") return;
     e.preventDefault();
-    save(k);
+    changing(save)(k);
   };
   // On the form as a whole, so Escape works from Save and Cancel as well.
   const onEscape = (k: OverrideField) => (e: KeyboardEvent) => {
@@ -162,7 +163,7 @@ export default function SlotOverrides(p: {
               >
                 <Control k={f().key} title={f().title} />
                 <Button square size="xs" intent="action" icon={Check} label={`Save ${f().title} for ${p.slot.name}`} title="Save" loading={busy()} onClick={() => save(f().key)} />
-                <Button square size="xs" icon={X} label={`Cancel ${f().title} for ${p.slot.name}`} title="Cancel" onClick={() => close(f().key)} />
+                <Button reads square size="xs" icon={X} label={`Cancel ${f().title} for ${p.slot.name}`} title="Cancel" onClick={() => close(f().key)} />
                 <span class="text-[11px] text-muted">{declaredBy()}: {at(f().key).declaredShown || "none set"}</span>
               </Show>
             </li>

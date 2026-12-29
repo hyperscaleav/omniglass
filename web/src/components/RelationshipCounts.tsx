@@ -31,7 +31,7 @@ export default function RelationshipCounts(props: { counts: ReturnType<typeof co
           {(err) => (
             <div role="alert" class="mt-2 flex items-center gap-2 rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">
               <span class="flex-1">Could not read its relationships: {describeError(err())}</span>
-              <Button size="xs" icon={RefreshCw} onClick={() => props.onRetry()}>Retry</Button>
+              <Button reads size="xs" icon={RefreshCw} onClick={() => props.onRetry()}>Retry</Button>
             </div>
           )}
         </Show>

@@ -1,4 +1,5 @@
 import { type FormProblem } from "./form_problems";
+import { readOnly } from "./read_only";
 import { type Component, type Context, createContext, createSignal, onCleanup, useContext } from "solid-js";
 
 // The form action slot: a panel's body registers what its action bar DOES, and the
@@ -23,6 +24,8 @@ export type FormAside = {
   icon?: Component<{ size?: number }>;
   onClick: () => void;
   disabled?: boolean;
+  // It changes nothing (a wizard's Back), so a read-only session leaves it on.
+  reads?: boolean;
   // The accessible name, when the label alone does not say which one it is.
   ariaLabel?: string;
 };
@@ -35,6 +38,9 @@ export type FormBinding = {
   submitIcon?: Component<{ size?: number }>;
   // Absent -> no submit button (see the destructive-only case above).
   submit?: () => void;
+  // Submitting changes nothing (a sizing, a Done), so a read-only session leaves
+  // it on (#4252).
+  reads?: boolean;
   // Reports how the save that is out ends, once the panel is gone; false when
   // none is (createFormSave). Without it each request is reported by itself.
   tell?: () => boolean;
@@ -89,7 +95,7 @@ export function createFormActions(): FormActions {
     attempted,
     trigger: () => {
       const b = binding();
-      if (!b?.submit || b.busy?.() || b.disabled?.()) return;
+      if (!b?.submit || b.busy?.() || b.disabled?.() || (readOnly() && !b.reads)) return;
       const found = b.problems?.() ?? [];
       if (found.length > 0) {
         setAttempted(true);

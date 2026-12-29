@@ -4,7 +4,9 @@
 // rule reads about a port carrying it (link, power) and the key the port
 // reports that fact under. The catalog is embedded YAML the boot seed writes
 // into port_type; the driver spec reads the same rows to check a poll's port
-// declaration. Pure: no I/O beyond the embedded file.
+// declaration. It also holds what a connection between two components can be
+// (#3752): each kind, what it is made of, and the protocols it carries, each
+// with the way it flows and the end that provides it. Pure: no I/O beyond the embedded file.
 package connection
 
 import (
@@ -40,18 +42,89 @@ type PortType struct {
 	Protocols []string `yaml:"protocols" json:"protocols"`
 }
 
-// Protocol is one protocol: the logical side of a port, what it carries.
+// The protocols the code names. Each is a row of the catalog.
+const (
+	ProtocolACPower      = "ac_power"
+	ProtocolAudio        = "audio"
+	ProtocolHost         = "host"
+	ProtocolNetwork      = "network"
+	ProtocolRS232Control = "rs232_control"
+	ProtocolVideo        = "video"
+)
+
+// The kinds of connection today's links are stored as. Each is a row of the
+// catalog.
+const (
+	KindHDMICable    = "hdmi-cable"
+	KindNetworkLink  = "network-link"
+	KindPowerCord    = "power-cord"
+	KindRS232Control = "rs232-control"
+	KindSpeakerWire  = "speaker-wire"
+)
+
+// The commands on a component that take down what depends on it.
+const (
+	// PortCommand switches off the port a protocol comes from (an outlet).
+	PortCommand = "port_command"
+	// Reboot restarts the component itself.
+	Reboot = "reboot"
+)
+
+// The ends of a connection, as a provider.
+const (
+	EndFrom = "from"
+	EndTo   = "to"
+	// EndNone is a protocol the connection only carries: neither end depends
+	// on the other for it.
+	EndNone = "none"
+)
+
+var (
+	directions = []string{"forward", "reverse", "both"}
+	providers  = []string{EndFrom, EndTo, EndNone}
+	takesDown  = []string{PortCommand, Reboot}
+)
+
+// Protocol is one protocol: the logical side of a port, what it carries. Fact
+// and FactKey are empty for one no port reports on. TakesDown is the command
+// on its provider that takes the other end down, empty for none.
 type Protocol struct {
-	Name    string `yaml:"name" json:"name"`
-	Label   string `yaml:"label" json:"label"`
-	Fact    string `yaml:"fact" json:"fact"`
-	FactKey string `yaml:"fact_key" json:"fact_key"`
+	Name      string `yaml:"name" json:"name"`
+	Label     string `yaml:"label" json:"label"`
+	Fact      string `yaml:"fact" json:"fact"`
+	FactKey   string `yaml:"fact_key" json:"fact_key"`
+	TakesDown string `yaml:"takes_down" json:"takes_down"`
+}
+
+// Medium is what a connection is made of.
+type Medium struct {
+	Name  string `yaml:"name" json:"name"`
+	Label string `yaml:"label" json:"label"`
+}
+
+// Carried is one protocol a connection carries: the way it flows, and the end
+// that provides it. The other end depends on that one, never the reverse.
+type Carried struct {
+	Protocol  string `yaml:"protocol" json:"protocol"`
+	Direction string `yaml:"direction" json:"direction"`
+	Provider  string `yaml:"provider" json:"provider"`
+}
+
+// Kind is one kind of connection: a ready-made cable or link.
+type Kind struct {
+	Name           string    `yaml:"name" json:"name"`
+	Label          string    `yaml:"label" json:"label"`
+	Medium         string    `yaml:"medium" json:"medium"`
+	ReachedThrough bool      `yaml:"reached_through" json:"reached_through"`
+	Carries        []Carried `yaml:"carries" json:"carries"`
 }
 
 // Catalog is the parsed catalog.
 type Catalog struct {
 	PortTypes []PortType `yaml:"port_types" json:"port_types"`
 	Protocols []Protocol `yaml:"protocols" json:"protocols"`
+	Media     []Medium   `yaml:"media" json:"media"`
+	Kinds     []Kind     `yaml:"kinds" json:"kinds"`
 }
 
 var (
@@ -76,6 +149,33 @@ func PortTypes() []PortType { return slices.Clone(shipped().PortTypes) }
 
 // Protocols is the shipped protocols, by name.
 func Protocols() []Protocol { return slices.Clone(shipped().Protocols) }
+
+// Media is the shipped media, by name.
+func Media() []Medium { return slices.Clone(shipped().Media) }
+
+// Kinds is the shipped kinds of connection, by name.
+func Kinds() []Kind { return slices.Clone(shipped().Kinds) }
+
+// KindByName is the shipped kind of connection of that name.
+func KindByName(name string) (Kind, bool) {
+	i := slices.IndexFunc(shipped().Kinds, func(k Kind) bool { return k.Name == name })
+	if i < 0 {
+		return Kind{}, false
+	}
+	return shipped().Kinds[i], true
+}
+
+// TakenDownBy is the protocols whose other end goes down with command
+// (PortCommand, Reboot) on the end that provides them, by name.
+func TakenDownBy(command string) []string {
+	var out []string
+	for _, p := range shipped().Protocols {
+		if p.TakesDown == command {
+			out = append(out, p.Name)
+		}
+	}
+	return out
+}
 
 // PortTypeByName is the shipped port type of that name.
 func PortTypeByName(name string) (PortType, bool) {
@@ -130,12 +230,14 @@ func portTypeNames() []string {
 	return out
 }
 
+// protocolNames is the protocols a port may carry.
 func protocolNames() []string {
 	var out []string
-	for _, p := range shipped().Protocols {
-		out = append(out, p.Name)
+	for _, t := range shipped().PortTypes {
+		out = append(out, t.Protocols...)
 	}
-	return out
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 var (
@@ -153,21 +255,23 @@ func Parse(raw []byte) (Catalog, error) {
 	if err := dec.Decode(&c); err != nil {
 		return Catalog{}, fmt.Errorf("connection: parse catalog: %w", err)
 	}
-	protocols := map[string]bool{}
+	protocols := map[string]Protocol{}
 	for _, p := range c.Protocols {
 		switch {
 		case !protocolName.MatchString(p.Name):
 			return Catalog{}, fmt.Errorf("connection: protocol %q is not lower-case words joined by _", p.Name)
-		case protocols[p.Name]:
+		case protocols[p.Name].Name != "":
 			return Catalog{}, fmt.Errorf("connection: protocol %q is listed twice", p.Name)
 		case p.Label == "":
 			return Catalog{}, fmt.Errorf("connection: protocol %q has no label", p.Name)
-		case !slices.Contains(Facts, p.Fact):
+		case (p.Fact == "") != (p.FactKey == ""):
+			return Catalog{}, fmt.Errorf("connection: protocol %q fact %q, fact_key %q: name both or neither", p.Name, p.Fact, p.FactKey)
+		case p.Fact != "" && !slices.Contains(Facts, p.Fact):
 			return Catalog{}, fmt.Errorf("connection: protocol %q fact %q; want one of %s", p.Name, p.Fact, strings.Join(Facts, ", "))
-		case p.FactKey == "":
-			return Catalog{}, fmt.Errorf("connection: protocol %q names no key its fact is reported under", p.Name)
+		case p.TakesDown != "" && !slices.Contains(takesDown, p.TakesDown):
+			return Catalog{}, fmt.Errorf("connection: protocol %q takes_down %q; want one of %s", p.Name, p.TakesDown, strings.Join(takesDown, ", "))
 		}
-		protocols[p.Name] = true
+		protocols[p.Name] = p
 	}
 	types := map[string]bool{}
 	for _, t := range c.PortTypes {
@@ -182,13 +286,71 @@ func Parse(raw []byte) (Catalog, error) {
 			return Catalog{}, fmt.Errorf("connection: port type %q carries no protocol", t.Name)
 		}
 		for _, p := range t.Protocols {
-			if !protocols[p] {
+			switch known := protocols[p]; {
+			case known.Name == "":
 				return Catalog{}, fmt.Errorf("connection: port type %q carries %q, which is not a protocol of the catalog", t.Name, p)
+			case known.Fact == "":
+				return Catalog{}, fmt.Errorf("connection: port type %q carries %q, which no port reports on", t.Name, p)
 			}
 		}
 		types[t.Name] = true
 	}
+	if err := checkKinds(c, protocols); err != nil {
+		return Catalog{}, err
+	}
+	slices.SortFunc(c.Media, func(a, b Medium) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(c.Kinds, func(a, b Kind) int { return strings.Compare(a.Name, b.Name) })
 	slices.SortFunc(c.PortTypes, func(a, b PortType) int { return strings.Compare(a.Name, b.Name) })
 	slices.SortFunc(c.Protocols, func(a, b Protocol) int { return strings.Compare(a.Name, b.Name) })
 	return c, nil
+}
+
+// checkKinds holds each medium and each kind of connection to the document:
+// names of their shape, listed once, each with a label, each kind made of a
+// medium it holds and carrying at least one protocol it holds, each once, with
+// a direction and a provider the code knows.
+func checkKinds(c Catalog, protocols map[string]Protocol) error {
+	media := map[string]bool{}
+	for _, m := range c.Media {
+		switch {
+		case !portTypeName.MatchString(m.Name):
+			return fmt.Errorf("connection: medium %q is not lower-case words joined by -", m.Name)
+		case media[m.Name]:
+			return fmt.Errorf("connection: medium %q is listed twice", m.Name)
+		case m.Label == "":
+			return fmt.Errorf("connection: medium %q has no label", m.Name)
+		}
+		media[m.Name] = true
+	}
+	kinds := map[string]bool{}
+	for _, k := range c.Kinds {
+		switch {
+		case !portTypeName.MatchString(k.Name):
+			return fmt.Errorf("connection: kind %q is not lower-case words joined by -", k.Name)
+		case kinds[k.Name]:
+			return fmt.Errorf("connection: kind %q is listed twice", k.Name)
+		case k.Label == "":
+			return fmt.Errorf("connection: kind %q has no label", k.Name)
+		case !media[k.Medium]:
+			return fmt.Errorf("connection: kind %q is made of %q, which is not a medium of the catalog", k.Name, k.Medium)
+		case len(k.Carries) == 0:
+			return fmt.Errorf("connection: kind %q carries nothing", k.Name)
+		}
+		seen := map[string]bool{}
+		for _, p := range k.Carries {
+			switch {
+			case protocols[p.Protocol].Name == "":
+				return fmt.Errorf("connection: kind %q carries %q, which is not a protocol of the catalog", k.Name, p.Protocol)
+			case seen[p.Protocol]:
+				return fmt.Errorf("connection: kind %q carries %q twice", k.Name, p.Protocol)
+			case !slices.Contains(directions, p.Direction):
+				return fmt.Errorf("connection: kind %q carries %q %q; want one of %s", k.Name, p.Protocol, p.Direction, strings.Join(directions, ", "))
+			case !slices.Contains(providers, p.Provider):
+				return fmt.Errorf("connection: kind %q has %q provided by %q; want one of %s", k.Name, p.Protocol, p.Provider, strings.Join(providers, ", "))
+			}
+			seen[p.Protocol] = true
+		}
+		kinds[k.Name] = true
+	}
+	return nil
 }

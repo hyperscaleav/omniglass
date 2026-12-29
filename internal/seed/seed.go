@@ -280,6 +280,11 @@ func Run(ctx context.Context, gw storage.Gateway) error {
 	if err := gw.ReconcilePortTypes(ctx, connection.PortTypes()); err != nil {
 		return fmt.Errorf("seed: port types: %w", err)
 	}
+	// The connection catalog (#3752): code-owned like the port types. Rows are
+	// written and never deleted, since a stored connection names its kind.
+	if err := gw.SeedConnectionCatalog(ctx, connection.Media(), connection.Protocols(), connection.Kinds()); err != nil {
+		return fmt.Errorf("seed: connections: %w", err)
+	}
 	if err := seedNotificationTypes(ctx, gw); err != nil {
 		return err
 	}

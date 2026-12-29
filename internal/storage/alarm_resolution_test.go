@@ -424,12 +424,12 @@ func TestAnAlarmCommittedAfterItsRelationshipWasSweptIsStillTold(t *testing.T) {
 			steps := []func() error{
 				func() error {
 					return alarm.QueryRow(r.ctx, `insert into alarm (owner_kind, component_id, severity, message, dedup_key, root_alarm_id)
-						select 'component', d.component_id, 'high', 'no picture', 'late', $1::uuid from component_dependency d
-						where d.component_id = $2::uuid and d.upstream_id = $3::uuid returning id::text`,
+						select 'component', d.dependent_component_id, 'high', 'no picture', 'late', $1::uuid from connection_edge d
+						where d.dependent_component_id = $2::uuid and d.provider_component_id = $3::uuid returning id::text`,
 						r.root.ID, r.comps["display-1"], r.comps["switch-1"]).Scan(&late)
 				},
 				func() error {
-					_, err := removal.Exec(r.ctx, `delete from component_dependency where component_id = $1::uuid and upstream_id = $2::uuid`,
+					_, err := removal.Exec(r.ctx, `delete from connection_relationship where to_component_id = $1::uuid and from_component_id = $2::uuid`,
 						r.comps["display-1"], r.comps["switch-1"])
 					return err
 				},

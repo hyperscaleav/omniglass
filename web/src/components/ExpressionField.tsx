@@ -234,7 +234,7 @@ export default function ExpressionField(p: {
           <span class="text-[11px] text-faint">Start from</span>
           <For each={p.starters}>
             {(t) => (
-              <Button
+              <Button reads
                 intent="quiet"
                 size="xs"
                 class="font-data text-[12px] font-normal [font-variant-ligatures:none]"
@@ -295,7 +295,7 @@ export default function ExpressionField(p: {
                   </Show>
                   <Show when={d.fix}>
                     {(f) => (
-                      <Button intent="quiet" size="xs" class="font-data text-[12px] font-normal" disabled={!editor() || p.value !== source} title={`Replace with ${f().replacement}`}
+                      <Button reads intent="quiet" size="xs" class="font-data text-[12px] font-normal" disabled={!editor() || p.value !== source} title={`Replace with ${f().replacement}`}
                         onClick={() => editor()?.applyFix(source, f())}>
                         {f().title}
                       </Button>

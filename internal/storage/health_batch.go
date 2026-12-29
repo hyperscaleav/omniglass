@@ -116,6 +116,12 @@ type healthRecord struct {
 // once: one statement records each owner whose verdict differs from the last
 // one recorded for it, and writes nothing for the rest. It takes their locks
 // again, as recordHealth does, which costs nothing when the caller holds them.
+//
+// The same statement writes a component's or a system's row to health_transition
+// too (#4170), the record that is kept for good, at the same time, so the two
+// never part. The time is the clock's, right or wrong: healthHistory makes sense
+// of it, and nothing changes it. Every reader still reads property. A location's
+// health goes to property only. #4173 removes a location's own health.
 func recordHealthMany(ctx context.Context, q txQuerier, ownerKind string, recs []healthRecord) error {
 	if len(recs) == 0 {
 		return nil
@@ -147,24 +153,36 @@ func recordHealthMany(ctx context.Context, q txQuerier, ownerKind string, recs [
 		return err
 	}
 	owner := ownerArcColumn(ownerKind, "x.o")
+	keep := ""
+	if healthKept(ownerKind) {
+		keep = fmt.Sprintf(`, kept as (
+			insert into health_transition (ts, owner_kind, %s, value, cause, root_alarm_id)
+			select ts, $1::text, owner, v, c, r from moved order by n)`, col)
+	}
 	// The same transition rule recordHealth states, per row: no previous row
 	// or a different one writes; the same value, cause and root write nothing.
-	sql := fmt.Sprintf(`insert into property (ts, owner_kind, %[1]s, property_type_id, instance, value, provenance, source_rule, cause, root_alarm_id)
-		select clock_timestamp(), $1::text, %[2]s, (select id from property_type_in_effect() property_type where name = $2::text), '', to_jsonb(x.v), 'calculated', $3::text, x.c, x.r::uuid
-		from unnest($4::text[], $5::text[], $6::text[], $7::text[]) with ordinality as x(o, v, c, r, n)
-		where not exists (select 1 from (
-			select value #>> '{}' as v, cause as c, root_alarm_id as r from property
-			where %[1]s = %[2]s and property_type_id = (select id from property_type_in_effect() property_type where name = $2::text) and instance = ''
-			  and provenance = 'calculated'
-			order by id desc
-			limit 1) last
-			where (last.v, last.c, last.r) is not distinct from (x.v, x.c, x.r::uuid))
-		order by x.n`, col, owner)
+	sql := fmt.Sprintf(`with moved as materialized (
+			select x.n, %[2]s as owner, x.v, x.c, x.r::uuid as r, clock_timestamp() as ts
+			from unnest($4::text[], $5::text[], $6::text[], $7::text[]) with ordinality as x(o, v, c, r, n)
+			where not exists (select 1 from (
+				select value #>> '{}' as v, cause as c, root_alarm_id as r from property
+				where %[1]s = %[2]s and property_type_id = (select id from property_type_in_effect() property_type where name = $2::text) and instance = ''
+				  and provenance = 'calculated'
+				order by id desc
+				limit 1) last
+				where (last.v, last.c, last.r) is not distinct from (x.v, x.c, x.r::uuid)))%[3]s
+		insert into property (ts, owner_kind, %[1]s, property_type_id, instance, value, provenance, source_rule, cause, root_alarm_id)
+		select ts, $1::text, owner, (select id from property_type_in_effect() property_type where name = $2::text), '', to_jsonb(v), 'calculated', $3::text, c, r
+		from moved order by n`, col, owner, keep)
 	if _, err := q.Exec(ctx, sql, ownerKind, healthKey, healthRule, ids, values, words, roots); err != nil {
 		return fmt.Errorf("storage: record health of %d %ss: %w", len(recs), ownerKind, err)
 	}
 	return nil
 }
+
+// healthKept says whether an owner of this kind has its health changes written
+// to health_transition: a component and a system do.
+func healthKept(ownerKind string) bool { return ownerKind == "component" || ownerKind == "system" }
 
 // ownerArcColumn is ownerArcExprN over a column of owner references rather
 // than a parameter: an id for a component, system or location, a name for an
