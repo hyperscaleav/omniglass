@@ -1,0 +1,77 @@
+# The Meridian XL-1, the receiver of a transmitter and receiver pair that
+# carries one video input over a cable run to a display across the room. It
+# answers the two things an operator wants to know of a dark display: is the
+# cable link up, and is there a signal on it.
+#
+# It has no route to switch, so it is a profile of its own beside the Meridian
+# switcher, whose SNMP numbers it shares (the switcher's are under .1, the
+# extender's under .2, the serial and firmware under .5).
+name: meridian-extender
+label: Meridian XL AV extender
+spec:
+  version: 1
+  manufacturer: Meridian
+  model: XL
+  component_type: av-extender
+  models:
+    - product: meridian-xl-1
+      model: XL-1
+      summary: Meridian XL-1, AV extender
+      state: { configuration: { device: { model: XL-1 }, firmware: { version: 3.2.0 } } }
+  state:
+    status:
+      device: { boot_epoch: 0 }
+      extender: { link: up, signal: present }
+      network: { ipv4: { address: "", mac: "" } }
+    configuration:
+      device: { serial: "", model: XL-1, manufacturer: Meridian }
+      firmware: { version: 3.2.0 }
+      network: { hostname: "" }
+  uptime: { path: status.device.uptime, since: status.device.boot_epoch }
+
+  faces:
+    - name: http-api
+      protocol: http
+      port: 80
+      summary: Meridian JSON control API
+      auth: { type: header, header: X-Meridian-Key, key: meridian-lab-key }
+      routes:
+        - match: GET /api/status
+          summary: Extender identity, link and signal
+          document:
+            device:
+              model: { from: configuration.device.model }
+              serial: { from: configuration.device.serial }
+              firmware: { from: configuration.firmware.version }
+              uptime: { from: status.device.uptime }
+            extender:
+              link: { from: status.extender.link }
+              signal: { from: status.extender.signal }
+        # A reboot brings a pulled link back up: the cable is set up again.
+        - match: POST /api/admin/reboot
+          summary: Reboot extender (clears uptime, retrains the link)
+          example: "{}"
+          restart_uptime: true
+          reset: [status.extender.link]
+          answer: { ok: true, action: reboot }
+    - name: snmp
+      protocol: snmp
+      port: 161
+      summary: SNMP monitoring
+      auth: { community: public, refused_community: revoked }
+      system: { descr: configuration.device.model, uptime: status.device.uptime }
+      values:
+        - { oid: 1.3.6.1.4.1.55550.2.1.0, from: status.extender.link }
+        - { oid: 1.3.6.1.4.1.55550.2.2.0, from: status.extender.signal }
+        - { oid: 1.3.6.1.4.1.55550.5.1.0, from: configuration.firmware.version }
+        - { oid: 1.3.6.1.4.1.55550.5.2.0, from: configuration.device.serial }
+    - { name: icmp, protocol: icmp, summary: ICMP ping reachability }
+
+  changes:
+    # The signal comes and goes with the room's meetings. The link is the
+    # cable's, so nothing here touches it.
+    - name: room_meeting
+      every: 30s
+      on_start: true
+      steps:
+        - { use: meeting-signal, with: { path: status.extender.signal, present: present, absent: absent } }

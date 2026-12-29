@@ -12,12 +12,11 @@ import (
 // permission no handler checks (#417, found by its third PR's review):
 // platformGated only stamps x-omniglass-platform-permission on the operation,
 // for the spec and the console; the handler has to enforce it, with
-// requirePlatform or canPlatform. allows is not enough: it does not ask how far
-// the grant reaches (#4209). A setRetention route shipped with
-// the stamp and no check, and the seeded Operator role (a type's update
-// permission, no platform:*) could set a shipped type's window to one day. This
-// reads every registration in the package and fails one whose handler never
-// checks.
+// requirePlatform or canPlatform, the two that name the platform tier. A
+// setRetention route shipped with the stamp and no check, and the seeded Operator
+// role (a type's update permission, no platform:*) could set a shipped type's
+// window to one day. This reads every registration in the package and fails one
+// whose handler never checks.
 func TestEveryPlatformStampedRouteEnforcesIt(t *testing.T) {
 	t.Parallel()
 	files, err := filepath.Glob("*.go")

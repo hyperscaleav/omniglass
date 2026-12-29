@@ -4,8 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/hyperscaleav/omniglass/internal/api"
+	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
 // TestASlotNameAddressesOneSlotPerSystem is #503: a slot is addressed by name
@@ -85,9 +89,7 @@ func TestASlotCollisionNamesOnlyAReadableSystem(t *testing.T) {
 	c.do(owner, http.MethodPost, "/systems", map[string]any{"name": "secret-boardroom", "standard_id": "redact-std"}, http.StatusCreated)
 	c.do(owner, http.MethodPatch, "/systems/secret-boardroom/slots/lectern-mic", map[string]any{"label": "Lectern mic"}, http.StatusOK)
 	c.do(owner, http.MethodPost, "/locations", map[string]any{"name": "redact-site", "location_type": "campus"}, http.StatusCreated)
-	narrow := userWithGrants(t, f.ctx, f.dsn, "catalog-admin", []grant{
-		{role: "admin", scopeKind: "location", scopeID: entityID(t, c, owner, "/locations", "redact-site")},
-	})
+	c, narrow := standardEditor(t, c, f.dsn, grant{role: "admin", scopeKind: "location", scopeID: entityID(t, c, owner, "/locations", "redact-site")})
 	c.do(narrow, http.MethodGet, "/systems/secret-boardroom", nil, http.StatusNotFound)
 
 	st, raw := c.send(narrow, http.MethodPatch, "/standards/local/redact-std/slots/lectern-mic", map[string]any{"label": "Lectern mic"})
@@ -129,9 +131,7 @@ func TestACapacityRefusalNamesOnlyAReadableSystem(t *testing.T) {
 	staff("hidden-boardroom", 3)
 	staff("site-huddle", 2)
 
-	narrow := userWithGrants(t, f.ctx, f.dsn, "site-admin", []grant{
-		{role: "admin", scopeKind: "system", scopeID: entityID(t, c, owner, "/systems", "site-huddle")},
-	})
+	c, narrow := standardEditor(t, c, f.dsn, grant{role: "admin", scopeKind: "system", scopeID: entityID(t, c, owner, "/systems", "site-huddle")})
 	c.do(narrow, http.MethodGet, "/systems/hidden-boardroom", nil, http.StatusNotFound)
 	c.do(narrow, http.MethodGet, "/systems/site-huddle", nil, http.StatusOK)
 
@@ -167,4 +167,21 @@ func TestACapacityRefusalNamesOnlyAReadableSystem(t *testing.T) {
 	if n := f.count(`select count(*) from system_slot where name = 'table-mic' and capacity is not null`); n != 0 {
 		t.Fatalf("a refused capacity was written anyway (%d rows)", n)
 	}
+}
+
+// standardEditor is a person who edits every standard and otherwise holds only
+// the grant given, with the client of a server that knows their role: a server
+// reads the roles once, on its first request.
+func standardEditor(t *testing.T, c *apiClient, dsn string, beside grant) (*apiClient, string) {
+	t.Helper()
+	insertRole(t, c.ctx, dsn, "standard-editor", []string{"standard:read", "standard:update"})
+	gw, err := storage.NewPG(c.ctx, dsn)
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	t.Cleanup(gw.Close)
+	srv := httptest.NewServer(api.NewHandler(gw))
+	t.Cleanup(srv.Close)
+	tok := userWithGrants(t, c.ctx, dsn, "std-editor", []grant{{role: "standard-editor", scopeKind: "all"}, beside})
+	return &apiClient{t: t, ctx: c.ctx, base: srv.URL}, tok
 }

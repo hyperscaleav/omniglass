@@ -20,7 +20,7 @@ func (p *PG) ExportRaiseHeld(ctx context.Context, componentName string, spec Ala
 	}
 	c, err := scopedByName(ctx, tx, componentConfig, componentName)
 	if err == nil {
-		_, err = p.raiseAlarmTx(ctx, tx, "", c, spec, nil)
+		_, _, err = p.raiseAlarmTx(ctx, tx, "", c, spec, nil, handOpening(ctx, tx, "", c.ID, spec.Message))
 	}
 	if err != nil {
 		_ = tx.Rollback(ctx)

@@ -15,7 +15,7 @@ const seed: EventTypeRow[] = [
   { name: "cable-unplugged", label: "Cable unplugged", namespace: "local", official: false },
 ];
 
-const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username: "viewer" }, permissions: ["*:read"], grants: [] };
 
 async function mount(me: Me = admin) {

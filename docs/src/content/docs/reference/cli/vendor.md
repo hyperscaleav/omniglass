@@ -19,7 +19,7 @@ Create a vendor
 omniglass vendor create [flags]
 ```
 
-Creates a custom (non-official) vendor. Gated by vendor:create.
+Creates a custom (non-official) vendor. Gated by vendor:create. vendor:create counts only from a grant over the whole install.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -45,7 +45,7 @@ Delete a vendor
 omniglass vendor delete <id>
 ```
 
-Deletes a custom vendor, refused if official (422). Gated by vendor:delete. Hard delete: the row is removed.
+Deletes a custom vendor, refused if official (422). Gated by vendor:delete. vendor:delete counts only from a grant over the whole install. Hard delete: the row is removed.
 
 Example:
 
@@ -93,7 +93,7 @@ Rename a vendor
 omniglass vendor rename <id> [flags]
 ```
 
-Moves a custom vendor's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official vendor keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by vendor:rename.
+Moves a custom vendor's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official vendor keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by vendor:rename. vendor:rename counts only from a grant over the whole install.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -113,7 +113,7 @@ Update a vendor
 omniglass vendor update <id> [flags]
 ```
 
-Patches a custom vendor's label, kind, icon, support_phone, or website. Official vendors are read-only (422). Gated by vendor:update.
+Patches a custom vendor's label, kind, icon, support_phone, or website. Official vendors are read-only (422). Gated by vendor:update. vendor:update counts only from a grant over the whole install.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|

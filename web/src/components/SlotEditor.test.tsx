@@ -43,7 +43,7 @@ const productCatalog: Product[] = [
   { id: uuidFor("p-bar"), name: "cisco-room-bar", label: "Cisco Room Bar", kind: "device", component_type: "video-bar", component_type_id: uuidFor("t-video-bar"), namespace: "builtin", official: true },
 ];
 
-const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], grants: [] };
+const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 // A reader of everything: it can see the declarations but never write one.
 const reader: Me = { user: { id: "r", kind: "person" }, permissions: ["*:read"], grants: [] };
 

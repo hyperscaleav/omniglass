@@ -52,12 +52,12 @@ Scope says which owners a write may reach. The **writer class** says who may wri
 ([ADR-0161](/developer/architecture/decisions/adr-0161/)).
 Every metric, property and event type has exactly one, resolved from code and the catalogs and never
 stored (`internal/writerclass`), and the type reads report it as `writer_class`
-([who writes a key](/concepts/telemetry/properties/#who-writes-a-key-the-writer-class)). Two classes are
-reserved: an outpost's own probe keys, and the keys only the Omniglass process writes. An operator
-cannot create a type in either.
+([who writes a key](/concepts/telemetry/properties/#who-writes-a-key-the-writer-class)). Some
+classes are reserved, such as an outpost's own probe keys and the events of an alarm a person raised:
+that link lists them all. An operator cannot create a type in a reserved class.
 
 Every gateway function that writes a sample or an event names its writer (an outpost's task, the
-push lane, a calc rule, the health rollup, a command, an operator) and admits every row against its
+push lane, a calc rule, the health rollup, a command, an operator, a person raising an alarm) and admits every row against its
 key's class (`admitWrites`) before anything lands, refusing the write with `ErrKeyWriterRefused`, a
 422 naming the key and who writes it. Like scope it is structural: a source guard fails on a
 function that writes a sample or event row without being a registered path that runs the check. An

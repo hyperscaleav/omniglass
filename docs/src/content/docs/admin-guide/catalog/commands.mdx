@@ -62,9 +62,9 @@ visible to every reader; the write gates decide who may change it.
 - Pick a row to open its **detail blade**. The footer **Edit** pencil (with
   `command_type:update`) edits the label, description, target, and settle window; the
   name is fixed at creation, since it is what every invocation is typed by. **Delete** (with
-  `command_type:delete`) removes a custom command type, behind a confirm. A verb you lack greys
-  just that button, its hover reason naming the permission (`Requires command_type:update`,
-  `Requires command_type:delete`); the pair never disappears.
+  `command_type:delete`) removes a custom command type, behind a confirm.
+  **New**, **Edit** and **Delete** show only to someone whose grant covers
+  [everything](/admin-guide/catalog/#who-may-change-a-list).
 - A command type can carry a **params schema** (a JSON Schema for the invocation params), set
   through the API; the console does not show it. A schema whose `required` list
   names a property its `properties` block does not declare is refused at write with the name,
@@ -79,7 +79,8 @@ visible to every reader; the write gates decide who may change it.
   each outlet's `outlet-state` at (#2891). Do not bound an instance param with a fixed range: an
   issue is checked against the rows the target's table read holds on the component, live or
   missing, and an outlet the PDU does not have (or one removed) is refused with the outlets it has
-  (#2910). Until the table's first complete read lands the rows are unknown and any value the schema
+  (#2910). A row with no reading of the target is refused too, and named: a switch port that gives
+  no power has no `poe-state` (#4177). Until the table's first complete read lands the rows are unknown and any value the schema
   allows is accepted. The issue form offers the rows themselves, named by the table's row noun.
 - The shipped `set-port-poe` turns the power a switch port gives off or on, or cycles it
   (`{"port": "ge2", "state": "on" | "off" | "cycle"}`, #4168). `port` says which port, and the state param says on, off or cycle. It

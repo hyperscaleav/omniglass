@@ -2,7 +2,7 @@
 title: "A simulated device is a definition that a YAML profile or a Go family satisfies"
 date: 2026-11-27
 status: Accepted
-summary: "Every consumer of the simulator catalog reads one Definition interface; a Go family (one package per wire API, models as a typed table, handlers as Go funcs) satisfied it beside the YAML profiles while the simulator migrated, and is the only thing that does now (#2837). The list of families is generated."
+summary: "Every consumer of the simulator catalog reads one Definition interface; a Go family (one package per wire API, models as a typed table, handlers as Go funcs) satisfied it beside the YAML profiles while the simulator migrated, and was the only thing that did (#2837) until simulation profiles came back in a new form ([ADR-4178](/developer/architecture/decisions/adr-4178/)). The list of families is generated."
 refs: [2829, 2826]
 ---
 
@@ -38,3 +38,7 @@ refs: [2829, 2826]
   it; there is no fallback to resolve to. The coverage accounting moved from `coverage.yaml` to Go
   (`sim/device/coverage.go`), and the simulation page's family and coverage tables are generated from the
   specs (`cmd/simgen`).
+- **Amended (#4178):** a Go family is no longer the only way to write a simulated device.
+  [ADR-4178](/developer/architecture/decisions/adr-4178/) adds the simulation profile, a YAML file that names Go blocks
+  for its behavior and loads into the same `spec.Spec`. The `Definition`, the catalog and the rule that one
+  product has one owner stand as they are. `sim/profile` is a package again, now the loader of those files.

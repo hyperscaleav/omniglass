@@ -26,7 +26,7 @@ const catalog: PropertyRow[] = [
   { name: "port_count", data_type: "int", label: "Port count", namespace: "builtin", official: true },
 ];
 
-const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], grants: [] };
+const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 const reader: Me = { user: { id: "r", kind: "person" }, permissions: ["product:read"], grants: [] };
 
 async function mount(opts: { me?: Me; official?: boolean; lines?: ClassifierProperty[]; editing?: boolean; routes?: Table } = {}) {

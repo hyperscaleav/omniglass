@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/auth"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -2937,6 +2939,63 @@ func TestQueryCostOfCheckingWhatABatchCreateReachesInManyLocations(t *testing.T)
 	})
 }
 
+// A power command names one port of a switch: the issue checks it against the
+// port table's rows that have a PoE setting (#4177), in one statement however
+// many ports the switch has.
+func TestQueryCostOfIssuingACommandOnOnePortOfALargeSwitch(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "issue a command on one port of a large switch",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			_, hash, prefix, err := auth.NewBearerToken()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := gw.BootstrapOwner(ctx, storage.OwnerSpec{Username: "root", SecretHash: hash, Prefix: prefix}); err != nil {
+				t.Fatal(err)
+			}
+			var actor string
+			if err := db.Conn.QueryRow(ctx, `select user_id from person where username = 'root'`).Scan(&actor); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := gw.CreatePropertyType(ctx, "", storage.PropertyTypeSpec{Name: "rig-port-state", DataType: "string",
+				Validation: []byte(`{"enum": ["on", "off"]}`)}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := gw.CreateCommandType(ctx, "", storage.CommandTypeSpec{Name: "rig-set-port", TargetPropertyType: "rig-port-state",
+				ParamsSchema:  []byte(`{"type":"object","required":["port","state"],"properties":{"port":{"type":"string"},"state":{"enum":["on","off"]}}}`),
+				InstanceParam: "port", ValueParam: "state", SettleWindowSeconds: 60}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: "rig-ports", Label: "rig-ports", Version: "1.0.0", Spec: []byte(`{"version": 1, "transport": "snmp",
+				"inputs": [{"name": "host", "kind": "string", "required": true}, {"name": "community", "kind": "secret", "secret_type": "snmp-community", "required": true}],
+				"polls": [{"name": "ports", "schedule": {"every": "30s"}, "row": "port", "request": {"walk": {"columns": ["1.3.6.1.4.1.9.1.2"]}},
+					"emits": [{"name": "rig-port-state", "extract": {"oid": "1.3.6.1.4.1.9.1.2"}}]}]}`)}); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'switch', (select id from product limit 1)`)
+			db.Exec(t, `insert into endpoint (name, transport, component, driver_id, params)
+				select 'snmp', 'snmp', c.id, (select id from driver where name = 'rig-ports'), '{"target": "10.0.0.1:161"}' from component c where c.name = 'switch'`)
+			db.Exec(t, `insert into table_read (endpoint_id, function_name, read_at) select id, 'ports', now() from endpoint`)
+			db.Exec(t, `insert into table_instance (endpoint_id, function_name, instance, last_observed_at)
+				select e.id, 'ports', 'ge' || n, now() from endpoint e, generate_series(1, $1::int) n`, items)
+			db.Exec(t, `insert into property (owner_kind, component_id, property_type_id, instance, value, provenance, source)
+				select 'component', c.id, (select id from property_type where name = 'rig-port-state'), 'ge' || n, '"on"', 'observed', 'snmp'
+				from component c, generate_series(1, $1::int) n where c.name = 'switch'`, items)
+			db.Exec(t, `analyze`)
+			return func() error {
+				_, err := gw.IssueCommand(ctx, actor, "component", "switch", "rig-set-port", "", nil, json.RawMessage(`{"port":"ge1","state":"off"}`))
+				return err
+			}
+		},
+	})
+}
+
 // Naming an outpost asks whether it serves a place the caller can read
 // (ADR-4190). The check is one statement, however many places the fleet has and
 // however many of them bind the outpost or pin to it.
@@ -2983,6 +3042,111 @@ func TestQueryCostOfChoosingAnOutpost(t *testing.T) {
 					return fmt.Errorf("an outpost that serves only other places = %v, want ErrOutpostNotFound", err)
 				}
 				return nil
+			}
+		},
+	})
+}
+
+// Many components stop answering at once, and one round of the evaluator opens
+// an alarm on each, with the event that opened it (#4196).
+func TestQueryCostOfOpeningAnAlarmOnEachOfManyComponents(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name:  "open an alarm, with its event, on each of many components",
+		Items: 200, // one round: the evaluator writes more in rounds of this size
+		PerItem: map[string]string{
+			`select coalesce((select value #>>`: "the check for a planned reboot, read for each component that stops answering (#3462)",
+			`FROM ONLY "public"."event"`:        "the key that holds each alarm to its event, checked by id at the commit",
+		},
+		LocksPerItem: "the evaluator holds each series it judges, and the health of each component it moves, until its round commits",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'codec-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+			if _, err := gw.CreateEventRule(ctx, "", storage.EventRuleSpec{Name: "goes-dark", SampleKey: "endpoint-reachable", Fire: criteria("eq", "down"),
+				Severity: "high", FireEventType: "rule-fired"}, scope.Set{All: true}); err != nil {
+				t.Fatal(err)
+			}
+			if err := storage.ExportBindEveryProduct(ctx, gw, "goes-dark"); err != nil {
+				t.Fatal(err)
+			}
+			ev, err := gw.Evaluator("production")
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows, err := db.Conn.Query(ctx, `select id::text from component where name like 'codec-%'`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+			if err != nil {
+				t.Fatal(err)
+			}
+			b := storage.IngestBatch{BatchID: "dark", Writer: storage.OutpostWriter("", "")}
+			for _, id := range ids {
+				b.Groups = append(b.Groups, storage.IngestGroup{TaskID: "t-" + id, Writer: storage.OutpostWriter(id, "tcp"),
+					Properties: []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: id, Key: "endpoint-reachable", Instance: "tcp", Value: "down", TS: time.Now()}}})
+			}
+			if res, err := ev.Land(ctx, b); err != nil || !res.Landed || len(res.Refused) != 0 {
+				t.Fatalf("land: %+v, %v", res, err)
+			}
+			return func() error { _, err := ev.CalcTick(ctx); return err }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var n int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from alarm a join event e on e.id = a.opening_event_id and e.alarm_id = a.id`).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n < items {
+				t.Errorf("%d alarms name their event, want %d", n, items)
+			}
+		},
+	})
+}
+
+// A severity is turned on for a rule that already fired, on a component with a
+// long history of the rule's events. The firing is from before firings kept
+// their event, so it is looked up (#4196): by its time, whatever the history.
+func TestQueryCostOfFindingTheEventOfALateAlarm(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "find the event a rule fired with, in a long history of its events",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'codec', (select id from product limit 1)`)
+			clear := criteria("eq", "up")
+			if _, err := gw.CreateEventRule(ctx, "", storage.EventRuleSpec{Name: "goes-dark", SampleKey: "endpoint-reachable", Fire: criteria("eq", "down"),
+				Clear: &clear, FireEventType: "rule-fired"}, scope.Set{All: true}); err != nil {
+				t.Fatal(err)
+			}
+			if err := storage.ExportBindRule(ctx, gw, "goes-dark", storage.EventRuleBindingSpec{Component: "codec"}); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into event (ts, owner_kind, component_id, event_type_id, instance, origin, message, provenance, source, source_rule, derived_by_rule_id)
+				select now() - n * interval '1 minute', 'component', c.id, r.fire_event_type_id, 'tcp', 'derived', 'down', 'observed', 'rule', r.name, r.id
+				from component c, component_event_rule r, generate_series(0, $1::int) n where c.name = 'codec' and r.name = 'goes-dark'`, items)
+			db.Exec(t, `insert into component_event_rule_firing (rule_id, component_id, instance, since)
+				select derived_by_rule_id, component_id, instance, max(ts) from event group by 1, 2, 3`)
+			severity := "high"
+			return func() error {
+				_, err := gw.UpdateEventRule(ctx, "", "goes-dark", storage.EventRulePatch{Severity: &severity}, scope.Set{All: true})
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var newest bool
+			if err := db.Conn.QueryRow(context.Background(), `select a.opening_event_id = (select id from event order by ts desc limit 1) from alarm a`).Scan(&newest); err != nil {
+				t.Fatal(err)
+			}
+			if !newest {
+				t.Error("the alarm does not name the event its rule fired with")
 			}
 		},
 	})

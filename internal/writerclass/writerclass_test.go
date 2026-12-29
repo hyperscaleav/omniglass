@@ -12,8 +12,9 @@ import (
 
 // TestEveryReservedKeyHasExactlyOneClass: the reserved family partitions its
 // names. Every outpost-only key from probekeys is outpost-probe, every platform key
-// is platform, every command lifecycle event is command-lifecycle, no name is
-// in two, and the family is exactly those three sets.
+// is platform, every command lifecycle event is command-lifecycle, every
+// hand-raised alarm's event is alarm-lifecycle, no name is in two, and the
+// family is exactly those four sets.
 func TestEveryReservedKeyHasExactlyOneClass(t *testing.T) {
 	names := ReservedNames()
 	if len(names) == 0 {
@@ -29,14 +30,15 @@ func TestEveryReservedKeyHasExactlyOneClass(t *testing.T) {
 		}
 		_, platformKey := platform[key]
 		_, lifecycleKey := commandLifecycle[key]
+		_, alarmKey := alarmLifecycle[key]
 		in := 0
-		for _, member := range []bool{probekeys.IsOutpostOnly(key), platformKey, lifecycleKey} {
+		for _, member := range []bool{probekeys.IsOutpostOnly(key), platformKey, lifecycleKey, alarmKey} {
 			if member {
 				in++
 			}
 		}
 		if in != 1 {
-			t.Errorf("%s is outpost-only %v, platform %v and command-lifecycle %v; want exactly one", key, probekeys.IsOutpostOnly(key), platformKey, lifecycleKey)
+			t.Errorf("%s is outpost-only %v, platform %v, command-lifecycle %v and alarm-lifecycle %v; want exactly one", key, probekeys.IsOutpostOnly(key), platformKey, lifecycleKey, alarmKey)
 		}
 		want := OutpostProbe
 		switch {
@@ -44,6 +46,8 @@ func TestEveryReservedKeyHasExactlyOneClass(t *testing.T) {
 			want = Platform
 		case lifecycleKey:
 			want = CommandLifecycle
+		case alarmKey:
+			want = AlarmLifecycle
 		}
 		if c != want {
 			t.Errorf("%s resolves to %s, want %s", key, c, want)
@@ -100,6 +104,7 @@ func TestAdmits(t *testing.T) {
 		OutpostProbe:     {Outpost},
 		Platform:         {Process},
 		CommandLifecycle: {Command},
+		AlarmLifecycle:   {HandAlarm},
 		Calc:             {CalcRule, Operator},
 		Collected:        {Outpost, Push, Fanout, Command, CommandReply, Operator, EventRule},
 	}
@@ -157,6 +162,7 @@ func TestOf(t *testing.T) {
 		{probekeys.CollectionFailed, false, OutpostProbe},
 		{Health, true, Platform},
 		{CommandIssued, false, CommandLifecycle},
+		{AlarmRaised, false, AlarmLifecycle},
 		{"avg-temp", true, Calc},
 		{"video-input", false, Collected},
 	}
@@ -182,6 +188,7 @@ func TestRefusalNamesKeyAndWriter(t *testing.T) {
 		{Platform, Health, Push, "", "the health rollup"},
 		{CommandLifecycle, CommandIssued, Push, "", "a command's issue"},
 		{CommandLifecycle, CommandIssued, Outpost, "", "a command's issue"},
+		{AlarmLifecycle, AlarmRaised, EventRule, "", "a person raising or clearing"},
 		{Calc, "avg-temp", Push, "temp-avg", "the calc rule temp-avg"},
 		{Collected, "video-input", CalcRule, "", "calc-rule"},
 		{OutpostProbe, "tcp-open", Fanout, "", "only the outpost"},

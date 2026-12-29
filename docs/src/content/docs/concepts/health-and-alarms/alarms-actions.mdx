@@ -58,6 +58,13 @@ component by the effect its level declares. In a
 alarm that means outage stops counting as working, and one with an alarm that means outage or degraded
 stops counting as healthy. The shipped system rules read those counts against the slot's quorum.
 
+**Every alarm has an event** ([ADR-4196](/developer/architecture/decisions/adr-4196/)). An alarm names
+the event that opened it, so what happened is always one step away. A rule's alarm is opened by the
+rule's fire event. An alarm a person raises is opened by `alarm-raised`, which says who raised it, and
+clearing it writes `alarm-cleared`. One save writes the alarm, then its event, then its
+[cause](#a-parents-outage-explains-its-dependents-alarms), then its notifications. An alarm opened before the upgrade that brought
+this may name no event.
+
 **The audit log records people, not the evaluator**
 ([ADR-3357](/developer/architecture/decisions/adr-3357/)). A raise or clear the rule evaluator makes on its
 own writes the alarm row and its fired and cleared events and no audit row, since those already record it
@@ -81,7 +88,8 @@ alarm's instance ended (a rule with no clear event type reads its clear from the
 `cleared_reason` instead); its **audit rows**, which are people's acts (an acknowledge, snooze or
 manual clear, a hand raise, a rule edit that turned a severity on or off, naming the editor) and the
 platform's hold and resume as its instance went missing and returned; and the **notifications** it
-caused, each after the transition that queued it. At one instant an event sorts before the audit row it
+caused, each after the transition that queued it. A hand raise and its clear write both an event and an
+audit row, and the timeline shows the audit row alone. At one instant an event sorts before the audit row it
 caused, since both share the transaction's clock. The read is two
 bounded statements over the component the route already resolved, never a read per entry; a component
 outside the caller's read scope is the same non-disclosing 404 an unknown one is.
@@ -208,7 +216,9 @@ recompute.
   service's relationships, the firing and its alarm list those services, in `managed_by` or
   `scheduled_by` by how each relates to the alarm's owner
   ([relationships](/concepts/fleet/relationships/#which-services-reported-the-values-behind-an-alarm)).
-- **Turning a severity on or off** moves alarms, not firings, so it writes no event
+- **Turning a severity on or off** moves alarms, not firings, so it writes no event. An alarm
+  it opens names the event from when the rule fired. Only a firing from before an upgrade that never
+  had an event gets one then, dated when the rule fired
   ([rules](/admin-guide/automation/rules/#firing-and-what-a-rule-writes)).
 
 **A rule's alarm is identified by the rule's uuid and the sample's instance**: its dedup key is
@@ -908,6 +918,7 @@ not mutually exclusive.
   notes={{
     severity: 'A severity level by name (FK, ON UPDATE CASCADE); the rollup and the console sort on its rank',
     raised_by_rule_id: 'The event rule that raised it; NULL for a hand-raised alarm or once the rule is deleted',
+    opening_event_id: 'The event that opened it (ADR-4196): its rule\'s fire event, or alarm-raised for a person\'s; NULL on an alarm from before #4196',
     dedup_key: 'The alarm\'s identity (ADR-0075): one open alarm per (component, dedup_key), or per (system, dedup_key) for a system\'s own, each enforced by a partial unique index while open',
     root_alarm_id: 'The root alarm that caused this one (ADR-2895); NULL for a root',
     root_gone: 'True once this alarm lost its root (the root alarm was deleted, or a check found nothing that caused it, as after a dependency is removed), so it is told apart from an alarm that never had a root',
@@ -985,6 +996,7 @@ catalog is `severity_level`.
   table="component_event_rule_firing"
   notes={{
     since: 'When the rule fired; one row while it is firing, for every rule',
+    fire_event_id: 'The event it wrote then, which an alarm opened later on the same firing names; NULL on a firing from before #4196',
   }}
 />
 
@@ -1027,7 +1039,8 @@ sustain `system_event_rule_state` (with the time the sustain runs out), the firi
   notes={{
     identity: 'The fill it fired on: each read slot\'s member, by id',
     since: 'When the rule fired there',
-    from_alarm: 'Recorded by the upgrade from an alarm open before system rules wrote events: it ends with no clear event',
+    fire_event_id: 'The event it wrote then, which an alarm opened later on the same firing names; NULL on a firing from before #4196',
+    from_alarm: 'Recorded by the upgrade from an alarm open before system rules wrote events: it ends with no clear event. False once the firing names a fire event',
   }}
 />
 

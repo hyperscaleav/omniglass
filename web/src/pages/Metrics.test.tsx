@@ -20,14 +20,14 @@ const seed: MetricRow[] = [
   { name: "boot-count", written_by: { rule: "boot-count-calc", rule_id: "11111111-1111-7111-8111-111111111111" }, data_type: "int", namespace: "local", official: false },
 ];
 
-const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username: "viewer" }, permissions: ["*:read"], grants: [] };
 // A role-scoped user holding the resource the API stamps (metric_type),
 // with no wildcard to blur a wrong gate string into a pass.
 const cataloger: Me = {
   user: { id: "u-cat", kind: "person" },
   person: { username: "cataloger" },
-  permissions: ["metric_type:create", "metric_type:update", "metric_type:delete"],
+  permissions: ["metric_type:create", "metric_type:update", "metric_type:delete"], fleet_permissions: ["metric_type:create", "metric_type:update", "metric_type:delete"],
   grants: [],
 };
 
