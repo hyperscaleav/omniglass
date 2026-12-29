@@ -1,0 +1,19 @@
+title: Count what has no place
+description: The Not placed row counts the components of a system that has no location.
+setup:
+  - post: /systems
+    body: { name: spare-kit, label: Spare kit }
+  - post: /components
+    body: { name: spare-player, label: Spare player, product: generic-device, system: spare-kit }
+steps:
+  - goto: /explore
+    caption: Spare kit is a system with no location. It has one component.
+  - wait: { selector: '[role=treeitem]:has-text("Not placed"):has-text("2 components")' }
+    caption: Not placed counts it, plus one loose component. Before, only the loose one.
+    hold: 1000
+  - click: 'role=button[name="Expand Not placed"]'
+    caption: Open the row.
+  - wait: { text: Spare player }
+    caption: Both components are here.
+    hold: 1000
+    poster: true
