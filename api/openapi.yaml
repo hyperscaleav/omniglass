@@ -17508,7 +17508,7 @@ components:
         name:
           type: string
         products:
-          description: The products this profile simulates. A YAML profile leads with the product it is named for; a Go family, named for its wire API, lists its model products only.
+          description: The products this profile simulates.
           items:
             type: string
           type:
