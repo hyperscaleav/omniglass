@@ -1,0 +1,38 @@
+{
+  "id": "correlation-rules",
+  "title": "See which rule grouped an alarm",
+  "description": "A power strip dies and takes a display with it. See the rule that linked them, then switch it off.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "This display went dark when its power strip did.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "cli",
+      "caption": "Three shipped rules say what can cause what.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "cli",
+      "caption": "The alarm names its cause, the rule and the power link.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "cli",
+      "caption": "You can switch a rule off, and a restart keeps it off.",
+      "still": "step-04.png"
+    }
+  ],
+  "poster": "step-03.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 44.3,
+    "bytes": 492881,
+    "previewBytes": 383270
+  }
+}
