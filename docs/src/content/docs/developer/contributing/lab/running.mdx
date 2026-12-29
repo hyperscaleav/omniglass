@@ -446,8 +446,9 @@ On a server, "this computer" is the server, and many servers keep UTC. Set the s
 one, so the meetings fall in the day of the people who will watch.
 
 A kept lab may start in another zone than last time: its meetings move from then on, and its history stays
-as it was. If this computer does not say which zone it keeps, the lab uses its offset from UTC today and
-says so.
+as it was. Some computers, Windows ones among them, do not say which zone they keep. The lab then keeps the
+computer's hour today, or UTC when that is not a whole number of hours from UTC. It says which when it
+starts, and it will not follow a clock change, so name a zone there.
 
 ## Giving the owner a password
 

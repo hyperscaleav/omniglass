@@ -296,7 +296,7 @@ health_history:
 # knobs per standard. The lab calendar is derived from these and a seed, never
 # stored, so every node computes the same one. A huddle room is booked less
 # and for shorter than a boardroom; a conference room fills most of its day.
-# Times are UTC; hours bounds the day meetings fall in. The signage has none.
+# Times are the lab's own (time_zone, above); hours bounds the day meetings fall in. The signage has none.
 calendar:
   meetings:
     huddle-room:
@@ -392,7 +392,7 @@ calendar:
       recording_rate: 0.1
 
   # What goes wrong on a schedule (#2769): recurring problems, scripted and not
-  # drawn. Each says when (a cadence, a UTC time and a duration; spread starts
+  # drawn. Each says when (a cadence, a time on the lab's clock and a duration; spread starts
   # each room's occurrence a seeded few minutes later, so a fleet does not break
   # at one instant), where (a scope: standards, a site or its kind, or named
   # rooms, and the role the problem lands on, a slot and never a product) and

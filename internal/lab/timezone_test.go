@@ -31,6 +31,7 @@ func TestHostZone(t *testing.T) {
 		{"Debian's file", ZoneHost{Readlink: none, ReadFile: give("Europe/Berlin\n"), Now: denver}, "Europe/Berlin", false},
 		{"only an offset", ZoneHost{Readlink: none, ReadFile: none, Now: denver}, "Etc/GMT+7", true},
 		{"an offset of a half hour", ZoneHost{Readlink: none, ReadFile: none, Now: india}, "UTC", true},
+		{"London in winter, on UTC's hour but not UTC", ZoneHost{Readlink: none, ReadFile: none, Now: denver.In(time.FixedZone("GMT", 0))}, "UTC", true},
 		{"UTC", ZoneHost{Readlink: none, ReadFile: none, Now: denver.UTC()}, "UTC", false},
 	} {
 		got, note := tc.h.Zone()

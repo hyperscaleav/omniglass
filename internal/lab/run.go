@@ -974,7 +974,9 @@ func (r *Runner) readyBanner(lab *Lab, cfg Config) {
 	} else {
 		r.say("  Sign in    user %s, password %s", user, password)
 	}
-	if cfg.TimeZone != "" {
+	// An image that is not this binary's own (the warning above) may be too old to
+	// read the zone it was handed, so the lab does not claim one for it.
+	if cfg.TimeZone != "" && cfg.Image.Warning == "" {
 		r.say("  Clock      rooms keep %s time (--time-zone names another)", cfg.TimeZone)
 	}
 	r.say("")

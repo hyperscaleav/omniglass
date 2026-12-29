@@ -58,11 +58,11 @@ func (h ZoneHost) Zone() (zone, note string) {
 			return name, ""
 		}
 	}
-	_, offset := h.Now.Zone()
-	if offset == 0 {
+	abbreviation, offset := h.Now.Zone()
+	if offset == 0 && abbreviation == "UTC" {
 		return "UTC", ""
 	}
-	if offset%3600 == 0 {
+	if offset != 0 && offset%3600 == 0 {
 		// Etc zones count hours behind UTC: Etc/GMT+7 is UTC-07:00.
 		name := fmt.Sprintf("Etc/GMT%+d", -offset/3600)
 		if _, err := calendar.LoadZone(name); err == nil {
