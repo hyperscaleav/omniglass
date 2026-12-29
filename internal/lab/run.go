@@ -537,6 +537,8 @@ func (r *Runner) proveLogin(ctx context.Context, lab *Lab) (*http.Client, error)
 	lab.client = client
 	if lab.Spec.Public {
 		r.step("sign in", "guest sign-in works (read-only; every other login is disabled)")
+	} else if lab.Spec.OwnerPassword != "" {
+		r.step("sign in", fmt.Sprintf("the owner %s signs in with the password you set", user))
 	} else {
 		r.step("sign in", fmt.Sprintf("the login %s / %s works", user, password))
 	}
@@ -579,6 +581,9 @@ func consoleURLs(published string) (console, base string) {
 func Login(s Spec) (user, password string) {
 	if s.Public {
 		return GuestUser, ""
+	}
+	if s.OwnerPassword != "" {
+		return LoginUser, s.OwnerPassword
 	}
 	return LoginUser, LoginPassword
 }
@@ -964,6 +969,8 @@ func (r *Runner) readyBanner(lab *Lab, cfg Config) {
 	if lab.Spec.Public {
 		r.say("  Sign in    Sign in as guest, on the sign-in page (read-only)")
 		r.say("             This is a public lab: every other login, the owner's included, is disabled.")
+	} else if lab.Spec.OwnerPassword != "" {
+		r.say("  Sign in    user %s, with the password in %s", user, OwnerPasswordEnv)
 	} else {
 		r.say("  Sign in    user %s, password %s", user, password)
 	}
@@ -979,6 +986,9 @@ func (r *Runner) readyBanner(lab *Lab, cfg Config) {
 		r.say("  Stop it    press Ctrl-C here. Your lab's data is kept for next time;")
 		r.say("             %s --fresh starts over from the seed.", RestartCommand(cfg.Options))
 	}
+	if lab.Spec.OwnerPassword != "" && !lab.Spec.Ephemeral {
+		r.say("             Keep %s set: started without it, the lab signs its owner in with the well-known password again.", OwnerPasswordEnv)
+	}
 	r.say("")
 	if cfg.ScaleRun == nil || cfg.Learner {
 		r.say("Where to go next: the guided walkthroughs, each recorded on this same lab,")
@@ -991,8 +1001,11 @@ func (r *Runner) readyBanner(lab *Lab, cfg Config) {
 		r.say("")
 		if lab.Spec.Public {
 			r.say("Note: the console is published on %s, not just this machine's loopback: anyone who can reach it can sign in as the read-only guest.", cfg.Listen)
+		} else if lab.Spec.OwnerPassword != "" {
+			r.say("Note: the console is published on %s, not just this machine's loopback: anyone who can reach it gets the sign-in page.", cfg.Listen)
 		} else {
-			r.say("Note: the console is published on %s, not just this machine's loopback: anyone who can reach it can sign in with the well-known login.", cfg.Listen)
+			r.say("WARNING: the console is published on %s, not just this machine's loopback: anyone who can reach it can sign in as the owner with the well-known login.", cfg.Listen)
+			r.say("Set %s to give the owner a password of your own.", OwnerPasswordEnv)
 		}
 	}
 }
