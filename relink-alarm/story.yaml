@@ -1,0 +1,60 @@
+title: Purge a link, link it again, and the alarm opens again
+description: A panel reads bad. Its link is purged and made again, and its alarm opens again.
+setup:
+  - post: /property-types
+    body: { name: screen-state, label: Screen state, data_type: string }
+  - post: /products
+    body: { name: lobby-panel, label: Lobby panel, kind: device, component_type: display }
+  - put: /products/local/lobby-panel/properties/local/screen-state
+    body: {}
+  - post: /products
+    body: { name: room-cloud, label: Room cloud, kind: service, component_type: display }
+  - post: /components
+    body: { name: room-cloud, product: room-cloud }
+  - post: /components
+    body: { name: panel-1, product: lobby-panel }
+  - post: /event-rules
+    body:
+      name: screen-is-bad
+      label: Screen is bad
+      sample_key: screen-state
+      fire_criteria: { expr: 'value == "bad"' }
+      clear_criteria: { expr: 'value == "good"' }
+      severity: high
+      fire_event_type: rule-fired
+      clear_event_type: rule-fired
+      product: lobby-panel
+  - post: /relationships
+    body: { type: manages, upstream: room-cloud, downstream_kind: component, downstream: panel-1, key: ucc-device-id, value: room-7 }
+  - post: /telemetry:push
+    body:
+      owner: { kind: component, ref: room-cloud }
+      source: cloud
+      records:
+        - record_key: { key: ucc-device-id, value: room-7 }
+          properties: [{ name: screen-state, value: bad }]
+  - until: { get: /components/panel-1/alarms, contains: raised_at, timeout: 60000 }
+steps:
+  - goto: /components/panel-1
+    caption: Room cloud says the screen is bad, so an alarm is open.
+  - wait: { selector: 'text=Alarms (1)' }
+    caption: This link turns out to be a mistake.
+  - cli:
+      run: |-
+        id=$(omniglass component relationship list panel-1 --type manages | grep -o '"id": *"[^"]*"' | head -1 | cut -d'"' -f4)
+        omniglass relationship delete $id && omniglass relationship purge $id && echo purged
+      shows: purged
+    caption: End the link, then purge it.
+  - goto: /alarms?state=cleared
+    caption: The panel has no value now.
+  - wait: { selector: '[data-alarm]:has-text("Screen is bad") >> [data-testid=alarm-duration]', timeout: 30000 }
+    caption: So the alarm closed.
+  - cli:
+      run: omniglass relationship create --type manages --upstream room-cloud --downstream-kind component --downstream panel-1 --key ucc-device-id --value room-7
+      shows: room-7
+      lines: 8
+    caption: Now link the same record again.
+  - goto: /components/panel-1
+    caption: Room cloud has sent nothing new.
+  - wait: { selector: 'text=Alarms (1)', timeout: 30000 }
+    caption: The alarm is open again.
