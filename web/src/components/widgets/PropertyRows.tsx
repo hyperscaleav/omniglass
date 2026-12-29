@@ -55,11 +55,9 @@ function Group(props: {
   // A device with one value needs no heading: its name is the row's.
   const headed = () => props.rows.length > 1 || props.rows.some((r) => r.instance);
   const several = () => new Set(props.rows.map((r) => r.key)).size > 1;
-  const name = (r: PropertyRow) => {
-    if (!headed()) return props.words.name(r);
-    const key = several() || !r.instance ? props.words.label(r.key) : "";
-    return [key, r.instance].filter(Boolean).join(" · ");
-  };
+  const name = (r: PropertyRow) => (headed() ? r.instance || props.words.label(r.key) : props.words.name(r));
+  // With several keys, a key with instances is named once, above them.
+  const heads = (r: PropertyRow) => several() && !!r.instance && props.rows.find((x) => x.key === r.key)!.id === r.id;
   return (
     <li class="flex min-w-0 flex-col gap-1">
       <Show when={headed()}>
@@ -67,13 +65,18 @@ function Group(props: {
       </Show>
       <ul class={["flex min-w-0 flex-col divide-y divide-base-content/10", headed() ? "pl-3" : ""]}>
         <KeyedFor each={props.rows} by={(r) => r.id}>
-          {(row) =>
-            props.row(row, {
-              name: <span data-testid="property-name" class="min-w-0 [overflow-wrap:anywhere]">{name(row())}</span>,
-              seen: <Seen facts={facts.data} row={row()} now={props.now} />,
-              menu: <RowMenu facts={facts.data} row={row()} kind={props.kind} label={`${row().label}, ${props.words.label(row().key)}`} />,
-            })
-          }
+          {(row) => (
+            <>
+              <Show when={heads(row())}>
+                <li data-testid="property-key" class="pt-1.5 text-xs text-muted">{props.words.label(row().key)}</li>
+              </Show>
+              {props.row(row, {
+                name: <span data-testid="property-name" class="min-w-0 [overflow-wrap:anywhere]">{name(row())}</span>,
+                seen: <Seen facts={facts.data} row={row()} now={props.now} />,
+                menu: <RowMenu facts={facts.data} row={row()} kind={props.kind} label={`${row().label}, ${props.words.label(row().key)}`} />,
+              })}
+            </>
+          )}
         </KeyedFor>
       </ul>
     </li>
@@ -84,7 +87,7 @@ function Seen(props: { facts?: ValueFacts; row: PropertyRow; now: number }): JSX
   const at = () => factsFor(props.facts, props.row.key, props.row.instance).seen;
   return (
     <span data-testid="property-seen" class="whitespace-nowrap text-right text-[11px] tabular-nums text-faint">
-      <Show when={at()}>seen {rel(at()!, props.now)}</Show>
+      <Show when={at()}>seen {rel(at()!, Math.max(props.now, Date.parse(at()!)))}</Show>
     </span>
   );
 }

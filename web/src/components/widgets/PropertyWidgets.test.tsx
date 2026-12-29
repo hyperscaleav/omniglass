@@ -56,7 +56,7 @@ describe("PropertyDistribution", () => {
     const r = render(() => <PropertyDistribution binding={binding} options={{}} hub={s.hub} />);
     await waitFor(() => expect(r.getAllByTestId("property-row")).toHaveLength(2));
     const values = within(r.getAllByTestId("property-row")[0]).getAllByTestId("share-entry");
-    expect(values.map((v) => v.textContent)).toEqual(["hdmi167%1 time3m ago", "usbc33%1 timenow"]);
+    expect(values.map((v) => v.textContent)).toEqual(["hdmi167%1 timelast 3m ago", "usbc33%1 timenow"]);
     // One stacked bar for the row, not a bar for each value.
     expect(r.getAllByTestId("property-row")[0].querySelectorAll("[data-segment]")).toHaveLength(2);
     expect(r.getAllByTestId("property-row")[0].querySelectorAll(".og-statestrip")).toHaveLength(1);
@@ -133,4 +133,23 @@ describe("a property row", () => {
     expect(names.slice(0, 2)).toEqual(["ssh", "tcp"]);
     await waitFor(() => expect(r.getAllByTestId("property-row")[1].textContent).toContain("seen 2m ago"));
   });
+});
+
+it("names a key once above its instances, and never says a value was seen in the future", async () => {
+  const rows = () =>
+    result({
+      metric: undefined,
+      entities: [{ id: AMP, name: "amp", kind: "component" }],
+      property: [
+        ...["ssh", "tcp"].map((instance) => ({ entity: AMP, key: "input", instance, carried_in: "hdmi1", points: [] })),
+        { entity: AMP, key: "mode", instance: "", carried_in: "a", points: [] },
+      ],
+    });
+  const later = (url: string) => (url.includes("/reachability") ? { endpoints: [{ endpoint: "tcp", transport: "tcp", last_seen: at(30), layers: [], history: [] }] } : facts(url));
+  const s = widgetServer(rows, later);
+  const r = render(() => <PropertyTimeline binding={{ ...binding, refs: ["amp"], keys: ["input", "mode"] }} options={{}} hub={s.hub} />);
+  await waitFor(() => expect(r.getAllByTestId("property-row")).toHaveLength(3));
+  expect(r.getAllByTestId("property-key").map((n) => n.textContent)).toEqual(["Input"]);
+  expect(r.getAllByTestId("property-name").map((n) => n.textContent)).toEqual(["ssh", "tcp", "mode"]);
+  await waitFor(() => expect(r.getAllByTestId("property-row")[1].textContent).toContain("seen 0s ago"));
 });

@@ -31,7 +31,8 @@ export default function PropertyDistribution(props: WidgetProps<NoOptions>): JSX
   );
 }
 
-const percent = (share: number) => (share > 0 && share < 0.01 ? "<1%" : `${Math.round(share * 100)}%`);
+// Never 100% beside another value, nor 0% for one that was held.
+const percent = (share: number) => (share > 0 && share < 0.01 ? "<1%" : share < 1 && share >= 0.995 ? ">99%" : `${Math.round(share * 100)}%`);
 const times = (n: number) => (n === 1 ? "1 time" : `${n} times`);
 
 function Row(props: { row: PropertyRow; view: PropertyViewModel; words: PropertyWords; extras: RowExtras }): JSX.Element {
@@ -39,7 +40,7 @@ function Row(props: { row: PropertyRow; view: PropertyViewModel; words: Property
   const small = () => shares().filter((s) => s.share < 0.01);
   const tone = (v: string) => stateTone(props.words.color(props.row.key, v));
   const last = (s: Share) =>
-    s.value === props.row.last ? "now" : rel(new Date(s.last).toISOString(), props.view.until);
+    s.value === props.row.last ? "now" : `last ${rel(new Date(s.last).toISOString(), props.view.until)}`;
   return (
     <li data-testid="property-row" class="flex min-w-0 flex-col gap-1 py-1.5 text-sm">
       <div class="flex items-center gap-x-3">
@@ -49,7 +50,7 @@ function Row(props: { row: PropertyRow; view: PropertyViewModel; words: Property
       </div>
       <Show when={shares().length} fallback={<span class="text-xs text-faint">No values</span>}>
         <StateStrip
-          segments={shares().map((s) => ({ value: s.value, weight: s.share, tip: `${s.value}: ${percent(s.share)}, ${times(s.times)}, last ${fmtTime(new Date(s.last).toISOString())}` }))}
+          segments={shares().map((s) => ({ value: s.value, weight: s.share, tip: `${s.value}: ${percent(s.share)}, ${times(s.times)}, until ${fmtTime(new Date(s.last).toISOString())}` }))}
           tone={tone}
           track="gap-px rounded-sm bg-base-content/10"
           height="h-3"
@@ -61,8 +62,8 @@ function Row(props: { row: PropertyRow; view: PropertyViewModel; words: Property
                 <span aria-hidden="true" class={`inline-block size-2 shrink-0 rounded-sm ${tone(s.value)}`} />
                 <span class="min-w-0 font-data [overflow-wrap:anywhere]">{s.value}</span>
                 <span class="tnum font-data">{percent(s.share)}</span>
-                <span class="tnum text-faint">{times(s.times)}</span>
-                <span class="tnum text-faint">{last(s)}</span>
+                <span class="tnum text-faint before:mr-1.5 before:content-['·']">{times(s.times)}</span>
+                <span class="tnum text-faint before:mr-1.5 before:content-['·']">{last(s)}</span>
               </li>
             )}
           </For>
