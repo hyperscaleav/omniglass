@@ -4760,7 +4760,7 @@
             "type": "string"
           },
           "role": {
-            "description": "What flows from the upstream on a signal edge (media, audio or control), which says in words what stops when the upstream does; set on a signal edge only",
+            "description": "What flows from the upstream on a signal edge (media, audio or control), which says in words what stops when the upstream does. An upstream that is out explains a missing signal on a media or audio edge, never on a control one, which carries commands and no picture; set on a signal edge only",
             "enum": [
               "media",
               "audio",
@@ -15341,7 +15341,7 @@
             "$ref": "#/components/schemas/PersonBody"
           },
           "read_only": {
-            "description": "True when this session can change nothing, its own profile, password, avatar and tokens included (the guest login on a public lab). The console hides the self-service writes then. A UI hint; the server refuses each write itself.",
+            "description": "True when this session can change nothing, its own profile, password, avatar and tokens included: a guest sign-in, or a View as session. False for Act as. The console greys every button that would change something then. A UI hint; the server refuses each write itself.",
             "type": "boolean"
           },
           "user": {

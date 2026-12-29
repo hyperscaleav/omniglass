@@ -5,11 +5,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/hyperscaleav/omniglass/internal/driver"
-	"github.com/hyperscaleav/omniglass/internal/fingerprint"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
+	"github.com/hyperscaleav/omniglass/internal/driver"
+	"github.com/hyperscaleav/omniglass/internal/fingerprint"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/transport"
 	"github.com/jackc/pgx/v5"
@@ -863,16 +863,17 @@ func collectedEndpointIDs(ctx context.Context, q querier, name string) ([]string
 // upstream with no in-band endpoint on the outpost is left out.
 func pathUpstreams(ctx context.Context, q querier, held []string, name string) (map[string][]PathUpstream, error) {
 	rows, err := q.Query(ctx, `
-		select i.id::text, d.upstream_id::text, c.name, array_agg(u.id::text order by u.id)
+		select i.id::text, d.provider_component_id::text, c.name, array_agg(distinct u.id::text)
 		from endpoint i
-		join component_dependency d on d.component_id = i.component and d.kind = 'path'
-		join component c on c.id = d.upstream_id
-		join endpoint u on u.component = d.upstream_id and not u.out_of_band
-		`+placementForSQL("u", "pu", `select u2.id from endpoint u2 where u2.component in (select upstream_id from component_dependency where kind = 'path')`)+`
+		join connection_edge d on d.dependent_component_id = i.component and d.reached_through
+		join component c on c.id = d.provider_component_id
+		join endpoint u on u.component = d.provider_component_id and not u.out_of_band
+		`+placementForSQL("u", "pu", `select u2.id from endpoint u2 where u2.component in (select d2.provider_component_id
+			from endpoint i2 join connection_edge d2 on d2.dependent_component_id = i2.component and d2.reached_through where i2.id = any($1::uuid[]))`)+`
 		where i.id = any($1::uuid[]) and not i.out_of_band
 			and `+collectedBySQL("pu.outpost_id", "u.transport", "$2")+`
-		group by i.id, d.upstream_id, c.name
-		order by i.id, d.upstream_id`, held, name)
+		group by i.id, d.provider_component_id, c.name
+		order by i.id, d.provider_component_id`, held, name)
 	if err != nil {
 		return nil, fmt.Errorf("path upstreams: %w", err)
 	}

@@ -20,6 +20,10 @@ var Subsystems = []Cluster{
 		"location", "location_type", "location_type_property", "location_type_metric",
 		"system",
 		"component", "component_dependency", "dependency_proposal",
+		// Connections (#3752): one cable or link between two components, what it
+		// carries, who relies on it, and the derived table the alarm and polling
+		// reads walk.
+		"connection_relationship", "connection_relationship_protocol", "connection_claim", "connection_edge",
 		"endpoint", "endpoint_live",
 		// A component that only pushes its values (#3633): when it last
 		// pushed, and since when the server has waited to hear from it.
@@ -42,6 +46,9 @@ var Subsystems = []Cluster{
 		// The property time-in-state rollup (#3169), the trend tier's twin.
 		"property_state_trend", "property_state_trend_dirty", "property_state_trend_end", "property_state_trend_mark",
 		"event_type", "event", "log_line", "alarm", "alarm_snooze", "severity_level", "component_event_rule", "component_event_rule_state", "component_event_rule_live", "component_event_due", "evaluation_partition_pass", "health_recompute_due", "alarm_root_recheck_due",
+		// Each change to an owner's health, kept for as long as the owner exists
+		// (#4170).
+		"health_transition",
 		// The switch to health from alarms alone (#3656): one row, kept only on
 		// an install upgraded from health worked out from slots.
 		"system_health_switch",
@@ -91,6 +98,9 @@ var Subsystems = []Cluster{
 		// The port type catalog (#3808): what a component's port can be and
 		// the protocols it may carry. A port itself is a row of a table read.
 		"port_type",
+		// The connection catalog (#3752): the kinds of connection, what each is
+		// made of and the protocols it carries.
+		"connection_medium", "connection_protocol", "connection_kind", "connection_kind_protocol",
 		// Whether each record a service has named is still in its list (#3633):
 		// what was last written for each owner and service, the services whose
 		// records can go missing with time, and when that pass last ran.

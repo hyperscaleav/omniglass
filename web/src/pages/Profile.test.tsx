@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, screen, waitFor } from "../testing/render";
+const h = vi.hoisted(() => ({ acting: null as { target: string; mode: string } | null }));
+vi.mock("../lib/impersonation", async (load) => ({ ...(await load<object>()), actingAs: () => h.acting }));
+
 import Profile from "./Profile";
 import { type Me } from "../lib/auth";
 import { answerConfirms } from "../lib/confirm.testkit";
@@ -71,11 +74,14 @@ describe("Profile avatar", () => {
   });
 });
 
-// A read-only session (the guest login on a public lab, #3236) can change
-// nothing, so its page offers no write. The server reports it on /auth/me; a
-// normal user's page keeps every action.
+// A read-only session (#3236, #4252) can change nothing, so its page shows its
+// writes grey, each saying why. The server reports it on /auth/me; a normal user's
+// page keeps every action.
 describe("Profile on a read-only session", () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    h.acting = null;
+  });
 
   const guestMe = (): Me => ({
     user: { id: "u-guest", kind: "person" },
@@ -85,18 +91,36 @@ describe("Profile on a read-only session", () => {
     read_only: true,
   });
   const writes = ["Save profile", "Change password", "Upload", "Create token"];
+  const session = { id: "s1", kind: "session", prefix: "aaa", created_at: "2026-07-13T00:00:00Z", expires_at: "2026-07-13T12:00:00Z", current: false };
 
-  it("offers no Save, Upload, Change password or token action", async () => {
-    await mount(false, undefined, { "/auth/me": guestMe() });
-    expect(await screen.findByDisplayValue("Guest")).toBeTruthy();
-    for (const name of writes) expect(screen.queryByRole("button", { name })).toBeNull();
-    expect(screen.queryByRole("button", { name: /revoke|sign out/i })).toBeNull();
-    expect((screen.getByLabelText("Label") as HTMLInputElement).disabled).toBe(true);
-  });
+  for (const [who, reason] of [
+    ["a guest", "Read-only: a guest cannot change anything"],
+    ["a View as session", "Read-only while you view as ada"],
+  ]) {
+    it(`greys every write for ${who}, and sends none`, async () => {
+      h.acting = who === "a guest" ? null : { target: "ada", mode: "view_as" };
+      const { server, container } = await mount(false, undefined, { "/auth/me": guestMe(), "/auth/me/sessions": { sessions: [session] } });
+      expect(await screen.findByDisplayValue("Guest")).toBeTruthy();
+      for (const name of [...writes, "Revoke"]) {
+        const button = screen.getByRole("button", { name });
+        expect(button.getAttribute("aria-disabled"), name).toBe("true");
+        expect(button.getAttribute("aria-description"), name).toBe(reason);
+        // Reachable by the keyboard, unlike a natively disabled button.
+        expect((button as HTMLButtonElement).disabled, name).toBe(false);
+        expect(button.tabIndex, name).toBe(0);
+        fireEvent.click(button);
+      }
+      fireEvent.submit(container.querySelector("form")!);
+      fireEvent.change(container.querySelector("input[type=file]")!);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(server.calls.filter((c) => c.method !== "GET")).toEqual([]);
+      expect((screen.getByLabelText("Label") as HTMLInputElement).disabled).toBe(true);
+    });
+  }
 
   it("keeps every action for a normal user", async () => {
     await mount(false);
-    for (const name of writes) expect(await screen.findByRole("button", { name })).toBeTruthy();
+    for (const name of writes) expect((await screen.findByRole("button", { name })).getAttribute("aria-disabled")).toBeNull();
   });
 });
 

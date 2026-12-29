@@ -170,13 +170,13 @@ export default function ValueDrawer(p: ValueDrawerProps): JSX.Element {
           <Show when={focus()?.origin}>{(o) => <p data-testid="drawer-source" class="text-xs text-base-content/80">{nameLinked(o().summary, o())}</p>}</Show>
           <div class="flex flex-wrap items-center gap-2">
             <Show when={focus()?.instance && row().instances.length > 0}>
-              <Button size="xs" intent="quiet" onClick={() => p.onFocus(undefined)}>All {noun().many}</Button>
+              <Button reads size="xs" intent="quiet" onClick={() => p.onFocus(undefined)}>All {noun().many}</Button>
             </Show>
             <Show when={p.canAlarm && p.componentId}>
               <Button size="xs" intent="quiet" onClick={() => navigate(alarmOnThisHref(row().key, p.componentId))}>Alarm on this</Button>
             </Show>
             <Show when={p.onTimeline}>
-              {(go) => <Button size="xs" intent="quiet" onClick={go()}>Show on Timeline</Button>}
+              {(go) => <Button reads size="xs" intent="quiet" onClick={go()}>Show on Timeline</Button>}
             </Show>
             <Show when={many() && metric()}>
               <SegmentedControl
@@ -201,7 +201,7 @@ export default function ValueDrawer(p: ValueDrawerProps): JSX.Element {
           <Show when={!q.isError} fallback={
             <div role="alert" class="alert alert-error alert-soft flex items-center justify-between gap-2 py-1 text-xs">
               <span>The history did not load.</span>
-              <Button size="xs" intent="quiet" onClick={() => { forgetValueDrawer(p.owner, p.id, row().key, row().lane, range()); q.refetch(); }}>Retry</Button>
+              <Button reads size="xs" intent="quiet" onClick={() => { forgetValueDrawer(p.owner, p.id, row().key, row().lane, range()); q.refetch(); }}>Retry</Button>
             </div>
           }>
             <Show when={metric()}>
@@ -324,7 +324,7 @@ export default function ValueDrawer(p: ValueDrawerProps): JSX.Element {
           </table>
           <Show when={total() > shown()}>
             <span>
-              <Button size="xs" intent="quiet" onClick={() => setShown(shown() + HISTORY_PAGE)}>
+              <Button reads size="xs" intent="quiet" onClick={() => setShown(shown() + HISTORY_PAGE)}>
                 Show {Math.min(HISTORY_PAGE, total() - shown())} more of {fmtCount(total())}
               </Button>
             </span>

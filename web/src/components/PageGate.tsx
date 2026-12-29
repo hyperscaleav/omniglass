@@ -35,7 +35,7 @@ export default function PageGate(props: {
             <div role="alert" class="alert alert-error alert-soft text-sm">
               <span class="flex-1">{props.section} could not be loaded.</span>
               <Show when={props.query.refetch}>
-                <Button size="xs" onClick={() => props.query.refetch?.()}>Retry</Button>
+                <Button reads size="xs" onClick={() => props.query.refetch?.()}>Retry</Button>
               </Show>
             </div>
           }
