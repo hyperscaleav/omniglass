@@ -2,7 +2,7 @@
 title: "A run that failed fails its command"
 date: 2026-12-29
 status: Accepted
-summary: "An execution error fails any command at once, whatever its value reads, because a matching reading says nothing about a run that failed. The one exception is a command whose answer was lost: nobody knows whether it ran, so what is observed still decides it."
+summary: "A command fails at once, whatever its value reads, when we know it did not run or the component said no. When nobody can know (no answer, a redirect, a 502 or 504, an oversize success, a repeat delivery the outpost does not remember, or an outpost too old to say), what is observed still decides it."
 refs: [4253, 2877, 1630]
 ---
 
