@@ -142,7 +142,10 @@ export default function Button(props: {
         class={cls()}
         onClick={(e: MouseEvent) => {
           if (off()) {
+            // Nothing at all, as a natively disabled button: not the form, nor
+            // the row it sits in.
             e.preventDefault();
+            e.stopPropagation();
             return;
           }
           props.onClick?.(e);

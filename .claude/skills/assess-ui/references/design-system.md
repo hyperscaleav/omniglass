@@ -286,7 +286,8 @@ an operator page.
   alone, with no column header row above it. A create form opens on Label, then the derived Name
   (`IdentityFields`, which owns both fields and their hints), then the kind-specific fields;
   `catalog_create_order.test.tsx` fails a catalog page that opens on anything else.
-- **A read-only row draws a note, never dead buttons.** The footer is `PanelFooter`: destructive at
+- **A read-only row draws a note, never dead buttons.** (A read-only session is another thing: see
+  [below](#a-read-only-session-greys-what-changes-something).) The footer is `PanelFooter`: destructive at
   the left, the primary at the right. A locked official row replaces both with one note, "Official,
   read-only"; a kind whose API has no write route (secret types, templates) draws no write button
   at all and says why in one line. `catalog_readonly.test.tsx` reads "has a write route" from the
@@ -374,6 +375,31 @@ color lives in the tokens, not the markup. A `style-guard` test scans the source
 build on **any** raw daisyUI color/emphasis button class (`btn-primary`, `btn-ghost`, `btn-outline`,
 `btn-soft`, `btn-error`, `btn-success`, `btn-warning`, and the rest), so the vocabulary cannot drift
 back to one-off styling.
+
+### A read-only session greys what changes something
+
+A guest and a View as session can change nothing (`read_only` on `GET /auth/me`, #4252). One rule in
+`web/src/lib/read_only.ts` covers both, and the shared controls apply it, so a page writes no check:
+
+- **`can(...)` decides which buttons show. The session decides which are grey.** Never test for View
+  as or a guest in a page.
+- **A control changes something unless you say it reads.** `Button` greys by default. Mark it `reads`
+  when it cancels, closes, retries a read, pages, filters, copies, opens or previews. The same prop is
+  on a `Menu` item, `ConfirmDialog`, a toast's action and the form and blade action slots.
+  A `Popover` that holds only changes takes `changes`.
+- **`reads` follows the server.** A `POST` the server lets a guest send is a read. One it refuses is
+  not, even when it only checks something.
+- **Grey is not gone.** The button stays in the tab order as `aria-disabled`, its tooltip ends with the
+  reason, and `aria-description` gives a screen reader the same words. Pressing it does nothing.
+- **An open form keeps its typing.** Its save turns grey, Enter sends nothing, and Cancel and Discard
+  work. A form that only reads (a sign-in, a time range) says `data-reads`.
+- **Anything that is not a shared control** (a key, a drop, a file input, a select that saves) wraps its
+  handler in `changing(...)`. A button with no button look is `<Button intent="bare">`, never a raw
+  `<button>`.
+
+`read-only-guard.test.ts` follows each handler to the request it sends, and fails a `reads` control, a
+raw element or a key handler that reaches a write. It also counts raw `<button>`s by file, so a new
+one is a choice. `web/e2e/read-only.spec.ts` checks the hover and the focus in a real browser.
 
 The primary button (and every other primary-filled surface: solid badges, selected chips, avatars)
 is the **bright brand teal** with a dark ink foreground, driven by the theme's own `--color-primary`

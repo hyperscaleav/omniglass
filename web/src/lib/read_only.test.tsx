@@ -41,7 +41,8 @@ describe.each(SESSIONS)("a read-only session: $who", (session) => {
 
   it("greys a Button, keeps it in the tab order, says why on focus, and does nothing", async () => {
     const pressed = vi.fn();
-    render(() => <Button title="Clear this alarm" onClick={pressed}>Clear</Button>);
+    const row = vi.fn();
+    render(() => <div onClick={row}><Button title="Clear this alarm" onClick={pressed}>Clear</Button></div>);
     const b = screen.getByRole("button", { name: "Clear" }) as HTMLButtonElement;
     grey(b, session.reason);
     expect(b.disabled).toBe(false);
@@ -50,6 +51,7 @@ describe.each(SESSIONS)("a read-only session: $who", (session) => {
     expect((await screen.findByRole("tooltip")).textContent).toBe(`Clear this alarm. ${session.reason}`);
     fireEvent.click(b);
     expect(pressed).not.toHaveBeenCalled();
+    expect(row, "the row it sits in opens nothing either").not.toHaveBeenCalled();
   });
 
   it("leaves a Button that reads alone", () => {
