@@ -144,8 +144,9 @@ What you staged stays until you press **Save** or **Cancel** or close the panel,
 browser tabs or someone else changes the same user or group in the meantime. The panel shows your changes on top of the grants as
 they are now: a grant you staged that someone else has already given shows as granted, and one you marked
 for removal that is already gone leaves the list. **Save** sends what is left, and if the server refuses a
-change it says why and the panel stays open. A group's members and identity provider groups work the
-same way.
+change it says why and the panel stays open. If part of the save got through, it also says which
+part, reads the grants again, and the next **Save** sends only the rest. A group's members and
+identity provider groups work the same way.
 
 A scope targets the entity by its internal id, so a grant survives a rename of that entity. One rule
 the server always holds: the **last owner grant cannot be revoked**, so the platform can never be

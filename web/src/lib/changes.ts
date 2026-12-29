@@ -28,3 +28,12 @@ function sameValue(a: unknown, b: unknown): boolean {
   const keys = Object.keys(x);
   return keys.length === Object.keys(y).length && keys.every((k) => k in y && sameValue(x[k], y[k]));
 }
+
+// landedOf is the part of a save that failed which the record, read again, now
+// holds as sent: it landed, so the form compares with it from here on. This
+// covers a write whose answer was lost.
+export function landedOf<T extends object>(tried: Partial<T>, now: T): Partial<T> {
+  const out: Partial<T> = {};
+  for (const k of Object.keys(tried) as (keyof T)[]) if (sameValue(tried[k], now[k])) out[k] = tried[k];
+  return out;
+}

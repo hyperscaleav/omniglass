@@ -1,4 +1,6 @@
 import { Show, createMemo, createSignal } from "solid-js";
+import { createSaveRun } from "../lib/leave_guard";
+import { NoAnswerError } from "../api/client";
 import type { JSX } from "@solidjs/web";
 import Button from "./Button";
 import Picker, { type PickerOption } from "./ui/Picker";
@@ -9,7 +11,6 @@ import { applyMembershipSteps, planSystemMove, type Member } from "../lib/member
 import { componentSlots } from "../lib/child_slots";
 import { systemSlots, systemSlotsQuery, staffingLabel } from "../lib/system_slots";
 import { useRead } from "../lib/read";
-import { describeError } from "../lib/format";
 import { entityLabel } from "../lib/entities";
 
 // MoveEntity (#1804): "Move to...", the explicit relocation of a component or a
@@ -104,19 +105,24 @@ export default function MoveEntity(props: {
     return hit ? hit.label : v;
   };
 
+  // The system a move is leaving, kept over a refused try (#4184).
+  let leaving: string | undefined;
+
   async function run() {
     const to = dest();
     if (to === null || busy()) return;
     setBusy(true);
     setErr(null);
+    const sent = createSaveRun();
     try {
       const where = to === ROOT ? (mode() === "place" ? "no location" : "the top level") : labelOf(to);
       if (mode() === "system") {
         // The slots the component holds where it is leaving, read fresh: a held
         // slot refuses the leave, and a stale list would fail it halfway.
-        const from = fromSystem();
+        const from = (leaving ??= fromSystem());
         const held = from ? (componentSlots(await systemSlots(from)).filter((s) => (s.assigned_to ?? []).length > 0 && heldBy(s, props.members ?? [])).map((s) => s.name)) : [];
-        await applyMembershipSteps(props.id, planSystemMove({ members: props.members ?? [], to, toSlot: slot() ?? undefined, fromSlots: held }));
+        await applyMembershipSteps(props.id, planSystemMove({ members: props.members ?? [], to, from: from || undefined, toSlot: slot() ?? undefined, fromSlots: held }), (write) => sent.step(write, "the move"));
+        leaving = undefined;
       } else {
         const body = mode() === "place" ? { location: to === ROOT ? "" : to } : { parent: to === ROOT ? "" : to };
         if (props.kind === "component") await moveComponent(props.id, body);
@@ -128,7 +134,9 @@ export default function MoveEntity(props: {
       await props.onMoved();
     } catch (e) {
       // In place: the panel stays open under the choice the server refused.
-      setErr(describeError(e));
+      setErr(sent.why(e));
+      // Part of it is stored, or may be: show what is.
+      if (sent.landed() || e instanceof NoAnswerError) await props.onMoved();
     } finally {
       setBusy(false);
     }
@@ -166,7 +174,7 @@ export default function MoveEntity(props: {
           <Show when={err()}>{(m) => <p role="alert" class="text-sm text-error">{m()}</p>}</Show>
           <span class="flex gap-2">
             <Button intent="action" size="sm" loading={busy()} disabled={dest() === null} onClick={() => void run()}>Move</Button>
-            <Button size="sm" onClick={() => { setOpen(false); reset(); }}>Cancel</Button>
+            <Button size="sm" onClick={() => { leaving = undefined; setOpen(false); reset(); }}>Cancel</Button>
           </span>
         </div>
       </Show>

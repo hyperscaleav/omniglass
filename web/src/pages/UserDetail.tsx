@@ -1,5 +1,5 @@
 import { entityLabel } from "../lib/entities";
-import { changedFields, hasChanges } from "../lib/changes";
+import { changedFields, hasChanges, landedOf } from "../lib/changes";
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { query, useSearchParams } from "@solidjs/router";
@@ -186,20 +186,23 @@ export function UserDetail(props: { id: string }) {
     },
     save: async (step) => {
       setActErr(null);
+      const wire = (f: typeof opened) => ({ username: f.username.trim(), label: f.label.trim(), email: f.email.trim() });
+      const patch: UpdateUser = p()?.person ? changedFields(wire(opened), wire({ username: username(), label: label(), email: email() })) : {};
+      // The word on screen for each field.
+      const said: Record<string, string> = { username: "the username", label: "the name", email: "the email" };
       try {
-        if (p()?.person) {
-          const wire = (f: typeof opened) => ({ username: f.username.trim(), label: f.label.trim(), email: f.email.trim() });
-          const patch: UpdateUser = changedFields(wire(opened), wire({ username: username(), label: label(), email: email() }));
-          if (hasChanges(patch)) await step(updateUser(props.id, patch));
-          // What landed is what a retry compares with, should the grants fail.
-          Object.assign(opened, patch);
-        }
+        if (hasChanges(patch)) await step(updateUser(props.id, patch), Object.keys(patch).map((k) => said[k]));
+        // What landed is what a retry compares with, should the grants fail.
+        Object.assign(opened, patch);
         await grantCommit(step);
-        await revalidated(USERS_KEY);
       } catch (e) {
-        setActErr(describeError(e));
+        // Show what is stored now. The slot says why beside Save (SaveError).
+        await revalidated(USERS_KEY);
+        const h = p()?.person;
+        Object.assign(opened, landedOf(patch as Partial<typeof opened>, { username: h?.username ?? "", label: h?.label ?? "", email: h?.email ?? "" }));
         throw e; // keep edit mode open for a retry
       }
+      await revalidated(USERS_KEY);
     },
     cancel: () => {
       setActErr(null);
@@ -604,7 +607,7 @@ function IdentityLinksSection(props: { id: string; linkable: boolean }) {
 // mode shows chips only (canGrant / canRevoke gated on `editing`); edit mode goes
 // live and binds its commit up so the blade's Save applies the grant diff. Inherited
 // grants (from a group) render read-only below in both modes and drill to the group.
-function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; canRevoke: boolean; onBind: (h: { commit: () => Promise<void>; cancel: () => void; dirty: () => boolean }) => void }) {
+function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; canRevoke: boolean; onBind: (h: { commit: (step?: Step) => Promise<void>; cancel: () => void; dirty: () => boolean }) => void }) {
   const blades = useBlades();
   const needTrees = () => props.canGrant || props.canRevoke;
   const roles = useRead(rolesQuery, () => props.canGrant && ([] as const));
@@ -632,14 +635,15 @@ function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; c
     return list.map((e) => ({ id: e.id, value: e.id, label: e.name, parentId: e.parent, rank: 0 }));
   };
 
-  async function onSave(diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step) {
+  async function onSave(diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step, landed: (g: GrantRef) => void) {
     for (const a of diff.adds) {
-      await step(createGrant(props.user.id, { role: a.role, scope_kind: a.scope_kind, scope_id: a.scope_kind === "all" ? undefined : a.scope_id, scope_op: a.scope_kind === "all" ? undefined : a.scope_op }));
+      await step(createGrant(props.user.id, { role: a.role, scope_kind: a.scope_kind, scope_id: a.scope_kind === "all" ? undefined : a.scope_id, scope_op: a.scope_kind === "all" ? undefined : a.scope_op }), "the grants");
+      landed(a);
     }
     for (const r of diff.removes) {
-      await step(revokeGrant(props.user.id, r.id));
+      await step(revokeGrant(props.user.id, r.id), "the grants");
+      landed(r);
     }
-    await revalidated(USERS_KEY);
   }
 
   return (
@@ -653,6 +657,7 @@ function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; c
         canGrant={props.editing && props.canGrant}
         canRevoke={props.editing && props.canRevoke}
         onSave={onSave}
+        reread={() => revalidated(USERS_KEY)}
         emptyText="No grants yet. This user can sign in but has no permissions."
         bind={props.onBind}
       />

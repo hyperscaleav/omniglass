@@ -139,13 +139,15 @@ export function planMembershipChanges(current: Member[], wantPrimary: string | u
 // primary are not touched: a shared component that serves two rooms and is moved
 // out of one keeps the other. `fromSlots` are the slots the component fills in
 // the system it leaves, read by the caller from that system.
-export function planSystemMove(a: { members: Member[]; to: string; toSlot?: string; fromSlots: string[] }): MembershipStep[] {
-  const from = a.members.find((m) => m.primary)?.system_id ?? "";
+// `from` names the system being left when a refused move is tried again: by then
+// the destination may already be the primary.
+export function planSystemMove(a: { members: Member[]; to: string; from?: string; toSlot?: string; fromSlots: string[] }): MembershipStep[] {
+  const from = a.from ?? a.members.find((m) => m.primary)?.system_id ?? "";
   const steps: MembershipStep[] = [];
   if (a.toSlot) steps.push({ op: "assign", system: a.to, slot: a.toSlot });
   else if (!a.members.some((m) => m.system_id === a.to)) steps.push({ op: "add", system: a.to });
   steps.push({ op: "setPrimary", system: a.to });
-  if (from && from !== a.to) {
+  if (from && from !== a.to && a.members.some((m) => m.system_id === from)) {
     for (const slot of a.fromSlots) steps.push({ op: "unassign", system: from, slot });
     steps.push({ op: "remove", system: from });
   }

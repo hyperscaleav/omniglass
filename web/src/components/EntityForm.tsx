@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, flush } from "solid-js";
-import { changedFields, hasChanges } from "../lib/changes";
+import { changedFields, hasChanges, landedOf } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { revalidate } from "@solidjs/router";
 import { revalidated, useRead } from "../lib/read";
@@ -25,7 +25,7 @@ import { entityLabel } from "../lib/entities";
 import { systemsQuery, updateSystem, renameSystem, checkSystemRename, type NameCheck } from "../lib/systems";
 import { fleetViewQuery } from "../lib/fleet";
 import { SYSTEM_SLOTS_PREFIX } from "../lib/system_slots";
-import { MEMBERSHIP_KEYS, applyMembershipSteps, bindableSystemNodes, componentSystemsQuery, planMembershipChanges } from "../lib/members";
+import { MEMBERSHIP_KEYS, applyMembershipSteps, bindableSystemNodes, componentSystemsQuery, planMembershipChanges, type MembershipStep } from "../lib/members";
 import { locationsQuery, updateLocation, moveLocation, renameLocation, checkLocationRename } from "../lib/locations";
 import { componentsQuery, updateComponent, renameComponent, resetComponentName, checkComponentRename } from "../lib/components";
 import { standardsQuery } from "../lib/standards";
@@ -238,7 +238,25 @@ export default function EntityForm(props: {
     JSON.stringify([pen.overridden(), pen.value(), name(), standard(), systemType(), locationType(), parentName(), stagedPrimary(), [...removedMembers()].sort(), [...addedMembers()].sort()]);
   let seeded = "";
   // The fields as the form opened, which a save compares with (#4182).
-  let opened = { name: "", label: "", standard_id: "", system_type_id: "", location_type: "" };
+  const fieldsOf = (rec: Record<string, unknown>) => ({
+    name: rec.name as string,
+    // What the label pen reads just after seeding: "" while the platform holds it.
+    label: rec.label_generated ? "" : ((rec.label as string) ?? ""),
+    standard_id: (rec.standard as string) ?? "",
+    system_type_id: (rec.system_type as string) ?? "",
+    location_type: (rec.location_type as string) ?? "",
+    parent: (rec.parent_id as string) ?? "",
+  });
+  let opened = fieldsOf({});
+  // What the server has taken of a staged membership change is unstaged.
+  const forget = (s: MembershipStep) => {
+    const without = (set: ReadonlySet<string>) => new Set([...set].filter((id) => id !== s.system));
+    if (s.op === "add") setAddedMembers(without);
+    else if (s.op === "remove") {
+      setRemovedMembers(without);
+      if (primaryDraft() === "") setPrimaryDraft(undefined);
+    } else if (s.op === "setPrimary") setPrimaryDraft(undefined);
+  };
 
   // Everything a write to this entity can have changed: the kind's list, the
   // fleet view, and for a component both ends of the membership relation (the
@@ -294,14 +312,7 @@ export default function EntityForm(props: {
       seedLabelPen(pen, r);
       setName(r.name);
       const rec = row()!;
-      opened = {
-        name: r.name,
-        // What the label pen reads just after seeding: "" while the platform holds it.
-        label: r.label_generated ? "" : (r.label ?? ""),
-        standard_id: (rec.standard as string) ?? "",
-        system_type_id: (rec.system_type as string) ?? "",
-        location_type: (rec.location_type as string) ?? "",
-      };
+      opened = fieldsOf(rec);
       if (props.kind === "system") {
         setStandard((rec.standard as string) ?? "");
         setSystemType((rec.system_type as string) ?? "");
@@ -313,9 +324,8 @@ export default function EntityForm(props: {
       }
       if (props.kind === "location") {
         setLocationType((rec.location_type as string) ?? "");
-        const parentID = (rec.parent_id as string) ?? "";
-        setParentName(parentID);
-        setInitialParent(parentID);
+        setParentName(opened.parent);
+        setInitialParent(opened.parent);
       }
       // The drafts above only read back once the writes land.
       flush();
@@ -325,55 +335,86 @@ export default function EntityForm(props: {
       setErr(null);
       const r = raw();
       if (!r) return;
-      const renamed = canRename() && name().trim() !== opened.name;
-      const moved = props.kind === "location" && canMove() && parentName() !== initialParent();
+      const wanted = name().trim();
+      // Not again when the row already reads it: a lost answer may have saved.
+      const renamed = canRename() && wanted !== opened.name && wanted !== r.name;
+      const parent = parentName();
+      const moved = props.kind === "location" && canMove() && parent !== initialParent() && parent !== ((row()!.parent_id as string) ?? "");
+      // Addressed by uuid throughout (#627): a duplicate name in another
+      // placement is legal, and the route carries the id a rename never moves.
+      const update = (props.kind === "system" ? updateSystem : props.kind === "location" ? updateLocation : updateComponent) as (id: string, body: object) => Promise<unknown>;
+      const rewrite: (id: string, to: string) => Promise<unknown> = props.kind === "system" ? renameSystem : props.kind === "location" ? renameLocation : renameComponent;
+      const said: Record<string, string> = { label: "the label", standard_id: "the standard", system_type_id: "the type", location_type: "the type" };
+      const tried: Partial<typeof opened> = {};
+      const done: (() => void)[] = [];
+      const patch = async (changed: Partial<typeof opened>) => {
+        if (!hasChanges(changed)) return;
+        Object.assign(tried, changed);
+        await step(update(r.id, changed), Object.keys(changed).map((k) => said[k]));
+        // What landed is what a retry compares with, should a later step fail.
+        Object.assign(opened, changed);
+      };
+      const rename = async () => {
+        if (!renamed) return;
+        tried.name = wanted;
+        await step(rewrite(r.id, wanted), "the new name");
+        opened.name = wanted;
+      };
+      let ok = false;
       try {
-        // Addressed by uuid throughout (#627): a duplicate name in another
-        // placement is legal, and the route carries the id a rename never moves.
+        // The rename goes first, so a refused name leaves the rest as it was
+        // (#4184). A location's type and move come before it: they decide which
+        // names are taken where it lands.
         if (props.kind === "system") {
-          const changed = changedFields(
+          await rename();
+          await patch(changedFields(
             { label: opened.label, standard_id: opened.standard_id, system_type_id: opened.system_type_id },
             { label: pen.value(), standard_id: standard(), system_type_id: systemType() },
-          );
-          if (hasChanges(changed)) await step(updateSystem(r.id, changed));
-          // What landed is what a retry compares with, should a later step fail.
-          Object.assign(opened, changed);
+          ));
         } else if (props.kind === "location") {
-          const changed = changedFields({ label: opened.label, location_type: opened.location_type }, { label: pen.value(), location_type: locationType() });
-          if (hasChanges(changed)) await step(updateLocation(r.id, changed));
-          Object.assign(opened, changed);
+          // With a new name in hand the label waits for it.
+          const first = renamed ? [] : (["label"] as const);
+          await patch(changedFields(
+            { location_type: opened.location_type, ...(first.length ? { label: opened.label } : {}) },
+            { location_type: locationType(), ...(first.length ? { label: pen.value() } : {}) },
+          ));
           // The move posts the parent's uuid (#627): the API dual-accepts, and
           // a name would 409 on the legal duplicate.
           if (moved) {
-            await step(moveLocation(r.id, parentName()));
-            setInitialParent(parentName());
+            tried.parent = parent;
+            await step(moveLocation(r.id, parent), "the new parent");
+            setInitialParent(parent);
           }
+          await rename();
+          await patch(changedFields({ label: opened.label }, { label: pen.value() }));
         } else {
-          const changed = changedFields({ label: opened.label }, { label: pen.value() });
-          if (hasChanges(changed)) await step(updateComponent(r.id, changed));
-          Object.assign(opened, changed);
-          // Membership is its own verb, not a field on the patch. After the
-          // update, before the rename: addressed by uuid, so the rename moving
-          // the name changes nothing here, and a refusal keeps the face open.
+          await rename();
+          await patch(changedFields({ label: opened.label }, { label: pen.value() }));
+          // Membership is its own verb, not a field on the patch.
           if (mayWriteMembership()) {
-            await applyMembershipSteps(r.id, planMembershipChanges(memberList(), primaryDraft(), removedMembers(), addedMembers()), step);
+            for (const s of planMembershipChanges(memberList(), primaryDraft(), removedMembers(), addedMembers())) {
+              await applyMembershipSteps(r.id, [s], (write) => step(write, "the systems"));
+              done.push(() => forget(s));
+            }
           }
         }
-        if (renamed) {
-          if (props.kind === "system") await step(renameSystem(r.id, name().trim()));
-          else if (props.kind === "location") await step(renameLocation(r.id, name().trim()));
-          else await step(renameComponent(r.id, name().trim()));
-        }
-      } catch (e) {
-        // The slot records the reason and the host shows it beside Save
-        // (SaveError), where the operator is, not at the top of the form.
-        throw e; // keep the slot editing so the operator can retry
+        ok = true;
       } finally {
         // The kind's list AND the fleet view: Explore's cards, the blade's own
         // title and the workspace header all read the view, so refreshing the
         // list alone left the old label, name or placement drawn behind a form
-        // that had just saved the new one.
+        // that had just saved the new one. A refused save reads them too: what
+        // landed before the refusal is what the page must show.
         await refresh();
+        done.forEach((f) => f());
+        // The slot records why and the host shows it beside Save (SaveError),
+        // where the operator is, and the face stays in edit for a retry.
+        const now = row();
+        if (!ok && now) {
+          const landed = landedOf(tried, fieldsOf(now));
+          Object.assign(opened, landed);
+          if (landed.parent !== undefined) setInitialParent(landed.parent);
+        }
       }
     },
     destructive: props.destructive,

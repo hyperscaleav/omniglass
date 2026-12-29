@@ -93,6 +93,10 @@ A side panel (a new or edit form, say) that holds something you typed and have n
 **Keep editing** takes you back; **Discard** closes it. A panel with nothing typed closes at once,
 and so does the form's own **Cancel**.
 
+When the server refuses part of a save, the rest is stored. The form says which part was saved
+beside **Save** (**Saved the new name, but the server refused the label**, then why), shows what is
+stored now, and the next **Save** sends only what is left. **Cancel** does not undo what was saved.
+
 A blade and the **Configure** tab ask too, with **Discard your unsaved changes?**: a blade before
 you close it, and Configure before you follow a link, go back, reload or switch tab. A change you picked
 and did not type counts too: a role grant, a member, a tag value, a checkbox or a menu choice. While a save
@@ -291,9 +295,10 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   and the **restore** arrow beside an edited one hands it back, so the platform relabels the row from
   its rule when you save. Clearing the field does the same thing.
 - **Renaming is a separate act from an update, and separately granted.** It is its own call,
-  `<resource>:rename` rather than `<resource>:update`, and **Save** patches the other fields first
-  and sends the rename last: an operator holding update but not rename keeps the rest of the edit
-  and leaves the name where it was ([ADR-0076](/developer/architecture/decisions/adr-0076/)). A **group**'s name is
+  `<resource>:rename` rather than `<resource>:update`, and **Save** sends a new name before the
+  label, so a name the server refuses leaves the label as it was. An operator holding update but not
+  rename edits the rest and leaves the name where it was
+  ([ADR-0076](/developer/architecture/decisions/adr-0076/)). A **group**'s name is
   read-only in the console and moves from the API or the CLI. Renaming changes the entity's URL, so
   bookmarks, runbooks, and integration config holding the old name stop resolving. Nothing inside
   Omniglass breaks: every reference holds the entity's `id`, so its tags, grants, alarms, and

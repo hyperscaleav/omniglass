@@ -249,7 +249,7 @@ describe("the one form, editing", () => {
     expect(within(form).getByText(/Renaming needs the rename permission/)).toBeTruthy();
   });
 
-  it("saves in the ruled order, update then move then rename, all addressed by uuid", async () => {
+  it("saves in the ruled order, move then rename then update, all addressed by uuid", async () => {
     const { slot } = await mount("location", uuidFor("ef-room"));
     const form = await screen.findByTestId("entity-form");
     slot().begin();
@@ -264,9 +264,9 @@ describe("the one form, editing", () => {
     fireEvent.input(within(form).getByLabelText("Label"), { target: { value: "Huddle 2" } });
     await slot().save();
     expect(calls).toEqual([
-      `update:${uuidFor("ef-room")}`,
       `move:${uuidFor("ef-room")}:${uuidFor("ef-hq")}`,
       `rename:${uuidFor("ef-room")}:huddle-2`,
+      `update:${uuidFor("ef-room")}`,
     ]);
     expect(slot().editing()).toBe(false);
   });
@@ -1139,5 +1139,115 @@ describe("a save that lands in part (#4182)", () => {
     fireEvent.input(label, { target: { value: "Huddle Room" } });
     await slot().save();
     expect(bodies).toEqual([{ label: "B" }, { label: "Huddle Room" }]);
+  });
+});
+
+describe("a save that is refused part way (#4184)", () => {
+  const ID = uuidFor("rs-comp");
+  type Row = { name: string; label: string; taken: Set<string>; refuseLabel: boolean; loseRename: boolean };
+
+  // A component the fake server keeps: what it accepts, the next read shows.
+  async function face(over: Partial<Row> = {}) {
+    const row: Row = { name: "mic", label: "Before", taken: new Set(["spare"]), refuseLabel: false, loseRename: false, ...over };
+    const conflict = (detail: string) => reply({ title: "Conflict", status: 409, detail }, 409);
+    const server = serve({
+      ...panels,
+      "/auth/me": owner,
+      "/components": () => ({ components: [{ id: ID, name: row.name, label: row.label, product: "generic-device", actions: ["create", "update", "delete"] }] }),
+      "/components/{name}/memberships": { memberships: [] },
+      "/systems": { systems: [] },
+      "/locations": { locations: [] },
+      "/products": { products: [] },
+      "/tags": { tags: [] },
+      "PATCH /components/{name}": (req: Req) => {
+        if (row.refuseLabel) return conflict("that label is taken");
+        row.label = (req.body as { label: string }).label;
+        return {};
+      },
+      "POST /components/{name}:rename": (req: Req) => {
+        const to = (req.body as { name: string }).name;
+        if (row.taken.has(to)) return conflict("component name already exists");
+        row.name = to;
+        if (row.loseRename) {
+          row.loseRename = false;
+          throw new TypeError("network error");
+        }
+        return {};
+      },
+    });
+    window.history.pushState({}, "", "/x");
+    let slot!: BladeEdit;
+    render(() => {
+      slot = createEditSlot();
+      return <BladesContext value={createBladeController()}><SignedIn><EntityForm kind="component" id={ID} slot={slot} host="page" /></SignedIn></BladesContext>;
+    });
+    await server.settle();
+    const form = await screen.findByTestId("entity-form");
+    slot.begin();
+    flush();
+    const type = (field: "name" | "label", value: string) =>
+      fireEvent.input(field === "label" ? within(form).getByLabelText("Label") : within(form).getByDisplayValue(typed), { target: { value } });
+    let typed = row.name;
+    const rename = (value: string) => { type("name", value); typed = value; };
+    const save = async () => {
+      await slot.save().catch(() => {});
+      await server.settle();
+    };
+    const writes = () => server.calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${JSON.stringify(c.body)}`);
+    return { row, server, slot: () => slot, rename, relabel: (v: string) => type("label", v), save, writes };
+  }
+
+  it("leaves the label as it was when the rename is refused", async () => {
+    const f = await face();
+    f.relabel("After");
+    f.rename("spare");
+    await f.save();
+    expect(f.writes()).toEqual(['POST {"name":"spare"}']);
+    expect(f.row.label).toBe("Before");
+    expect(f.slot().saveError()).toBe("component name already exists");
+    f.slot().cancel();
+    expect(f.row.label).toBe("Before");
+  });
+
+  it("says the name was saved when the label is then refused, and sends only the label next", async () => {
+    const f = await face({ refuseLabel: true });
+    f.relabel("After");
+    f.rename("desk-mic");
+    await f.save();
+    expect(f.slot().saveError()).toBe("Saved the new name, but the server refused the label: that label is taken");
+    f.row.refuseLabel = false;
+    f.server.calls.length = 0;
+    await f.save();
+    expect(f.writes()).toEqual(['PATCH {"label":"After"}']);
+    expect(f.slot().editing()).toBe(false);
+  });
+
+  it("does not rename again when the answer to the rename was lost", async () => {
+    const f = await face({ loseRename: true });
+    f.relabel("After");
+    f.rename("desk-mic");
+    await f.save();
+    f.server.calls.length = 0;
+    await f.save();
+    expect(f.writes()).toEqual(['PATCH {"label":"After"}']);
+    expect(f.slot().editing()).toBe(false);
+  });
+
+  it("renames back when the old name is typed again after a lost answer", async () => {
+    const f = await face({ loseRename: true });
+    f.rename("desk-mic");
+    await f.save();
+    f.rename("mic");
+    await f.save();
+    expect(f.row.name).toBe("mic");
+  });
+
+  // The properties panel saves before the form does, through the same Save.
+  it("says the properties were saved when the rename is then refused", async () => {
+    const f = await face();
+    f.slot().onSave(async (step) => { await step(Promise.resolve()); });
+    f.rename("spare");
+    await f.save();
+    expect(f.slot().saveError()).toBe("Saved the properties, but the server refused the new name: component name already exists");
   });
 });

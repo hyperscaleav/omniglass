@@ -789,15 +789,15 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
       let saved = was;
       // A rename alone, or nothing at all, sends no PATCH.
       await saves.run(async (step) => {
-        if (hasChanges(body)) saved = await step(updateCalcRule(was, body));
+        if (hasChanges(body)) saved = await step(updateCalcRule(was, body), "the rule");
         // What landed is what a retry compares with, should the rename fail.
         opened = saved;
-        if (to !== was.name) saved = await step(renameCalcRule(was, to));
+        if (to !== was.name) saved = await step(renameCalcRule(was, to), "the new name");
       });
       await revalidated(calcRulesQuery.key);
       p.onSaved(saved);
     } catch (e) {
-      setFormErr(describeError(e));
+      setFormErr(saves.why(e));
       if (p.mode === "edit") await revalidated(calcRulesQuery.key);
     } finally {
       setBusy(false);

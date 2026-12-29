@@ -52,7 +52,10 @@ export default function GrantBuilder(props: {
   scopeName: (id: string) => string | undefined;
   canGrant: boolean;
   canRevoke: boolean;
-  onSave: (diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step) => Promise<void>;
+  // Sends the changes in order, calling landed for each one the server took.
+  onSave: (diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step, landed: (g: GrantRef) => void) => Promise<void>;
+  // Reads the grants again, after a save and after a refused one.
+  reread?: () => Promise<void>;
   // What to say when there are no grants: it differs for a user and a group.
   emptyText: string;
   // When present, the builder hides its own preview / Save row and hands its commit
@@ -235,9 +238,17 @@ export default function GrantBuilder(props: {
   const diff = createMemo(() => ({ adds: merged().adds, removes: merged().removes }));
   const dirty = createMemo(() => diff().adds.length > 0 || diff().removes.length > 0);
 
-  // Staged changes are let go only once the save that carried them has worked.
+  // A staged change is let go once the server has taken it, so a refusal later
+  // in the chain leaves only the rest to send (#4184). The grants are read again
+  // either way: someone else may have given or taken one since.
   const send = async (step: Step = justSend) => {
-    await props.onSave(diff(), step);
+    const done: GrantRef[] = [];
+    try {
+      await props.onSave(diff(), step, (g) => done.push(g));
+    } finally {
+      await props.reread?.();
+      setStaged((s) => done.reduce((rest, g) => unstage(rest, g, same()), s));
+    }
     resetAll();
   };
 

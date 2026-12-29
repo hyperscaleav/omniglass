@@ -1,0 +1,245 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { render, fireEvent, screen, waitFor, within } from "../testing/render";
+import { Show } from "solid-js";
+import Groups from "./Groups";
+import Users from "./Users";
+import { useMe, type Me } from "../lib/auth";
+import { type User } from "../lib/users";
+import { uuidFor } from "../lib/testids";
+import { serve, reply, type Server, type Req } from "../testing/server";
+
+// A save is a chain of calls (#4184). When a later one is refused, what landed
+// is stored: the page says so, shows it, and the next Save sends only the rest.
+// The fake server here keeps what it accepts, and refuses what a real one would.
+
+const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const G = uuidFor("g-hd");
+const ALICE = uuidFor("u-alice");
+const roles = ["owner", "viewer", "operator"].map((n) => ({ id: uuidFor(`r-${n}`), name: n, label: n, permissions: [] }));
+type Grant = { id: string; role: string; scope_kind: string };
+const grant = (role: string): Grant => ({ id: uuidFor(`g-${role}`), role, scope_kind: "all" });
+const conflict = (detail: string) => reply({ title: "Conflict", status: 409, detail }, 409);
+// The answer is lost on the way back: what was stored stays stored.
+const lost = (): never => {
+  throw new TypeError("network error");
+};
+
+type Store = {
+  label: string;
+  mappings: { id: string; claim_value: string; issuer: string }[];
+  grants: Grant[];
+  // Roles the server will not grant.
+  refuse: Set<string>;
+  refuseLabel: boolean;
+  loseMapping: boolean;
+};
+
+function fake(over: Partial<Store> = {}) {
+  const s: Store = { label: "Help Desk", mappings: [], grants: [], refuse: new Set(), refuseLabel: false, loseMapping: false, ...over };
+  const addGrant = (req: Req) => {
+    const role = roles.find((r) => r.id === (req.body as { role: string }).role)!.name;
+    if (s.refuse.has(role)) return conflict(`no ${role} grant here`);
+    if (s.grants.some((g) => g.role === role)) return conflict("that grant already exists");
+    s.grants = [...s.grants, grant(role)];
+    return reply(grant(role), 201);
+  };
+  const dropGrant = (req: Req) => {
+    if (!s.grants.some((g) => g.id === req.params.grant)) return reply({ title: "Not Found", status: 404, detail: "grant not found" }, 404);
+    s.grants = s.grants.filter((g) => g.id !== req.params.grant);
+    return reply(null, 204);
+  };
+  const group = () => ({ id: G, name: "help-desk", label: s.label, member_count: 0, grant_count: s.grants.length });
+  const alice = (): User => ({ id: ALICE, kind: "person", active: true, person: { username: "alice", email: "alice@example.com", label: "Alice Ng" }, grants: s.grants as User["grants"], groups: [] });
+  const server = serve({
+    "/auth/me": me,
+    "/user-groups": () => ({ groups: [group()] }),
+    "/user-groups/{group}": () => group(),
+    "PATCH /user-groups/{group}": (req: Req) => {
+      if (s.refuseLabel) return conflict("that label is taken");
+      s.label = (req.body as { label: string }).label;
+      return group();
+    },
+    "/user-groups/{group}/members": { members: [] },
+    "/user-groups/{group}/idp-mappings": () => ({ mappings: s.mappings }),
+    "POST /user-groups/{group}/idp-mappings": (req: Req) => {
+      const claim_value = (req.body as { claim_value: string }).claim_value;
+      if (s.mappings.some((m) => m.claim_value === claim_value)) return conflict("the group already maps that claim value from that issuer");
+      const m = { id: uuidFor(`m-${claim_value}`), claim_value, issuer: "https://idp.example.com" };
+      s.mappings = [...s.mappings, m];
+      if (s.loseMapping) {
+        s.loseMapping = false;
+        return lost();
+      }
+      return reply(m, 201);
+    },
+    "/user-groups/{group}/grants": () => ({ grants: s.grants }),
+    "POST /user-groups/{group}/grants": addGrant,
+    "DELETE /user-groups/{group}/grants/{grant}": dropGrant,
+    "/users": () => ({ users: [alice()] }),
+    "/users/{id}": () => alice(),
+    "/users/{id}/sessions": { sessions: [] },
+    "/users/{id}/identity-links": { links: [] },
+    "POST /users/{id}/grants": addGrant,
+    "DELETE /users/{id}/grants/{grant}": dropGrant,
+    "/roles": { roles, permission_universe: [] },
+    "/locations": { locations: [] },
+    "/systems": { systems: [] },
+    "/components": { components: [] },
+  });
+  return { s, server };
+}
+
+function Known(props: { page: "groups" | "users" }) {
+  const who = useMe();
+  return <Show when={who.data}>{props.page === "groups" ? <Groups /> : <Users />}</Show>;
+}
+
+async function open(page: "groups" | "users", over: Partial<Store> = {}) {
+  window.history.pushState({}, "", page === "groups" ? `/?open=${G}&edit=1` : `/?u=${ALICE}&edit=1`);
+  const { s, server } = fake(over);
+  render(() => <Known page={page} />);
+  await server.settle();
+  await waitFor(() => expect(screen.getByText("Save")).toBeTruthy());
+  return { s, server };
+}
+
+const stage = (role: string) => {
+  const box = screen.getByRole("combobox", { name: "Add a grant" });
+  for (const v of [role, "all"]) {
+    fireEvent.input(box, { target: { value: v } });
+    fireEvent.keyDown(box, { key: "Enter" });
+  }
+};
+const mapping = (value: string) => {
+  const box = screen.getByPlaceholderText(/groups claim value/);
+  fireEvent.input(box, { target: { value } });
+  fireEvent.keyDown(box, { key: "Enter" });
+};
+const label = (value: string) => fireEvent.input(screen.getByPlaceholderText("Field Crew"), { target: { value } });
+const press = async (server: Server, name = "Save") => {
+  fireEvent.click(screen.getByRole("button", { name }));
+  await server.settle();
+};
+const blade = () => document.querySelector<HTMLElement>("aside[data-blade]")!;
+const says = () => within(blade()).queryAllByRole("alert").map((a) => a.textContent);
+const writes = (server: Server) => server.calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path.split("/").pop()}`);
+const saved = () => screen.queryByRole("button", { name: "Save" }) === null;
+
+afterEach(() => window.history.pushState({}, "", "/"));
+
+describe("a group save that is refused part way (#4184)", () => {
+  it("says what was saved, and the corrected save sends only the rest", async () => {
+    const { s, server } = await open("groups", { refuse: new Set(["owner"]) });
+    mapping("av-support");
+    stage("owner");
+    await press(server);
+    expect(says()).toEqual(["Saved the provider groups, but the server refused the grants: no owner grant here"]);
+    fireEvent.click(screen.getByLabelText("Remove staged owner @ all"));
+    stage("viewer");
+    server.calls.length = 0;
+    await press(server);
+    expect(writes(server)).toEqual(["POST grants"]);
+    expect(s.grants.map((g) => g.role)).toEqual(["viewer"]);
+    expect(saved()).toBe(true);
+  });
+
+  it("says only the reason when the first call is refused, and keeps everything staged", async () => {
+    const { s, server } = await open("groups", { refuseLabel: true });
+    label("Crew");
+    mapping("av-support");
+    await press(server);
+    expect(says()).toEqual(["that label is taken"]);
+    expect(s.mappings).toEqual([]);
+    s.refuseLabel = false;
+    await press(server);
+    expect(s.label).toBe("Crew");
+    expect(s.mappings.map((m) => m.claim_value)).toEqual(["av-support"]);
+  });
+
+  it("shows what landed after Cancel", async () => {
+    const { server } = await open("groups", { refuse: new Set(["owner"]) });
+    label("Crew");
+    mapping("av-support");
+    stage("owner");
+    await press(server);
+    expect(says()).toEqual(["Saved the label and the provider groups, but the server refused the grants: no owner grant here"]);
+    await press(server, "Cancel");
+    expect(within(blade()).getByText("av-support")).toBeTruthy();
+    expect(blade().textContent).toContain("Crew");
+    expect(within(blade()).queryByText(/owner @ all/)).toBeNull();
+  });
+
+  it("goes through on the next try after an answer is lost", async () => {
+    const { s, server } = await open("groups", { loseMapping: true });
+    mapping("av-support");
+    stage("viewer");
+    await press(server);
+    expect(says()[0]).toMatch(/may or may not have been saved/);
+    server.calls.length = 0;
+    await press(server);
+    expect(writes(server)).toEqual(["POST grants"]);
+    expect(s.grants.map((g) => g.role)).toEqual(["viewer"]);
+    expect(saved()).toBe(true);
+  });
+
+  it("does not add back a provider group someone removed after it was saved", async () => {
+    const { s, server } = await open("groups", { refuse: new Set(["owner"]) });
+    mapping("av-support");
+    stage("owner");
+    await press(server);
+    s.mappings = [];
+    s.refuse.clear();
+    server.calls.length = 0;
+    await press(server);
+    expect(writes(server)).toEqual(["POST grants"]);
+    expect(s.mappings).toEqual([]);
+  });
+
+  it("sends a label typed back between the two tries", async () => {
+    const { s, server } = await open("groups", { refuse: new Set(["owner"]) });
+    label("Crew");
+    stage("owner");
+    await press(server);
+    label("Help Desk");
+    fireEvent.click(screen.getByLabelText("Remove staged owner @ all"));
+    await press(server);
+    expect(s.label).toBe("Help Desk");
+  });
+});
+
+describe.each(["groups", "users"] as const)("grants on the %s page (#4184)", (page) => {
+  it("sends only the second of two grants after it was refused", async () => {
+    const { s, server } = await open(page, { refuse: new Set(["operator"]) });
+    stage("viewer");
+    stage("operator");
+    await press(server);
+    expect(says()).toEqual(["Saved part of the grants, but the server refused the rest: no operator grant here"]);
+    s.refuse.clear();
+    server.calls.length = 0;
+    await press(server);
+    expect(writes(server)).toEqual(["POST grants"]);
+    expect(s.grants.map((g) => g.role)).toEqual(["viewer", "operator"]);
+    expect(saved()).toBe(true);
+  });
+
+  it("goes through on the next try after someone else gave the same grant", async () => {
+    const { s, server } = await open(page);
+    stage("viewer");
+    s.grants = [grant("viewer")];
+    await press(server);
+    expect(says()).toEqual(["that grant already exists"]);
+    await press(server);
+    expect(saved()).toBe(true);
+    expect(s.grants.map((g) => g.role)).toEqual(["viewer"]);
+  });
+
+  it("goes through on the next try after someone else took the grant away", async () => {
+    const { s, server } = await open(page, { grants: [grant("viewer")] });
+    fireEvent.click(screen.getByLabelText("Remove viewer @ all"));
+    s.grants = [];
+    await press(server);
+    expect(says()).toEqual(["grant not found"]);
+    await press(server);
+    expect(saved()).toBe(true);
+  });
+});

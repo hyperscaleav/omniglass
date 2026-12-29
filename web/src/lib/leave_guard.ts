@@ -70,18 +70,43 @@ export function notSaved(title: string, e: unknown, landed = 0) {
 }
 
 // A save made of several requests cannot be judged from any one of them
-// (#4180): each goes through the run's step, which counts what landed.
-export type Step = <T>(write: Promise<T>) => Promise<T>;
+// (#4180): each goes through the run's step, which counts what landed. A step
+// that names its part ("the label") lets why() say which parts were saved when
+// a later one is not (#4184).
+export type Step = <T>(write: Promise<T>, part?: string | string[]) => Promise<T>;
 export const justSend: Step = (write) => write;
 
-export function createSaveRun(): { step: Step; landed: () => number } {
+const listed = (l: string[]) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}`);
+
+export function createSaveRun(): { step: Step; landed: () => number; why: (e: unknown) => string } {
   let landed = 0;
-  const step: Step = async (write) => {
-    const done = await write;
-    landed++;
-    return done;
+  const saved = new Set<string>();
+  let failed: string[] = [];
+  const step: Step = async (write, part = []) => {
+    const parts = [part].flat();
+    try {
+      const done = await write;
+      landed++;
+      parts.forEach((p) => saved.add(p));
+      return done;
+    } catch (e) {
+      failed = parts;
+      throw e;
+    }
   };
-  return { step, landed: () => landed };
+  // Why the save stopped, after what of it is stored.
+  const why = (e: unknown) => {
+    const reason = describeError(e);
+    if (!landed) return reason;
+    // A part of several requests can be both saved and refused.
+    const partly = failed.length > 0 && failed.every((p) => saved.has(p));
+    const done = [...saved].filter((p) => !failed.includes(p));
+    if (partly) done.push(`part of ${listed(failed)}`);
+    const what = listed(done) || "part of your change";
+    const rest = partly || !failed.length ? "the rest" : listed(failed);
+    return e instanceof NoAnswerError ? `Saved ${what}. No answer about ${rest}: ${reason}` : `Saved ${what}, but the server refused ${rest}: ${reason}`;
+  };
+  return { step, landed: () => landed, why };
 }
 
 // The same for a form in a panel: run the save through it and bind its tell, so
@@ -89,9 +114,10 @@ export function createSaveRun(): { step: Step; landed: () => number } {
 // for a form whose own save already says it.
 export function createFormSave(said: () => void = savedLate) {
   let out: { ended: Promise<void>; landed: () => number; told?: boolean } | undefined;
+  let last: ReturnType<typeof createSaveRun> | undefined;
   return {
     run: (save: (step: Step) => Promise<void>): Promise<void> => {
-      const run = createSaveRun();
+      const run = (last = createSaveRun());
       const mine = { ended: save(run.step), landed: run.landed };
       out = mine;
       const over = () => {
@@ -100,6 +126,8 @@ export function createFormSave(said: () => void = savedLate) {
       mine.ended.then(over, over);
       return mine.ended;
     },
+    // What the form says about the last run's failure.
+    why: (e: unknown): string => last?.why(e) ?? describeError(e),
     // False when no save of this form is out.
     tell: (): boolean => {
       const mine = out;

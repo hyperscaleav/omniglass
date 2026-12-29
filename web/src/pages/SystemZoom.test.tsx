@@ -885,7 +885,7 @@ describe("the location is context, the system the subject (#872)", () => {
 
 // The Configure facet (#800 slice 1): editing is one more tab of the
 // workspace. Identity, Classification, Placement, Tags, the classic face's
-// own save contract (update first, rename last, invalidate in finally), and
+// own save contract (rename first, then update, invalidate in finally), and
 // the tab renders only for a caller who could change anything.
 describe("the configure tab (#800)", () => {
   it("offers Configure to an owner and renders the sections from the row", async () => {
@@ -901,7 +901,7 @@ describe("the configure tab (#800)", () => {
     expect(within(face).getAllByText(/huddle-room/).length).toBeGreaterThan(0);
   });
 
-  it("saves the classic contract: label PATCHes by uuid, rename goes last", async () => {
+  it("saves the classic contract: label PATCHes by uuid, rename goes first", async () => {
     const { server } = await mount(`/web/systems/${uuidFor("szp-sys")}?tab=configure`, health, [], [], me, undefined, {
       "PATCH /systems/{name}": {},
       "POST /systems/{name}:rename": {},
@@ -920,6 +920,7 @@ describe("the configure tab (#800)", () => {
       const rename = calls.find((c) => c.method === "POST" && c.path.includes(":rename"));
       expect(rename, "the rename custom method; saw " + JSON.stringify(calls.map((c) => c.method + " " + c.path))).toBeTruthy();
       expect((rename!.body as { name: string }).name).toBe("exec-boardroom");
+      expect(calls.indexOf(rename!)).toBeLessThan(calls.indexOf(patch!));
     });
   });
 

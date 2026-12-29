@@ -371,7 +371,7 @@ beside the field. **Classification** is the standard and type selects (a compone
 product is fixed at creation). **Placement** moves a location under a new parent, its own
 permission and its own audit verb; a component's and a system's edit face carries **Move to...** (see [Work with an entity](/user-guide/fleet-setup/entities/)).
 A component's **Effective values** list what applies to it; secrets that win from the platform band sit behind **Show platform values**, closed by default. **Tags** edit in place. One save model everywhere: Edit stages drafts, Save commits them
-together (the rename last, so a refusal leaves the rest saved), Cancel reverts. A
+together (a new name goes before the label, so a refused name leaves the label as it was), Cancel reverts. A
 `?edit=1` address lands already editing. A location's and a component's views carry the same
 tab. A blade opened from Explore carries this same Configure
 tab, panels, Edit and Delete included: it is the detail view in a side panel (ADR-2423).

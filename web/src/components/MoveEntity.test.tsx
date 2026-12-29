@@ -95,7 +95,7 @@ describe("MoveEntity", () => {
       { op: "setPrimary", system: "sys-b" },
       { op: "unassign", system: "sys-a", slot: "dsp" },
       { op: "remove", system: "sys-a" },
-    ]);
+    ], expect.any(Function));
     expect(moveComponent).not.toHaveBeenCalled();
   });
 
