@@ -1,0 +1,18 @@
+title: The next person you open starts in read mode
+steps:
+  - goto: /users
+    caption: Open the Users page
+  - click: { role: button, name: New user }
+    caption: Add a new person
+  - type: { target: '#new-display', text: Jordan Rivera }
+    caption: Give them a name
+  - click: { role: button, name: Create user }
+    caption: A new person opens ready to edit, so you can give access
+  - wait: { role: button, name: Save }
+    caption: The address asks for edit mode
+  - click: { role: button, name: Close }
+    caption: Close the panel
+  - click: 'tbody tr:has-text("Fleet Viewer")'
+    caption: Now open someone else, just to look
+  - wait: { role: button, name: Edit }
+    caption: They open to read. Edit is there if you want it
