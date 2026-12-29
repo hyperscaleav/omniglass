@@ -13,6 +13,7 @@ import { createLeaveGuard, type LeaveGuard } from "../lib/leave_guard";
 import { resetConfirm } from "../lib/confirm";
 import { clearToasts, toasts } from "../lib/toast";
 import { uuidFor } from "../lib/testids";
+import { SCHEDULE_ROUTES } from "../testing/schedule";
 import { reply, serve, type Table } from "../testing/server";
 
 // Leaving a form (#4180, #4181): a link, Back or a reload asks before typed
@@ -26,6 +27,7 @@ const id = uuidFor("lg-sys");
 const owner = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
 
 const table: Table = {
+  ...SCHEDULE_ROUTES,
   "/auth/me": owner,
   "/auth/status": {},
   "/systems": { systems: [{ id, name: "huddle", label: "Huddle Room", actions: ["update"] }] },

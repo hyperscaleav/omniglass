@@ -36,7 +36,7 @@ row is not found.
 
 Every location uses the same catalog. Renaming a standard renames it for every system built to it, wherever
 that system is. So a change to a catalog list counts only from a grant over **everything** (the scope
-**All**): the vendors, products, drivers, standards, types, tag keys, rules and severity levels, and what is
+**All**): the vendors, products, drivers, standards, types, tag keys, rules, severity levels and schedules, and what is
 kept under them, such as a product's properties or a standard's slots.
 
 Over everything, a person changes the lists their role names: each

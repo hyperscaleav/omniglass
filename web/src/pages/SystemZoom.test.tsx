@@ -17,6 +17,7 @@ import { SignedIn } from "../testing/signed_in";
 import { idleWatch } from "../testing/idle_watch";
 import { revalidated } from "../lib/read";
 import { ago, freezeClock, FROZEN_NOW } from "../testing/clock";
+import { SCHEDULE_ROUTES } from "../testing/schedule";
 
 // The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
 vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
@@ -127,6 +128,7 @@ function world(r: Reads = {}): Table {
   const report = r.health ?? health;
   return {
     "/auth/me": r.me ?? me,
+    ...SCHEDULE_ROUTES,
     "/severity-levels": { severity_levels: SEEDED_LEVELS },
     "/views/fleet": view,
     "/systems": { systems: [{ id: SYS, name: "boardroom", label: "Boardroom", standard: "huddle-room" }] },

@@ -1,8 +1,9 @@
 // Package window is the built-in standard windows (#3103): the fixed
 // vocabulary a calculated value is read over, and the exact span each one
 // covers at an instant. It is pure: no I/O and no clock (the caller passes
-// now, from the database clock), and zones come from the embedded tzdata, so
-// the host's zone database never changes a result.
+// now, from the database clock). Zone rules come from Go's zone loader, which
+// reads the host's zone database when it has one and falls back to the copy
+// embedded in the binary.
 //
 // The vocabulary:
 //
@@ -27,7 +28,7 @@ import (
 	"strings"
 	"time"
 
-	_ "time/tzdata" // zones from the binary, never the host
+	_ "time/tzdata" // the fallback when the host has no zone database
 )
 
 // Default is the word an input names to read its owner's default window
