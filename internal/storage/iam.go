@@ -263,6 +263,23 @@ func auditRevokedTokens(ctx context.Context, tx pgx.Tx, actorID string, revoked 
 	return nil
 }
 
+// endSignIns ends the View as and Act as sessions of each person whose sign-in
+// or personal token is among the deleted credentials, in the delete's
+// transaction. An agent token starts none, so its end ends none.
+func endSignIns(ctx context.Context, tx pgx.Tx, revoked []revokedCredential) error {
+	ended := map[string]bool{}
+	for _, r := range revoked {
+		if r.img.Agent != "" || ended[r.img.UserID] {
+			continue
+		}
+		ended[r.img.UserID] = true
+		if err := endImpersonationsBy(ctx, tx, r.img.UserID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // scanRevoked reads a revoke delete's returning rows.
 func scanRevoked(rows pgx.Rows) ([]revokedCredential, error) {
 	defer rows.Close()
@@ -705,6 +722,9 @@ func (p *PG) SetUserPassword(ctx context.Context, actorID, userID, encoded strin
 	if _, err := tx.Exec(ctx, `delete from credential where user_id = $1 and kind = 'bearer' and purpose = 'session'`, userID); err != nil {
 		return fmt.Errorf("storage: revoke sessions on reset: %w", err)
 	}
+	if err := endImpersonationsBy(ctx, tx, userID); err != nil {
+		return err
+	}
 	// Force a change on next login: the admin knows the value they just set, so the
 	// target must replace it before doing anything else (cleared by their own change).
 	// Clear any brute-force lockout in the same write (issue #171): a reset is the
@@ -913,7 +933,8 @@ func (p *PG) AnyPerson(ctx context.Context) (bool, error) {
 }
 
 // RevokeBearer deletes the bearer credential with the given sha256 hash (logout
-// of a session token). A no-op if none matches.
+// of a session token), and with it the View as and Act as sessions its person
+// started. A no-op if none matches.
 func (p *PG) RevokeBearer(ctx context.Context, hash []byte) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -927,6 +948,9 @@ func (p *PG) RevokeBearer(ctx context.Context, hash []byte) error {
 	}
 	if err != nil {
 		return fmt.Errorf("storage: revoke bearer: %w", err)
+	}
+	if err := endSignIns(ctx, tx, revoked); err != nil {
+		return err
 	}
 	// A token presented as the session and logged out is ended by the user it
 	// belonged to (#1162).
@@ -1035,6 +1059,9 @@ func (p *PG) RevokeBearerByID(ctx context.Context, actorID, userID, credentialID
 		}
 		return false, fmt.Errorf("storage: revoke bearer by id: %w", err)
 	}
+	if err := endSignIns(ctx, tx, revoked); err != nil {
+		return false, err
+	}
 	if err := auditRevokedTokens(ctx, tx, actorID, revoked); err != nil {
 		return false, err
 	}
@@ -1055,7 +1082,9 @@ func (p *PG) RevokeBearersByPurpose(ctx context.Context, actorID, userID, purpos
 // RevokeBearersByPurposeExcept deletes bearers of one purpose except any whose
 // secret_hash is in keep, scoped to the user, returning the count. An empty keep
 // deletes all of the purpose (the plain bulk revoke); a non-empty keep preserves the
-// caller's current session while ending its others, tokens untouched.
+// caller's current session while ending its others, tokens untouched. Ending a
+// person's sessions ends the View as and Act as sessions they started too, even
+// when no sign-in is left to delete.
 func (p *PG) RevokeBearersByPurposeExcept(ctx context.Context, actorID, userID, purpose string, keep [][]byte) (int, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -1078,6 +1107,14 @@ func (p *PG) RevokeBearersByPurposeExcept(ctx context.Context, actorID, userID, 
 	}
 	if err != nil {
 		return 0, fmt.Errorf("storage: revoke bearers by purpose: %w", err)
+	}
+	if purpose == "session" {
+		err = endImpersonationsBy(ctx, tx, userID)
+	} else {
+		err = endSignIns(ctx, tx, revoked)
+	}
+	if err != nil {
+		return 0, err
 	}
 	if err := auditRevokedTokens(ctx, tx, actorID, revoked); err != nil {
 		return 0, err
@@ -1565,7 +1602,8 @@ func (p *PG) RevokeGrant(ctx context.Context, actorID, userID, grantID string, a
 
 // SetUserActive enables or disables a user (soft), audited. Requires an
 // all-scope grant. Disabling the last active owner is refused (ErrLastOwner); a
-// disabled user cannot authenticate, and enabling restores access.
+// disabled user cannot authenticate, and enabling restores access, but not the
+// View as and Act as sessions the disable ended.
 func (p *PG) SetUserActive(ctx context.Context, actorID, userID string, active bool, action scope.Set) error {
 	if !action.All {
 		return ErrUserForbidden
@@ -1600,6 +1638,9 @@ func (p *PG) SetUserActive(ctx context.Context, actorID, userID string, active b
 		}
 		if !remains {
 			return ErrLastOwner // rolls back the disable
+		}
+		if err := endImpersonationsOf(ctx, tx, userID); err != nil {
+			return err
 		}
 	}
 	verb := "enable"
@@ -1682,6 +1723,9 @@ func (p *PG) setArchived(ctx context.Context, actorID, userID string, archive bo
 		}
 		if !remains {
 			return ErrLastOwner // rolls back the archive
+		}
+		if err := endImpersonationsOf(ctx, tx, userID); err != nil {
+			return err
 		}
 	} else if _, err := tx.Exec(ctx, `update users set archived_at = null, active = true where id = $1`, userID); err != nil {
 		return fmt.Errorf("storage: restore: %w", err)

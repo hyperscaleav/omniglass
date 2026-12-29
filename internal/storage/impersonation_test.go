@@ -70,19 +70,28 @@ func TestImpersonationSession(t *testing.T) {
 	if err := gw.SetUserActive(ctx, root.ID, alice.ID, false, all); err != nil {
 		t.Fatalf("disable alice: %v", err)
 	}
-	if _, _, _, _, err := gw.AuthenticateImpersonation(ctx, auth.HashToken(token)); !errors.Is(err, storage.ErrCredentialNotFound) {
-		t.Fatalf("disabled target: want ErrCredentialNotFound, got %v", err)
+	if _, _, _, _, err := gw.AuthenticateImpersonation(ctx, auth.HashToken(token)); !errors.Is(err, storage.ErrImpersonationEnded) {
+		t.Fatalf("disabled target: want ErrImpersonationEnded, got %v", err)
 	}
 	if err := gw.SetUserActive(ctx, root.ID, alice.ID, true, all); err != nil {
 		t.Fatalf("re-enable alice: %v", err)
+	}
+	if _, _, _, _, err := gw.AuthenticateImpersonation(ctx, auth.HashToken(token)); !errors.Is(err, storage.ErrImpersonationEnded) {
+		t.Fatalf("re-enabled target: want the session still ended, got %v", err)
+	}
+
+	// A fresh session, to end by hand.
+	token, sess, err = gw.BeginImpersonation(ctx, root.ID, alice.ID, "act_as", 30*time.Minute)
+	if err != nil {
+		t.Fatalf("begin again: %v", err)
 	}
 
 	// Ending the session kills authentication; ending again is a clean not-found.
 	if err := gw.EndImpersonation(ctx, sess.ID); err != nil {
 		t.Fatalf("end: %v", err)
 	}
-	if _, _, _, _, err := gw.AuthenticateImpersonation(ctx, auth.HashToken(token)); !errors.Is(err, storage.ErrCredentialNotFound) {
-		t.Fatalf("revoked session: want ErrCredentialNotFound, got %v", err)
+	if _, _, _, _, err := gw.AuthenticateImpersonation(ctx, auth.HashToken(token)); !errors.Is(err, storage.ErrImpersonationEnded) {
+		t.Fatalf("revoked session: want ErrImpersonationEnded, got %v", err)
 	}
 	if err := gw.EndImpersonation(ctx, sess.ID); !errors.Is(err, storage.ErrImpersonationNotFound) {
 		t.Fatalf("end revoked: want ErrImpersonationNotFound, got %v", err)
@@ -98,8 +107,8 @@ func TestImpersonationSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("begin expired: %v", err)
 	}
-	if _, _, _, _, err := gw.AuthenticateImpersonation(ctx, auth.HashToken(expTok)); !errors.Is(err, storage.ErrCredentialNotFound) {
-		t.Fatalf("expired session: want ErrCredentialNotFound, got %v", err)
+	if _, _, _, _, err := gw.AuthenticateImpersonation(ctx, auth.HashToken(expTok)); !errors.Is(err, storage.ErrImpersonationEnded) {
+		t.Fatalf("expired session: want ErrImpersonationEnded, got %v", err)
 	}
 	if err := gw.EndImpersonation(ctx, expSess.ID); !errors.Is(err, storage.ErrImpersonationNotFound) {
 		t.Fatalf("end expired: want ErrImpersonationNotFound, got %v", err)

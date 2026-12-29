@@ -10,7 +10,7 @@ sidebar:
 Sign in with your username and password. On success the server sets an httpOnly session
 cookie (the browser never exposes a token to scripts), and the cookie rides on every request
 for the rest of the session. Sign out from the menu in the sidebar footer, which revokes the
-session and clears the cookie.
+session and clears the cookie. It also ends any session you had open to view or act as someone else.
 
 ::screenshot{#sign-in}
 

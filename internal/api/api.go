@@ -360,7 +360,7 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 		Method:        http.MethodPost,
 		Path:          "/auth/logout",
 		Summary:       "Log out the current session",
-		Description:   "Revokes the session token and clears the cookie. Public.",
+		Description:   "Revokes the session token and clears the cookie, and ends every View as or Act as session the person started. Public.",
 		DefaultStatus: http.StatusNoContent,
 	}, a.logoutHandler)
 

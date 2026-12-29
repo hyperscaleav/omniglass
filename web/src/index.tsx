@@ -3,8 +3,9 @@ import { type ParentComponent } from "solid-js";
 import { render } from "@solidjs/web";
 import { createRouter } from "@solidjs/router";
 import "./app.css";
-import { setUnauthorizedHandler, clearToken } from "./api/client";
+import { setPageOverHandler, setUnauthorizedHandler, clearToken } from "./api/client";
 import { meQuery } from "./lib/auth";
+import { forgetImpersonation, pageOver } from "./lib/impersonation";
 import { setRead } from "./lib/read";
 import App from "./App";
 import AppRoot from "./components/AppRoot";
@@ -22,8 +23,11 @@ if (!root) throw new Error("missing #root element");
 // redirects to /login on the spot, carrying the current path to return to.
 setUnauthorizedHandler(() => {
   clearToken();
+  forgetImpersonation();
   setRead(meQuery, [], null);
 });
+// A View as or Act as session that ended goes back to the person's own view.
+setPageOverHandler(pageOver);
 
 // ProtectedShell gates the console: AuthGuard intercepts /auth/me and redirects
 // unauthenticated callers to /login; App renders the rail + top bar around the

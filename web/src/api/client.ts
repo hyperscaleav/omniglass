@@ -88,6 +88,58 @@ export function setUnauthorizedHandler(fn: () => void): void {
   onUnauthorized = fn;
 }
 
+// The View as or Act as session this page was drawn under, as the browser's tabs
+// share it (null for none). lib/impersonation owns what it says.
+const ACTING_KEY = "og-impersonating";
+let drawnAs = localStorage.getItem(ACTING_KEY);
+// setActing stores it, and says this page is drawn under it from now on.
+export function setActing(meta: string | null): void {
+  if (meta === null) localStorage.removeItem(ACTING_KEY);
+  else localStorage.setItem(ACTING_KEY, meta);
+  drawnAs = meta;
+}
+
+// A page is over when it was drawn for one person and its requests would go out
+// as another: its View as or Act as session ended, or another tab started or
+// stopped one (#4251). It sends nothing more, and no request of its own is ever
+// answered or sent again; the app loads it fresh. The handler (index.tsx) is told
+// the token the server refused, or null when another tab made the change.
+let over = false;
+let onPageOver: ((refused: string | null) => void) | null = null;
+export function setPageOverHandler(fn: (refused: string | null) => void): void {
+  onPageOver = fn;
+}
+export function closePage(): void {
+  over = true;
+}
+function pageOver(refused: string | null): Promise<never> {
+  if (!over) {
+    over = true;
+    onPageOver?.(refused);
+  }
+  return new Promise(() => {});
+}
+
+// endingOnPurpose runs a request that ends the session itself (Stop, Sign out),
+// so another request refused meanwhile is not news.
+let onPurpose = false;
+export async function endingOnPurpose<T>(ask: () => Promise<T>): Promise<T> {
+  onPurpose = true;
+  try {
+    return await ask();
+  } finally {
+    onPurpose = false;
+  }
+}
+
+// impersonationEnded reads the server's reason off a 401. The page's own sign-in
+// having ended is a different 401, with no such type.
+const ENDED_TYPE = "urn:omniglass:impersonation-ended";
+async function impersonationEnded(response: Response): Promise<boolean> {
+  const body = (await response.clone().json().catch(() => null)) as { type?: unknown } | null;
+  return body?.type === ENDED_TYPE;
+}
+
 // The auth endpoints handle their own 401s (an anonymous /auth/me, a bad-password
 // /auth/login, the public /auth/status), so a 401 from them is not a "bumped
 // session" and must not trigger the global bounce.
@@ -100,13 +152,17 @@ function isAuthEndpoint(url: string): boolean {
 // proxying /api in dev, so the session cookie rides anyway; include is for
 // robustness), attaches a stored bearer token on top of the cookie (the server
 // accepts either), and on a 401 from any other route signals that the session has
-// ended so the guard can redirect. It defers to the current global fetch on every
-// call so tests can stub it.
+// ended so the guard can redirect. A page that is over sends nothing. It defers to
+// the current global fetch on every call so tests can stub it.
 async function send(url: string, init: RequestInit): Promise<{ request: Request; response: Response }> {
+  if (over || localStorage.getItem(ACTING_KEY) !== drawnAs) return pageOver(null);
   const request = new Request(`${BASE_URL}${url}`, { redirect: "follow", ...init, credentials: "include" });
   const token = getToken();
   if (token) request.headers.set("Authorization", `Bearer ${token}`);
   const response = await answered(globalThis.fetch(request), url, init);
+  if (response.status === 401 && token && url !== "/auth/me:stopImpersonation" && (await impersonationEnded(response))) {
+    return onPurpose ? new Promise(() => {}) : pageOver(token);
+  }
   if (response.status === 401 && !isAuthEndpoint(request.url)) onUnauthorized?.();
   return { request, response };
 }

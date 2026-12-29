@@ -1,5 +1,6 @@
 import { query } from "@solidjs/router";
-import { api, setToken, clearToken } from "../api/client";
+import { api, setToken, clearToken, endingOnPurpose } from "../api/client";
+import { forgetImpersonation } from "./impersonation";
 import { listOf } from "./format";
 import { revalidated, setRead, useRead } from "./read";
 
@@ -109,12 +110,14 @@ export function useTokenLogin() {
   };
 }
 
-// useLogout posts /auth/logout (revoking the session and clearing the cookie),
-// drops any stored token, and resets the cache.
+// useLogout posts /auth/logout (revoking the session, and any View as or Act as
+// session with it, and clearing the cookie), drops any stored token, and resets
+// the cache.
 export function useLogout() {
   return async () => {
-    await api.POST("/auth/logout");
+    await endingOnPurpose(() => api.POST("/auth/logout"));
     clearToken();
+    forgetImpersonation();
     setRead(meQuery, [], null);
     await revalidated(meQuery.key);
   };
