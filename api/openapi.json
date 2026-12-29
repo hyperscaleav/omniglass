@@ -4760,7 +4760,7 @@
             "type": "string"
           },
           "role": {
-            "description": "What flows from the upstream on a signal edge (media, audio or control), which says in words what stops when the upstream does; set on a signal edge only",
+            "description": "What flows from the upstream on a signal edge (media, audio or control), which says in words what stops when the upstream does. An upstream that is out explains a missing signal on a media or audio edge, never on a control one, which carries commands and no picture; set on a signal edge only",
             "enum": [
               "media",
               "audio",

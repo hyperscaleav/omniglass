@@ -20,7 +20,8 @@ refs: [1648, 1651, 1652, 1653, 1654, 1655, 1656]
      edge, an outlet on the wrong kind and a duplicate; the gateway also refuses an edge that would
      close a cycle within its kind. Deleting either end deletes the edge. The edge is a fact about
      the dependent, so a write costs `component:update` on it and only `component:read` on the
-     upstream.
+     upstream. **Amended (#3752):** `power` and `path` links are now stored as connections, and
+     `component_dependency` holds `host` links only ([ADR-3752](/developer/architecture/decisions/adr-3752/)).
   3. **Each kind propagates one thing.** `power` propagates power commands only: the PDU's own
      gate closing (its reboot, its unreachability) holds nothing it feeds, since the outlets stay
      energized. `host` propagates disruption, not unreachability: a codec that reads down does not

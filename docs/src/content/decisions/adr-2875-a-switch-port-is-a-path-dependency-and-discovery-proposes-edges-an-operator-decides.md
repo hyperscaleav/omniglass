@@ -14,7 +14,9 @@ refs: [2875, 1648, 2877, 2895, 2861]
      switch's port table names it (its ifName, the instance its `link-state` lands at, ADR-2877).
      The API keeps `outlet` and adds `port` beside it rather than generalizing both into one
      instance field, so no released route changes shape (*current-best*: one `instance` field for
-     both is the cleaner model, and a later breaking change could fold them).
+     both is the cleaner model, and a later breaking change could fold them). **Amended (#3752):** a
+     `path` link is now stored as a connection, and its port is the connection's `from_port`
+     ([ADR-3752](/developer/architecture/decisions/adr-3752/)).
   2. **A down port explains; it does not hold.** The dependency list reads each named port's
      `link-state` on its upstream (`port_state`: up, down, unknown), and the console marks a down
      port on the dependent's upstream row and the switch's downstream row, and a named port the
