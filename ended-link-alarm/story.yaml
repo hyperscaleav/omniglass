@@ -1,0 +1,55 @@
+title: End a wrong link, and the room's alarm clears
+description: Two records report on one room. The wrong one says it is bad. Its link is ended, and the room's alarm clears.
+setup:
+  - post: /property-types
+    body: { name: room-state, label: Room state, data_type: string }
+  - post: /products
+    body: { name: room-cloud, label: Room cloud, kind: service, component_type: display }
+  - post: /components
+    body: { name: room-cloud, product: room-cloud }
+  - post: /systems
+    body: { name: lobby-room, label: Lobby room }
+  - post: /system-event-rules
+    body:
+      name: room-is-bad
+      label: Room is bad
+      fire_criteria: { expr: 'system["room-state"] == "bad"' }
+      severity: high
+      fire_event_type: rule-fired
+      platform: true
+  - post: /relationships
+    body: { type: manages, upstream: room-cloud, downstream_kind: system, downstream: lobby-room, key: ucc-device-id, value: right-room }
+  - post: /telemetry:push
+    body:
+      owner: { kind: component, ref: room-cloud }
+      source: cloud
+      records:
+        - record_key: { key: ucc-device-id, value: right-room }
+          properties: [{ name: room-state, value: good }]
+  - post: /relationships
+    body: { type: manages, upstream: room-cloud, downstream_kind: system, downstream: lobby-room, key: ucc-device-id, value: wrong-room }
+  - post: /telemetry:push
+    body:
+      owner: { kind: component, ref: room-cloud }
+      source: cloud
+      records:
+        - record_key: { key: ucc-device-id, value: wrong-room }
+          properties: [{ name: room-state, value: bad }]
+  - until: { get: /systems/lobby-room/alarms, contains: raised_at, timeout: 60000 }
+steps:
+  - goto: /alarms
+    caption: The lobby room has an alarm. Two records report on it.
+  - wait: { selector: '[data-alarm]:has-text("Room is bad")', timeout: 30000 }
+    caption: One says good. The newer one says bad, and it is the wrong record.
+  - cli:
+      run: |-
+        id=$(omniglass system relationship list lobby-room | tr -d '\n ' | sed 's/},{/}\n{/g' | grep wrong-room | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
+        omniglass relationship delete $id && echo ended
+      shows: ended
+    caption: End the link to the wrong record.
+  - goto: /alarms?state=cleared
+    caption: The right record still says good.
+  - wait: { selector: '[data-alarm]:has-text("Room is bad")', timeout: 30000 }
+    caption: So the alarm clears. Before, it stayed open.
+    poster: true
+    hold: 2500
