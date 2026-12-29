@@ -5,6 +5,9 @@ import type { ViewBinding } from "../../lib/binding";
 import PropertyDistribution from "./PropertyDistribution";
 import PropertyTimeline from "./PropertyTimeline";
 
+// The console is served under /web, which a navigation has to keep.
+vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
+
 afterEach(() => vi.unstubAllGlobals());
 
 const binding: ViewBinding = { primitive: "property", kind: "component", refs: ["amp", "display"], keys: ["input"], window_seconds: 600 };
