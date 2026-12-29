@@ -1,0 +1,30 @@
+title: Changing a shared list
+description: It now takes a grant over everything.
+setup:
+  - post: /vendors
+    body: { name: acme, label: Acme }
+  - post: /products
+    body: { name: wall-panel, label: Wall panel, kind: device, component_type: display, vendor_id: acme }
+  - post: /users
+    body: { username: kit, password: one-location-only, label: Kit }
+  - post: /users/kit/grants
+    body: { role: admin, scope_kind: location, scope_id: hq }
+steps:
+  - goto: /products
+    caption: Dev holds a grant over everything.
+  - wait: { role: button, name: New product }
+    caption: So the list of products can be changed.
+  - click: { role: button, name: Sign out }
+    caption: Kit is an admin of one location.
+  - type: { target: '#login-username', text: kit }
+    caption: Sign in as Kit.
+  - type: { target: '#login-password', text: one-location-only }
+    caption: With Kit's own password.
+  - click: { role: button, name: Sign in, exact: true }
+    caption: Same pages, smaller reach.
+  - goto: /products?open=local/wall-panel
+    caption: Open a product. Every location uses it.
+  - wait: { text: This product declares no metrics. }
+    caption: Kit can read it. There is no New, Edit or Delete.
+    hold: 1500
+    poster: true
