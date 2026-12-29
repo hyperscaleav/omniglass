@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -219,7 +220,9 @@ func (a *authenticator) authn(ctx huma.Context, next func(huma.Context)) {
 	// A human session arrives as the httpOnly cookie; a service or the CLI sends an
 	// Authorization bearer. Try each candidate token: a stale or invalid bearer
 	// must not shadow a valid session cookie (the cookie is the fallback), so 401
-	// only when no candidate resolves.
+	// only when no candidate resolves. The token of a View as or Act as session that
+	// has ended is not a stale bearer: it says who the caller meant to be, so the
+	// request is refused there and no other candidate is tried (#4251).
 	var candidates []string
 	if t, ok := bearerToken(ctx.Header("Authorization")); ok {
 		candidates = append(candidates, t)
@@ -255,6 +258,10 @@ func (a *authenticator) authn(ctx huma.Context, next func(huma.Context)) {
 			pr, realActorID, impMode, impSession = ip, ra, mode, sid
 			cred = requestCredential{hash: h, impersonation: true}
 			break
+		}
+		if errors.Is(ierr, storage.ErrImpersonationEnded) || (errors.Is(ierr, storage.ErrCredentialNotFound) && auth.IsImpersonationToken(tok)) {
+			a.refuseEndedImpersonation(ctx)
+			return
 		}
 		if !errors.Is(ierr, storage.ErrCredentialNotFound) {
 			_ = huma.WriteErr(a.api, ctx, http.StatusInternalServerError, "authentication failed")
@@ -353,6 +360,10 @@ func (a *authenticator) authn(ctx huma.Context, next func(huma.Context)) {
 	// ever carries more than reads.
 	if pr.Person != nil && pr.Person.PlatformGuest {
 		if on, err := a.gw.GuestEnabled(c.Context()); err != nil || !on || !rbac.GuestOnly(grantRoles(pr)) {
+			if impMode != "" {
+				a.refuseEndedImpersonation(ctx)
+				return
+			}
 			_ = huma.WriteErr(a.api, ctx, http.StatusUnauthorized, "guest sign-in is off")
 			return
 		}
@@ -366,6 +377,22 @@ func (a *authenticator) authn(ctx huma.Context, next func(huma.Context)) {
 		}
 	}
 	next(c)
+}
+
+// impersonationEndedType names the 401 of a View as or Act as session that has
+// ended, so a client tells it from its own sign-in having ended.
+const impersonationEndedType = "urn:omniglass:impersonation-ended"
+
+// refuseEndedImpersonation answers a request made with an ended View as or Act
+// as session.
+func (a *authenticator) refuseEndedImpersonation(ctx huma.Context) {
+	body := &huma.ErrorModel{
+		Type: impersonationEndedType, Title: "Impersonation ended", Status: http.StatusUnauthorized,
+		Detail: "This View as or Act as session has ended.",
+	}
+	ctx.SetHeader("Content-Type", "application/problem+json")
+	ctx.SetStatus(http.StatusUnauthorized)
+	_ = json.NewEncoder(ctx.BodyWriter()).Encode(body)
 }
 
 // guestAdmits reports whether a guest-only user (#3226), or a view-as
@@ -1007,15 +1034,24 @@ func (a *authenticator) guestSignInHandler(ctx context.Context, _ *struct{}) (*g
 	return out, nil
 }
 
-// logoutInput reads the session cookie so the token can be revoked.
+// logoutInput reads the session cookie so the token can be revoked, and the
+// bearer, which names the View as or Act as session the page was in.
 type logoutInput struct {
-	Cookie string `header:"Cookie"`
+	Cookie        string `header:"Cookie"`
+	Authorization string `header:"Authorization" hidden:"true"`
 }
 
 // logoutHandler revokes the session token (if a valid one is presented) and
-// clears the cookie. Public: clearing the cookie always succeeds, even for an
-// already-invalid session.
+// clears the cookie, and ends the View as and Act as sessions the person
+// started: the one the bearer names, and with the session every one of theirs.
+// Public: signing out of an already-invalid session succeeds. When the server
+// cannot end them it says so and keeps the cookie, so the person can try again.
 func (a *authenticator) logoutHandler(ctx context.Context, in *logoutInput) (*sessionOutput, error) {
+	if tok, ok := bearerToken(in.Authorization); ok {
+		if err := a.gw.EndImpersonationByToken(ctx, auth.HashToken(tok)); err != nil {
+			return nil, huma.Error500InternalServerError("sign out")
+		}
+	}
 	if tok, ok := sessionCookieToken(in.Cookie); ok {
 		hash := auth.HashToken(tok)
 		// Resolve the user before revoking so the logout is attributed; a
@@ -1023,7 +1059,9 @@ func (a *authenticator) logoutHandler(ctx context.Context, in *logoutInput) (*se
 		if pr, err := a.gw.AuthenticateBearer(ctx, hash); err == nil {
 			_ = a.gw.WriteAuthEvent(ctx, pr.ID, "logout")
 		}
-		_ = a.gw.RevokeBearer(ctx, hash)
+		if err := a.gw.RevokeBearer(ctx, hash); err != nil {
+			return nil, huma.Error500InternalServerError("sign out")
+		}
 	}
 	return &sessionOutput{SetCookie: a.clearedCookie()}, nil
 }

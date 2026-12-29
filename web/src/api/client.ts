@@ -1,5 +1,5 @@
 import type { paths } from "./paths.gen";
-import { callStarted, gateTurn, heed, pageHeld, refused, signedInAgain, stillIn, unasked } from "../lib/session_gate";
+import { callStarted, closePage, gateTurn, heed, leftOnPurpose, pageClosed, pageHeld, refused, signedInAgain, stillIn, unasked } from "../lib/session_gate";
 
 // Typed client over the Huma API. Two auth paths, both accepted by the server: a
 // human signs in with a password and gets an httpOnly session cookie (sent
@@ -89,6 +89,28 @@ export function setUnauthorizedHandler(fn: () => void): void {
   onUnauthorized = fn;
 }
 
+// pageOver closes a page whose View as or Act as session the server says has
+// ended (#4251). The refused request is not answered or sent again: the handler
+// (index.tsx) is told its token, and loads the page fresh.
+let onPageOver: ((refused: string) => void) | null = null;
+export function setPageOverHandler(fn: (refused: string) => void): void {
+  onPageOver = fn;
+}
+function pageOver(refused: string): Promise<never> {
+  if (!pageClosed()) {
+    closePage();
+    onPageOver?.(refused);
+  }
+  return new Promise(() => {});
+}
+
+// sessionEnded reads the server's reason off a 401. The person's own sign-in
+// having ended is a different 401, with no such type.
+async function sessionEnded(response: Response): Promise<boolean> {
+  const body = (await response.clone().json().catch(() => null)) as { type?: unknown } | null;
+  return body?.type === "urn:omniglass:impersonation-ended";
+}
+
 // The auth endpoints handle their own 401s (an anonymous /auth/me, a bad-password
 // /auth/login, the public /auth/status), so a 401 from them does not call it.
 function isAuthEndpoint(url: string): boolean {
@@ -142,6 +164,7 @@ async function send(url: string, init: RequestInit): Promise<{ request: Request;
   const passes = passesGate(url);
   const again = !mayHaveSaved((init.method ?? "GET").toUpperCase(), url, init.body);
   for (;;) {
+    if (pageClosed()) return new Promise(() => {});
     const request = new Request(`${BASE_URL}${url}`, { redirect: "follow", ...init, credentials: "include" });
     // Another tab may have signed out, or signed somebody else in.
     if (!passes) heed();
@@ -161,6 +184,8 @@ async function send(url: string, init: RequestInit): Promise<{ request: Request;
       if (response.ok) stillIn(at);
       return { request, response };
     }
+    // Not the person's own sign-in: nobody needs to sign in again.
+    if (token && (await sessionEnded(response)) && !(await leftOnPurpose())) return pageOver(token);
     // The refused token is dead. Another tab may have stored a new one since.
     if (token && getToken() === token) clearToken();
     if ((await refused(at)) === "over") {

@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -41,6 +42,28 @@ func NewBearerToken() (token string, hash []byte, prefix string, err error) {
 	prefix = hex.EncodeToString(pb) // 8 hex chars, non-secret
 	token = TokenScheme + "_" + prefix + "_" + base64.RawURLEncoding.EncodeToString(sb)
 	return token, HashToken(token), prefix, nil
+}
+
+// impersonationScheme marks the token of a View as or Act as session. Every
+// other token's second field is eight hex characters, so none reads as one.
+const impersonationScheme = TokenScheme + "_as_"
+
+// NewImpersonationToken mints a token as NewBearerToken does, of the form
+// ogp_as_<locator>_<secret>, so the server knows what it was for even when no
+// row remembers it.
+func NewImpersonationToken() (token string, hash []byte, err error) {
+	t, _, _, err := NewBearerToken()
+	if err != nil {
+		return "", nil, err
+	}
+	token = impersonationScheme + strings.TrimPrefix(t, TokenScheme+"_")
+	return token, HashToken(token), nil
+}
+
+// IsImpersonationToken reports whether a token was minted for a View as or Act
+// as session.
+func IsImpersonationToken(token string) bool {
+	return strings.HasPrefix(token, impersonationScheme)
 }
 
 // HashToken returns the sha256 of a token, the stored form. The authn middleware

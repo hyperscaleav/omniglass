@@ -274,7 +274,8 @@ func (p *PG) LinkIdentity(ctx context.Context, actorID, userID, identifier strin
 }
 
 // UnlinkIdentity removes one of a person's links, audited; every session and
-// token through it ends with it (via_link cascades).
+// token through it ends with it (via_link cascades), and so do the View as and
+// Act as sessions the person started.
 func (p *PG) UnlinkIdentity(ctx context.Context, actorID, userID, linkID string) error {
 	if !isUUID(linkID) {
 		return ErrIdentityLinkNotFound
@@ -296,6 +297,9 @@ func (p *PG) UnlinkIdentity(ctx context.Context, actorID, userID, linkID string)
 	}
 	if by != nil {
 		img.LinkedBy = *by
+	}
+	if err := endImpersonationsBy(ctx, tx, userID); err != nil {
+		return err
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "unlink", "identity_link", linkID, img, nil); err != nil {
 		return err
@@ -633,6 +637,9 @@ func (p *PG) RevokeLink(ctx context.Context, linkID string, claim time.Time, rea
 	}
 	revoked, err := scanRevoked(rows)
 	if err != nil {
+		return 0, err
+	}
+	if err := endSignIns(ctx, tx, revoked); err != nil {
 		return 0, err
 	}
 	if err := auditRevokedTokens(ctx, tx, "", revoked); err != nil {

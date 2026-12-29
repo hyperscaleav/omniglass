@@ -91,6 +91,9 @@ type Gateway interface {
 	BeginImpersonation(ctx context.Context, realActorID, targetID, mode string, ttl time.Duration) (string, *ImpersonationSession, error)
 	AuthenticateImpersonation(ctx context.Context, hash []byte) (pr *User, realActorID, mode, sessionID string, err error)
 	EndImpersonation(ctx context.Context, sessionID string) error
+	// EndImpersonationByToken revokes the live session a token hash names, for a
+	// sign-out made with that token.
+	EndImpersonationByToken(ctx context.Context, hash []byte) error
 	// AuthenticatePassword verifies a human's password against their argon2id
 	// credential and resolves the user. Returns ErrBadCredentials for an
 	// unknown user, no password set, or a wrong password.

@@ -82,6 +82,8 @@ func (UnimplementedGateway) AuthenticateImpersonation(context.Context, []byte) (
 	return nil, "", "", "", nil
 }
 func (UnimplementedGateway) EndImpersonation(context.Context, string) error { return nil }
+
+func (UnimplementedGateway) EndImpersonationByToken(context.Context, []byte) error { return nil }
 func (UnimplementedGateway) AuthenticatePassword(context.Context, string, string) (*User, error) {
 	return nil, nil
 }

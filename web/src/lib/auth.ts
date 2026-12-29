@@ -1,6 +1,6 @@
 import { query } from "@solidjs/router";
 import { api, getToken, setToken, clearToken, throughGate } from "../api/client";
-import { actingAs, forgetImpersonation } from "./impersonation";
+import { actingAs, dismissEnded, forgetImpersonation } from "./impersonation";
 import { NOBODY, gateTurn, loadFresh, meet, onHold, pageHeld, pagePerson, reopen, share, sharedUser, signOut, signedOut, welcome } from "./session_gate";
 import { listOf } from "./format";
 import { revalidated, setRead, useRead } from "./read";
@@ -128,6 +128,7 @@ async function settle(me: Me, proven: boolean, next?: string): Promise<void> {
 async function signingIn(attempt: () => Promise<SignInResult>): Promise<SignInResult> {
   const before = sharedUser();
   share(NOBODY);
+  dismissEnded();
   const r = await attempt();
   if (!r.ok && r.refused && before && sharedUser() === NOBODY) share(before);
   return r;
@@ -220,7 +221,8 @@ export async function leave(): Promise<void> {
 // The words for a sign-out the server did not confirm.
 export const SIGN_OUT_UNFINISHED = { title: "Sign-out did not finish", body: "You may still be signed in. Try again." };
 
-// useLogout posts /auth/logout (revoking the session and clearing the cookie).
+// useLogout posts /auth/logout (revoking the session, and any View as or Act as
+// session the person started, and clearing the cookie).
 // It answers true, with the cached user gone, only when the server said the
 // session is over: its 204, or a 401 for one that already was. Anything else (no
 // answer, an error) answers false and leaves the page as it is, to try again.
