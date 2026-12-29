@@ -1,0 +1,68 @@
+{
+  "id": "bind-a-rule-to-every-system",
+  "title": "Who may bind a rule to every system",
+  "description": "A rule bound to every system is changed only by someone who may edit rules. Someone with the Deploy role still binds it to one system.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "This rule is bound to every system.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "wait",
+      "caption": "The owner may edit rules, so the bin is there to unbind it.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "goto",
+      "caption": "Devon has the Deploy role over everything.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "click",
+      "caption": "See the rule as Devon does.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "click",
+      "caption": "Act as Devon.",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "goto",
+      "caption": "Open the same rule.",
+      "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "wait",
+      "caption": "Devon may not edit rules, so there is no bin.",
+      "still": "step-07.png"
+    },
+    {
+      "n": 8,
+      "kind": "click",
+      "caption": "Devon can still bind the rule to one system.",
+      "still": "step-08.png"
+    },
+    {
+      "n": 9,
+      "kind": "wait",
+      "caption": "Pick a system here, as before.",
+      "still": "step-09.png"
+    }
+  ],
+  "poster": "step-07.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 44.8,
+    "bytes": 644908,
+    "previewBytes": 445208
+  }
+}
