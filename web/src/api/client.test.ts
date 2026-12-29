@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { uuidFor } from "../lib/testids";
 import { api, clearToken, setToken, setUnauthorizedHandler, writesOut } from "./client";
 import { getCalcRule, previewDeleteOutpost } from "./api.gen";
 import { describeError } from "../lib/format";
@@ -291,7 +292,7 @@ describe("client, a proxy's page and the words for a delete and a send (#4212)",
   });
 
   it("does not say removed for a DELETE that removes nothing: clearing an alarm, restoring settings", async () => {
-    await expect.soft(words(api.DELETE("/components/{name}/alarms/{id}", { params: { path: { name: "x", id: "a" } } }))).resolves.toBe(may("saved"));
+    await expect.soft(words(api.DELETE("/components/{name}/alarms/{id}", { params: { path: { name: "x", id: uuidFor("an-alarm") } } }))).resolves.toBe(may("saved"));
     await expect.soft(words(api.DELETE("/settings/{namespace}", { params: { path: { namespace: "ui" } } }))).resolves.toBe(may("saved"));
   });
 

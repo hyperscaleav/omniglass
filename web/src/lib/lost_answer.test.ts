@@ -34,6 +34,6 @@ describe("a write that answers ok or a message, with no answer from the server",
 
   it.each(writes)("%s: says so, with care", async (_, write) => {
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
-    await expect(write()).resolves.toMatchObject({ ok: false, message: expect.stringMatching(/^The server could not be reached\. This may or may not have been (saved|deleted)\./) });
+    await expect(write()).resolves.toMatchObject({ ok: false, message: expect.stringMatching(/^The server could not be reached\. This may or may not have been (saved|removed)\./) });
   });
 });
