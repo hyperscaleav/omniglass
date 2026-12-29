@@ -14,8 +14,8 @@ builder](/admin-guide/access/roles/#the-grant-builder) on the next page. The mod
 Every row leads with the user's avatar, its uploaded picture when it has one and its
 initials otherwise. You see the directory only if you hold `user:read:admin`, the
 admin-tier read that a plain `*:read` cannot reach, so a viewer or field tech cannot enumerate
-users. Because a user is not part of any location or system tree, that grant is inherently
-**all-scope**: a location-scoped admin cannot list users.
+users. Users belong to the whole fleet, so the role must too: an administrator of one location does not see this
+page, whatever else they hold.
 
 ::screenshot{#users}
 
@@ -65,6 +65,10 @@ users. Because a user is not part of any location or system tree, that grant is 
   profile**, which verifies your current one) and on an **owner** (owners cannot be reset by anyone).
   This is a console path for what the CLI does with `omniglass set-password`; unlike that trusted
   direct-DB lane, the console reset enforces the password policy and the takeover guard.
+- **View as** and **Act as**, in the same kebab, let an owner or an admin of the whole fleet
+  [see or act through another user](/concepts/access/identity-access/#impersonation). Both take
+  `user:impersonate` from one grant over the whole fleet. They are not offered on your own account or
+  on an **owner**.
 - With `user:set-avatar` (an all-scope capability), a user's **Edit** blade gains an **Upload /
   Remove** picture panel: **Upload** sets that user's profile picture from an image file (JPEG, PNG, or
   WebP, normalized server-side to a small square), **Remove** clears it, and the change is audited with

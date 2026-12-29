@@ -25,10 +25,10 @@ import {
   setUserAvatar, removeUserAvatar, userAvatarQuery,
   userName, kindBadge, kindLabel, userInitials,
 } from "../lib/users";
-import { useMe, can } from "../lib/auth";
+import { useMe, can, canFleet } from "../lib/auth";
 import { useEditParam } from "../lib/editurl";
 import { firstParam } from "../lib/drawer_address";
-import { impersonate } from "../lib/impersonation";
+import { actingAs, impersonate } from "../lib/impersonation";
 import { describeError } from "../lib/format";
 import { handleError, emailError, passwordError, isPasswordPolicyMessage } from "../lib/validate";
 import { locationsQuery } from "../lib/locations";
@@ -56,6 +56,9 @@ export function UserDetail(props: { id: string }) {
   const canResetPassword = () => can(me.data, "user", "reset-password");
   const canSetAvatar = () => can(me.data, "user", "set-avatar");
   const canRevokeSession = () => can(me.data, "user", "revoke-session");
+  // Starting an impersonation takes the permission over the whole fleet, is refused
+  // on an owner, and does not nest inside another one: the server's own rules.
+  const canImpersonate = () => canFleet(me.data, "user", "impersonate") && !isOwnerTarget() && !actingAs();
   const canLinkIdentity = () => can(me.data, "user", "link-identity");
   const revokeAllSessions = useRevokeAllUserSessions(props.id);
   // An owner's credentials cannot be revoked by anyone (the takeover guard, server-side).
@@ -164,7 +167,7 @@ export function UserDetail(props: { id: string }) {
       if (pr.person && canResetPassword() && pr.id !== me.data?.user?.id) {
         items.push({ label: "Reset password", icon: <Key size={15} />, onClick: startReset });
       }
-      if (can(me.data, "user", "impersonate") && pr.id !== me.data?.user?.id) {
+      if (canImpersonate() && pr.id !== me.data?.user?.id) {
         items.push({ label: "View as", icon: <Eye size={15} />, onClick: () => doImpersonate(pr, "view_as") });
         items.push({ label: "Act as", icon: <Mask size={15} />, onClick: () => doImpersonate(pr, "act_as") });
       }

@@ -160,9 +160,9 @@ func registerUserGroupRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Method:      http.MethodGet,
 		Path:        "/user-groups",
 		Summary:     "List user groups",
-		Description: "Every user group. Gated by user_group:read:admin.",
+		Description: "Every user group. Gated by user_group:read:admin, held over the whole fleet.",
 	}, "user_group", "read", "admin"), func(ctx context.Context, _ *struct{}) (*listGroupsOutput, error) {
-		groups, err := gw.ListGroups(ctx, a.scopeFor(ctx, "user_group", "read"))
+		groups, err := gw.ListGroups(ctx, a.directoryScope(ctx, "user_group"))
 		if err != nil {
 			return nil, mapUserErr(err)
 		}
@@ -179,9 +179,9 @@ func registerUserGroupRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Method:      http.MethodGet,
 		Path:        "/user-groups/{group}",
 		Summary:     "Get a user group",
-		Description: "One user group, by name or uuid. Gated by user_group:read:admin.",
+		Description: "One user group, by name or uuid. Gated by user_group:read:admin, held over the whole fleet.",
 	}, "user_group", "read", "admin"), func(ctx context.Context, in *groupPathInput) (*groupOutput, error) {
-		g, err := gw.GetGroup(ctx, in.Group, a.scopeFor(ctx, "user_group", "read"))
+		g, err := gw.GetGroup(ctx, in.Group, a.directoryScope(ctx, "user_group"))
 		if err != nil {
 			return nil, mapUserErr(err)
 		}
@@ -254,9 +254,9 @@ func registerUserGroupRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Method:      http.MethodGet,
 		Path:        "/user-groups/{group}/members",
 		Summary:     "List a group's members",
-		Description: "The users in a group, each with its source: local (an admin added it) or idp (synced from an identity provider's groups claim through a mapping, with the issuer). Gated by user_group:read:admin.",
+		Description: "The users in a group, each with its source: local (an admin added it) or idp (synced from an identity provider's groups claim through a mapping, with the issuer). Gated by user_group:read:admin, held over the whole fleet.",
 	}, "user_group", "read", "admin"), func(ctx context.Context, in *groupPathInput) (*listMembersOutput, error) {
-		members, err := gw.ListGroupMembers(ctx, in.Group, a.scopeFor(ctx, "user_group", "read"))
+		members, err := gw.ListGroupMembers(ctx, in.Group, a.directoryScope(ctx, "user_group"))
 		if err != nil {
 			return nil, mapUserErr(err)
 		}
@@ -305,9 +305,9 @@ func registerUserGroupRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Method:      http.MethodGet,
 		Path:        "/user-groups/{group}/grants",
 		Summary:     "List a group's grants",
-		Description: "The role x scope grants a group confers on its members. Gated by user_group:read:admin.",
+		Description: "The role x scope grants a group confers on its members. Gated by user_group:read:admin, held over the whole fleet.",
 	}, "user_group", "read", "admin"), func(ctx context.Context, in *groupPathInput) (*listGroupGrantsOutput, error) {
-		grants, err := gw.ListGroupGrants(ctx, in.Group, a.scopeFor(ctx, "user_group", "read"))
+		grants, err := gw.ListGroupGrants(ctx, in.Group, a.directoryScope(ctx, "user_group"))
 		if err != nil {
 			return nil, mapUserErr(err)
 		}
@@ -362,9 +362,9 @@ func registerUserGroupRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Method:      http.MethodGet,
 		Path:        "/user-groups/{group}/idp-mappings",
 		Summary:     "List a group's identity provider mappings",
-		Description: "The identity provider groups that put a person in this group: each a value of the provider's groups claim, keyed by its issuer. At each single sign-on sign-in, and each re-check refresh whose id_token carries the claim, a person's idp memberships from that issuer are set to exactly the mapped set. Gated by user_group:read:admin.",
+		Description: "The identity provider groups that put a person in this group: each a value of the provider's groups claim, keyed by its issuer. At each single sign-on sign-in, and each re-check refresh whose id_token carries the claim, a person's idp memberships from that issuer are set to exactly the mapped set. Gated by user_group:read:admin, held over the whole fleet.",
 	}, "user_group", "read", "admin"), func(ctx context.Context, in *groupPathInput) (*listGroupMappingsOutput, error) {
-		ms, err := gw.ListGroupIdPMappings(ctx, in.Group, a.scopeFor(ctx, "user_group", "read"))
+		ms, err := gw.ListGroupIdPMappings(ctx, in.Group, a.directoryScope(ctx, "user_group"))
 		if err != nil {
 			return nil, mapGroupMappingErr(err)
 		}

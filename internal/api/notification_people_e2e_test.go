@@ -226,6 +226,15 @@ func TestAGroupIsToldInTheirInboxOnlyWhatEachCanRead(t *testing.T) {
 	if lena := string(p.c.do(p.toks["lena"], http.MethodGet, "/notifications?alarm="+two.ID, nil, http.StatusOK)); strings.Contains(lena, `"alice"`) || strings.Contains(lena, `"bob"`) || !strings.Contains(lena, `"recipient_withheld":true`) {
 		t.Fatalf("a component-scoped admin read a recipient's name: %s", lena)
 	}
+	// The directory takes the admin read from one grant over everything, so a
+	// wide grant of another role beside it shows no name either.
+	p.person("mona", "viewer", "all", "")
+	for _, who := range []string{"mona", "tara"} {
+		p.c.do(p.owner, http.MethodPost, "/users/"+p.ids[who]+"/grants", map[string]any{"role": "admin", "scope_kind": "component", "scope_id": p.comps["display-2"]}, http.StatusCreated)
+	}
+	if mona := string(p.c.do(p.toks["mona"], http.MethodGet, "/notifications?alarm="+two.ID, nil, http.StatusOK)); strings.Contains(mona, `"alice"`) || strings.Contains(mona, `"bob"`) || !strings.Contains(mona, `"recipient_withheld":true`) {
+		t.Errorf("a recipient's name was shown without the admin read over everything: %s", mona)
+	}
 	// A target admin without the directory reads the target, not who it names.
 	if tg := string(p.c.do(p.toks["tara"], http.MethodGet, "/notification-targets/on-call-page", nil, http.StatusOK)); strings.Contains(tg, "on-call\"") {
 		t.Fatalf("a target read named the group to a caller without the directory: %s", tg)
