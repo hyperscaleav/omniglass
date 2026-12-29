@@ -118,3 +118,33 @@ func TestACommandTheOutpostHasNotRunIsNotConfirmed(t *testing.T) {
 		})
 	}
 }
+
+// TestAnOnTheOutpostNeverRanSaysWhereItStopped (#4176): a value that already
+// matches does not settle a command the outpost never ran, and its timeout
+// says how far the command got.
+func TestAnOnTheOutpostNeverRanSaysWhereItStopped(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		pulled bool
+		want   string
+	}{
+		"never taken": {false, "which did not take it"},
+		"no report":   {true, "which sent no execution report"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newGateRig(t)
+			before := time.Now().Add(-time.Hour)
+			r.confirm(t, "2", before)
+			r.observe(t, "2", "on", before)
+			id, issued := r.issueUnsent(t, "set-outlet", `{"outlet": 2, "state": "on"}`, 100*time.Second)
+			if tc.pulled && !r.queued(t, id) {
+				t.Fatal("the command is not on the outpost's queue")
+			}
+			r.confirm(t, "2", issued.Add(5*time.Second))
+			if status, reason := r.status(t, "set-outlet", "2", id); status != "timed-out" || !strings.Contains(reason, tc.want) {
+				t.Fatalf("%s (%s), want timed out saying %q", status, reason, tc.want)
+			}
+		})
+	}
+}

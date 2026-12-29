@@ -37,6 +37,11 @@ type settleGate struct {
 
 func (g settleGate) empty() bool { return g.After == nil && len(bytes.TrimSpace(g.Through)) == 0 }
 
+// reasonNeverRun is gatedVerdict's reason for a delayed command whose value
+// matches but that no outpost reported running; the settle-check words it by
+// how far the command got (timeoutReason).
+const reasonNeverRun = "the outpost never reported running it, so no read could confirm it"
+
 // gatedVerdict judges a gated command. Pure. confirmed is when the instance
 // was last confirmed to hold its value: the table's last complete read for a
 // delay, else the observation's own time; ran is when the outpost reported
@@ -66,7 +71,7 @@ func gatedVerdict(g settleGate, match bool, confirmed, ran *time.Time, throughSe
 	case !match:
 		return SettlementFailed, ""
 	case g.After != nil && ran == nil:
-		return SettlementFailed, "the outpost never reported running it, so no read could confirm it"
+		return SettlementFailed, reasonNeverRun
 	case g.After != nil:
 		return SettlementFailed, fmt.Sprintf("not confirmed by a complete read %d s or more after issue", *g.After)
 	}

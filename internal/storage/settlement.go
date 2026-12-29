@@ -237,6 +237,11 @@ func (p *PG) judgeCommands(ctx context.Context, q txQuerier, ct *CommandType, ow
 			if verdict == SettlementPending {
 				continue
 			}
+			if why == reasonNeverRun {
+				if why, err = p.timeoutReason(ctx, q, ct, pc.id); err != nil {
+					return err
+				}
+			}
 			if why != "" {
 				o = settlementOutcome{status: "timed-out", by: SettledByWindow, observed: observed, reason: why}
 			} else if o, err = p.observationOutcome(ctx, q, ct, pc.id, verdict, intended, observed); err != nil {
