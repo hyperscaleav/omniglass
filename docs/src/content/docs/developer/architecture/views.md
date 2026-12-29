@@ -135,6 +135,8 @@ the server; past either, opening one is a 429.
   the system page's health, slots and members follow its topic through `liveRead`
   ([UI](/developer/architecture/ui/)).
 - **The CLI**: `omniglass view run` and `omniglass view watch`, generated from the routes.
+- **A dashboard**: each widget of a [stored dashboard](/developer/architecture/dashboards/) keeps the
+  binding it reads by, and whoever opens it runs that binding in their own scope.
 - **An agent**: `run-views` on the [MCP tools](/reference/mcp/) catalog, under the agent's token and
   scope like any other call.
 

@@ -7806,6 +7806,403 @@
         },
         "type": "object"
       },
+      "DashboardBody": {
+        "additionalProperties": false,
+        "description": "A saved set of widgets on a grid, each with the query it reads by, that everybody opens and each person reads in their own scope.",
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/DashboardBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "description": "The dashboard's uuid, the stable form of its name",
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "namespace": {
+            "description": "builtin for a dashboard Omniglass ships, local for one made here (ADR-0318). Its address is /dashboards/{namespace}/{name}",
+            "type": "string"
+          },
+          "official": {
+            "description": "Shipped with Omniglass and read-only",
+            "type": "boolean"
+          },
+          "revision": {
+            "description": "Goes up by one with every change to the dashboard. Send back the one you read when you replace its widgets or variables",
+            "format": "int64",
+            "type": "integer"
+          },
+          "schema_version": {
+            "description": "The version of the document format it is written in",
+            "format": "int64",
+            "type": "integer"
+          },
+          "template_ref": {
+            "$ref": "#/components/schemas/DashboardTemplateRef",
+            "description": "The template it was copied from, for the record"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "variables": {
+            "description": "What a person picks to point the dashboard at something",
+            "items": {
+              "$ref": "#/components/schemas/DashboardVariable"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "widgets": {
+            "description": "What the dashboard shows, each with the query it reads by and never its data",
+            "items": {
+              "$ref": "#/components/schemas/DashboardWidget"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "namespace",
+          "name",
+          "schema_version",
+          "variables",
+          "widgets",
+          "revision",
+          "official",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "DashboardDocument": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/DashboardDocument.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "description": {
+            "description": "What the dashboard is for",
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "label": {
+            "description": "What people see in place of the name",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "name": {
+            "description": "The dashboard's name, unique among yours (lowercase letters, digits and hyphens). Fixed once created",
+            "examples": [
+              "system-health"
+            ],
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9-]*$",
+            "type": "string"
+          },
+          "namespace": {
+            "description": "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows",
+            "pattern": "^[a-z0-9][a-z0-9-]*$",
+            "type": "string"
+          },
+          "schema_version": {
+            "description": "The version of the document format. This server reads version 1 and refuses any other",
+            "enum": [
+              1
+            ],
+            "format": "int64",
+            "type": "integer"
+          },
+          "template_ref": {
+            "$ref": "#/components/schemas/DashboardTemplateRef",
+            "description": "The template this dashboard was copied from, for the record. Nothing is read from it again: the copy is its own dashboard"
+          },
+          "variables": {
+            "description": "What a person picks to point the dashboard at something",
+            "items": {
+              "$ref": "#/components/schemas/DashboardVariable"
+            },
+            "maxItems": 20,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "widgets": {
+            "description": "What the dashboard shows",
+            "items": {
+              "$ref": "#/components/schemas/DashboardWidget"
+            },
+            "maxItems": 100,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "schema_version",
+          "name"
+        ],
+        "type": "object"
+      },
+      "DashboardGrid": {
+        "additionalProperties": false,
+        "properties": {
+          "h": {
+            "description": "Its height in rows",
+            "format": "int64",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "w": {
+            "description": "Its width in columns; x plus w is at most 24",
+            "format": "int64",
+            "maximum": 24,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "x": {
+            "description": "The column its left edge is in, from 0. The grid has 24",
+            "format": "int64",
+            "maximum": 23,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "y": {
+            "description": "The row its top edge is in, from 0",
+            "format": "int64",
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "w",
+          "h"
+        ],
+        "type": "object"
+      },
+      "DashboardSummaryBody": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "description": "The dashboard's uuid, the stable form of its name",
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "namespace": {
+            "description": "builtin for a dashboard Omniglass ships, local for one made here (ADR-0318). Its address is /dashboards/{namespace}/{name}",
+            "type": "string"
+          },
+          "official": {
+            "description": "Shipped with Omniglass and read-only",
+            "type": "boolean"
+          },
+          "revision": {
+            "description": "Goes up by one with every change to the dashboard",
+            "format": "int64",
+            "type": "integer"
+          },
+          "schema_version": {
+            "description": "The version of the document format it is written in",
+            "format": "int64",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "namespace",
+          "name",
+          "schema_version",
+          "revision",
+          "official",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "DashboardTemplateRef": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The template's name",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "version": {
+            "description": "The template's version when it was copied",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "DashboardVariable": {
+        "additionalProperties": false,
+        "properties": {
+          "default": {
+            "description": "What it starts on: a list of names, uuids or dotted addresses, at most one unless multi is true",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "filter": {
+            "$ref": "#/components/schemas/ViewFilterBody",
+            "description": "Narrows what may be picked, as a binding's filter does. A person is only ever offered what they can see"
+          },
+          "kind": {
+            "description": "The kind of thing it picks, one a view binding can read",
+            "enum": [
+              "component",
+              "system"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "description": "What people see in place of the name",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "multi": {
+            "description": "Whether more than one may be picked at once. Its value is a list either way",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "The name a widget uses it by, unique in the dashboard",
+            "examples": [
+              "system"
+            ],
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9-]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "DashboardWidget": {
+        "additionalProperties": false,
+        "properties": {
+          "binding": {
+            "$ref": "#/components/schemas/ViewBindingBody",
+            "description": "The query the widget reads by, exactly what POST /views:run takes. It is stored as written and run as whoever opens the dashboard, so they see only what their own scope reaches. Its range may be left out, for whoever runs it to fill in"
+          },
+          "grid": {
+            "$ref": "#/components/schemas/DashboardGrid",
+            "description": "Where it sits"
+          },
+          "id": {
+            "description": "The widget's own id, unique in the dashboard. You choose it, and it stays the same however the widget is moved or changed",
+            "examples": [
+              "temperature"
+            ],
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9-]*$",
+            "type": "string"
+          },
+          "label": {
+            "description": "The heading over the widget",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "options": {
+            "additionalProperties": {},
+            "description": "Settings for this type of widget. What they mean is not checked. Every value is kept as sent, though not the order of the keys. A number may take 100 characters written out in full",
+            "type": "object"
+          },
+          "stack_order": {
+            "description": "Where it comes when the widgets stack in one column on a narrow screen, lowest first. Unset, widgets stack in reading order: top to bottom, then left to right",
+            "format": "int64",
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": {
+            "description": "The kind of widget that draws it. Any name is accepted",
+            "examples": [
+              "metric-chart"
+            ],
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9-]*$",
+            "type": "string"
+          },
+          "variable": {
+            "description": "The dashboard variable whose picks the binding reads. The binding names the same kind and gives no refs or filter of its own",
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "grid"
+        ],
+        "type": "object"
+      },
       "DatabaseSettings": {
         "additionalProperties": false,
         "properties": {
@@ -12599,6 +12996,33 @@
         "required": [
           "components",
           "total"
+        ],
+        "type": "object"
+      },
+      "ListDashboardsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/ListDashboardsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "dashboards": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardSummaryBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "dashboards"
         ],
         "type": "object"
       },
@@ -27148,6 +27572,139 @@
         },
         "type": "object"
       },
+      "UpdateDashboardInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/UpdateDashboardInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "description": {
+            "description": "What the dashboard is for (empty clears it)",
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "label": {
+            "description": "What people see in place of the name (empty clears it)",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "revision": {
+            "description": "The dashboard's revision when you read it. Required to change variables or widgets, since a list replaces the whole one stored. If the dashboard has changed since, nothing is written and the answer is a 409",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "schema_version": {
+            "description": "The version of the document format variables and widgets are written in. Required to change either",
+            "enum": [
+              1
+            ],
+            "format": "int64",
+            "type": "integer"
+          },
+          "update_mask": {
+            "description": "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED; send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "variables": {
+            "description": "The whole list of variables, replacing the one stored; an empty list clears it",
+            "items": {
+              "$ref": "#/components/schemas/DashboardVariable"
+            },
+            "maxItems": 20,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "widgets": {
+            "description": "The whole list of widgets, replacing the one stored; an empty list clears it. To change one widget, patch it by its id",
+            "items": {
+              "$ref": "#/components/schemas/DashboardWidget"
+            },
+            "maxItems": 100,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "UpdateDashboardWidgetInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/UpdateDashboardWidgetInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "binding": {
+            "$ref": "#/components/schemas/ViewBindingBody",
+            "description": "The query the widget reads by, replacing the one stored. Name binding in update_mask with no value here to CLEAR it"
+          },
+          "grid": {
+            "$ref": "#/components/schemas/DashboardGrid",
+            "description": "Where it sits, all four numbers"
+          },
+          "label": {
+            "description": "The heading over the widget (empty clears it)",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "options": {
+            "additionalProperties": {},
+            "description": "Settings for this type of widget, replacing all of the ones stored; an empty object clears them",
+            "type": "object"
+          },
+          "stack_order": {
+            "description": "Where it comes when the widgets stack in one column, lowest first. Name stack_order in update_mask with no value here to CLEAR it back to reading order",
+            "format": "int64",
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": {
+            "description": "The kind of widget that draws it",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9-]*$",
+            "type": "string"
+          },
+          "update_mask": {
+            "description": "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (binding or stack_order back to unset); send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "variable": {
+            "description": "The dashboard variable whose picks the binding reads (empty clears it)",
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "UpdateDriverInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -36728,6 +37285,333 @@
         "summary": "Draft the name and label a component create would store",
         "x-omniglass-conditional-permission": "system:update",
         "x-omniglass-permission": "component:create"
+      }
+    },
+    "/dashboards": {
+      "get": {
+        "description": "Lists every dashboard, by name, without its variables and widgets: read one to get its whole document. Dashboards are shared by the whole install, so every reader gets the same list. Gated by dashboard:read.",
+        "operationId": "list-dashboard",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListDashboardsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List dashboards",
+        "x-omniglass-permission": "dashboard:read"
+      },
+      "post": {
+        "description": "Stores a new dashboard, sent whole as JSON or as YAML (Content-Type application/yaml); the answer is always JSON. A document that is not valid is a 422 that names the field of each problem. The shape is checked first and what it says second, so fixing one round can bring out another. A schema_version this server does not know is refused before anything else is read. What a binding or a variable names is not looked up, so a dashboard may name a component that does not exist yet, or one you cannot see. A taken name is a 409. Audited. Gated by dashboard:create. dashboard:create counts only from a grant over the whole install.",
+        "operationId": "create-dashboard",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DashboardDocument"
+              }
+            },
+            "application/yaml": {
+              "schema": {
+                "$ref": "#/components/schemas/DashboardDocument"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardBody"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Create a dashboard",
+        "x-omniglass-permission": "dashboard:create"
+      }
+    },
+    "/dashboards/{namespace}/{name}": {
+      "delete": {
+        "description": "Removes a dashboard. One Omniglass ships is read-only (409). Audited. Gated by dashboard:delete. dashboard:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
+        "operationId": "delete-dashboard",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The dashboard's name or uuid",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The dashboard's name or uuid",
+              "examples": [
+                "system-health"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete a dashboard",
+        "x-omniglass-permission": "dashboard:delete",
+        "x-removal": "hard"
+      },
+      "get": {
+        "description": "Returns one dashboard, whole. It holds each widget's query and none of its data, so every reader gets the same document: run a widget's binding through POST /views:run to read what your own scope reaches. Gated by dashboard:read.",
+        "operationId": "get-dashboard",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The dashboard's name or uuid",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The dashboard's name or uuid",
+              "examples": [
+                "system-health"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get a dashboard",
+        "x-omniglass-permission": "dashboard:read"
+      },
+      "patch": {
+        "description": "Changes a dashboard's label, description, variables or widgets, sent as JSON or as YAML. A field left out stays as it is; a list you send replaces the whole list. To replace a list, send the revision you read and the schema_version it is written in: if somebody has changed the dashboard since, nothing is written and the answer is a 409. The dashboard is checked as it would be after the change, and one that would not be valid is a 422 that names the field of each problem. Its name and template_ref are fixed at creation. One Omniglass ships is read-only (409). Audited. Gated by dashboard:update. dashboard:update counts only from a grant over the whole install.",
+        "operationId": "update-dashboard",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The dashboard's name or uuid",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The dashboard's name or uuid",
+              "examples": [
+                "system-health"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDashboardInputBody"
+              }
+            },
+            "application/yaml": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDashboardInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Update a dashboard",
+        "x-omniglass-permission": "dashboard:update"
+      }
+    },
+    "/dashboards/{namespace}/{name}/widgets/{widget}": {
+      "patch": {
+        "description": "Changes one widget of a dashboard by its id, sent as JSON or as YAML, and leaves every other widget alone. A field left out stays as it is, so moving a widget takes only its grid. Two people changing two widgets at once both keep their change. The answer is the whole dashboard. It needs no revision, since it replaces nothing it does not name. To add or remove a widget, send the dashboard's whole widget list. An id the dashboard does not have is a 404. One Omniglass ships is read-only (409). Audited. Gated by dashboard:update. dashboard:update counts only from a grant over the whole install.",
+        "operationId": "update-dashboard-widget",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The dashboard's name or uuid",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The dashboard's name or uuid",
+              "examples": [
+                "system-health"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The widget's id in the dashboard",
+            "in": "path",
+            "name": "widget",
+            "required": true,
+            "schema": {
+              "description": "The widget's id in the dashboard",
+              "examples": [
+                "temperature"
+              ],
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDashboardWidgetInputBody"
+              }
+            },
+            "application/yaml": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDashboardWidgetInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Update one widget",
+        "x-omniglass-permission": "dashboard:update"
       }
     },
     "/dependency-proposals": {
@@ -50746,7 +51630,7 @@
     },
     "/user-groups": {
       "get": {
-        "description": "Every user group. Gated by user_group:read:admin.",
+        "description": "Every user group. Gated by user_group:read:admin, held over the whole fleet.",
         "operationId": "list-groups",
         "responses": {
           "200": {
@@ -50851,7 +51735,7 @@
         "x-removal": "hard"
       },
       "get": {
-        "description": "One user group, by name or uuid. Gated by user_group:read:admin.",
+        "description": "One user group, by name or uuid. Gated by user_group:read:admin, held over the whole fleet.",
         "operationId": "get-group",
         "parameters": [
           {
@@ -50949,7 +51833,7 @@
     },
     "/user-groups/{group}/grants": {
       "get": {
-        "description": "The role x scope grants a group confers on its members. Gated by user_group:read:admin.",
+        "description": "The role x scope grants a group confers on its members. Gated by user_group:read:admin, held over the whole fleet.",
         "operationId": "list-group-grants",
         "parameters": [
           {
@@ -51096,7 +51980,7 @@
     },
     "/user-groups/{group}/idp-mappings": {
       "get": {
-        "description": "The identity provider groups that put a person in this group: each a value of the provider's groups claim, keyed by its issuer. At each single sign-on sign-in, and each re-check refresh whose id_token carries the claim, a person's idp memberships from that issuer are set to exactly the mapped set. Gated by user_group:read:admin.",
+        "description": "The identity provider groups that put a person in this group: each a value of the provider's groups claim, keyed by its issuer. At each single sign-on sign-in, and each re-check refresh whose id_token carries the claim, a person's idp memberships from that issuer are set to exactly the mapped set. Gated by user_group:read:admin, held over the whole fleet.",
         "operationId": "list-group-idp-mappings",
         "parameters": [
           {
@@ -51243,7 +52127,7 @@
     },
     "/user-groups/{group}/members": {
       "get": {
-        "description": "The users in a group, each with its source: local (an admin added it) or idp (synced from an identity provider's groups claim through a mapping, with the issuer). Gated by user_group:read:admin.",
+        "description": "The users in a group, each with its source: local (an admin added it) or idp (synced from an identity provider's groups claim through a mapping, with the issuer). Gated by user_group:read:admin, held over the whole fleet.",
         "operationId": "list-group-members",
         "parameters": [
           {
@@ -51441,7 +52325,7 @@
     },
     "/users": {
       "get": {
-        "description": "Lists all users (people and machine users) with their grants. Gated by user:read:admin.",
+        "description": "Lists all users (people and machine users) with their grants. Gated by user:read:admin, held over the whole fleet.",
         "operationId": "list-users",
         "parameters": [
           {
@@ -51570,7 +52454,7 @@
         "x-removal": "soft"
       },
       "get": {
-        "description": "Fetches one user by id with its profile and grants. Gated by user:read:admin.",
+        "description": "Fetches one user by id with its profile and grants. Gated by user:read:admin, held over the whole fleet.",
         "operationId": "get-user",
         "parameters": [
           {
@@ -51662,7 +52546,7 @@
     },
     "/users/{id}/avatar": {
       "get": {
-        "description": "Returns the user's profile picture as a base64-encoded JPEG. Gated by user:read:admin. A user without a picture is a 404.",
+        "description": "Returns the user's profile picture as a base64-encoded JPEG. Gated by user:read:admin, held over the whole fleet. A user without a picture is a 404.",
         "operationId": "get-user-avatar",
         "parameters": [
           {
@@ -52336,7 +53220,7 @@
     },
     "/users/{id}:impersonate": {
       "post": {
-        "description": "Mints a bounded, revocable token to view as (read-only) or act as (full) the target. Gated by user:impersonate (all-scope). Refused on self, on an owner target (owners are un-impersonatable by anyone), when it would grant a capability the caller lacks (the escalation guard), from within an existing impersonation, or to an agent token.",
+        "description": "Mints a bounded, revocable token to view as (read-only) or act as (full) the target. Gated by user:impersonate, held over the whole fleet. Refused on self, on an owner target (owners are un-impersonatable by anyone), when it would grant a capability the caller lacks (the escalation guard), from within an existing impersonation, or to an agent token.",
         "operationId": "impersonate-user",
         "parameters": [
           {

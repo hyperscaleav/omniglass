@@ -57,7 +57,7 @@ Get a user group
 omniglass user-group get <group>
 ```
 
-One user group, by name or uuid. Gated by user_group:read:admin.
+One user group, by name or uuid. Gated by user_group:read:admin, held over the whole fleet.
 
 Example:
 
@@ -116,7 +116,7 @@ List a group's grants
 omniglass user-group grant list <group>
 ```
 
-The role x scope grants a group confers on its members. Gated by user_group:read:admin.
+The role x scope grants a group confers on its members. Gated by user_group:read:admin, held over the whole fleet.
 
 Example:
 
@@ -173,7 +173,7 @@ List a group's identity provider mappings
 omniglass user-group idp-mapping list <group>
 ```
 
-The identity provider groups that put a person in this group: each a value of the provider's groups claim, keyed by its issuer. At each single sign-on sign-in, and each re-check refresh whose id_token carries the claim, a person's idp memberships from that issuer are set to exactly the mapped set. Gated by user_group:read:admin.
+The identity provider groups that put a person in this group: each a value of the provider's groups claim, keyed by its issuer. At each single sign-on sign-in, and each re-check refresh whose id_token carries the claim, a person's idp memberships from that issuer are set to exactly the mapped set. Gated by user_group:read:admin, held over the whole fleet.
 
 Example:
 
@@ -189,7 +189,7 @@ List user groups
 omniglass user-group list
 ```
 
-Every user group. Gated by user_group:read:admin.
+Every user group. Gated by user_group:read:admin, held over the whole fleet.
 
 Example:
 
@@ -245,7 +245,7 @@ List a group's members
 omniglass user-group member list <group>
 ```
 
-The users in a group, each with its source: local (an admin added it) or idp (synced from an identity provider's groups claim through a mapping, with the issuer). Gated by user_group:read:admin.
+The users in a group, each with its source: local (an admin added it) or idp (synced from an identity provider's groups claim through a mapping, with the issuer). Gated by user_group:read:admin, held over the whole fleet.
 
 Example:
 

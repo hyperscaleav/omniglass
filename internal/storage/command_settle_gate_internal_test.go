@@ -43,7 +43,34 @@ func TestGatedVerdict(t *testing.T) {
 		{"a reboot seen off, its on confirmed only inside the delay", reboot, true, at(4), true, 9, SettlementPending, ""},
 		{"a reboot still off past the window", reboot, false, at(55), true, 61, SettlementFailed, ""},
 	} {
-		got, reason := gatedVerdict(tc.gate, tc.match, tc.confirmed, tc.throughSeen, issued, 60, issued.Add(time.Duration(tc.now)*time.Second))
+		got, reason := gatedVerdict(tc.gate, tc.match, tc.confirmed, at(0), tc.throughSeen, issued, 60, issued.Add(time.Duration(tc.now)*time.Second))
+		if got != tc.want || !strings.Contains(reason, tc.reason) || (tc.reason == "" && reason != "") {
+			t.Errorf("%s: %s %q, want %s %q", tc.name, got, reason, tc.want, tc.reason)
+		}
+	}
+}
+
+// A delayed command waits for the outpost to report running it (#4176): a
+// read before that may be older than the command.
+func TestGatedVerdictWaitsForTheRun(t *testing.T) {
+	t.Parallel()
+	issued := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	at := func(s int) *time.Time { v := issued.Add(time.Duration(s) * time.Second); return &v }
+	zero := 0
+	gate := settleGate{After: &zero}
+	for _, tc := range []struct {
+		name           string
+		confirmed, ran *time.Time
+		now            int
+		want           Settlement
+		reason         string
+	}{
+		{"not run yet", at(3), nil, 7, SettlementPending, ""},
+		{"never run, past the window", at(3), nil, 61, SettlementFailed, "the outpost never reported running it"},
+		{"read before it ran", at(3), at(4), 7, SettlementPending, ""},
+		{"read after it ran", at(5), at(4), 7, SettlementSettled, ""},
+	} {
+		got, reason := gatedVerdict(gate, true, tc.confirmed, tc.ran, false, issued, 60, issued.Add(time.Duration(tc.now)*time.Second))
 		if got != tc.want || !strings.Contains(reason, tc.reason) || (tc.reason == "" && reason != "") {
 			t.Errorf("%s: %s %q, want %s %q", tc.name, got, reason, tc.want, tc.reason)
 		}

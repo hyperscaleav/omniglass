@@ -145,6 +145,7 @@ var IdentityShapes = map[string]TableIdentity{
 	"component_calc_rule":  {Shape: ShapeKeyBearing, Reason: "temp-mean, a rule a calculated sample names as its producer"},
 	"system_calc_rule":     {Shape: ShapeKeyBearing, Reason: "room-occupancy, a rule a system's calculated sample names as its producer"},
 	"notification_type":    {Shape: ShapeKeyBearing, Reason: "alarm-raised, a message shape an action rule sends"},
+	"dashboard":            {Shape: ShapeKeyBearing, Reason: "system-health, a set of widgets a person opens and an agent writes"},
 	"notification_target":  {Shape: ShapeKeyBearing, Reason: "ops-chat, a destination an action rule sends to"},
 	"action_rule":          {Shape: ShapeKeyBearing, Reason: "page-ops-high, a subscription a notification names as what queued it"},
 

@@ -37,17 +37,27 @@ type settleGate struct {
 
 func (g settleGate) empty() bool { return g.After == nil && len(bytes.TrimSpace(g.Through)) == 0 }
 
+// reasonNeverRun is gatedVerdict's reason for a delayed command whose value
+// matches but that no outpost reported running; the settle-check words it by
+// how far the command got (timeoutReason).
+const reasonNeverRun = "the outpost never reported running it, so no read could confirm it"
+
 // gatedVerdict judges a gated command. Pure. confirmed is when the instance
 // was last confirmed to hold its value: the table's last complete read for a
-// delay, else the observation's own time; throughSeen is whether the through
-// value was observed since issue. A failed verdict with a reason is a
+// delay, else the observation's own time; ran is when the outpost reported
+// running the command, which a delayed command waits for (a read before it
+// may be older than the command, and settling then means it is never sent,
+// #4176); throughSeen is whether the through value was observed since issue. A failed verdict with a reason is a
 // timeout the reason names; one without is a mismatch the caller words.
-func gatedVerdict(g settleGate, match bool, confirmed *time.Time, throughSeen bool, issued time.Time, window int, now time.Time) (Settlement, string) {
+func gatedVerdict(g settleGate, match bool, confirmed, ran *time.Time, throughSeen bool, issued time.Time, window int, now time.Time) (Settlement, string) {
 	notBefore := issued
 	if g.After != nil {
 		notBefore = issued.Add(time.Duration(*g.After) * time.Second)
 	}
-	isConfirmed := confirmed != nil && !confirmed.Before(notBefore)
+	if ran != nil && ran.After(notBefore) {
+		notBefore = *ran
+	}
+	isConfirmed := confirmed != nil && !confirmed.Before(notBefore) && (g.After == nil || ran != nil)
 	through := len(bytes.TrimSpace(g.Through)) > 0
 	if match && isConfirmed && (!through || throughSeen) {
 		return SettlementSettled, ""
@@ -60,6 +70,8 @@ func gatedVerdict(g settleGate, match bool, confirmed *time.Time, throughSeen bo
 		return SettlementFailed, fmt.Sprintf("no %s observed since issue, so the cycle it passes through was not seen", g.Through)
 	case !match:
 		return SettlementFailed, ""
+	case g.After != nil && ran == nil:
+		return SettlementFailed, reasonNeverRun
 	case g.After != nil:
 		return SettlementFailed, fmt.Sprintf("not confirmed by a complete read %d s or more after issue", *g.After)
 	}
@@ -199,14 +211,13 @@ func paramProp(schema []byte, param string) json.RawMessage {
 	return s.Properties[param]
 }
 
-// commandGate loads what an issued command was stamped with.
-func commandGate(ctx context.Context, q querier, id int64) (time.Time, settleGate, error) {
-	var issued time.Time
-	var g settleGate
-	if err := q.QueryRow(ctx, `select ts, settle_after_seconds, settle_through from command where id = $1`, id).Scan(&issued, &g.After, &g.Through); err != nil {
-		return issued, g, fmt.Errorf("storage: settle gate of command %d: %w", id, err)
+// commandGate loads what an issued command was stamped with, and when the
+// outpost reported running it.
+func commandGate(ctx context.Context, q querier, id int64) (issued time.Time, ran *time.Time, g settleGate, err error) {
+	if err := q.QueryRow(ctx, `select ts, executed_at, settle_after_seconds, settle_through from command where id = $1`, id).Scan(&issued, &ran, &g.After, &g.Through); err != nil {
+		return issued, nil, g, fmt.Errorf("storage: settle gate of command %d: %w", id, err)
 	}
-	return issued, g, nil
+	return issued, ran, g, nil
 }
 
 // confirmedAt is when a complete read of a table that emits key last saw a

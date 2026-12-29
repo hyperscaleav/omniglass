@@ -237,6 +237,11 @@ func (p *PG) judgeCommands(ctx context.Context, q txQuerier, ct *CommandType, ow
 			if verdict == SettlementPending {
 				continue
 			}
+			if why == reasonNeverRun {
+				if why, err = p.timeoutReason(ctx, q, ct, pc.id); err != nil {
+					return err
+				}
+			}
 			if why != "" {
 				o = settlementOutcome{status: "timed-out", by: SettledByWindow, observed: observed, reason: why}
 			} else if o, err = p.observationOutcome(ctx, q, ct, pc.id, verdict, intended, observed); err != nil {
@@ -268,7 +273,7 @@ func (p *PG) judgeCommands(ctx context.Context, q txQuerier, ct *CommandType, ow
 // reason is a timeout the gate names.
 func (p *PG) commandVerdict(ctx context.Context, q querier, ct *CommandType, ownerKind, arc string, pc pendingCommand,
 	intended, observed *CurrentValue, now time.Time) (Settlement, string, error) {
-	issued, gate, err := commandGate(ctx, q, pc.id)
+	issued, ran, gate, err := commandGate(ctx, q, pc.id)
 	if err != nil {
 		return "", "", err
 	}
@@ -291,7 +296,7 @@ func (p *PG) commandVerdict(ctx context.Context, q querier, ct *CommandType, own
 			return "", "", err
 		}
 	}
-	verdict, why := gatedVerdict(gate, match, confirmed, seen, issued, ct.SettleWindowSeconds, now)
+	verdict, why := gatedVerdict(gate, match, confirmed, ran, seen, issued, ct.SettleWindowSeconds, now)
 	return verdict, why, nil
 }
 

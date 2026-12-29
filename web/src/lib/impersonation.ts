@@ -1,6 +1,7 @@
 import { createSignal } from "solid-js";
 import { query } from "@solidjs/router";
-import { api, getToken, setToken, clearToken } from "../api/client";
+import { api, getToken, setToken, clearToken, throughGate } from "../api/client";
+import { pagePerson, share, signOut } from "./session_gate";
 
 // The impersonation client: an admin views/acts as another user. The server
 // mints a bearer token; we swap it in for the current session (remembering the
@@ -9,6 +10,7 @@ import { api, getToken, setToken, clearToken } from "../api/client";
 // read-only, and the dual-actor audit; this only manages the token swap and hint.
 const REAL_TOKEN_KEY = "og-token-real";
 const META_KEY = "og-impersonating";
+const REAL_USER_KEY = "og-user-real";
 
 export type ActingAs = { target: string; mode: "view_as" | "act_as" };
 
@@ -45,6 +47,9 @@ export async function impersonate(
     return { ok: false, message: "Could not start impersonation." };
   }
   localStorage.setItem(REAL_TOKEN_KEY, getToken());
+  localStorage.setItem(REAL_USER_KEY, pagePerson()?.id ?? "");
+  // This browser's other tabs send the same token from here on, so they hear first.
+  share(id);
   setToken(data.token);
   const meta: ActingAs = { target: targetName, mode };
   localStorage.setItem(META_KEY, JSON.stringify(meta));
@@ -65,18 +70,30 @@ export async function impersonate(
 // stopImpersonating ends the session server-side and restores the real admin
 // token, then reboots so the app returns to the admin's own view.
 export async function stopImpersonating(): Promise<void> {
-  await api.POST("/auth/me:stopImpersonation", {}).catch(() => undefined);
+  // Ended on purpose: a read refused meanwhile opens no sign-in box.
   const real = localStorage.getItem(REAL_TOKEN_KEY);
+  await signOut(async () => {
+    await throughGate(() => api.POST("/auth/me:stopImpersonation", {})).catch(() => undefined);
+    return true;
+  });
+  const admin = localStorage.getItem(REAL_USER_KEY);
+  if (admin) share(admin);
   if (real) setToken(real);
   else clearToken();
-  localStorage.removeItem(REAL_TOKEN_KEY);
-  localStorage.removeItem(META_KEY);
-  setActingAs(null);
+  forgetImpersonation();
   // Same as impersonate(): the user changed back, so drop every cached query
   // rather than show the impersonated user's rows during the re-read.
   query.clear();
   // Reboot to Home so the admin's own sidebar and access rebuild from scratch.
   reboot();
+}
+
+// forgetImpersonation drops the acting-as state, with the token it stood on gone.
+export function forgetImpersonation(): void {
+  localStorage.removeItem(REAL_TOKEN_KEY);
+  localStorage.removeItem(META_KEY);
+  localStorage.removeItem(REAL_USER_KEY);
+  setActingAs(null);
 }
 
 // reboot does a full page reload to Home, so the whole app re-initializes with the

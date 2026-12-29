@@ -1,22 +1,17 @@
 // Package settings is the pure resolution engine of the settings store. It deep
 // merges ordered layers (the type's declared defaults, an operator file, the
 // platform DB binding) into an effective document, tracks per-key provenance,
-// and enforces locks. It performs no I/O beyond reading the operator file: the DB
+// and enforces locks. It performs no I/O beyond reading the operator file (file.go): the DB
 // layer is supplied by the caller (the Storage Gateway). This is the primitive; the
 // API and the SPA consume it.
 package settings
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"math"
-	"os"
 	"reflect"
 	"strconv"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 )
 
 // Doc is a settings document: namespace to key to value. Values stay as decoded
@@ -204,29 +199,4 @@ func coerceDefault(s string, k reflect.Kind) (any, error) {
 	default:
 		return s, nil
 	}
-}
-
-// LoadFile reads and parses an operator settings file (JSON or YAML; YAML is a
-// superset, so one parser covers both). A missing path is not an error: many
-// deployments (a laptop) have no file, and the base layer is then just the code
-// defaults. A present-but-malformed file is an error the caller surfaces at boot.
-func LoadFile(path string) (Doc, error) {
-	if path == "" {
-		return Doc{}, nil
-	}
-	b, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return Doc{}, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("settings: read file %q: %w", path, err)
-	}
-	var d Doc
-	if err := yaml.Unmarshal(b, &d); err != nil {
-		return nil, fmt.Errorf("settings: parse file %q: %w", path, err)
-	}
-	if d == nil {
-		d = Doc{}
-	}
-	return d, nil
 }
