@@ -70,12 +70,14 @@ Each builder's brief carries:
 - the repo's own gates: [`/ship-slice`](../ship-slice/SKILL.md) before the PR, a story for a visible change, live
   screenshots for a UI change, the docs the change moves;
 - open the PR by pushing a `claude/` branch and dispatching `agent-open-pr.yml` ([PRs from a session](../contribute/references/agents-in-ci.md#prs-from-a-session)), never
-  `gh pr create`; set the issue In Review with `scripts/board.sh`;
+  `gh pr create`;
 - **stop and report** instead of guessing when the fix needs a design choice the issue does
   not settle, or when it would delete or rewrite something it did not create;
 - for a PR that closes several issues, a line near the top of the body saying the sweep
   grouped them on purpose, with a `Closes #N` for each: the reviewer otherwise reads each
   issue's out-of-scope line and flags the others' fixes as unrelated;
+- check the folder and the branch before every commit and push, and run
+  `go test ./internal/build/ -run Gofmt` before pushing a merge;
 - the cloud build notes below.
 
 Cloud build notes:
@@ -87,6 +89,7 @@ Cloud build notes:
   that builds the image takes it, #3962).
 - `shot.mjs` needs `pnpm install` in `web/` and a browser (the drive-console skill's Get a
   browser section). Pass the sign-in steps, or the capture is the sign-in page.
+- `scripts/board.sh` fails in a cloud session. The coordinator moves the issues on the board.
 - A cloud session can push branches but not the PR's evidence ref, so `make story-publish`
   fails there. The builder records the story, pushes it on its own branch
   `claude/story-pr-<n>` (`git add -f web/e2e/stories/<id>.yaml web/e2e/stories/out/<id>/`),

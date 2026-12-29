@@ -27,12 +27,18 @@ var readAnywhere = map[string]string{
 	"tag":       "the tag vocabulary, and the values in use for a key",
 	"role":      "the shipped roles, the same on every install; it names nobody who holds one",
 	"settings":  "the settings of the install, held by the permission alone (ADR-0034)",
+	"dashboard": "the shared dashboards: the document alone, whose data each reader fetches in their own scope (ADR-1829)",
 	// The catalogs: what a thing in the fleet may be.
 	"command_type": "a catalog", "component_type": "a catalog", "driver": "a catalog", "event_type": "a catalog",
 	"location_type": "a catalog", "metric_type": "a catalog", "notification_type": "a catalog", "product": "a catalog",
 	"property_type": "a catalog", "relationship_type": "a catalog", "schedule": "a catalog", "severity_level": "a catalog", "standard": "a catalog",
 	"system_type": "a catalog", "template": "a catalog", "vendor": "a catalog",
 }
+
+// oneGrant are the resources whose reads take the admin read from one grant over
+// the whole fleet: a wide grant of a lesser role and an admin role at one
+// location do not add up to it.
+var oneGrant = map[string]bool{"audit": true, "user": true, "user_group": true}
 
 // refusedAsMissing are the reads that refuse with a 404, as a row that is not
 // there, rather than a 403.
@@ -42,7 +48,8 @@ var refusedAsMissing = map[string]bool{"/outposts/{name}/endpoints": true}
 // on a fleet-wide resource (internal/scope) as each role that can hold it at one
 // location. A read of a resource above is refused, one of the rest answers as it
 // does for the owner, and a resource on neither list fails: a new fleet-wide read
-// has to say which it is.
+// has to say which it is. A read of oneGrant, or any that takes an admin tier, is
+// refused as well for a person whose two grants only add up to it.
 func TestEveryFleetWideReadAsAnAdminOfOneLocation(t *testing.T) {
 	t.Parallel()
 	f := newInstFixture(t)
@@ -52,6 +59,7 @@ func TestEveryFleetWideReadAsAnAdminOfOneLocation(t *testing.T) {
 		at[role] = userWithGrants(t, f.ctx, f.dsn, "one-location-"+role, []grant{{role: role, scopeKind: "location", scopeID: hq}})
 	}
 	everywhere := userWithGrants(t, f.ctx, f.dsn, "everywhere-admin", []grant{{role: "admin", scopeKind: "all"}})
+	addedUp := userWithGrants(t, f.ctx, f.dsn, "viewer-and-one-location-admin", []grant{{role: "viewer", scopeKind: "all"}, {role: "admin", scopeKind: "location", scopeID: hq}})
 	var user string
 	if err := f.conn.QueryRow(f.ctx, `select user_id::text from person limit 1`).Scan(&user); err != nil {
 		t.Fatal(err)
@@ -61,7 +69,7 @@ func TestEveryFleetWideReadAsAnAdminOfOneLocation(t *testing.T) {
 
 	ops := operations(t, f.gw)
 	sort.Slice(ops, func(i, j int) bool { return ops[i].path+ops[i].method < ops[j].path+ops[j].method })
-	refused, answered := 0, 0
+	refused, answered, held := 0, 0, 0
 	for _, op := range ops {
 		resource, action, _ := strings.Cut(op.perm, ":")
 		if resource == "" || !scope.FleetWide(resource) || (op.method != http.MethodGet && !strings.HasPrefix(action, "read")) {
@@ -101,6 +109,12 @@ func TestEveryFleetWideReadAsAnAdminOfOneLocation(t *testing.T) {
 					t.Errorf("%s: %s at one location = %d, want %d: %s", what, role, got, want, raw)
 				}
 			}
+			if oneGrant[resource] || strings.HasSuffix(action, ":admin") {
+				held++
+				if got, raw := f.c.send(addedUp, op.method, path, body); got != http.StatusForbidden {
+					t.Errorf("%s: viewer everywhere with admin at one location = %d, want 403: %s", what, got, raw)
+				}
+			}
 			continue
 		}
 		answered++
@@ -108,8 +122,8 @@ func TestEveryFleetWideReadAsAnAdminOfOneLocation(t *testing.T) {
 			t.Errorf("%s: an admin of one location = %d, the owner = %d, want the same (%s)", what, got, owner, readAnywhere[resource])
 		}
 	}
-	if refused == 0 || answered == 0 {
-		t.Fatalf("%d reads refused and %d answered: the walk found nothing", refused, answered)
+	if refused == 0 || answered == 0 || held == 0 {
+		t.Fatalf("%d reads refused, %d answered and %d held to one grant: the walk found nothing", refused, answered, held)
 	}
 }
 

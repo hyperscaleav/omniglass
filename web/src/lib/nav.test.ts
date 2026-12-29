@@ -86,6 +86,18 @@ describe("filterNav", () => {
     expect(routeAllowed("/web/audit", navAllow(meWith(["audit:read:admin"], [])))).toBe(false);
   });
 
+  // #4232: the pages about people follow the audit log's rule.
+  it("shows Users and User groups, and opens their pages, only for their admin read over the whole fleet", () => {
+    for (const [label, path, perm] of [["Users", "/web/users", "user:read:admin"], ["User groups", "/web/user-groups", "user_group:read:admin"]]) {
+      expect(section("Admin", [perm])).toContain(label);
+      expect(section("Admin", [perm], [])).not.toContain(label);
+      expect(section("Admin", [perm, "*:read"], ["*:read"])).not.toContain(label);
+      expect(routeAllowed(path, navAllow(meWith([perm])))).toBe(true);
+      expect(routeAllowed(path, navAllow(meWith([perm], [])))).toBe(false);
+      expect(routeFleet(path)).toBe(true);
+    }
+  });
+
   it("shows Outposts, and opens its page, only for an outpost read over the whole fleet", () => {
     expect(section("Admin", ["outpost:read"], [])).not.toContain("Outposts");
     expect(section("Admin", ["outpost:read"], ["outpost:read"])).toContain("Outposts");

@@ -40,6 +40,7 @@ import {
 import { confirmDelete } from "../lib/confirm";
 import Tooltip from "../components/ui/Tooltip";
 import Truncate from "../components/ui/Truncate";
+import { whenGone } from "../lib/leave_guard";
 
 // My alarm subscriptions (#1355, epic #1341): the signed-in person's own action
 // rules, each telling them alone, on the channels they pick, when an alarm they
@@ -239,17 +240,22 @@ export default function Subscriptions(): JSX.Element {
         wide
       >
         <Show when={editing()} keyed>
-          {(target) => (
-            <SubscriptionForm
-              rule={target === "new" ? undefined : target}
-              hasEmail={!!me.data?.person?.email}
-              onDone={(saved) => {
-                setEditing(null);
-                setNote({ tone: "success", text: `Saved ${entityLabel(saved)}.` });
-              }}
-              onCancel={() => setEditing(null)}
-            />
-          )}
+          {(target) => {
+            // Closed while unanswered: the late answer moves nothing (#4180).
+            const gone = whenGone();
+            return (
+              <SubscriptionForm
+                rule={target === "new" ? undefined : target}
+                hasEmail={!!me.data?.person?.email}
+                onDone={(saved) => {
+                  if (gone()) return;
+                  setEditing(null);
+                  setNote({ tone: "success", text: `Saved ${entityLabel(saved)}.` });
+                }}
+                onCancel={() => setEditing(null)}
+              />
+            );
+          }}
         </Show>
       </Drawer>
     </Page>

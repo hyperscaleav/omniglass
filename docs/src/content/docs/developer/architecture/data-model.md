@@ -150,6 +150,32 @@ fleet: {
     shape: sql_table
     component_id: uuid {constraint: primary_key}
   }
+  connection_claim: {
+    shape: sql_table
+    connection_id: uuid {constraint: primary_key}
+    source: text {constraint: primary_key}
+  }
+  connection_edge: {
+    shape: sql_table
+    connection_id: uuid {constraint: foreign_key}
+    dependent_component_id: uuid {constraint: foreign_key}
+    host_dependency_id: uuid {constraint: foreign_key}
+    protocol: text {constraint: foreign_key}
+    provider_component_id: uuid {constraint: foreign_key}
+  }
+  connection_relationship: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    from_component_id: uuid {constraint: foreign_key}
+    kind: text {constraint: foreign_key}
+    medium: text {constraint: foreign_key}
+    to_component_id: uuid {constraint: foreign_key}
+  }
+  connection_relationship_protocol: {
+    shape: sql_table
+    connection_id: uuid {constraint: primary_key}
+    protocol: text {constraint: primary_key}
+  }
   dependency_proposal: {
     shape: sql_table
     id: uuid {constraint: primary_key}
@@ -224,6 +250,10 @@ catalog: {
     shape: sql_table
     id: uuid {constraint: primary_key}
     parent_id: uuid {constraint: foreign_key}
+  }
+  dashboard: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
   }
   driver: {
     shape: sql_table
@@ -708,6 +738,24 @@ collection: {
     service_id: uuid {constraint: primary_key}
     value: text {constraint: primary_key}
   }
+  connection_kind: {
+    shape: sql_table
+    name: text {constraint: primary_key}
+    medium: text {constraint: foreign_key}
+  }
+  connection_kind_protocol: {
+    shape: sql_table
+    kind: text {constraint: primary_key}
+    protocol: text {constraint: primary_key}
+  }
+  connection_medium: {
+    shape: sql_table
+    name: text {constraint: primary_key}
+  }
+  connection_protocol: {
+    shape: sql_table
+    name: text {constraint: primary_key}
+  }
   deleted_endpoint_instance: {
     shape: sql_table
     component_id: uuid {constraint: primary_key}
@@ -1024,6 +1072,9 @@ catalog.system_type.parent_id -> catalog.system_type.id
 collection.approval_rejection.key_id -> collection.service_record.key_id
 collection.approval_rejection.service_id -> collection.service_record.service_id
 collection.approval_rejection.value -> collection.service_record.value
+collection.connection_kind.medium -> collection.connection_medium.name
+collection.connection_kind_protocol.kind -> collection.connection_kind.name
+collection.connection_kind_protocol.protocol -> collection.connection_protocol.name
 collection.deleted_endpoint_instance.component_id -> fleet.component.id
 collection.manages_match.relationship_id -> collection.manages_relationship.id
 collection.manages_relationship.downstream_component_id -> fleet.component.id
@@ -1109,6 +1160,18 @@ fleet.component.product_id -> catalog.product.id
 fleet.component_dependency.component_id -> fleet.component.id
 fleet.component_dependency.upstream_id -> fleet.component.id
 fleet.component_push_live.component_id -> fleet.component.id
+fleet.connection_claim.connection_id -> fleet.connection_relationship.id
+fleet.connection_edge.connection_id -> fleet.connection_relationship.id
+fleet.connection_edge.dependent_component_id -> fleet.component.id
+fleet.connection_edge.host_dependency_id -> fleet.component_dependency.id
+fleet.connection_edge.protocol -> collection.connection_protocol.name
+fleet.connection_edge.provider_component_id -> fleet.component.id
+fleet.connection_relationship.from_component_id -> fleet.component.id
+fleet.connection_relationship.kind -> collection.connection_kind.name
+fleet.connection_relationship.medium -> collection.connection_medium.name
+fleet.connection_relationship.to_component_id -> fleet.component.id
+fleet.connection_relationship_protocol.connection_id -> fleet.connection_relationship.id
+fleet.connection_relationship_protocol.protocol -> collection.connection_protocol.name
 fleet.dependency_proposal.component_id -> fleet.component.id
 fleet.dependency_proposal.upstream_id -> fleet.component.id
 fleet.endpoint.component -> fleet.component.id
@@ -1319,14 +1382,14 @@ telemetry.system_event_rule_variable_read.rule_id -> telemetry.system_event_rule
   roles and the impersonation trail. System slots, their typed guards and a standard's choices render
   here too.
 - **fleet**: what is monitored: locations and their types' contracts, systems and membership,
-  components and their dependency edges, and the endpoints a component is reached through.
+  components and the connections and host links between them, and the endpoints a component is reached through.
 - **catalog**: what the fleet is typed by: vendors, products, drivers, component types, system types
   and standards, their contracts, and the shadow rows an admin's fork of a shipped row lives in.
 - **telemetry**: the five lanes ([metrics and properties](/concepts/telemetry/properties/),
   [events](/concepts/telemetry/events/), [commands](/concepts/telemetry/commands/), log lines), their catalogs,
   the rules and alarms raised off them, and the notification lane.
 - **collection**: where telemetry is gathered: outposts, their tasks and self-logs, webhook tokens,
-  [relationships](/concepts/fleet/relationships/) and their history, unmatched records, and the inboxes of
+  [relationships](/concepts/fleet/relationships/) and their history, the port types and kinds of connection, unmatched records, and the inboxes of
   unclaimed sources.
 - **config**: what parameterizes everything above: settings, [variables and
   secrets](/concepts/values/variables/), label rules, credentials and OAuth clients.

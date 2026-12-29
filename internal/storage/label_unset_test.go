@@ -270,6 +270,12 @@ func TestEveryWritePathStoresNullForAnUnsetLabel(t *testing.T) {
 			}
 			return "name", "lbl-notify"
 		},
+		"dashboard": func(t *testing.T) (string, string) {
+			if _, err := gw.CreateDashboard(ctx, "", storage.DashboardSpec{Name: "lbl-dash", Label: blank, SchemaVersion: 1}, all); err != nil {
+				t.Fatalf("create dashboard: %v", err)
+			}
+			return "name", "lbl-dash"
+		},
 	}
 
 	// Completeness: every labelled table is proved or declared, and no

@@ -42,9 +42,7 @@ func TestQueryCostOfCheckingAlarmsBelowARemovedRelationship(t *testing.T) {
 			}
 			db.Exec(t, `insert into component (name, product_id) select n, (select id from product limit 1) from unnest(array['core', 'access']) n`)
 			db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
-			db.Exec(t, `insert into component_dependency (component_id, upstream_id, kind)
-				select c.id, u.id, 'path' from component c join component u on u.name = case when c.name = 'access' then 'core' else 'access' end
-				where c.name = 'access' or c.name like 'leaf-%'`)
+			db.Exec(t, networkLinksSQL(`from component c join component u on u.name = case when c.name = 'access' then 'core' else 'access' end where c.name = 'access' or c.name like 'leaf-%'`))
 			db.Exec(t, unreachableSQL, `core`)
 			db.Exec(t, unreachableSQL, `leaf-%`)
 			db.Exec(t, `update alarm set root_alarm_id = (select a.id from alarm a join component c on c.id = a.component_id where c.name = 'core')
@@ -64,6 +62,21 @@ func TestQueryCostOfCheckingAlarmsBelowARemovedRelationship(t *testing.T) {
 			}
 		},
 	})
+}
+
+// networkLinksSQL connects component c to the network through component u, for
+// each pair ends (a FROM clause) gives, as the write rule stores such a link.
+func networkLinksSQL(ends string) string {
+	return `with made as (
+		insert into connection_relationship (from_component_id, to_component_id, kind, medium, reached_through)
+		select u.id, c.id, 'network-link', 'cat6', true ` + ends + ` returning id, from_component_id, to_component_id
+	), carried as (
+		insert into connection_relationship_protocol (connection_id, protocol, direction, provider) select id, 'network', 'both', 'from' from made
+	), claimed as (
+		insert into connection_claim (connection_id, source) select id, 'hand' from made
+	)
+	insert into connection_edge (connection_id, protocol, provider_component_id, dependent_component_id, reached_through)
+	select id, 'network', from_component_id, to_component_id, true from made`
 }
 
 // unreachableSQL opens a Reachability lost alarm, as the shipped rule raises
@@ -86,9 +99,7 @@ func TestQueryCostOfAnOutageMovingTheAlarmsBelowIt(t *testing.T) {
 			}
 			db.Exec(t, `insert into component (name, product_id) select n, (select id from product limit 1) from unnest(array['core', 'access']) n`)
 			db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
-			db.Exec(t, `insert into component_dependency (component_id, upstream_id, kind)
-				select c.id, u.id, 'path' from component c join component u on u.name = case when c.name = 'access' then 'core' else 'access' end
-				where c.name = 'access' or c.name like 'leaf-%'`)
+			db.Exec(t, networkLinksSQL(`from component c join component u on u.name = case when c.name = 'access' then 'core' else 'access' end where c.name = 'access' or c.name like 'leaf-%'`))
 			db.Exec(t, unreachableSQL, `access`)
 			db.Exec(t, unreachableSQL, `leaf-%`)
 			db.Exec(t, `update alarm set root_alarm_id = (select a.id from alarm a join component c on c.id = a.component_id where c.name = 'access')
@@ -156,8 +167,7 @@ func TestQueryCostOfAnOutageTakingInAlarmsThatWereRoots(t *testing.T) {
 			}
 			db.Exec(t, `insert into component (name, product_id) select 'core', (select id from product limit 1)`)
 			db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
-			db.Exec(t, `insert into component_dependency (component_id, upstream_id, kind)
-				select c.id, u.id, 'path' from component c join component u on u.name = 'core' where c.name like 'leaf-%'`)
+			db.Exec(t, networkLinksSQL(`from component c join component u on u.name = 'core' where c.name like 'leaf-%'`))
 			db.Exec(t, unreachableSQL, `leaf-%`)
 			db.Exec(t, unreachableSQL, `core`)
 			var core string
@@ -176,6 +186,47 @@ func TestQueryCostOfAnOutageTakingInAlarmsThatWereRoots(t *testing.T) {
 			}
 		},
 	})
+}
+
+// One component behind a switch stops answering. What finding its cause reads
+// does not grow with the connections of everything else on the switch.
+func TestQueryCostOfOneAlarmAmongManyConnections(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name: "find the cause of one alarm among many connections",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'core', (select id from product limit 1)`)
+			db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+			db.Exec(t, networkLinksSQL(`from component c join component u on u.name = 'core' where c.name like 'leaf-%'`))
+			db.Exec(t, unreachableSQL, `core`)
+			db.Exec(t, unreachableSQL, `leaf-1`)
+			db.Exec(t, `analyze`)
+			var leaf string
+			if err := db.Conn.QueryRow(ctx, `select a.id::text from alarm a join component c on c.id = a.component_id where c.name = 'leaf-1'`).Scan(&leaf); err != nil {
+				t.Fatal(err)
+			}
+			return func() error { return gw.ExportRootRound(ctx, leaf) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var rooted int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from alarm where root_alarm_id is not null`).Scan(&rooted); err != nil {
+				t.Fatal(err)
+			}
+			if rooted != 1 {
+				t.Errorf("%d alarms have a cause, want one", rooted)
+			}
+		},
+	})
+	for sql, large := range r.Large.Costs {
+		if small := r.Small.Costs[sql]; large.Pages > 2*small.Pages+20 {
+			t.Errorf("it read %d pages among %d connections and %d among %d, want no growth: %s", small.Pages, r.Small.Items, large.Pages, r.Large.Items, sql)
+		}
+	}
 }
 
 // An access switch's alarm waits to be sent, with a fleet of quiet alarms under
@@ -239,9 +290,7 @@ func queuedAboveFleet(t testing.TB, db *querycost.DB, items int) *storage.PG {
 	}
 	db.Exec(t, `insert into component (name, product_id) select n, (select id from product limit 1) from unnest(array['core', 'access']) n`)
 	db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
-	db.Exec(t, `insert into component_dependency (component_id, upstream_id, kind)
-		select c.id, u.id, 'path' from component c join component u on u.name = case when c.name = 'access' then 'core' else 'access' end
-		where c.name = 'access' or c.name like 'leaf-%'`)
+	db.Exec(t, networkLinksSQL(`from component c join component u on u.name = case when c.name = 'access' then 'core' else 'access' end where c.name = 'access' or c.name like 'leaf-%'`))
 	for _, name := range []string{"core", "access", "leaf-%"} {
 		db.Exec(t, unreachableSQL, name)
 	}
@@ -3098,6 +3147,43 @@ func TestQueryCostOfFindingTheEventOfALateAlarm(t *testing.T) {
 			}
 			if !newest {
 				t.Error("the alarm does not name the event its rule fired with")
+			}
+		},
+	})
+}
+
+// The capacity page reads the systems of each standard and the catalog's
+// structure on every load (#3619): neither read may grow per system.
+func TestQueryCostOfReadingTheCapacityCatalog(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "read the capacity catalog and the systems of each standard",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			std, err := gw.CreateStandard(ctx, "", storage.Standard{Name: "counted-room", Label: "Counted room"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into system (name, standard_id) select 'room-' || n, $2::uuid from generate_series(1, $1::int) n`, items, std.ID)
+			return func() error {
+				if _, err := gw.CapacityInputs(ctx); err != nil {
+					return err
+				}
+				_, err := gw.CatalogStructure(ctx)
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			in, err := db.Gateway(t).CapacityInputs(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := in.SystemsByStandard["counted-room"]; got != items {
+				t.Errorf("counted-room systems = %d, want %d", got, items)
 			}
 		},
 	})

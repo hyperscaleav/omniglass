@@ -116,6 +116,39 @@ describe("PlatformCapacity page", () => {
     expect(within(row("ingest")).getByTestId("forecast-value")).toHaveTextContent("85%");
   });
 
+  it("shows the evaluation forecast as a range, its bar and headroom read from the high end (#3621)", async () => {
+    const ranged: Capacity = {
+      ...live,
+      queues: live.queues!.map((q) =>
+        q.queue === "evaluation"
+          ? { ...q, forecast_withheld: undefined, forecast_utilization: 0.07, forecast_utilization_low: 0.02, forecast_utilization_high: 0.07, headroom: 0.53 }
+          : q,
+      ),
+    };
+    await mount(ranged);
+    const evaluation = row("evaluation");
+    expect(within(evaluation).getByTestId("forecast-value")).toHaveTextContent("2% to 7%");
+    const meter = within(evaluation).getByRole("meter", { name: "Forecast" });
+    expect(meter).toHaveAttribute("aria-valuenow", "7");
+    expect(meter).toHaveAttribute("aria-valuetext", "2% to 7%");
+    expect(within(evaluation).getByTestId("headroom")).toHaveTextContent("53%");
+    expect(within(evaluation).queryByTestId("forecast-withheld")).toBeNull();
+    // A queue with one figure is unchanged.
+    expect(within(row("ingest")).getByTestId("forecast-value")).toHaveTextContent(/^85%$/);
+    expect(within(row("ingest")).getByRole("meter", { name: "Forecast" })).not.toHaveAttribute("aria-valuetext");
+    // The (i) says what the range is.
+    expect(await tipOf(within(evaluation).getByRole("button", { name: /More about Evaluation/i }))).toMatch(/lowest and highest rates/);
+  });
+
+  it("says the evaluation forecast is hidden because it was measured on older evaluation code (#3620)", async () => {
+    const why = "not current: measured on older evaluation code";
+    await mount({ ...live, queues: live.queues!.map((q) => (q.queue === "evaluation" ? { ...q, forecast_withheld: why } : q)) });
+    const evaluation = row("evaluation");
+    expect(within(evaluation).getByTestId("forecast-withheld")).toHaveTextContent(`Forecast ${why}`);
+    expect(within(evaluation).queryByTestId("forecast")).toBeNull();
+    expect(within(evaluation).queryByTestId("headroom")).toBeNull();
+  });
+
   it("shows the database pool and the server CPU the same way, and no calibrated reference (#3613)", async () => {
     const why = "not proven: the forecast has not passed its accuracy check";
     const hidden = (queue: string, actual: number) => ({ queue, bottleneck: false, calibrated: true, actual_utilization: actual, forecast_withheld: why, scale_action: "none" as const, target_measured: false, max_measured: false, full_at_least: false, late_at_least: false, backlog_growing: false });

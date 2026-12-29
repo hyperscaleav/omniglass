@@ -30,6 +30,7 @@ import { useMe, can } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { confirmDelete } from "../lib/confirm";
+import { whenGone } from "../lib/leave_guard";
 
 // The endpoint blades, salvaged from the retired standalone page and folded
 // onto the component detail's shared blade stack (an endpoint belongs to its
@@ -318,11 +319,13 @@ export const endpointCreateBlade: BladeDef = {
 
 function EndpointCreateBody(props: { component: string }): JSX.Element {
   const blades = useBlades();
+  const gone = whenGone();
   return (
     <CreateEndpointForm
       component={props.component}
       onCreated={(created) => {
         void revalidate(keyPrefix(reachabilityQuery, props.component));
+        if (gone()) return;
         blades.pop();
         blades.push({ kind: "endpoint", id: created.id });
       }}

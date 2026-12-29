@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/egress"
@@ -81,6 +82,8 @@ func (UnimplementedGateway) AuthenticateImpersonation(context.Context, []byte) (
 	return nil, "", "", "", nil
 }
 func (UnimplementedGateway) EndImpersonation(context.Context, string) error { return nil }
+
+func (UnimplementedGateway) EndImpersonationByToken(context.Context, []byte) error { return nil }
 func (UnimplementedGateway) AuthenticatePassword(context.Context, string, string) (*User, error) {
 	return nil, nil
 }
@@ -1131,6 +1134,9 @@ func (UnimplementedGateway) ListComponentDependencies(context.Context, string, s
 func (UnimplementedGateway) ComponentPorts(context.Context, string, scope.Set, scope.Set) ([]Port, error) {
 	return nil, nil
 }
+func (UnimplementedGateway) SeedConnectionCatalog(context.Context, []connection.Medium, []connection.Protocol, []connection.Kind) error {
+	return nil
+}
 func (UnimplementedGateway) ReconcilePortTypes(context.Context, []connection.PortType) error {
 	return nil
 }
@@ -1228,6 +1234,10 @@ func (UnimplementedGateway) SearchFleet(context.Context, string, int, scope.Set,
 
 func (UnimplementedGateway) CountProductComponents(context.Context, string) (int, error) {
 	return 0, nil
+}
+
+func (UnimplementedGateway) CatalogStructure(context.Context) (capacity.CatalogSnapshot, error) {
+	return capacity.CatalogSnapshot{}, nil
 }
 
 func (UnimplementedGateway) CapacityInputs(context.Context) (*CapacityInputs, error) {
@@ -1577,6 +1587,20 @@ func (UnimplementedGateway) UpdateNotificationType(context.Context, string, stri
 func (UnimplementedGateway) DeleteNotificationType(context.Context, string, string) error { return nil }
 func (UnimplementedGateway) PreviewNotificationType(context.Context, string, string, string, string, *string, *string) (*NotificationPreview, error) {
 	return nil, ErrNotificationTypeNotFound
+}
+
+func (UnimplementedGateway) ListDashboards(context.Context) ([]Dashboard, error) { return nil, nil }
+func (UnimplementedGateway) GetDashboard(context.Context, string) (*Dashboard, error) {
+	return nil, ErrDashboardNotFound
+}
+func (UnimplementedGateway) CreateDashboard(context.Context, string, DashboardSpec, scope.Set) (*Dashboard, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) UpdateDashboard(context.Context, string, string, scope.Set, func(*Dashboard) error) (*Dashboard, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) DeleteDashboard(context.Context, string, string, scope.Set) error {
+	return nil
 }
 
 func (UnimplementedGateway) ListNotificationTargets(context.Context, scope.Set) ([]NotificationTarget, error) {

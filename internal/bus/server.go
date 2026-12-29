@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/clock"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/delivery"
@@ -150,6 +151,9 @@ type Server struct {
 	// platformComponentID is the server's own platform component, where the
 	// retention pass lands its figures (#1629); empty writes none.
 	platformComponentID string
+	// phaseModel is the cost model the forecast job closes an evaluation
+	// forecast alarm by (#3620); nil reads the table embedded in the binary.
+	phaseModel func() *capacity.PhaseModel
 }
 
 // New starts an in-process NATS server (core NATS; JetStream only to drain an

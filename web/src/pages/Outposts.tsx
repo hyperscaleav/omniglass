@@ -47,6 +47,7 @@ import { pushToast } from "../lib/toast";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { confirmDelete } from "../lib/confirm";
 import { historyWarning } from "../lib/delete_warning";
+import { createFormSave } from "../lib/leave_guard";
 
 // Outposts: the collection-daemon inventory, a config over the shared FlatList (the
 // flat sibling of the inventory TreeList). A row per outpost with its liveness pill
@@ -399,7 +400,10 @@ function CreateOutpostForm(props: { close: () => void; onCreated: (row: Outpost)
   const [busy, setBusy] = createSignal(false);
   const [err, setErr] = createSignal<string | null>(null);
 
+  // The form says the create itself, so a closed panel adds nothing to it.
+  const saves = createFormSave(() => {});
   useFormActions().bind({
+    tell: saves.tell,
     submitLabel: "Create outpost",
     submitIcon: Plus,
     submit: () => void submit(),
@@ -412,11 +416,14 @@ function CreateOutpostForm(props: { close: () => void; onCreated: (row: Outpost)
     setBusy(true);
     setErr(null);
     try {
-      const created = await createOutpost({
-        name: name().trim(),
-        label: display().trim() || undefined,
-        description: description().trim() || undefined,
-        location: location() || undefined,
+      let created!: Outpost;
+      await saves.run(async () => {
+        created = await createOutpost({
+          name: name().trim(),
+          label: display().trim() || undefined,
+          description: description().trim() || undefined,
+          location: location() || undefined,
+        });
       });
       await revalidated(outpostsQuery.key);
       pushToast({ tone: "success", title: "Outpost created. Enroll it when the device is ready." });

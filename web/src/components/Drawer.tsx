@@ -1,4 +1,4 @@
-import { Show, createEffect, createSignal, useContext } from "solid-js";
+import { Show, createEffect, createSignal, onCleanup, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import ModalDialog, { DialogClose, DialogHeading } from "./ui/ModalDialog";
 import ConfirmDialog from "./ui/ConfirmDialog";
@@ -7,6 +7,8 @@ import FormActionBar from "./FormActionBar";
 import { FormActionsContext, createFormActions } from "../lib/formactions";
 import { BladeEditContext } from "../lib/blades";
 import { layerStyle } from "../lib/layers";
+import { createSlow, holdUnsaved, watchWrites } from "../lib/leave_guard";
+import StillSaving from "./StillSaving";
 import { DrawerDraftContext, createDrawerDraft } from "../lib/drawerdraft";
 
 // Drawer: a right slide-over on Kobalte Dialog. Kobalte owns focus-trap, focus
@@ -45,14 +47,26 @@ export default function Drawer(props: {
   const actions = createFormActions();
   const draft = createDrawerDraft();
   const [asking, setAsking] = createSignal(false);
+  const saving = () => props.open && !!actions.binding()?.busy?.();
+  const writes = watchWrites(saving);
   createEffect(() => props.open, (open) => {
-    if (!open) {
+    if (open) writes.reset();
+    else {
       draft.clear();
       setAsking(false);
     }
   });
+  const slow = createSlow(saving);
+  const left = () => {
+    if (slow() && !actions.binding()?.tell?.()) writes.tell();
+  };
+  onCleanup(holdUnsaved({ dirty: () => props.open && draft.dirty(), saving, slow, left, modal: true }));
   const close = () => {
-    if (draft.dirty()) setAsking(true);
+    // A save is out: Escape, the X and a click outside do nothing (#4180),
+    // until it is slow. Then they close, and a toast says how it ended.
+    if (saving() && !slow()) return;
+    left();
+    if (draft.dirty() && !saving()) setAsking(true);
     else props.onClose();
   };
   const discard = () => {
@@ -68,7 +82,7 @@ export default function Drawer(props: {
       class={["fixed inset-y-0 right-0 z-60 flex w-full flex-col border-l border-base-300 bg-base-100 shadow-2xl", { "max-w-md": !props.wide, "max-w-2xl": !!props.wide }]}
       style={layer()}
     >
-      <div ref={draft.watch} class="contents">
+      <div ref={(el) => { draft.watch(el); writes.watch(el); }} class="contents">
       <header class="flex items-center justify-between gap-3 border-b border-base-300 px-4 py-3">
         <DialogHeading class="min-w-0 flex-1 truncate text-sm font-semibold">{props.title}</DialogHeading>
         <div class="flex flex-none items-center gap-1">
@@ -84,7 +98,8 @@ export default function Drawer(props: {
         <Show when={props.footer}>
           <div class="border-t border-base-300 p-3">{props.footer}</div>
         </Show>
-        <FormActionBar actions={actions} />
+        <StillSaving when={slow()} note={actions.binding()?.slowNote} class="border-t border-base-300 px-4 py-2" />
+        <FormActionBar actions={actions} onLeaveSlow={slow() ? close : undefined} />
       </FormActionsContext>
       </DrawerDraftContext>
       </div>

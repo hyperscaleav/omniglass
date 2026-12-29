@@ -1,0 +1,55 @@
+// What a widget test stands on: /views:run and the metric catalog answered
+// from a fake, and a hub whose stream the test writes the server's events to.
+import { vi } from "vitest";
+import { ViewHub, type ViewBinding, type ViewResult } from "../lib/binding";
+import { FakeStream } from "./view_stream";
+import { uuidFor } from "../lib/testids";
+
+export const T0 = Date.parse("2026-01-01T10:00:00Z");
+export const at = (seconds: number) => new Date(T0 + seconds * 1000).toISOString();
+
+export const AMP = uuidFor("amp");
+export const DISPLAY = uuidFor("display");
+
+export const binding: ViewBinding = { primitive: "metric", kind: "component", refs: ["amp", "display"], keys: ["temp"], window_seconds: 600 };
+
+export const result = (over: Partial<ViewResult> = {}): ViewResult => ({
+  cursor: "boot.1",
+  covered_from: at(-3600),
+  from: at(-600),
+  to: at(0),
+  entities: [
+    { id: AMP, name: "amp", kind: "component" },
+    { id: DISPLAY, name: "display", kind: "component" },
+  ],
+  metric: [
+    { entity: AMP, key: "temp", instance: "", points: [{ ts: at(-300), value: 40 }, { ts: at(-10), value: 41 }] },
+    { entity: DISPLAY, key: "temp", instance: "", points: [{ ts: at(-300), value: 60 }, { ts: at(-10), value: 85 }] },
+  ],
+  ...over,
+});
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": status < 400 ? "application/json" : "application/problem+json" } });
+
+export function widgetServer(answer: () => ViewResult | { status: number; detail: string }) {
+  const runs: unknown[] = [];
+  const opened: FakeStream[] = [];
+  vi.stubGlobal("fetch", async (req: Request) => {
+    if (req.url.includes("/metric-types")) return json({ metric_types: [{ name: "temp", label: "Temperature", unit: "C", namespace: "builtin", data_type: "float", official: true }] });
+    runs.push(await req.json());
+    const a = answer();
+    if ("status" in a) return json({ status: a.status, detail: a.detail }, a.status);
+    return json({ cursor: a.cursor, now: a.to, results: [a] });
+  });
+  const hub = new ViewHub({
+    open: (path, signal) => {
+      const s = new FakeStream(path, signal);
+      opened.push(s);
+      return Promise.resolve(s.response);
+    },
+    settleMs: 0,
+  });
+  const send = (entity: string, value: number, seconds: number) =>
+    opened.at(-1)!.send("rows", { cursor: "boot.2", bindings: [{ binding: 0, metric: [{ entity, key: "temp", instance: "", ts: at(seconds), value }] }] });
+  return { hub, runs, opened, send };
+}

@@ -202,7 +202,7 @@ export default function TagAdder(props: { kind: EntityKind; name: string; canUpd
       <Drawer open={coining()} onClose={() => setCoining(false)} title="New tag key">
         <CreateTagForm
           initialName={keyQuery().trim()}
-          onCreated={(t) => { setCoining(false); revalidate(tagsQuery.key); chooseKey(t.name); }}
+          onCreated={(t) => { revalidate(tagsQuery.key); if (!coining()) return; setCoining(false); chooseKey(t.name); }}
         />
       </Drawer>
     </div>

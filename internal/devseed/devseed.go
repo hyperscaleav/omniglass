@@ -633,7 +633,7 @@ type breadth struct {
 	StandardOf               map[string]string
 	// RoomSeries lands the room-temperature and occupancy-count series on
 	// each system: the dev fleet's, whose rooms have no rule that writes
-	// them. A plan's rooms derive both from their members (roomRules), and a
+	// them. A plan's rooms derive both from their members (RoomRules), and a
 	// rule's output takes no other writer.
 	RoomSeries bool
 }

@@ -416,7 +416,7 @@ through `>`; `viewer`, `operator`, `deploy` and `guest` do not.
 
 ### A shared list belongs to every location
 
-Vendors, products, drivers, standards, the types, tag keys, rules, severity levels and schedules are lists the whole
+Vendors, products, drivers, standards, the types, tag keys, rules, severity levels, dashboards and schedules are lists the whole
 install shares. A change to one shows everywhere, so the list's own permission (`product:update`,
 `tag:create`) counts only from a grant over everything
 ([ADR-4229](/developer/architecture/decisions/adr-4229/)). It needs no `platform:<action>` permission, so an
@@ -424,6 +424,8 @@ operator over everything still edits the types their role names.
 
 - **What is kept under a list follows it:** a product's properties and metrics, a standard's slots, and a rule's
   binding to a product, a standard or a transport.
+- **So does a system event rule's binding to the platform.** It applies the rule to every system, so it takes
+  `rule:update` and `system:update`, each from a grant over everything.
 - **A row of its own does not:** a rule bound to one component or system, and a tag's value on one, take that
   row's own permission from a grant that covers it.
 - **Reading a list, a preview and a check that saves nothing** need no more than they did.
@@ -451,8 +453,13 @@ however the grant names it (by name, or by uuid), with what that row inherits; a
 row is refused (422) before anything is measured. Users, roles and grants are governed only by all-scope
 grants: a scoped admin gets no IAM.
 
-The [audit log](/concepts/access/audit/) is fleet-wide in the same way. `GET /audit-log` answers only a caller
-whose own fleet-wide grant carries `audit:read:admin`, and the console shows **Audit** only to them.
+Users, user groups and the audit log follow one rule: a read takes **one** grant that both covers the whole fleet
+and carries the admin read. For users that is `user:read:admin` (the list, one user, their picture and their sign-in identities).
+For user groups it is `user_group:read:admin` (the list, one group, its members, grants and mappings). For the
+[audit log](/concepts/access/audit/) it is `audit:read:admin`. Two grants do not add up to it. The console shows
+**Users**, **User groups** and **Audit** only to someone who can open them, and a name that belongs to one of these
+pages (who a notification went to, or who a notification target tells) follows the same rule. Your own profile,
+sessions and tokens are always yours to read.
 `TestEveryFleetWideReadAsAnAdminOfOneLocation` walks every read of a fleet-wide resource as an admin of one
 location, and fails on one that has not said whether it takes a fleet-wide grant.
 
@@ -745,14 +752,32 @@ A person subscribes themselves with `notification:subscribe`, which `viewer` car
 
 ## Impersonation
 
-An owner or all-scope admin holding `user:impersonate` can see or act through another user, for
-troubleshooting. **View-as** resolves reads under the target's scope and refuses every write (a read whose query
+An owner or an admin of the whole fleet can see or act through another user, for troubleshooting.
+Either mode takes one grant over the whole fleet that itself carries `user:impersonate`; anyone else gets
+the same 403 whether or not the user they name exists. **View-as** resolves reads under the target's scope and refuses every write (a read whose query
 rides in a `POST` body, such as the charts' `/views:run`, is a read, by the same rule as the guest below);
 **act-as** is full, and every write records both the target and the real actor.
 `POST /users/{id}:impersonate` mints a bounded token (30 minutes by default) held in
 `impersonation_session`, apart from credentials. An owner cannot be impersonated by anyone, a caller
 may impersonate only a user whose permissions its own cover, and act-as needs the caller's all-scope
-grants alone to cover the target. Disabling either party ends the session at its next request.
+grants alone to cover the target.
+
+The token of a session is `ogp_as_<locator>_<secret>`, so the server knows what it was for even once
+the session is gone. A session ends when:
+
+- it reaches its time limit, or its person presses **Stop**;
+- its person signs out, or any one of their sign-ins or personal tokens is revoked. A session records
+  who started it but not which sign-in it came from, so this ends every session that person started,
+  in every browser. The end of an agent token ends none, since an agent can start none;
+- its person's password is set or reset, or an identity provider link of theirs is removed;
+- either party is disabled, archived or purged. Enabling them again does not bring it back.
+
+**An ended session is refused.** Every route that needs a caller answers its token with a 401 whose
+`type` is `urn:omniglass:impersonation-ended`, whatever else the request carries, and an open live view
+closes within one heartbeat. The console then sends nothing more from that page, puts the person's own
+sign-in back, goes Home and says that the session has ended. Other tabs of that browser that were in the
+session load again and say so too. If the server cannot be reached
+on **Stop**, the console says so and stays in the session.
 
 ## Sessions and the self-service surface
 

@@ -840,7 +840,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "logout",
 					Short:   "Log out the current session",
-					Long:    "Revokes the session token and clears the cookie. Public.",
+					Long:    "Revokes the session token and clears the cookie, and ends every View as or Act as session the person started. Public.",
 					Example: "  omniglass auth logout",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -4331,6 +4331,258 @@ func generatedCommands() []*cobra.Command {
 				return cmd
 			}()
 			return cmd
+		}())
+		return parent
+	}())
+	roots = append(roots, func() *cobra.Command {
+		parent := &cobra.Command{
+			Use:   "dashboard",
+			Short: "Commands for the dashboard resource",
+		}
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var fDescription string
+				var fLabel string
+				var fName string
+				var fNamespace string
+				var fSchemaVersion int
+				var fTemplateRef string
+				var fVariables string
+				var fWidgets string
+				cmd := &cobra.Command{
+					Use:     "create",
+					Short:   "Create a dashboard",
+					Long:    "Stores a new dashboard, sent whole as JSON or as YAML (Content-Type application/yaml); the answer is always JSON. A document that is not valid is a 422 that names the field of each problem. The shape is checked first and what it says second, so fixing one round can bring out another. A schema_version this server does not know is refused before anything else is read. What a binding or a variable names is not looked up, so a dashboard may name a component that does not exist yet, or one you cannot see. A taken name is a 409. Audited. Gated by dashboard:create. dashboard:create counts only from a grant over the whole install.",
+					Example: "  omniglass dashboard create --name name --schema-version <int>",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/dashboards")
+						body := map[string]any{}
+						if cmd.Flags().Changed("description") {
+							body["description"] = fDescription
+						}
+						if cmd.Flags().Changed("label") {
+							body["label"] = fLabel
+						}
+						if cmd.Flags().Changed("name") {
+							body["name"] = fName
+						}
+						if cmd.Flags().Changed("namespace") {
+							body["namespace"] = fNamespace
+						}
+						if cmd.Flags().Changed("schema-version") {
+							body["schema_version"] = fSchemaVersion
+						}
+						if cmd.Flags().Changed("template-ref") {
+							body["template_ref"] = jsonOrString(fTemplateRef)
+						}
+						if cmd.Flags().Changed("variables") {
+							body["variables"] = jsonOrString(fVariables)
+						}
+						if cmd.Flags().Changed("widgets") {
+							body["widgets"] = jsonOrString(fWidgets)
+						}
+						return runAPICommand(cmd, "POST", path, body)
+					},
+				}
+				cmd.Flags().StringVar(&fDescription, "description", "", "What the dashboard is for")
+				cmd.Flags().StringVar(&fLabel, "label", "", "What people see in place of the name")
+				cmd.Flags().StringVar(&fName, "name", "", "The dashboard's name, unique among yours (lowercase letters, digits and hyphens). Fixed once created")
+				_ = cmd.MarkFlagRequired("name")
+				cmd.Flags().StringVar(&fNamespace, "namespace", "", "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows")
+				cmd.Flags().IntVar(&fSchemaVersion, "schema-version", 0, "The version of the document format. This server reads version 1 and refuses any other")
+				_ = cmd.MarkFlagRequired("schema-version")
+				cmd.Flags().StringVar(&fTemplateRef, "template-ref", "", "The template this dashboard was copied from, for the record. Nothing is read from it again: the copy is its own dashboard")
+				cmd.Flags().StringVar(&fVariables, "variables", "", "What a person picks to point the dashboard at something (a JSON array)")
+				cmd.Flags().StringVar(&fWidgets, "widgets", "", "What the dashboard shows (a JSON array)")
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
+					Use:     "delete <name>",
+					Short:   "Delete a dashboard",
+					Long:    "Removes a dashboard. One Omniglass ships is read-only (409). Audited. Gated by dashboard:delete. dashboard:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
+					Example: "  omniglass dashboard delete system-health",
+					Args:    pathArgs(1),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						ns0, key0, err := catalogAddress(cmd, "dashboards", args[0])
+						if err != nil {
+							return err
+						}
+						path := fmt.Sprintf("/api/v1/dashboards/%s/%s", ns0, key0)
+						return runAPICommand(cmd, "DELETE", path, nil)
+					},
+				}
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
+					Use:     "get <name>",
+					Short:   "Get a dashboard",
+					Long:    "Returns one dashboard, whole. It holds each widget's query and none of its data, so every reader gets the same document: run a widget's binding through POST /views:run to read what your own scope reaches. Gated by dashboard:read.",
+					Example: "  omniglass dashboard get system-health",
+					Args:    pathArgs(1),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						ns0, key0, err := catalogAddress(cmd, "dashboards", args[0])
+						if err != nil {
+							return err
+						}
+						path := fmt.Sprintf("/api/v1/dashboards/%s/%s", ns0, key0)
+						return runAPICommand(cmd, "GET", path, nil)
+					},
+				}
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
+					Use:     "list",
+					Short:   "List dashboards",
+					Long:    "Lists every dashboard, by name, without its variables and widgets: read one to get its whole document. Dashboards are shared by the whole install, so every reader gets the same list. Gated by dashboard:read.",
+					Example: "  omniglass dashboard list",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/dashboards")
+						return runAPICommand(cmd, "GET", path, nil)
+					},
+				}
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var fDescription string
+				var fLabel string
+				var fRevision int
+				var fSchemaVersion int
+				var fUpdateMask string
+				var fVariables string
+				var fWidgets string
+				cmd := &cobra.Command{
+					Use:     "update <name>",
+					Short:   "Update a dashboard",
+					Long:    "Changes a dashboard's label, description, variables or widgets, sent as JSON or as YAML. A field left out stays as it is; a list you send replaces the whole list. To replace a list, send the revision you read and the schema_version it is written in: if somebody has changed the dashboard since, nothing is written and the answer is a 409. The dashboard is checked as it would be after the change, and one that would not be valid is a 422 that names the field of each problem. Its name and template_ref are fixed at creation. One Omniglass ships is read-only (409). Audited. Gated by dashboard:update. dashboard:update counts only from a grant over the whole install.",
+					Example: "  omniglass dashboard update system-health",
+					Args:    pathArgs(1),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						ns0, key0, err := catalogAddress(cmd, "dashboards", args[0])
+						if err != nil {
+							return err
+						}
+						path := fmt.Sprintf("/api/v1/dashboards/%s/%s", ns0, key0)
+						body := map[string]any{}
+						if cmd.Flags().Changed("description") {
+							body["description"] = fDescription
+						}
+						if cmd.Flags().Changed("label") {
+							body["label"] = fLabel
+						}
+						if cmd.Flags().Changed("revision") {
+							body["revision"] = fRevision
+						}
+						if cmd.Flags().Changed("schema-version") {
+							body["schema_version"] = fSchemaVersion
+						}
+						if cmd.Flags().Changed("update-mask") {
+							body["update_mask"] = jsonOrString(fUpdateMask)
+						}
+						if cmd.Flags().Changed("variables") {
+							body["variables"] = jsonOrString(fVariables)
+						}
+						if cmd.Flags().Changed("widgets") {
+							body["widgets"] = jsonOrString(fWidgets)
+						}
+						return runAPICommand(cmd, "PATCH", path, body)
+					},
+				}
+				cmd.Flags().StringVar(&fDescription, "description", "", "What the dashboard is for (empty clears it)")
+				cmd.Flags().StringVar(&fLabel, "label", "", "What people see in place of the name (empty clears it)")
+				cmd.Flags().IntVar(&fRevision, "revision", 0, "The dashboard's revision when you read it. Required to change variables or widgets, since a list replaces the whole one stored. If the dashboard has changed since, nothing is written and the answer is a 409")
+				cmd.Flags().IntVar(&fSchemaVersion, "schema-version", 0, "The version of the document format variables and widgets are written in. Required to change either")
+				cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED; send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it (a JSON array)")
+				cmd.Flags().StringVar(&fVariables, "variables", "", "The whole list of variables, replacing the one stored; an empty list clears it (a JSON array)")
+				cmd.Flags().StringVar(&fWidgets, "widgets", "", "The whole list of widgets, replacing the one stored; an empty list clears it. To change one widget, patch it by its id (a JSON array)")
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "widget",
+				Short: "Commands for the widget resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fBinding string
+					var fGrid string
+					var fLabel string
+					var fOptions string
+					var fStackOrder int
+					var fType string
+					var fUpdateMask string
+					var fVariable string
+					cmd := &cobra.Command{
+						Use:     "update <name> <widget>",
+						Short:   "Update one widget",
+						Long:    "Changes one widget of a dashboard by its id, sent as JSON or as YAML, and leaves every other widget alone. A field left out stays as it is, so moving a widget takes only its grid. Two people changing two widgets at once both keep their change. The answer is the whole dashboard. It needs no revision, since it replaces nothing it does not name. To add or remove a widget, send the dashboard's whole widget list. An id the dashboard does not have is a 404. One Omniglass ships is read-only (409). Audited. Gated by dashboard:update. dashboard:update counts only from a grant over the whole install.",
+						Example: "  omniglass dashboard widget update system-health temperature",
+						Args:    pathArgs(2),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "dashboards", args[0])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/dashboards/%s/%s/widgets/%s", ns0, key0, pathSegment(args[1]))
+							body := map[string]any{}
+							if cmd.Flags().Changed("binding") {
+								body["binding"] = jsonOrString(fBinding)
+							}
+							if cmd.Flags().Changed("grid") {
+								body["grid"] = jsonOrString(fGrid)
+							}
+							if cmd.Flags().Changed("label") {
+								body["label"] = fLabel
+							}
+							if cmd.Flags().Changed("options") {
+								body["options"] = jsonOrString(fOptions)
+							}
+							if cmd.Flags().Changed("stack-order") {
+								body["stack_order"] = fStackOrder
+							}
+							if cmd.Flags().Changed("type") {
+								body["type"] = fType
+							}
+							if cmd.Flags().Changed("update-mask") {
+								body["update_mask"] = jsonOrString(fUpdateMask)
+							}
+							if cmd.Flags().Changed("variable") {
+								body["variable"] = fVariable
+							}
+							return runAPICommand(cmd, "PATCH", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fBinding, "binding", "", "The query the widget reads by, replacing the one stored. Name binding in update_mask with no value here to CLEAR it")
+					cmd.Flags().StringVar(&fGrid, "grid", "", "Where it sits, all four numbers")
+					cmd.Flags().StringVar(&fLabel, "label", "", "The heading over the widget (empty clears it)")
+					cmd.Flags().StringVar(&fOptions, "options", "", "Settings for this type of widget, replacing all of the ones stored; an empty object clears them (a JSON object)")
+					cmd.Flags().IntVar(&fStackOrder, "stack-order", 0, "Where it comes when the widgets stack in one column, lowest first. Name stack_order in update_mask with no value here to CLEAR it back to reading order")
+					cmd.Flags().StringVar(&fType, "type", "", "The kind of widget that draws it")
+					cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (binding or stack_order back to unset); send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it (a JSON array)")
+					cmd.Flags().StringVar(&fVariable, "variable", "", "The dashboard variable whose picks the binding reads (empty clears it)")
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
 		}())
 		return parent
 	}())
@@ -8065,7 +8317,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "get",
 						Short:   "Read how much load Omniglass has and how much it can take",
-						Long:    "Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The forecasts of the evaluation queue, the database pool and the server CPU have not passed their accuracy check (#3612), so their rows carry forecast_withheld in place of the forecast, its headroom, where it fills and where it falls late, the systems one server holds and the server cores that lean on it are left out, and it is never the bottleneck by that forecast; its actual utilization and backlog stand. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.",
+						Long:    "Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The evaluation queue's forecast is a range, this install's rules priced at the lowest and highest rates the evaluation bench saw, shown only when the cost model has passed its check on kinds of systems it was not fitted on; its single figure, headroom, scale action, where it fills, where it falls late and whether it is the bottleneck are read from the high end. Otherwise, and always for the database pool and the server CPU (#3612), the row carries forecast_withheld in place of the forecast, its headroom, where it fills and where it falls late, it is never the bottleneck by that forecast, and the systems one server holds and the server cores that lean on it are left out; its actual utilization and backlog stand. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.",
 						Example: "  omniglass platform capacity get",
 						Args:    pathArgs(0),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -12429,7 +12681,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "create <name>",
 						Short:   "Bind a system event rule",
-						Long:    "Binds a rule to exactly one point: the platform (every system, now and later), a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own slots, its standard's and its own) must declare every slot the criteria in force there read, else a 422 naming the slot; criteria in force at the platform may name no slot (they read each and system), else a 422. A platform binding takes system:update, system:read and component:read on all-scope grants. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next tick, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over the components and system:read over the child systems among them, else a 403: on a system binding over every one filling a slot it reads, on a standard binding (every member of every system built to it, now and later) all-scope grants. standard:update counts only from a grant over the whole install.",
+						Long:    "Binds a rule to exactly one point: the platform (every system, now and later), a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own slots, its standard's and its own) must declare every slot the criteria in force there read, else a 422 naming the slot; criteria in force at the platform may name no slot (they read each and system), else a 422. A platform binding takes rule:update, system:update, system:read and component:read on all-scope grants. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next tick, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over the components and system:read over the child systems among them, else a 403: on a system binding over every one filling a slot it reads, on a standard binding (every member of every system built to it, now and later) all-scope grants. standard:update counts only from a grant over the whole install. rule:update counts only from a grant over the whole install.",
 						Example: "  omniglass system-event-rule binding create no-picture-main-display",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -12487,7 +12739,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "delete <name> <binding>",
 						Short:   "Unbind a system event rule",
-						Long:    "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system. standard:update counts only from a grant over the whole install. Hard delete: the row is removed.",
+						Long:    "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, system:update scoped to the system, or, for the platform binding, rule:update and system:update on all-scope grants. standard:update counts only from a grant over the whole install. rule:update counts only from a grant over the whole install. Hard delete: the row is removed.",
 						Example: "  omniglass system-event-rule binding delete no-picture-main-display standard:meeting-room",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -12535,7 +12787,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "update <name> <binding>",
 						Short:   "Override a system event rule where it is bound",
-						Long:    "Patches a binding's overrides: an absent field is unchanged, null inherits the rule's value again, and a value overrides it. Overriding criteria are held to the binding's standard, as at bind (a 422 names the slot, or the criteria, line and column). Every system the binding reaches is evaluated again in place, as the rule's own edit is: where an override disables the rule, what it held there ends (each firing with its clear event, each alarm with reason rule); otherwise a firing whose condition still holds keeps its open alarm, one that no longer holds clears as resolved, and a severity turned off or on carries to the firings without an event. An official rule's binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system; an overriding criteria also takes component:read over the components and system:read over the child systems it reads, else a 403: on a system binding every one filling a slot it reads, on a standard binding all-scope grants. standard:update counts only from a grant over the whole install.",
+						Long:    "Patches a binding's overrides: an absent field is unchanged, null inherits the rule's value again, and a value overrides it. Overriding criteria are held to the binding's standard, as at bind (a 422 names the slot, or the criteria, line and column). Every system the binding reaches is evaluated again in place, as the rule's own edit is: where an override disables the rule, what it held there ends (each firing with its clear event, each alarm with reason rule); otherwise a firing whose condition still holds keeps its open alarm, one that no longer holds clears as resolved, and a severity turned off or on carries to the firings without an event. An official rule's binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, system:update scoped to the system, or, for the platform binding, rule:update and system:update on all-scope grants; an overriding criteria also takes component:read over the components and system:read over the child systems it reads, else a 403: on a system binding every one filling a slot it reads, on a standard binding all-scope grants. standard:update counts only from a grant over the whole install. rule:update counts only from a grant over the whole install.",
 						Example: "  omniglass system-event-rule binding update no-picture-main-display standard:meeting-room",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -12600,7 +12852,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create a system event rule",
-					Long:    "Authors an evaluation over a standard's slots together, compiled at save against the slots it names and the catalog: slot.<name>[\"<key>\"] reads a member's current value of a property or metric by its exact name, slot.<name>[\"<key>\"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A key the catalog does not hold, or an expression that does not compile, is a 422 naming the field, line and column. It names the event type it writes on the system when it fires (required) and, optionally, when it clears; with a severity it also opens the system's alarm while it is fired, and without one it writes its events alone. A new rule is bound nowhere unless the body names a standard or a system to bind it to in the same write, as every rule kind's create may: bind it to a standard or a system (POST /system-event-rules/{namespace}/{name}/bindings) for it to evaluate. A name already taken is a 409. Its criteria evaluate over the members of every system it is bound to, now and later, so writing them also takes component:read and, for the child systems that fill slots, system:read, each on an all-scope grant (else a 403), as an override on a standard binding does; the same-write bind to a standard takes the bind's own system scopes. Audited. Gated by rule:create. rule:create counts only from a grant over the whole install.",
+					Long:    "Authors an evaluation over a standard's slots together, compiled at save against the slots it names and the catalog: slot.<name>[\"<key>\"] reads a member's current value of a property or metric by its exact name, slot.<name>[\"<key>\"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A key the catalog does not hold, or an expression that does not compile, is a 422 naming the field, line and column. It names the event type it writes on the system when it fires (required) and, optionally, when it clears; with a severity it also opens the system's alarm while it is fired, and without one it writes its events alone. A new rule is bound nowhere unless the body names a standard or a system to bind it to in the same write, as every rule kind's create may: bind it to a standard or a system (POST /system-event-rules/{namespace}/{name}/bindings) for it to evaluate. A name already taken is a 409. Its criteria evaluate over the members of every system it is bound to, now and later, so writing them also takes component:read and, for the child systems that fill slots, system:read, each on an all-scope grant (else a 403), as an override on a standard binding does; the same-write bind takes what the bind takes (at the platform, rule:update and system:update on all-scope grants). Audited. Gated by rule:create. rule:create counts only from a grant over the whole install.",
 					Example: "  omniglass system-event-rule create --name name",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -12674,7 +12926,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fName, "name", "", "The rule's name (lowercase kebab)")
 				_ = cmd.MarkFlagRequired("name")
 				cmd.Flags().StringVar(&fNamespace, "namespace", "", "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows")
-				cmd.Flags().BoolVar(&fPlatform, "platform", false, "Bind the new rule at the platform (every system) in the same write; its criteria then read only members, unslotted, slots and system, and name no slot, since no slot name is common to every system. Takes what a platform binding takes: rule:read and system:update on an all-scope grant")
+				cmd.Flags().BoolVar(&fPlatform, "platform", false, "Bind the new rule at the platform (every system) in the same write; its criteria then read only members, unslotted, slots and system, and name no slot, since no slot name is common to every system. Takes what a platform binding takes: rule:update, system:update, system:read and component:read on all-scope grants")
 				cmd.Flags().StringVar(&fSeverity, "severity", "", "The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone")
 				cmd.Flags().StringVar(&fStandard, "standard", "", "Bind the new rule to this standard, by name or uuid, in the same write: a standard that does not declare a slot the rule reads refuses the create (422 naming the slot) and leaves no rule. Takes what a standard binding takes: rule:read and standard:update with an all-scope grant")
 				cmd.Flags().StringVar(&fSystem, "system", "", "Bind the new rule to this system, by name, in the same write, as standard does; takes what a system binding takes: rule:read and system:update over the system")
@@ -13504,7 +13756,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list <id>",
 						Short:   "Get a user's profile picture",
-						Long:    "Returns the user's profile picture as a base64-encoded JPEG. Gated by user:read:admin. A user without a picture is a 404.",
+						Long:    "Returns the user's profile picture as a base64-encoded JPEG. Gated by user:read:admin, held over the whole fleet. A user without a picture is a 404.",
 						Example: "  omniglass user avatar list <id>",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -13613,7 +13865,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "get <id>",
 					Short:   "Get a user",
-					Long:    "Fetches one user by id with its profile and grants. Gated by user:read:admin.",
+					Long:    "Fetches one user by id with its profile and grants. Gated by user:read:admin, held over the whole fleet.",
 					Example: "  omniglass user get <id>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -13761,7 +14013,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "impersonate <id>",
 					Short:   "Impersonate a user (view-as or act-as)",
-					Long:    "Mints a bounded, revocable token to view as (read-only) or act as (full) the target. Gated by user:impersonate (all-scope). Refused on self, on an owner target (owners are un-impersonatable by anyone), when it would grant a capability the caller lacks (the escalation guard), from within an existing impersonation, or to an agent token.",
+					Long:    "Mints a bounded, revocable token to view as (read-only) or act as (full) the target. Gated by user:impersonate, held over the whole fleet. Refused on self, on an owner target (owners are un-impersonatable by anyone), when it would grant a capability the caller lacks (the escalation guard), from within an existing impersonation, or to an agent token.",
 					Example: "  omniglass user impersonate <id> --mode mode",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -13790,7 +14042,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "list",
 					Short:   "List users",
-					Long:    "Lists all users (people and machine users) with their grants. Gated by user:read:admin.",
+					Long:    "Lists all users (people and machine users) with their grants. Gated by user:read:admin, held over the whole fleet.",
 					Example: "  omniglass user list",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -14091,7 +14343,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "get <group>",
 					Short:   "Get a user group",
-					Long:    "One user group, by name or uuid. Gated by user_group:read:admin.",
+					Long:    "One user group, by name or uuid. Gated by user_group:read:admin, held over the whole fleet.",
 					Example: "  omniglass user-group get night-shift",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -14170,7 +14422,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list <group>",
 						Short:   "List a group's grants",
-						Long:    "The role x scope grants a group confers on its members. Gated by user_group:read:admin.",
+						Long:    "The role x scope grants a group confers on its members. Gated by user_group:read:admin, held over the whole fleet.",
 						Example: "  omniglass user-group grant list night-shift",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -14240,7 +14492,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list <group>",
 						Short:   "List a group's identity provider mappings",
-						Long:    "The identity provider groups that put a person in this group: each a value of the provider's groups claim, keyed by its issuer. At each single sign-on sign-in, and each re-check refresh whose id_token carries the claim, a person's idp memberships from that issuer are set to exactly the mapped set. Gated by user_group:read:admin.",
+						Long:    "The identity provider groups that put a person in this group: each a value of the provider's groups claim, keyed by its issuer. At each single sign-on sign-in, and each re-check refresh whose id_token carries the claim, a person's idp memberships from that issuer are set to exactly the mapped set. Gated by user_group:read:admin, held over the whole fleet.",
 						Example: "  omniglass user-group idp-mapping list night-shift",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -14259,7 +14511,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "list",
 					Short:   "List user groups",
-					Long:    "Every user group. Gated by user_group:read:admin.",
+					Long:    "Every user group. Gated by user_group:read:admin, held over the whole fleet.",
 					Example: "  omniglass user-group list",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -14322,7 +14574,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list <group>",
 						Short:   "List a group's members",
-						Long:    "The users in a group, each with its source: local (an admin added it) or idp (synced from an identity provider's groups claim through a mapping, with the issuer). Gated by user_group:read:admin.",
+						Long:    "The users in a group, each with its source: local (an admin added it) or idp (synced from an identity provider's groups claim through a mapping, with the issuer). Gated by user_group:read:admin, held over the whole fleet.",
 						Example: "  omniglass user-group member list night-shift",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {

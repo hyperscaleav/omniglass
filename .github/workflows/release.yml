@@ -167,6 +167,14 @@ jobs:
         if: env.PUBLISH == 'true'
         uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
 
+      # The binaries stamp the hash of the evaluation code (#3620);
+      # .goreleaser.yaml reads it from EVALUATOR_HASH and fails without it.
+      - name: Read the evaluator hash for the build stamp
+        if: env.PUBLISH == 'true'
+        run: |
+          h=$(go run ./cmd/evaluatorhash)
+          echo "EVALUATOR_HASH=$h" >> "$GITHUB_ENV"
+
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         if: env.PUBLISH == 'true'
         with:

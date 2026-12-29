@@ -1232,7 +1232,7 @@ describe("the lab's system page load", () => {
     const open = serve({
       ...Object.fromEntries(SYSTEM_PAGE_READS.map((r) => [r.split("?")[0]!.replace("{system}", "{name}"), {}])),
       "/views/fleet": view,
-      "/auth/me": { username: "admin", permissions: ["*:*"], fleet_permissions: ["*:*"] },
+      "/auth/me": { user: { id: "u-admin", kind: "person" }, person: { username: "admin" }, grants: [], permissions: ["*:*"], fleet_permissions: ["*:*"] },
       "/views:watch": idleWatch,
     });
     window.history.pushState({}, "", `/web/systems/${id}`);

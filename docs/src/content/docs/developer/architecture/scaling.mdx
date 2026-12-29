@@ -9,6 +9,7 @@ import DriverCost from '../../../../components/DriverCost.astro';
 import DriverCostSource from '../../../../components/DriverCostSource.astro';
 import EvalBench from '../../../../components/EvalBench.astro';
 import KindCost from '../../../../components/KindCost.astro';
+import UnitCosts from '../../../../components/UnitCosts.astro';
 
 Omniglass is **one Go binary**, a packaging decision rather than a ceiling. The same artifact runs a
 laptop demo and a fleet of thousands of systems; it grows by measured topology, and the figures that
@@ -279,8 +280,8 @@ two:
 
 Each standard on its own: a fleet made of one standard, stepped up until it fell behind, at its
 products' own rates ("as measured") or with the fault or change dial turned. Each step that held
-shows its systems and how busy the evaluation tick was. These runs measure the cost of each
-standard; the unit costs above do not read them yet. The page's file keeps a short copy of each run:
+shows its systems and how busy the evaluation tick was. These runs are what the evaluation
+forecast's per-pass costs are fitted on (see [Capacity](#capacity)). The page's file keeps a short copy of each run:
 its steps, its busy shares and each pipeline phase's counts. The full reports are kept on the git ref
 `refs/bench/campaign-3618` ([browse them](https://github.com/hyperscaleav/omniglass/tree/5dd822390c8b14c58fce9d64ba9a5b644396f768/bench/campaign-3618)).
 Each short copy names its full report and the SHA-256 of its bytes, so you can fetch it with
@@ -309,6 +310,40 @@ the fleet's configured volumes and the generated unit-cost table, and raises an 
 saturates. [Capacity](/concepts/platform/capacity/) is the model, and
 [Capacity](/user-guide/platform/capacity/) the page that shows it. The decisions are
 [ADR-3281](/developer/architecture/decisions/adr-3281/).
+
+### The evaluation forecast's costs
+
+The rule evaluation queue is priced by its own model, the **phase model**: what each pass of the tick
+costs, fitted on the standards runs above and written into the unit-cost table (`phase_model` in
+`docs/src/generated/unitcosts.json`) by `make gen`
+([ADR-3619](/developer/architecture/decisions/adr-3619/)). What the model is and how the page reads it
+is under [the evaluation forecast](/concepts/platform/capacity/#the-evaluation-forecast).
+
+- **The fit.** Each pass costs a fixed time per pass plus a cost per unit of work. The fixed time is
+  measured on the steps with no systems, so an empty fleet forecasts what an empty fleet costs. The cost
+  per unit is fitted, never below zero, on every step that held before the tick was nearly full, each step weighted
+  by one over its time a second so a busy step does not drown a quiet one.
+- **The held-out check.** For each standard in turn, the costs are fitted on the others and the left-out
+  standard's steps are forecast. `divisible-conference` is never fitted, so one standard is always a
+  fresh test. The result is `proven` only when every step in the busy band, and every quieter step, is
+  forecast within the gate, and every standard has enough steps in the band to count (the table below gives the gate).
+- **The rate bounds.** `capacitygen` reads the lab's catalog as the bench drove it and keeps, for each
+  kind of key (its lane, and whether a component rule reads its value), the lowest and the highest
+  samples, changes and faults a second among the benched standards. The server prices an install's
+  catalog (`CatalogStructure`) at both ends. A test checks that the range brackets the price of the lab's
+  own declared rates for every benched standard at 1 to 10,000 systems.
+- **The build guard.** Every bench run records the evaluator's hash, and the table keeps the hash its
+  runs measured; runs of two evaluators in one campaign fail `make gen`, since their costs are of
+  different code. The table changes only when the bench runs again. Every build stamps the server with
+  the hash of the evaluation code it was built from: `cmd/evaluatorhash` prints it, and the build sets
+  `internal/capacity.evaluatorHash` with `-ldflags -X` (`make build`, `make build-web`, both builds in
+  the Dockerfile that every image and lab goes through, and `.goreleaser.yaml` for the release
+  binaries). The gate compares the two. Equal is current; different, or no stamp at all (a plain
+  `go build`, `go test` or `go run`), hides the forecast as *not current*
+  ([ADR-3620](/developer/architecture/decisions/adr-3620/)). To measure again, run the standards
+  campaign with `make eval-bench`, then `make eval-bench-merge`, then `make gen`.
+
+<UnitCosts part="phases" />
 
 ## Platform configuration
 
@@ -355,12 +390,13 @@ single-tenant in shape and multi-tenancy lives in orchestration.
 - **A second replica adds failover, not evaluation.** With two replicas each server evaluates every system today, so a second replica adds failover, not evaluation throughput, and the capacity model reads its rate per system from the bench's one-replica run. Tracked in [#3269](https://github.com/hyperscaleav/omniglass/issues/3269).
 - **The evaluation bench's two replicas.** The bench splits evaluation keys between two replicas by a static hash, because the placement leader that hands keys out and moves them is not built, so no key moves during a run. Tracked in [#3269](https://github.com/hyperscaleav/omniglass/issues/3269).
 - **The bench's wake-ups are in process.** The evaluation bench files a wake in its replica's pipeline in process, standing in for a NATS publish between replicas, so no network hop or encoding is in `production`'s figures. The server's own wake is a core NATS publish to the holder's partition subject ([the evaluation wake](/developer/architecture/messaging/#the-evaluation-wake)), whose hop the bench does not yet measure. A sample landed on a server that does not hold the component's evaluation key is evaluated by the holder from the wake, or, if it is lost, by the holder's one-second backstop from its due mark. Tracked in [#3304](https://github.com/hyperscaleav/omniglass/issues/3304). Real partition assignment is [#3269](https://github.com/hyperscaleav/omniglass/issues/3269).
-- **A plan limit does not refuse a standard bind.** A bind adds its calc rules to the calc tick and the evaluation queue at the share the pipeline really runs them, but a `calc_tick` or `evaluation` plan limit still refuses nothing: the calc tick is checked as part of the pipeline, and the evaluation forecast is hidden until it is proven. Tracked in [#3612](https://github.com/hyperscaleav/omniglass/issues/3612).
+- **A plan limit does not refuse a standard bind.** A bind adds its calc rules to the calc tick and the evaluation queue at the share the pipeline really runs them, but a `calc_tick` or `evaluation` plan limit still refuses nothing: the calc tick is checked as part of the pipeline, and a write is never checked against the evaluation forecast. Tracked in [#3612](https://github.com/hyperscaleav/omniglass/issues/3612).
 - **One forecast threshold for every queue.** The forecast alarm's threshold and horizon are the two platform variables, the same for each queue, so the alarm does not follow each queue's measured target; the page warns at the target. Tracked in [#3371](https://github.com/hyperscaleav/omniglass/issues/3371).
 - **Figures still estimated.** Each is shown and listed under *Estimated*, never hidden. Cores are sized from the CPU the load takes over a hand-picked 70 percent: no bench run yet measures the most work a core completes. With no saturation run of ingest, its unit is the time a sample holds a landing slot, its waits on the database included, so it is not a clean serial or resource unit; the committed run's measured maximum replaces it. The database and the server's CPU have no deadline the bench reads, so their targets are the fallbacks. A server whose table carries no bench timing loop reads the bench's times as they are. Tracked in [#3281](https://github.com/hyperscaleav/omniglass/issues/3281).
 - **Two backlogs only.** The live overflow signal reads the calc pipeline's pending marks and the outbox's queued rows. The component event rules' due marks and the landing slots report no depth yet, so a growth there shows only in the forecast. Tracked in [#3438](https://github.com/hyperscaleav/omniglass/issues/3438).
 - **Only the pipeline has a measured target.** The committed bench figures were measured while a calc pass still stopped at 500 marks: on one replica they held up to 12,000 systems and fell late at 18,000 on the calc tick. The bench run on the calc budget stays on time to 18,000 and falls late at 24,000 on its calc rules, and its figures replace the committed ones with the realistic standards' curves. The pipeline's target is measured; ingest never fell late, and the database and the CPU have no deadline the bench reads, so theirs are the fallbacks. Past 24,000 systems, the largest fleet measured, the model claims nothing. Tracked in [#3391](https://github.com/hyperscaleav/omniglass/issues/3391).
 - **The outpost has no idle footprint.** The bench runs no outpost, so an outpost's idle memory and disk are not measured and its memory and disk read *not yet calibrated*. Tracked in [#3412](https://github.com/hyperscaleav/omniglass/issues/3412).
 - **Two stores are not in the lanes' disk.** The metric lane's figure is its raw rows: the compressed blocks a closed day folds beside them are not in it, since a short bench run closes no day. The trend lane's figure is the metric trends: the property time-in-state rollup is not in it. Tracked in [#3439](https://github.com/hyperscaleav/omniglass/issues/3439).
+- **The evaluation forecast's costs are not current.** The phase model was fitted on runs of an older evaluator, so the capacity page hides the evaluation forecast as *not current* until the standards campaign is run again on current code. Tracked in [#4220](https://github.com/hyperscaleav/omniglass/issues/4220).
 - **The outbox queue has no forecast.** The bench measures an action rule's cost and its delivery, but the model does not yet forecast the outbox queue from them, so the page lists it as not yet calibrated. Tracked in [#3411](https://github.com/hyperscaleav/omniglass/issues/3411).
 - **No per-replica capacity.** Capacity is read for the deployment as a whole, and the platform health page does not draw the deployment as a graph of its replicas. Tracked in [#3282](https://github.com/hyperscaleav/omniglass/issues/3282).

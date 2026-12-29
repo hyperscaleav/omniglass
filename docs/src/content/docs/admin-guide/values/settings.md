@@ -24,6 +24,30 @@ key a variable can set, one `OMNIGLASS_SETTING__*` row per key. A scalar or a co
 can come from a variable; a keyed map (`agent.roles`, `agent.tools`) cannot, and is set in the
 settings file or the console.
 
+You can also keep settings in a YAML or JSON file, named by `OMNIGLASS_SETTINGS_FILE`, with a
+section for each namespace:
+
+```yaml
+retention:
+  metric_days: 30
+ui:
+  theme: omniglass-light
+```
+
+The server checks the file and the variables when it starts. If anything is wrong it stops, and
+lists every problem:
+
+```text
+error: server: load settings file:
+/etc/omniglass/settings.yaml: retention.metric_days: expected number >= 1
+/etc/omniglass/settings.yaml: ui.theme: expected value to be one of "omniglass-dark, omniglass-light"
+```
+
+For a name it does not know, the message gives the line number instead, and the real name when one
+is close: `ui: line 4 is not a setting here, did you mean theme?`
+
+Fix each line, or remove it to use the default, and start the server again.
+
 In the console, **Settings** shows every namespace; **Edit** opens each key for change, its save
 button writes that one key, and a notice in the corner (`ui.theme saved`) confirms the save landed. A
 refused value stays on its row, beside the field.
@@ -144,8 +168,8 @@ its utilization before and after. Today only the ingest queue has a forecast a w
 - `max_utilization`: the highest forecast utilization a write may push a queue to, by queue name
   (`ingest`, `evaluation`, `calc_tick`, `database_pool`); `1` is every worker
   busy. Only `ingest` refuses today: the others are accepted and refuse nothing, for the reasons below.
-  `outbox` has no forecast to hold a ceiling against, and `server_cpu` is not a measured queue, so a save
-  from the console, the CLI or the API that names either is refused.
+  `outbox` has no forecast to hold a ceiling against, and `server_cpu` is not a measured queue, so naming
+  either is refused.
 - `max_systems`: the most systems the install may hold.
 
 ```sh
@@ -153,18 +177,17 @@ omniglass setting update capacity --body '{"plan_limit": {"max_utilization": {"i
 omniglass setting update capacity --body '{"plan_limit": null}'    # back to no limit
 ```
 
-A plan limit can also come from the settings file. The server does not check that file's values when it starts, so
-an `outbox` entry there starts fine and refuses nothing. An environment variable cannot hold a plan limit: the server
-does not start with a variable that tries, whatever it says.
+A plan limit can also come from the settings file, where the server checks it when it starts. An environment
+variable cannot hold a plan limit: the server does not start with a variable that tries, whatever it says.
 
 A write over the limit is a `409` problem of type `plan-limit-exceeded` that names the limit, the queue
 and what the write would have brought it to, and nothing is written. A write that does not raise a queue
 is never held against it, however loaded it already is. Why the other queues refuse nothing: the calc tick keeps
 its forecast on the capacity page, but a write is checked against the rule evaluation pipeline it is part
-of, not against the calc tick alone; and the evaluation and database pool forecasts are
-hidden until they are proven ([#3612](https://github.com/hyperscaleav/omniglass/issues/3612)), so a
-`max_utilization` set for `calc_tick`, `evaluation` or `database_pool` refuses
-nothing for now.
+of, not against the calc tick alone; a write is not checked against the evaluation forecast, even when
+its range is shown; and the database pool forecast is hidden until it is proven
+([#3612](https://github.com/hyperscaleav/omniglass/issues/3612)). So a `max_utilization` set for
+`calc_tick`, `evaluation` or `database_pool` refuses nothing for now.
 
 Every write that adds load is checked the same way: creating a system (one, a batch, or a simulated
 one), binding a standard to a system, attaching a driver to a component, and setting a driver on a
@@ -183,14 +206,14 @@ access. The setting is empty by default. It is a platform setting, changed like 
 
 ## Limits today
 
-- **The settings file is not checked when the server starts.** A value the console would refuse is accepted
-  there without a word ([#4189](https://github.com/hyperscaleav/omniglass/issues/4189)).
 - **The plan limit checks only the queues the unit-cost table prices.** The outbox queue has no
   forecast yet, so it neither warns nor counts against `max_utilization`, and a ceiling on it cannot be saved; the capacity page lists it as
   not yet calibrated ([#3411](https://github.com/hyperscaleav/omniglass/issues/3411)). `max_systems`
   needs no calibration.
-- **The plan limit does not check the evaluation queue, the database pool or the server CPU.** Their
-  forecasts are hidden until they pass their accuracy check, so they neither warn nor count against
-  `max_utilization`
+- **The plan limit does not check the evaluation queue, the database pool or the server CPU.** A write
+  is not priced against your catalog, so the evaluation queue neither warns nor counts against
+  `max_utilization`, even when the capacity page shows its range
+  ([#4222](https://github.com/hyperscaleav/omniglass/issues/4222)). The database pool's and the server
+  CPU's forecasts are hidden until they pass their accuracy check, so they do not count either
   ([#3612](https://github.com/hyperscaleav/omniglass/issues/3612)). `max_systems` is unchanged.
 - **Events, closed alarms and the audit log have no retention window.** Each is kept indefinitely, but for the events of a thing nobody linked, which go with it, as above. Tracked in [#1159](https://github.com/hyperscaleav/omniglass/issues/1159), [#1339](https://github.com/hyperscaleav/omniglass/issues/1339), and [#1340](https://github.com/hyperscaleav/omniglass/issues/1340).

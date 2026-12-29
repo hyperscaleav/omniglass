@@ -75,6 +75,10 @@ func provedByCreate(ctx context.Context, gw *storage.PG) map[string]func(key str
 			_, err := gw.CreateNotificationType(ctx, "", storage.NotificationTypeSpec{Name: s, Subject: "x", Text: "y"})
 			return err
 		},
+		"dashboard": func(s string) error {
+			_, err := gw.CreateDashboard(ctx, "", storage.DashboardSpec{Name: s, SchemaVersion: 1}, all)
+			return err
+		},
 		"severity_level": func(s string) error {
 			// Each call takes a rank of its own, since ranks are unique.
 			severityRank++

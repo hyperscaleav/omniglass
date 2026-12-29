@@ -30,9 +30,9 @@ type impersonateOutput struct {
 }
 
 // registerImpersonationRoutes wires :impersonate (mint a view-as / act-as session)
-// and :stopImpersonation (end it). The capability gate (user:impersonate,
-// all-scope) is the middleware; the escalation guard (the caller must cover the
-// target's capabilities) is enforced in the handler.
+// and :stopImpersonation (end it). The middleware checks user:impersonate; the
+// handler checks that one grant holds it over the whole fleet, and then the
+// escalation guard (the caller must cover the target's capabilities).
 func registerImpersonationRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 	huma.Register(api, a.gated(huma.Operation{
 		OperationID:   "impersonate-user",
@@ -41,7 +41,7 @@ func registerImpersonationRoutes(api huma.API, a *authenticator, gw storage.Gate
 		Path:          "/users/{id}:impersonate",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Impersonate a user (view-as or act-as)",
-		Description:   "Mints a bounded, revocable token to view as (read-only) or act as (full) the target. Gated by user:impersonate (all-scope). Refused on self, on an owner target (owners are un-impersonatable by anyone), when it would grant a capability the caller lacks (the escalation guard), from within an existing impersonation, or to an agent token.",
+		Description:   "Mints a bounded, revocable token to view as (read-only) or act as (full) the target. Gated by user:impersonate, held over the whole fleet. Refused on self, on an owner target (owners are un-impersonatable by anyone), when it would grant a capability the caller lacks (the escalation guard), from within an existing impersonation, or to an agent token.",
 		Errors:        []int{http.StatusForbidden, http.StatusNotFound, http.StatusUnprocessableEntity},
 	}, "user", "impersonate"), func(ctx context.Context, in *impersonateInput) (*impersonateOutput, error) {
 		actor, ok := userFrom(ctx)
@@ -51,6 +51,13 @@ func registerImpersonationRoutes(api huma.API, a *authenticator, gw storage.Gate
 		// No nesting: an impersonation cannot be started from within one.
 		if impersonationMode(ctx) != "" {
 			return nil, huma.Error403Forbidden("cannot start impersonation while impersonating")
+		}
+		// One grant must carry user:impersonate over the whole fleet, in either mode
+		// (#4232). Checked before the target is looked up, so the refusal is the same
+		// whether or not that user exists.
+		reach := a.scopeFor(ctx, "user", "impersonate")
+		if !reach.All {
+			return nil, huma.Error403Forbidden("starting an impersonation requires user:impersonate on an all-scope grant")
 		}
 		// Resolve the target (uuid or username) before the self-check, so impersonating
 		// yourself by username is caught too.
@@ -62,8 +69,7 @@ func registerImpersonationRoutes(api huma.API, a *authenticator, gw storage.Gate
 		if actor.ID == in.ID {
 			return nil, huma.Error422UnprocessableEntity("cannot impersonate yourself")
 		}
-		// The target must be readable, which for a user is all-scope only.
-		target, err := gw.GetUser(ctx, in.ID, a.scopeFor(ctx, "user", "read"))
+		target, err := gw.GetUser(ctx, in.ID, reach)
 		if err != nil {
 			return nil, mapUserErr(err)
 		}
@@ -132,8 +138,10 @@ func registerImpersonationRoutes(api huma.API, a *authenticator, gw storage.Gate
 		if sid == "" {
 			return nil, huma.Error403Forbidden("not an impersonation session")
 		}
-		if err := gw.EndImpersonation(ctx, sid); err != nil {
-			return nil, huma.Error403Forbidden("no active impersonation session")
+		// Already ended by the time this ran is what was asked for; anything else
+		// left the session live, and the caller must hear it.
+		if err := gw.EndImpersonation(ctx, sid); err != nil && !errors.Is(err, storage.ErrImpersonationNotFound) {
+			return nil, huma.Error500InternalServerError("stop impersonation")
 		}
 		return &struct{}{}, nil
 	})

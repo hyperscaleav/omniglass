@@ -2,10 +2,13 @@ package capacity
 
 import "strings"
 
-// ForecastNotProven is why the evaluation queue's forecast is left out: a
-// review found a unit-cost forecast of the rule evaluation worker can be 3 to
-// 5 times wrong on a small fleet, and none has passed an accuracy check yet
-// (#3612). It is the reason the API and the page show in its place.
+// ForecastNotProven is why a forecast is left out because it has not passed
+// an accuracy check: a review found the unit-cost forecast of the rule
+// evaluation worker can be 3 to 5 times wrong on a small fleet (#3612), so
+// that figure, and the database pool's and the server CPU's that lean on its
+// costs, are never shown. The evaluation queue's range takes its place only
+// when the phase model's held-out verdict is proven (EvaluationGate). It is
+// the reason the API and the page show in its place.
 const ForecastNotProven = "not proven: the forecast has not passed its accuracy check"
 
 // ForecastWithheld reports whether the forecast of q is hidden until it is

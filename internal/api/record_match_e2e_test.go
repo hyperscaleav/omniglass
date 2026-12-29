@@ -173,7 +173,7 @@ func specOutcomes(t *testing.T) []string {
 		Components struct {
 			Schemas map[string]struct {
 				Properties map[string]struct {
-					Enum []string `json:"enum"`
+					Enum []any `json:"enum"`
 				} `json:"properties"`
 			} `json:"schemas"`
 		} `json:"components"`
@@ -181,7 +181,11 @@ func specOutcomes(t *testing.T) []string {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatalf("parse openapi.json: %v", err)
 	}
-	return doc.Components.Schemas["RecordMatchBody"].Properties["outcome"].Enum
+	var out []string
+	for _, v := range doc.Components.Schemas["RecordMatchBody"].Properties["outcome"].Enum {
+		out = append(out, fmt.Sprint(v))
+	}
+	return out
 }
 
 // matchingPlatform makes the platform product, a service whose driver links

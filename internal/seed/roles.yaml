@@ -45,8 +45,8 @@ roles:
     description: >-
       Day-to-day operations: create or edit components, endpoints (retry an
       endpoint's rejected session, or run its poll now), secrets,
-      variables, the property, metric, event, command and notification
-      catalogs, issue
+      variables, dashboards, the property, metric, event, command and
+      notification catalogs, issue
       commands in scope, preview a driver spec through an outpost, and impair
       simulated components in scope.
       Sees, reveals and binds the device secrets in its scope (never the
@@ -71,6 +71,10 @@ roles:
       # writes the templates beside the command catalog; renaming and deleting
       # one stay with admin.
       - "notification_type:create,update"
+      # A dashboard is shared by the whole install (#1829), so writing one takes
+      # an all-scope grant as well (ADR-1829). Deleting one stays with admin, as
+      # it does for a notification type.
+      - "dashboard:create,update"
       - "command:issue"
       # simulation:update breaks and drives a simulated component to see
       # monitoring notice. It reaches the components the grant covers, a location
@@ -193,6 +197,7 @@ roles:
       - "rule:*"
       - "command_type:*"
       - "notification_type:*"
+      - "dashboard:*"
       # notification_target is admin-only (#618): a destination the server
       # sends to, holding a credential, so it is a sensitive resource off the
       # viewer floor and nothing below admin holds it.

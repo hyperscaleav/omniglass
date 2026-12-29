@@ -44,7 +44,7 @@ and not given entries.
 
 `TimeseriesChart` (`components/TimeseriesChart.tsx`) is the only chart in the console, drawn from the
 pure geometry in `lib/chart.ts`. Full mode is 640 by 170 with axes, crosshair and a min/max band over
-the average line; spark mode is 160 by 36 with no chrome. It is imported by exactly two pages.
+the average line; spark mode is 160 by 36 with no chrome. Two pages draw it (below). The metric widgets (`components/widgets/`, #1831) use it too, with several series on one plot; no page places a widget yet.
 
 | ID | Component | Pages | Primitive | Source | Live behavior | Widget |
 |---|---|---|---|---|---|---|

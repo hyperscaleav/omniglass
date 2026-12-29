@@ -20,6 +20,12 @@ func sampleFile() UnitCostFile {
 		Retention: []RetentionRow{{Kind: "m", BytesPerDay: miss}},
 		Bases:     []BaseRow{{Role: "server", RAMBytes: cal(1 << 20), DiskBytes: Figure{State: NotApplicable}}},
 		Rates:     []RateRow{{Kind: RateEvaluation, PerSystemPerSecond: cal(0.02)}, {Kind: RateCalcEvaluation, PerSystemPerSecond: cal(0.005)}},
+		PhaseModel: &PhaseModel{
+			Source: PhaseModelSource{File: "docs/src/generated/x.json", Section: "standards", Runs: 2, Dates: []string{"2026-12-17"},
+				Builds: []BenchBuild{{Commit: "c0ffee", EvaluatorHash: "h1", EvaluatorFiles: 73}}, Standards: []string{"a", "b"}, NeverFittedStandard: "b"},
+			Phases:  []PhaseModelPhase{{Phase: PhaseEventPass, IdleMsPerPass: 2.2, Terms: []PhaseModelTerm{{Term: "BF1", MsPerUnit: 7.5}, {Term: "V", MsPerUnit: 0}}}},
+			HeldOut: PhaseModelHeldOut{Verdict: VerdictProven, BandSteps: 4, BandPassed: 4, MinBandRatio: 0.9, MaxBandRatio: 1.1, Gate: PhaseModelGate{LowRatio: 0.8, HighRatio: 1.25, MinBandStepsPerStandard: 3}},
+		},
 	}}}
 }
 
@@ -100,5 +106,22 @@ func TestSizingFromFileReadsTheBenchRates(t *testing.T) {
 	f.Classes[0].Rates[0].PerSystemPerSecond = Figure{State: Missing}
 	if c := SizingFromFile(f); c.Rates.Known() {
 		t.Errorf("a missing rate read as %+v", c.Rates)
+	}
+}
+
+func TestPhaseModelVerdictIsChecked(t *testing.T) {
+	for name, edit := range map[string]func(*PhaseModelHeldOut){
+		"unknown verdict":         func(h *PhaseModelHeldOut) { h.Verdict = "maybe" },
+		"unproven with no reason": func(h *PhaseModelHeldOut) { h.Verdict = VerdictUnproven },
+		"proven with a reason":    func(h *PhaseModelHeldOut) { h.Reason = "it missed" },
+	} {
+		f := sampleFile()
+		pm := *f.Classes[0].PhaseModel
+		edit(&pm.HeldOut)
+		f.Classes[0].PhaseModel = &pm
+		b, _ := f.JSON()
+		if _, err := ParseUnitCosts(b); err == nil {
+			t.Errorf("%s: parsed, want refused", name)
+		}
 	}
 }

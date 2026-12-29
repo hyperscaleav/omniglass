@@ -2,9 +2,10 @@ package capacity
 
 import "testing"
 
-// The evaluation forecast is hidden until it passes its accuracy check
-// (#3613, #3612): every figure that comes from it is left out, with the
-// reason, and the measured ones stay.
+// The old single-figure evaluation forecast is never shown (#3613, #3612):
+// Proven leaves out every figure that comes from it, with the reason, and
+// the measured ones stay. The range the gate may show in its place is
+// ShowEvaluationRange's (gate_test.go).
 
 func provenView(t *testing.T) (Forecast, Forecast) {
 	t.Helper()
@@ -162,11 +163,17 @@ func TestForecastWithheldNamesTheEvaluationQueueAndItsKinds(t *testing.T) {
 	}
 }
 
+// With no range to show (here no phase model), the view withholds the
+// evaluation forecast as not priced (#3621); with a model that failed its
+// check, as not proven. Either way the old single figure does not show.
 func TestBuildViewWithholdsTheEvaluationForecast(t *testing.T) {
 	v := BuildView(nil, benchVolume(12000), unitCosts(), planDep())
 	e := vq(v, QueueEvaluation)
-	if e.Withheld != ForecastNotProven || e.FullAtSystems != 0 || e.LateAtSystems != 0 {
+	if e.Withheld != ForecastNotPriced || e.FullAtSystems != 0 || e.LateAtSystems != 0 {
 		t.Fatalf("evaluation row = %+v, want the reason and no full-at or late-at", e)
+	}
+	if u := vq(BuildView(nil, benchVolume(12000), gateCosts(VerdictUnproven), planDep()), QueueEvaluation); u.Withheld != ForecastNotProven {
+		t.Errorf("unproven model: withheld %q, want %q", u.Withheld, ForecastNotProven)
 	}
 	if v.SystemsPerServer != 0 {
 		t.Errorf("systems per server = %d", v.SystemsPerServer)

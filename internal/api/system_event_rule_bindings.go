@@ -215,16 +215,20 @@ func toEffectiveSystemBodies(es []storage.EffectiveSystemEventRule) []effectiveS
 
 // systemBindingGate is the permission a binding write takes beyond rule:read,
 // by its point: standard:update on a standard, system:update on a system
-// (scoped there by the Gateway); a standard binding also takes an all-scope
-// grant.
+// (scoped there by the Gateway), rule:update beside system:update at the
+// platform; a standard or platform binding also takes an all-scope grant.
 func (a *authenticator) systemBindingGate(ctx context.Context, point string) error {
 	if !a.allows(ctx, "rule", "read") {
 		return huma.Error403Forbidden("binding a system event rule takes rule:read")
 	}
-	// A platform binding reaches every system, now and later: system:update
-	// on an all-scope grant (the Gateway also holds it to an all-scope
+	// A platform binding applies the rule, or a change to it, to every system,
+	// now and later: rule:update (#4250) and system:update, each on an
+	// all-scope grant (the Gateway also holds it to an all-scope
 	// component:read).
 	if point == "platform" {
+		if err := a.requireAt(ctx, "binding a system event rule at the platform takes rule:update", "rule", "update"); err != nil {
+			return err
+		}
 		if !a.scopeFor(ctx, "system", "update").All {
 			return huma.Error403Forbidden("binding a system event rule at the platform reaches every system, so it takes system:update on an all-scope grant")
 		}
@@ -247,7 +251,8 @@ func (a *authenticator) systemBindingGate(ctx context.Context, point string) err
 // bindings takes rule:read, a standard's or a system's effective rules the
 // read of that standard or system (the system's scoped); writing a binding
 // takes rule:read plus the point's own write permission, standard:update or
-// system:update (scoped to the system).
+// system:update (scoped to the system), and at the platform system:update and
+// rule:update, each on an all-scope grant.
 func registerSystemEventRuleBindingRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 	huma.Register(api, a.gated(huma.Operation{
 		OperationID: "list-system-event-rule-binding",
@@ -266,14 +271,14 @@ func registerSystemEventRuleBindingRoutes(api huma.API, a *authenticator, gw sto
 		return out, nil
 	})
 
-	huma.Register(api, a.gatedEither(huma.Operation{
+	huma.Register(api, a.conditionalGated(a.gatedEither(huma.Operation{
 		OperationID:   "create-system-event-rule-binding",
 		Method:        http.MethodPost,
 		Path:          "/system-event-rules/{namespace}/{name}/bindings",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Bind a system event rule",
-		Description:   "Binds a rule to exactly one point: the platform (every system, now and later), a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own slots, its standard's and its own) must declare every slot the criteria in force there read, else a 422 naming the slot; criteria in force at the platform may name no slot (they read each and system), else a 422. A platform binding takes system:update, system:read and component:read on all-scope grants. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next tick, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over the components and system:read over the child systems among them, else a 403: on a system binding over every one filling a slot it reads, on a standard binding (every member of every system built to it, now and later) all-scope grants.",
-	}, []string{"system", "update"}, []string{"standard", "update"}), func(ctx context.Context, in *createSystemEventRuleBindingInput) (*systemEventRuleBindingOutput, error) {
+		Description:   "Binds a rule to exactly one point: the platform (every system, now and later), a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own slots, its standard's and its own) must declare every slot the criteria in force there read, else a 422 naming the slot; criteria in force at the platform may name no slot (they read each and system), else a 422. A platform binding takes rule:update, system:update, system:read and component:read on all-scope grants. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next tick, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over the components and system:read over the child systems among them, else a 403: on a system binding over every one filling a slot it reads, on a standard binding (every member of every system built to it, now and later) all-scope grants.",
+	}, []string{"system", "update"}, []string{"standard", "update"}), "rule", "update"), func(ctx context.Context, in *createSystemEventRuleBindingInput) (*systemEventRuleBindingOutput, error) {
 		b := in.Body
 		point := "standard"
 		switch {
@@ -305,13 +310,13 @@ func registerSystemEventRuleBindingRoutes(api huma.API, a *authenticator, gw sto
 		return &systemEventRuleBindingOutput{Body: toSystemEventRuleBindingBody(created)}, nil
 	})
 
-	huma.Register(api, a.gatedEither(huma.Operation{
+	huma.Register(api, a.conditionalGated(a.gatedEither(huma.Operation{
 		OperationID: "update-system-event-rule-binding",
 		Method:      http.MethodPatch,
 		Path:        "/system-event-rules/{namespace}/{name}/bindings/{binding}",
 		Summary:     "Override a system event rule where it is bound",
-		Description: "Patches a binding's overrides: an absent field is unchanged, null inherits the rule's value again, and a value overrides it. Overriding criteria are held to the binding's standard, as at bind (a 422 names the slot, or the criteria, line and column). Every system the binding reaches is evaluated again in place, as the rule's own edit is: where an override disables the rule, what it held there ends (each firing with its clear event, each alarm with reason rule); otherwise a firing whose condition still holds keeps its open alarm, one that no longer holds clears as resolved, and a severity turned off or on carries to the firings without an event. An official rule's binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system; an overriding criteria also takes component:read over the components and system:read over the child systems it reads, else a 403: on a system binding every one filling a slot it reads, on a standard binding all-scope grants.",
-	}, []string{"system", "update"}, []string{"standard", "update"}), func(ctx context.Context, in *updateSystemEventRuleBindingInput) (*systemEventRuleBindingOutput, error) {
+		Description: "Patches a binding's overrides: an absent field is unchanged, null inherits the rule's value again, and a value overrides it. Overriding criteria are held to the binding's standard, as at bind (a 422 names the slot, or the criteria, line and column). Every system the binding reaches is evaluated again in place, as the rule's own edit is: where an override disables the rule, what it held there ends (each firing with its clear event, each alarm with reason rule); otherwise a firing whose condition still holds keeps its open alarm, one that no longer holds clears as resolved, and a severity turned off or on carries to the firings without an event. An official rule's binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, system:update scoped to the system, or, for the platform binding, rule:update and system:update on all-scope grants; an overriding criteria also takes component:read over the components and system:read over the child systems it reads, else a 403: on a system binding every one filling a slot it reads, on a standard binding all-scope grants.",
+	}, []string{"system", "update"}, []string{"standard", "update"}), "rule", "update"), func(ctx context.Context, in *updateSystemEventRuleBindingInput) (*systemEventRuleBindingOutput, error) {
 		cur, err := gw.GetSystemEventRuleBinding(ctx, in.Name, in.Binding, a.scopeFor(ctx, "system", "read"))
 		if err != nil {
 			return nil, mapSystemEventRuleBindingErr(err)
@@ -332,14 +337,14 @@ func registerSystemEventRuleBindingRoutes(api huma.API, a *authenticator, gw sto
 		return &systemEventRuleBindingOutput{Body: toSystemEventRuleBindingBody(updated)}, nil
 	})
 
-	huma.Register(api, a.gatedEither(removes(removalHard, huma.Operation{
+	huma.Register(api, a.conditionalGated(a.gatedEither(removes(removalHard, huma.Operation{
 		OperationID:   "delete-system-event-rule-binding",
 		Method:        http.MethodDelete,
 		Path:          "/system-event-rules/{namespace}/{name}/bindings/{binding}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Unbind a system event rule",
-		Description:   "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system.",
-	}), []string{"system", "update"}, []string{"standard", "update"}), func(ctx context.Context, in *systemEventRuleBindingPathInput) (*struct{}, error) {
+		Description:   "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, system:update scoped to the system, or, for the platform binding, rule:update and system:update on all-scope grants.",
+	}), []string{"system", "update"}, []string{"standard", "update"}), "rule", "update"), func(ctx context.Context, in *systemEventRuleBindingPathInput) (*struct{}, error) {
 		cur, err := gw.GetSystemEventRuleBinding(ctx, in.Name, in.Binding, a.scopeFor(ctx, "system", "read"))
 		if err != nil {
 			return nil, mapSystemEventRuleBindingErr(err)

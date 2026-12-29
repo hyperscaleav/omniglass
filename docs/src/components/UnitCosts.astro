@@ -7,12 +7,16 @@
 //
 // Usage: <UnitCosts part="operations" />, <UnitCosts part="entities" />,
 // <UnitCosts part="retention" />, <UnitCosts part="bases" /> or
-// <UnitCosts part="rates" /> or <UnitCosts part="queues" />, one table per
-// host class (for rates and queues, per class that has them).
+// <UnitCosts part="rates" />, <UnitCosts part="queues" />, <UnitCosts part="phases" />
+// or <UnitCosts part="bounds" />, one table per host class (for rates, queues,
+// phases and bounds, per class that has them). phases and bounds render the
+// evaluation forecast's phase model: its fitted costs, its held-out check, whether
+// it was measured on the evaluation code in this tree, and the rate bounds it
+// prices an install's catalog at.
 import facts from '../generated/unitcosts.json';
 
 interface Props {
-  part: 'operations' | 'entities' | 'retention' | 'bases' | 'rates' | 'queues';
+  part: 'operations' | 'entities' | 'retention' | 'bases' | 'rates' | 'queues' | 'phases' | 'bounds';
 }
 
 const { part } = Astro.props;
@@ -41,7 +45,30 @@ const classes =
     ? facts.classes.filter((c) => (c.rates ?? []).length > 0)
     : part === 'queues'
       ? facts.classes.filter((c) => (c.queues ?? []).length > 0)
-      : facts.classes;
+      : part === 'phases' || part === 'bounds'
+        ? facts.classes.filter((c) => (c as { phase_model?: unknown }).phase_model)
+        : facts.classes;
+if ((part === 'phases' || part === 'bounds') && !classes.length) {
+  throw new Error('UnitCosts: unitcosts.json has no phase model; run make gen');
+}
+const PHASE_NAME: Record<string, string> = {
+  event_pass: 'Event pass',
+  calc_drain: 'Calc drain',
+  system_pass: 'System pass',
+};
+// A term's name as the cost model writes it (BF1, BM100, V, VM, Tr), in words.
+const termName = (t: string) => {
+  const m = /^(BF|BM)(\d+)$/.exec(t);
+  if (m) {
+    const what = m[1] === 'BF' ? 'key' : 'member';
+    return m[2] === '1' ? `a batch of one ${what} (${t})` : `a batch of up to ${m[2]} ${what}s (${t})`;
+  }
+  return ({ V: 'a key visited (V)', VM: 'a member visited (VM)', Tr: 'an alarm change (Tr)' } as Record<string, string>)[t] ?? t;
+};
+// The class's phase model; only the evaluation bench's class carries one.
+const pm = (c: unknown) => (c as { phase_model?: any }).phase_model;
+const sig = (v: number) => (v === 0 ? '0' : v.toPrecision(3));
+const span = (lo: number, hi: number) => (sig(lo) === sig(hi) ? sig(lo) : `${sig(lo)} to ${sig(hi)}`);
 const QUEUE_NAME: Record<string, string> = {
   evaluation: 'Rule evaluation (one worker)',
   ingest: 'Ingest',
@@ -170,6 +197,78 @@ const title = (f: Fig) => (f.state === 'calibrated' ? `${f.source}: ${f.run}` : 
                         .map((m) => `${m.systems.toLocaleString('en-US')}: ${num((m.per_second as Fig).value)} ${q.unit}${m.reached ? '' : ' or more'}`)
                         .join(', ')}
                 </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {part === 'phases' && pm(c) && (
+        <>
+          <table class="unit-costs">
+            <thead>
+              <tr>
+                <th>Phase</th>
+                <th>Idle per pass (ms)</th>
+                <th>Passes a second</th>
+                <th>Cost of each unit of work (ms)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pm(c).phases.map((p: any) => (
+                <tr>
+                  <td>{PHASE_NAME[p.phase] ?? p.phase}</td>
+                  <td>{num(p.idle_ms_per_pass)}</td>
+                  <td>{span(p.passes_per_s.low, p.passes_per_s.high)}</td>
+                  <td>{p.terms.map((t: any) => `${termName(t.term)}: ${num(t.ms_per_unit)}`).join(', ')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <ul>
+            <li>
+              Fitted on {pm(c).source.runs} runs of {pm(c).source.standards.length} standards
+              ({pm(c).source.standards.map((n: string) => <code>{n}</code>).reduce((a: any, b: any) => [a, ', ', b])}),
+              measured {pm(c).source.dates[0]} to {pm(c).source.dates.at(-1)}.
+              <code>{pm(c).source.never_fitted_standard}</code> is never fitted.
+            </li>
+            <li>
+              Held-out check: <strong>{pm(c).held_out.verdict}</strong>. Between{' '}
+              {pctOf(pm(c).held_out.gate.band_low_busy)} and {pctOf(pm(c).held_out.gate.band_high_busy)} busy,{' '}
+              {pm(c).held_out.band_passed} of {pm(c).held_out.band_steps} steps were forecast within{' '}
+              {pm(c).held_out.gate.low_ratio} to {pm(c).held_out.gate.high_ratio} times what was measured (the
+              closest and farthest: {sig(pm(c).held_out.min_band_ratio)} and {sig(pm(c).held_out.max_band_ratio)}).
+              Quieter, {pm(c).held_out.below_passed} of {pm(c).held_out.below_steps} were within{' '}
+              {Math.round(pm(c).held_out.gate.below_points * 100)} points.
+            </li>
+            <li>
+              Measured on evaluation code{' '}
+              {[...new Set(pm(c).source.builds.map((b: { evaluator_hash: string }) => b.evaluator_hash))].map((h: any) => <code>{String(h).slice(0, 12)}</code>)}.
+              A server built from other evaluation code hides the evaluation forecast as not current.
+            </li>
+          </ul>
+        </>
+      )}
+      {part === 'bounds' && pm(c) && (
+        <table class="unit-costs">
+          <thead>
+            <tr>
+              <th>Kind of key</th>
+              <th>Samples a second</th>
+              <th>Changes a second</th>
+              <th>Faults a second</th>
+              <th>Fault lasts (s)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {pm(c).rate_bounds.map((b: any) => (
+              <tr>
+                <td>
+                  {b.lane}, {b.faulted ? 'a rule reads its value' : 'no rule reads its value'}
+                </td>
+                <td>{span(b.low.samples_per_s, b.high.samples_per_s)}</td>
+                <td>{span(b.low.changes_per_s, b.high.changes_per_s)}</td>
+                <td>{span(b.low.faults_per_s, b.high.faults_per_s)}</td>
+                <td>{span(b.low.fault_s, b.high.fault_s)}</td>
               </tr>
             ))}
           </tbody>

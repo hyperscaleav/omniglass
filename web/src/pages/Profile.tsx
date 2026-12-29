@@ -23,6 +23,9 @@ import { useRead } from "../lib/read";
 import { confirmAction } from "../lib/confirm";
 import Tooltip from "../components/ui/Tooltip";
 import { withBase } from "../lib/base";
+import { createFormSave } from "../lib/leave_guard";
+import { describeError } from "../lib/format";
+import { toast } from "../lib/toast";
 
 // Profile is the signed-in operator's own account surface: edit your label
 // and email, change your password, and (pedagogically) see the identity model you
@@ -67,9 +70,9 @@ export default function Profile() {
   const [revoking, setRevoking] = createSignal<string | null>(null);
   async function revoke(s: Session) {
     setRevoking(s.id);
-    const r = await revokeSession(s.id);
-    // Revoking the current session signs it out: the auth guard redirects on the
-    // /auth/me invalidation, so no page-level note is needed. Only a failure surfaces.
+    const r = await revokeSession(s);
+    // Revoking the current session signs it out and the auth guard redirects, so no
+    // page-level note is needed. Only a failure surfaces.
     if (!r.ok) setProfileMsg({ tone: "error", text: r.message });
     setRevoking(null);
   }
@@ -93,7 +96,13 @@ export default function Profile() {
   const [tokenBusy, setTokenBusy] = createSignal(false);
   const [tokenErr, setTokenErr] = createSignal<string | null>(null);
   const [newToken, setNewToken] = createSignal<string | null>(null);
+  // A token's value is shown once, in the drawer that asked for it: closed
+  // before the answer, the value is lost, and the person is told so (#4180).
+  const tokenSave = createFormSave(() => void toast.warning("The token was made. Its value cannot be shown, so revoke it."));
+  let tokenAsk = 0;
   function openCreateToken() {
+    tokenAsk++;
+    setTokenBusy(false);
     setTokenDesc("");
     setTokenTtl(90);
     setTokenErr(null);
@@ -101,17 +110,23 @@ export default function Profile() {
     setTokenOpen(true);
   }
   async function createToken() {
+    const mine = ++tokenAsk;
+    const shown = () => mine === tokenAsk && tokenOpen();
     setTokenBusy(true);
     setTokenErr(null);
     const ttl = typeof tokenTtl() === "number" ? (tokenTtl() as number) : undefined;
-    const r = await createSelfToken(tokenDesc().trim(), ttl);
-    if (r.ok) {
-      setNewToken(r.token);
-      await sessions.refetch?.();
-    } else {
-      setTokenErr(r.message);
+    try {
+      await tokenSave.run(async () => {
+        const r = await createSelfToken(tokenDesc().trim(), ttl);
+        if (!r.ok) throw { detail: r.message };
+        if (shown()) setNewToken(r.token);
+        await sessions.refetch?.();
+      });
+    } catch (e) {
+      if (shown()) setTokenErr(describeError(e));
+    } finally {
+      if (mine === tokenAsk) setTokenBusy(false);
     }
-    setTokenBusy(false);
   }
   async function copyToken() {
     const t = newToken();
@@ -286,6 +301,8 @@ export default function Profile() {
 
   const TokenFormBody = () => {
     useFormActions().bind({
+      tell: tokenSave.tell,
+      slowNote: "Still creating. If you leave now, you will never see the token's value.",
       submitLabel: "Create token",
       submitIcon: Plus,
       submit: () => void createToken(),

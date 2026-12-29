@@ -23,6 +23,10 @@ var Subsystems = []Cluster{
 		// entry is assigned.
 		"schedule", "service_hours",
 		"component", "component_dependency", "dependency_proposal",
+		// Connections (#3752): one cable or link between two components, what it
+		// carries, who relies on it, and the derived table the alarm and polling
+		// reads walk.
+		"connection_relationship", "connection_relationship_protocol", "connection_claim", "connection_edge",
 		"endpoint", "endpoint_live",
 		// A component that only pushes its values (#3633): when it last
 		// pushed, and since when the server has waited to hear from it.
@@ -36,6 +40,9 @@ var Subsystems = []Cluster{
 		// its first adopter, though it is catalog-agnostic by design and the
 		// other catalogs carrying `official` join it here as they adopt.
 		"catalog_shadow",
+		// A dashboard (#1829) is a shared row an admin or an agent writes and
+		// nothing in the fleet points at.
+		"dashboard",
 	}},
 	{Name: "telemetry", Tables: []string{
 		"property_type", "metric_type", "metric", "metric_series", "metric_declared", "metric_trend", "metric_trend_dirty", "metric_trend_mark", "metric_block", "metric_block_mark", "property",
@@ -91,6 +98,9 @@ var Subsystems = []Cluster{
 		// The port type catalog (#3808): what a component's port can be and
 		// the protocols it may carry. A port itself is a row of a table read.
 		"port_type",
+		// The connection catalog (#3752): the kinds of connection, what each is
+		// made of and the protocols it carries.
+		"connection_medium", "connection_protocol", "connection_kind", "connection_kind_protocol",
 		// Whether each record a service has named is still in its list (#3633):
 		// what was last written for each owner and service, the services whose
 		// records can go missing with time, and when that pass last ran.
