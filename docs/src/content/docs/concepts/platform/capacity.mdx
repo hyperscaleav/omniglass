@@ -161,17 +161,18 @@ The range is shown only when the costs can be trusted. Otherwise the row carries
 `forecast_withheld`, checked in this order:
 
 1. **not priced**: there is no cost model to price with.
-2. **not current**: the costs were measured on evaluation code that has changed since, so a faster or
-   slower evaluator would make them wrong. `make gen` warns about this and still builds; the forecast
-   is hidden instead ([ADR-3620](/developer/architecture/decisions/adr-3620/)).
+2. **not current**: the costs were measured on other evaluation code than this server was built from,
+   so a faster or slower evaluator would make them wrong. Each build stamps the server with a hash of
+   its evaluation code, and the server compares it with the hash the bench measured. A server built
+   without the stamp, such as a plain `go build`, does not know its code, so it reads not current too
+   ([ADR-3620](/developer/architecture/decisions/adr-3620/)).
 3. **not proven**: the costs failed the **held-out check**. The check fits the costs on every standard
    but one, forecasts the one left out, and does this for each standard in turn; one standard is never
    fitted at all. Every step the bench ran must be forecast close to what it measured.
 4. **not priced**: your catalog could not be read or priced with the costs, or a system is built to
    no standard (see [Limits today](#limits-today)).
 
-The costs this build carries, the check they passed and whether they were measured on this build's
-evaluation code:
+The costs this build carries, the check they passed and the evaluation code they were measured on:
 
 <UnitCosts part="phases" />
 

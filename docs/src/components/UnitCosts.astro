@@ -241,9 +241,9 @@ const title = (f: Fig) => (f.state === 'calibrated' ? `${f.source}: ${f.run}` : 
               {Math.round(pm(c).held_out.gate.below_points * 100)} points.
             </li>
             <li>
-              Measured on the evaluation code in this build:{' '}
-              <strong>{pm(c).measured_on_current_evaluator ? 'yes' : 'no'}</strong>
-              {pm(c).measured_on_current_evaluator ? '.' : ', so the evaluation forecast is hidden as not current.'}
+              Measured on evaluation code{' '}
+              {[...new Set(pm(c).source.builds.map((b: { evaluator_hash: string }) => b.evaluator_hash))].map((h: any) => <code>{String(h).slice(0, 12)}</code>)}.
+              A server built from other evaluation code hides the evaluation forecast as not current.
             </li>
           </ul>
         </>

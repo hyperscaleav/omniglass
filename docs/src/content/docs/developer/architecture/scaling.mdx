@@ -332,13 +332,16 @@ is under [the evaluation forecast](/concepts/platform/capacity/#the-evaluation-f
   samples, changes and faults a second among the benched standards. The server prices an install's
   catalog (`CatalogStructure`) at both ends. A test checks that the range brackets the price of the lab's
   own declared rates for every benched standard at 1 to 10,000 systems.
-- **The build guard.** Every bench run records the evaluator's hash. `capacitygen` hashes the evaluator
-  in the tree and marks the model `measured_on_current_evaluator: false` when the runs it was fitted on
-  measured other code; runs of two evaluators in one campaign fail `make gen`, since their costs are of
-  different code. When the code differs, it prints a warning naming both hashes and writes the table anyway; the page hides
-  the forecast as *not current* ([ADR-3620](/developer/architecture/decisions/adr-3620/)). To measure
-  again, run the standards campaign with `make eval-bench`, then `make eval-bench-merge`, then
-  `make gen`.
+- **The build guard.** Every bench run records the evaluator's hash, and the table keeps the hash its
+  runs measured; runs of two evaluators in one campaign fail `make gen`, since their costs are of
+  different code. The table changes only when the bench runs again. Every build stamps the server with
+  the hash of the evaluation code it was built from: `cmd/evaluatorhash` prints it, and the build sets
+  `internal/capacity.evaluatorHash` with `-ldflags -X` (`make build`, `make build-web`, both builds in
+  the Dockerfile that every image and lab goes through, and `.goreleaser.yaml` for the release
+  binaries). The gate compares the two. Equal is current; different, or no stamp at all (a plain
+  `go build`, `go test` or `go run`), hides the forecast as *not current*
+  ([ADR-3620](/developer/architecture/decisions/adr-3620/)). To measure again, run the standards
+  campaign with `make eval-bench`, then `make eval-bench-merge`, then `make gen`.
 
 <UnitCosts part="phases" />
 
