@@ -16,6 +16,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/auth"
 	"github.com/hyperscaleav/omniglass/internal/connection"
+	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -3260,6 +3261,143 @@ func TestQueryCostOfReadingTheCapacityCatalog(t *testing.T) {
 			}
 			if got := in.SystemsByStandard["counted-room"]; got != items {
 				t.Errorf("counted-room systems = %d, want %d", got, items)
+			}
+		},
+	})
+}
+
+// steadyCalcRules seeds components that each report a temperature, with a calc
+// rule over it and one that reads that rule's output, both worked out.
+func steadyCalcRules(t testing.TB, db *querycost.DB, items int) *storage.PG {
+	t.Helper()
+	ctx := context.Background()
+	all := scope.Set{All: true}
+	gw := db.Gateway(t)
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	db.Exec(t, `insert into component (name, product_id) select 'codec-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+	for _, r := range []struct{ name, in, out string }{{"first", "room-temperature", "warmest"}, {"next", "warmest", "warmest-again"}} {
+		if _, err := gw.CreateMetricType(ctx, "", storage.MetricTypeSpec{Name: r.out, DataType: "float"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: all, Name: r.name, OwnerKind: rules.OwnerComponent,
+			Inputs: []rules.CalcInput{{Alias: "x", Key: r.in}}, Reduce: rules.CalcReduce{Expr: "max(x)"}, OutputKey: r.out}, all); err != nil {
+			t.Fatal(err)
+		}
+		if err := gw.BindCalcRuleEverywhere(ctx, rules.OwnerComponent, r.name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := db.Conn.Query(ctx, `select id::text from component where name like 'codec-%'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms := make([]storage.MetricSampleWrite, 0, len(ids))
+	for _, id := range ids {
+		ms = append(ms, storage.MetricSampleWrite{OwnerKind: "component", OwnerID: id, Key: "room-temperature", Value: 20, Source: "test", TS: time.Now()})
+	}
+	if err := gw.InsertMetricSamples(ctx, storage.PushWriter(), ms); err != nil {
+		t.Fatal(err)
+	}
+	return gw
+}
+
+// Every component's steady calculated values are worked out again, the second
+// from the first: the round each rule makes about every 25 minutes (#4268).
+func TestQueryCostOfWorkingOutSteadyCalculatedValues(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name:  "work out a steady value, and one read from it, on each of many components",
+		Items: 200, // one round: the evaluator serves more in rounds of this size
+		PerItem: map[string]string{
+			`insert into component_calc_rule_pending`:     "each due mark is its own statement, so it holds no other mark while it waits on one being served (markCalcWindowsDue); a pass makes at most 500",
+			`select exists (select $1 from metric_series`: "whether a steady metric's newest row is under 12 hours old, read for each value that did not move (metricOutputFresh)",
+		},
+		LocksPerItem: "a round holds the state of each component it works out until it commits",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := steadyCalcRules(t, db, items)
+			// The first rule's answer marks the second, so until none is marked.
+			for {
+				ev, err := gw.Evaluator("production")
+				if err != nil {
+					t.Fatal(err)
+				}
+				d, err := ev.CalcTick(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if d.Served == 0 {
+					break
+				}
+			}
+			db.Exec(t, `update component_calc_rule_state set computed_at = now() - interval '30 minutes', window_due_at = now() - interval '1 minute'`)
+			// A new evaluator remembers no inputs, so it passes none over.
+			ev, err := gw.Evaluator("production")
+			if err != nil {
+				t.Fatal(err)
+			}
+			// A pass stops at its time budget, so a slow machine needs more than one.
+			return func() error {
+				for {
+					d, err := ev.CalcTick(ctx)
+					if err != nil || d.Served == 0 {
+						return err
+					}
+				}
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var n int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from component_calc_rule_state where value = '20' and computed_at > now() - interval '5 minutes'`).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n != 2*items {
+				t.Errorf("%d values worked out again, want %d", n, 2*items)
+			}
+		},
+	})
+}
+
+// One component's metrics are read, with where each calculated one stands
+// (#4268), however many other components the rules run on.
+func TestQueryCostOfReadingAComponentsCalculatedValues(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name:  "read one component's calculated values in a fleet of many",
+		Items: 1000,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := steadyCalcRules(t, db, items)
+			for range 4 {
+				if _, err := gw.DrainCalcPending(ctx, 2*items); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var id string
+			if err := db.Conn.QueryRow(ctx, `select id::text from component where name = 'codec-1'`).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			return func() error {
+				ms, err := gw.EffectiveMetrics(ctx, "component", id, scope.Set{All: true})
+				if err != nil {
+					return err
+				}
+				n := 0
+				for _, m := range ms {
+					if m.Calc.At != nil && m.Calc.Problem == "" {
+						n++
+					}
+				}
+				if n != 2 {
+					return fmt.Errorf("%d values say when they were worked out, want 2", n)
+				}
+				return nil
 			}
 		},
 	})

@@ -271,7 +271,7 @@ func TestALinkShowsPoEOnceThePortSaysItGivesPower(t *testing.T) {
 }
 
 const (
-	connectionTypeVersion = "20261229164710"
+	connectionTypeVersion = "20261229202910"
 )
 
 // A connection made before the upgrade says how it was made and has its

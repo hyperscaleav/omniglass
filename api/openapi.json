@@ -9007,6 +9007,23 @@
       "EffectiveMetricBody": {
         "additionalProperties": false,
         "properties": {
+          "calculated_at": {
+            "description": "When the calc rule last worked out the shown value (#4268). A calculated value is stored only when it moves, so this advances while the value stands still, about every 25 minutes or sooner; a rule over a closed window (previous month) runs again only when the window rolls over. Absent when no calc rule gives the shown value, and when the rule's last run gave no value",
+            "format": "date-time",
+            "type": "string"
+          },
+          "calculation_problem": {
+            "description": "Why the calculated shown value may no longer be true (#4268): its rule's last run failed (failing), the system has no member to read (no_members), an input was not seen for an hour and was left out (stale_input), an input has no value (missing_input), the rule has not run for an hour though it was due (overdue), or the rule is off, unbound or deleted (not_running). Absent when nothing is wrong. The rule's state says which input",
+            "enum": [
+              "failing",
+              "no_members",
+              "stale_input",
+              "missing_input",
+              "overdue",
+              "not_running"
+            ],
+            "type": "string"
+          },
           "data_type": {
             "description": "The numeric value type, from the metric catalog",
             "type": "string"
@@ -9154,6 +9171,23 @@
       "EffectivePropertyBody": {
         "additionalProperties": false,
         "properties": {
+          "calculated_at": {
+            "description": "When the calc rule last worked out the value (#4268). A calculated value is stored only when it moves, so this advances while the value stands still, about every 25 minutes or sooner; a rule over a closed window (previous month) runs again only when the window rolls over. Absent when no calc rule gives the value, and when the rule's last run gave no value",
+            "format": "date-time",
+            "type": "string"
+          },
+          "calculation_problem": {
+            "description": "Why the calculated value may no longer be true (#4268): its rule's last run failed (failing), the system has no member to read (no_members), an input was not seen for an hour and was left out (stale_input), an input has no value (missing_input), the rule has not run for an hour though it was due (overdue), or the rule is off, unbound or deleted (not_running). Absent when nothing is wrong. The rule's state says which input",
+            "enum": [
+              "failing",
+              "no_members",
+              "stale_input",
+              "missing_input",
+              "overdue",
+              "not_running"
+            ],
+            "type": "string"
+          },
           "data_type": {
             "description": "The declared value type, from the property catalog",
             "type": "string"

@@ -12,7 +12,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
-const rulePortsVersion = "20261229164711"
+const rulePortsVersion = "20261229202911"
 
 // A saved rule written with the old name for the ports others are plugged into
 // (#4165) reads the same ports under the new name: what was open stays open, a

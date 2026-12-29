@@ -466,20 +466,23 @@ probed.
 When a value came in through a [service](/concepts/collection/#shared-api-collection-one-component-many-owners)
 that manages or schedules this component, a **Source** column says so: **managed by UCC Platform**, or
 **scheduled by Booking Calendar** for a booking service. The name is a link to the service's page when you
-may view it, and plain text when you may not. A value the component's own polls read leaves the cell
-blank, and a list where every value is its own has no Source column at all.
+may view it, and plain text when you may not. A value a [calc rule](/concepts/rules/calculations/) works out
+says **by calc rule** and the rule's name, a link when you may read rules. A value the component's own polls read leaves the cell
+blank, and a list where every value comes from its own polls has no Source column at all.
 
 Freshness shows only by exception, and every marker follows its value. A fresh value carries
 nothing. A value collection has not seen for three of its poll's intervals (the interval its
 driver declares; ten minutes where none is known) shows its age in the warning colour with a
-clock after it, and pointing at it says how long and how often its poll runs. A value the
+clock after it, and pointing at it says how long and how often its poll runs. A calculated value
+has no poll, so it is judged by its rule: it carries the same clock when the rule failed, has not run for
+an hour though it was due, no longer runs there, or was short of an input, and pointing at it says which. A value the
 component never reported, where its contract's **default** stands in, carries a muted default tag.
 Last observed is when collection last delivered the value, not when it last changed: a property
 is stored only when it changes, so a firmware unchanged for days still reads as seen seconds ago
 while its poll keeps reading it, and a probe's result as of its last run. Where a read says only when
 a value was stored (a table row's property that no complete read has stamped yet), the age is muted,
-says so on hover and never reads stale; a value nothing observes (one a calc rule writes, a default
-standing in) shows a dash.
+says so on hover and never reads stale. A calculated value shows when its rule last worked it out,
+which moves on while the value stays the same. A default standing in shows a dash.
 
 **Group by** sets how the list is laid out, and it is part of the address (`?group=`), as are the
 **kind** filter (all, properties or metrics: `?kind=`) and the text filter (`?q=`), so a link

@@ -678,6 +678,32 @@ describe("TelemetryTab on a system", () => {
     expect(screen.getByTestId("telemetry-count").textContent).toBe("2 of 2 values");
   });
 
+  // #4268: a value its rule works out again and again without a change.
+  const busy = (over: Record<string, unknown> = {}) => ({
+    property_type_name: "room-busy", label: "Room Busy", value: true, is_set: false, from_contract: false, source_rule: "room-busy", source_rule_id: uuidFor("tt-calc"), calculated_at: iso(1200),
+    value_origin: { kind: "calculated", label: "calculated", summary: "Worked out by calc rule room-busy.", rule: "room-busy", rule_id: uuidFor("tt-calc") }, ...over,
+  });
+
+  it("shows when a calculated property was last worked out, names its rule and links to it", async () => {
+    await mountSystem(root, () => {}, { "/systems/{name}/properties": { properties: [busy()] } });
+    const row = await screen.findByTestId("key-row-room-busy");
+    expect(within(row).queryByTestId("observed-none")).toBeNull();
+    expect(within(row).queryByTestId("stale-marker")).toBeNull();
+    expect(within(row).getByRole("link", { name: "room-busy" }).getAttribute("href")).toContain(uuidFor("tt-calc"));
+  });
+
+  it("names the rule without a link for a viewer who cannot read rules", async () => {
+    await mountSystem(viewer, () => {}, { "/systems/{name}/properties": { properties: [busy()] } });
+    const row = await screen.findByTestId("key-row-room-busy");
+    expect(row.textContent).toContain("by calc rule room-busy");
+    expect(within(row).queryByRole("link")).toBeNull();
+  });
+
+  it("warns on a calculated property whose rule has a problem, dated or not", async () => {
+    await mountSystem(root, () => {}, { "/systems/{name}/properties": { properties: [busy({ calculated_at: undefined, calculation_problem: "stale_input" })] } });
+    expect(within(await screen.findByTestId("key-row-room-busy")).getByTestId("stale-marker").getAttribute("aria-label")).toBe("Stale. Its calc rule left out an input that was not observed for an hour");
+  });
+
   it("draws the system's own trends from the system's series", async () => {
     await mountSystem();
     expect(within(await screen.findByTestId("key-row-room-temperature")).getByTestId("trend-spark")).toBeInTheDocument();
