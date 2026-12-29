@@ -13,7 +13,6 @@ import KeyedFor from "../KeyedFor";
 import type { ViewBinding, ViewHub } from "../../lib/binding";
 import { canFleet, useMe } from "../../lib/auth";
 import { createMinuteClock } from "../../lib/clock";
-import { describeError } from "../../lib/format";
 import { systemHealthLive, systemHealthsQuery } from "../../lib/health";
 import { healthCounts } from "../../lib/health_counts";
 import { liveRead } from "../../lib/live";
@@ -22,7 +21,7 @@ import { healthOver, type TimelineKind } from "../../lib/timeline_reads";
 import type { NoOptions } from "../../lib/widget_options";
 import { uptimeOver } from "../../lib/uptime";
 import { entityNames, serverNow, viewClock, type ViewClock } from "../../lib/view_window";
-import ViewWidget, { type WidgetProps } from "./ViewWidget";
+import ViewWidget, { LoadError, type WidgetProps } from "./ViewWidget";
 
 // The rows drawn: each reads its own health.
 const ROWS = 20;
@@ -121,7 +120,7 @@ function Row(props: { binding: ViewBinding; read: ViewClock; id: string; name: s
 function Pending(props: { error: unknown }): JSX.Element {
   return (
     <Show when={props.error} fallback={<div data-testid="widget-pending" class="skeleton h-6 w-full" />}>
-      <p role="alert" class="text-xs text-error">{describeError(props.error)}</p>
+      <LoadError error={props.error} />
     </Show>
   );
 }

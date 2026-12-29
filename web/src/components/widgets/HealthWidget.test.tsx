@@ -71,4 +71,11 @@ describe("HealthWidget", () => {
     const r = render(() => <HealthWidget binding={one} options={{}} hub={s.hub} />);
     await waitFor(() => expect(r.getByRole("alert").textContent).toContain("You can't see this"));
   });
+
+  it("says a failed health read in plain words", async () => {
+    const failing = (url: string) => (url.includes("/health") && !url.includes("systems:health") ? json({ status: 500, detail: "health: pq: deadlock detected" }, 500) : routes(true, [])(url));
+    const s = widgetServer(() => result({ metric: undefined, entities: [{ id: DISPLAY, name: "display", kind: "component" }] }), failing);
+    const r = render(() => <HealthWidget binding={{ ...one, kind: "component", refs: ["display"] }} options={{}} hub={s.hub} />);
+    await waitFor(() => expect(r.getByRole("alert").textContent).toBe("Couldn't load this."), { timeout: 10_000 });
+  }, 15_000);
 });
