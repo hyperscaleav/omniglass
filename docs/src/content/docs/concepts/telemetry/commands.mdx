@@ -263,10 +263,11 @@ The window bounds how long a command waits for its evidence, not when it may set
 **A run that failed fails the command.** When the outpost reports an execution error (the connection
 was refused, the component said no, the outpost could not send it), the command is `failed` at once,
 with that error as its reason, even when the value it reads already matches
-([#4253](https://github.com/hyperscaleav/omniglass/issues/4253)). One case is left open: the command
-went out and no answer came back, so nobody knows whether it ran. Then what is observed still decides
-it. A command that settles from its reply, or one that sets nothing, has nothing else to go on, and
-fails. A command a new reading already settled before the report arrived stays `settled`
+([#4253](https://github.com/hyperscaleav/omniglass/issues/4253)). One case is left open: the request
+may have run and no answer says so (the connection dropped after it was sent, a gateway answered 504,
+or a success was too long to read). Then what is observed still decides it. A command that settles
+from its reply, or one that sets nothing, has nothing else to go on, and fails. A command already
+recorded `settled` before the report arrived stays `settled`
 ([ADR-4253](/developer/architecture/decisions/adr-4253/)).
 
 The computed settlement looks only at readings, so it can say `settled` for a command recorded
@@ -437,6 +438,7 @@ neither reply nor error.
 - **Operator and agent issue only.** A rule cannot issue a command as a step in an action rule's flow, and a command cannot run on a schedule. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344) and [#419](https://github.com/hyperscaleav/omniglass/issues/419).
 - **Heartbeat-paced delivery.** An outpost pulls its command queue once a heartbeat, so a settle window shorter than the heartbeat can time a command out before any outpost takes it. Tracked in [#1635](https://github.com/hyperscaleav/omniglass/issues/1635).
 - **Commands are not pruned.** The `command` table is not aged out; a terminal command stays until retention gains a command lane. Tracked in [#1684](https://github.com/hyperscaleav/omniglass/issues/1684).
+- **An old reading can settle a command whose failure arrives late.** Past its window, a command with no settle gate (`set-input`, for one) is settled by a matching reading from before it was sent. A failure reported after that changes nothing. Tracked in [#4348](https://github.com/hyperscaleav/omniglass/issues/4348).
 - **An old table read can still settle a command.** A read is timed when it reaches the server, not when it was taken. A read the outpost took before it ran the command, and held back (through a lost link), settles it if it arrives after the outpost's report.
 - **A state the driver has no word for does not stop a settle.** A row that reports such a state can settle a command on its last reading.
 - **A port that stops reporting is still accepted.** A port that once had a PoE reading is accepted after it stops reporting one.

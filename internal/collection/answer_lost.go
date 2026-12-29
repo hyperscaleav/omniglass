@@ -1,6 +1,9 @@
 package collection
 
-import "errors"
+import (
+	"errors"
+	"net/http"
+)
 
 // An exchange that fails either never reached the component (or it refused),
 // or went out and drew no answer. Only the second leaves open whether a command
@@ -34,3 +37,10 @@ func lostIf(sent bool, err error) error {
 	}
 	return err
 }
+
+// A success the outpost could not read (an oversize body) still says the
+// component took the request (#4253).
+func (e *RequestFault) answerLost() bool { return e.Status >= 200 && e.Status < 300 }
+
+// A 504 is a gateway that heard nothing back: the request may have run.
+func (e *RetryableAnswer) answerLost() bool { return e.Status == http.StatusGatewayTimeout }

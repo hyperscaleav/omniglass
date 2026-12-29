@@ -9,8 +9,8 @@ refs: [4253, 2877, 1630]
 - **Date:** 2026-12-29 | **Status:** Accepted | **Pages:** [commands](/concepts/telemetry/commands/)
 - **Decision:** when an outpost reports that running a command failed, the command is `failed` with
   that error as its reason. This covers a refused connection, a component that answered no, a command
-  the outpost could not send and one that could not be built. An outpost says when a command went out
-  and no answer came back, and on that report alone the server leaves a command that sets a value to
+  the outpost could not send and one that could not be built. An outpost says when a command may have run and
+  no answer says so (none came, a gateway answered 504, a success was too long to read), and on that report alone the server leaves a command that sets a value to
   be judged on what is observed.
 - **Context:** an outlet already on was sent `on`, the send was refused, and the command still read
   `settled` on the old matching value. Treating every error as failed was rejected: a lost answer may

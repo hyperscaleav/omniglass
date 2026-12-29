@@ -85,4 +85,26 @@ func TestAnswerLost(t *testing.T) {
 	if err := post(strings.TrimPrefix(refusing.URL, "http://")); err != nil {
 		t.Errorf("http, a 403 is an answer: err = %v", err)
 	}
+	// An answer that does not say the request did not run (#4253): a success
+	// too long to read, and a gateway that heard nothing back.
+	long := func(status int) string {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(strings.Repeat("x", 2048)))
+		}))
+		t.Cleanup(srv.Close)
+		return strings.TrimPrefix(srv.URL, "http://")
+	}
+	if err := post(long(http.StatusOK)); err == nil || !collection.AnswerLost(err) {
+		t.Errorf("http, an oversize 200: not lost (%v)", err)
+	}
+	if err := post(long(http.StatusForbidden)); err == nil || collection.AnswerLost(err) {
+		t.Errorf("http, an oversize 403: lost = true or no error (%v)", err)
+	}
+	for status, want := range map[int]bool{http.StatusGatewayTimeout: true, http.StatusServiceUnavailable: false} {
+		err := collection.JudgeHTTPAnswer(collection.HTTPAnswer{Status: status}, collection.HTTPExchange{})
+		if err == nil || collection.AnswerLost(err) != want {
+			t.Errorf("http %d: lost = %v, want %v (%v)", status, collection.AnswerLost(err), want, err)
+		}
+	}
 }

@@ -456,6 +456,11 @@ func (c *DatagramConn) Exchange(ctx context.Context, line string, reply *driver.
 			if a.err == nil {
 				c.learn(a.line, attempt, time.Since(sent), share, timeout)
 			}
+			if a.err != nil && attempt > 1 {
+				// A retry that found the port closed leaves the earlier
+				// sends unanswered (#4253).
+				a.err = lostAnswer{a.err}
+			}
 			// Timed from the first send: a reply may answer any send, so
 			// the time is what the exchange took, a lost datagram's retry
 			// included, and never less than the component's latency.

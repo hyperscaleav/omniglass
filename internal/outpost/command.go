@@ -385,7 +385,7 @@ func executeHTTP(ctx context.Context, runner *collection.Runner, d collection.Co
 		if terr, ok := collection.AsTerminal(judged); ok {
 			sessions.refuseOver(d.Transport, d.EndpointID, sessions.currentFingerprint(d.EndpointID), terr)
 		}
-		return body, judged.Error(), false
+		return body, judged.Error(), collection.AnswerLost(judged)
 	}
 	return body, "", false
 }
