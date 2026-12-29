@@ -12,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
 // The health record (#4170, ADR-4170): health_transition holds each change to a
@@ -58,7 +60,7 @@ func TestAHealthChangeWritesTheSameRowToBothRecords(t *testing.T) {
 	f := newHealthFixture(t)
 	ctx := context.Background()
 	f.mustComponent(t, ctx, "sw-1")
-	if _, err := f.gw.CreateComponentDependency(ctx, "", "bar-1", storage.ComponentDependencySpec{Upstream: "sw-1", Kind: "path"}, f.all, f.all); err != nil {
+	if _, err := storagetest.Connect(ctx, f.gw, "", "bar-1", storagetest.Link{Upstream: "sw-1", Kind: connection.KindNetworkLink}, f.all); err != nil {
 		t.Fatal(err)
 	}
 	// An outage with a root, and then a change of cause alone.
