@@ -26,7 +26,7 @@ import { describeError, listOf } from "../lib/format";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
 import { APPROVALS_PREFIX, approvalsOnQuery, choiceOf, decideApprovals, mayApprove, missingOnService, type ApprovalResult } from "../lib/approvals";
 import { createDecisions } from "../lib/decisions";
-import { joinedSentence } from "../lib/joined";
+import { endingWords, joinedSentence } from "../lib/joined";
 import type { RelationshipFilter } from "../lib/relationship_filter";
 import { FILTER_KEYS, gridRows, orderShown, type GridRow, type ShownRow, type TreeSystem } from "../lib/relationship_tree";
 import { createLooseRecords } from "../lib/loose_records";
@@ -331,7 +331,8 @@ export default function RelationshipsPanel(props: {
     const c = r.conn!;
     const from = entityLabel({ label: c.upstream_label, name: c.upstream });
     const to = entityLabel({ label: c.downstream_label, name: c.downstream });
-    if (!(await confirmAction({ title: `End "${joinedSentence(r, r.label)}"?`, body: `${to} is no longer shown as relying on ${from}${r.hint ? `, and an outage of ${from} no longer explains one of ${to}` : ""}.`, confirmLabel: "End", tone: "danger" }))) return;
+    const another = linked().some((o) => o.key !== r.key && o.relies === r.relies && o.hint && o.other?.id === r.other?.id && o.other?.name === r.other?.name);
+    if (!(await confirmAction({ title: `End "${joinedSentence(r, r.label)}"?`, body: endingWords(c.kind, c.upstream_port, from, to, another), confirmLabel: "End", tone: "danger" }))) return;
     setBusy(true);
     setActionRefusal(null);
     try {

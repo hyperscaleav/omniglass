@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { joinRows, joinedBy, joinedSentence, joinedWords } from "./joined";
+import { endingWords, joinRows, joinedBy, joinedSentence, joinedWords } from "./joined";
 import { CONNECTION_KINDS } from "./connections.gen";
 import type { Dependencies, Dependency } from "./dependencies";
 import type { Relationship } from "./relationships";
@@ -71,15 +71,34 @@ describe("joinRows", () => {
       const along = causes.filter((c) => c.along.some((p) => way.carries.includes(p)));
       const restarts = protocols.some((p) => way.carries.includes(p.name) && p.takes_down === "reboot");
       for (const side of ["up", "down"] as const) {
-        const hint = joinedBy(way.name, side).hint ?? "";
+        const hint = joinedBy(way.name, side, "ge2").hint?.("switch-1") ?? "";
         const at = `${way.name}, ${side}`;
-        expect(/cause|explains|takes/.test(hint), `${at}: names a cause`).toBe(along.length > 0);
+        expect(/shown as the cause/.test(hint), `${at}: names a cause`).toBe(along.length > 0);
         expect(/signal/.test(hint), `${at}: no signal`).toBe(along.some((c) => c.causes === "signal-state"));
-        expect(/port that is down/.test(hint), `${at}: a dark port`).toBe(along.some((c) => c.on_port));
-        expect(/reached through/.test(hint) && /waits/.test(hint), `${at}: polls wait`).toBe(way.waits);
+        expect(/the port goes down/.test(hint), `${at}: a dark port`).toBe(along.some((c) => c.on_port));
+        expect(/checks on .* pause/.test(hint), `${at}: polls wait`).toBe(way.waits);
         expect(/restart/.test(hint), `${at}: a restart`).toBe(restarts);
       }
     }
+  });
+
+  it("says it with the names, and of a port only where there is one", () => {
+    const say = (kind: string, side: "up" | "down", port?: string) => joinedBy(kind, side, port).hint!("Network Switch");
+    expect(say("network-link", "up", "ge2")).toBe(
+      "This component gets its network from port ge2 of Network Switch. If the port goes down or Network Switch stops answering, that is shown as the cause when this component stops answering. While Network Switch does not answer, checks on this component from the same outpost pause.",
+    );
+    expect(say("network-link", "down")).toBe(
+      "Network Switch gets its network from this component. If this component stops answering, that is shown as the cause when Network Switch stops answering. While this component does not answer, checks on Network Switch from the same outpost pause.",
+    );
+    expect(say("power-cord", "up", "3")).toBe("This component gets its power from outlet 3 of Network Switch. If Network Switch stops answering, it is shown as the cause when this component does too.");
+  });
+
+  it("says what ending a connection changes, and nothing of a cause that stays", () => {
+    const end = (kind: string, port: string | undefined, another = false) => endingWords(kind, port, "Switch", "Camera", another);
+    expect(end("network-link", "ge2")).toBe("Camera will no longer be shown as connected to Switch, port ge2. If Switch goes down, it will no longer be given as the cause when Camera does too.");
+    expect(end("network-link", "ge2", true)).toBe("Camera will no longer be shown as connected to Switch, port ge2.");
+    expect(end("hdmi-cable", undefined)).toBe("Camera will no longer be shown as connected to Switch. If Switch goes down, it will no longer be given as the cause when Camera has no signal.");
+    expect(end("rs232-control", undefined)).toBe("Camera will no longer be shown as connected to Switch.");
   });
 
   it("names what feeds this one when the reader may not open it, with no id", () => {

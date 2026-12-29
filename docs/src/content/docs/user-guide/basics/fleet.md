@@ -711,7 +711,7 @@ Beside its name, a row is marked when something is wrong with it:
   component.
 - **no link reported**: the switch reports no link on a port of that name. It has not read its ports yet, or
   the name is wrong, so check the spelling.
-- **holding this**: the other one does not answer, so this component's endpoints wait until it does. When what
+- **holding this**: the other one does not answer, so checks on this component pause until it does. When what
   holds it is further up a chain (a core switch behind the switch this one is plugged into), it is named under
   the list as **Held through**, as plain text when you cannot open it.
 

@@ -49,20 +49,20 @@ export default function ConnectionPanel(props: { row: ShownRow; icon: JSX.Elemen
         <Show when={props.onEnd}><Rail busy={props.busy} word={props.endWord} label={r().label} onEnd={() => props.onEnd!()} /></Show>
         <Show when={props.refusal}>{(why) => <div role="alert" class="rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">{why()}</div>}</Show>
         <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 text-xs">
-          <Fact name="Relationship" hint={r().hint}>{joinedSentence(r(), r().label)}</Fact>
+          <Fact name="Relationship" hint={r().hint?.(r().label)}>{joinedSentence(r(), r().label)}</Fact>
           <Show when={r().cable}><Fact name="Connection">{r().cable}</Fact></Show>
           <Show when={r().carries}><Fact name="Carries">{r().carries}</Fact></Show>
           <Show when={conn() && portDown(conn()!)}>
             <Fact name="Port">{port()}<Mark word="port down" class="badge-soft badge-error" hint={`${at()} reports it down: no link, and no PoE through it. Whatever is plugged into it is dark until the port comes back.`} /></Fact>
           </Show>
           <Show when={!!port() && conn()!.port_state === "unknown"}>
-            <Fact name="Port">{port()}<Mark word="no link reported" class="badge-ghost" hint={`${at()} has not read its ports yet, or names them another way. Check the spelling against its Ports list, or a port going down here will explain nothing.`} /></Fact>
+            <Fact name="Port">{port()}<Mark word="no link reported" class="badge-ghost" hint={`${at()} has not read its ports yet, or names them another way. Check the spelling against its Ports list, or a port that goes down will not be shown as a cause.`} /></Fact>
           </Show>
           <Show when={r().where}><Fact name="Location">{r().where}</Fact></Show>
           <Show when={r().health || props.holding}>
             <Fact name="Status">
               <Status row={r()} now={props.now} />
-              <Show when={props.holding}><Mark word="holding this" class="badge-soft badge-error" hint="It does not answer, so this component's endpoints wait until it does." /></Show>
+              <Show when={props.holding}><Mark word="holding this" class="badge-soft badge-error" hint="It does not answer, so checks on this component pause until it does." /></Show>
             </Fact>
           </Show>
         </dl>

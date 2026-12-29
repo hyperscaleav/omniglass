@@ -142,7 +142,7 @@ describe("the connections on a Relationships tab", () => {
     const q = await mount();
     const panel = await open(q, "Room display", /connected to/);
     expect(flat(panel)).toBe("RelationshipConnected to Room displayConnectionNetwork linkCarriesNetworkStatusoutage");
-    expect(await tipOf(within(panel).getByRole("button", { name: "More about Relationship" }))).toContain("It is reached through this component, at that port.");
+    expect(await tipOf(within(panel).getByRole("button", { name: "More about Relationship" }))).toContain("Room display gets its network from this component.");
     expect(screen.getByTestId("related-open-page").getAttribute("href")).toBe(`/components/${DISPLAY}?tab=relationships`);
   });
 
@@ -210,7 +210,7 @@ describe("the connections on a Relationships tab", () => {
     expect(q.getAllByTestId("holding")).toHaveLength(1);
     const panel = await open(q, "Power conditioner", /powered/);
     expect(flat(panel)).toContain("holding this");
-    expect(await tipOf(within(panel).getByRole("button", { name: "More about holding this" }))).toBe("It does not answer, so this component's endpoints wait until it does.");
+    expect(await tipOf(within(panel).getByRole("button", { name: "More about holding this" }))).toBe("It does not answer, so checks on this component pause until it does.");
   });
 
   it("names a holder further up the chain that is not a direct upstream", async () => {
@@ -339,7 +339,7 @@ describe("the connections on a Relationships tab", () => {
   it("shows the server's refusal in place, which names the right that is missing and keeps the form open", async () => {
     const q = await mount({
       routes: () => ({
-        "POST /relationships": reply({ status: 403, title: "Forbidden", detail: "You are missing command:issue on the upstream component panel-1." }, 403),
+        "POST /relationships": reply({ status: 403, title: "Forbidden", detail: "you need command:issue on panel-1 too. Ask for a grant that covers it." }, 403),
       }),
     });
     fireEvent.click(add(q));
@@ -347,7 +347,7 @@ describe("the connections on a Relationships tab", () => {
     fireEvent.change(q.getByLabelText("Relationship"), { target: { value: "network-link" } });
     fireEvent.click(add(q));
     const alert = await q.findByRole("alert");
-    expect(alert.textContent).toBe("Not allowed: You are missing command:issue on the upstream component panel-1.");
+    expect(alert.textContent).toBe("Not allowed: you need command:issue on panel-1 too. Ask for a grant that covers it.");
     expect(q.getByTestId("relationship-form")).toBeTruthy();
   });
 

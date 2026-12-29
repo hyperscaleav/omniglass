@@ -129,11 +129,14 @@ func TestMakingAConnectionTakesRightsOnBothEndsOverHTTP(t *testing.T) {
 	at := func(role, comp string) grant { return grant{role: role, scopeKind: "component", scopeID: f.ids[comp]} }
 	body := connectBody("network-link", "ucc-cloud", "ge2", "panel-1")
 	for missing, tok := range map[string]string{
-		"command:issue on the downstream component panel-1":    f.user("commands-one", at("component-editor", "ucc-cloud"), at("component-editor", "panel-1"), at("component-commander", "ucc-cloud")),
-		"command:issue on the upstream component ucc-cloud":    f.user("commands-other", at("component-editor", "ucc-cloud"), at("component-editor", "panel-1"), at("component-commander", "panel-1")),
-		"component:update on the upstream component ucc-cloud": f.user("edits-one", at("component-commander", "ucc-cloud"), at("component-commander", "panel-1"), at("component-editor", "panel-1")),
+		"command:issue on panel-1 too":                                                  f.user("commands-one", at("component-editor", "ucc-cloud"), at("component-editor", "panel-1"), at("component-commander", "ucc-cloud")),
+		"command:issue on ucc-cloud too":                                                f.user("commands-other", at("component-editor", "ucc-cloud"), at("component-editor", "panel-1"), at("component-commander", "panel-1")),
+		"component:update on ucc-cloud too":                                             f.user("edits-one", at("component-commander", "ucc-cloud"), at("component-commander", "panel-1"), at("component-editor", "panel-1")),
+		"component:update and command:issue on ucc-cloud too":                           f.user("reads-one", at("viewer", "ucc-cloud"), at("component-editor", "panel-1"), at("component-commander", "panel-1")),
+		"command:issue on both ucc-cloud and panel-1":                                   f.user("commands-none", at("component-editor", "ucc-cloud"), at("component-editor", "panel-1")),
+		"command:issue on ucc-cloud, and component:update and command:issue on panel-1": f.user("edits-the-first", at("component-editor", "ucc-cloud"), at("viewer", "panel-1")),
 	} {
-		if st, raw := f.c.send(tok, http.MethodPost, "/relationships", body); st != http.StatusForbidden || !strings.Contains(string(raw), "You are missing "+missing+". ") {
+		if st, raw := f.c.send(tok, http.MethodPost, "/relationships", body); st != http.StatusForbidden || !strings.Contains(string(raw), `"you need `+missing+`. Ask for a grant that covers it."`) {
 			t.Errorf("without %s = %d %s, want a 403 naming it alone", missing, st, raw)
 		}
 	}

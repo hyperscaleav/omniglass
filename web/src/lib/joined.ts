@@ -17,8 +17,8 @@ export type Joined = {
   verb: string;
   // The port it is joined on, from this page: "outlet 1", "on port ge2".
   on: string;
-  // What it means when one of the two goes down.
-  hint?: string;
+  // What it means when one of the two goes down, given the name of the other.
+  hint?: (other: string) => string;
   // What the connection is: "Network link".
   cable: string;
   // What it carries: "Network, PoE".
@@ -39,28 +39,22 @@ export type Joined = {
 type Side = "up" | "down";
 export type Words = Pick<Joined, "verb" | "on" | "hint" | "cable" | "carries">;
 
-// What each way of being joined means when one of the two goes down, from the end that
-// needs the other (up) and from the end that is needed (down). A kind with nothing to
-// say of an outage has no hint.
-const NAMES_CAUSE = {
-  up: "This component needs what it sends. This one is still polled, and when it has no signal because the other does not answer, the other is named as the cause.",
-  down: "It needs what this component sends. It is still polled, and when it has no signal because this one does not answer, this one is named as the cause.",
-};
-const HINTS: Record<string, Record<Side, string>> = {
-  host: {
-    up: "This component runs on it, so a restart there takes this one down too.",
-    down: "It runs on this component, so a restart here takes it down too.",
-  },
-  "power-cord": {
-    up: "It powers this component, from that outlet. When both stop answering, it is named as the cause.",
-    down: "This component powers it, from that outlet. When both stop answering, this one is named as the cause.",
-  },
-  "network-link": {
-    up: "This component is reached through it, at that port. While it does not answer, this one waits, and a port that is down explains why this one is dark.",
-    down: "It is reached through this component, at that port. While this one does not answer, it waits, and a port that is down explains why it is dark.",
-  },
-  "hdmi-cable": NAMES_CAUSE,
-  "speaker-wire": NAMES_CAUSE,
+const capital = (s: string) => s[0]!.toUpperCase() + s.slice(1);
+
+// What each way of being joined means when one of the two goes down. need is the one that
+// needs the other, feed the one it needs, at its port where the connection names one. A kind
+// with nothing to say of an outage has no words. They are held to the catalog and the defined
+// causes by a test.
+type Outage = (need: string, feed: string, port: string) => string;
+const NO_SIGNAL: Outage = (need, feed) =>
+  `${capital(feed)} sends ${need} its picture or sound. If ${feed} stops answering, it is shown as the cause when ${need} has no signal. Checks on ${need} go on.`;
+const OUTAGES: Record<string, Outage> = {
+  host: (need, feed) => `${capital(need)} runs on ${feed}, so a restart of ${feed} takes it down too. If ${feed} stops answering, it is shown as the cause when ${need} does too.`,
+  "power-cord": (need, feed, port) => `${capital(need)} gets its power from ${port ? `${port} of ` : ""}${feed}. If ${feed} stops answering, it is shown as the cause when ${need} does too.`,
+  "network-link": (need, feed, port) =>
+    `${capital(need)} gets its network from ${port ? `${port} of ` : ""}${feed}. If ${port ? "the port goes down or " : ""}${feed} stops answering, that is shown as the cause when ${need} stops answering. While ${feed} does not answer, checks on ${need} from the same outpost pause.`,
+  "hdmi-cable": NO_SIGNAL,
+  "speaker-wire": NO_SIGNAL,
 };
 
 const kindOf = (name: string | undefined) => CONNECTION_KINDS.find((k) => k.name === name);
@@ -68,10 +62,11 @@ const kindOf = (name: string | undefined) => CONNECTION_KINDS.find((k) => k.name
 // joinedBy is how a way of being joined reads from one side, in the catalog's words for
 // it: "powered by, outlet 3" on the display, "powers, from outlet 3" on the PDU.
 export function joinedBy(kind: string | undefined, side: Side, port?: string, protocols: string[] = []): Words {
-  const hint = HINTS[kind ?? ""]?.[side];
-  if (kind === "host") return { verb: side === "up" ? "hosted by" : "hosts", on: "", hint, cable: "", carries: "" };
   const k = kindOf(kind);
   const at = port ? `${k?.portWord ?? "port"} ${port}` : "";
+  const says = OUTAGES[kind ?? ""];
+  const hint = says && ((other: string) => (side === "up" ? says("this component", other, at) : says(other, "this component", at)));
+  if (kind === "host") return { verb: side === "up" ? "hosted by" : "hosts", on: "", hint, cable: "", carries: "" };
   const own = k?.portWord === "outlet" ? "from" : "on";
   return {
     verb: (side === "up" ? k?.downstreamVerb : k?.upstreamVerb) ?? "connected to",
@@ -88,8 +83,17 @@ export const joinedWords = (row: Pick<Joined, "verb" | "on">): string => (row.on
 // "Powered by pdu-1, outlet 3".
 export const joinedSentence = (row: Pick<Joined, "verb" | "on">, label: string): string => {
   const said = `${row.verb} ${label}${row.on ? `, ${row.on}` : ""}`;
-  return said[0]!.toUpperCase() + said.slice(1);
+  return capital(said);
 };
+
+// What ending a connection changes, from the one fed to the one that feeds it. another is
+// whether something else still joins the two and explains the same outage.
+export function endingWords(kind: string | undefined, port: string | undefined, feed: string, need: string, another: boolean): string {
+  const { verb, on, hint } = joinedBy(kind, "up", port);
+  const gone = `${need} will no longer be shown as ${verb} ${feed}${on ? `, ${on}` : ""}.`;
+  if (!hint || another) return gone;
+  return `${gone} If ${feed} goes down, it will no longer be given as the cause when ${need} ${OUTAGES[kind!] === NO_SIGNAL ? "has no signal" : "does too"}.`;
+}
 
 const hostRow = (d: Dependency, side: Side): Joined => ({
   key: `${side}:host:${side === "up" ? d.upstream_id : d.component_id}`,

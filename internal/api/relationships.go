@@ -402,17 +402,59 @@ const ErrRelationshipEndOutOfScope = "the %s %s is outside the %s:update scope y
 
 // linkRefusal is the 403 for a link whose maker lacks some of its rights: each
 // one, and the component or system it is missing on, among those the caller can
-// read.
+// read. Each is named once. A link takes its rights on both ends, and a record
+// with several matches takes them on any one of the matches.
 func linkRefusal(e *storage.LinkRightsError) error {
-	var lacks []string
+	var ends []string
+	names, rights := map[string][]string{}, map[string][]string{}
 	for _, m := range e.Missing {
-		lacks = append(lacks, fmt.Sprintf("%s on the %s %s %s", m.Permission, m.End, m.On.Kind, m.On.Name))
+		name := m.On.Name
+		if m.On.Kind != relationship.KindComponent {
+			name = "the " + m.On.Kind + " " + name
+		}
+		if !slices.Contains(ends, m.End) {
+			ends = append(ends, m.End)
+		}
+		if !slices.Contains(names[m.End], name) {
+			names[m.End] = append(names[m.End], name)
+		}
+		if !slices.Contains(rights[name], m.Permission) {
+			rights[name] = append(rights[name], m.Permission)
+		}
 	}
-	list := strings.Join(lacks, ", ")
-	if n := len(lacks); n > 1 {
-		list = strings.Join(lacks[:n-1], ", ") + " and " + lacks[n-1]
+	var needs []string
+	for _, end := range ends {
+		needs = append(needs, anyOf(names[end], rights))
 	}
-	return huma.Error403Forbidden("a relationship needs rights on both ends. You are missing " + list + ". Ask for a grant that covers it.")
+	need := strings.Join(needs, ", and ")
+	switch {
+	case len(ends) == 1 && len(names[ends[0]]) == 1:
+		need += " too"
+	case len(ends) == 2 && len(names[ends[0]]) == 1 && len(names[ends[1]]) == 1:
+		one, two := names[ends[0]][0], names[ends[1]][0]
+		if slices.Equal(rights[one], rights[two]) {
+			need = strings.Join(rights[one], " and ") + " on both " + one + " and " + two
+		}
+	}
+	return huma.Error403Forbidden("you need " + need + ". Ask for a grant that covers it.")
+}
+
+// anyOf says what is needed on one of these names: "r on a or b" where they
+// lack the same rights, "r on a or s on b" where they do not.
+func anyOf(names []string, rights map[string][]string) string {
+	var out string
+	for i, name := range names {
+		list := strings.Join(rights[name], " and ")
+		switch {
+		case i == 0:
+			out = list + " on " + name
+		case slices.Equal(rights[name], rights[names[i-1]]):
+			out += " or " + name
+		default:
+			out += " or " + list + " on " + name
+		}
+	}
+	return out
 }
 
 func mapRelationshipErr(err error) error {
