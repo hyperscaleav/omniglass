@@ -1,0 +1,38 @@
+// What a property row in a widget knows beside its changes (#1832): when
+// collection last observed the value, and where it came from. It reads what
+// the Telemetry tab reads and joins them the same way (lib/telemetry), plus the
+// endpoints, for a key recorded once per endpoint. Each read may be refused on
+// its own, and then only its part is missing.
+import { componentInstances } from "./component_instances";
+import { effectiveProperties } from "./component_properties";
+import { liveRead } from "./live";
+import { ownerProperties } from "./owner_properties";
+import { getReachability, lastSeenAt, type ReachEndpoint } from "./reachability";
+import { probeOrigin, telemetryItems, type TelemetryItem } from "./telemetry";
+
+export type ValueFacts = { items: TelemetryItem[]; endpoints: ReachEndpoint[] };
+
+async function valueFacts(kind: "component" | "system", id: string): Promise<ValueFacts> {
+  const or = <T>(read: Promise<T>, none: T) => read.catch(() => none);
+  const [properties, instances, reach] = await Promise.all([
+    or(kind === "system" ? ownerProperties("system", id) : effectiveProperties(id), []),
+    kind === "component" ? or(componentInstances(id), []) : [],
+    kind === "component" ? or(getReachability(id), undefined) : undefined,
+  ]);
+  return { items: telemetryItems({ properties, metrics: [], instances, probes: [], intervals: new Map() }), endpoints: reach?.endpoints ?? [] };
+}
+
+export const valueFactsLive = liveRead("value-facts", valueFacts, (kind, id) => [`${kind}:${id}`]);
+
+// factsFor is one row's part: its value's item, and its endpoint when the row
+// is one endpoint's.
+export function factsFor(f: ValueFacts | undefined, key: string, instance: string): { item?: TelemetryItem; seen?: string; origin?: TelemetryItem["origin"] } {
+  if (!f) return {};
+  const item = f.items.find((x) => x.key === key && x.instance === instance);
+  const endpoint = instance ? f.endpoints.find((e) => e.endpoint === instance) : undefined;
+  return {
+    item,
+    seen: (endpoint ? lastSeenAt(endpoint) : item?.observed.at) ?? undefined,
+    origin: item?.origin ?? (endpoint ? probeOrigin(instance) : undefined),
+  };
+}

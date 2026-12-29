@@ -1,0 +1,126 @@
+// The rows both property widgets draw (#1832), grouped under the device they
+// belong to, and each row's end: when its value was last seen, and the menu
+// the Telemetry list has for a value (Source, History, Alarm on this).
+import { Show, createMemo } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { useNavigate } from "@solidjs/router";
+
+import KeyedFor from "../KeyedFor";
+import { rowMenuGroups } from "../TelemetryTab";
+import { MoreHorizontal } from "../icons";
+import Menu from "../ui/Menu";
+import { canFleet, useMe } from "../../lib/auth";
+import { rel } from "../../lib/format";
+import type { PropertyRow } from "../../lib/property_series";
+import { useRead } from "../../lib/read";
+import { alarmOnThisHref } from "../../lib/rule_form";
+import { factsFor, valueFactsLive, type ValueFacts } from "../../lib/value_facts";
+import { resolveAddress, valueAddress } from "../../lib/value_drawer";
+import type { PropertyWords } from "./PropertyWidget";
+
+export type RowExtras = { name: JSX.Element; seen: JSX.Element; menu: JSX.Element };
+
+export default function PropertyRows(props: {
+  rows: PropertyRow[];
+  kind: "component" | "system";
+  words: PropertyWords;
+  // The server's clock, which an age is counted to.
+  now: number;
+  class: string;
+  row: (row: () => PropertyRow, extras: RowExtras) => JSX.Element;
+}): JSX.Element {
+  const groups = createMemo(() => {
+    const by = new Map<string, PropertyRow[]>();
+    for (const r of props.rows) by.set(r.entity, [...(by.get(r.entity) ?? []), r]);
+    return [...by].map(([id, rows]) => ({ id, rows }));
+  });
+  return (
+    <ul class={props.class}>
+      <KeyedFor each={groups()} by={(g) => g.id}>
+        {(group) => <Group id={group().id} rows={group().rows} kind={props.kind} words={props.words} now={props.now} row={props.row} />}
+      </KeyedFor>
+    </ul>
+  );
+}
+
+function Group(props: {
+  id: string;
+  rows: PropertyRow[];
+  kind: "component" | "system";
+  words: PropertyWords;
+  now: number;
+  row: (row: () => PropertyRow, extras: RowExtras) => JSX.Element;
+}): JSX.Element {
+  const facts = useRead(valueFactsLive, () => [props.kind, props.id] as const, { keepPrevious: true });
+  // A device with one value needs no heading: its name is the row's.
+  const headed = () => props.rows.length > 1 || props.rows.some((r) => r.instance);
+  const several = () => new Set(props.rows.map((r) => r.key)).size > 1;
+  const name = (r: PropertyRow) => {
+    if (!headed()) return props.words.name(r);
+    const key = several() || !r.instance ? props.words.label(r.key) : "";
+    return [key, r.instance].filter(Boolean).join(" · ");
+  };
+  return (
+    <li class="flex min-w-0 flex-col gap-1">
+      <Show when={headed()}>
+        <span data-testid="property-group" class="min-w-0 pt-1 text-sm font-medium [overflow-wrap:anywhere]">{props.rows[0].name}</span>
+      </Show>
+      <ul class={["flex min-w-0 flex-col divide-y divide-base-content/10", headed() ? "pl-3" : ""]}>
+        <KeyedFor each={props.rows} by={(r) => r.id}>
+          {(row) =>
+            props.row(row, {
+              name: <span data-testid="property-name" class="min-w-0 [overflow-wrap:anywhere]">{name(row())}</span>,
+              seen: <Seen facts={facts.data} row={row()} now={props.now} />,
+              menu: <RowMenu facts={facts.data} row={row()} kind={props.kind} label={`${row().label}, ${props.words.label(row().key)}`} />,
+            })
+          }
+        </KeyedFor>
+      </ul>
+    </li>
+  );
+}
+
+function Seen(props: { facts?: ValueFacts; row: PropertyRow; now: number }): JSX.Element {
+  const at = () => factsFor(props.facts, props.row.key, props.row.instance).seen;
+  return (
+    <span data-testid="property-seen" class="whitespace-nowrap text-right text-[11px] tabular-nums text-faint">
+      <Show when={at()}>seen {rel(at()!, props.now)}</Show>
+    </span>
+  );
+}
+
+function RowMenu(props: { facts?: ValueFacts; row: PropertyRow; kind: "component" | "system"; label: string }): JSX.Element {
+  const navigate = useNavigate();
+  const me = useMe();
+  const groups = () => {
+    const { item, origin } = factsFor(props.facts, props.row.key, props.row.instance);
+    // History is the value's drawer on its page, where the page holds it.
+    const items = props.facts?.items ?? [];
+    const own = { key: props.row.key, instance: props.row.instance || undefined };
+    const address = resolveAddress(items, own) ? own : resolveAddress(items, { key: own.key }) ? { key: own.key } : undefined;
+    const target = { key: props.row.key, label: props.row.label, instance: own.instance, item: item ? { ...item, origin } : origin ? ({ origin } as NonNullable<typeof item>) : undefined };
+    return rowMenuGroups(target, {
+      canAlarm: props.kind === "component" && canFleet(me.data, "rule", "create"),
+      canRemove: false,
+      onHistory: () => navigate(`/${props.kind}s/${encodeURIComponent(props.row.name)}?tab=telemetry&value=${encodeURIComponent(valueAddress(address!))}`),
+      onAlarm: () => navigate(alarmOnThisHref(props.row.key, props.row.entity)),
+      onRule: (href) => navigate(href),
+      onRemove: () => {},
+    }).map((g) => ({ ...g, items: g.items.filter((i) => address || i.testid !== "menu-history") }));
+  };
+  return (
+    <span class="inline-flex w-6 justify-end">
+      <Show when={groups().some((g) => g.items.length > 0)}>
+        <Menu
+          testid="row-menu"
+          label={`Actions for ${props.label}`}
+          heading={props.label}
+          groups={groups()}
+          class="relative inline-flex size-6 cursor-pointer items-center justify-center rounded-field text-faint hover:bg-base-content/10 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60 data-[expanded]:bg-base-content/10"
+        >
+          <MoreHorizontal size={14} />
+        </Menu>
+      </Show>
+    </span>
+  );
+}
