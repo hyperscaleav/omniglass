@@ -243,8 +243,7 @@ component's name and label alone, with no id
 ([ADR-3869](/developer/architecture/decisions/adr-3869/)). The console's header states the health only. **Alarms** names the root on each alarm's row, **caused
 by switch-1**, as plain text, and the alarm's side panel links switch-1 when the reader can open it.
 
-The stored shape is what service levels read ([#2607](#where-health-goes-next)), with no second
-record: **experienced availability** is the share of a window an owner read `healthy`; **attributable
+The stored shape is what service levels read ([#2607](#where-health-goes-next)): **experienced availability** is the share of a window an owner read `healthy`; **attributable
 availability** is the share it read `healthy` or was `impacted` (what the owner's own team answers for);
 **minutes lost by root** groups the non-healthy stretches by `root_alarm_id`, so one switch's outage is
 charged once across every system it took down. Rows recorded before causes existed read `own`.
