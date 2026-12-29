@@ -293,7 +293,8 @@ to the switch and needs `command:issue` on the switch.
 
 **A settle delay and a through value** (#2891, the architect's rulings of 2026-11-29). A type's
 `settle_after_seconds` (below its window) counts an observation only once a **complete table read
-confirms** the instance at or after issue plus the delay: a property is stored only when it changes,
+confirms** the instance at or after issue plus the delay, and no earlier than the outpost's report
+that it ran the command (a command the outpost has not run is never settled, so it is still sent): a property is stored only when it changes,
 so the row of a value that held is not rewritten, and the table's last complete read
 (`table_instance.last_observed_at`, stamped on arrival by the database clock the issue time comes
 from) is what says it still held. So a delay is refused on a target no driver reads as a table (an
@@ -421,3 +422,6 @@ neither reply nor error.
 - **Operator and agent issue only.** A rule cannot issue a command as a step in an action rule's flow, and a command cannot run on a schedule. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344) and [#419](https://github.com/hyperscaleav/omniglass/issues/419).
 - **Heartbeat-paced delivery.** An outpost pulls its command queue once a heartbeat, so a settle window shorter than the heartbeat can time a command out before any outpost takes it. Tracked in [#1635](https://github.com/hyperscaleav/omniglass/issues/1635).
 - **Commands are not pruned.** The `command` table is not aged out; a terminal command stays until retention gains a command lane. Tracked in [#1684](https://github.com/hyperscaleav/omniglass/issues/1684).
+- **An old table read can still settle a command.** A read is timed when it reaches the server, not when it was taken. A read the outpost took before it ran the command, and held back (through a lost link), settles it if it arrives after the outpost's report.
+- **A state the driver has no word for does not stop a settle.** A row that reports such a state can settle a command on its last reading.
+- **A port that stops reporting is still accepted.** A port that once had a PoE reading is accepted after it stops reporting one.
