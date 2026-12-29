@@ -1,0 +1,29 @@
+title: Who may bind a rule to every system
+description: A rule bound to every system is changed only by someone who may edit rules. Someone with the Deploy role still binds it to one system.
+setup:
+  - post: /users
+    body: { username: devon, label: Devon, password: blue-lantern-harbor-9 }
+  - post: /users/devon/grants
+    body: { role: deploy, scope_kind: all }
+  - post: /system-event-rules
+    body: { name: member-down, label: Member down, fire_criteria: { expr: 'any(members, .alarm_effect == "outage")' }, fire_event_type: rule-fired, platform: true }
+steps:
+  - goto: /event-rules?open=system:local/member-down
+    caption: This rule is bound to every system.
+  - wait: { selector: '[data-testid="binding-platform"] button' }
+    caption: The owner may edit rules, so the bin is there to unbind it.
+  - goto: /users?open=devon
+    caption: Devon has the Deploy role over everything.
+  - click: { role: button, name: More actions }
+    caption: See the rule as Devon does.
+  - click: { role: button, name: Act as }
+    caption: Act as Devon.
+  - goto: /event-rules?open=system:local/member-down
+    caption: Open the same rule.
+  - wait: { selector: '[data-testid="binding-platform"]:not(:has(button))' }
+    caption: Devon may not edit rules, so there is no bin.
+    poster: true
+  - click: '[data-testid="rule-bindings"] button:has-text("Bind")'
+    caption: Devon can still bind the rule to one system.
+  - wait: { selector: 'input[aria-label="Bind to system"]' }
+    caption: Pick a system here, as before.
