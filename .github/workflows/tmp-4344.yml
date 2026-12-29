@@ -1,0 +1,73 @@
+name: tmp-4344
+on:
+  push:
+    branches: ["claude/issue-4344-**"]
+permissions:
+  contents: read
+jobs:
+  repeat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/docker-mirror
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
+      - name: Ids
+        id: id
+        run: |
+          echo "id=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          echo "go=$(bash scripts/go-version.sh)" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: |
+            omniglass:dev
+            omniglass:dev-${{ steps.id.outputs.id }}
+          build-args: |
+            VERSION=${{ steps.id.outputs.id }}
+            GO_VERSION=${{ steps.id.outputs.go }}
+          cache-from: type=gha
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: hostbin
+          outputs: type=local,dest=bin
+          build-args: |
+            VERSION=${{ steps.id.outputs.id }}
+            GO_VERSION=${{ steps.id.outputs.go }}
+            HOSTOS=linux
+            HOSTARCH=amd64
+          cache-from: type=gha
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: cd web && pnpm install --frozen-lockfile
+      - name: Repeat
+        run: |
+          cat > "$RUNNER_TEMP/repeat.sh" <<'SH'
+          set -euo pipefail
+          . web/e2e/lib/lab.sh
+          lab_init oge2e
+          STACK_SCENARIO=empty lab_up
+          lab_pw node_modules/.bin/playwright test e2e/sign-in-over-page.spec.ts --repeat-each=60 --workers=3 --max-failures=4 --trace retain-on-failure
+          SH
+          cp "$RUNNER_TEMP/repeat.sh" web/e2e/tmp-repeat.sh  # lab.sh finds the repo from its own path
+          bash web/e2e/tmp-repeat.sh
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: traces-${{ matrix.part }}
+          path: web/test-results
+          if-no-files-found: ignore
