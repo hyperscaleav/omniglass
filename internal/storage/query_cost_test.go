@@ -2307,7 +2307,8 @@ func TestQueryCostOfRecordingTheHealthOfManyComponents(t *testing.T) {
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			gw := spareFleet(t, db, items)
 			db.Exec(t, unreachableSQL, `spare-%`)
-			// Half of them read outage already, and would write nothing.
+			// spareFleet gives half of them an outage already. It goes, so that every
+			// one has a change to write.
 			db.Exec(t, `delete from property where component_id in (select id from component where name like 'spare-%')`)
 			var ids []string
 			if err := db.Conn.QueryRow(context.Background(), `select array_agg(id::text) from component where name like 'spare-%'`).Scan(&ids); err != nil {
