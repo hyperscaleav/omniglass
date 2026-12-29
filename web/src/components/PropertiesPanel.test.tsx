@@ -7,7 +7,7 @@ import PropertiesPanel, { propertyResolutionBlade, propertyBladeId } from "./Pro
 import { type EffectiveProperty } from "../lib/component_properties";
 import { createEditSlot, type BladeEdit } from "../lib/blades";
 import { type Me } from "../lib/auth";
-import { serve } from "../testing/server";
+import { serve, reply } from "../testing/server";
 
 // The panel resolves a component's properties against its product's contract and
 // keeps what the component declares off-contract in its own group. The fake server
@@ -363,6 +363,23 @@ describe("PropertiesPanel while the properties are read again (#4203)", () => {
     expect(queryByDisplayValue("210")).toBeNull();
     await edit.save();
     expect(writes(server, "PUT").filter((c) => c.path.includes("mount.height_cm"))).toEqual([]);
+  });
+
+  it("does not write its own older value over a newer one when Save is pressed again", async () => {
+    const edit = createEditSlot();
+    const { getByDisplayValue, server } = await mount(seed, edit);
+    server.set("PUT /components/{name}/properties/{property}", (req: { params: Record<string, string> }) =>
+      req.params.property === "mount.height_cm" ? reply({ title: "Unprocessable", status: 422, detail: "no" }, 422) : {});
+    edit.begin();
+    flush();
+    fireEvent.input(getByDisplayValue("3840x2160"), { target: { value: "1280x720" } });
+    fireEvent.input(getByDisplayValue("210"), { target: { value: "250" } });
+    await expect(edit.save()).rejects.toBeTruthy();
+    server.set("/components/{name}/properties", { component: "disp-1", properties: seed.map((p) => (p.property_type_name === "display.resolution" ? { ...p, set_value: "800x600", value: "800x600" } : p)) });
+    await revalidated(ownerPropertiesKeys("component", "disp-1"));
+    await server.settle();
+    await expect(edit.save()).rejects.toBeTruthy();
+    expect(writes(server, "PUT").filter((c) => c.path.includes("display.resolution")).map((c) => c.body)).toEqual([{ value: "1280x720" }]);
   });
 
   it("does not set again a contract value typed and put back that someone else cleared", async () => {

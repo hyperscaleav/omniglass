@@ -118,9 +118,10 @@ export function changedFields(spec: StandardRuleSpec, from: CatalogRule): Standa
     label: from.label ?? "", description: from.description ?? "", fire_criteria: from.fire_criteria.expr, clear_criteria: from.clear_criteria?.expr ?? "",
     fire_sustain: from.fire_sustain, clear_sustain: from.clear_sustain, severity: from.severity ?? "",
     message: from.message ?? "", enabled: from.enabled,
-    fire_event_type: from.fire_event_type, clear_event_type: from.clear_event_type ?? "", explains: from.explains ?? [],
+    fire_event_type: from.fire_event_type, clear_event_type: from.clear_event_type ?? "", // Their order means nothing, so both sides are compared sorted.
+    explains: [...(from.explains ?? [])].sort(),
   } as StandardRuleSpec;
-  return changedSpec(was, spec);
+  return changedSpec(was, spec.explains ? { ...spec, explains: [...spec.explains].sort() } : spec);
 }
 
 // updateStandardRule edits the catalog rule: every standard and system it is

@@ -103,7 +103,8 @@ import TierFilter from "../components/TierFilter";
 import type { Chip } from "../lib/predicate";
 import { withBase } from "../lib/base";
 import { createFormSave, whenGone } from "../lib/leave_guard";
-import { followServer } from "../lib/follow_server";
+import { followServer, keepTyped } from "../lib/follow_server";
+import { toast } from "../components/ui/Toast";
 
 // Event rules (Catalog > Event rules, #921): both event rule catalogs on one
 // page (#3329, architect ruling), as Calc rules serves both calc tiers. A row's
@@ -313,6 +314,13 @@ export default function Rules(): JSX.Element {
   // The filter's chips, which the tier control reads and sets too.
   const [chips, setChips] = createSignal<Chip[]>([]);
   const editRow = () => findRow(all(), editing() ?? "");
+  // The row being edited is gone: someone else deleted it. Say so, since the
+  // drawer closes with it.
+  createEffect(() => (editing() ? editRow() : undefined), (now, was) => {
+    if (!was || now || !editing()) return;
+    setEditing(null);
+    toast({ tone: "error", title: `${entityLabel(was)} was deleted. Your changes were not saved.` });
+  });
   const backToBlade = (r: Row) => {
     setEditing(null);
     blades.push({ kind: r.tier === "system" ? "system-event-rule" : "rule", id: rowIdOf(r) });
@@ -1111,6 +1119,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
       // The writes go to the rule's name as it is now: someone else may have
       // renamed it. What to send is still what differs from the form's row.
       let saved = p.rule!;
+      const sent = { ...d };
       // A rename alone, or nothing at all, sends no PATCH.
       await saves.run(async (step) => {
         if (hasChanges(body)) {
@@ -1118,7 +1127,8 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
           // Should the rename fail, a retry starts from what landed, with what
           // others changed meanwhile, so it does not send their old values.
           form.base = saved;
-          load({ ...draftFromRule(saved), name: to, previewAt: null });
+          const now = { ...d };
+          load({ ...keepTyped(sent, now, draftFromRule(saved)), name: now.name });
         }
         if (to !== was.name) saved = await step(renameEventRule(saved, to));
       });

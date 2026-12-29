@@ -249,6 +249,15 @@ describe("a standard's rules (#3211)", () => {
     expect(server.callsTo("PATCH", "/system-event-rules/local/no-picture")[0].body).toEqual({ label: "No picture" });
   });
 
+  it("saves a rule someone else renamed while it was edited, by its uuid", async () => {
+    const server = await mount({ editing: true });
+    server.set("/system-event-rules/{namespace}/{name}", () => ({ ...rules[0], id: uuidFor("ser-no-picture"), name: "no-picture", namespace: "local", severity: "warning", slots: [] }));
+    fireEvent.click(within(row("no-picture")).getByRole("button", { name: "Edit no-picture" }));
+    fireEvent.input(await screen.findByLabelText("Label for no-picture"), { target: { value: "No picture" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save no-picture" }));
+    await waitFor(() => expect(server.callsTo("PATCH", `/system-event-rules/local/${uuidFor("ser-no-picture")}`)).toHaveLength(1));
+  });
+
   it("saves a rule with no severity, one that writes its events alone", async () => {
     const server = await mount({ editing: true });
     fireEvent.input(screen.getByLabelText("New rule name"), { target: { value: "quiet" } });

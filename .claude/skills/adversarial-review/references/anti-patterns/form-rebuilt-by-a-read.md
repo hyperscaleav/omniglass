@@ -9,3 +9,4 @@
 - **Fix:** build the form once and pass it the live row as a prop. Hold only what was typed and read
   the rest through (`staged.ts`, the command form), or use `followServer` (`web/src/lib/follow_server.ts`).
   Test by typing, reading again with changed data, and looking; then the opposite, with nothing typed.
+- **The same rule at save time:** a save sends what the person changed since the form opened or last saved, compared with what the form held then, never with the server's newest. Watch for: filling every field again after part of a save landed (keep what was typed since: `keepTyped`), comparing a list whose order means nothing as an ordered one, and writing a row again because the server's value moved.

@@ -70,7 +70,8 @@ function RuleEditForm(p: { std: { namespace: string; id: string }; rule: Standar
     setBusy(true);
     setErr(null);
     try {
-      if (hasChanges(changed)) await updateStandardRule(p.rule, changed);
+      // By uuid: someone else may have renamed it since the list was read.
+      if (hasChanges(changed)) await updateStandardRule({ rule_namespace: p.rule.rule_namespace, name: c.id || p.rule.name }, changed);
       await p.onWritten();
       p.onClose();
     } catch (e) {

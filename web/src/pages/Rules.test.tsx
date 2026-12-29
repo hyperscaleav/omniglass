@@ -1275,6 +1275,38 @@ describe("an event rule's edit drawer while the rules are read again (#4239)", (
     expect(writes).toEqual([]);
   });
 
+  it("keeps what was typed while the save ran, when the rename is then refused", async () => {
+    const h = held();
+    extra = {
+      "PATCH /event-rules/{namespace}/{name}": () => ({ ...stale, label: "Still watching" }),
+      "POST /event-rules/{namespace}/{name}:rename": h.route,
+    };
+    await mount(admin, [reach, hot, stale]);
+    fireEvent.click(screen.getByText("Stale watch"));
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByText("Save rule"));
+    fireEvent.input(label(), { target: { value: "Still watching" } });
+    fireEvent.input(screen.getByLabelText("Name"), { target: { value: "reachability-lost" } });
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    const message = () => screen.getByLabelText("Message") as HTMLInputElement;
+    fireEvent.input(message(), { target: { value: "typed while saving" } });
+    await waitFor(() => expect(h.answer).toBeDefined());
+    await new Promise((r) => setTimeout(r, 20));
+    h.answer(reply({ title: "Conflict", status: 409, detail: "an event rule already has that name" }, 409));
+    expect(await screen.findByText(/already has that name/)).toBeTruthy();
+    expect(message().value).toBe("typed while saving");
+    expect(label().value).toBe("Still watching");
+  });
+
+  it("says the rule was deleted when someone else deletes it while it is edited", async () => {
+    const { server } = await openEdit();
+    fireEvent.input(label(), { target: { value: "Still watching" } });
+    server.set("/event-rules", { event_rules: [reach, hot] });
+    await revalidated(EVENT_RULES_KEY);
+    await server.settle();
+    await waitFor(() => expect(toastTitles()).toEqual(["Stale watch was deleted. Your changes were not saved."]));
+  });
+
   it("keeps the drawer and the typing when someone else renames the rule", async () => {
     const { reread } = await openEdit();
     fireEvent.input(label(), { target: { value: "Still watching" } });

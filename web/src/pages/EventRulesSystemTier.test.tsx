@@ -13,6 +13,7 @@ import { pickInPicker } from "../components/ui/Picker.testkit";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { reply, serve, type Req, type Server } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
+import { held } from "../testing/slow_save";
 
 // The Event rules page serves both tiers (#3329, architect ruling), as Calc
 // rules does: a system event rule, an evaluation over a standard's slots, is a
@@ -372,6 +373,41 @@ describe("a system event rule's edit drawer while the rules are read again (#423
     fireEvent.click(screen.getByText("Save rule").closest("button")!);
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
     expect(calls.find((c) => c.method === "PATCH")!.body).toEqual({ label: "Blank screen" });
+  });
+
+  it("does not undo another person's addition when a rule is unticked and ticked again", async () => {
+    const other = (name: string, label: string) => rule({ id: uuidFor(`ser-${name}`), name, label, explains: [] });
+    const list = [rule({ explains: ["idle-room", "dark-room"] }), other("dark-room", "Dark room"), other("idle-room", "Idle room"), other("loud-room", "Loud room")];
+    await mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture", list);
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByText("Save rule"));
+    const box = () => screen.getByRole("checkbox", { name: /Idle room/ }) as HTMLInputElement;
+    fireEvent.click(box());
+    fireEvent.click(box());
+    current.set("/system-event-rules", { system_event_rules: [rule({ explains: ["dark-room", "idle-room", "loud-room"] }), ...list.slice(1)] });
+    await revalidated(SYSTEM_EVENT_RULES_KEY);
+    await current.settle();
+    fireEvent.input(label(), { target: { value: "Blank screen" } });
+    calls = [];
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
+    expect(calls.find((c) => c.method === "PATCH")!.body).toEqual({ label: "Blank screen" });
+  });
+
+  it("keeps what was typed while the save ran, when the rename is then refused", async () => {
+    await openEdit();
+    const h = held();
+    current.set("PATCH /system-event-rules/{namespace}/{name}", () => rule({ label: "Blank screen" }));
+    current.set("POST /system-event-rules/{namespace}/{name}:rename", h.route);
+    fireEvent.input(label(), { target: { value: "Blank screen" } });
+    fireEvent.input(screen.getByPlaceholderText("no-picture-main-display"), { target: { value: "taken" } });
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    const criteria = () => screen.getByPlaceholderText('slot.display["power-state"] == "on"') as HTMLTextAreaElement;
+    fireEvent.input(criteria(), { target: { value: "typed while saving" } });
+    await new Promise((r) => setTimeout(r, 20));
+    h.answer(reply({ title: "Conflict", status: 409, detail: "a rule already has that name" }, 409));
+    expect(await screen.findByText(/already has that name/)).toBeTruthy();
+    expect(criteria().value).toBe("typed while saving");
   });
 
   it("saves to the new name after someone else renames the rule", async () => {
