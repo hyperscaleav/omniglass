@@ -1,3 +1,4 @@
+import { untouched } from "../lib/follow_server";
 import ValueOrigin, { ValueOriginLine } from "./ValueOrigin";
 import { CalcRuleLink } from "./RuleLink";
 import { entityLabel } from "../lib/entities";
@@ -153,10 +154,10 @@ export default function PropertiesPanel(
     if (!props.edit?.editing()) return now;
     const here = new Set(now.map((p) => p.property_type_name));
     const gone = [...Object.keys(drafts), ...Object.keys(overriding)].filter((name, i, all) => {
-      const was = seen.get(name);
+      const was = base.get(name);
       if (here.has(name) || !was || all.indexOf(name) !== i) return false;
-      const on = overriding[name] ?? was.is_set;
-      if (kept.has(name) || (on && (on !== was.is_set || (drafts[name] ?? resolvedStr(was)) !== resolvedStr(was)))) {
+      const on = overriding[name];
+      if (kept.has(name) || (on && !untouched(was, { on, draft: drafts[name] }))) {
         kept.add(name);
         return true;
       }
@@ -165,18 +166,34 @@ export default function PropertiesPanel(
     // Nothing declares or holds it now, so it reads as the owner's own.
     return [...now, ...gone.map((name) => ({ ...seen.get(name)!, from_contract: false, is_set: false, required: false, set_value: undefined, default_value: undefined, source_rule: undefined, source_rule_id: undefined, value_origin: undefined, reconciliation: undefined }))];
   });
-  // What a Save wrote for each row. A row is written only when the person has
-  // changed it: since that Save, or else since they first touched it.
-  // Never because the server's value has moved (lib/follow_server).
-  const written = new Map<string, { on: boolean; draft: string }>();
-  const unchanged = (p: EffectiveProperty) => {
-    const was = seen.get(p.property_type_name);
-    const base = written.get(p.property_type_name) ?? (was && { on: was.is_set, draft: resolvedStr(was) });
-    return !base || (overridingOf(p) === base.on && (!base.on || draftOf(p) === base.draft));
-  };
+  // A row the person has touched is one field, its switch and value, and it
+  // follows the rule every form save does (lib/follow_server).
+  type Field = { on: boolean; draft: string };
+  const base = new Map<string, Field>();
+  const current = (p: EffectiveProperty): Field => ({ on: overridingOf(p), draft: draftOf(p) });
+  // Touching a row holds what it shows, so a read cannot move it from under.
   const remember = (p: EffectiveProperty) => {
-    if (!seen.has(p.property_type_name)) seen.set(p.property_type_name, { ...p });
+    const name = p.property_type_name;
+    if (base.has(name)) return;
+    const was = current(p);
+    base.set(name, was);
+    seen.set(name, { ...p });
+    setOverriding((s) => { s[name] = was.on; });
+    setDrafts((s) => { s[name] = was.draft; });
   };
+  // A read: a row that holds its base again is let go, and shows the server's.
+  createEffect(live, (now) => {
+    for (const p of now) {
+      const name = p.property_type_name;
+      const was = base.get(name);
+      if (!was || !untouched(was, current(p))) continue;
+      base.delete(name);
+      seen.delete(name);
+      kept.delete(name);
+      setOverriding((s) => { delete s[name]; });
+      setDrafts((s) => { delete s[name]; });
+    }
+  });
   const contract = createMemo(() => rows().filter((p) => p.from_contract));
   // A property a calc rule writes that nothing declares (#999, #1018): the
   // owner's value as the rule derived it, not one it set, so it is shown
@@ -224,7 +241,7 @@ export default function PropertiesPanel(
     if (!isEditing) {
       seen.clear();
       kept.clear();
-      written.clear();
+      base.clear();
       setOverriding(() => ({}));
       setDrafts(() => ({}));
       setErrs(() => ({}));
@@ -257,25 +274,18 @@ export default function PropertiesPanel(
     setErrs(() => ({}));
     const { kind, name } = owner();
     for (const p of rows()) {
-      if (unchanged(p)) continue;
-      const on = overridingOf(p);
-      const draft = draftOf(p);
+      const was = base.get(p.property_type_name);
+      if (!was) continue;
+      const sent = current(p);
+      if (untouched(was, sent) || (!sent.on && !was.on)) continue;
       try {
-        if (!on || draft.trim() === "") {
+        if (!sent.on || sent.draft.trim() === "") {
           // Inherit: clear a declared value. An unset property is a no-op.
           if (p.is_set) await step(clearOwnerProperty(kind, name, p.property_type_name));
         } else {
-          // Override: set when new or the value changed (the set is idempotent).
-          const current = p.is_set ? displayValue(p.set_value) : null;
-          if (current === null || draft !== current) {
-            await step(setOwnerProperty(kind, name, p.property_type_name, parseInput(p.data_type as ValueType, draft, p.property_type_name)));
-          }
+          await step(setOwnerProperty(kind, name, p.property_type_name, parseInput(p.data_type as ValueType, sent.draft, p.property_type_name)));
         }
-        if (seen.has(p.property_type_name)) {
-          written.set(p.property_type_name, { on, draft });
-          // Pin what was written, so the field does not move to another's value.
-          if (on) setDrafts((s) => { s[p.property_type_name] = draft; });
-        }
+        base.set(p.property_type_name, sent);
       } catch (e) {
         const msg = describeError(e);
         setErrs((s) => { s[p.property_type_name] = msg; });

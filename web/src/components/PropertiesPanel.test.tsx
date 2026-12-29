@@ -365,6 +365,31 @@ describe("PropertiesPanel while the properties are read again (#4203)", () => {
     expect(writes(server, "PUT").filter((c) => c.path.includes("mount.height_cm"))).toEqual([]);
   });
 
+  for (const typed of ["typed more", ""]) {
+    it(`keeps a property ${typed ? "typed into" : "emptied"} while it is being saved`, async () => {
+      const edit = createEditSlot();
+      const { getByDisplayValue, server } = await mount(seed, edit);
+      let answer!: () => void;
+      const wait = new Promise<void>((r) => (answer = r));
+      server.set("PUT /components/{name}/properties/{property}", async (req: { params: Record<string, string> }) => {
+        if (req.params.property === "mount.height_cm") return reply({ title: "Unprocessable", status: 422, detail: "no" }, 422);
+        await wait;
+        return {};
+      });
+      edit.begin();
+      flush();
+      const field = getByDisplayValue("3840x2160") as HTMLInputElement;
+      fireEvent.input(field, { target: { value: "1280x720" } });
+      fireEvent.input(getByDisplayValue("210"), { target: { value: "250" } });
+      const saving = expect(edit.save()).rejects.toBeTruthy();
+      fireEvent.input(field, { target: { value: typed } });
+      answer();
+      await saving;
+      await server.settle();
+      expect(field.value).toBe(typed);
+    });
+  }
+
   it("does not write its own older value over a newer one when Save is pressed again", async () => {
     const edit = createEditSlot();
     const { getByDisplayValue, server } = await mount(seed, edit);

@@ -456,58 +456,37 @@ export function createBody(d: RuleDraft, dataType?: string): CreateEventRule {
   return body;
 }
 
-// sameCriteria compares the builder's short form with a stored expression by
-// reading the expression back (shortForm), not by re-lowering it here.
-const sameCriteria = (a: RuleCriteriaInput, b: RuleCriteria | null | undefined) => {
-  const sf = shortForm(b);
-  return !!sf && sf.op === a.op && JSON.stringify(sf.value) === JSON.stringify(a.value);
-};
-const sameSustain = (draft: string, stored: string | undefined) => sustainWords(sustainOut(draft)) === sustainWords(stored);
+const sameSustain = (a: string, b: string) => sustainWords(sustainOut(a)) === sustainWords(sustainOut(b));
 
-// updateBody: the PATCH an edit sends, carrying only what the edit changed
-// (absent is unchanged on the server). Restating an unchanged field is not
-// harmless: the server evaluates what it is sent. Choosing "the opposite" over a
-// rule that had a clear criterion says so with clear_negates, since an absent
-// clear_criteria changes nothing.
-export function updateBody(d: RuleDraft, was: EventRule, dataType?: string): UpdateEventRule {
+// changedBody: the PATCH an edit sends, carrying only the fields that differ
+// from their base (lib/follow_server); absent is unchanged on the server.
+// Restating an unchanged field is not harmless: the server evaluates what it is
+// sent. Choosing "the opposite" over a rule that had a clear criterion says so
+// with clear_negates, since an absent clear_criteria changes nothing.
+export function changedBody(d: RuleDraft, base: RuleDraft, dataType?: string): UpdateEventRule {
   const body: UpdateEventRule = {};
-  if (d.label.trim() !== (was.label ?? "")) body.label = d.label.trim();
-  if (d.description.trim() !== (was.description ?? "")) body.description = d.description.trim();
-  if (d.message.trim() !== (was.message ?? "")) body.message = d.message.trim();
-  if (d.sampleKey !== was.sample_key) body.sample_key = d.sampleKey;
-  // An expression rides when it differs from the stored one; the builder's
-  // comparison when it differs from what the stored expression reads back as.
+  if (d.label.trim() !== base.label.trim()) body.label = d.label.trim();
+  if (d.description.trim() !== base.description.trim()) body.description = d.description.trim();
+  if (d.message.trim() !== base.message.trim()) body.message = d.message.trim();
+  if (d.sampleKey !== base.sampleKey) body.sample_key = d.sampleKey;
   // A side whose stored criteria do not compile always rides.
-  // On one instance the side is always an expression, sent when it differs
-  // from the stored one.
-  if (d.instance) {
-    const fire = fireOut(d, dataType);
-    if (d.fireBroken || fire.expr !== was.fire_criteria.expr) body.fire_criteria = fire;
-  } else if (d.fireExpr !== null) {
-    if (d.fireBroken || d.fireExpr !== was.fire_criteria.expr) body.fire_criteria = { expr: d.fireExpr };
-  } else {
-    const fire = criteria(d.fireOp, d.fireValue, d.lane);
-    if (d.fireBroken || !sameCriteria(fire, was.fire_criteria)) body.fire_criteria = fire;
-  }
-  if (!sameSustain(d.fireSustain, was.fire_sustain)) body.fire_sustain = sustainOut(d.fireSustain);
-  if (!sameSustain(d.clearSustain, was.clear_sustain)) body.clear_sustain = sustainOut(d.clearSustain);
-  if (d.severity !== (was.severity ?? "")) body.severity = d.severity;
-  if (d.fireEventType !== was.fire_event_type) body.fire_event_type = d.fireEventType;
-  if (d.clearEventType !== (was.clear_event_type ?? "")) body.clear_event_type = d.clearEventType;
-  if (d.enabled !== was.enabled) body.enabled = d.enabled;
-  if (d.clearMode === "custom" && d.instance) {
+  const fire = fireOut(d, dataType);
+  if (d.fireBroken || JSON.stringify(fire) !== JSON.stringify(fireOut(base, dataType))) body.fire_criteria = fire;
+  if (!sameSustain(d.fireSustain, base.fireSustain)) body.fire_sustain = sustainOut(d.fireSustain);
+  if (!sameSustain(d.clearSustain, base.clearSustain)) body.clear_sustain = sustainOut(d.clearSustain);
+  if (d.severity !== base.severity) body.severity = d.severity;
+  if (d.fireEventType !== base.fireEventType) body.fire_event_type = d.fireEventType;
+  if (d.clearEventType !== base.clearEventType) body.clear_event_type = d.clearEventType;
+  if (d.enabled !== base.enabled) body.enabled = d.enabled;
+  if (d.clearMode === "custom") {
     const clear = clearOut(d, dataType);
-    if (d.clearBroken || clear.expr !== was.clear_criteria?.expr) body.clear_criteria = clear;
-  } else if (d.clearMode === "custom") {
-    if (d.clearExpr !== null) {
-      if (d.clearBroken || d.clearExpr !== was.clear_criteria?.expr) body.clear_criteria = { expr: d.clearExpr };
-    } else {
-      const clear = criteria(d.clearOp, d.clearValue, d.lane);
-      if (d.clearBroken || !sameCriteria(clear, was.clear_criteria)) body.clear_criteria = clear;
-    }
-  } else if (was.clear_criteria) body.clear_negates = true;
+    if (d.clearBroken || base.clearMode !== "custom" || JSON.stringify(clear) !== JSON.stringify(clearOut(base, dataType))) body.clear_criteria = clear;
+  } else if (base.clearMode === "custom") body.clear_negates = true;
   return body;
 }
+
+// updateBody is changedBody against a stored rule.
+export const updateBody = (d: RuleDraft, was: EventRule, dataType?: string): UpdateEventRule => changedBody(d, draftFromRule(was), dataType);
 
 // ---- criteria as expressions (#960) ------------------------------------------
 

@@ -1,6 +1,6 @@
 import { followServer } from "../lib/follow_server";
 import { For, Show, createEffect, createMemo, createSignal, useContext } from "solid-js";
-import { hasChanges } from "../lib/changes";
+import { changedFields, hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { useRead, revalidated } from "../lib/read";
 import Button from "./Button";
@@ -10,7 +10,6 @@ import EffectiveRules from "./EffectiveRules";
 import { invalidateRuleReads } from "./RuleBindings";
 import {
   catalogRuleQuery,
-  changedFields,
   createStandardRule,
   fillOutcome,
   previewStandardRulesQuery,
@@ -54,7 +53,7 @@ function RuleEditForm(p: { std: { namespace: string; id: string }; rule: Standar
   const [draft, setDraft] = createSignal<RuleDraft | null>(null);
   const form = followServer({
     row: () => catalog.data,
-    draftOf,
+    fieldsOf: draftOf,
     draft: () => draft() ?? undefined,
     load: setDraft,
   });
@@ -66,12 +65,13 @@ function RuleEditForm(p: { std: { namespace: string; id: string }; rule: Standar
     if (!d || !c) return;
     const spec = specOf(d);
     if (typeof spec === "string") { setErr(spec); return; }
-    const changed = changedFields(spec, c);
+    // The stored fields as a write states them, so both sides read alike.
+    const changed = changedFields(specOf(c) as typeof spec, spec);
     setBusy(true);
     setErr(null);
     try {
       // By uuid: someone else may have renamed it since the list was read.
-      if (hasChanges(changed)) await updateStandardRule({ rule_namespace: p.rule.rule_namespace, name: c.id || p.rule.name }, changed);
+      if (hasChanges(changed)) await updateStandardRule({ rule_namespace: p.rule.rule_namespace, name: catalog.data?.id || p.rule.name }, changed);
       await p.onWritten();
       p.onClose();
     } catch (e) {

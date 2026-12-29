@@ -1,6 +1,6 @@
 import RuleSeverity from "./RuleSeverity";
-import { hasChanges } from "../lib/changes";
-import { followServer, keepTyped } from "../lib/follow_server";
+import { changedFields, hasChanges } from "../lib/changes";
+import { followServer } from "../lib/follow_server";
 import { RULE_FIELD_LABELS } from "../lib/rule_words";
 import SeverityOptions from "./SeverityOptions";
 import { For, Show, createMemo, createSignal, untrack, useContext } from "solid-js";
@@ -33,7 +33,6 @@ import RulePreview, { type PreviewPoint } from "./RulePreview";
 import { fromSystemEventPreview } from "../lib/rule_preview";
 import { confirmDelete } from "../lib/confirm";
 import { entityNameError } from "../lib/names";
-import { changedFields } from "../lib/standard_rules";
 import { alarmsForRuleHref } from "../lib/alarmqueue";
 import { eventTypesQuery } from "../lib/event_types";
 import { hiddenWords } from "../lib/calc_rules";
@@ -405,31 +404,31 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
   const others = useRead(systemEventRulesQuery);
   const fieldsOf = (r?: SystemEventRule) => ({
     name: r?.name ?? "",
-    draft: draftOf(r),
+    ...draftOf(r),
     fireType: r?.fire_event_type ?? "rule-fired",
     clearType: r ? (r.clear_event_type ?? "") : "rule-cleared",
     // Their order means nothing, so they are held sorted.
     explains: [...(r?.explains ?? [])].sort(),
   });
+  type Fields = ReturnType<typeof fieldsOf>;
   const first = untrack(() => fieldsOf(p.rule));
   const [name, setName] = createSignal(first.name);
-  const [draft, setDraft] = createSignal<RuleDraft>(first.draft);
+  const [draft, setDraft] = createSignal<RuleDraft>(draftOf(untrack(() => p.rule)));
   const [fireType, setFireType] = createSignal(first.fireType);
   const [clearType, setClearType] = createSignal(first.clearType);
   const [explains, setExplains] = createSignal<string[]>(first.explains);
-  const load = (next: ReturnType<typeof fieldsOf>) => {
-    setName(next.name);
-    setDraft(next.draft);
-    setFireType(next.fireType);
-    setClearType(next.clearType);
-    setExplains(next.explains);
-  };
-  const held = () => ({ name: name(), draft: draft(), fireType: fireType(), clearType: clearType(), explains: explains() });
+  const held = (): Fields => ({ name: name(), ...draft(), fireType: fireType(), clearType: clearType(), explains: explains() });
   const form = followServer({
     row: () => p.rule,
-    draftOf: fieldsOf,
+    fieldsOf,
     draft: held,
-    load,
+    load: ({ name, fireType, clearType, explains, ...rule }) => {
+      setName(name);
+      setDraft(rule);
+      setFireType(fireType);
+      setClearType(clearType);
+      setExplains(explains);
+    },
   });
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
@@ -450,12 +449,17 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
     busy,
   });
 
+  // A base's fields as a write states them.
+  const wireOf = (f: Fields) => ({ ...(specOf(f) as object), fire_event_type: f.fireType, clear_event_type: f.clearType, explains: f.explains }) as Partial<Record<string, unknown>>;
+
   async function submit() {
-    const base = specOf(draft());
+    // The fields as this save took them; what is typed from here on is not in it.
+    const sent = held();
+    const written = specOf(sent);
     const to = name().trim();
     if (!to || nameErr()) return setErr(nameErr() ?? "A rule needs a name.");
-    if (typeof base === "string") return setErr(base);
-    const spec = { ...base, fire_event_type: fireType(), clear_event_type: clearType(), explains: explains() };
+    if (typeof written === "string") return setErr(written);
+    const spec = { ...written, fire_event_type: sent.fireType, clear_event_type: sent.clearType, explains: sent.explains };
     setBusy(true);
     setErr(null);
     try {
@@ -465,24 +469,22 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
         await p.onSaved(saved);
         return;
       }
-      const was = form.base!;
-      const changed = changedFields(spec, was);
+      const base = form.base!;
+      const changed = changedFields(wireOf(base), spec);
+      const inPatch = (Object.keys(changedFields(base, sent)) as (keyof Fields)[]).filter((k) => k !== "name");
       // The writes go to the rule's name as it is now: someone else may have
-      // renamed it. What to send is still what differs from the form's row.
+      // renamed it.
       let saved = p.rule!;
-      const sent = held();
       // A rename alone, or nothing at all, sends no PATCH.
       await saves.run(async (step) => {
         if (hasChanges(changed)) {
           saved = await step(updateSystemEventRule(saved, changed));
-          // Should the rename fail, a retry starts from what landed, with what
-          // others changed meanwhile, so it does not send their old values.
-          form.base = saved;
-          const landed = fieldsOf(saved);
-          const now = held();
-          load({ ...keepTyped(sent, now, landed), draft: keepTyped(sent.draft, now.draft, landed.draft), name: now.name });
+          form.landed(sent, inPatch);
         }
-        if (to !== was.name) saved = await step(renameSystemEventRule(saved, to));
+        if (to !== base.name) {
+          saved = await step(renameSystemEventRule(saved, to));
+          form.landed(sent, ["name"]);
+        }
       });
       await refresh();
       await p.onSaved(saved);

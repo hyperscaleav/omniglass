@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, untrack, useContext } from "solid-js";
-import { hasChanges } from "../lib/changes";
+import { changedFields, hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { RULE_FIELD_LABELS } from "../lib/rule_words";
 import SeverityOptions from "../components/SeverityOptions";
@@ -86,7 +86,7 @@ import {
   opLabel,
   previewBody,
   readValue,
-  updateBody,
+  changedBody,
   toBuilder,
   toExpression,
   updateEventRule,
@@ -103,7 +103,7 @@ import TierFilter from "../components/TierFilter";
 import type { Chip } from "../lib/predicate";
 import { withBase } from "../lib/base";
 import { createFormSave, whenGone } from "../lib/leave_guard";
-import { followServer, keepTyped } from "../lib/follow_server";
+import { followServer } from "../lib/follow_server";
 import { toast } from "../components/ui/Toast";
 
 // Event rules (Catalog > Event rules, #921): both event rule catalogs on one
@@ -172,6 +172,12 @@ type ApplyTo = "component" | "product" | "none";
 
 const LIST_POLL_MS = 10_000;
 const DETAIL_POLL_MS = 5_000;
+
+const CRITERIA_FIELDS: (keyof RuleDraft)[] = [
+  "sampleKey", "lane", "instance",
+  "fireOp", "fireValue", "fireExpr", "fireKept", "fireBroken",
+  "clearMode", "clearOp", "clearValue", "clearExpr", "clearKept", "clearBroken",
+];
 
 function originBadge(official: boolean): JSX.Element {
   return official
@@ -927,7 +933,10 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   const load = (next: RuleDraft) => setD((s) => { Object.assign(s, { ...next, previewAt: s.previewAt }); });
   const form = followServer({
     row: () => p.rule,
-    draftOf: (r) => ({ ...draftFromRule(r), previewAt: null }),
+    fieldsOf: (r): RuleDraft => ({ ...draftFromRule(r), previewAt: null }),
+    // What the rule watches is one field: an operator, value or expression read
+    // alone would change or hide the one typed beside it.
+    together: CRITERIA_FIELDS,
     draft: () => ({ ...d, previewAt: null }),
     load,
   });
@@ -1113,24 +1122,25 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         p.onSaved(saved);
         return;
       }
-      const was = form.base!;
-      const to = d.name.trim();
-      const body = updateBody(d, was, dataType());
+      const base = form.base!;
+      // The fields as this save took them; what is typed from here on is not in it.
+      const sent: RuleDraft = { ...d, previewAt: null };
+      const to = sent.name.trim();
+      const body = changedBody(sent, base, dataType());
+      const inPatch = (Object.keys(changedFields(base, sent)) as (keyof RuleDraft)[]).filter((k) => k !== "name");
       // The writes go to the rule's name as it is now: someone else may have
-      // renamed it. What to send is still what differs from the form's row.
+      // renamed it.
       let saved = p.rule!;
-      const sent = { ...d };
       // A rename alone, or nothing at all, sends no PATCH.
       await saves.run(async (step) => {
         if (hasChanges(body)) {
           saved = await step(updateEventRule(saved, body));
-          // Should the rename fail, a retry starts from what landed, with what
-          // others changed meanwhile, so it does not send their old values.
-          form.base = saved;
-          const now = { ...d };
-          load({ ...keepTyped(sent, now, draftFromRule(saved)), name: now.name });
+          form.landed(sent, inPatch);
         }
-        if (to !== was.name) saved = await step(renameEventRule(saved, to));
+        if (to !== base.name) {
+          saved = await step(renameEventRule(saved, to));
+          form.landed(sent, ["name"]);
+        }
       });
       await revalidated(EVENT_RULES_KEY);
       p.onSaved(saved);

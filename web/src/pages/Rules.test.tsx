@@ -1298,6 +1298,52 @@ describe("an event rule's edit drawer while the rules are read again (#4239)", (
     expect(label().value).toBe("Still watching");
   });
 
+  it("does not send a field put back after a half save, over another person's value", async () => {
+    const writes: Write[] = [];
+    const h = held();
+    extra = {
+      "PATCH /event-rules/{namespace}/{name}": record(writes, () => ({ ...stale, label: "Still watching", message: "theirs" })),
+      "POST /event-rules/{namespace}/{name}:rename": h.route,
+    };
+    await mount(admin, [reach, hot, stale]);
+    fireEvent.click(screen.getByText("Stale watch"));
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByText("Save rule"));
+    const message = () => screen.getByLabelText("Message") as HTMLInputElement;
+    const was = message().value;
+    fireEvent.input(label(), { target: { value: "Still watching" } });
+    fireEvent.input(screen.getByLabelText("Name"), { target: { value: "reachability-lost" } });
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    fireEvent.input(message(), { target: { value: "mine" } });
+    await new Promise((r) => setTimeout(r, 20));
+    h.answer(reply({ title: "Conflict", status: 409, detail: "an event rule already has that name" }, 409));
+    expect(await screen.findByText(/already has that name/)).toBeTruthy();
+    await current.settle();
+    fireEvent.input(message(), { target: { value: was } });
+    fireEvent.input(screen.getByLabelText("Name"), { target: { value: "stale-watch" } });
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    await waitFor(() => expect(screen.queryByText("Save rule")).toBeNull());
+    expect(writes.filter((w) => w.method === "PATCH")).toHaveLength(1);
+  });
+
+  it("keeps a typed threshold when someone else turns the criterion into an expression", async () => {
+    const writes: Write[] = [];
+    extra = { "PATCH /event-rules/{namespace}/{name}": record(writes, () => hot) };
+    const { server } = await mount(admin, [reach, hot, stale]);
+    fireEvent.click(screen.getByText("Too hot"));
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByText("Save rule"));
+    const value = () => screen.getByDisplayValue("45") as HTMLInputElement;
+    fireEvent.input(screen.getByDisplayValue("40"), { target: { value: "45" } });
+    server.set("/event-rules", { event_rules: [reach, { ...hot, fire_criteria: { expr: "value > 99 || value < 0" } }, stale] });
+    await revalidated(EVENT_RULES_KEY);
+    await server.settle();
+    expect(value()).toBeTruthy();
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0].body).toEqual({ fire_criteria: { op: "gt", value: 45 } });
+  });
+
   it("says the rule was deleted when someone else deletes it while it is edited", async () => {
     const { server } = await openEdit();
     fireEvent.input(label(), { target: { value: "Still watching" } });
