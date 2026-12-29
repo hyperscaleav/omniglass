@@ -416,17 +416,18 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
   const [fireType, setFireType] = createSignal(first.fireType);
   const [clearType, setClearType] = createSignal(first.clearType);
   const [explains, setExplains] = createSignal<string[]>(first.explains);
+  const load = (next: ReturnType<typeof fieldsOf>) => {
+    setName(next.name);
+    setDraft(next.draft);
+    setFireType(next.fireType);
+    setClearType(next.clearType);
+    setExplains(next.explains);
+  };
   const form = followServer({
     row: () => p.rule,
     draftOf: fieldsOf,
     draft: () => ({ name: name(), draft: draft(), fireType: fireType(), clearType: clearType(), explains: explains() }),
-    load: (next) => {
-      setName(next.name);
-      setDraft(next.draft);
-      setFireType(next.fireType);
-      setClearType(next.clearType);
-      setExplains(next.explains);
-    },
+    load,
   });
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
@@ -464,13 +465,19 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
       }
       const was = form.base!;
       const changed = changedFields(spec, was);
-      let saved = was;
+      // The writes go to the rule's name as it is now: someone else may have
+      // renamed it. What to send is still what differs from the form's row.
+      let saved = p.rule!;
       // A rename alone, or nothing at all, sends no PATCH.
       await saves.run(async (step) => {
-        if (hasChanges(changed)) saved = await step(updateSystemEventRule(was, changed));
-        // What landed is what a retry compares with, should the rename fail.
-        form.base = saved;
-        if (to !== was.name) saved = await step(renameSystemEventRule(was, to));
+        if (hasChanges(changed)) {
+          saved = await step(updateSystemEventRule(saved, changed));
+          // Should the rename fail, a retry starts from what landed, with what
+          // others changed meanwhile, so it does not send their old values.
+          form.base = saved;
+          load({ ...fieldsOf(saved), name: to });
+        }
+        if (to !== was.name) saved = await step(renameSystemEventRule(saved, to));
       });
       await refresh();
       await p.onSaved(saved);

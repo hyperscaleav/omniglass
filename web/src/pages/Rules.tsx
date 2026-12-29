@@ -916,11 +916,12 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   );
   // The preview's point is where to look, not part of the rule, so picking one
   // neither counts as typing nor is lost when the rule is read again.
+  const load = (next: RuleDraft) => setD((s) => { Object.assign(s, { ...next, previewAt: s.previewAt }); });
   const form = followServer({
     row: () => p.rule,
     draftOf: (r) => ({ ...draftFromRule(r), previewAt: null }),
     draft: () => ({ ...d, previewAt: null }),
-    load: (next) => setD((s) => { Object.assign(s, { ...next, previewAt: s.previewAt }); }),
+    load,
   });
   const focus = createFieldFocus();
   let formEl: HTMLFormElement | undefined;
@@ -1107,13 +1108,19 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
       const was = form.base!;
       const to = d.name.trim();
       const body = updateBody(d, was, dataType());
-      let saved = was;
+      // The writes go to the rule's name as it is now: someone else may have
+      // renamed it. What to send is still what differs from the form's row.
+      let saved = p.rule!;
       // A rename alone, or nothing at all, sends no PATCH.
       await saves.run(async (step) => {
-        if (hasChanges(body)) saved = await step(updateEventRule(was, body));
-        // What landed is what a retry compares with, should the rename fail.
-        form.base = saved;
-        if (to !== was.name) saved = await step(renameEventRule(was, to));
+        if (hasChanges(body)) {
+          saved = await step(updateEventRule(saved, body));
+          // Should the rename fail, a retry starts from what landed, with what
+          // others changed meanwhile, so it does not send their old values.
+          form.base = saved;
+          load({ ...draftFromRule(saved), name: to, previewAt: null });
+        }
+        if (to !== was.name) saved = await step(renameEventRule(saved, to));
       });
       await revalidated(EVENT_RULES_KEY);
       p.onSaved(saved);

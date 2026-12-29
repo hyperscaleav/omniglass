@@ -374,6 +374,17 @@ describe("a system event rule's edit drawer while the rules are read again (#423
     expect(calls.find((c) => c.method === "PATCH")!.body).toEqual({ label: "Blank screen" });
   });
 
+  it("saves to the new name after someone else renames the rule", async () => {
+    await openEdit();
+    fireEvent.input(label(), { target: { value: "Blank screen" } });
+    await reread(rule({ name: "no-picture-2" }));
+    calls = [];
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
+    expect(JSON.stringify(calls.find((c) => c.method === "PATCH"))).toContain("/system-event-rules/local/no-picture-2");
+    expect(calls.some((c) => c.method === "POST" && JSON.stringify(c).includes(":rename"))).toBe(false);
+  });
+
   it("shows new server data when nothing was typed", async () => {
     await openEdit();
     await reread(rule({ label: "Renamed elsewhere" }));

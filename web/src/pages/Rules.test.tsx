@@ -1281,4 +1281,38 @@ describe("an event rule's edit drawer while the rules are read again (#4239)", (
     await reread({ ...stale, name: "stale-watch-2" });
     expect(label().value).toBe("Still watching");
   });
+
+  it("saves to the new name after someone else renames the rule, and does not rename it back", async () => {
+    const { writes, reread } = await openEdit();
+    fireEvent.input(label(), { target: { value: "Still watching" } });
+    await reread({ ...stale, name: "stale-watch-2" });
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0].url).toMatch(/\/event-rules\/local\/stale-watch-2$/);
+    expect(writes[0].body).toEqual({ label: "Still watching" });
+  });
+
+  it("does not undo another person's change when a refused rename is tried again", async () => {
+    const writes: Write[] = [];
+    extra = {
+      "PATCH /event-rules/{namespace}/{name}": record(writes, () => ({ ...stale, label: "Still watching", description: "changed elsewhere" })),
+      "POST /event-rules/{namespace}/{name}:rename": record(writes, () => reply({ title: "Conflict", status: 409, detail: "an event rule already has that name" }, 409)),
+    };
+    const { server } = await mount(admin, [reach, hot, stale]);
+    fireEvent.click(screen.getByText("Stale watch"));
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByText("Save rule"));
+    fireEvent.input(label(), { target: { value: "Still watching" } });
+    fireEvent.input(screen.getByLabelText("Name"), { target: { value: "reachability-lost" } });
+    // Someone else edits the description, which this person never touched.
+    server.set("/event-rules", { event_rules: [reach, hot, { ...stale, description: "changed elsewhere" }] });
+    await revalidated(EVENT_RULES_KEY);
+    await server.settle();
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    expect(await screen.findByText(/already has that name/)).toBeTruthy();
+    await server.settle();
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    await waitFor(() => expect(writes.filter((w) => w.method === "POST")).toHaveLength(2));
+    expect(writes.filter((w) => w.method === "PATCH")).toHaveLength(1);
+  });
 });

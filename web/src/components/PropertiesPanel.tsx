@@ -165,6 +165,14 @@ export default function PropertiesPanel(
     // Nothing declares or holds it now, so it reads as the owner's own.
     return [...now, ...gone.map((name) => ({ ...seen.get(name)!, from_contract: false, is_set: false, required: false, set_value: undefined, default_value: undefined, source_rule: undefined, source_rule_id: undefined, value_origin: undefined, reconciliation: undefined }))];
   });
+  // The rows a Save has written, which a later Save compares afresh.
+  const written = new Set<string>();
+  // Changed and put back: nothing was typed, so a Save leaves the row alone,
+  // whatever someone else has done to it meanwhile.
+  const putBack = (p: EffectiveProperty) => {
+    const was = seen.get(p.property_type_name);
+    return !!was && !written.has(p.property_type_name) && overridingOf(p) === was.is_set && draftOf(p) === resolvedStr(was);
+  };
   const remember = (p: EffectiveProperty) => {
     if (!seen.has(p.property_type_name)) seen.set(p.property_type_name, { ...p });
   };
@@ -215,6 +223,7 @@ export default function PropertiesPanel(
     if (!isEditing) {
       seen.clear();
       kept.clear();
+      written.clear();
       setOverriding(() => ({}));
       setDrafts(() => ({}));
       setErrs(() => ({}));
@@ -247,17 +256,22 @@ export default function PropertiesPanel(
     setErrs(() => ({}));
     const { kind, name } = owner();
     for (const p of rows()) {
+      if (putBack(p)) continue;
       const on = overridingOf(p);
       const draft = draftOf(p);
       try {
         if (!on || draft.trim() === "") {
           // Inherit: clear a declared value. An unset property is a no-op.
-          if (p.is_set) await step(clearOwnerProperty(kind, name, p.property_type_name));
+          if (p.is_set) {
+            await step(clearOwnerProperty(kind, name, p.property_type_name));
+            written.add(p.property_type_name);
+          }
         } else {
           // Override: set when new or the value changed (the set is idempotent).
           const current = p.is_set ? displayValue(p.set_value) : null;
           if (current === null || draft !== current) {
             await step(setOwnerProperty(kind, name, p.property_type_name, parseInput(p.data_type as ValueType, draft, p.property_type_name)));
+            written.add(p.property_type_name);
           }
         }
       } catch (e) {

@@ -365,6 +365,21 @@ describe("PropertiesPanel while the properties are read again (#4203)", () => {
     expect(writes(server, "PUT").filter((c) => c.path.includes("mount.height_cm"))).toEqual([]);
   });
 
+  it("does not set again a contract value typed and put back that someone else cleared", async () => {
+    const edit = createEditSlot();
+    const { getByDisplayValue, server } = await mount(seed, edit);
+    edit.begin();
+    flush();
+    const input = getByDisplayValue("3840x2160");
+    fireEvent.input(input, { target: { value: "1280x720" } });
+    fireEvent.input(input, { target: { value: "3840x2160" } });
+    server.set("/components/{name}/properties", { component: "disp-1", properties: seed.map((p) => (p.property_type_name === "display.resolution" ? { ...p, is_set: false, set_value: undefined, value: "1920x1080" } : p)) });
+    await revalidated(ownerPropertiesKeys("component", "disp-1"));
+    await server.settle();
+    await edit.save();
+    expect(writes(server, "PUT").filter((c) => c.path.includes("display.resolution"))).toEqual([]);
+  });
+
   it("does not set again a value typed and then put back", async () => {
     const { getByDisplayValue, queryByDisplayValue, server, edit, cleared } = await editing();
     const input = getByDisplayValue("210");
