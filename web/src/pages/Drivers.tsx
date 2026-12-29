@@ -1,4 +1,5 @@
 import { Show, createMemo, createSignal } from "solid-js";
+import { changedFields, hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
@@ -108,10 +109,16 @@ function DriverBladeBody(p: { id: string }): JSX.Element {
 
   // Fill the drafts from the row as it stands; bound below, the slot runs this
   // on entering edit and again on reseed (#748).
+  const fieldsOf = (r?: Driver) => ({
+    label: r?.label ?? "",
+    version: r?.version ?? "",
+  });
+  // The fields as the form opened, which a save compares with (#4182).
+  let opened = fieldsOf();
   const seedDrafts = () => {
-    const r = row();
-    setLabel(r?.label ?? "");
-    setVersion(r?.version ?? "");
+    opened = fieldsOf(row());
+    setLabel(opened.label);
+    setVersion(opened.version);
     setErr(null);
   };
 
@@ -134,10 +141,8 @@ function DriverBladeBody(p: { id: string }): JSX.Element {
     if (!r) return;
     setErr(null);
     try {
-      await updateDriver(r, {
-        label: label(),
-        version: version(),
-      });
+      const changed = changedFields(opened, { label: label(), version: version() });
+      if (hasChanges(changed)) await updateDriver(r, changed);
       await revalidated(driversQuery.key);
     } catch (e) {
       setErr(describeError(e));

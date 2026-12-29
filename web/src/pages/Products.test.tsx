@@ -164,9 +164,9 @@ describe("Products page", () => {
     fireEvent.change(vendor, { target: { value: "" } });
     fireEvent.click(within(blade).getByText("Save"));
     await waitFor(() => expect(sent).toBeTruthy());
-    // Both pickers read None now (Acme Panel never had a driver), and both ride
-    // as the clear rather than being left out of the body.
-    expect(sent).toMatchObject({ vendor_id: "", driver_id: "" });
+    // The emptied vendor rides as the clear. The driver was never set, so it is
+    // not a change and does not ride (#4182).
+    expect(sent).toEqual({ vendor_id: "" });
   });
 
   it("sends a chosen vendor by its uuid, the one row it names", async () => {

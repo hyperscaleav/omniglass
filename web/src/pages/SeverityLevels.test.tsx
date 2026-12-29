@@ -276,3 +276,15 @@ describe("Severity levels page", () => {
     expect(await within(b).findByText(/still names this severity level/)).toBeTruthy();
   });
 });
+
+describe("saving a severity level (#4182)", () => {
+  it("sends nothing when nothing changed", async () => {
+    const { server } = await mount();
+    openLevel("major");
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByLabelText("Label"));
+    fireEvent.click(screen.getByText("Save level").closest("button")!);
+    await server.settle();
+    expect(writesOf(server)).toEqual([]);
+  });
+});

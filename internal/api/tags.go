@@ -84,9 +84,9 @@ type updateTagInput struct {
 	Name string `path:"name" doc:"The tag key"`
 	Body struct {
 		Label         *string  `json:"label,omitempty" maxLength:"200" doc:"A new label; an empty string clears it, and the surface falls back to the name. Omit to leave it alone"`
-		AppliesTo     []string `json:"applies_to,omitempty" doc:"Entity kinds this key may bind to; omit for universal"`
-		Propagates    *bool    `json:"propagates,omitempty" doc:"Whether bindings cascade to descendants; defaults true"`
-		AllowedValues []string `json:"allowed_values,omitempty" doc:"The value enum a bound value must belong to; omit for free text"`
+		AppliesTo     []string `json:"applies_to,omitempty" doc:"Entity kinds this key may bind to; an empty list makes it universal; omit to leave unchanged"`
+		Propagates    *bool    `json:"propagates,omitempty" doc:"Whether bindings cascade to descendants; omit to leave unchanged"`
+		AllowedValues []string `json:"allowed_values,omitempty" doc:"The value enum a bound value must belong to; an empty list makes it free text; omit to leave unchanged"`
 	}
 }
 
@@ -189,12 +189,12 @@ func registerTagRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodPatch,
 		Path:        "/tags/{name}",
 		Summary:     "Update a tag key",
-		Description: "Replaces a key's governance fields (applies_to, propagates) and patches its label; the name is fixed. Gated by tag:update.",
+		Description: "Patches a key's label and governance fields; the name is fixed. The fields present in the body change and the rest are left alone; an empty list or string clears. Gated by tag:update.",
 	}, "tag", "update"), func(ctx context.Context, in *updateTagInput) (*tagOutput, error) {
 		t, err := gw.UpdateTag(ctx, actorID(ctx), in.Name, storage.TagPatch{
 			Label:         in.Body.Label,
 			AppliesTo:     in.Body.AppliesTo,
-			Propagates:    propagatesOr(in.Body.Propagates),
+			Propagates:    in.Body.Propagates,
 			AllowedValues: in.Body.AllowedValues,
 		}, a.scopeFor(ctx, "tag", "update"))
 		if err != nil {

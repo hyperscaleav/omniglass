@@ -111,14 +111,14 @@ Update a tag key
 omniglass tag update <name> [flags]
 ```
 
-Replaces a key's governance fields (applies_to, propagates) and patches its label; the name is fixed. Gated by tag:update. tag:update counts only from a grant over the whole install.
+Patches a key's label and governance fields; the name is fixed. The fields present in the body change and the rest are left alone; an empty list or string clears. Gated by tag:update. tag:update counts only from a grant over the whole install.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--allowed-values` | string | (none) | The value enum a bound value must belong to; omit for free text (a JSON array) |
-| `--applies-to` | string | (none) | Entity kinds this key may bind to; omit for universal (a JSON array) |
+| `--allowed-values` | string | (none) | The value enum a bound value must belong to; an empty list makes it free text; omit to leave unchanged (a JSON array) |
+| `--applies-to` | string | (none) | Entity kinds this key may bind to; an empty list makes it universal; omit to leave unchanged (a JSON array) |
 | `--label` | string | (none) | A new label; an empty string clears it, and the surface falls back to the name. Omit to leave it alone |
-| `--propagates` | bool | `false` | Whether bindings cascade to descendants; defaults true |
+| `--propagates` | bool | `false` | Whether bindings cascade to descendants; omit to leave unchanged |
 
 Example:
 

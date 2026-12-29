@@ -48,7 +48,7 @@ func TestDeletedOutpostLeavesTheSimulatorRegistry(t *testing.T) {
 			t.Fatal(err)
 		}
 		ids[n] = created.ID
-		if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &comp, Outpost: &outpost,
+		if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 			Params: []byte(`{"target":"127.60.0.` + string(rune('1'+i)) + `:51325"}`)}, all); err != nil {
 			t.Fatal(err)
 		}

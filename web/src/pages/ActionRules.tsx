@@ -1,4 +1,5 @@
 import { For, Show, createContext, createMemo, createSignal, useContext } from "solid-js";
+import { hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
@@ -313,7 +314,9 @@ function ActionRuleBladeBody(p: { name: string }): JSX.Element {
 export function ActionRuleForm(p: { mode: "create" | "edit"; rule?: ActionRule; onSaved: (r: ActionRule) => void }): JSX.Element {
   const me = useMe();
   const editing = p.mode === "edit";
-  const start: ActionRuleDraft = p.rule ? actionRuleDraftFrom(p.rule) : emptyActionRuleDraft();
+  // The rule as the drawer opened on it, which a save compares with (#4182).
+  const opened = p.rule;
+  const start: ActionRuleDraft = opened ? actionRuleDraftFrom(opened) : emptyActionRuleDraft();
   const ident = createIdentity({ display: start.label, name: p.rule?.name });
   const [description, setDescription] = createSignal(start.description);
   const [on, setOn] = createSignal<Transition[]>(start.on);
@@ -372,11 +375,13 @@ export function ActionRuleForm(p: { mode: "create" | "edit"; rule?: ActionRule; 
     setFormErr(null);
     setWhenRefused(null);
     try {
-      const saved = editing
-        ? await updateActionRule(p.rule!, updateActionRuleBody(draft(), p.rule!))
-        : await createActionRule(createActionRuleBody(draft()));
+      let saved = opened;
+      if (editing) {
+        const body = updateActionRuleBody(draft(), opened!);
+        if (hasChanges(body)) saved = await updateActionRule(opened!, body);
+      } else saved = await createActionRule(createActionRuleBody(draft()));
       await revalidated(actionRulesQuery.key);
-      p.onSaved(saved);
+      p.onSaved(saved!);
     } catch (e) {
       const w = whenError(e);
       if (w) setWhenRefused(w);

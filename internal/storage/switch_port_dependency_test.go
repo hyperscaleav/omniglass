@@ -49,7 +49,7 @@ func newSwitchRig(t *testing.T) *switchRig {
 		t.Fatal(err)
 	}
 	drv, comp, outpost := "gantry-poe-snmp", "sw-r", f.outpost
-	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost,
+	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.20.9.40", "community": "sw-r-community"}, SecretRead: all, SecretBind: all, CanAdmin: true}, all)
 	if err != nil {
 		t.Fatalf("attach gantry-poe-snmp: %v", err)

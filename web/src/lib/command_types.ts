@@ -57,13 +57,15 @@ export type SettleWindowDraft = {
 // settlement at all, so leaving it blank is the whole answer and the server's own
 // default (0) supplies it. Zero is never refused: ADR-0108 makes it a statement of
 // intent ("judge it now"), and `reboot` ships that shape.
-export function readSettleWindow(typed: string, targeted: boolean): SettleWindowDraft {
+export function readSettleWindow(typed: string, targeted: boolean, stored = false): SettleWindowDraft {
   const t = typed.trim();
   if (t === "") {
     return {
       error: targeted
         ? "A settleable command type needs a settle window: the seconds the device is given to actuate, or 0 to judge it at the moment of issue."
-        : null,
+        // A stored window is never absent, so emptying one is not an edit that can
+        // be sent; an empty number box also reads this way for text that is no number.
+        : stored ? "Type a settle window of 0 or more seconds." : null,
       note: null,
     };
   }

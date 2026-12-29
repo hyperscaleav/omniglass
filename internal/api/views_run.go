@@ -79,7 +79,7 @@ type viewFilterBody struct {
 
 type viewBindingBody struct {
 	Primitive     string          `json:"primitive" enum:"metric,property,event,log" doc:"The primitive read: metric and property answer one series per entity, key and instance; event and log answer rows, newest first, a page at a time"`
-	Kind          string          `json:"kind" enum:"component,system" doc:"The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope. Log lines belong to components"`
+	Kind          string          `json:"kind" enum:"component,system" doc:"The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope."`
 	Refs          []string        `json:"refs,omitempty" maxItems:"200" doc:"Literal entities, by name, uuid or dotted address. One outside the caller's scope is the same 404 as one that does not exist. Unset, the binding selects every visible entity of the kind that filter keeps"`
 	Filter        *viewFilterBody `json:"filter,omitempty" doc:"Narrows a kind selector; refused beside refs"`
 	Keys          []string        `json:"keys,omitempty" maxItems:"50" doc:"The metric, property or event type names read. Required for metric and property; unset on an event binding reads every type; refused on a log binding"`
@@ -155,9 +155,6 @@ func toViewBinding(in viewBindingBody) (storage.ViewBinding, error) {
 		}
 	}
 	if b.Primitive == tail.LaneLog {
-		if b.Kind != "component" {
-			return b, bindingErr("log lines belong to components")
-		}
 		if len(in.Keys) > 0 {
 			return b, bindingErr("a log binding has no keys; narrow it with severity and source")
 		}
@@ -313,7 +310,7 @@ type viewEventBody struct {
 }
 
 type viewLogBody struct {
-	Entity        string                 `json:"entity" doc:"The writing component's uuid"`
+	Entity        string                 `json:"entity" doc:"The uuid of the component or system the line is about"`
 	ID            int64                  `json:"id"`
 	TS            time.Time              `json:"ts" doc:"The time the line carried, else its arrival"`
 	ReceivedAt    *time.Time             `json:"received_at,omitempty" doc:"When the server received the line, the order the read pages in"`
@@ -325,8 +322,8 @@ type viewLogBody struct {
 	Attributes    json.RawMessage        `json:"attributes,omitempty"`
 	Labels        json.RawMessage        `json:"labels,omitempty" doc:"History rows only"`
 	CorrelationID string                 `json:"correlation_id,omitempty" doc:"History rows only"`
-	ManagedBy     *upstreamComponentBody `json:"managed_by,omitempty" doc:"The component that manages the writer and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line the component reported itself, and when scheduled_by is set"`
-	ScheduledBy   *upstreamComponentBody `json:"scheduled_by,omitempty" doc:"The component that schedules the writer and the line came through (#3739), named as managed_by names its component. Absent otherwise"`
+	ManagedBy     *upstreamComponentBody `json:"managed_by,omitempty" doc:"The component that manages what the line is about and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line a component reported itself, and when scheduled_by is set"`
+	ScheduledBy   *upstreamComponentBody `json:"scheduled_by,omitempty" doc:"The component that schedules what the line is about and the line came through (#3739), named as managed_by names its component. Absent otherwise"`
 	// upstreamID is the upstream component's id as the store kept it;
 	// fillViewUpstreams turns it into ManagedBy or ScheduledBy.
 	upstreamID string

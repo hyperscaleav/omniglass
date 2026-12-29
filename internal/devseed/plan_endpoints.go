@@ -143,7 +143,7 @@ func seedPlanEndpoints(ctx context.Context, gw storage.Gateway, actorID string, 
 		}
 		created++
 		outpost := opts.pinOf(rows.Components[e.Comp])
-		spec := storage.EndpointSpec{Component: &comp, Outpost: outpost, SecretRead: all, SecretBind: all, CanAdmin: true}
+		spec := storage.EndpointSpec{Component: &comp, Outpost: outpost, Choice: storage.AnyOutpost, SecretRead: all, SecretBind: all, CanAdmin: true}
 		if e.Driver != "" {
 			drv := e.Driver
 			if in != nil && in.done == nil {
@@ -223,7 +223,7 @@ func bindSiteOutposts(ctx context.Context, gw storage.Gateway, actorID string, p
 		if outpost == nil || have[site.Name] {
 			continue
 		}
-		if _, err := gw.SetOutpostBinding(ctx, actorID, "location", site.Name, outpost, all, all, false, storage.SecretUse{Read: all, Bind: all, CanAdmin: true}); err != nil {
+		if _, err := gw.SetOutpostBinding(ctx, actorID, "location", site.Name, outpost, storage.AnyOutpost, all, all, false, storage.SecretUse{Read: all, Bind: all, CanAdmin: true}); err != nil {
 			return fmt.Errorf("devseed: bind %s to %s: %w", site.Name, *outpost, err)
 		}
 	}

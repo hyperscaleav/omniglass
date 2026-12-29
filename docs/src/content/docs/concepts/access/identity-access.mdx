@@ -360,6 +360,32 @@ grant would earn.
 
 The modify actions stay on their own tier, and the schema refuses a `group` scope.
 
+### Which outposts you may choose
+
+An outpost dials devices from where it stands, so naming one on a write is held to your scope too
+([ADR-4190](/developer/architecture/decisions/adr-4190/)). You may choose:
+
+- **Any outpost**, if your `outpost:read` is fleet-wide.
+- **An outpost that already serves a location or component you can read**, if it is not.
+
+An outpost serves a location or a component when that is where
+[placement](/concepts/collection/outposts/#where-an-endpoint-is-collected) sends it today: its own
+binding, the nearest one above it, or the platform's. It also serves a component that has an endpoint
+pinned to it. A binding that a nearer one covers does not count.
+
+Any other name gets the same answer as an outpost that does not exist: a 422, "outpost not found". The
+check runs before anything is saved, so choosing an outpost is never what makes it count.
+
+One check in the Storage Gateway (`chooseOutpost`) covers every write that takes an outpost this way:
+creating or editing an endpoint, creating one system or many with their components, and binding an outpost to a location,
+a component or the platform. Three changes need no check: saving an endpoint or a binding with the outpost it already
+has, taking a pin or a binding off, and choosing the server. A driver preview and adding a simulated component or system
+through an outpost ask for more, a fleet-wide `outpost:read`.
+
+**A new location may have no outpost yet.** If no outpost serves any location or component you can read, there is none you
+can choose. Ask someone whose role covers the whole fleet to bind the first one to your location. After that you can
+choose it for anything there.
+
 ### Install-wide authority is not fleet scope
 
 The [cascade](/concepts/values/cascade/)'s least-specific tier is `platform`, the value for the whole

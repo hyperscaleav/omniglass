@@ -131,14 +131,6 @@ export type UpdateLocationType = {
   name_rule?: NameRule;
 };
 
-// LOCATION_TYPE_PATCH_FIELDS is every field the blade writes, in the order the
-// server lists them (storage.LocationTypePatchFields, minus label_rule, which
-// this surface does not edit). The blade names all of them in update_mask on the
-// one write that CLEARS the rule: the mask governs the whole write, so a mask
-// naming name_rule alone would silently drop the label and icon edited
-// beside it.
-export const LOCATION_TYPE_PATCH_FIELDS = ["label", "icon", "allowed_parent_types", "name_rule"] as const;
-
 export async function updateLocationType(ref: CatalogIdRef, body: UpdateLocationType): Promise<void> {
   const { error } = await api.PATCH("/location-types/{namespace}/{id}", { params: { path: { namespace: ref.namespace, id: ref.id } }, body });
   if (error) throw error;

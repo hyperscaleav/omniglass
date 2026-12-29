@@ -1,4 +1,5 @@
 import { createIdentity, entityLabel } from "../lib/entities";
+import { changedFields, hasChanges } from "../lib/changes";
 import { For, Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
@@ -124,10 +125,16 @@ function PropertyBladeBody(p: { name: string }): JSX.Element {
 
   // Fill the drafts from the row as it stands; bound below, the slot runs this
   // on entering edit and again on reseed (#748).
+  const fieldsOf = (r?: PropertyRow) => ({
+    label: r?.label ?? "",
+    description: r?.description ?? "",
+  });
+  // The fields as the form opened, which a save compares with (#4182).
+  let opened = fieldsOf();
   const seedDrafts = () => {
-    const r = row();
-    setLabel(r?.label ?? "");
-    setDescription(r?.description ?? "");
+    opened = fieldsOf(row());
+    setLabel(opened.label);
+    setDescription(opened.description);
     setErr(null);
   };
 
@@ -150,7 +157,8 @@ function PropertyBladeBody(p: { name: string }): JSX.Element {
     if (!r) return;
     setErr(null);
     try {
-      await updateProperty(r, { label: label(), description: description() });
+      const changed = changedFields(opened, { label: label(), description: description() });
+      if (hasChanges(changed)) await updateProperty(r, changed);
       await revalidated(propertiesQuery.key);
     } catch (e) {
       setErr(describeError(e));

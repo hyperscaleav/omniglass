@@ -95,7 +95,7 @@ func newTableFixtureSpec(t *testing.T, spec []byte) *tableFixture {
 		t.Fatalf("create a driver reading a port table: %v", err)
 	}
 	drv, node, comp := "port-table", "edge-t", f.comp
-	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &node,
+	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &node, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.0.0.1"}}, all); err != nil {
 		t.Fatalf("attach: %v", err)
 	}

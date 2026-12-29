@@ -33,7 +33,7 @@ func TestTheInstanceCapHoldsAcrossTwoBatchesLandingAtOnce(t *testing.T) {
 		t.Fatalf("create the https driver: %v", err)
 	}
 	name, node, c := "rack-table-tls", "edge-u", "rack-t"
-	if _, err := r.gw.CreateEndpoint(r.ctx, "", storage.EndpointSpec{Driver: &name, Component: &c, Outpost: &node,
+	if _, err := r.gw.CreateEndpoint(r.ctx, "", storage.EndpointSpec{Driver: &name, Component: &c, Outpost: &node, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.0.0.2"}}, all); err != nil {
 		t.Fatalf("attach the second outpost's endpoint: %v", err)
 	}

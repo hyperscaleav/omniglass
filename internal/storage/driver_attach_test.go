@@ -440,7 +440,7 @@ func TestOutpostWorklistDeliversSecretInputs(t *testing.T) {
 	}
 	comp, drv, outpost := "amp-3", "snmp-scalar", "edge-3"
 	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-		Driver: &drv, Component: &comp, Outpost: &outpost,
+		Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Inputs:     map[string]string{"host": "10.20.4.40", "community": "lab-community"},
 		SecretRead: all, SecretBind: all, CanAdmin: true,
 	}, all); err != nil {
@@ -516,7 +516,7 @@ func TestOutpostWorklistPropagatesUnsealFailure(t *testing.T) {
 	}
 	comp, drv, outpost := "amp-3", "snmp-scalar", "edge-3"
 	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-		Driver: &drv, Component: &comp, Outpost: &outpost,
+		Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Inputs:     map[string]string{"host": "10.20.4.40", "community": "lab-community"},
 		SecretRead: all, SecretBind: all, CanAdmin: true,
 	}, all); err != nil {
@@ -572,7 +572,7 @@ func TestCommandWireDelivery(t *testing.T) {
 	}
 	comp, drv, outpost := "switcher-9", "line-proto", "edge-9"
 	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-		Driver: &drv, Component: &comp, Outpost: &outpost,
+		Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.20.4.50"},
 	}, all); err != nil {
 		t.Fatalf("attach: %v", err)
@@ -701,7 +701,7 @@ func TestCommandWireDelivery(t *testing.T) {
 	}
 	ffComp, ffDrv := "switcher-ff", "ff-proto"
 	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-		Driver: &ffDrv, Component: &ffComp, Outpost: &outpost, Inputs: map[string]string{"host": "10.20.4.51"},
+		Driver: &ffDrv, Component: &ffComp, Outpost: &outpost, Choice: storage.AnyOutpost, Inputs: map[string]string{"host": "10.20.4.51"},
 	}, all); err != nil {
 		t.Fatalf("attach: %v", err)
 	}
@@ -759,7 +759,7 @@ func TestCommandWireDelivery(t *testing.T) {
 	attach := func(comp, drv, outpost string) string {
 		t.Helper()
 		ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-			Driver: &drv, Component: &comp, Outpost: &outpost, Inputs: map[string]string{"host": "10.20.4.51"},
+			Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost, Inputs: map[string]string{"host": "10.20.4.51"},
 		}, all)
 		if err != nil {
 			t.Fatalf("attach %s to %s on %s: %v", drv, comp, outpost, err)

@@ -1182,3 +1182,16 @@ describe("the rule form, found and explained (#2432)", () => {
     expect(link.getAttribute("href")).toBe("/alarms?state=active&rule=reachability-lost");
   });
 });
+
+describe("saving an event rule (#4182)", () => {
+  it("sends nothing when nothing changed", async () => {
+    const writes = catchWrites();
+    await mount();
+    fireEvent.click(screen.getByText("Too hot"));
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByLabelText("Clears"));
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    await blade();
+    expect(writes).toEqual([]);
+  });
+});

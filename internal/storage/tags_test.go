@@ -79,7 +79,7 @@ func TestTagCatalogCRUD(t *testing.T) {
 	}
 
 	// Update the governance fields; the name is fixed.
-	upd, err := gw.UpdateTag(ctx, "", "category", storage.TagPatch{AppliesTo: []string{"component", "system"}, Propagates: false}, all)
+	upd, err := gw.UpdateTag(ctx, "", "category", storage.TagPatch{AppliesTo: []string{"component", "system"}, Propagates: new(false)}, all)
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}

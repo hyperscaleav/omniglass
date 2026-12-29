@@ -37,6 +37,14 @@ func toPlacementBody(p *storage.Placement) *placementBody {
 	return &placementBody{Outpost: p.Outpost, OutpostID: p.OutpostID, Source: p.SourceKind, SourceID: p.SourceID, SourceName: p.SourceName, SourceLabel: p.SourceLabel}
 }
 
+// outpostChoice is which outposts the caller may name when a write takes one
+// (ADR-4190): any with a fleet-wide outpost:read, else one that serves a
+// location or a component they can open.
+func (a *authenticator) outpostChoice(ctx context.Context) storage.OutpostChoice {
+	return storage.OutpostChoice{Outposts: a.scopeFor(ctx, "outpost", "read"), Locations: a.scopeFor(ctx, "location", "read"),
+		Components: a.scopeFor(ctx, "component", "read")}
+}
+
 // placementRelated is the owners a placement names, for the read check that
 // hides one the caller may not open.
 func placementRelated(ps ...*placementBody) []relatedRef {
@@ -96,7 +104,7 @@ type listOutpostBindingsOutput struct {
 // called "server": the CLI already takes a global --server for the server's
 // address.
 type setOutpostBindingBody struct {
-	Outpost        *string `json:"outpost,omitempty" doc:"The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both"`
+	Outpost        *string `json:"outpost,omitempty" doc:"The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read"`
 	ServerCollects bool    `json:"server_collects,omitempty" doc:"true makes the server collect under this owner, whatever is bound above. Give this or outpost, not both"`
 }
 
@@ -176,13 +184,13 @@ func registerOutpostBindingRoutes(api huma.API, a *authenticator, gw storage.Gat
 		Method:      http.MethodPut,
 		Path:        "/locations/{name}/outpost-binding",
 		Summary:     "Set a location's outpost",
-		Description: "Sets the outpost that collects every unpinned endpoint on the components placed at this location and below it, unless a deeper location or a component binds another. One binding per location: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by location:update; the read and update scopes drive the 404 versus 403 split.",
+		Description: "Sets the outpost that collects every unpinned endpoint on the components placed at this location and below it, unless a deeper location or a component binds another. One binding per location: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. An outpost the caller may not choose answers as one that does not exist, a 422: without a fleet-wide outpost:read, choose one that already serves a location or component you can read. Gated by location:update; the read and update scopes drive the 404 versus 403 split.",
 	}, "location", "update"), func(ctx context.Context, in *setLocationBindingInput) (*outpostBindingOutput, error) {
 		outpost, err := in.Body.outpost()
 		if err != nil {
 			return nil, err
 		}
-		b, err := gw.SetOutpostBinding(ctx, actorID(ctx), "location", in.Name, outpost,
+		b, err := gw.SetOutpostBinding(ctx, actorID(ctx), "location", in.Name, outpost, a.outpostChoice(ctx),
 			a.scopeFor(ctx, "location", "read"), a.scopeFor(ctx, "location", "update"), false, a.secretBind(ctx))
 		if err != nil {
 			return nil, mapOutpostBindingErr(err)
@@ -210,13 +218,13 @@ func registerOutpostBindingRoutes(api huma.API, a *authenticator, gw storage.Gat
 		Method:      http.MethodPut,
 		Path:        "/components/{name}/outpost-binding",
 		Summary:     "Set a component's outpost",
-		Description: "Sets the outpost that collects every unpinned endpoint on this component and on the components below it in the component tree, ahead of any location or platform binding. One binding per component: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by component:update; the read and update scopes drive the 404 versus 403 split.",
+		Description: "Sets the outpost that collects every unpinned endpoint on this component and on the components below it in the component tree, ahead of any location or platform binding. One binding per component: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. An outpost the caller may not choose answers as one that does not exist, a 422: without a fleet-wide outpost:read, choose one that already serves a location or component you can read. Gated by component:update; the read and update scopes drive the 404 versus 403 split.",
 	}, "component", "update"), func(ctx context.Context, in *setComponentBindingInput) (*outpostBindingOutput, error) {
 		outpost, err := in.Body.outpost()
 		if err != nil {
 			return nil, err
 		}
-		b, err := gw.SetOutpostBinding(ctx, actorID(ctx), "component", in.Name, outpost,
+		b, err := gw.SetOutpostBinding(ctx, actorID(ctx), "component", in.Name, outpost, a.outpostChoice(ctx),
 			a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "update"), false, a.secretBind(ctx))
 		if err != nil {
 			return nil, mapOutpostBindingErr(err)
@@ -244,13 +252,13 @@ func registerOutpostBindingRoutes(api huma.API, a *authenticator, gw storage.Gat
 		Method:      http.MethodPut,
 		Path:        "/platform/outpost-binding",
 		Summary:     "Set the platform's outpost",
-		Description: "Sets the outpost that collects every unpinned endpoint no location or component binds: the floor of placement. One binding for the platform: this creates it or changes it. server_collects true makes the server collect, which is also what an install with no binding does. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it.",
+		Description: "Sets the outpost that collects every unpinned endpoint no location or component binds: the floor of placement. One binding for the platform: this creates it or changes it. server_collects true makes the server collect, which is also what an install with no binding does. An outpost the caller may not choose answers as one that does not exist, a 422: without a fleet-wide outpost:read, choose one that already serves a location or component you can read. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it.",
 	}, "platform", "update"), func(ctx context.Context, in *setPlatformBindingInput) (*outpostBindingOutput, error) {
 		outpost, err := in.Body.outpost()
 		if err != nil {
 			return nil, err
 		}
-		b, err := gw.SetOutpostBinding(ctx, actorID(ctx), "platform", "", outpost, scope.Set{}, scope.Set{}, a.canPlatform(ctx, "update"), a.secretBind(ctx))
+		b, err := gw.SetOutpostBinding(ctx, actorID(ctx), "platform", "", outpost, a.outpostChoice(ctx), scope.Set{}, scope.Set{}, a.canPlatform(ctx, "update"), a.secretBind(ctx))
 		if err != nil {
 			return nil, mapOutpostBindingErr(err)
 		}

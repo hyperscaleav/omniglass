@@ -312,6 +312,8 @@ type EndpointSpec struct {
 	// SimulationUpdate is the caller's simulation:update, which decides with the
 	// create scope what simulated address the endpoint may be aimed at (simReach).
 	SimulationUpdate scope.Set
+	// Choice decides which outposts the caller may name as Outpost.
+	Choice OutpostChoice
 	// SimAddressPlanned says the simulated address was picked as a free one, so
 	// the create is refused when another component uses it by the time it lands.
 	SimAddressPlanned bool
@@ -348,6 +350,9 @@ type EndpointPatch struct {
 	CanAdmin               bool
 	// SimulationUpdate is the caller's simulation:update, as on EndpointSpec.
 	SimulationUpdate scope.Set
+	// Choice decides which outposts the caller may name as Outpost. The one the
+	// endpoint is pinned to already is no new choice.
+	Choice OutpostChoice
 }
 
 // endpointCols is the bare select list (scan order), for the un-aliased
@@ -441,27 +446,6 @@ func endpointComponentID(ctx context.Context, q querier, ref *string, read, crea
 		return nil, err
 	}
 	return &c.ID, nil
-}
-
-// endpointOutpostID resolves an optional outpost reference (a name or a user id)
-// to the user id the placement arc stores. An unknown outpost is
-// ErrOutpostNotFound, so an unassignable placement fails loudly.
-func endpointOutpostID(ctx context.Context, q querier, ref *string) (*string, error) {
-	if ref == nil {
-		return nil, nil
-	}
-	col := "name"
-	if isUUID(*ref) {
-		col = "user_id"
-	}
-	var pid string
-	if err := q.QueryRow(ctx, `select user_id from outpost where `+col+` = $1`, *ref).Scan(&pid); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, ErrOutpostNotFound
-		}
-		return nil, fmt.Errorf("storage: resolve outpost %q: %w", *ref, err)
-	}
-	return &pid, nil
 }
 
 // loadEndpoint reads one endpoint by id with no scope check; callers layer
@@ -628,7 +612,7 @@ func (p *PG) createEndpointTx(ctx context.Context, tx pgx.Tx, actorID string, sp
 		inputs = plan.inputs
 		driverID = &plan.driverID
 	}
-	outpostID, err := endpointOutpostID(ctx, tx, spec.Outpost)
+	outpostID, err := chooseOutpost(ctx, tx, spec.Outpost, nil, spec.Choice)
 	if err != nil {
 		return nil, err
 	}
@@ -790,7 +774,7 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 	var outpostID *string
 	if !clearPin {
 		var err error
-		if outpostID, err = endpointOutpostID(ctx, tx, patch.Outpost); err != nil {
+		if outpostID, err = chooseOutpost(ctx, tx, patch.Outpost, before.OutpostID, patch.Choice); err != nil {
 			return nil, err
 		}
 	}

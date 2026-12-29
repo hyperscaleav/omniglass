@@ -399,17 +399,10 @@ describe("ComponentTypes page", () => {
     fireEvent.input(stemInput, { target: { value: "ceiling-mic" } });
     fireEvent.click(within(blade).getByText("Save"));
     await waitFor(() => expect(sentBody()).toBeTruthy());
-    expect(sentBody()).toMatchObject({ stem: "ceiling-mic" });
-    expect(sentBody()).not.toHaveProperty("parent_id");
-    // An empty box rides as the three-state string sentinel "" (#716), which
-    // is the wire's spelling of "this node declares no fact of its own": the
-    // patch routes all three through a CASE where "" clears to NULL, so the
-    // inheritance walk resumes at the nearest ancestor. This INVERTS what #677
-    // asserted here (an inherited fact rode as OMITTED, because the coalescing
-    // patch would otherwise have written a real empty value and stopped the
-    // walk). Ceiling Microphone carries no icon and no abbrev of its own, so
-    // those two are the empty-box case.
-    expect(sentBody()).toMatchObject({ icon: "", abbrev: "" });
+    // Only the typed box rides (#4182). Ceiling Microphone carries no icon or
+    // abbrev of its own, and boxes left empty are not changes, so neither is
+    // written: the node goes on inheriting them.
+    expect(sentBody()).toEqual({ stem: "ceiling-mic" });
   });
 
   // The clearing move #716 exists for, and the one the console could not spell
@@ -440,7 +433,7 @@ describe("ComponentTypes page", () => {
   // box now rides as the sentinel rather than being dropped. It is a no-op
   // against a column already NULL, and it is the same body a clear sends, which
   // is the point: the console has one spelling for an empty box.
-  it("edits a custom child that has no stem of its own, sending the sentinel", async () => {
+  it("edits a custom child that has no stem of its own without writing one", async () => {
     const { server } = await mount(admin, { "PATCH /component-types/{namespace}/{id}": {} });
     const sentBody = () => server.calls.find((c) => c.method === "PATCH")?.body;
     fireEvent.click(screen.getByText("Ceiling Microphone"));
@@ -453,7 +446,7 @@ describe("ComponentTypes page", () => {
     fireEvent.input(within(blade).getByLabelText("Label") as HTMLInputElement, { target: { value: "Ceiling Mic" } });
     fireEvent.click(within(blade).getByText("Save"));
     await waitFor(() => expect(sentBody()).toBeTruthy());
-    expect(sentBody()).toMatchObject({ label: "Ceiling Mic", stem: "" });
+    expect(sentBody()).toEqual({ label: "Ceiling Mic" });
   });
   // #716's console half: an emptied box has to say what it just fell back to.
   //

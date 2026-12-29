@@ -78,7 +78,7 @@ func TestTaskDerivedScope(t *testing.T) {
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "edge-1"}, all, all); err != nil {
 		t.Fatalf("create outpost: %v", err)
 	}
-	if _, err := gw.UpdateEndpoint(ctx, "", ifA.ID, storage.EndpointPatch{Outpost: strptr("edge-1")}, all, all); err != nil {
+	if _, err := gw.UpdateEndpoint(ctx, "", ifA.ID, storage.EndpointPatch{Outpost: strptr("edge-1"), Choice: storage.AnyOutpost}, all, all); err != nil {
 		t.Fatalf("place interface on edge-1: %v", err)
 	}
 	placed, err := gw.GetTask(ctx, taskA.ID, all)

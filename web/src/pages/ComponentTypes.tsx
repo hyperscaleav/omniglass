@@ -1,4 +1,5 @@
 import { Show, createEffect, createMemo, createSignal } from "solid-js";
+import { changedFields, hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { Dynamic } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
@@ -194,12 +195,16 @@ function ComponentTypeBladeBody(p: { id: string }): JSX.Element {
   // the way into edit AND `restoreType` can ask for it again by name: restore
   // replaces the row underneath an open editor, and drafts seeded once would go
   // on holding the fork the operator just discarded (#741).
+  const fieldsOf = (r?: ComponentType) => ({ label: r?.label ?? "", stem: r?.stem ?? "", abbrev: r?.abbrev ?? "", icon: r?.icon ?? "" });
+  const trimmed = (f: ReturnType<typeof fieldsOf>) => ({ label: f.label, stem: f.stem.trim(), abbrev: f.abbrev.trim(), icon: f.icon.trim() });
+  // The fields as the form opened, which a save compares with (#4182).
+  let opened = fieldsOf();
   function seedDrafts() {
-    const r = row();
-    setLabel(r?.label ?? "");
-    setStem(r?.stem ?? "");
-    setAbbrev(r?.abbrev ?? "");
-    setIcon(r?.icon ?? "");
+    opened = fieldsOf(row());
+    setLabel(opened.label);
+    setStem(opened.stem);
+    setAbbrev(opened.abbrev);
+    setIcon(opened.icon);
     setErr(null);
   }
 
@@ -261,12 +266,8 @@ function ComponentTypeBladeBody(p: { id: string }): JSX.Element {
       //
       // Emptying a ROOT type's stem is refused (422), since a root has no
       // ancestor to inherit one from; the message lands in the blade's alert.
-      await updateComponentType(r, {
-        label: label(),
-        stem: stem().trim(),
-        abbrev: abbrev().trim(),
-        icon: icon().trim(),
-      });
+      const changed = changedFields(trimmed(opened), trimmed({ label: label(), stem: stem(), abbrev: abbrev(), icon: icon() }));
+      if (hasChanges(changed)) await updateComponentType(r, changed);
       await revalidated(componentTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));

@@ -281,16 +281,9 @@ describe("SystemTypes page", async () => {
     fireEvent.input(within(blade).getByLabelText("Abbrev") as HTMLInputElement, { target: { value: "lb" } });
     fireEvent.click(within(blade).getByText("Save"));
     await waitFor(() => expect(sent).toBeTruthy());
-    expect(sent).toMatchObject({ abbrev: "lb" });
-    expect(sent).not.toHaveProperty("parent_id");
-    // An empty box rides as the three-state string sentinel "" (#716), the
-    // wire's spelling of "this node declares no fact of its own": the patch
-    // routes all three through a CASE where "" clears to NULL and the
-    // inheritance walk resumes at the nearest ancestor. This INVERTS what #656
-    // asserted here (an inherited fact rode as OMITTED, because the coalescing
-    // patch would otherwise have written a real empty value). Lab carries no
-    // icon of its own, so that one is the empty-box case.
-    expect(sent).toMatchObject({ icon: "" });
+    // Only the typed box rides (#4182). Lab carries no icon of its own, and a
+    // box left empty is not a change, so it goes on inheriting one.
+    expect(sent).toEqual({ abbrev: "lb" });
   });
 
   // #716's clearing move on this catalog: a node that HAS its own fact edited

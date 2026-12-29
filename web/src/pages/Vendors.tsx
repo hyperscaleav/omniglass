@@ -1,4 +1,5 @@
 import { Show, createMemo, createSignal } from "solid-js";
+import { changedFields, hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
@@ -135,13 +136,22 @@ function VendorBladeBody(p: { id: string }): JSX.Element {
 
   // Fill the drafts from the row as it stands; bound below, the slot runs this
   // on entering edit and again on reseed (#748).
+  const fieldsOf = (r?: Vendor) => ({
+    label: r?.label ?? "",
+    kind: r?.kind ?? ("manufacturer" as VendorKind),
+    icon: r?.icon ?? "",
+    support_phone: r?.support_phone ?? "",
+    website: r?.website ?? "",
+  });
+  // The fields as the form opened, which a save compares with (#4182).
+  let opened = fieldsOf();
   const seedDrafts = () => {
-    const r = row();
-    setLabel(r?.label ?? "");
-    setKind(r?.kind ?? "manufacturer");
-    setIcon(r?.icon ?? "");
-    setSupportPhone(r?.support_phone ?? "");
-    setWebsite(r?.website ?? "");
+    opened = fieldsOf(row());
+    setLabel(opened.label);
+    setKind(opened.kind);
+    setIcon(opened.icon);
+    setSupportPhone(opened.support_phone);
+    setWebsite(opened.website);
     setErr(null);
   };
 
@@ -164,13 +174,14 @@ function VendorBladeBody(p: { id: string }): JSX.Element {
     if (!r) return;
     setErr(null);
     try {
-      await updateVendor(r, {
+      const changed = changedFields(opened, {
         label: label(),
         kind: kind(),
         icon: icon(),
         support_phone: supportPhone(),
         website: website(),
       });
+      if (hasChanges(changed)) await updateVendor(r, changed);
       await revalidated(vendorsQuery.key);
     } catch (e) {
       setErr(describeError(e));

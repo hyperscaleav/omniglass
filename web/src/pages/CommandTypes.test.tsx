@@ -6,6 +6,7 @@ import { type PropertyRow } from "../lib/properties";
 import { type MetricRow } from "../lib/metric_types";
 import { type Me } from "../lib/auth";
 import { reply, serve, type Req } from "../testing/server";
+import { comeBack } from "../testing/tab";
 import { SignedIn } from "../testing/signed_in";
 import { revalidated } from "../lib/read";
 
@@ -259,5 +260,24 @@ describe("Command Types settle window", () => {
     fireEvent.input(settle, { target: { value: "" } });
     expect(save().disabled).toBe(true);
     expect(within(blade).getByText(/needs a settle window/i)).toBeTruthy();
+  });
+
+  it("refuses to save a type with no target whose window has been emptied (#4183)", async () => {
+    const { server } = await mount(admin);
+    server.set("/command-types", { command_types: [...seed, { name: "power-cycle", label: "Power cycle", settle_window_seconds: 7, namespace: "local", official: false }] });
+    await comeBack(server);
+    fireEvent.click(screen.getByText("Power cycle"));
+    const blade = await waitFor(() => {
+      const el = asides()[0];
+      if (!el || /not found/.test(el.textContent ?? "")) throw new Error("no blade yet");
+      return el as HTMLElement;
+    });
+    fireEvent.click(within(blade).getByLabelText("Edit"));
+    await quiet();
+    const settle = within(blade).getByLabelText("Settle window (seconds)") as HTMLInputElement;
+    expect(settle.value).toBe("7");
+    fireEvent.input(settle, { target: { value: "" } });
+    expect((within(blade).getByText("Save").closest("button") as HTMLButtonElement).disabled).toBe(true);
+    expect(within(blade).getByText(/0 or more/i)).toBeTruthy();
   });
 });

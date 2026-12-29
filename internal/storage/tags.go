@@ -51,13 +51,12 @@ type TagSpec struct {
 	AllowedValues []string
 }
 
-// TagPatch is the update input. The governance fields are replaced wholesale,
-// as they always were (the name is fixed at creation and is not among them),
-// and Label follows the platform's patch convention: nil leaves it alone, an
-// empty string clears it, and both would otherwise arrive as SQL NULL.
+// TagPatch is the update input (the name is fixed at creation and is not among
+// its fields). It follows the platform's patch convention: a nil field is left
+// alone, and an empty list or string clears.
 type TagPatch struct {
 	AppliesTo     []string
-	Propagates    bool
+	Propagates    *bool
 	AllowedValues []string
 	Label         *string
 }
@@ -199,10 +198,9 @@ func (p *PG) DistinctTagValues(ctx context.Context, key string) ([]string, error
 	return out, rows.Err()
 }
 
-// UpdateTag replaces a key's governance fields (applies_to, propagates) and
-// patches its label; the name is fixed at creation, so this is the one write
-// that can move the label and it cannot move the address. A nil patch label
-// leaves the column alone, an empty one clears it. An all-scope update grant is
+// UpdateTag patches a key's governance fields (applies_to, propagates,
+// allowed_values) and its label; the name is fixed at creation. A nil field
+// leaves its column alone, an empty one clears it. An all-scope update grant is
 // required (tag:update).
 func (p *PG) UpdateTag(ctx context.Context, actorID, name string, patch TagPatch, action scope.Set) (*Tag, error) {
 	if err := RejectAddressForm("tag", name); err != nil {
@@ -236,15 +234,15 @@ func (p *PG) UpdateTag(ctx context.Context, actorID, name string, patch TagPatch
 	setLabel, labelVal := labelPatch(patch.Label)
 	t, err := scanTagRow(tx.QueryRow(ctx, `
 		update tag set
-			applies_to = $2,
-			propagates = $3,
-			allowed_values = $4,
+			applies_to = case when $7::boolean then $2 else applies_to end,
+			propagates = coalesce($3, propagates),
+			allowed_values = case when $8::boolean then $4 else allowed_values end,
 			label = case when $6::boolean then $5 else label end,
 			updated_at = now()
 		where name = $1
 		returning `+tagCols,
 		name, normalizeAppliesTo(patch.AppliesTo), patch.Propagates, normalizeAppliesTo(patch.AllowedValues),
-		labelVal, setLabel))
+		labelVal, setLabel, patch.AppliesTo != nil, patch.AllowedValues != nil))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrTagNotFound
 	}
