@@ -982,7 +982,8 @@ generated from them.
   address property only takes lowercase pairs with colons.
 - **Values stored before version 0.3.0 may not name their record.** Metrics do where the audit log shows the
   service only ever had one relationship to the component. Properties, events and log lines do not. Purging a
-  wrong relationship leaves those older ones on the component.
+  wrong relationship leaves those older ones on the component. One of them counts as the current value only
+  while a relationship stands that was already there when it was reported.
 - **A part of a record is told apart only by its instance.** A camera in a room's record has no page and no
   relationship of its own ([#3840](https://github.com/hyperscaleav/omniglass/issues/3840)).
 - **Unmatched shows a service's 1,024 most recently heard records.** Every record is still matched, but

@@ -106,6 +106,21 @@ WHERE s.record_id = d.record_id AND s.owner_id = d.subject_id AND NOT d.beside
 DELETE FROM public.manages_relationship_live l USING in_doubt d
 WHERE l.relationship_id = d.id AND l.last_reported_at < uuid_extract_timestamp(d.record_id);
 
+-- A reading that names no record counts as current only through a link that was
+-- there when it was reported. So one from before its link does no more, and what
+-- a rule holds on it must go. This is how a component or system is asked to have
+-- its rules look again (20261223183001), which the server does within seconds of
+-- starting. A link made on 0.3.0 may hold up an older reading as well, so what
+-- any live link is on is asked.
+INSERT INTO public.record_value_move (lane, component_id, system_id)
+SELECT 'rules', l.component_id, l.system_id FROM (
+  SELECT downstream_component_id AS component_id, downstream_system_id AS system_id FROM public.manages_relationship WHERE ended_at IS NULL
+  UNION
+  SELECT NULL, downstream_system_id FROM public.schedules_relationship WHERE ended_at IS NULL
+) l
+WHERE num_nonnulls(l.component_id, l.system_id) = 1
+  AND NOT EXISTS (SELECT 1 FROM public.record_value_move m WHERE m.lane = 'rules' AND coalesce(m.component_id, m.system_id) = coalesce(l.component_id, l.system_id));
+
 -- migrate:down
 
 -- Nothing to take back: a series that names no record is one the schema before

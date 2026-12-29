@@ -130,6 +130,12 @@ name theirs either. Purging a wrong link leaves all of those on the component.
 component or system, the upgrade cannot tell which one its last value came from, so none of them claims it. A
 [command](/concepts/telemetry/commands/#sent-through-another-component) through such a link is refused until the platform reports it again.
 
+**Some older values stop being the current one, until the platform next reports.** A value that names no record is
+the current one only through a link that was already there when the value was reported. So where an ID was replaced by
+another one on 0.2.0 that has not reported yet, the component shows no current value, and an alarm on the old value
+closes. The old value stays in the history. The next report sets the current value, and opens the alarm again if it
+should.
+
 **If you already run 0.3.0,** it named a record on some metrics that an earlier link had sent. Do not purge a
 link before you upgrade: the purge would take those older metrics off the component. This upgrade
 takes the wrong names off, and moves nothing. What a platform sent since you took 0.3.0 is stored together with the older

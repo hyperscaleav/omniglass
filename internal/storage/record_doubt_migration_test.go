@@ -12,6 +12,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/db"
 	"github.com/hyperscaleav/omniglass/internal/migrate"
+	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
@@ -465,4 +466,153 @@ func TestTakingADoubtfulRecordOffASeriesMovesNoReading(t *testing.T) {
 	if after := stored(); after != before {
 		t.Errorf("the readings changed down and up again:\n%s\nwas\n%s", after, before)
 	}
+}
+
+// says is what the component says at the moment: its current reading and mode,
+// and how many alarms are open and were ever opened on it.
+func (r *install020) says(on string) string {
+	r.t.Helper()
+	storage.ExportWaitRecordValues(r.gw)
+	r.must(r.gw.EventTick(r.ctx))
+	ms, err := r.gw.EffectiveMetrics(r.ctx, "component", r.ids[on], all)
+	r.must(err)
+	reading, mode := "nothing", "nothing"
+	for _, m := range ms {
+		if m.MetricTypeName == "t-temp" && m.Value != nil {
+			reading = string(m.Value)
+		}
+	}
+	if p, err := r.gw.LatestProperty(r.ctx, on, "t-mode", ""); err != nil {
+		r.t.Fatal(err)
+	} else if p != nil {
+		mode = p.Value
+	}
+	return fmt.Sprintf("%s, %s, %s", reading, mode, r.text(`select count(*) filter (where cleared_at is null) || ' of ' || count(*) || ' alarms' from alarm where component_id = $1`, r.ids[on]))
+}
+
+// mode lands a property as 0.2.0 stored it.
+func (r *install020) mode(on, value string) {
+	r.t.Helper()
+	r.exec(`insert into property_type (name, official, data_type) values ('t-mode', false, 'string') on conflict do nothing`)
+	r.exec(`insert into property (owner_kind, component_id, property_type_id, value, provenance, source, source_conduit_id, ts)
+		select 'component', $1, id, to_jsonb($4::text), 'observed', 'svc/push', $2, $3 from property_type where name = 't-mode'`, r.ids[on], r.ids["svc"], r.now(), value)
+}
+
+// hotRule has an alarm open on a reading over 30 on the component.
+func (r *install020) hotRule(on string) {
+	r.t.Helper()
+	r.must(seed.Run(r.ctx, r.gw))
+	_, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "hot", SampleKey: "t-temp", Fire: exprCriteria(`value > 30`), Severity: "warning", FireEventType: "rule-fired"}, all)
+	r.must(err)
+	bindComponents(r.t, r.gw, "hot", on)
+}
+
+func (r *install020) wantSays(when, on, want string) {
+	r.t.Helper()
+	if got := r.says(on); got != want {
+		r.t.Errorf("%s: %s says %q, want %q", when, on, got, want)
+	}
+}
+
+// replaced is a component whose record was replaced on 0.2.0: OLD reported 40,
+// and a mode, and NEW took its place and reported nothing.
+func replaced(t *testing.T) *install020 {
+	r := newInstall020(t, "box")
+	r.bind("OLD", "box")
+	r.reads("box", 40)
+	r.mode("box", "old")
+	r.unbind("OLD", "box")
+	r.bind("NEW", "box")
+	return r
+}
+
+// Putting a wrong link right after the upgrade: a record that has reported
+// nothing is linked in its place. What an older record said is history. It does
+// not come back as the current reading, and opens no alarm.
+func TestLinkingARecordThatSaidNothingBringsNoOldReadingBack(t *testing.T) {
+	t.Parallel()
+	for _, purge := range []bool{false, true} {
+		t.Run(map[bool]string{false: "ended", true: "purged"}[purge], func(t *testing.T) {
+			t.Parallel()
+			r := replaced(t)
+			r.upgrade()
+			r.hotRule("box")
+			r.reports("NEW", 20)
+			r.wantSays("after NEW reported", "box", "20, nothing, 0 of 0 alarms")
+			stays := []float64{20, 40}
+			if purge {
+				r.purge("NEW")
+				stays = []float64{40}
+			} else {
+				r.must(r.gw.EndRelationship(r.ctx, "", r.text(`select id::text from manages_relationship where value = 'NEW'`), allRelScopes()))
+			}
+			_, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "svc", DownstreamKind: "component",
+				Downstream: "box", Key: "t-id", Value: "THIRD"}, allRelScopes())
+			r.must(err)
+			r.wantSays("after THIRD was linked", "box", "nothing, nothing, 0 of 0 alarms")
+			r.wantShows("after THIRD was linked", "box", stays...)
+			r.reports("THIRD", 50)
+			r.wantSays("after THIRD reported", "box", "50, nothing, 1 of 1 alarms")
+		})
+	}
+}
+
+// An alarm open at the upgrade on a reading from before its link closes: the
+// reading is not the current one any more. The next report decides afresh.
+func TestAnAlarmOnAReadingOlderThanItsLinkClosesAtTheUpgrade(t *testing.T) {
+	t.Parallel()
+	r := replaced(t)
+	r.to030()
+	r.hotRule("box")
+	r.wantSays("on 0.3.0", "box", "40, nothing, 1 of 1 alarms")
+	r.upgrade()
+	// As the server does once it is up.
+	r.must(r.gw.SettleRecordValues(r.ctx))
+	r.wantSays("after the upgrade", "box", "nothing, nothing, 0 of 1 alarms")
+	r.wantShows("after the upgrade", "box", 40)
+	r.reports("NEW", 45)
+	r.wantSays("after NEW reported", "box", "45, nothing, 1 of 2 alarms")
+}
+
+// A reading that came after its link counts though it names no record, and its
+// alarm stays open over the upgrade.
+func TestAReadingFromAfterItsLinkCounts(t *testing.T) {
+	t.Parallel()
+	r := newInstall020(t, "box")
+	r.bind("OLD", "box")
+	r.bind("NEW", "box")
+	r.reads("box", 40)
+	r.mode("box", "on")
+	r.to030()
+	r.hotRule("box")
+	r.wantSays("on 0.3.0", "box", "40, on, 1 of 1 alarms")
+	r.upgrade()
+	r.must(r.gw.SettleRecordValues(r.ctx))
+	r.wantSays("after the upgrade", "box", "40, on, 1 of 1 alarms")
+	// The link it may have come through is still there.
+	r.purge("NEW")
+	r.wantSays("after NEW was purged", "box", "40, on, 1 of 1 alarms")
+}
+
+// The same where the old link was deleted on 0.2.0 and the new one made on
+// 0.3.0: the link was never a 0.2.0 one, and the alarm on the older reading
+// closes at the upgrade all the same.
+func TestAnAlarmHeldThroughALinkMadeOn030ClosesAtTheUpgrade(t *testing.T) {
+	t.Parallel()
+	r := newInstall020(t, "box")
+	r.bind("OLD", "box")
+	r.reads("box", 40)
+	r.unbind("OLD", "box")
+	r.to030()
+	_, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "svc", DownstreamKind: "component",
+		Downstream: "box", Key: "t-id", Value: "NEW"}, allRelScopes())
+	r.must(err)
+	// 0.3.0 did not ask when the link was made. An old one stands in for that.
+	r.exec(`update manages_relationship set created_at = now() - interval '1 year'`)
+	r.hotRule("box")
+	r.wantSays("on 0.3.0", "box", "40, nothing, 1 of 1 alarms")
+	r.exec(`update manages_relationship set created_at = now()`)
+	r.upgrade()
+	r.must(r.gw.SettleRecordValues(r.ctx))
+	r.wantSays("after the upgrade", "box", "nothing, nothing, 0 of 1 alarms")
 }

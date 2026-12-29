@@ -59,7 +59,12 @@ refs: [3820, 3624, 3739, 3760, 3778, 3889, 3773, 3840, 3879, 3987, 1282, 2865]
       deleted or moved one had reported was named after the one still there. A later migration reads every
       link there was from the audit log, and takes the name off where there was another, or where the log does
       not go back far enough to say. When in doubt a value names no record and stays where it is. A link does
-      not take its last reported time from such a value either.
+      not take its last reported time from such a value either. A value that names no record is the current
+      one only while a link of its service stands that was already there when the value was reported. Before,
+      any link did, so linking a third record in place of a wrong one brought an old value back as the current
+      one, and its alarm with it. The cost is taken knowingly: a value older than its link is not current after
+      the upgrade, and an alarm on it closes, until the service next reports. A column that marks only the
+      values this upgrade is unsure of was turned down, since older properties had the same trouble.
 - **Why this one:** both designs were tried first, and both passed the same tests. Each trial was run against
   the version before it on a fleet of 3,000 systems and 4,263 records. The two were compared with the version
   before in separate runs:
