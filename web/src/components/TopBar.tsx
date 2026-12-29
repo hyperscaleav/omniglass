@@ -106,7 +106,7 @@ export default function TopBar(props: { section: string; title?: string | JSX.El
       </Tooltip>
       <Button reads square icon={Search} onClick={props.onOpenPalette} title="Search and jump" label="Search and jump" class="sm:hidden" />
       <Show when={props.onOpenOmnibot}>
-        {(open) => <Button reads square icon={Bot} onClick={open()} title="Ask omnibot" label="Ask omnibot" />}
+        {(open) => <Button reads square tipThrough icon={Bot} onClick={open()} title="Ask omnibot" label="Ask omnibot" />}
       </Show>
       <InboxIndicator />
     </header>

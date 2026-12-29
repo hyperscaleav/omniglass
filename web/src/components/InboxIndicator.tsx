@@ -20,7 +20,7 @@ export default function InboxIndicator() {
   const link = useLinkState(() => withBase("/inbox"));
   return (
     <Show when={can(me.data, "notification", "read")}>
-      <Tooltip as="a"
+      <Tooltip as="a" through
         href={withBase("/inbox")}
         class={`relative inline-flex h-8 w-8 flex-none items-center justify-center rounded-field text-muted transition-colors hover:bg-base-200 hover:text-base-content focus-visible:outline-2 focus-visible:outline-primary${link.active() ? " bg-base-200 text-base-content" : ""}`}
         content={name()}

@@ -48,7 +48,13 @@ test.describe("a read-only session", { tag: "@simulator" }, () => {
     await page.keyboard.press("Enter");
     expect(writes).toEqual([]);
 
-    await page.getByRole("button", { name: "Stop" }).click();
+    // Stop always works: coming up past the bell, whose hint opens over it, as well.
+    const stop = page.getByRole("button", { name: "Stop", exact: true });
+    const [bell, end] = [(await page.getByRole("link", { name: /^Inbox/ }).boundingBox())!, (await stop.boundingBox())!];
+    await page.mouse.move(bell.x + bell.width / 2, bell.y + bell.height / 2, { steps: 3 });
+    await expect(page.getByRole("tooltip")).toContainText("Inbox");
+    await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 12 });
+    await page.mouse.click(end.x + end.width / 2, end.y + end.height / 2);
     await expect(page.getByTestId("impersonation-banner")).toHaveCount(0);
     await gotoSettled(page, "/web/alarms");
     await expect(ack).not.toHaveAttribute("aria-disabled");
