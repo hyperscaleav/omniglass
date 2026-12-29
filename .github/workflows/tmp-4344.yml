@@ -7,7 +7,7 @@ permissions:
 jobs:
   repeat:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -62,7 +62,7 @@ jobs:
           lab_init oge2e
           STACK_SCENARIO=empty lab_up
           rc=0
-          for i in 1 2 3 4 5 6; do
+          for i in $(seq 1 12); do
             echo "=== suite pass $i"
             lab_pw node_modules/.bin/playwright test || rc=1
           done

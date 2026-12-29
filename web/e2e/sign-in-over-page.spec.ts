@@ -123,29 +123,6 @@ test.describe("a session that ends over a half-filled form", () => {
   test("somebody else gets the page fresh, and no question stops it", async ({ page, browser, baseURL }) => {
     const other = `e2e-other-${Date.now()}`;
     const password = "Other-pass-4194-xyz";
-    const t0 = Date.now();
-    const log: string[] = [];
-    const note = (m: string) => log.push(`${Date.now() - t0}ms ${m}`);
-    page.on("request", (r) => r.url().includes("/api/") && note(`> ${r.method()} ${r.url()}`));
-    page.on("response", (r) => r.url().includes("/api/") && note(`< ${r.status()} ${r.url()}`));
-    page.on("requestfailed", (r) => note(`x ${r.url()} ${r.failure()?.errorText}`));
-    page.on("console", (m) => note(`console ${m.type()} ${m.text()}`));
-    page.on("pageerror", (e) => note(`pageerror ${e.message}`));
-    page.on("framenavigated", (f) => f === page.mainFrame() && note(`navigated ${f.url()}`));
-    page.on("load", () => note("load"));
-    const dog = setTimeout(async () => {
-      const state = await page
-        .evaluate(() => ({
-          url: location.href,
-          ready: document.readyState,
-          focus: document.activeElement?.outerHTML.slice(0, 200),
-          inputs: [...document.querySelectorAll<HTMLInputElement>("input")].map((i) => `${i.id}=${i.value} disabled=${i.disabled}`),
-          body: document.body.innerText.slice(0, 1500),
-        }))
-        .catch((e) => String(e));
-      console.log(`DIAG STUCK\n${log.join("\n")}\n${JSON.stringify(state, null, 1)}`);
-    }, 20_000);
-    note("start");
     const admin = await browser.newContext({ baseURL });
     const desk = await admin.newPage();
     await signIn(desk, { user: USER, password: PASSWORD });
@@ -153,9 +130,7 @@ test.describe("a session that ends over a half-filled form", () => {
     expect(made.ok()).toBeTruthy();
     const id = ((await made.json()) as { id: string }).id;
     try {
-      note("user made");
       const { form } = await endWhileTyping(page, "Not for them");
-      note("box up");
       let asked = 0;
       page.on("dialog", (d) => {
         asked++;
@@ -168,14 +143,11 @@ test.describe("a session that ends over a half-filled form", () => {
       });
       const loaded = page.waitForEvent("load");
       await signInOver(page, other, password);
-      note("entered");
       await loaded;
-      note("loaded");
       await expect(form).toHaveCount(0);
       expect(asked).toBe(0);
       expect(saves).toEqual([]);
     } finally {
-      clearTimeout(dog);
       await desk.request.delete(`/api/v1/users/${id}`);
       await admin.close();
     }
