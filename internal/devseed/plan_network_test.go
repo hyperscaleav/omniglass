@@ -128,11 +128,11 @@ func simsNeighbors(t *testing.T, p *scenario.Plan) map[string]string {
 // "<switch> <port>".
 func seededPathLinks(t *testing.T, ctx context.Context, conn *pgx.Conn) map[string]string {
 	t.Helper()
-	rows, err := conn.Query(ctx, `select c.name, u.name, d.port
-		from component_dependency d
-		join component c on c.id = d.component_id
-		join component u on u.id = d.upstream_id
-		where d.kind = 'path'`)
+	rows, err := conn.Query(ctx, `select c.name, u.name, d.provider_port
+		from connection_edge d
+		join component c on c.id = d.dependent_component_id
+		join component u on u.id = d.provider_component_id
+		where d.protocol = 'network'`)
 	if err != nil {
 		t.Fatal(err)
 	}

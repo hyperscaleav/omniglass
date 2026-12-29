@@ -41,6 +41,14 @@ func TestACatalogRowTheCodeCannotHonorIsRefused(t *testing.T) {
 		{"twice", "port_types:\n  - { name: rj45, label: RJ45, protocols: [network] }\n  - { name: rj45, label: RJ45, protocols: [network] }\nprotocols:\n  - { name: network, label: Network, fact: link, fact_key: link-state }\n", "twice"},
 		{"unknown fact", "port_types: []\nprotocols:\n  - { name: network, label: Network, fact: mood, fact_key: link-state }\n", "mood"},
 		{"unknown field", "port_types: []\nprotocols: []\nmediums: []\n", "mediums"},
+		{"fact with no key", "protocols:\n  - { name: network, label: Network, fact: link }\n", "both or neither"},
+		{"port of a protocol no port reports on", "port_types:\n  - { name: hdmi, label: HDMI, protocols: [video] }\nprotocols:\n  - { name: video, label: Video }\n", "no port reports on"},
+		{"unknown command", "protocols:\n  - { name: network, label: Network, takes_down: hammer }\n", "hammer"},
+		{"unknown medium", "kinds:\n  - { name: a-cable, label: A, medium: string, carries: [] }\n", "string"},
+		{"kind that carries nothing", "media:\n  - { name: tin, label: Tin }\nkinds:\n  - { name: a-cable, label: A, medium: tin }\n", "carries nothing"},
+		{"kind of an unknown protocol", kindDoc("smoke", "forward", "from"), "smoke"},
+		{"unknown direction", kindDoc("video", "sideways", "from"), "sideways"},
+		{"unknown provider", kindDoc("video", "forward", "middle"), "middle"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, err := Parse([]byte(c.doc))
@@ -48,6 +56,52 @@ func TestACatalogRowTheCodeCannotHonorIsRefused(t *testing.T) {
 				t.Fatalf("Parse = %v, want an error naming %q", err, c.want)
 			}
 		})
+	}
+}
+
+func kindDoc(protocol, direction, provider string) string {
+	return "protocols:\n  - { name: video, label: Video }\nmedia:\n  - { name: tin, label: Tin }\nkinds:\n" +
+		"  - { name: a-cable, label: A, medium: tin, carries: [{ protocol: " + protocol + ", direction: " + direction + ", provider: " + provider + " }] }\n"
+}
+
+func TestEachKindOfConnectionSaysWhatItCarriesAndWhoProvidesIt(t *testing.T) {
+	want := map[string]string{
+		"hdmi-cable":    "hdmi audio:forward:from video:forward:from",
+		"network-link":  "cat6 reached network:both:from",
+		"power-cord":    "power-cord ac_power:forward:from",
+		"rs232-control": "rs232 rs232_control:both:from",
+		"speaker-wire":  "speaker-wire audio:forward:from",
+	}
+	for _, k := range Kinds() {
+		got := k.Medium
+		if k.ReachedThrough {
+			got += " reached"
+		}
+		for _, c := range k.Carries {
+			got += " " + c.Protocol + ":" + c.Direction + ":" + c.Provider
+		}
+		if got != want[k.Name] {
+			t.Errorf("%s = %q, want %q", k.Name, got, want[k.Name])
+		}
+		delete(want, k.Name)
+	}
+	if len(want) > 0 {
+		t.Errorf("kinds not in the catalog: %v", want)
+	}
+	if _, ok := KindByName("string-and-tins"); ok {
+		t.Error("a kind the catalog lacks was found")
+	}
+}
+
+// A power command on an outlet takes down what the outlet feeds, and a reboot
+// takes down what runs on the component. Losing the network, or a picture,
+// takes nothing down.
+func TestWhichCommandTakesTheOtherEndDown(t *testing.T) {
+	if got := TakenDownBy(PortCommand); !slices.Equal(got, []string{"ac_power"}) {
+		t.Errorf("a port command takes down along %v, want ac_power", got)
+	}
+	if got := TakenDownBy(Reboot); !slices.Equal(got, []string{"host"}) {
+		t.Errorf("a reboot takes down along %v, want host", got)
 	}
 }
 
@@ -64,7 +118,7 @@ func TestAPortTypeSaysWhichProtocolsFitIt(t *testing.T) {
 		{"rj45", nil, "carries no protocol"},
 		{"rj45", []string{"ac_power"}, `"ac_power" does not fit port type RJ45`},
 		{"rj45", []string{"network", "network"}, `"network" twice`},
-		{"iec-outlet", []string{"warp"}, `protocol "warp" is not one the catalog holds`},
+		{"iec-outlet", []string{"warp"}, `protocol "warp" is not one the catalog holds (ac_power, network, poe)`},
 	} {
 		err := CheckPort(c.typ, c.protocols)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
