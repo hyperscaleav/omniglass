@@ -64,7 +64,7 @@ function ComponentRows(p: { list: Placed[] }) {
         </For>
       </ul>
       <Show when={p.list.length > LIST_CAP}>
-        <Button size="xs" intent="quiet" class="mt-1" onClick={() => setAll(!all())}>
+        <Button reads size="xs" intent="quiet" class="mt-1" onClick={() => setAll(!all())}>
           {all() ? "Show fewer" : `Show all ${p.list.length}`}
         </Button>
       </Show>

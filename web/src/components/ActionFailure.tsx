@@ -1,3 +1,4 @@
+import Button from "./Button";
 import type { JSX } from "@solidjs/web";
 import Tooltip from "./ui/Tooltip";
 
@@ -13,7 +14,7 @@ export default function ActionFailure(props: { what: string; detail: string; onR
       class="absolute right-0 top-full z-10 mt-0.5 flex max-w-64 items-center gap-1.5 whitespace-nowrap rounded bg-base-100 px-1.5 py-0.5 text-[11px] text-error shadow"
     >
       <span class="min-w-0 truncate">Could not {props.what}.</span>
-      <button type="button" class="link shrink-0 font-semibold" onClick={() => props.onRetry()}>Retry</button>
+      <Button intent="bare" class="link shrink-0 font-semibold" onClick={() => props.onRetry()}>Retry</Button>
     </Tooltip>
   );
 }

@@ -1,3 +1,4 @@
+import { changing, readOnly } from "../lib/read_only";
 import { Show, For, createSignal, createEffect } from "solid-js";
 import { changedFields, hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
@@ -51,9 +52,6 @@ export default function Profile() {
     () => canFleet(me.data, "user", "read", "admin") && ([me.data!.user.id] as const),
     { retry: false },
   );
-  // The server reports a session that can change nothing (the guest login on a
-  // public lab), so the page offers none of its self-service writes.
-  const readOnly = () => !!me.data?.read_only;
   const updateProfile = useUpdateProfile();
   const changePassword = useChangePassword();
   const sessions = useSessions();
@@ -350,6 +348,7 @@ export default function Profile() {
       submitLabel: "Done",
       submitIcon: Check,
       submit: () => setTokenOpen(false),
+      reads: true,
     });
     return (
       <div class="flex flex-col gap-3">
@@ -360,7 +359,7 @@ export default function Profile() {
           <label class="eyebrow mb-1.5 block" for="tok-secret">Your new token</label>
           <div class="flex gap-2">
             <input id="tok-secret" readonly class="input input-bordered w-full font-data text-xs" value={newToken()!} />
-            <Button icon={Copy} onClick={copyToken}>Copy</Button>
+            <Button reads icon={Copy} onClick={copyToken}>Copy</Button>
           </div>
         </div>
       </div>
@@ -399,13 +398,11 @@ export default function Profile() {
                   accept="image/jpeg,image/png,image/webp"
                   class="hidden"
                   ref={avatarFileInput}
-                  onChange={onPickAvatar}
+                  onChange={changing(onPickAvatar)}
                 />
-                <Show when={!readOnly()}>
-                  <Button size="sm" onClick={() => avatarFileInput?.click()}>Upload</Button>
-                  <Show when={human()?.has_avatar}>
-                    <Button size="sm" intent="danger" onClick={onRemoveAvatar}>Remove</Button>
-                  </Show>
+                <Button size="sm" onClick={() => avatarFileInput?.click()}>Upload</Button>
+                <Show when={human()?.has_avatar}>
+                  <Button size="sm" intent="danger" onClick={onRemoveAvatar}>Remove</Button>
                 </Show>
               </div>
             </div>
@@ -426,12 +423,10 @@ export default function Profile() {
               value={human()?.email || <span class="text-faint">not set</span>}
             />
             <Note note={profileMsg()} />
-            <Show when={!readOnly()}>
-              <div class="card-actions mt-1 justify-between border-t border-base-300 pt-3">
-                <Button icon={Key} onClick={() => setPwOpen(true)}>Change password</Button>
-                <Button type="submit" intent="action" icon={Save} loading={profileBusy()}>Save profile</Button>
-              </div>
-            </Show>
+            <div class="card-actions mt-1 justify-between border-t border-base-300 pt-3">
+              <Button icon={Key} onClick={() => setPwOpen(true)}>Change password</Button>
+              <Button type="submit" intent="action" icon={Save} loading={profileBusy()}>Save profile</Button>
+            </div>
           </div>
         </form>
 
@@ -508,16 +503,14 @@ export default function Profile() {
         </Show>
 
         {/* Single sign-on (#2362): the caller's own identity links. */}
-        <Show when={!readOnly()}>
-          <SelfIdentityLinks />
-        </Show>
+        <SelfIdentityLinks />
 
         {/* Sessions: the browsers and devices the caller is signed in from, each revocable. */}
         <div class="card border border-base-300 bg-base-200">
           <div class="card-body gap-3">
             <div class="flex items-center justify-between gap-2">
               <h2 class="card-title text-base">Sessions</h2>
-              <Show when={sessionRows().length > 1 && !readOnly()}>
+              <Show when={sessionRows().length > 1}>
                 <Button intent="danger" size="xs" icon={LogOut} loading={revokingAll() === "session"} onClick={() => revokeAll("session")}>Revoke all</Button>
               </Show>
             </div>
@@ -529,7 +522,7 @@ export default function Profile() {
             <Show when={sessions.error}>
               <div role="alert" class="alert alert-error alert-soft text-sm"><span>Could not load your sessions.</span></div>
             </Show>
-            <SessionsList sessions={sessionRows()} revoking={revoking()} onRevoke={readOnly() ? undefined : revoke} emptyLabel="No active sessions." />
+            <SessionsList sessions={sessionRows()} revoking={revoking()} onRevoke={revoke} emptyLabel="No active sessions." />
           </div>
         </div>
 
@@ -539,12 +532,10 @@ export default function Profile() {
             <div class="flex items-center justify-between gap-2">
               <h2 class="card-title text-base">API tokens</h2>
               <div class="flex items-center gap-2">
-                <Show when={tokenRows().length > 0 && !readOnly()}>
+                <Show when={tokenRows().length > 0}>
                   <Button intent="danger" size="xs" icon={Trash} loading={revokingAll() === "token"} onClick={() => revokeAll("token")}>Revoke all</Button>
                 </Show>
-                <Show when={!readOnly()}>
-                  <Button intent="action" size="xs" icon={Plus} onClick={openCreateToken}>Create token</Button>
-                </Show>
+                <Button intent="action" size="xs" icon={Plus} onClick={openCreateToken}>Create token</Button>
               </div>
             </div>
             <p class="text-xs text-faint">
@@ -555,7 +546,7 @@ export default function Profile() {
             <Show when={sessions.error}>
               <div role="alert" class="alert alert-error alert-soft text-sm"><span>Could not load your tokens.</span></div>
             </Show>
-            <SessionsList sessions={tokenRows()} revoking={revoking()} onRevoke={readOnly() ? undefined : revoke} emptyLabel="No API tokens." />
+            <SessionsList sessions={tokenRows()} revoking={revoking()} onRevoke={revoke} emptyLabel="No API tokens." />
           </div>
         </div>
       </div>

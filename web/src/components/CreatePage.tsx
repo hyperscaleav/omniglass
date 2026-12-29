@@ -49,7 +49,7 @@ export default function CreatePage(props: { kind: "location" | "system" | "compo
   const landed = (href: string) => !gone() && navigate(href);
   return (
     <section class="fade-in flex max-w-3xl flex-col gap-4">
-      <Button class="flex-none self-start" onClick={back}>{"←"} {origin().label}</Button>
+      <Button reads class="flex-none self-start" onClick={back}>{"←"} {origin().label}</Button>
       <div class="card border border-base-300 bg-base-200 og-pad flex flex-col gap-5">
         <Show when={choice.offered()}>
           <CreateModeChoice mode={choice.mode()} onChange={choice.setMode} second={choice.second} />
@@ -63,7 +63,7 @@ export default function CreatePage(props: { kind: "location" | "system" | "compo
               onCreated={(created) => {
                 const href = `/${props.kind}s/${encodeURIComponent(created.id)}`;
                 const away = gone();
-                pushToast({ tone: "success", title: `${KIND_NOUN[props.kind]} created.`, action: away ? { label: "Open", onClick: () => navigate(href) } : undefined });
+                pushToast({ tone: "success", title: `${KIND_NOUN[props.kind]} created.`, action: away ? { label: "Open", reads: true, onClick: () => navigate(href) } : undefined });
                 landed(href);
               }}
               onCancel={back}

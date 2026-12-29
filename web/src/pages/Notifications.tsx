@@ -266,7 +266,7 @@ export function PreviewPanel(p: { type: CatalogNameRef; drafts: () => { subject?
         </FieldRow>
       </div>
       <div>
-        <Button intent="quiet" size="sm" loading={busy()} disabled={!component()} onClick={() => void run()}>
+        <Button reads intent="quiet" size="sm" loading={busy()} disabled={!component()} onClick={() => void run()}>
           Preview
         </Button>
       </div>

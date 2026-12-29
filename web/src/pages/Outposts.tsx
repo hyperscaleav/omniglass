@@ -490,13 +490,13 @@ function EnrollTokenModal(props: { result: EnrollOutput | null; onClose: () => v
         </div>
         <div class="flex items-stretch gap-2">
           <input readonly value={props.result?.token ?? ""} aria-label="Enrollment token" class="input input-bordered w-full font-data text-xs" onFocus={(e) => e.currentTarget.select()} />
-          <Button intent="action" onClick={() => props.result && copy(props.result.token)}>
+          <Button reads intent="action" onClick={() => props.result && copy(props.result.token)}>
             <Show when={copied()} fallback={<><Copy size={14} /> Copy</>}><Check size={14} /> Copied</Show>
           </Button>
         </div>
         <p class="text-xs text-faint">Hand it to the outpost deployment; the outpost presents it to claim its NATS credential. The server stores only a hash and never logs it.</p>
         <div class="flex justify-end">
-          <Button intent="quiet" onClick={props.onClose}>Done</Button>
+          <Button reads intent="quiet" onClick={props.onClose}>Done</Button>
         </div>
     </ModalDialog>
   );
