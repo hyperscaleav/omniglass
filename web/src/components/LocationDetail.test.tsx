@@ -13,6 +13,7 @@ import { reply, serve, type Req, type Table } from "../testing/server";
 import { clickDelete } from "./configure.testkit";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { tipOf } from "../testing/tip";
+import { SCHEDULE_ROUTES } from "../testing/schedule";
 
 // The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
 vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
@@ -49,6 +50,7 @@ let bindings: { id: string; owner_kind: string; owner_id?: string; owner_name?: 
 function api(as: Me = me, over: Table = {}) {
   server = serve({
     "/auth/me": as,
+    ...SCHEDULE_ROUTES,
     "/severity-levels": { severity_levels: SEEDED_LEVELS },
     "/views/fleet": view,
     "/locations/{name}/health": (req: Req) => health(req.params.name === HALL ? "healthy" : "degraded"),

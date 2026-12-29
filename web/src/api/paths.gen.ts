@@ -894,6 +894,16 @@ export interface paths {
       error: og.effectiveSecretsResponseError["data"];
     };
   };
+  "/components/{name}/effective-service-hours": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.effectiveComponentServiceHoursResponseSuccess["data"];
+      error: og.effectiveComponentServiceHoursResponseError["data"];
+    };
+  };
   "/components/{name}/effective-tags": {
     get: {
       path: { "name": string };
@@ -1980,6 +1990,16 @@ export interface paths {
       error: og.effectiveLocationPlacementResponseError["data"];
     };
   };
+  "/locations/{name}/effective-service-hours": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.effectiveLocationServiceHoursResponseSuccess["data"];
+      error: og.effectiveLocationServiceHoursResponseError["data"];
+    };
+  };
   "/locations/{name}/health": {
     get: {
       path: { "name": string };
@@ -2044,6 +2064,24 @@ export interface paths {
       bodyRequired: false;
       data: og.clearLocationPropertyResponseSuccess["data"];
       error: og.clearLocationPropertyResponseError["data"];
+    };
+  };
+  "/locations/{name}/service-hours": {
+    put: {
+      path: { "name": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.setLocationServiceHours>[1]>;
+      bodyRequired: true;
+      data: og.setLocationServiceHoursResponseSuccess["data"];
+      error: og.setLocationServiceHoursResponseError["data"];
+    };
+    delete: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.deleteLocationServiceHoursResponseSuccess["data"];
+      error: og.deleteLocationServiceHoursResponseError["data"];
     };
   };
   "/locations/{name}:listTags": {
@@ -2590,6 +2628,24 @@ export interface paths {
       error: og.deletePlatformOutpostBindingResponseError["data"];
     };
   };
+  "/platform/service-hours": {
+    get: {
+      path: never;
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getPlatformServiceHoursResponseSuccess["data"];
+      error: og.getPlatformServiceHoursResponseError["data"];
+    };
+    put: {
+      path: never;
+      query: never;
+      body: NonNullable<Parameters<typeof og.setPlatformServiceHours>[0]>;
+      bodyRequired: true;
+      data: og.setPlatformServiceHoursResponseSuccess["data"];
+      error: og.setPlatformServiceHoursResponseError["data"];
+    };
+  };
   "/products": {
     get: {
       path: never;
@@ -2830,6 +2886,50 @@ export interface paths {
       bodyRequired: false;
       data: og.listRolesResponseSuccess["data"];
       error: og.listRolesResponseError["data"];
+    };
+  };
+  "/schedules": {
+    get: {
+      path: never;
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listScheduleResponseSuccess["data"];
+      error: og.listScheduleResponseError["data"];
+    };
+    post: {
+      path: never;
+      query: never;
+      body: NonNullable<Parameters<typeof og.createSchedule>[0]>;
+      bodyRequired: true;
+      data: og.createScheduleResponseSuccess["data"];
+      error: og.createScheduleResponseError["data"];
+    };
+  };
+  "/schedules/{namespace}/{name}": {
+    get: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getScheduleResponseSuccess["data"];
+      error: og.getScheduleResponseError["data"];
+    };
+    delete: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.deleteScheduleResponseSuccess["data"];
+      error: og.deleteScheduleResponseError["data"];
+    };
+    patch: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.updateSchedule>[2]>;
+      bodyRequired: true;
+      data: og.updateScheduleResponseSuccess["data"];
+      error: og.updateScheduleResponseError["data"];
     };
   };
   "/search": {
@@ -3538,6 +3638,16 @@ export interface paths {
       error: og.unsnoozeSystemAlarmResponseError["data"];
     };
   };
+  "/systems/{name}/effective-service-hours": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.effectiveSystemServiceHoursResponseSuccess["data"];
+      error: og.effectiveSystemServiceHoursResponseError["data"];
+    };
+  };
   "/systems/{name}/events": {
     get: {
       path: { "name": string };
@@ -3672,6 +3782,24 @@ export interface paths {
       bodyRequired: false;
       data: og.listSystemRelationshipsResponseSuccess["data"];
       error: og.listSystemRelationshipsResponseError["data"];
+    };
+  };
+  "/systems/{name}/service-hours": {
+    put: {
+      path: { "name": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.setSystemServiceHours>[1]>;
+      bodyRequired: true;
+      data: og.setSystemServiceHoursResponseSuccess["data"];
+      error: og.setSystemServiceHoursResponseError["data"];
+    };
+    delete: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.deleteSystemServiceHoursResponseSuccess["data"];
+      error: og.deleteSystemServiceHoursResponseError["data"];
     };
   };
   "/systems/{name}/slots": {

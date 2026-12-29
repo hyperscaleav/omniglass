@@ -29,6 +29,7 @@ import ActionRules from "./pages/ActionRules";
 import Rules from "./pages/Rules";
 import CalcRules from "./pages/CalcRules";
 import SeverityLevels from "./pages/SeverityLevels";
+import Schedules from "./pages/Schedules";
 import Tags from "./pages/Tags";
 import CatalogOverview from "./pages/CatalogOverview";
 import LocationTypes from "./pages/LocationTypes";
@@ -84,6 +85,7 @@ export const PAGES: Record<string, Component> = {
   Rules,
   CalcRules,
   SeverityLevels,
+  Schedules,
   Tags,
   CatalogOverview,
   LocationTypes,

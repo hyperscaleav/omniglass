@@ -190,6 +190,8 @@ var IdentityShapes = map[string]TableIdentity{
 
 	// Id only.
 	"alarm":           {Shape: ShapeIDOnly},
+	"schedule":        {Shape: ShapeKeyBearing, Reason: "campus-hours, a named set of open hours a place is assigned"},
+	"service_hours":   {Shape: ShapeIDOnly, Reason: "a schedule assignment is set on a location, a system or the platform and is addressed through its owner, never named"},
 	"outpost_binding": {Shape: ShapeIDOnly, Reason: "an outpost binding is set on a location, a component or the platform and is addressed through its owner, never named"},
 	"alarm_snooze":    {Shape: ShapeIDOnly, Reason: "a snooze on an alarm, keyed by its owner (component or system) and dedup key; it is set and ended through an alarm, never named"},
 	// A person's omnibot conversation (#2113): its owner types the name, unique

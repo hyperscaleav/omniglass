@@ -5516,6 +5516,52 @@ components:
         - key
         - value
       type: object
+    CreateScheduleInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/CreateScheduleInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        dates:
+          description: "Exceptions to the week, by date: no hours on a holiday, or other hours for an event"
+          items:
+            $ref: "#/components/schemas/DateHours"
+          type:
+            - array
+            - "null"
+        label:
+          description: A human label
+          examples:
+            - Campus hours
+          type: string
+        name:
+          description: The schedule's name (lowercase kebab)
+          examples:
+            - campus-hours
+          minLength: 1
+          type: string
+        namespace:
+          description: The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
+          pattern: ^[a-z0-9][a-z0-9-]*$
+          type: string
+        time_zone:
+          description: An IANA time zone name the hours are read in
+          examples:
+            - America/Denver
+          minLength: 1
+          type: string
+        weekly:
+          $ref: "#/components/schemas/Week"
+          description: The hours for each weekday; a weekday with none has no hours
+      required:
+        - name
+        - time_zone
+        - weekly
+      type: object
     CreateSecretInputBody:
       additionalProperties: false
       properties:
@@ -6481,6 +6527,22 @@ components:
       required:
         - slow_query_ms
       type: object
+    DateHours:
+      additionalProperties: false
+      properties:
+        date:
+          description: The local date, YYYY-MM-DD, in the schedule's time zone
+          type: string
+        hours:
+          description: Hours that date, replacing the weekday's; none means no hours that day
+          items:
+            $ref: "#/components/schemas/Span"
+          type:
+            - array
+            - "null"
+      required:
+        - date
+      type: object
     DeleteBlocker:
       additionalProperties: false
       properties:
@@ -7187,6 +7249,38 @@ components:
             - "null"
       required:
         - secrets
+      type: object
+    EffectiveServiceHoursOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/EffectiveServiceHoursOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        assigned_here:
+          description: True when this location has service hours of its own; false when it inherits
+          type: boolean
+        candidates:
+          description: Every service hours setting that reaches the location, the one that applies first and the ones it shadows after
+          items:
+            $ref: "#/components/schemas/ServiceHoursCandidateBody"
+          type:
+            - array
+            - "null"
+        schedule:
+          $ref: "#/components/schemas/ScheduleBody"
+          description: The schedule that applies, with its hours
+        source:
+          $ref: "#/components/schemas/ServiceHoursSourceBody"
+          description: Where the service hours were set
+      required:
+        - schedule
+        - source
+        - assigned_here
+        - candidates
       type: object
     EffectiveSlotBody:
       additionalProperties: false
@@ -10808,6 +10902,25 @@ components:
             - "null"
       required:
         - relationships
+      type: object
+    ListSchedulesOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/ListSchedulesOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        schedules:
+          items:
+            $ref: "#/components/schemas/ScheduleBody"
+          type:
+            - array
+            - "null"
+      required:
+        - schedules
       type: object
     ListSecretTypesOutputBody:
       additionalProperties: false
@@ -17072,6 +17185,70 @@ components:
         - recheck_minutes
         - recheck_grace_minutes
       type: object
+    ScheduleBody:
+      additionalProperties: false
+      description: A time zone, the hours of each weekday and the dates that differ, with a name so a use can pick it, such as Office hours, Monday to Wednesday 8 to 5. Not the schedules relationship type, which places a booking on a system.
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/ScheduleBody.json
+          format: uri
+          readOnly: true
+          type: string
+        dates:
+          description: Exceptions to the week, by date
+          items:
+            $ref: "#/components/schemas/DateHours"
+          type:
+            - array
+            - "null"
+        id:
+          description: The schedule's uuid, the stable form of name
+          type: string
+        label:
+          description: A human label
+          type: string
+        name:
+          description: The schedule's name
+          type: string
+        namespace:
+          description: "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"
+          type: string
+        official:
+          description: Shipped with the platform and read-only
+          type: boolean
+        time_zone:
+          description: The IANA time zone the hours are read in
+          type: string
+        weekly:
+          $ref: "#/components/schemas/Week"
+          description: The hours for each weekday
+      required:
+        - id
+        - name
+        - namespace
+        - official
+        - time_zone
+        - weekly
+        - dates
+      type: object
+    ScheduleRefBody:
+      additionalProperties: false
+      properties:
+        id:
+          description: The schedule's uuid
+          type: string
+        label:
+          description: The schedule's label
+          type: string
+        name:
+          description: The schedule's name
+          type: string
+      required:
+        - id
+        - name
+      type: object
     SearchCatalogBody:
       additionalProperties: false
       properties:
@@ -17305,6 +17482,102 @@ components:
         - type
         - secret
         - origin
+      type: object
+    ServiceHoursBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/ServiceHoursBody.json
+          format: uri
+          readOnly: true
+          type: string
+        id:
+          type: string
+        owner_id:
+          description: The owning location's or system's id; absent for the platform
+          type: string
+        owner_kind:
+          description: Which tier owns these service hours
+          enum:
+            - platform
+            - location
+            - system
+          type: string
+        owner_name:
+          description: The owning location's or system's name; absent for the platform
+          type: string
+        schedule:
+          $ref: "#/components/schemas/ScheduleRefBody"
+          description: The schedule the service hours use
+      required:
+        - id
+        - owner_kind
+        - schedule
+      type: object
+    ServiceHoursCandidateBody:
+      additionalProperties: false
+      properties:
+        band:
+          description: "Cascade tier: 0 platform, 1 location, 2 system"
+          format: int64
+          type: integer
+        depth:
+          description: Distance up the tier's tree from the location (0 nearest)
+          format: int64
+          type: integer
+        id:
+          type: string
+        owner_id:
+          description: The owner's id; absent for the platform, and for a location the caller may not read (the service hours still apply)
+          type: string
+        owner_kind:
+          enum:
+            - platform
+            - location
+            - system
+          type: string
+        owner_label:
+          description: The owner's label, falling back to its name; absent where owner_id is
+          type: string
+        owner_name:
+          description: The owner's name; absent where owner_id is
+          type: string
+        schedule:
+          $ref: "#/components/schemas/ScheduleRefBody"
+        winner:
+          description: True for the service hours that apply; false for one it shadows
+          type: boolean
+      required:
+        - id
+        - owner_kind
+        - band
+        - depth
+        - schedule
+        - winner
+      type: object
+    ServiceHoursSourceBody:
+      additionalProperties: false
+      properties:
+        id:
+          description: The id of the location or system the service hours sit on; absent for the platform, and where the caller may not read that location (the schedule still applies)
+          type: string
+        kind:
+          description: The tier the service hours sit on
+          enum:
+            - platform
+            - location
+            - system
+          type: string
+        label:
+          description: The label of that location, falling back to its name; absent where id is
+          type: string
+        name:
+          description: The name of that location; absent where id is
+          type: string
+      required:
+        - kind
       type: object
     SessionBody:
       additionalProperties: false
@@ -17545,6 +17818,25 @@ components:
         required:
           description: Whether every instance of this product must set the property; defaults to false
           type: boolean
+      type: object
+    SetScheduleBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/SetScheduleBody.json
+          format: uri
+          readOnly: true
+          type: string
+        schedule:
+          description: The schedule to use, by name or uuid
+          examples:
+            - campus-hours
+          minLength: 1
+          type: string
+      required:
+        - schedule
       type: object
     SetStandardMetricInputBody:
       additionalProperties: false
@@ -18601,6 +18893,19 @@ components:
           type: string
       required:
         - duration
+      type: object
+    Span:
+      additionalProperties: false
+      properties:
+        from:
+          description: The start time, 24-hour HH:MM
+          type: string
+        to:
+          description: The end time, 24-hour HH:MM; 24:00 is the end of the day
+          type: string
+      required:
+        - from
+        - to
       type: object
     StandardBody:
       additionalProperties: false
@@ -21432,6 +21737,34 @@ components:
         validation:
           description: A JSON Schema fragment (replaces wholesale); omit to leave unchanged, or name validation in update_mask with no value here to CLEAR it
       type: object
+    UpdateScheduleInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/UpdateScheduleInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        dates:
+          description: Exceptions to the week, by date, replacing the whole list
+          items:
+            $ref: "#/components/schemas/DateHours"
+          type: array
+        label:
+          description: A human label
+          type: string
+        name:
+          description: A new name; everything that uses it follows
+          type: string
+        time_zone:
+          description: A new IANA time zone name
+          type: string
+        weekly:
+          $ref: "#/components/schemas/Week"
+          description: The hours for each weekday, replacing the whole week
+      type: object
     UpdateSecretInputBody:
       additionalProperties: false
       properties:
@@ -22683,6 +23016,59 @@ components:
         - at
         - reason
         - source
+      type: object
+    Week:
+      additionalProperties: false
+      properties:
+        friday:
+          description: Hours on Fridays; none means no hours
+          items:
+            $ref: "#/components/schemas/Span"
+          type:
+            - array
+            - "null"
+        monday:
+          description: Hours on Mondays; none means no hours
+          items:
+            $ref: "#/components/schemas/Span"
+          type:
+            - array
+            - "null"
+        saturday:
+          description: Hours on Saturdays; none means no hours
+          items:
+            $ref: "#/components/schemas/Span"
+          type:
+            - array
+            - "null"
+        sunday:
+          description: Hours on Sundays; none means no hours
+          items:
+            $ref: "#/components/schemas/Span"
+          type:
+            - array
+            - "null"
+        thursday:
+          description: Hours on Thursdays; none means no hours
+          items:
+            $ref: "#/components/schemas/Span"
+          type:
+            - array
+            - "null"
+        tuesday:
+          description: Hours on Tuesdays; none means no hours
+          items:
+            $ref: "#/components/schemas/Span"
+          type:
+            - array
+            - "null"
+        wednesday:
+          description: Hours on Wednesdays; none means no hours
+          items:
+            $ref: "#/components/schemas/Span"
+          type:
+            - array
+            - "null"
       type: object
     WindowedSampleBody:
       additionalProperties: false
@@ -25913,6 +26299,33 @@ paths:
           description: Error
       summary: Effective secrets for a component
       x-omniglass-permission: secret:read
+  /components/{name}/effective-service-hours:
+    get:
+      description: "Resolves the service hours that apply to a component. A component has none of its own: it follows its primary system (that system's own, else the systems around it, else the location the system is at and the locations above), and only a component with no primary system uses the location it is placed at. Last comes the platform's. The one that applies, where it was set, and every setting it shadows. A location the caller may not read is left unnamed; its service hours still apply. Gated by component:read; the component must be in the caller's component read scope."
+      operationId: effective-component-service-hours
+      parameters:
+        - description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EffectiveServiceHoursOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Effective service hours for a component
+      x-omniglass-permission: component:read
   /components/{name}/effective-tags:
     get:
       description: "Resolves the tags that cascade onto a component (platform -> location -> system -> component): keys union and the most specific binding shadows the rest, with the winner and the shadowed candidates. A non-propagating key resolves only from a binding on the component itself. The system band comes from MEMBERSHIP: pass ?system= (a name or a uuid, ADR-0062) to resolve against one the component belongs to (a shared component answers differently for each), within the caller's system:read, so a system it cannot read resolves an empty band as one that does not exist does, or omit it to resolve against its primary membership. Gated by component:read; the component must be in the caller's component read scope."
@@ -29941,6 +30354,33 @@ paths:
           description: Error
       summary: Effective placement for a location
       x-omniglass-permission: location:read
+  /locations/{name}/effective-service-hours:
+    get:
+      description: "Resolves the service hours that apply to this location and where the service hours were set: its own service hours, else the nearest above it (a system: the systems it sits inside, then the location it is at and the locations above), else the platform's. Also every service hours setting it shadows, and whether this location has one of its own. A location the caller may not read is left unnamed; its service hours still apply. Gated by location:read; the location must be in the caller's read scope."
+      operationId: effective-location-service-hours
+      parameters:
+        - description: The name, uuid or dotted address
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The name, uuid or dotted address
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EffectiveServiceHoursOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Effective service hours for a location
+      x-omniglass-permission: location:read
   /locations/{name}/health:
     get:
       description: The location's current health, worst-wins over every system placed anywhere beneath it, with the systems beneath it the caller may read (system:read) and their health as the drill-down; a system the caller cannot open is never named, though its health still counts in the location's (the system health read names the slot, which occupant is down, and the alarm). Transitions are the recorded transitions inside since..until (default the last 30 days); since after until is a 400. Gated by location:read; an out-of-scope location is a non-disclosing 404.
@@ -30170,6 +30610,62 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Set a property on a location
+      x-omniglass-permission: location:update
+  /locations/{name}/service-hours:
+    delete:
+      description: "Removes this location's own service hours, so it uses what resolves above. A location with none of its own is a 404. Audited. Gated by location:update; the read and update scopes drive the 404 versus 403 split. Hard delete: the row is removed."
+      operationId: delete-location-service-hours
+      parameters:
+        - description: The name, uuid or dotted address
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The name, uuid or dotted address
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Remove a location's service hours
+      x-omniglass-permission: location:update
+      x-removal: hard
+    put:
+      description: "Sets the service hours of this location to a schedule, and everything beneath it follows unless nearer service hours name another. One per location: this creates them or changes them. The schedule is named by name or uuid; one that is not in the catalog is a 422. Audited. Gated by location:update; the read and update scopes drive the 404 versus 403 split."
+      operationId: set-location-service-hours
+      parameters:
+        - description: The name, uuid or dotted address
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The name, uuid or dotted address
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetScheduleBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceHoursBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Set a location's service hours
       x-omniglass-permission: location:update
   /locations/{name}:listTags:
     get:
@@ -31813,6 +32309,49 @@ paths:
           description: Error
       summary: Set the platform's outpost
       x-omniglass-permission: platform:update
+  /platform/service-hours:
+    get:
+      description: Returns the schedule the platform's service hours use, the floor every location without nearer service hours inherits. A new install starts on the built-in always. Gated by platform:read from a grant over the whole install.
+      operationId: get-platform-service-hours
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceHoursBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get the platform's service hours
+      x-omniglass-permission: platform:read
+    put:
+      description: Sets the schedule the service hours of every location use when no location or system above it names one. The platform always has one, so it is replaced and never removed. Audited. Gated by platform:update from a grant over the whole install. platform:update counts only from a grant over the whole install.
+      operationId: set-platform-service-hours
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetScheduleBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceHoursBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Set the platform's service hours
+      x-omniglass-permission: platform:update
   /products:
     get:
       description: Lists the product catalog, ordered alphabetically by label. Each product carries its vendor, driver, kind, and component_type. declares_metric and declares_property narrow it to the products whose contract declares that key. Gated by product:read.
@@ -32744,6 +33283,158 @@ paths:
           description: Error
       summary: List roles
       x-omniglass-permission: role:read:admin
+  /schedules:
+    get:
+      description: "Lists the schedules: a time zone, the hours of each weekday and exceptions by date, named so a use can pick one. The built-in always has hours around the clock in UTC. Gated by schedule:read."
+      operationId: list-schedule
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListSchedulesOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List schedules
+      x-omniglass-permission: schedule:read
+    post:
+      description: "Adds an operator schedule: a time zone, the hours for each weekday (a set of hours is a from and a to, 24-hour HH:MM, with 24:00 the end of the day, and none on a day means no hours), and exceptions by date (a date with no hours has none all day). A name already taken is a 409; an unknown time zone or hours that do not make sense is a 422. Audited. Gated by schedule:create. schedule:create counts only from a grant over the whole install."
+      operationId: create-schedule
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateScheduleInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScheduleBody"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a schedule
+      x-omniglass-permission: schedule:create
+  /schedules/{namespace}/{name}:
+    delete:
+      description: "Removes an operator schedule nothing uses. The built-in, or one the platform's, a location's or a system's service hours use, is a 409. Audited. Gated by schedule:delete. schedule:delete counts only from a grant over the whole install. Hard delete: the row is removed."
+      operationId: delete-schedule
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The schedule's name
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The schedule's name
+            examples:
+              - campus-hours
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete a schedule
+      x-omniglass-permission: schedule:delete
+      x-removal: hard
+    get:
+      description: Returns one schedule by name. Gated by schedule:read.
+      operationId: get-schedule
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The schedule's name
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The schedule's name
+            examples:
+              - campus-hours
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScheduleBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get a schedule
+      x-omniglass-permission: schedule:read
+    patch:
+      description: Patches an operator schedule's name, label, time zone, weekly hours or dates (an absent field is unchanged; weekly and dates replace the whole value). Everything that uses it follows at once. The built-in is read-only (409). Audited. Gated by schedule:update. schedule:update counts only from a grant over the whole install.
+      operationId: update-schedule
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The schedule's name
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The schedule's name
+            examples:
+              - campus-hours
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateScheduleInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScheduleBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Update a schedule
+      x-omniglass-permission: schedule:update
   /search:
     get:
       description: The read behind the command palette. Returns up to limit hits of each kind whose name or label holds q, case-insensitively, best match first (exact, then prefix, then the rest by name). Locations, systems and components are searched inside the caller's own read scope for each kind, so nothing outside it appears; a caller with no scope for a kind gets an empty group, not an error. Each fleet hit carries its location_path, so many components with one name are told apart, and a component hit also carries the same chain, its primary system and that system's address as labels (location_labels, system_label, system_location) for a console to show in place of slugs. Catalog hits cover products (product:read), drivers (driver:read), calc rules and event rules of both tiers (rule:read) and metrics (metric_type:read), each only for a caller who holds that permission. Gated by location:read, the floor of every fleet reader; the component group also needs component:read.
@@ -35298,6 +35989,33 @@ paths:
       summary: End a system alarm's snooze
       x-omniglass-mcp: {}
       x-omniglass-permission: alarm:snooze
+  /systems/{name}/effective-service-hours:
+    get:
+      description: "Resolves the service hours that apply to this system and where the service hours were set: its own service hours, else the nearest above it (a system: the systems it sits inside, then the location it is at and the locations above), else the platform's. Also every service hours setting it shadows, and whether this system has one of its own. A location the caller may not read is left unnamed; its service hours still apply. Gated by system:read; the system must be in the caller's read scope."
+      operationId: effective-system-service-hours
+      parameters:
+        - description: The name, uuid or dotted address
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The name, uuid or dotted address
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EffectiveServiceHoursOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Effective service hours for a system
+      x-omniglass-permission: system:read
   /systems/{name}/events:
     get:
       description: Returns the system's own events and its members' (only those members the caller's component:read admits), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), each row labeled by the owner that raised it, narrowed by an optional event type (key), source and message text (q). A component shared with another system appears in both systems' lists. Gated by system:read; an out-of-scope system is a non-disclosing 404.
@@ -35943,6 +36661,62 @@ paths:
       summary: List a system's relationships
       x-omniglass-mcp: {}
       x-omniglass-permission: system:read
+  /systems/{name}/service-hours:
+    delete:
+      description: "Removes this system's own service hours, so it uses what resolves above. A system with none of its own is a 404. Audited. Gated by system:update; the read and update scopes drive the 404 versus 403 split. Hard delete: the row is removed."
+      operationId: delete-system-service-hours
+      parameters:
+        - description: The name, uuid or dotted address
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The name, uuid or dotted address
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Remove a system's service hours
+      x-omniglass-permission: system:update
+      x-removal: hard
+    put:
+      description: "Sets the service hours of this system to a schedule, and everything beneath it follows unless nearer service hours name another. One per system: this creates them or changes them. The schedule is named by name or uuid; one that is not in the catalog is a 422. Audited. Gated by system:update; the read and update scopes drive the 404 versus 403 split."
+      operationId: set-system-service-hours
+      parameters:
+        - description: The name, uuid or dotted address
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The name, uuid or dotted address
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetScheduleBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceHoursBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Set a system's service hours
+      x-omniglass-permission: system:update
   /systems/{name}/slots:
     get:
       description: "Every slot this system needs filled: those its standard declares (from_standard true) plus those declared directly on it, each with the types it accepts (and products it pins, if any), the components filling it, and how many more it wants before quorum (understaffed). A one-off system shows only its own. assigned_to and positions name only the components the caller's component:read admits; assigned and understaffed count every component filling the slot, the same for everyone who may read the system. Gated by system:read; an out-of-scope system is a non-disclosing 404."

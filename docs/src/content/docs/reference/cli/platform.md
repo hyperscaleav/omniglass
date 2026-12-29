@@ -137,3 +137,43 @@ Example:
 omniglass platform outpost-binding set
 ```
 
+### `omniglass platform service-hours`
+
+Commands for the service-hours resource
+
+#### `omniglass platform service-hours get`
+
+Get the platform's service hours
+
+```
+omniglass platform service-hours get
+```
+
+Returns the schedule the platform's service hours use, the floor every location without nearer service hours inherits. A new install starts on the built-in always. Gated by platform:read from a grant over the whole install.
+
+Example:
+
+```sh
+omniglass platform service-hours get
+```
+
+#### `omniglass platform service-hours set`
+
+Set the platform's service hours
+
+```
+omniglass platform service-hours set [flags]
+```
+
+Sets the schedule the service hours of every location use when no location or system above it names one. The platform always has one, so it is replaced and never removed. Audited. Gated by platform:update from a grant over the whole install. platform:update counts only from a grant over the whole install.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--schedule` | string | (none) | The schedule to use, by name or uuid |
+
+Example:
+
+```sh
+omniglass platform service-hours set --schedule schedule
+```
+

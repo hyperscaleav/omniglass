@@ -706,6 +706,12 @@
       "labelled": false
     },
     {
+      "table": "schedule",
+      "shape": "key-bearing",
+      "reason": "campus-hours, a named set of open hours a place is assigned",
+      "labelled": true
+    },
+    {
       "table": "schedules_relationship",
       "shape": "id only",
       "reason": "a booking service scheduling a system on one record (#3633); a relationship has no name, so it is addressed by its uuid",
@@ -721,6 +727,12 @@
       "shape": "key-bearing",
       "proved_elsewhere": "seeded only, no create path on the gateway",
       "labelled": true
+    },
+    {
+      "table": "service_hours",
+      "shape": "id only",
+      "reason": "a schedule assignment is set on a location, a system or the platform and is addressed through its owner, never named",
+      "labelled": false
     },
     {
       "table": "service_record",
