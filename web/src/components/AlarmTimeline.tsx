@@ -45,7 +45,7 @@ export default function AlarmTimeline(props: { component: string; alarmId: strin
       <Show when={q.error}>
         <div role="alert" class="alert alert-error alert-soft flex items-center justify-between gap-2 py-1 text-xs">
           <Tooltip as="span" class="min-w-0 truncate" content={describeError(q.error)}>Could not read this alarm's timeline.</Tooltip>
-          <Button size="xs" intent="quiet" onClick={() => void q.refetch()}>Retry</Button>
+          <Button reads size="xs" intent="quiet" onClick={() => void q.refetch()}>Retry</Button>
         </div>
       </Show>
       <Show when={retryErr()}>
@@ -179,7 +179,7 @@ export function createTimelineToggles() {
   const { isOpen, toggle, panelId } = createToggles("alarm-timeline");
   const label = (what: string) => `Timeline of ${what || "this alarm"}`;
   const button = (id: string, what: string) => (
-    <Button
+    <Button reads
       square
       size="xs"
       icon={Clock}

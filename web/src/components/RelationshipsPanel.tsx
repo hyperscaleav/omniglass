@@ -451,7 +451,7 @@ export default function RelationshipsPanel(props: {
             {(f) => (
               <div role="alert" class="mx-4 mt-2 flex items-center gap-2 rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">
                 <span class="flex-1">Could not read its {f().what}: {describeError(f().error)}</span>
-                <Button size="xs" icon={RefreshCw} onClick={() => f().retry()}>Retry</Button>
+                <Button reads size="xs" icon={RefreshCw} onClick={() => f().retry()}>Retry</Button>
               </div>
             )}
           </For>

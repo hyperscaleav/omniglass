@@ -558,7 +558,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
                   <For each={state.data!.owners} keyed={(o) => o.owner_id}>{(o) => <StateRow o={o()} />}</For>
                 </ul>
                 <Show when={state.data!.total > state.data!.owners.length}>
-                  <Button
+                  <Button reads
                     intent="quiet"
                     size="xs"
                     class="w-fit"
@@ -712,7 +712,7 @@ function OutputCreate(p: { lane: "metric" | "property"; onCreated: (name: string
         <Button intent="action" size="xs" icon={Plus} loading={busy()} disabled={!name().trim()} onClick={() => void create()}>
           Create {noun}
         </Button>
-        <Button intent="quiet" size="xs" onClick={() => p.onCancel()}>Cancel</Button>
+        <Button reads intent="quiet" size="xs" onClick={() => p.onCancel()}>Cancel</Button>
       </span>
     </div>
   );
@@ -890,7 +890,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
                 />
                 <span class="flex w-6 justify-center">
                   <Show when={d.inputs.length > 1}>
-                    <Button intent="quiet" size="xs" square icon={X} label={`Remove input ${i + 1}`} onClick={() => setD((s) => { s.inputs = d.inputs.filter((_, j) => j !== i); })} />
+                    <Button reads intent="quiet" size="xs" square icon={X} label={`Remove input ${i + 1}`} onClick={() => setD((s) => { s.inputs = d.inputs.filter((_, j) => j !== i); })} />
                   </Show>
                 </span>
                 <Show when={inputErr(i)}>
@@ -900,7 +900,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
             );
           }}
         </For>
-        <Button intent="quiet" size="xs" class="w-fit" icon={Plus} onClick={() => setD((s) => { s.inputs = [...d.inputs, { alias: "", key: "", aliasEdited: false }]; })}>
+        <Button reads intent="quiet" size="xs" class="w-fit" icon={Plus} onClick={() => setD((s) => { s.inputs = [...d.inputs, { alias: "", key: "", aliasEdited: false }]; })}>
           Add an input
         </Button>
       </section>

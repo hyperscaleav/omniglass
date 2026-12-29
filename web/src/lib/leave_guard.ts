@@ -175,7 +175,7 @@ function tellWhenAnswered(since: number) {
 export const LEAVE_PROMPT = "Discard your unsaved changes?";
 
 export const confirmDiscard = () =>
-  confirmAction({ title: LEAVE_PROMPT, body: "What you typed is lost.", confirmLabel: "Discard changes", tone: "danger" });
+  confirmAction({ title: LEAVE_PROMPT, body: "What you typed is lost.", confirmLabel: "Discard changes", tone: "danger", reads: true });
 
 // A navigation the person already answered for (a tab switch after "Discard").
 let passing = false;

@@ -152,7 +152,7 @@ export default function Files() {
         </div>
 
         <div class="flex flex-wrap items-center gap-2 border-t border-base-300 pt-4">
-          <Button intent="action" icon={Download} loading={busy()} onClick={() => void doDownload()}>Download</Button>
+          <Button reads intent="action" icon={Download} loading={busy()} onClick={() => void doDownload()}>Download</Button>
           <Show when={ctx.full && can(me.data, "file", "delete")}>
             <span class="flex-1" />
             <Button intent="danger" icon={Trash} onClick={() => del(n())}>Delete</Button>

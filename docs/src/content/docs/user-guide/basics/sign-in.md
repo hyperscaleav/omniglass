@@ -49,8 +49,8 @@ in as the guest. Beneath it, **Sign in with another user** opens the usual form,
 account still signs in with it. A public demo ([`omniglass lab run --public`](/developer/contributing/lab/running/#running-the-public-demo))
 turns it on, and there it is the only way in, on every start, a demo that keeps its data
 included. The guest reads everything a viewer reads and changes
-nothing, its own profile included, since every visitor is the same guest: an action its role lacks
-is greyed with its reason, and its profile page offers no Save, Upload, Change password or token action at all.
+nothing, its own profile included, since every visitor is the same guest: the
+buttons that would change something, such as **Save profile** and **Change password**, are grey and say why.
 
 ## Signing in with single sign-on
 

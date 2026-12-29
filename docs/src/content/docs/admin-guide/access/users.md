@@ -68,7 +68,8 @@ page, whatever else they hold.
 - **View as** and **Act as**, in the same kebab, let an owner or an admin of the whole fleet
   [see or act through another user](/concepts/access/identity-access/#impersonation). Both take
   `user:impersonate` from one grant over the whole fleet. They are not offered on your own account or
-  on an **owner**.
+  on an **owner**. While you view as someone, you see the buttons they see, and the ones that would
+  change something are grey. **Stop**, at the top of every page, ends it.
 - With `user:set-avatar` (an all-scope capability), a user's **Edit** blade gains an **Upload /
   Remove** picture panel: **Upload** sets that user's profile picture from an image file (JPEG, PNG, or
   WebP, normalized server-side to a small square), **Remove** clears it, and the change is audited with

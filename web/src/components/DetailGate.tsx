@@ -44,7 +44,7 @@ export default function DetailGate(props: {
           fallback={
             <div role="alert" class="alert alert-error alert-soft text-sm">
               <span class="flex-1">{props.error}</span>
-              <Button size="xs" loading={props.retrying} onClick={() => props.onRetry()}>Retry</Button>
+              <Button reads size="xs" loading={props.retrying} onClick={() => props.onRetry()}>Retry</Button>
             </div>
           }
         >

@@ -14,7 +14,8 @@ import { Content as AlertContent } from "@kobalte/core/alert-dialog";
 // frameClass wraps the panel in a full-screen positioning layer (a centred
 // card); without it the panel positions itself (a slide-over). initialFocus
 // picks what takes the focus on open (a confirm hands it to the safe choice);
-// by default the first focusable element in the panel does. A title is
+// by default the first focusable element in the panel does. Neither takes it
+// from a person already in the panel. A title is
 // required by the dialog role: render a DialogHeading inside (class="sr-only"
 // when the surface reads without one).
 //
@@ -69,7 +70,10 @@ export default function ModalDialog(props: ModalDialogProps) {
     }
     opener = null;
   };
+  // The first focus is placed two frames after the panel is drawn. A person who
+  // is in one of its fields by then is left there (#4344).
   const onOpenAutoFocus = (e: Event) => {
+    if (panel && panel !== document.activeElement && panel.contains(document.activeElement)) return e.preventDefault();
     const target = props.initialFocus && panel ? props.initialFocus(panel) : null;
     if (target) {
       e.preventDefault();

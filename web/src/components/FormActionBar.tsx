@@ -55,14 +55,14 @@ function Buttons(props: { actions: FormActions; b: FormBinding; onLeaveSlow?: ()
     <>
       <Show when={b().destructive?.()}>
         {(d) => (
-          <Button intent="danger" icon={d().icon ?? Trash} label={d().ariaLabel} onClick={() => d().onClick()} disabled={d().disabled || b().busy?.()}>
+          <Button reads={d().reads} intent="danger" icon={d().icon ?? Trash} label={d().ariaLabel} onClick={() => d().onClick()} disabled={d().disabled || b().busy?.()}>
             {d().label}
           </Button>
         )}
       </Show>
       <For each={b().destructives?.() ?? []}>
         {(d) => (
-          <Button intent="danger" icon={d.icon ?? Trash} label={d.ariaLabel} onClick={() => d.onClick()} disabled={d.disabled || b().busy?.()}>
+          <Button reads={d.reads} intent="danger" icon={d.icon ?? Trash} label={d.ariaLabel} onClick={() => d.onClick()} disabled={d.disabled || b().busy?.()}>
             {d.label}
           </Button>
         )}
@@ -70,28 +70,28 @@ function Buttons(props: { actions: FormActions; b: FormBinding; onLeaveSlow?: ()
       <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
         <For each={b().secondaries?.() ?? []}>
           {(s) => (
-            <Button icon={s.icon} label={s.ariaLabel} onClick={() => s.onClick()} disabled={s.disabled || b().busy?.()}>
+            <Button reads={s.reads} icon={s.icon} label={s.ariaLabel} onClick={() => s.onClick()} disabled={s.disabled || b().busy?.()}>
               {s.label}
             </Button>
           )}
         </For>
         <Show when={b().cancel}>
           {(c) => (
-            <Button icon={X} onClick={() => (props.onLeaveSlow ?? c())()} disabled={b().busy?.() && !props.onLeaveSlow}>
+            <Button reads icon={X} onClick={() => (props.onLeaveSlow ?? c())()} disabled={b().busy?.() && !props.onLeaveSlow}>
               {b().cancelLabel ?? "Cancel"}
             </Button>
           )}
         </Show>
         <Show when={b().secondary?.()}>
           {(s) => (
-            <Button icon={s().icon} onClick={() => s().onClick()} disabled={s().disabled || b().busy?.()}>
+            <Button reads={s().reads} icon={s().icon} onClick={() => s().onClick()} disabled={s().disabled || b().busy?.()}>
               {s().label}
             </Button>
           )}
         </Show>
         <Show when={b().submit}>
           {(_submit) => (
-            <Button intent="action" icon={b().submitIcon} onClick={() => props.actions.trigger()} loading={b().busy?.()} disabled={b().disabled?.()}>
+            <Button reads={b().reads} intent="action" icon={b().submitIcon} onClick={() => props.actions.trigger()} loading={b().busy?.()} disabled={b().disabled?.()}>
               {b().submitLabel}
             </Button>
           )}

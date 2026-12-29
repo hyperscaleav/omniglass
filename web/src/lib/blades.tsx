@@ -1,6 +1,7 @@
 import { type Context, createContext, createSignal, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { createDrawerDraft } from "./drawerdraft";
+import { readOnly } from "./read_only";
 import { blocking, confirmDiscard, createSaveRun, createSlow, losing, modalSaving, notSaved, savedLate, saveWait, whenGone, type Step, type Unsaved } from "./leave_guard";
 
 // The blade stack's shared state and cross-entity refs. A stack entry is a
@@ -159,11 +160,12 @@ export function useBlades(): BladeController {
 // available, and a list of secondary actions (Impersonate, copy id) shown in a
 // kebab. Both are accessors so their label / tone stay reactive (Disable <-> Enable).
 // tone: "danger" (red, a hard/irreversible action), "warn" (yellow, a reversible
-// pause), or "ok" (green, a restore). The left footer slot holds one at a time.
+// pause), or "ok" (green, a restore). A read-only session greys all three unless
+// they say `reads`. The left footer slot holds one at a time.
 export type BladeDestructive = { label: string; tone?: "danger" | "warn" | "ok"; onClick: () => void };
 // A kebab item; tone "danger" renders it red (a destructive escalation like
 // archive or purge sitting among neutral secondary actions).
-export type BladeSecondary = { label: string; icon?: JSX.Element; tone?: "danger"; onClick: () => void };
+export type BladeSecondary = { label: string; icon?: JSX.Element; tone?: "danger"; reads?: boolean; onClick: () => void };
 // The one prominent right-side footer action for a blade whose edit is NOT the
 // inline pencil model but a separate flow (a Files row edits in a Drawer, a
 // create blade submits a form): a filled button (e.g. Edit, Create interface).
@@ -174,6 +176,7 @@ export type BladePrimary = {
   label: string;
   icon?: JSX.Element;
   onClick: () => void;
+  reads?: boolean;
   disabled?: () => boolean;
   busy?: () => boolean;
 };
@@ -298,6 +301,8 @@ export function createEditSlot(): BladeEdit {
     // Seed BEFORE the edit controls render, so they mount holding the row's
     // values rather than being filled a tick later.
     begin: () => {
+      // A link that opens a page in edit mode opens it to read (#4252).
+      if (readOnly()) return;
       setSaveError(null);
       seedFn();
       setEditing(true);

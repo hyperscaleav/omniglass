@@ -345,7 +345,7 @@ export default function OutlineWorkspace(props: { rootId?: string; cards?: boole
             fallback={
               <div role="alert" class="alert alert-error alert-soft text-sm">
                 <span class="flex-1">{describeError(view.error)}</span>
-                <Button size="xs" loading={view.isFetching} onClick={() => void view.refetch()}>Retry</Button>
+                <Button reads size="xs" loading={view.isFetching} onClick={() => void view.refetch()}>Retry</Button>
               </div>
             }
           >
@@ -356,7 +356,7 @@ export default function OutlineWorkspace(props: { rootId?: string; cards?: boole
                   <span class="text-base-content/75"><span class="mr-1.5 font-data font-medium text-base-content">{systemCount()}</span>{systemCount() === 1 ? "system" : "systems"}</span>
                 </Show>
                 <Show when={needing().total > 0 || attentionOn()}>
-                  <Button size="sm" intent={attentionOn() ? "action" : "quiet"} pressed={attentionOn()} onClick={toggleAttention} title="Show only what needs attention">
+                  <Button reads size="sm" intent={attentionOn() ? "action" : "quiet"} pressed={attentionOn()} onClick={toggleAttention} title="Show only what needs attention">
                     <span data-testid="attention-dot" class="h-[7px] w-[7px] rounded-full bg-warning" aria-hidden="true" />
                     <span>
                       <Show when={needing().total > 0} fallback={calmWords(seesEvery("system") && seesEvery("component"))}>
@@ -539,7 +539,7 @@ function NewMenu(props: { kinds: AddKind[]; onPick: (k: AddKind) => void }) {
   const [isOpen, setIsOpen] = createSignal(false);
   const LABEL: Record<AddKind, string> = { location: "Location", system: "System", component: "Component" };
   return (
-    <Popover class="btn btn-action btn-sm gap-1.5"
+    <Popover changes class="btn btn-action btn-sm gap-1.5"
       open={isOpen()}
       onOpenChange={setIsOpen}
       placement="bottom-end"
@@ -550,9 +550,9 @@ function NewMenu(props: { kinds: AddKind[]; onPick: (k: AddKind) => void }) {
         <>
           <For each={props.kinds}>
             {(k) => (
-              <button type="button" class="block w-full cursor-pointer rounded px-2.5 py-1.5 text-left text-sm hover:bg-base-content/[0.06]" onClick={() => { setIsOpen(false); props.onPick(k); }}>
+              <Button intent="bare" class="block w-full cursor-pointer rounded px-2.5 py-1.5 text-left text-sm hover:bg-base-content/[0.06]" onClick={() => { setIsOpen(false); props.onPick(k); }}>
                 {LABEL[k]}
-              </button>
+              </Button>
             )}
           </For>
         </>

@@ -136,7 +136,7 @@ export default function UnmatchedRecordPanel(props: {
           >
             {matchVerb(u().relationship_type)}
           </Button>
-          <Button square size="sm" icon={X} label="Cancel" title="Cancel" disabled={busy()} onClick={() => setPicking(false)} />
+          <Button reads square size="sm" icon={X} label="Cancel" title="Cancel" disabled={busy()} onClick={() => setPicking(false)} />
         </div>
         <Show when={refusal()}>
           {(r) => <div role="alert" class="rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">{r()}</div>}

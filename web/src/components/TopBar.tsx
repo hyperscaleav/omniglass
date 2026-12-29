@@ -74,7 +74,7 @@ export default function TopBar(props: { section: string; title?: string | JSX.El
   return (
     <header class="navbar sticky top-0 z-20 min-h-14 gap-3 border-b border-base-300 bg-base-100/80 px-3 backdrop-blur md:px-6">
       <Show when={props.onOpenNav}>
-        {(open) => <Button square icon={PanelLeft} onClick={open()} title="Open navigation" label="Open navigation" class="flex-none text-faint" />}
+        {(open) => <Button reads square icon={PanelLeft} onClick={open()} title="Open navigation" label="Open navigation" class="flex-none text-faint" />}
       </Show>
       <div data-testid="page-header" class="-mx-1.5 flex min-w-0 flex-1 flex-col justify-center overflow-hidden px-1.5 py-1">
         <div data-testid="header-line-1" class="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
@@ -104,9 +104,9 @@ export default function TopBar(props: { section: string; title?: string | JSX.El
           <kbd class="kbd kbd-sm leading-none">K</kbd>
         </span>
       </Tooltip>
-      <Button square icon={Search} onClick={props.onOpenPalette} title="Search and jump" label="Search and jump" class="sm:hidden" />
+      <Button reads square icon={Search} onClick={props.onOpenPalette} title="Search and jump" label="Search and jump" class="sm:hidden" />
       <Show when={props.onOpenOmnibot}>
-        {(open) => <Button square icon={Bot} onClick={open()} title="Ask omnibot" label="Ask omnibot" />}
+        {(open) => <Button reads square tipThrough icon={Bot} onClick={open()} title="Ask omnibot" label="Ask omnibot" />}
       </Show>
       <InboxIndicator />
     </header>

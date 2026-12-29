@@ -180,7 +180,7 @@ export default function MoveEntity(props: {
           <Show when={err()}>{(m) => <p role="alert" class="text-sm text-error">{m()}</p>}</Show>
           <span class="flex gap-2">
             <Button intent="action" size="sm" loading={busy()} disabled={dest() === null} onClick={() => void run()}>Move</Button>
-            <Button size="sm" onClick={() => { leaving = undefined; setOpen(false); reset(); }}>Cancel</Button>
+            <Button reads size="sm" onClick={() => { leaving = undefined; setOpen(false); reset(); }}>Cancel</Button>
           </span>
         </div>
       </Show>

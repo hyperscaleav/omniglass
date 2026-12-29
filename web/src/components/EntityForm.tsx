@@ -502,7 +502,7 @@ export default function EntityForm(props: {
             {(e) => (
               <div role="alert" class="alert alert-error alert-soft text-sm">
                 <span>Could not read this {props.kind}: {describeError(e())}</span>
-                <Button size="xs" icon={RefreshCw} loading={list().isFetching} onClick={() => list().refetch()}>Retry</Button>
+                <Button reads size="xs" icon={RefreshCw} loading={list().isFetching} onClick={() => list().refetch()}>Retry</Button>
               </div>
             )}
           </Show>

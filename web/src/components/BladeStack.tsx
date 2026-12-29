@@ -171,7 +171,7 @@ export default function BladeStack(props: {
                     <header class="flex items-center justify-between gap-3 border-b border-base-300 px-4 py-3">
                       <div class="flex min-w-0 items-center gap-2">
                         <Show when={i()}>
-                          <Button square icon={ChevronLeft} title="Back" label="Back" onClick={() => props.controller.dismiss("pop")} />
+                          <Button reads square icon={ChevronLeft} title="Back" label="Back" onClick={() => props.controller.dismiss("pop")} />
                         </Show>
                         <div id={titleId} class="min-w-0 truncate text-sm font-semibold">
                           <Dynamic component={d().Title} id={ref.id} />
@@ -181,7 +181,7 @@ export default function BladeStack(props: {
                         <Show when={d().headerExtra}>
                           <Dynamic component={d().headerExtra!} id={ref.id} />
                         </Show>
-                        <Button square icon={X} title="Close" label="Close" onClick={() => props.controller.dismiss("close")} />
+                        <Button reads square icon={X} title="Close" label="Close" onClick={() => props.controller.dismiss("close")} />
                       </div>
                     </header>
                     {/* A covered blade's body is out of reach (inert, and out of
@@ -244,7 +244,7 @@ export default function BladeStack(props: {
                               fallback={<FooterNote reason={reason()} />}
                             >
                               <span class="tooltip tooltip-right" data-tip={reason()} aria-label={reason()} tabindex={0}>
-                                <Button intent="danger" icon={Trash} label="Delete" disabled>Delete</Button>
+                                <Button reads intent="danger" icon={Trash} label="Delete" disabled>Delete</Button>
                               </span>
                             </Show>
                           )}
@@ -253,15 +253,16 @@ export default function BladeStack(props: {
                           <Show when={!lockAll()}>
                             <Show when={!edit.editing() && edit.secondary().length > 0}>
                               <div class="dropdown dropdown-top dropdown-end">
-                                <Button square icon={MoreHorizontal} label="More actions" tabindex={0} />
+                                <Button reads square icon={MoreHorizontal} label="More actions" tabindex={0} />
                                 <ul tabindex={0} class="dropdown-content menu z-50 mb-1.5 w-48 rounded-box border border-base-300 bg-base-100 p-1.5 shadow-2xl">
-                                  <For each={edit.secondary()}>{(s) => <li><button class={["flex items-center gap-2.5", { "text-error": s.tone === "danger" }]} onClick={() => s.onClick()}>{s.icon}{s.label}</button></li>}</For>
+                                  <For each={edit.secondary()}>{(s) => <li><Button reads={s.reads} intent="bare" class={`flex items-center gap-2.5 ${s.tone === "danger" ? "text-error" : ""}`} onClick={() => s.onClick()}>{s.icon}{s.label}</Button></li>}</For>
                                 </ul>
                               </div>
                             </Show>
                             <Show when={!edit.editing() && edit.primary()}>
                               {(pr) => (
                                 <Button
+                                  reads={pr().reads}
                                   intent="action"
                                   onClick={() => pr().onClick()}
                                   loading={pr().busy?.()}
@@ -280,7 +281,7 @@ export default function BladeStack(props: {
                                   when={edit.editing()}
                                   fallback={<Button intent="action" icon={Pencil} label="Edit" onClick={() => edit.begin()}>Edit</Button>}
                                 >
-                                  <Button icon={X} onClick={() => edit.cancel()} disabled={edit.saving() && !edit.slow()}>Cancel</Button>
+                                  <Button reads icon={X} onClick={() => edit.cancel()} disabled={edit.saving() && !edit.slow()}>Cancel</Button>
                                   <Button intent="action" icon={Save} onClick={() => { edit.save().catch(() => { /* the slot keeps the reason; SaveError shows it in this footer */ }); }} loading={edit.saving()} disabled={!edit.valid()}>Save</Button>
                                 </Show>
                               </Show>
@@ -288,7 +289,7 @@ export default function BladeStack(props: {
                           >
                             {(reason) => (
                               <span class="tooltip tooltip-left" data-tip={reason()} aria-label={reason()} tabindex={0}>
-                                <Button intent="action" icon={Pencil} label="Edit" disabled>Edit</Button>
+                                <Button reads intent="action" icon={Pencil} label="Edit" disabled>Edit</Button>
                               </span>
                             )}
                           </Show>
