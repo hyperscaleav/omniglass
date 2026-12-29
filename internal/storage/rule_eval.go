@@ -795,7 +795,7 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 			where s.owner_id = %[1]s and s.owner_kind = 'component' and s.metric_type_id = %[2]s and s.instance = %[3]s
 			  and (s.provenance <> 'observed' or %[7]s = any(%[8]s) or %[5]s)
 			order by %[6]s, s.upstream_component_id, n.ts desc, n.id desc) o`, component, typeID, instance, metricNewestSQL("s.id", days),
-			observerLiveSQL("s.instance", "s.source", "s.upstream_component_id", "s.record_id", "'component'", component, transports, key, native),
+			observerLiveSQL("s.instance", "s.source", "s.upstream_component_id", "s.record_id", "n.ts", "'component'", component, transports, key, native),
 			sourceKeySQL("s.source", "s.upstream_component_id"), key, native)
 	}
 	key := `(select k.name from property_type k where k.id = ` + typeID + `)`
@@ -808,7 +808,7 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 			order by b.observer, b.upstream_component_id, b.ts desc, b.id desc)
 			union all
 			%[1]s) o`, unobservedNewestSQL(component, typeID, instance),
-		observerLiveSQL(instance, "n.source", "n.upstream_component_id", "n.record_id", "'component'", component, transports, key, native), key, native,
+		observerLiveSQL(instance, "n.source", "n.upstream_component_id", "n.record_id", "n.ts", "'component'", component, transports, key, native), key, native,
 		sourceKeySQL("n.source", "n.upstream_component_id"),
 		newestObservedSQL("component_id", component, typeID, instance, "src.source", "value #>> '{}'"))
 }
@@ -857,7 +857,7 @@ func propertyNewestSQL() string {
 				where b.live order by b.observer, b.upstream_component_id, b.ts desc, b.id desc)
 			union all
 			%[5]s) o`,
-		observerLiveSQL(instance, "n.source", "n.upstream_component_id", "n.record_id", "'component'", component, transports, key, native), key, native,
+		observerLiveSQL(instance, "n.source", "n.upstream_component_id", "n.record_id", "n.ts", "'component'", component, transports, key, native), key, native,
 		sourceKeySQL("n.source", "n.upstream_component_id"), unobservedNewestSQL(component, typeID, instance))
 }
 
@@ -934,7 +934,7 @@ func newestSamplesOn(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, compo
 	// (a probe key's observer is its instance's endpoint).
 	live := func(owner string) string {
 		return "(s.provenance <> 'observed' or $1 = any(" + native + ") or " +
-			observerLiveSQL("s.instance", "s.source", "s.upstream_component_id", "s.record_id", "'component'", owner, transports, "$1", native) + ")"
+			observerLiveSQL("s.instance", "s.source", "s.upstream_component_id", "s.record_id", "n.ts", "'component'", owner, transports, "$1", native) + ")"
 	}
 	q := fmt.Sprintf(`select distinct on (x.component_id, x.instance, x.observer, x.upstream_component_id)
 			x.component_id, x.instance, x.source, x.observer, x.value, coalesce(x.upstream_component_id::text, '') from (
@@ -945,7 +945,7 @@ func newestSamplesOn(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, compo
 			order by s.component_id, s.instance, %[5]s, s.upstream_component_id, s.record_id, s.ts desc, s.id desc) x
 		where (x.provenance <> 'observed' or $1 = any(%[6]s) or %[7]s)
 		order by x.component_id, x.instance, x.observer, x.upstream_component_id, x.ts desc, x.id desc`, value, table, typeTable, typeTable, observer, native,
-		observerLiveSQL("x.instance", "x.source", "x.upstream_component_id", "x.record_id", "'component'", "x.component_id::uuid", transports, "$1", native))
+		observerLiveSQL("x.instance", "x.source", "x.upstream_component_id", "x.record_id", "x.ts", "'component'", "x.component_id::uuid", transports, "$1", native))
 	if lane == rules.LaneMetric {
 		// Each component series' newest sample, one probe a series rather
 		// than a read of the key's history.

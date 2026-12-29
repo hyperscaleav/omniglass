@@ -1,5 +1,5 @@
 import type { paths } from "./paths.gen";
-import { callStarted, gateTurn, heed, pageHeld, refused, signedInAgain, stillIn, unasked } from "../lib/session_gate";
+import { callStarted, closePage, gateTurn, heed, leftOnPurpose, pageClosed, pageHeld, refused, signedInAgain, stillIn, unasked } from "../lib/session_gate";
 
 // Typed client over the Huma API. Two auth paths, both accepted by the server: a
 // human signs in with a password and gets an httpOnly session cookie (sent
@@ -89,10 +89,55 @@ export function setUnauthorizedHandler(fn: () => void): void {
   onUnauthorized = fn;
 }
 
+// pageOver closes a page whose View as or Act as session the server says has
+// ended (#4251). The refused request is not answered or sent again: the handler
+// (index.tsx) is told its token, and loads the page fresh.
+let onPageOver: ((refused: string) => void) | null = null;
+export function setPageOverHandler(fn: (refused: string) => void): void {
+  onPageOver = fn;
+}
+function pageOver(refused: string): Promise<never> {
+  if (!pageClosed()) {
+    closePage();
+    onPageOver?.(refused);
+  }
+  return new Promise(() => {});
+}
+
+// sessionEnded reads the server's reason off a 401. The person's own sign-in
+// having ended is a different 401, with no such type.
+async function sessionEnded(response: Response): Promise<boolean> {
+  const body = (await response.clone().json().catch(() => null)) as { type?: unknown } | null;
+  return body?.type === "urn:omniglass:impersonation-ended";
+}
+
 // The auth endpoints handle their own 401s (an anonymous /auth/me, a bad-password
 // /auth/login, the public /auth/status), so a 401 from them does not call it.
 function isAuthEndpoint(url: string): boolean {
   return /\/auth\/(me|login|status)$/.test(url.split("?")[0]);
+}
+
+// The writes out and not yet answered, so a panel closed on one that is slow can
+// still say how it ended (#4180, lib/leave_guard). done answers null, or the
+// refusal's body, and rejects with a NoAnswerError.
+export type Write = { seq: number; done: Promise<unknown>; told?: boolean };
+let sent = 0;
+// The number of the latest write, so a panel can tell its own from earlier ones.
+export const lastWrite = () => sent;
+const writing = new Set<Write>();
+export const writesOut = (): Write[] => [...writing];
+// Chained onto the reply before its caller, so the refusal is copied unread.
+function track(reply: Promise<Response>) {
+  const write: Write = {
+    seq: ++sent,
+    done: reply.then(
+      (r) => (r.ok ? null : r.clone().json().catch(() => ({ status: r.status }))),
+      (e) => Promise.reject(new NoAnswerError(true, e)),
+    ),
+  };
+  writing.add(write);
+  const settled = () => void writing.delete(write);
+  write.done.then(settled, settled);
 }
 
 // throughGate marks the requests ask makes, before it first waits, as the sign-in
@@ -142,6 +187,7 @@ async function send(url: string, init: RequestInit): Promise<{ request: Request;
   const passes = passesGate(url);
   const again = !mayHaveSaved((init.method ?? "GET").toUpperCase(), url, init.body);
   for (;;) {
+    if (pageClosed()) return new Promise(() => {});
     const request = new Request(`${BASE_URL}${url}`, { redirect: "follow", ...init, credentials: "include" });
     // Another tab may have signed out, or signed somebody else in.
     if (!passes) heed();
@@ -154,13 +200,17 @@ async function send(url: string, init: RequestInit): Promise<{ request: Request;
     const at = gateTurn();
     const token = getToken();
     if (token) request.headers.set("Authorization", `Bearer ${token}`);
-    const ask = answered(globalThis.fetch(request), url, init);
+    const reply = globalThis.fetch(request);
+    if (!again) track(reply);
+    const ask = answered(reply, url, init);
     if (passes) return { request, response: await ask };
     const response = await quietly(ask);
     if (response.status !== 401) {
       if (response.ok) stillIn(at);
       return { request, response };
     }
+    // Not the person's own sign-in: nobody needs to sign in again.
+    if (token && (await sessionEnded(response)) && !(await leftOnPurpose())) return pageOver(token);
     // The refused token is dead. Another tab may have stored a new one since.
     if (token && getToken() === token) clearToken();
     if ((await refused(at)) === "over") {

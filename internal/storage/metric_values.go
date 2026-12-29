@@ -294,7 +294,7 @@ func effectiveMetricsQuery(oc ownerContract, ownerKind, arc, lane string) (strin
 			       l.metric_type_id, l.value, l.ts, l.source_rule, l.source_rule_id, l.instance, l.observer
 			from live l
 			order by l.metric_type_id, l.ts desc, l.id desc) n on n.metric_type_id = sp.metric_type_id
-		)`, metricNewestSQL("s.id", lane), liveInstanceSQL("l.instance", "l.source", "l.upstream_component_id", "l.record_id", kindParam, "inst.arc", transportsParam, "(select mt.name from metric_type mt where mt.id = l.metric_type_id)", nativeParam), kindParam)
+		)`, metricNewestSQL("s.id", lane), liveInstanceSQL("l.instance", "l.source", "l.upstream_component_id", "l.record_id", "l.ts", kindParam, "inst.arc", transportsParam, "(select mt.name from metric_type mt where mt.id = l.metric_type_id)", nativeParam), kindParam)
 
 	var q string
 	if oc.metricContractTable == "" {

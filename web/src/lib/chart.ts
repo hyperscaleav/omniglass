@@ -30,6 +30,9 @@ export type ChartOpts = {
   // that did not change inside the window is not a blank chart. It is no
   // sample, so it is never a crosshair point.
   carriedIn?: number;
+  // The lowest and highest value the y axis must hold, when several series
+  // share it (#1831); unset, this series' own.
+  extent?: [number, number];
 };
 
 export type BucketOpts = ChartOpts & { resolutionMs: number };
@@ -75,8 +78,7 @@ export function chartLayout(samples: ChartSample[], o: ChartOpts): ChartLayout {
 
   const values = rows.map((r) => r.value);
   if (carried !== undefined) values.push(carried);
-  let lo = Math.min(...values);
-  let hi = Math.max(...values);
+  let [lo, hi] = o.extent ?? [Math.min(...values), Math.max(...values)];
   // A padded domain: a flat series draws mid-frame, never on the edge.
   const span = hi - lo || Math.abs(hi) * 0.1 || 1;
   lo -= span * 0.15;
@@ -107,6 +109,25 @@ export function chartLayout(samples: ChartSample[], o: ChartOpts): ChartLayout {
 }
 
 const f2 = (n: number) => n.toFixed(2);
+
+// valueExtent is the lowest and highest value any of several series holds, for
+// the axis they share; undefined when none holds one.
+export function valueExtent(series: readonly { samples?: ChartSample[]; buckets?: ChartBucket[] }[]): [number, number] | undefined {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const s of series) {
+    for (const p of s.samples ?? []) {
+      lo = Math.min(lo, p.value);
+      hi = Math.max(hi, p.value);
+    }
+    for (const b of s.buckets ?? []) {
+      if (b.count <= 0 || b.min === null || b.max === null) continue;
+      lo = Math.min(lo, b.min);
+      hi = Math.max(hi, b.max);
+    }
+  }
+  return lo <= hi ? [lo, hi] : undefined;
+}
 
 const MAX_TICK_DECIMALS = 6;
 
@@ -163,8 +184,7 @@ export function bucketLayout(buckets: ChartBucket[], o: BucketOpts): ChartLayout
   const full = rows.filter((b) => b.count > 0 && b.min !== null && b.max !== null && b.avg !== null);
   if (full.length === 0) return emptyLayout(xTicks);
 
-  let lo = Math.min(...full.map((b) => b.min as number));
-  let hi = Math.max(...full.map((b) => b.max as number));
+  let [lo, hi] = o.extent ?? [Math.min(...full.map((b) => b.min as number)), Math.max(...full.map((b) => b.max as number))];
   const span = hi - lo || Math.abs(hi) * 0.1 || 1;
   lo -= span * 0.15;
   hi += span * 0.15;

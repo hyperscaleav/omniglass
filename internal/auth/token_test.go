@@ -34,3 +34,26 @@ func TestNewBearerToken(t *testing.T) {
 		t.Error("two mints produced the same token")
 	}
 }
+
+// An impersonation token carries its own mark, which no other token can.
+func TestNewImpersonationToken(t *testing.T) {
+	tok, hash, err := auth.NewImpersonationToken()
+	if err != nil {
+		t.Fatalf("mint: %v", err)
+	}
+	if !strings.HasPrefix(tok, auth.TokenScheme+"_as_") || !auth.IsImpersonationToken(tok) {
+		t.Errorf("token %q is not marked", tok)
+	}
+	if !bytes.Equal(hash, auth.HashToken(tok)) {
+		t.Error("the hash is not the token's")
+	}
+	plain, _, _, err := auth.NewBearerToken()
+	if err != nil {
+		t.Fatalf("mint: %v", err)
+	}
+	for _, other := range []string{plain, "", "ogp_", "not-a-token"} {
+		if auth.IsImpersonationToken(other) {
+			t.Errorf("%q reads as an impersonation token", other)
+		}
+	}
+}

@@ -53,6 +53,8 @@ import {
 } from "../lib/simulation";
 import { confirmDelete } from "../lib/confirm";
 import Tooltip from "./ui/Tooltip";
+import { createFormSave } from "../lib/leave_guard";
+import { toast } from "../lib/toast";
 
 // SimComponentDrawer: one simulated component, opened from its Simulation row or
 // its component's page (#890). Status first (where it is served and what has reached
@@ -188,8 +190,10 @@ function ComponentBody(props: { id: string; onRemoved: () => void }): JSX.Elemen
     try {
       const gone: string[] = [];
       try {
-        for (const e of owned) { await deleteEndpoint(e.id); gone.push(e.name); }
-        await deleteComponent(props.id);
+        await saves.run(async (step) => {
+          for (const e of owned) { await step(deleteEndpoint(e.id)); gone.push(e.name); }
+          await step(deleteComponent(props.id));
+        });
       } catch (er) {
         // Not one transaction: say what was already removed, so the operator
         // is not left guessing why the component stopped collecting.
@@ -213,9 +217,12 @@ function ComponentBody(props: { id: string; onRemoved: () => void }): JSX.Elemen
   // that exists only while one of the two holds, so the binding clears itself
   // when the user changes (an impersonation swaps it), and each field reads the
   // user's permissions as it stands.
+  // Remove is several deletes, so a closed panel is told how all of it ended.
+  const saves = createFormSave(() => void toast.success("The component was removed."));
   const actions = useFormActions();
   const Rail = () => {
     actions.bind({
+      tell: saves.tell,
       get submitLabel() {
         return canImpair() ? "Save impairment" : undefined;
       },

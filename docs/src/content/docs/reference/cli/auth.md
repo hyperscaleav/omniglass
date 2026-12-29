@@ -133,7 +133,7 @@ Log out the current session
 omniglass auth logout
 ```
 
-Revokes the session token and clears the cookie. Public.
+Revokes the session token and clears the cookie, and ends every View as or Act as session the person started. Public.
 
 Example:
 

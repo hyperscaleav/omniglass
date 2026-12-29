@@ -424,6 +424,8 @@ operator over everything still edits the types their role names.
 
 - **What is kept under a list follows it:** a product's properties and metrics, a standard's slots, and a rule's
   binding to a product, a standard or a transport.
+- **So does a system event rule's binding to the platform.** It applies the rule to every system, so it takes
+  `rule:update` and `system:update`, each from a grant over everything.
 - **A row of its own does not:** a rule bound to one component or system, and a tag's value on one, take that
   row's own permission from a grant that covers it.
 - **Reading a list, a preview and a check that saves nothing** need no more than they did.
@@ -758,7 +760,24 @@ rides in a `POST` body, such as the charts' `/views:run`, is a read, by the same
 `POST /users/{id}:impersonate` mints a bounded token (30 minutes by default) held in
 `impersonation_session`, apart from credentials. An owner cannot be impersonated by anyone, a caller
 may impersonate only a user whose permissions its own cover, and act-as needs the caller's all-scope
-grants alone to cover the target. Disabling either party ends the session at its next request.
+grants alone to cover the target.
+
+The token of a session is `ogp_as_<locator>_<secret>`, so the server knows what it was for even once
+the session is gone. A session ends when:
+
+- it reaches its time limit, or its person presses **Stop**;
+- its person signs out, or any one of their sign-ins or personal tokens is revoked. A session records
+  who started it but not which sign-in it came from, so this ends every session that person started,
+  in every browser. The end of an agent token ends none, since an agent can start none;
+- its person's password is set or reset, or an identity provider link of theirs is removed;
+- either party is disabled, archived or purged. Enabling them again does not bring it back.
+
+**An ended session is refused.** Every route that needs a caller answers its token with a 401 whose
+`type` is `urn:omniglass:impersonation-ended`, whatever else the request carries, and an open live view
+closes within one heartbeat. The console then sends nothing more from that page, puts the person's own
+sign-in back, goes Home and says that the session has ended. Other tabs of that browser that were in the
+session load again and say so too. If the server cannot be reached
+on **Stop**, the console says so and stays in the session.
 
 ## Sessions and the self-service surface
 

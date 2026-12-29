@@ -205,7 +205,9 @@ func (m *admission) deployment() capacity.Deployment {
 }
 
 // capacityCostsOf is the cost table the routes read: the one a build set, else
-// the table embedded in the binary.
+// the table embedded in the binary, read by this binary's stamped evaluator
+// hash (#3620), so its evaluation range is shown only when the table's phase
+// model was measured on the code this binary was built from.
 func capacityCostsOf(set *capacity.SizingCosts) (capacity.SizingCosts, error) {
 	if set != nil {
 		return *set, nil
@@ -214,7 +216,9 @@ func capacityCostsOf(set *capacity.SizingCosts) (capacity.SizingCosts, error) {
 	if err != nil {
 		return capacity.SizingCosts{}, err
 	}
-	return capacity.SizingFromFile(f), nil
+	c := capacity.SizingFromFile(f)
+	c.BuildEvaluatorHash = capacity.BuildEvaluatorHash()
+	return c, nil
 }
 
 // check admits a write that adds delta: the queues it loads past the

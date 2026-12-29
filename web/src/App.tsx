@@ -7,6 +7,7 @@ import TopBar from "./components/TopBar";
 import CommandPalette from "./components/CommandPalette";
 import { SendCommandHost } from "./components/SendCommandButton";
 import { Toaster } from "./components/ui/Toast";
+import { modalSaving } from "./lib/leave_guard";
 import OmnibotPanel from "./components/OmnibotPanel";
 import { can, useMe } from "./lib/auth";
 import { sectionLabel, sectionTrail } from "./lib/nav";
@@ -80,7 +81,8 @@ const App: ParentComponent = (props) => {
   const onKey = (e: KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
-      setPaletteOpen((o) => !o);
+      // Nothing navigates out from under a save a drawer or blade is making (#4180).
+      if (!modalSaving()) setPaletteOpen((o) => !o);
     }
   };
   window.addEventListener("keydown", onKey);

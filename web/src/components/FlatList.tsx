@@ -8,6 +8,7 @@ import { ChevronRight, Plus } from "./icons";
 import FlatTable, { type FlatColumn, type SortState } from "./FlatTable";
 import Button from "./Button";
 import { useDrawerAddress } from "../lib/drawer_address";
+import { whenGone } from "../lib/leave_guard";
 import { resolveFilterKeys, type Chip, type FilterKeys } from "../lib/predicate";
 
 // FlatList is the body for a flat (non-tree) list surface: a sortable table over
@@ -63,7 +64,7 @@ export type FlatConfig<T> = {
   // the operator straight on the new row.
   // openInitially opens the create Drawer on first render: a link that carries a
   // new-row intent (an "Alarm on this" that arrives with the form's fields filled).
-  create?: { label: string; can: () => boolean; openInitially?: boolean; body: (ctx: { close: () => void; select: (row: T) => void }) => JSX.Element };
+  create?: { label: string; can: () => boolean; openInitially?: boolean; body: (ctx: { close: () => void; select: (row: T) => void; gone: () => boolean }) => JSX.Element };
   // An extra control in the action rail, left of the create button (e.g. a "show
   // archived" toggle on the Users directory).
   railExtra?: () => JSX.Element;
@@ -322,18 +323,28 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
       </Show>
 
       <Show when={create() && createOpen()}>
-        <Drawer open={true} onClose={() => setCreateOpen(false)} title={`New ${cfg.entity.name}`}>
-          {/* Built once per opening: a change to who is signed in keeps the form. */}
-          {untrack(() =>
-            create()!.body({
-              close: () => setCreateOpen(false),
-              select: (row) => {
-                openRow(row);
-                setCreateOpen(false);
-              },
-            }),
-          )}
-        </Drawer>
+        {(_) => {
+          // A create closed while unanswered moves nothing when it lands (#4180).
+          const gone = whenGone();
+          return (
+            <Drawer open={true} onClose={() => setCreateOpen(false)} title={`New ${cfg.entity.name}`}>
+              {/* Built once per opening: a change to who is signed in keeps the form. */}
+              {untrack(() =>
+                create()!.body({
+                  gone,
+                  close: () => {
+                    if (!gone()) setCreateOpen(false);
+                  },
+                  select: (row) => {
+                    if (gone()) return;
+                    openRow(row);
+                    setCreateOpen(false);
+                  },
+                }),
+              )}
+            </Drawer>
+          );
+        }}
       </Show>
 
       <Show when={cfg.blades}>

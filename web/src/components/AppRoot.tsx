@@ -3,6 +3,7 @@ import { useNavigate } from "../lib/base";
 import LabBanner from "./LabBanner";
 import ImpersonationBanner from "./ImpersonationBanner";
 import ConfirmHost from "./ConfirmHost";
+import { installLeaveGuard } from "../lib/leave_guard";
 import SignInBox from "./SignInBox";
 import { isShowcase, useAuthStatus } from "../lib/authStatus";
 import { useMe } from "../lib/auth";
@@ -27,6 +28,7 @@ const AppRoot: ParentComponent = (props) => {
   // one being impersonated, and a stale flag must not show a false strip.
   const me = useMe();
   const navigate = useNavigate();
+  installLeaveGuard();
   return (
     <div class="flex h-dvh flex-col" data-app-root>
       <LabBanner lab={authStatus.data?.lab && !isShowcase(authStatus.data)} />

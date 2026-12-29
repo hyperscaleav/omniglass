@@ -35,6 +35,7 @@ import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { confirmDelete } from "../lib/confirm";
 import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
 import CatalogKey from "../components/CatalogKey";
+import { whenGone } from "../lib/leave_guard";
 
 // Standards: the catalog of contracts a system is built to ("Meeting room",
 // "Huddle space"), on the flat FlatList surface beside Products. A standard is the
@@ -228,13 +229,14 @@ function StandardBladeBody(p: { id: string }): JSX.Element {
 function CreateStandardBody(p: { onCreated: (s: Standard) => void; close: () => void }): JSX.Element {
   const navigate = useNavigate();
   const choice = useTemplateChoice("template");
+  const gone = whenGone();
   return (
     <div class="flex flex-col gap-4">
       <Show when={choice.offered()}>
         <CreateModeChoice mode={choice.mode()} onChange={choice.setMode} />
       </Show>
       <Show when={choice.mode() === "template"} fallback={<CreateStandardForm onCreated={p.onCreated} />}>
-        <TemplateCreate onDone={(href) => { p.close(); navigate(href); }} />
+        <TemplateCreate onDone={(href) => { if (gone()) return; p.close(); navigate(href); }} />
       </Show>
     </div>
   );

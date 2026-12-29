@@ -36,6 +36,7 @@ import { systemsQuery } from "../lib/systems";
 import { componentsQuery } from "../lib/components";
 import { confirmAction, confirmDelete } from "../lib/confirm";
 import Tooltip from "../components/ui/Tooltip";
+import type { Step } from "../lib/leave_guard";
 
 // UserDetail is a user's blade body under the read -> Edit -> Save contract.
 // Read mode shows the profile facts, the user groups the user belongs to (a drill to the
@@ -119,8 +120,9 @@ export function UserDetail(props: { id: string }) {
   const [username, setUsername] = createSignal("");
   const [label, setLabel] = createSignal("");
   const [email, setEmail] = createSignal("");
-  let grantCommit: () => Promise<void> = async () => {};
+  let grantCommit: (step?: Step) => Promise<void> = async () => {};
   let grantCancel: () => void = () => {};
+  let grantDirty: () => boolean = () => false;
 
   // Seed the profile inputs from the user when edit mode opens.
   // The fields as the form opened, which a save compares with (#4182).
@@ -140,6 +142,8 @@ export function UserDetail(props: { id: string }) {
     // Gate the footer Save on the inline rules (the same handle/email rules the
     // server enforces), so an invalid username or email cannot be committed.
     valid: () => !handleError(username()) && !emailError(email()),
+    // Staged grants are picked, not typed, and still the person's (#4181).
+    dirty: () => grantDirty(),
     // The left slot is the reversible state toggle for the lifecycle ladder: an
     // archived account restores (Restore), a live one toggles Disable / Enable.
     destructive: () => {
@@ -180,17 +184,17 @@ export function UserDetail(props: { id: string }) {
       }
       return items;
     },
-    save: async () => {
+    save: async (step) => {
       setActErr(null);
       try {
         if (p()?.person) {
           const wire = (f: typeof opened) => ({ username: f.username.trim(), label: f.label.trim(), email: f.email.trim() });
           const patch: UpdateUser = changedFields(wire(opened), wire({ username: username(), label: label(), email: email() }));
-          if (hasChanges(patch)) await updateUser(props.id, patch);
+          if (hasChanges(patch)) await step(updateUser(props.id, patch));
           // What landed is what a retry compares with, should the grants fail.
           Object.assign(opened, patch);
         }
-        await grantCommit();
+        await grantCommit(step);
         await revalidated(USERS_KEY);
       } catch (e) {
         setActErr(describeError(e));
@@ -446,7 +450,7 @@ export function UserDetail(props: { id: string }) {
             editing={editing()}
             canGrant={can(me.data, "user_grant", "create")}
             canRevoke={can(me.data, "user_grant", "delete")}
-            onBind={(h) => { grantCommit = h.commit; grantCancel = h.cancel; }}
+            onBind={(h) => { grantCommit = h.commit; grantCancel = h.cancel; grantDirty = h.dirty; }}
           />
 
           {/* Sessions: the target's active sign-ins and API tokens, each revocable.
@@ -628,12 +632,12 @@ function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; c
     return list.map((e) => ({ id: e.id, value: e.id, label: e.name, parentId: e.parent, rank: 0 }));
   };
 
-  async function onSave(diff: { adds: GrantRef[]; removes: ExistingGrant[] }) {
+  async function onSave(diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step) {
     for (const a of diff.adds) {
-      await createGrant(props.user.id, { role: a.role, scope_kind: a.scope_kind, scope_id: a.scope_kind === "all" ? undefined : a.scope_id, scope_op: a.scope_kind === "all" ? undefined : a.scope_op });
+      await step(createGrant(props.user.id, { role: a.role, scope_kind: a.scope_kind, scope_id: a.scope_kind === "all" ? undefined : a.scope_id, scope_op: a.scope_kind === "all" ? undefined : a.scope_op }));
     }
     for (const r of diff.removes) {
-      await revokeGrant(props.user.id, r.id);
+      await step(revokeGrant(props.user.id, r.id));
     }
     await revalidated(USERS_KEY);
   }

@@ -1,12 +1,18 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
-import { bucketLayout, chartLayout, nearestByTime, tickLabels, timeAtX, xAtTime, type ChartBucket, type ChartPoint, type ChartSample } from "../lib/chart";
+import { bucketLayout, chartLayout, nearestByTime, tickLabels, timeAtX, valueExtent, xAtTime, type ChartBucket, type ChartLayout, type ChartPoint, type ChartSample } from "../lib/chart";
 import { useCursor } from "../lib/cursor";
 import { fmtClock, fmtTime } from "../lib/format";
 import { ratioTickLabels, valueWords } from "../lib/value_format";
 import { createSizeWatch } from "../lib/size_watch";
+import KeyedFor from "./KeyedFor";
 
-// The timeseries chart (#794): one series, drawn from chartLayout's pure
-// geometry. Single series, so no legend (the row or title names it); a 2px
+// One line of a chart that draws several (#1831).
+export type ChartSeries = { id: string; label: string; color: string; dash?: string; samples?: ChartSample[]; buckets?: ChartBucket[] };
+
+// The timeseries chart (#794), drawn from chartLayout's pure geometry. One
+// series needs no legend (the row or title names it); several (`series`,
+// #1831) share one value axis, and the caller's legend names them and reads
+// their values, so the plot prints none that could collide. A 2px
 // line over a faint area fill, recessive grid, and the newest sample's value
 // floating centered above its dot, intersecting the line (#795 review).
 // `spark` renders the dense table form: the same geometry, no chrome.
@@ -24,6 +30,11 @@ import { createSizeWatch } from "../lib/size_watch";
 export default function TimeseriesChart(props: {
   samples?: ChartSample[];
   buckets?: ChartBucket[];
+  // Several series on one plot, each its own colour and dash.
+  series?: ChartSeries[];
+  // `fill` draws at the size of the box it is in, both ways; the box must get
+  // its height from somewhere other than the chart.
+  fill?: boolean;
   resolutionMs?: number;
   mode?: "line" | "step";
   // The value in force when the window opens (#1488), step mode only: drawn
@@ -49,12 +60,17 @@ export default function TimeseriesChart(props: {
   fluid?: boolean;
 }) {
   const [measured, setMeasured] = createSignal<number | undefined>(undefined);
-  const W = () => (props.spark && !props.sync ? 160 : (props.fluid && measured()) || (props.spark ? 160 : 640));
-  const watch = createSizeWatch<SVGSVGElement>((e) => setMeasured(Math.round(e.contentRect.width) || undefined));
+  const [tall, setTall] = createSignal<number | undefined>(undefined);
+  const fluid = () => !!(props.fluid || props.fill);
+  const W = () => (fluid() && measured()) || (props.spark ? 160 : 640);
+  const watch = createSizeWatch<SVGSVGElement>((e) => {
+    setMeasured(Math.round(e.contentRect.width) || undefined);
+    setTall(Math.round(e.contentRect.height) || undefined);
+  });
   const observe = (el: SVGSVGElement) => {
-    if (props.fluid) watch(el);
+    if (fluid()) watch(el);
   };
-  const H = () => (props.sync ? 16 : props.spark ? 36 : 170);
+  const H = () => (props.sync ? 16 : props.spark ? 36 : (props.fill && tall()) || 170);
   const frame = createMemo(() => ({
     width: W(),
     height: H(),
@@ -64,12 +80,24 @@ export default function TimeseriesChart(props: {
     now: props.now,
     windowMs: props.windowMs,
   }));
-  const layout = createMemo(() => {
-    if (props.buckets) return bucketLayout(props.buckets, { ...frame(), resolutionMs: props.resolutionMs ?? 3600_000 });
-    return chartLayout(props.samples ?? [], { ...frame(), mode: props.mode, carriedIn: props.carriedIn });
+  type Line = { key: string; series?: ChartSeries; layout: ChartLayout };
+  const lines = createMemo((): Line[] => {
+    const many = props.series;
+    const extent = many && valueExtent(many);
+    const one = (samples?: ChartSample[], buckets?: ChartBucket[]) =>
+      buckets
+        ? bucketLayout(buckets, { ...frame(), extent, resolutionMs: props.resolutionMs ?? 3600_000 })
+        : chartLayout(samples ?? [], { ...frame(), extent, mode: props.mode, carriedIn: props.carriedIn });
+    if (!many) return [{ key: "", layout: one(props.samples, props.buckets) }];
+    return many.map((s) => ({ key: s.id, series: s, layout: one(s.samples, s.buckets) }));
   });
+  const drawn = createMemo(() => lines().filter((l) => l.layout.linePath !== ""));
+  // The axes are the same on every line, so the first one drawn gives them.
+  const layout = () => (drawn()[0] ?? lines()[0])?.layout ?? chartLayout([], frame());
+  const several = () => lines().length > 1;
+  const points = createMemo(() => drawn().flatMap((l) => l.layout.points).sort((a, b) => a.t - b.t));
   const endNearEdge = () => layout().endLabel.x > W() - 60;
-  const last = () => (layout().linePath ? layout().endDot : undefined);
+  const last = () => (!props.series && layout().linePath ? layout().endDot : undefined);
   const tip = (p: ChartPoint) =>
     p.min !== undefined && p.max !== undefined
       ? `${fmtV(p.value)} avg, ${fmtV(p.min)} to ${fmtV(p.max)} (${p.count} sample${p.count === 1 ? "" : "s"}) · ${fmtTime(p.ts)}`
@@ -90,9 +118,18 @@ export default function TimeseriesChart(props: {
   const hover = createMemo(() => {
     const t = cursor.at();
     if (t === undefined || (props.spark && !props.sync)) return null;
-    const reach = props.reachMs ?? (props.buckets ? (props.resolutionMs ?? 3600_000) : Infinity);
-    return { x: xAtTime(t, frame()), point: nearestByTime(layout().points, t, reach) };
+    const found = drawn().map((l) => {
+      const reach = props.reachMs ?? ((l.series ? l.series.buckets : props.buckets) ? (props.resolutionMs ?? 3600_000) : Infinity);
+      return { line: l, point: nearestByTime(l.layout.points, t, reach) };
+    });
+    return { x: xAtTime(t, frame()), point: several() ? null : (found[0]?.point ?? null), found };
   });
+  const label = () => {
+    const base = "The series over the window, newest at the right";
+    const h = hover();
+    const at = (h?.found ?? []).flatMap((f) => (f.point ? [`${f.line.series ? `${f.line.series.label}: ` : ""}${tip(f.point)}`] : []));
+    return at.length ? `${base}. At the cursor: ${at.join("; ")}` : base;
+  };
   // The handler reads the svg off the event it is attached to (the retired band canvas
   // pattern): no ref, no initialization-order question for a reader or an
   // analyzer to puzzle over.
@@ -103,7 +140,8 @@ export default function TimeseriesChart(props: {
     cursor.set(timeAtX(((e.clientX - r.left) / r.width) * W(), frame()));
   };
   const onKey = (e: KeyboardEvent) => {
-    const pts = layout().points;
+    // By instant: series often share one, and a step must leave it.
+    const pts = points().filter((p, i, all) => i === 0 || p.t !== all[i - 1].t);
     if (pts.length === 0) return;
     const at = cursor.at();
     const here = at === undefined ? pts.length - 1 : pts.indexOf(nearestByTime(pts, at)!);
@@ -123,12 +161,12 @@ export default function TimeseriesChart(props: {
     cursor.set(pts[next].t);
   };
   const onFocus = () => {
-    const pts = layout().points;
+    const pts = points();
     if (cursor.at() === undefined && pts.length > 0) cursor.set(pts[pts.length - 1].t);
   };
   return (
     <Show
-      when={layout().linePath !== ""}
+      when={drawn().length > 0}
       fallback={
         <Show when={!props.spark} fallback={<span class="text-[10px] text-faint">no samples</span>}>
           <p class="text-sm text-faint">No samples in the window.</p>
@@ -139,9 +177,9 @@ export default function TimeseriesChart(props: {
         data-testid={props.spark ? "sparkline" : "timeseries-chart"}
         viewBox={`0 0 ${W()} ${H()}`}
         ref={observe}
-        class={props.sync ? "block h-4 w-full" : props.spark ? "h-9 w-40" : `w-full ${props.fluid ? "" : "max-w-3xl "}rounded-field focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50`}
+        class={props.sync ? "block h-4 w-full" : props.spark ? (fluid() ? "block h-9 w-full" : "h-9 w-40") : `${props.fill ? "block h-full " : ""}w-full ${fluid() ? "" : "max-w-3xl "}rounded-field focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50`}
         role="img"
-        aria-label={hover()?.point ? `The series over the window, newest at the right. At the cursor: ${tip(hover()!.point!)}` : "The series over the window, newest at the right"}
+        aria-label={label()}
         tabindex={props.spark ? undefined : 0}
         onMouseMove={onMove}
         onMouseLeave={() => cursor.set(undefined)}
@@ -170,37 +208,65 @@ export default function TimeseriesChart(props: {
         </Show>
         <Show when={!props.spark}>
           <line x1="44" x2={W() - 16} y1={H() - 20} y2={H() - 20} class="stroke-base-content/15" stroke-width="1" />
-          <For each={layout().xTicks}>
+          {/* By position: the four ticks are fresh objects each time the window slides. */}
+          <For each={layout().xTicks} keyed={false}>
             {(t, i) => (
               <text
-                x={t.x}
+                x={t().x}
                 y={H() - 7}
-                text-anchor={i() === 0 ? "start" : i() === 3 ? "end" : "middle"}
+                text-anchor={i === 0 ? "start" : i === 3 ? "end" : "middle"}
                 class="fill-base-content/40"
                 font-size="9"
                 style={{ "font-variant-numeric": "tabular-nums" }}
               >
-                {fmtClock(t.ts)}
+                {fmtClock(t().ts)}
               </text>
             )}
           </For>
         </Show>
-        <Show when={layout().bandPath && !props.sync}>
-          <path data-testid="chart-band" d={layout().bandPath} class="fill-primary/25" />
-        </Show>
-        <Show when={layout().areaPath}>
-          <path d={layout().areaPath} class="fill-primary/10" />
-        </Show>
-        <path d={layout().linePath} class="stroke-primary" stroke-width={props.spark ? "1.5" : "2"} fill="none" stroke-linejoin="round" />
-        <Show when={!props.spark}>
-          <For each={layout().points}>
-            {(p) => (
-              <circle cx={p.x} cy={p.y} r="5" class="fill-transparent hover:fill-primary/40">
-                <title>{tip(p)}</title>
-              </circle>
-            )}
-          </For>
-        </Show>
+        {/* Keyed by id, so a live row redraws a line rather than replacing it. */}
+        <KeyedFor each={lines()} by={(l) => l.key}>
+          {(line) => {
+            const color = () => line().series?.color;
+            return (
+              <Show when={line().layout.linePath !== ""}>
+                <Show when={line().layout.bandPath && !props.sync}>
+                  <path
+                    data-testid="chart-band"
+                    d={line().layout.bandPath}
+                    class={color() ? undefined : "fill-primary/25"}
+                    style={color() ? { fill: color(), "fill-opacity": "0.18" } : undefined}
+                  />
+                </Show>
+                <Show when={line().layout.areaPath && !props.series}>
+                  <path d={line().layout.areaPath} class="fill-primary/10" />
+                </Show>
+                <path
+                  data-testid="chart-line"
+                  d={line().layout.linePath}
+                  class={color() ? undefined : "stroke-primary"}
+                  style={color() ? { stroke: color() } : undefined}
+                  stroke-dasharray={line().series?.dash}
+                  stroke-width={props.spark ? "1.5" : "2"}
+                  fill="none"
+                  stroke-linejoin="round"
+                />
+                <Show when={color()}>
+                  <circle data-testid="chart-end-dot" cx={line().layout.endDot.x} cy={line().layout.endDot.y} r={3} style={{ fill: color() }} />
+                </Show>
+                <Show when={!props.spark && !several()}>
+                  <For each={line().layout.points}>
+                    {(p) => (
+                      <circle cx={p.x} cy={p.y} r="5" class="fill-transparent hover:fill-primary/40">
+                        <title>{tip(p)}</title>
+                      </circle>
+                    )}
+                  </For>
+                </Show>
+              </Show>
+            );
+          }}
+        </KeyedFor>
         <Show when={props.sync && hover()?.point}>
           {(p) => <circle data-testid="spark-cursor-dot" cx={p().x} cy={p().y} r="2.5" class="fill-primary stroke-base-100" stroke-width="1" pointer-events="none" />}
         </Show>
@@ -208,6 +274,11 @@ export default function TimeseriesChart(props: {
           {(h) => (
             <g data-testid="chart-crosshair">
               <line data-testid="cursor-line" x1={h().x} x2={h().x} y1="12" y2={H() - 20} class="stroke-base-content/35" stroke-width="1" stroke-dasharray="3 2" />
+              <Show when={several()}>
+                <For each={h().found.filter((f) => f.point)}>
+                  {(f) => <circle data-testid="cursor-dot" cx={f.point!.x} cy={f.point!.y} r="4" class="stroke-base-100" style={{ fill: f.line.series?.color }} stroke-width="1.5" />}
+                </For>
+              </Show>
               <Show when={h().point}>
                 {(p) => (
                   <>

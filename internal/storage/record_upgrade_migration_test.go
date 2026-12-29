@@ -46,6 +46,8 @@ func TestAnUpgradeKeepsEveryValueOfARecord(t *testing.T) {
 		r.must(err)
 	}
 	at := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
+	// Each link was there before what came through it.
+	exec(`update manages_relationship set created_at = $1`, at.Add(-time.Hour))
 	for i, c := range []string{"codec-1", "codec-2", "codec-3", "sys-1"} {
 		kind, col := "component", "component_id"
 		if c == "sys-1" {

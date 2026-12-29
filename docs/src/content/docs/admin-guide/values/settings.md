@@ -184,10 +184,10 @@ A write over the limit is a `409` problem of type `plan-limit-exceeded` that nam
 and what the write would have brought it to, and nothing is written. A write that does not raise a queue
 is never held against it, however loaded it already is. Why the other queues refuse nothing: the calc tick keeps
 its forecast on the capacity page, but a write is checked against the rule evaluation pipeline it is part
-of, not against the calc tick alone; and the evaluation and database pool forecasts are
-hidden until they are proven ([#3612](https://github.com/hyperscaleav/omniglass/issues/3612)), so a
-`max_utilization` set for `calc_tick`, `evaluation` or `database_pool` refuses
-nothing for now.
+of, not against the calc tick alone; a write is not checked against the evaluation forecast, even when
+its range is shown; and the database pool forecast is hidden until it is proven
+([#3612](https://github.com/hyperscaleav/omniglass/issues/3612)). So a `max_utilization` set for
+`calc_tick`, `evaluation` or `database_pool` refuses nothing for now.
 
 Every write that adds load is checked the same way: creating a system (one, a batch, or a simulated
 one), binding a standard to a system, attaching a driver to a component, and setting a driver on a
@@ -210,8 +210,10 @@ access. The setting is empty by default. It is a platform setting, changed like 
   forecast yet, so it neither warns nor counts against `max_utilization`, and a ceiling on it cannot be saved; the capacity page lists it as
   not yet calibrated ([#3411](https://github.com/hyperscaleav/omniglass/issues/3411)). `max_systems`
   needs no calibration.
-- **The plan limit does not check the evaluation queue, the database pool or the server CPU.** Their
-  forecasts are hidden until they pass their accuracy check, so they neither warn nor count against
-  `max_utilization`
+- **The plan limit does not check the evaluation queue, the database pool or the server CPU.** A write
+  is not priced against your catalog, so the evaluation queue neither warns nor counts against
+  `max_utilization`, even when the capacity page shows its range
+  ([#4222](https://github.com/hyperscaleav/omniglass/issues/4222)). The database pool's and the server
+  CPU's forecasts are hidden until they pass their accuracy check, so they do not count either
   ([#3612](https://github.com/hyperscaleav/omniglass/issues/3612)). `max_systems` is unchanged.
 - **Events, closed alarms and the audit log have no retention window.** Each is kept indefinitely, but for the events of a thing nobody linked, which go with it, as above. Tracked in [#1159](https://github.com/hyperscaleav/omniglass/issues/1159), [#1339](https://github.com/hyperscaleav/omniglass/issues/1339), and [#1340](https://github.com/hyperscaleav/omniglass/issues/1340).

@@ -122,7 +122,7 @@ export default function Users() {
             // The handoff is the URL (#759): ?open=<id>&edit=1 opens the new user's
             // blade already editing (the open address plus the edit param),
             // so grants are assigned without a second step.
-            body: (ctx) => <CreateUserForm close={ctx.close} onCreated={(p) => { setParams({ open: p.id, u: undefined, edit: "1" }); ctx.close(); }} />,
+            body: (ctx) => <CreateUserForm close={ctx.close} onCreated={(p) => { if (ctx.gone()) return; setParams({ open: p.id, u: undefined, edit: "1" }); ctx.close(); }} />,
           },
         }}
       />

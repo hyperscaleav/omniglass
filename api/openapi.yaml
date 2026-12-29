@@ -2427,7 +2427,7 @@ components:
             - array
             - "null"
         systems_per_server:
-          description: How many systems one server holds before one of its queues reaches its target (each queue's target field) or its estimated CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate) and while the evaluation forecast is not proven (forecast_withheld on the evaluation queue)
+          description: How many systems one server holds before one of its queues reaches its target (each queue's target field) or its estimated CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate), and left out while the evaluation unit costs it reads have not passed an accuracy check (#3612)
           format: int64
           type: integer
         systems_per_server_at_least:
@@ -2748,17 +2748,25 @@ components:
           description: "The queue whose measured maximum already holds this one's work (the calc tick and the sweep, on the evaluation pipeline's one worker): this row is shown for its own figures and is read through that queue"
           type: string
         forecast_utilization:
-          description: "The model's utilization at the deployment's current volumes: 1 (100 percent) is the very limit of what the queue can keep up with (see basis); past it its backlog grows without end. Absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue"
+          description: "The model's utilization at the deployment's current volumes: 1 (100 percent) is the very limit of what the queue can keep up with (see basis); past it its backlog grows without end. On the evaluation row, the high end of its range (forecast_utilization_high) when one is priced. Absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue"
+          format: double
+          type: number
+        forecast_utilization_high:
+          description: "The high end of the evaluation queue's forecast: the catalog priced with every rate at the highest the evaluation bench saw. Never below forecast_utilization_low. Only on the evaluation row, and absent with the forecast"
+          format: double
+          type: number
+        forecast_utilization_low:
+          description: "The low end of the evaluation queue's forecast, in forecast_utilization's unit: this install's catalog priced with every rate (samples, changes and faults a second of each kind of key) at the lowest the evaluation bench saw. Until the install measures its own rates the evaluation forecast is this range, and forecast_utilization carries its high end. Only on the evaluation row, and absent with the forecast"
           format: double
           type: number
         forecast_withheld:
-          description: "Why this queue's forecast is left out: the forecast, headroom, full_at_systems and late_at_systems are absent and its scale action is none. Today the evaluation queue's, the database pool's and the server CPU's, until its forecast passes its accuracy check (#3612); its actual utilization, backlog and target still stand. Absent when the forecast is shown"
+          description: "Why this queue's forecast is left out: the forecast, headroom, full_at_systems and late_at_systems are absent and its scale action is none. On the evaluation row, not current when the cost model was measured on older evaluation code, not proven while the cost model has not passed its check on kinds of systems it was not fitted on, and not priced when there is no cost model, this install's catalog could not be read or priced with it, or a system is built to no standard (#4227). The database pool's and the server CPU's are left out as not proven until their own forecasts pass a check (#3612). Its actual utilization, backlog and target still stand. Absent when the forecast is shown"
           type: string
         full_at_least:
           description: "True when full_at_systems is the largest fleet the bench has measured, not where the queue reaches 100 percent: it keeps up at least that far, and nothing larger is claimed"
           type: boolean
         full_at_systems:
-          description: The systems at which the queue reaches 100 percent and cannot keep up; absent when it cannot be said, and -1 when the queue never gets there
+          description: "The systems at which the queue reaches 100 percent and cannot keep up; absent when it cannot be said, and -1 when the queue never gets there. On the evaluation row, the systems at which the high end of its range gets there, grown at this install's mix of standards: the earliest it may fill"
           format: int64
           type: integer
         headroom:
@@ -2769,7 +2777,7 @@ components:
           description: "True when late_at_systems is the largest fleet the bench has measured, not where the queue reaches its target: it is not late at least that far, and nothing larger is claimed"
           type: boolean
         late_at_systems:
-          description: The systems at which the queue reaches its target and its work starts to land late; absent when it cannot be said, and -1 when the queue never gets there
+          description: The systems at which the queue reaches its target and its work starts to land late; absent when it cannot be said, and -1 when the queue never gets there. On the evaluation row, read from the high end of its range, as full_at_systems is
           format: int64
           type: integer
         late_cause:
@@ -5528,7 +5536,7 @@ components:
           pattern: ^[a-z0-9][a-z0-9-]*$
           type: string
         platform:
-          description: "Bind the new rule at the platform (every system) in the same write; its criteria then read only members, unslotted, slots and system, and name no slot, since no slot name is common to every system. Takes what a platform binding takes: rule:read and system:update on an all-scope grant"
+          description: "Bind the new rule at the platform (every system) in the same write; its criteria then read only members, unslotted, slots and system, and name no slot, since no slot name is common to every system. Takes what a platform binding takes: rule:update, system:update, system:read and component:read on all-scope grants"
           type: boolean
         severity:
           description: The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone
@@ -23200,7 +23208,7 @@ paths:
       x-omniglass-plaintext: true
   /auth/logout:
     post:
-      description: Revokes the session token and clears the cookie. Public.
+      description: Revokes the session token and clears the cookie, and ends every View as or Act as session the person started. Public.
       operationId: logout
       parameters:
         - in: header
@@ -31210,7 +31218,7 @@ paths:
       x-omniglass-plaintext: true
   /platform/capacity:
     get:
-      description: Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The forecasts of the evaluation queue, the database pool and the server CPU have not passed their accuracy check (#3612), so their rows carry forecast_withheld in place of the forecast, its headroom, where it fills and where it falls late, the systems one server holds and the server cores that lean on it are left out, and it is never the bottleneck by that forecast; its actual utilization and backlog stand. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.
+      description: Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The evaluation queue's forecast is a range, this install's rules priced at the lowest and highest rates the evaluation bench saw, shown only when the cost model has passed its check on kinds of systems it was not fitted on; its single figure, headroom, scale action, where it fills, where it falls late and whether it is the bottleneck are read from the high end. Otherwise, and always for the database pool and the server CPU (#3612), the row carries forecast_withheld in place of the forecast, its headroom, where it fills and where it falls late, it is never the bottleneck by that forecast, and the systems one server holds and the server cores that lean on it are left out; its actual utilization and backlog stand. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.
       operationId: get-platform-capacity
       responses:
         "200":
@@ -33923,7 +33931,7 @@ paths:
       x-omniglass-mcp: {}
       x-omniglass-permission: rule:read
     post:
-      description: "Authors an evaluation over a standard's slots together, compiled at save against the slots it names and the catalog: slot.<name>[\"<key>\"] reads a member's current value of a property or metric by its exact name, slot.<name>[\"<key>\"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A key the catalog does not hold, or an expression that does not compile, is a 422 naming the field, line and column. It names the event type it writes on the system when it fires (required) and, optionally, when it clears; with a severity it also opens the system's alarm while it is fired, and without one it writes its events alone. A new rule is bound nowhere unless the body names a standard or a system to bind it to in the same write, as every rule kind's create may: bind it to a standard or a system (POST /system-event-rules/{namespace}/{name}/bindings) for it to evaluate. A name already taken is a 409. Its criteria evaluate over the members of every system it is bound to, now and later, so writing them also takes component:read and, for the child systems that fill slots, system:read, each on an all-scope grant (else a 403), as an override on a standard binding does; the same-write bind to a standard takes the bind's own system scopes. Audited. Gated by rule:create. rule:create counts only from a grant over the whole install."
+      description: "Authors an evaluation over a standard's slots together, compiled at save against the slots it names and the catalog: slot.<name>[\"<key>\"] reads a member's current value of a property or metric by its exact name, slot.<name>[\"<key>\"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A key the catalog does not hold, or an expression that does not compile, is a 422 naming the field, line and column. It names the event type it writes on the system when it fires (required) and, optionally, when it clears; with a severity it also opens the system's alarm while it is fired, and without one it writes its events alone. A new rule is bound nowhere unless the body names a standard or a system to bind it to in the same write, as every rule kind's create may: bind it to a standard or a system (POST /system-event-rules/{namespace}/{name}/bindings) for it to evaluate. A name already taken is a 409. Its criteria evaluate over the members of every system it is bound to, now and later, so writing them also takes component:read and, for the child systems that fill slots, system:read, each on an all-scope grant (else a 403), as an override on a standard binding does; the same-write bind takes what the bind takes (at the platform, rule:update and system:update on all-scope grants). Audited. Gated by rule:create. rule:create counts only from a grant over the whole install."
       operationId: create-system-event-rule
       requestBody:
         content:
@@ -34094,7 +34102,7 @@ paths:
       x-omniglass-mcp: {}
       x-omniglass-permission: rule:read
     post:
-      description: "Binds a rule to exactly one point: the platform (every system, now and later), a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own slots, its standard's and its own) must declare every slot the criteria in force there read, else a 422 naming the slot; criteria in force at the platform may name no slot (they read each and system), else a 422. A platform binding takes system:update, system:read and component:read on all-scope grants. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next tick, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over the components and system:read over the child systems among them, else a 403: on a system binding over every one filling a slot it reads, on a standard binding (every member of every system built to it, now and later) all-scope grants. standard:update counts only from a grant over the whole install."
+      description: "Binds a rule to exactly one point: the platform (every system, now and later), a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own slots, its standard's and its own) must declare every slot the criteria in force there read, else a 422 naming the slot; criteria in force at the platform may name no slot (they read each and system), else a 422. A platform binding takes rule:update, system:update, system:read and component:read on all-scope grants. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next tick, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over the components and system:read over the child systems among them, else a 403: on a system binding over every one filling a slot it reads, on a standard binding (every member of every system built to it, now and later) all-scope grants. standard:update counts only from a grant over the whole install. rule:update counts only from a grant over the whole install."
       operationId: create-system-event-rule-binding
       parameters:
         - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
@@ -34134,10 +34142,11 @@ paths:
           description: Error
       summary: Bind a system event rule
       x-omniglass-alternate-permission: standard:update
+      x-omniglass-conditional-permission: rule:update
       x-omniglass-permission: system:update
   /system-event-rules/{namespace}/{name}/bindings/{binding}:
     delete:
-      description: "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system. standard:update counts only from a grant over the whole install. Hard delete: the row is removed."
+      description: "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, system:update scoped to the system, or, for the platform binding, rule:update and system:update on all-scope grants. standard:update counts only from a grant over the whole install. rule:update counts only from a grant over the whole install. Hard delete: the row is removed."
       operationId: delete-system-event-rule-binding
       parameters:
         - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
@@ -34176,10 +34185,11 @@ paths:
           description: Error
       summary: Unbind a system event rule
       x-omniglass-alternate-permission: standard:update
+      x-omniglass-conditional-permission: rule:update
       x-omniglass-permission: system:update
       x-removal: hard
     patch:
-      description: "Patches a binding's overrides: an absent field is unchanged, null inherits the rule's value again, and a value overrides it. Overriding criteria are held to the binding's standard, as at bind (a 422 names the slot, or the criteria, line and column). Every system the binding reaches is evaluated again in place, as the rule's own edit is: where an override disables the rule, what it held there ends (each firing with its clear event, each alarm with reason rule); otherwise a firing whose condition still holds keeps its open alarm, one that no longer holds clears as resolved, and a severity turned off or on carries to the firings without an event. An official rule's binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system; an overriding criteria also takes component:read over the components and system:read over the child systems it reads, else a 403: on a system binding every one filling a slot it reads, on a standard binding all-scope grants. standard:update counts only from a grant over the whole install."
+      description: "Patches a binding's overrides: an absent field is unchanged, null inherits the rule's value again, and a value overrides it. Overriding criteria are held to the binding's standard, as at bind (a 422 names the slot, or the criteria, line and column). Every system the binding reaches is evaluated again in place, as the rule's own edit is: where an override disables the rule, what it held there ends (each firing with its clear event, each alarm with reason rule); otherwise a firing whose condition still holds keeps its open alarm, one that no longer holds clears as resolved, and a severity turned off or on carries to the firings without an event. An official rule's binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, system:update scoped to the system, or, for the platform binding, rule:update and system:update on all-scope grants; an overriding criteria also takes component:read over the components and system:read over the child systems it reads, else a 403: on a system binding every one filling a slot it reads, on a standard binding all-scope grants. standard:update counts only from a grant over the whole install. rule:update counts only from a grant over the whole install."
       operationId: update-system-event-rule-binding
       parameters:
         - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
@@ -34228,6 +34238,7 @@ paths:
           description: Error
       summary: Override a system event rule where it is bound
       x-omniglass-alternate-permission: standard:update
+      x-omniglass-conditional-permission: rule:update
       x-omniglass-permission: system:update
   /system-event-rules/{namespace}/{name}/state:
     get:

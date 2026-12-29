@@ -4,11 +4,11 @@ import { createSignal } from "solid-js";
 import { query, useBeforeLeave, useLocation, useNavigate } from "@solidjs/router";
 import { fireEvent, renderRoutes, screen, waitFor, within } from "../testing/render";
 import { reply, serve, type Server, type Table } from "../testing/server";
-import { api, setUnauthorizedHandler } from "../api/client";
+import { api, setPageOverHandler, setUnauthorizedHandler } from "../api/client";
 import { can, dropUser, meQuery, rejoin, useMe, type Me } from "../lib/auth";
 import { useRevokeSession } from "../lib/sessions";
-import { noQuestion, watchOtherTabs } from "../lib/session_gate";
-import { actingAs, impersonate, stopImpersonating } from "../lib/impersonation";
+import { noQuestion, resetGate, watchOtherTabs } from "../lib/session_gate";
+import { actingAs, impersonate, pageOver, stopImpersonating } from "../lib/impersonation";
 import { uuidFor } from "../lib/testids";
 import { describeError } from "../lib/format";
 import { revalidated, useRead } from "../lib/read";
@@ -84,6 +84,7 @@ function open(table: Table = {}, page = Work): Server {
     ...table,
   });
   setUnauthorizedHandler(dropUser);
+  setPageOverHandler(pageOver);
   const shell = () => <AuthGuard>{page()}<Toaster /></AuthGuard>;
   renderRoutes([{ path: "/login", component: Login }, { path: "*", component: shell }], { root: AppRoot });
   return server;
@@ -399,6 +400,7 @@ describe("who the page is given back to", () => {
     // Impersonating loads the page again as the target, whose id a real sign-in shares.
     serve({ "POST /users/{id}:impersonate": { token: "ogp_act", mode: "act_as" } });
     expect((await impersonate("u-ann", "ann", "act_as")).ok).toBe(true);
+    resetGate();
     const server = await work();
     expect(actingAs()).not.toBeNull();
     session = null;
@@ -432,6 +434,36 @@ describe("who the page is given back to", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     answer();
     await stopped;
+    expect(localStorage.getItem("og-token")).toBe("admin-own");
+    expect(localStorage.getItem("og-user")).toBe("u-admin");
+  });
+
+  it.each([
+    ["an ended View as or Act as session opens no box, and goes back to the admin's own view", true],
+    ["any other refusal still opens it", false],
+  ])("%s", async (_n, ended) => {
+    localStorage.setItem("og-token", "imp-end");
+    localStorage.setItem("og-token-real", "admin-own");
+    localStorage.setItem("og-user-real", "u-admin");
+    localStorage.setItem("og-impersonating", JSON.stringify({ target: "ann", mode: "view_as" }));
+    let over = false;
+    const refuse = () => reply(ended ? { status: 401, type: "urn:omniglass:impersonation-ended" } : { status: 401 }, 401);
+    const server = await work({
+      "/auth/me/sessions": { sessions: [] },
+      "/healthz": () => (over ? refuse() : { n: ++n }),
+      "POST /vendors": () => (over ? refuse() : {}),
+    });
+    over = true;
+    fireEvent.click(screen.getByText("Save"));
+    if (!ended) {
+      await box();
+      expect(fresh).not.toHaveBeenCalled();
+      return;
+    }
+    await waitFor(() => expect(fresh).toHaveBeenCalledExactlyOnceWith("/web"));
+    await polled(server);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(server.callsTo("POST", "/vendors").length).toBeLessThan(2);
     expect(localStorage.getItem("og-token")).toBe("admin-own");
     expect(localStorage.getItem("og-user")).toBe("u-admin");
   });

@@ -50,6 +50,7 @@ import { catalogLock } from "../lib/catalog";
 import { confirmDelete } from "../lib/confirm";
 import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
 import CatalogKey from "../components/CatalogKey";
+import { whenGone } from "../lib/leave_guard";
 
 // Severity levels (Catalog > Actions > Severity, #921): the ranked catalog an
 // event rule raises at (#917), beside the rules. Each row is a level's rank, its
@@ -149,11 +150,15 @@ export default function SeverityLevels(): JSX.Element {
         }}
       />
       <Show when={editing() ? editRow() : undefined}>
-        {(l) => (
-          <Drawer open={true} onClose={() => backToBlade(l().name)} title={<span>Edit {entityLabel(l())}</span>}>
-            <LevelForm mode="edit" level={l()} onSaved={(saved) => backToBlade(saved.name)} />
-          </Drawer>
-        )}
+        {(l) => {
+          // Closed while unanswered: the late answer moves nothing (#4180).
+          const gone = whenGone();
+          return (
+            <Drawer open={true} onClose={() => backToBlade(l().name)} title={<span>Edit {entityLabel(l())}</span>}>
+              <LevelForm mode="edit" level={l()} onSaved={(saved) => { if (!gone()) backToBlade(saved.name); }} />
+            </Drawer>
+          );
+        }}
       </Show>
     </LevelsUiContext>
   );

@@ -77,9 +77,17 @@ type QueueResult struct {
 	// Calibrated is false when the forecast leans on a Missing unit cost.
 	Calibrated bool
 	// Withheld is the reason this queue's forecast is left out of what a
-	// reader sees, empty when it is shown (see Proven). The figures that come
-	// from the forecast are zero then.
+	// reader sees, empty when it is shown (see Proven and
+	// ShowEvaluationRange). The figures that come from the forecast are zero
+	// then.
 	Withheld string
+	// ForecastLow and ForecastHigh are the evaluation queue's forecast as a
+	// range (#3619), the install's catalog priced at the low and the high end
+	// of the bench's rates (PriceEvaluationRange); HasRange is false on every
+	// other queue and when no range was priced. Where the range is shown,
+	// Forecast is its high end.
+	ForecastLow, ForecastHigh float64
+	HasRange                  bool
 }
 
 // FigureState says whether a sizing figure can be read as a measurement.

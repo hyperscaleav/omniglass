@@ -177,6 +177,17 @@ export async function signOut(ask: () => Promise<boolean>): Promise<boolean> {
   return over;
 }
 
+// A closed page was drawn for one user and its requests would go out as another:
+// its View as or Act as session is over, or one is starting. It sends nothing more
+// and waits to be loaded fresh.
+let closed = false;
+export const pageClosed = () => closed;
+export const closePage = () => void (closed = true);
+
+// leftOnPurpose says whether the person ended this session themselves (Stop, Sign
+// out), waiting for the answer to one that is out. Its refusals are not news.
+export const leftOnPurpose = async (): Promise<boolean> => (signingOut ? await signingOut : phase === "out");
+
 // share tells this browser's other tabs who is signed in: they hold the same
 // cookie (and the same stored token), so another person's page must not stay up in
 // one of them.
@@ -280,6 +291,7 @@ export function resetGate(): void {
   person = null;
   phase = "in";
   signingOut = undefined;
+  closed = false;
   back = Promise.resolve();
   calls.clear();
   leftOver.clear();

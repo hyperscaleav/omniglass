@@ -9,8 +9,8 @@ package labload
 
 import (
 	"slices"
-	"strings"
 
+	"github.com/hyperscaleav/omniglass/internal/capacity/catalogread"
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/sim/component"
@@ -67,31 +67,13 @@ func ProductLoads() (map[string]ProductLoad, error) {
 	return out, nil
 }
 
-// pollRates are the keys polls report, each a sample per poll, in the order
-// first reported; a key two polls report sums. An emit that is an event or a
-// log line is not a key, and a static instance, name[instance], is its key.
+// pollRates are the keys polls report, each a sample per poll
+// (catalogread.PolledKeys).
 func pollRates(polls []driver.Poll) []KeyRate {
-	by := map[string]float64{}
-	var order []string
-	for _, p := range polls {
-		every := p.Schedule.Interval().Seconds()
-		if every <= 0 {
-			continue
-		}
-		for _, e := range p.Emits {
-			if e.Name == "" || e.Log != nil || e.Message != nil {
-				continue
-			}
-			k, _, _ := strings.Cut(e.Name, "[")
-			if _, ok := by[k]; !ok {
-				order = append(order, k)
-			}
-			by[k] += 1 / every
-		}
-	}
-	out := make([]KeyRate, 0, len(order))
-	for _, k := range order {
-		out = append(out, KeyRate{Key: k, SamplesPerS: by[k]})
+	keys := catalogread.PolledKeys(polls)
+	out := make([]KeyRate, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, KeyRate{Key: k.Key, SamplesPerS: k.SamplesPerS})
 	}
 	return out
 }

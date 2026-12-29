@@ -138,8 +138,10 @@ func registerImpersonationRoutes(api huma.API, a *authenticator, gw storage.Gate
 		if sid == "" {
 			return nil, huma.Error403Forbidden("not an impersonation session")
 		}
-		if err := gw.EndImpersonation(ctx, sid); err != nil {
-			return nil, huma.Error403Forbidden("no active impersonation session")
+		// Already ended by the time this ran is what was asked for; anything else
+		// left the session live, and the caller must hear it.
+		if err := gw.EndImpersonation(ctx, sid); err != nil && !errors.Is(err, storage.ErrImpersonationNotFound) {
+			return nil, huma.Error500InternalServerError("stop impersonation")
 		}
 		return &struct{}{}, nil
 	})

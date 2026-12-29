@@ -20,8 +20,16 @@ type CapacityInputs struct {
 	// SystemsByType counts the systems by their type's name ("" for an
 	// untyped one), the platform system left out.
 	SystemsByType map[string]int
-	Standards     int
-	Drivers       int
+	// SystemsByStandard counts the systems built to each standard, by the
+	// standard's name, the platform system left out. A system built to no
+	// standard is not counted here.
+	SystemsByStandard map[string]int
+	// SystemsWithoutStandard counts the systems built to no standard, the
+	// platform system left out. Their own slots and rules are not priced
+	// yet (#4227), so while any exists the evaluation forecast is withheld.
+	SystemsWithoutStandard int
+	Standards              int
+	Drivers                int
 	// CalcRulesPerSystem is the calc rule evaluations actually bound, a
 	// system's own and its components', over the systems that hold them: what
 	// the calc tick runs per system. Zero while there is no system.
@@ -83,10 +91,10 @@ func capacityKeys() []string {
 	}
 }
 
-// CapacityInputs reads the volumes in three counts and the figures in one
+// CapacityInputs reads the volumes in four counts and the figures in one
 // statement, however many systems and servers there are.
 func (p *PG) CapacityInputs(ctx context.Context) (*CapacityInputs, error) {
-	out := &CapacityInputs{SystemsByType: map[string]int{}, ObservedSamples: map[string]float64{}}
+	out := &CapacityInputs{SystemsByType: map[string]int{}, SystemsByStandard: map[string]int{}, ObservedSamples: map[string]float64{}}
 	rows, err := p.pool.Query(ctx, `
 		select coalesce(st.name, ''), count(*)
 		from system s left join system_type st on st.id = s.system_type_id
@@ -107,6 +115,34 @@ func (p *PG) CapacityInputs(ctx context.Context) (*CapacityInputs, error) {
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("storage: capacity systems: %w", err)
+	}
+	rows, err = p.pool.Query(ctx, `
+		select st.name, count(*)
+		from system s join standard st on st.id = s.standard_id
+		left join system_type t on t.id = s.system_type_id
+		where t.id is null or not (t.namespace = 'builtin' and t.name = $1)
+		group by 1`, platformTypeName)
+	if err != nil {
+		return nil, fmt.Errorf("storage: capacity systems by standard: %w", err)
+	}
+	for rows.Next() {
+		var name string
+		var n int
+		if err := rows.Scan(&name, &n); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("storage: capacity systems by standard: %w", err)
+		}
+		out.SystemsByStandard[name] = n
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("storage: capacity systems by standard: %w", err)
+	}
+	if err := p.pool.QueryRow(ctx, `
+		select count(*) from system s left join system_type t on t.id = s.system_type_id
+		where s.standard_id is null and (t.id is null or not (t.namespace = 'builtin' and t.name = $1))`,
+		platformTypeName).Scan(&out.SystemsWithoutStandard); err != nil {
+		return nil, fmt.Errorf("storage: capacity systems with no standard: %w", err)
 	}
 	if err := p.pool.QueryRow(ctx, `select (select count(*) from standard), (select count(*) from driver)`).
 		Scan(&out.Standards, &out.Drivers); err != nil {

@@ -53,6 +53,7 @@ import {
   type SystemRuleFiring,
 } from "../lib/system_event_rules";
 import { withBase } from "../lib/base";
+import { createFormSave } from "../lib/leave_guard";
 
 // A system event rule's own parts on the Event rules page (#3329), which lists
 // both tiers as Calc rules does: its blade (its criteria over a standard's
@@ -418,7 +419,9 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
     .sort((a, b) => Number(chosenAtOpen.has(b.name)) - Number(chosenAtOpen.has(a.name)) || entityLabel(a).localeCompare(entityLabel(b))));
   const toggleExplains = (n: string, on: boolean) => setExplains(on ? [...explains().filter((x) => x !== n), n] : explains().filter((x) => x !== n));
 
+  const saves = createFormSave();
   useFormActions().bind({
+    tell: saves.tell,
     submitLabel: p.mode === "create" ? "Create rule" : "Save rule",
     submitIcon: p.mode === "create" ? Plus : Save,
     submit: () => void submit(),
@@ -444,10 +447,12 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
       const changed = changedFields(spec, was);
       let saved = was;
       // A rename alone, or nothing at all, sends no PATCH.
-      if (hasChanges(changed)) saved = await updateSystemEventRule(was, changed);
-      // What landed is what a retry compares with, should the rename fail.
-      opened = saved;
-      if (to !== was.name) saved = await renameSystemEventRule(was, to);
+      await saves.run(async (step) => {
+        if (hasChanges(changed)) saved = await step(updateSystemEventRule(was, changed));
+        // What landed is what a retry compares with, should the rename fail.
+        opened = saved;
+        if (to !== was.name) saved = await step(renameSystemEventRule(was, to));
+      });
       await refresh();
       await p.onSaved(saved);
     } catch (e) {

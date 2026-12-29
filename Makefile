@@ -36,6 +36,12 @@ SHOTS_VERSION := $(shell git describe --tags --abbrev=0 2>/dev/null || echo $(BU
 # image digest; point it at the local image this build just tagged instead.
 docs-shots docs-shots-check: BUILD_ID := $(SHOTS_VERSION)
 docs-shots docs-shots-check: export OMNIGLASS_LAB_IMAGE := omniglass:dev-$(SHOTS_VERSION)
+# Every build of the server stamps the hash of the evaluation code it was
+# built from (#3620), so the capacity page shows the evaluation forecast only
+# when the cost model was measured on that same code. cmd/evaluatorhash prints
+# the hash; it reads files only. The Dockerfile and .goreleaser.yaml stamp the
+# same variable; a plain go build has no stamp, and the page hides the forecast.
+EVALUATOR_HASH_X := -X github.com/hyperscaleav/omniglass/internal/capacity.evaluatorHash
 HOST_OS := $(shell uname -s | tr '[:upper:]' '[:lower:]' | sed -e 's/^mingw.*/windows/' -e 's/^msys.*/windows/' -e 's/^cygwin.*/windows/')
 HOST_ARCH := $(shell uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')
 # The Go version comes from go.mod alone (#2596); the Dockerfile has no default.
@@ -150,14 +156,15 @@ query-cost:
 	  [ $$rc = 0 ] || echo "failed; the whole output is bin/query-cost.log"; exit $$rc
 
 # Build the single binary with the Go toolchain (no console embedded; serves
-# the build-the-console placeholder under /web), stamped with the build id.
+# the build-the-console placeholder under /web), stamped with the build id and
+# the evaluator hash.
 build:
-	go build -ldflags "-X main.version=$(BUILD_ID)" -o bin/omniglass ./cmd/omniglass
+	h=$$(go run ./cmd/evaluatorhash) && go build -ldflags "-X main.version=$(BUILD_ID) $(EVALUATOR_HASH_X)=$$h" -o bin/omniglass ./cmd/omniglass
 
 # Build the binary WITH the operator console embedded: run the Vite build into
 # internal/webui/dist, then compile with -tags web so go:embed picks it up.
 build-web: web
-	go build -tags web -ldflags "-X main.version=$(BUILD_ID)" -o bin/omniglass ./cmd/omniglass
+	h=$$(go run ./cmd/evaluatorhash) && go build -tags web -ldflags "-X main.version=$(BUILD_ID) $(EVALUATOR_HASH_X)=$$h" -o bin/omniglass ./cmd/omniglass
 
 # Build the SPA into the embed target (internal/webui/dist).
 web:
@@ -724,7 +731,7 @@ clean-testcontainers:
 # syft); CI runs the full path. Requires goreleaser
 # (go install github.com/goreleaser/goreleaser/v2@latest).
 release-snapshot:
-	goreleaser release --snapshot --clean --skip=publish,sbom
+	EVALUATOR_HASH=$$(go run ./cmd/evaluatorhash) && export EVALUATOR_HASH && goreleaser release --snapshot --clean --skip=publish,sbom
 
 # Sync go.mod / go.sum to the actual import graph.
 tidy:

@@ -17,6 +17,7 @@ import { describeError } from "../lib/format";
 import { Save, X } from "./icons";
 import Button from "./Button";
 import Tooltip from "./ui/Tooltip";
+import { justSend, type Step } from "../lib/leave_guard";
 
 // GrantBuilder is the filter-bar-style scope editor: a keyboard-staged combobox
 // (role -> scope kind -> entity) builds a chip, and the whole set of changes is
@@ -51,13 +52,13 @@ export default function GrantBuilder(props: {
   scopeName: (id: string) => string | undefined;
   canGrant: boolean;
   canRevoke: boolean;
-  onSave: (diff: { adds: GrantRef[]; removes: ExistingGrant[] }) => Promise<void>;
+  onSave: (diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step) => Promise<void>;
   // What to say when there are no grants: it differs for a user and a group.
   emptyText: string;
   // When present, the builder hides its own preview / Save row and hands its commit
   // (and revert, and dirty flag) up, so a parent (a detail blade's Save) drives the
   // grant commit as part of one edit session. `commit` rethrows on failure.
-  bind?: (h: { commit: () => Promise<void>; cancel: () => void; dirty: () => boolean }) => void;
+  bind?: (h: { commit: (step?: Step) => Promise<void>; cancel: () => void; dirty: () => boolean }) => void;
 }) {
   // Only the changes are held here, never a copy of the stored grants, so reading
   // those again cannot clear them.
@@ -235,8 +236,8 @@ export default function GrantBuilder(props: {
   const dirty = createMemo(() => diff().adds.length > 0 || diff().removes.length > 0);
 
   // Staged changes are let go only once the save that carried them has worked.
-  const send = async () => {
-    await props.onSave(diff());
+  const send = async (step: Step = justSend) => {
+    await props.onSave(diff(), step);
     resetAll();
   };
 
