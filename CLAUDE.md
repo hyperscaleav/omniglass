@@ -169,8 +169,8 @@ on close), and never set Priority or the iteration: those are the architect's al
 
 Omniglass has tagged releases but **no production installs yet** (architect, 2026-11-29). The discipline below stands, so release notes stay honest and the habit is in place for the first install. Before changing a released API route, CLI command, schema element, or config key:
 
-- Use `BREAKING CHANGE:` in the PR footer (or `!` after the type in the PR title) so the release notes surface it, and note the change in the docs page that documents the surface.
-- If a smooth upgrade path exists (a deprecation period, an alias, a forward migration), prefer it over a hard cut. Until a production install exists, a hard cut with the `BREAKING CHANGE:` note is fine where the path would cost real work.
+- Put a `!` after the type in the PR title, which is all the release notes read, and a `BREAKING CHANGE:` line in the PR text that says what changed and what to do. The `pr-body` check refuses the line without the `!`. Note the change in the docs page that documents the surface too.
+- If a smooth upgrade path exists (a deprecation period, an alias, a forward migration), prefer it over a hard cut. Until a production install exists, a hard cut marked as breaking is fine where the path would cost real work.
 - Migrations stay forward-only: never edit an applied migration; express every schema change as a new migration.
 - **History is always kept**: a migration carries telemetry, events and the audit trail forward intact. Derived state (open alarms, streaks, caches) may be closed or rebuilt instead of carried, with the reason recorded where it closes.
 
@@ -233,6 +233,8 @@ Procedural workflows live under [.claude/skills/](.claude/skills/). Invoke with
 - **`/sweep-bugs`** - working through the open bugs in a batch: triage every one against `main` and the open
   PRs first, close or bucket each with approval, put the blocked ones' decisions on one page, then fix the
   buildable ones in parallel cloud sessions, one verified PR each.
+- **`/hunt-bugs`** - breaking the app on purpose, in waves: finders attack a fresh lab and prove each bug with a
+  script, builders fix it through `/sweep-bugs`, and the finder then attacks the fix (#4163).
 - **`/add-sim-component`** - simulating a product, test-first: place it (one package per wire API), seed its
   product and driver, write the Go family under `sim/component` (`spectest.Conform`, its own tests, the
   driver contract test), then `make gen`, a lab room and a live pass.

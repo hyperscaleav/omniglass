@@ -44,7 +44,7 @@ func TestConcurrentCommandPullsDeliverEachCommandOnce(t *testing.T) {
 	}
 	comp, drv, outpost := "switcher-c", "line-proto", "edge-c"
 	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-		Driver: &drv, Component: &comp, Outpost: &outpost, Inputs: map[string]string{"host": "10.20.4.51"},
+		Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost, Inputs: map[string]string{"host": "10.20.4.51"},
 	}, all); err != nil {
 		t.Fatalf("attach: %v", err)
 	}

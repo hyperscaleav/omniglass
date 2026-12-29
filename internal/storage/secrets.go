@@ -735,7 +735,7 @@ order by r.name, r.band desc, r.depth asc`
 func (p *PG) resolveSecretOwner(ctx context.Context, q querier, kind string, name *string, create, ownerRead scope.Set) (*string, error) {
 	if kind == "platform" {
 		if !create.All {
-			return nil, ErrSecretForbidden
+			return nil, fmt.Errorf("%w: %w", ErrSecretForbidden, ErrPlatformReach)
 		}
 		return nil, nil
 	}
@@ -930,12 +930,15 @@ func (p *PG) secretRowForAction(ctx context.Context, q querier, ref string, read
 	if row.adminSensitive && !canAdmin {
 		return secretRow{}, secret.Shape{}, ErrSecretNotFound
 	}
+	if row.ownerKind == "platform" && !canPlatform {
+		return secretRow{}, secret.Shape{}, fmt.Errorf("%w: %w", ErrSecretForbidden, ErrPlatformForbidden)
+	}
+	if row.ownerKind == "platform" && !action.All {
+		return secretRow{}, secret.Shape{}, fmt.Errorf("%w: %w", ErrSecretForbidden, ErrPlatformReach)
+	}
 	if ok, err := p.secretOwnerInScope(ctx, q, row.ownerKind, row.ownerID, action); err != nil {
 		return secretRow{}, secret.Shape{}, err
 	} else if !ok {
-		return secretRow{}, secret.Shape{}, ErrSecretForbidden
-	}
-	if row.ownerKind == "platform" && !canPlatform {
 		return secretRow{}, secret.Shape{}, ErrSecretForbidden
 	}
 	st, err := p.GetSecretType(ctx, secType)

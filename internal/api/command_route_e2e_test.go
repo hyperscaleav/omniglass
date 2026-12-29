@@ -77,7 +77,7 @@ func newRoutedHTTP(t *testing.T) *routedHTTP {
 		t.Fatal(err)
 	}
 	drv, comp, outpost := "ucc-proto", "ucc-cloud", "edge-cloud"
-	ep, err := gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost, Inputs: map[string]string{"host": "10.20.9.60"}}, all)
+	ep, err := gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost, Inputs: map[string]string{"host": "10.20.9.60"}}, all)
 	if err != nil {
 		t.Fatal(err)
 	}

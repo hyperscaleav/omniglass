@@ -796,10 +796,10 @@
             "note": "the baseline holds no statements per sample"
           },
           "wal_bytes": {
-            "value": 268.7771013341494,
+            "value": 600.4950070699136,
             "state": "calibrated",
             "source": "internal/labfootprint/baseline/corporate-300.json",
-            "run": "corporate-300 build d62c5e687"
+            "run": "corporate-300 build 4ee5c610f"
           },
           "io_bytes": {
             "value": 0,
@@ -895,10 +895,10 @@
         {
           "kind": "database_growth_per_system/corporate-300",
           "bytes_per_day": {
-            "value": 18120824.950416237,
+            "value": 18833485.180745814,
             "state": "calibrated",
             "source": "internal/labfootprint/baseline/corporate-300.json",
-            "run": "corporate-300 build d62c5e687"
+            "run": "corporate-300 build 4ee5c610f"
           }
         },
         {

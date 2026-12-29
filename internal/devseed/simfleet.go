@@ -49,6 +49,8 @@ var simSecrets = []storage.SecretSpec{
 		OwnerKind: "platform", Fields: map[string]string{"username": "admin", "password": "boreal"}},
 	{Name: simfleet.FerriteLoginSecret, Label: "Simulated Ferrite PDU login", SecretType: "basic-auth",
 		OwnerKind: "platform", Fields: map[string]string{"username": "ferrite", "password": "ferrite"}},
+	{Name: simfleet.GantryLoginSecret, Label: "Simulated Gantry switch login", SecretType: "basic-auth",
+		OwnerKind: "platform", Fields: map[string]string{"username": "gantry", "password": "gantry"}},
 	{Name: simfleet.CaptureKeySecret, Label: "Simulated Shinra Capture appliance key", SecretType: "api-key",
 		OwnerKind: "platform", Fields: map[string]string{"key": "capture-lab-key"}},
 	{Name: simfleet.BasaltAgentKeySecret, Label: "Simulated Basalt lectern agent key", SecretType: "api-key",
@@ -199,7 +201,7 @@ func seedSimEndpoints(ctx context.Context, gw storage.Gateway, actorID string, d
 			placed = nil
 		}
 		created, err := gw.CreateEndpoint(ctx, actorID, storage.EndpointSpec{
-			Driver: &drv, Inputs: inputs, Label: se.Label, Component: &comp, Outpost: placed, SecretRead: all, SecretBind: all, CanAdmin: true,
+			Driver: &drv, Inputs: inputs, Label: se.Label, Component: &comp, Outpost: placed, Choice: storage.AnyOutpost, SecretRead: all, SecretBind: all, CanAdmin: true,
 		}, all)
 		if err != nil {
 			return fmt.Errorf("devseed: create simulated %s endpoint on %s: %w", se.Driver, se.Component, err)
@@ -242,7 +244,7 @@ func seedSimProbe(ctx context.Context, gw storage.Gateway, actorID string, se Si
 	all := scope.Set{All: true}
 	comp := compID
 	if _, err := gw.CreateEndpoint(ctx, actorID, storage.EndpointSpec{
-		Transport: se.Transport, Label: se.Label, Component: &comp, Outpost: outpost,
+		Transport: se.Transport, Label: se.Label, Component: &comp, Outpost: outpost, Choice: storage.AnyOutpost,
 		Params: []byte(fmt.Sprintf(`{"target":%q}`, host)), SecretRead: all, SecretBind: all, CanAdmin: true,
 	}, all); err != nil {
 		return fmt.Errorf("devseed: create simulated %s probe on %s: %w", se.Transport, se.Component, err)

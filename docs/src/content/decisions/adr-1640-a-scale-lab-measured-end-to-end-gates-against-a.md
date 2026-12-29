@@ -6,7 +6,7 @@ summary: "Amends ADR-0094: `make perf-check SIZE=ci|laptop` (`omniglass lab perf
 refs: [1640, 1639, 1641, 1632, 1695, 1719, 1662, 1749, 1750, 1751]
 ---
 
-- **Date:** 2026-11-10 | **Status:** Accepted; a ceiling class and a growing backlog added by [ADR-1896.2](/developer/architecture/decisions/adr-1896-2/) | **Pages:** [test-driven](/contributing/test-driven/), [lab](/developer/contributing/lab/measuring/#checking-against-the-baseline), [labels](/contributing/labels/)
+- **Date:** 2026-11-10 | **Status:** Accepted; a ceiling class and a growing backlog added by [ADR-1896.2](/developer/architecture/decisions/adr-1896-2/); **Amended (#4155):** the endpoint latency figure now times Omniglass's polls, and a reported class holds the simulator's answer time ([ADR-4155](/developer/architecture/decisions/adr-4155/)) | **Pages:** [test-driven](/contributing/test-driven/), [lab](/developer/contributing/lab/measuring/#checking-against-the-baseline), [labels](/contributing/labels/)
 - **Decision:** (#1640; amends
   [ADR-0094](/developer/architecture/decisions/adr-0094/), and
   extends [ADR-1277](/developer/architecture/decisions/adr-1277/).)
@@ -43,6 +43,11 @@ refs: [1640, 1639, 1641, 1632, 1695, 1719, 1662, 1749, 1750, 1751]
      - **Host-dependent:** endpoint latency p95 per protocol (20 percent), ingest lag p95 (20 percent),
        server millicores and working set (15 percent), fleet view p95 (20 percent). Each fails only on its
        worse side.
+     **Amended (#4155):** there are now five classes: a ceiling class
+     ([ADR-1896.2](/developer/architecture/decisions/adr-1896-2/)) and a reported class that never gates.
+     The endpoint latency p95 per protocol listed above is replaced by the p95 of Omniglass's poll runs;
+     the simulator's answer time is only reported
+     ([ADR-4155](/developer/architecture/decisions/adr-4155/)).
   3. **The noise rule.** Each gated figure is the median of the runs, with its spread (highest less
      lowest) beside it. It **fails** only when the median is past the baseline's by more than the
      tolerance *and* by more than the baseline's spread plus the runs' spread. When the runs' own spread

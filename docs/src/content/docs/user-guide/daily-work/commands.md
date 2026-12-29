@@ -53,7 +53,8 @@ form is generated from the command's own schema, so it never asks you to know a 
 - a **true or false** value (set-mute) is a **switch**;
 - **free text** appears only where the type declares no values at all;
 - a command that takes **params** (an outlet number on a PDU) shows each as its own field, with its
-  range.
+  range. A param that names a port or an outlet lists only the ones the command can set: a switch
+  port that gives no power is not listed.
 
 A fire-and-forget command such as the `reboot` command takes no value. Then **Issue**. A **toast** follows the
 new command live, from queued to its outcome, and its **Open** brings you to its line here, opened.

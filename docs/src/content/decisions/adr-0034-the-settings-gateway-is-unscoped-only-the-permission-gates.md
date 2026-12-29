@@ -23,3 +23,5 @@ summary: "Settings Gateway methods are unscoped: ABAC storage-scope is not appli
   per-principal ownership check, a different mechanism than estate ABAC, not a return of tree scope.
 - **Closes:** issue [#271](https://github.com/hyperscaleav/omniglass/issues/271) (settings engine slice-0).
 - **Amended by [ADR-0057](/developer/architecture/decisions/adr-0057/):** the model is unchanged, the level names are not: `code` is now `default` (off the axis, the setting's own declaration) and `global` is now `platform` (the install-wide rung).
+- **Amended (#4209):** the Gateway methods stay unscoped. A write also needs `platform:update` from a grant over the
+  whole install, checked in the API ([ADR-4209](/developer/architecture/decisions/adr-4209/)).

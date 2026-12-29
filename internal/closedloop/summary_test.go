@@ -48,8 +48,8 @@ func TestSummarizeEndpoints(t *testing.T) {
 		t.Fatalf("poll targets: http %d, snmp %d, tcp %d, want 3, 2 and 0 (a target due under twice in the window is not counted)",
 			h.PollTargets, r.Protocol("snmp").PollTargets, r.Protocol("tcp").PollTargets)
 	}
-	if h.Latency.N != 20 || h.Latency.P50 >= 1 || h.Latency.P99 < 9 || h.Latency.P99 > 11 {
-		t.Fatalf("http latency = %+v, want p50 near 0.1 ms and p99 near 10 ms over 20 answers", h.Latency)
+	if h.SimulatorAnswer.N != 20 || h.SimulatorAnswer.P50 >= 1 || h.SimulatorAnswer.P99 < 9 || h.SimulatorAnswer.P99 > 11 {
+		t.Fatalf("http latency = %+v, want p50 near 0.1 ms and p99 near 10 ms over 20 answers", h.SimulatorAnswer)
 	}
 	if h.Overlapped != 6 || h.OverlapRatio != 0.05 {
 		t.Fatalf("http overlap = %d, ratio %v, want 6 of 120", h.Overlapped, h.OverlapRatio)

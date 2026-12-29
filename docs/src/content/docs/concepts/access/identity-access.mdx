@@ -360,6 +360,32 @@ grant would earn.
 
 The modify actions stay on their own tier, and the schema refuses a `group` scope.
 
+### Which outposts you may choose
+
+An outpost dials devices from where it stands, so naming one on a write is held to your scope too
+([ADR-4190](/developer/architecture/decisions/adr-4190/)). You may choose:
+
+- **Any outpost**, if your `outpost:read` is fleet-wide.
+- **An outpost that already serves a location or component you can read**, if it is not.
+
+An outpost serves a location or a component when that is where
+[placement](/concepts/collection/outposts/#where-an-endpoint-is-collected) sends it today: its own
+binding, the nearest one above it, or the platform's. It also serves a component that has an endpoint
+pinned to it. A binding that a nearer one covers does not count.
+
+Any other name gets the same answer as an outpost that does not exist: a 422, "outpost not found". The
+check runs before anything is saved, so choosing an outpost is never what makes it count.
+
+One check in the Storage Gateway (`chooseOutpost`) covers every write that takes an outpost this way:
+creating or editing an endpoint, creating one system or many with their components, and binding an outpost to a location,
+a component or the platform. Three changes need no check: saving an endpoint or a binding with the outpost it already
+has, taking a pin or a binding off, and choosing the server. A driver preview and adding a simulated component or system
+through an outpost ask for more, a fleet-wide `outpost:read`.
+
+**A new location may have no outpost yet.** If no outpost serves any location or component you can read, there is none you
+can choose. Ask someone whose role covers the whole fleet to bind the first one to your location. After that you can
+choose it for anything there.
+
 ### Install-wide authority is not fleet scope
 
 The [cascade](/concepts/values/cascade/)'s least-specific tier is `platform`, the value for the whole
@@ -373,8 +399,15 @@ settings:update + platform:update   every settings write
 ```
 
 A scope says how much of the fleet a grant reaches; `platform:<action>` says whether the user may
-change the value under all of it. `platform` is a sensitive resource, so a custom role with
-`*:update` still holds no install-wide authority. Only `admin` is seeded `platform:*`.
+change the value under all of it. A platform value reaches every location, so `platform:create`,
+`platform:update` and `platform:delete` count only from a grant over the whole install
+([ADR-4209](/developer/architecture/decisions/adr-4209/)). An admin or owner of one location runs that
+location and cannot change a platform value. Two grants do not add up: the grant over everything must
+be the one whose role holds the platform permission. A refusal is a 403 that names the permission and
+the grant it needs.
+
+`platform` is a sensitive resource, so a custom role with `*:update` still holds no install-wide
+authority. Only `admin` is seeded `platform:*`.
 
 `platform:read` is the read side of the same resource: the permission for every platform read, the
 Platform health page (`GET /views/platform`) and the capacity routes (`GET /platform/capacity`,
@@ -398,6 +431,11 @@ narrower grant cannot be conferred fleet-wide. The role measured is the exact ro
 however the grant names it (by name, or by uuid), with what that row inherits; a role that names no
 row is refused (422) before anything is measured. Users, roles and grants are governed only by all-scope
 grants: a scoped admin gets no IAM.
+
+The [audit log](/concepts/access/audit/) is fleet-wide in the same way. `GET /audit-log` answers only a caller
+whose own fleet-wide grant carries `audit:read:admin`, and the console shows **Audit** only to them.
+`TestEveryFleetWideReadAsAnAdminOfOneLocation` walks every read of a fleet-wide resource as an admin of one
+location, and fails on one that has not said whether it takes a fleet-wide grant.
 
 A grant names its role exactly:
 a bare role name reaches the one row `local` or `builtin` holds, and a name both hold is refused with a
@@ -552,9 +590,9 @@ scope by:
   own resource with its own verbs (`property_type:create`, `standard:update`), so a curator role mints
   entries without IAM. A shipped row is forked, never written
   ([storage](/developer/architecture/storage/#conventions)).
-- **Settings**: the permission alone gates them, a recorded carve-out
-  ([ADR-0034](/developer/architecture/decisions/adr-0034/),
-  [settings](/concepts/values/settings/)).
+- **Settings**: a read takes the permission alone. A write also needs `platform:update` from a grant over
+  the whole install. The settings queries filter no rows by scope, a recorded carve-out
+  ([ADR-0034](/developer/architecture/decisions/adr-0034/), [settings](/concepts/values/settings/)).
 
 ### Who may break a simulation
 

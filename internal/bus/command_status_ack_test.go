@@ -72,7 +72,7 @@ func newStatusRig(t *testing.T) statusRig {
 	}
 	comp, drv, op := "switcher-1", "line-proto", statusOutpost
 	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-		Driver: &drv, Component: &comp, Outpost: &op, Inputs: map[string]string{"host": "127.0.0.1", "port": "1"},
+		Driver: &drv, Component: &comp, Outpost: &op, Choice: storage.AnyOutpost, Inputs: map[string]string{"host": "127.0.0.1", "port": "1"},
 	}, all); err != nil {
 		t.Fatalf("attach: %v", err)
 	}

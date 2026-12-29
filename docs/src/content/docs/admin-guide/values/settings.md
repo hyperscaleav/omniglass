@@ -7,9 +7,10 @@ sidebar:
 
 **Admin > Settings** holds the install-wide settings, grouped in **namespaces** (`retention`,
 `collection`, `notification`, `agent`, and the rest). Reading them takes `settings:read`; changing one
-takes `settings:update` plus `platform:update`, since a platform setting moves every location at
-once. Each value shows which level it comes from (the declared default, the server's settings file,
-an **environment variable**, or an override set here), and restoring one drops the override. The
+takes `settings:update`, plus `platform:update` from a grant over the whole install, since a platform
+setting moves every location at once. Without that grant the page is read-only and says what is missing.
+Each value shows which level it comes from (the declared default, the server's settings file, an
+**environment variable**, or an override set here), and restoring one drops the override. The
 model underneath, including how a setting is declared once in Go and validated from that one
 definition, is [settings](/concepts/values/settings/).
 
@@ -84,6 +85,10 @@ Once it has not reported one of them for the longer of the metric and property w
 that thing goes: values, events and log lines
 ([unmatched records](/concepts/fleet/relationships/#who-reported-a-value-and-what-it-is-about)).
 
+The service's list of those things has a shorter window of its own, `unmatched_record_days`, 7 by default and
+at least 2. A thing not heard for that long leaves the list. Its history stays for the windows above. A thing
+with nothing stored is removed entirely.
+
 A change to a window takes effect at the next pass.
 
 A metric or property type can keep its own window, overriding its lane's: keep a busy probe metric
@@ -95,6 +100,9 @@ omniglass metric-type setRetention tcp-connect-time --days 3
 omniglass property-type setRetention endpoint-reachable --days 365
 omniglass metric-type setRetention tcp-connect-time --days null    # back to metric_days
 ```
+
+Setting one takes the type's own update permission (`metric_type:update` or `property_type:update`), plus
+`platform:update` from a grant over the whole install, since the window applies to every location.
 
 The type's window shows as `retention_days` on `omniglass metric-type get`. A property type keeps the
 floor above (its latest value per series is never removed); a metric type keeps every reading inside
@@ -136,14 +144,18 @@ its utilization before and after. Today only the ingest queue has a forecast a w
 - `max_utilization`: the highest forecast utilization a write may push a queue to, by queue name
   (`ingest`, `evaluation`, `calc_tick`, `database_pool`); `1` is every worker
   busy. Only `ingest` refuses today: the others are accepted and refuse nothing, for the reasons below.
-  `outbox` is refused outright, since it has no forecast to hold a ceiling against, and so is
-  `server_cpu`, which is not a measured queue.
+  `outbox` has no forecast to hold a ceiling against, and `server_cpu` is not a measured queue, so a save
+  from the console, the CLI or the API that names either is refused.
 - `max_systems`: the most systems the install may hold.
 
 ```sh
 omniglass setting update capacity --body '{"plan_limit": {"max_utilization": {"ingest": 0.9}, "max_systems": 500}}'
 omniglass setting update capacity --body '{"plan_limit": null}'    # back to no limit
 ```
+
+A plan limit can also come from the settings file. The server does not check that file's values when it starts, so
+an `outbox` entry there starts fine and refuses nothing. An environment variable cannot hold a plan limit: the server
+does not start with a variable that tries, whatever it says.
 
 A write over the limit is a `409` problem of type `plan-limit-exceeded` that names the limit, the queue
 and what the write would have brought it to, and nothing is written. A write that does not raise a queue
@@ -167,13 +179,14 @@ The numbers in a warning or a refusal describe the whole install, so only someon
 site, gets a warning that names the queue alone and a refusal that says the deployment is at its plan
 limit, naming the limit and the queue but no number. And a write that person may not make at all is
 refused for that first, before any capacity check, so the plan limit never answers in place of their
-access. The setting is empty by default. It is a platform setting, changed with `settings:update` and
-`platform:update`.
+access. The setting is empty by default. It is a platform setting, changed like any other on this page.
 
 ## Limits today
 
+- **The settings file is not checked when the server starts.** A value the console would refuse is accepted
+  there without a word ([#4189](https://github.com/hyperscaleav/omniglass/issues/4189)).
 - **The plan limit checks only the queues the unit-cost table prices.** The outbox queue has no
-  forecast yet, so it neither warns nor counts against `max_utilization`, and the setting refuses a ceiling on it; the capacity page lists it as
+  forecast yet, so it neither warns nor counts against `max_utilization`, and a ceiling on it cannot be saved; the capacity page lists it as
   not yet calibrated ([#3411](https://github.com/hyperscaleav/omniglass/issues/3411)). `max_systems`
   needs no calibration.
 - **The plan limit does not check the evaluation queue, the database pool or the server CPU.** Their

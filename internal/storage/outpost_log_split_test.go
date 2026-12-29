@@ -13,18 +13,17 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// The #589 split. A log line comes off a component, so log_line loses the
-// exclusive arc (owner_kind and the system/location/outpost arms) and component_id
-// becomes NOT NULL. An outpost's self-logs (ADR-0066) are not orphaned by the
+// The #589 split. A log line came off a component, so log_line lost the
+// exclusive arc (owner_kind and the system/location/outpost arms). A line a
+// service reports may be about a system again (#3772), by system_id alone. An outpost's self-logs (ADR-0066) are not orphaned by the
 // narrowing: they move to outpost_log, an origin-true table where every row is
 // outpost-owned and no arc is needed. These tests pin the migrated shape; the
 // behavior over it lives in logs_test.go.
 
-// TestLogLineIsComponentOnly asserts the narrowed log_line: the three foreign
-// arms and the arc machinery are gone, and the surviving owner column is
-// mandatory. A single-owner table needs neither an owner_kind discriminator nor
-// an arc CHECK.
-func TestLogLineIsComponentOnly(t *testing.T) {
+// TestLogLineOwners asserts log_line's owners: a component or a system, never a
+// location or an outpost, and no owner_kind discriminator. A line is about one
+// of them or names a record.
+func TestLogLineOwners(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -36,9 +35,9 @@ func TestLogLineIsComponentOnly(t *testing.T) {
 	}
 	defer conn.Close(ctx)
 
-	for _, col := range []string{"owner_kind", "system_id", "location_id", "outpost_id"} {
+	for _, col := range []string{"owner_kind", "location_id", "outpost_id"} {
 		if logColumnExists(t, ctx, conn, "log_line", col) {
-			t.Errorf("log_line.%s still present; #589 narrowed log_line to component-only", col)
+			t.Errorf("log_line.%s still present; a log line is about a component or a system", col)
 		}
 	}
 	var nullable string
@@ -57,7 +56,7 @@ func TestLogLineIsComponentOnly(t *testing.T) {
 	}
 	for _, con := range []string{"log_line_owner_arc_check", "log_line_owner_kind_check"} {
 		if constraintExists(t, conn, con) {
-			t.Errorf("%s still present; a single-owner table needs no arc CHECK", con)
+			t.Errorf("%s still present; log_line_subject_check holds the owners", con)
 		}
 	}
 }

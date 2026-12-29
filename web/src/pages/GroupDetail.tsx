@@ -1,4 +1,5 @@
 import { entityLabel } from "../lib/entities";
+import { changedFields, hasChanges } from "../lib/changes";
 import { createEffect, createMemo, createSignal, Show } from "solid-js";
 import { query, useSearchParams } from "@solidjs/router";
 import { revalidated, useRead } from "../lib/read";
@@ -8,8 +9,10 @@ import KVStacked from "../components/KVStacked";
 import { useBlades, useBladeEdit } from "../lib/blades";
 import type { BladeDef } from "../lib/blades";
 import type { TreeNode } from "../lib/treeselect";
+import { mergeStaged, nothingStaged, stageAdd, stageRemove, unstage } from "../lib/staged";
 import type { ExistingGrant, GrantRef, ScopeOp } from "../lib/grantdraft";
 import {
+  type GroupMapping, type GroupMember,
   GROUPS_KEY, groupQuery, groupMembersQuery, groupMappingsQuery, groupGrantsQuery, groupName, memberName, memberSource, issuerHost,
   createGroupMapping, deleteGroupMapping,
   updateGroup, deleteGroup,
@@ -25,6 +28,15 @@ import { componentsQuery } from "../lib/components";
 import { useMe, can } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { confirmDelete } from "../lib/confirm";
+
+// What can be staged on a group. A stored member is named by the user it is, so
+// that user's id is the row's id. A mapping is named by its claim value and its
+// provider; a new one takes the configured provider, so it names none.
+type NewMember = { id: string };
+type MemberRow = GroupMember & { id: string };
+type NewMapping = { claim_value: string; issuer?: string };
+const sameMember = (a: NewMember, b: NewMember) => a.id === b.id;
+const sameMapping = (a: NewMapping, b: NewMapping) => a.claim_value === b.claim_value && (!a.issuer || !b.issuer || a.issuer === b.issuer);
 
 // GroupDetail is a group's blade body under the read -> Edit -> Save contract. Read
 // mode shows the profile, members (a drill to the member's user blade when the
@@ -50,14 +62,13 @@ export function GroupDetail(props: { id: string }) {
   const editing = () => edit.editing();
   const canDrillMembers = () => blades.stack()[0]?.kind === "group";
 
-  // Staged member changes (applied on Save): users to add, and current members
-  // to remove. The list below always shows the effective post-save membership.
-  const [pendAdd, setPendAdd] = createSignal<string[]>([]);
-  const [pendRemove, setPendRemove] = createSignal<Set<string>>(new Set());
-  // Staged identity provider mappings (applied on Save, as members are):
-  // claim values to map, and current mappings to remove.
-  const [pendMapAdd, setPendMapAdd] = createSignal<string[]>([]);
-  const [pendMapRemove, setPendMapRemove] = createSignal<Set<string>>(new Set());
+  // Staged member and provider-group changes (applied on Save), held apart from
+  // the stored lists so that reading those again cannot clear them (lib/staged).
+  // The lists below always show what the save would leave.
+  const [stagedMembers, setStagedMembers] = createSignal(nothingStaged<NewMember, MemberRow>());
+  const [stagedMappings, setStagedMappings] = createSignal(nothingStaged<NewMapping, GroupMapping>());
+  const memberMerge = createMemo(() => mergeStaged((members.data ?? []).map((m) => ({ ...m, id: m.user_id })), stagedMembers(), sameMember));
+  const mappingMerge = createMemo(() => mergeStaged(mappings.data ?? [], stagedMappings(), sameMapping));
   const [label, setLabel] = createSignal("");
   const [description, setDescription] = createSignal("");
   const [err, setErr] = createSignal<string | null>(null);
@@ -66,56 +77,54 @@ export function GroupDetail(props: { id: string }) {
 
   // Seed the profile inputs from the group when edit mode opens (untracked on the
   // group data, so a background refetch does not clobber in-progress edits).
+  // The fields as the form opened, which a save compares with (#4182).
+  let opened = { label: "", description: "" };
   createEffect(() => edit.editing(), (isEditing) => {
     if (isEditing) {
-      setLabel(group.data?.label ?? "");
-      setDescription(group.data?.description ?? "");
+      opened = { label: group.data?.label ?? "", description: group.data?.description ?? "" };
+      setLabel(opened.label);
+      setDescription(opened.description);
     }
   });
 
   const userById = (id: string) => (users.data ?? []).find((p) => p.id === id);
-  const memberItems = createMemo(() => {
-    const kept = (members.data ?? [])
-      .filter((m) => !pendRemove().has(m.user_id))
-      .map((m) => ({ id: m.user_id, kind: "user", name: memberName(m), badge: kindLabel(m.kind), sub: memberSource(m) }));
-    const added = pendAdd().map((id) => {
+  const memberItems = createMemo(() => [
+    ...memberMerge().kept.map((m) => ({ id: m.id, kind: "user", name: memberName(m), badge: kindLabel(m.kind), sub: memberSource(m) })),
+    ...memberMerge().adds.map(({ id }) => {
       const p = userById(id);
       return { id, kind: "user", name: p ? userName(p) : id, badge: p ? kindLabel(p.kind) : "" };
-    });
-    return [...kept, ...added];
-  });
+    }),
+  ]);
   const shownIds = createMemo(() => new Set(memberItems().map((i) => i.id)));
   const addable = createMemo(() => (users.data ?? []).filter((p) => !shownIds().has(p.id)));
 
-  const stageRemove = (id: string) => {
-    if (pendAdd().includes(id)) setPendAdd((a) => a.filter((x) => x !== id));
-    else setPendRemove((s) => { const next = new Set(s); next.add(id); return next; });
+  const removeMember = (id: string) => {
+    const stored = memberMerge().kept.find((m) => m.id === id);
+    setStagedMembers((s) => (stored ? stageRemove(s, stored, sameMember) : unstage(s, { id }, sameMember)));
   };
-  const stageAdd = (id: string) => {
-    if (id && !pendAdd().includes(id)) setPendAdd((a) => [...a, id]);
+  const addMember = (id: string) => {
+    if (id) setStagedMembers((s) => stageAdd(s, { id }, sameMember));
   };
-  const mappingItems = createMemo(() => {
-    const kept = (mappings.data ?? [])
-      .filter((m) => !pendMapRemove().has(m.id))
-      .map((m) => ({ id: m.id, kind: "idp-mapping", name: m.claim_value, sub: issuerHost(m.issuer) }));
-    const added = pendMapAdd().map((v) => ({ id: `new:${v}`, kind: "idp-mapping", name: v, sub: "on save" }));
-    return [...kept, ...added];
-  });
-  const stageMapRemove = (id: string) => {
-    if (id.startsWith("new:")) setPendMapAdd((a) => a.filter((v) => `new:${v}` !== id));
-    else setPendMapRemove((s) => { const next = new Set(s); next.add(id); return next; });
+  const mappingItems = createMemo(() => [
+    ...mappingMerge().kept.map((m) => ({ id: m.id, kind: "idp-mapping", name: m.claim_value, sub: issuerHost(m.issuer) })),
+    ...mappingMerge().adds.map((m) => ({ id: `new:${m.claim_value}`, kind: "idp-mapping", name: m.claim_value, sub: "on save" })),
+  ]);
+  const removeMapping = (item: { id: string; name: string }) => {
+    const stored = mappingMerge().kept.find((m) => m.id === item.id);
+    setStagedMappings((s) => (stored ? stageRemove(s, stored, sameMapping) : unstage(s, { claim_value: item.name }, sameMapping)));
   };
-  const stageMapAdd = (value: string) => {
-    if (value && !pendMapAdd().includes(value) && !(mappings.data ?? []).some((m) => m.claim_value === value)) setPendMapAdd((a) => [...a, value]);
+  const addMapping = (claim_value: string) => {
+    if (claim_value && !mappingMerge().kept.some((m) => m.claim_value === claim_value)) setStagedMappings((s) => stageAdd(s, { claim_value }, sameMapping));
   };
 
   const resetStaging = () => {
-    setPendAdd([]);
-    setPendRemove(new Set<string>());
-    setPendMapAdd([]);
-    setPendMapRemove(new Set<string>());
+    setStagedMembers(nothingStaged<NewMember, MemberRow>());
+    setStagedMappings(nothingStaged<NewMapping, GroupMapping>());
     setErr(null);
   };
+  // What is staged belongs to one group.
+  const groupID = createMemo(() => props.id);
+  createEffect(groupID, () => { resetStaging(); }, { defer: true });
 
   edit.bind({
     editable: canManage,
@@ -123,13 +132,17 @@ export function GroupDetail(props: { id: string }) {
     save: async () => {
       setErr(null);
       try {
-        if (label() !== (group.data?.label ?? "") || description() !== (group.data?.description ?? "")) {
-          await updateGroup(props.id, { label: label().trim() || undefined, description: description().trim() || undefined });
-        }
-        for (const id of pendRemove()) await removeGroupMember(props.id, id);
-        for (const id of pendAdd()) await addGroupMember(props.id, id);
-        for (const id of pendMapRemove()) await deleteGroupMapping(props.id, id);
-        for (const v of pendMapAdd()) await createGroupMapping(props.id, v);
+        // An emptied field is sent empty, which clears it (#4183).
+        const wire = (f: typeof opened) => ({ label: f.label.trim(), description: f.description.trim() });
+        const changed = changedFields(wire(opened), wire({ label: label(), description: description() }));
+        if (hasChanges(changed)) await updateGroup(props.id, changed);
+        // What landed is what a retry compares with, should a later step fail.
+        Object.assign(opened, changed);
+        const [people, maps] = [memberMerge(), mappingMerge()];
+        for (const m of people.removes) await removeGroupMember(props.id, m.id);
+        for (const m of people.adds) await addGroupMember(props.id, m.id);
+        for (const m of maps.removes) await deleteGroupMapping(props.id, m.id);
+        for (const m of maps.adds) await createGroupMapping(props.id, m.claim_value);
         await grantCommit();
         await revalidated(GROUPS_KEY);
         resetStaging();
@@ -204,8 +217,8 @@ export function GroupDetail(props: { id: string }) {
         items={memberItems()}
         empty="No members yet."
         onOpen={!editing() && canDrillMembers() ? (item) => blades.push({ kind: "user", id: item.id }) : undefined}
-        onRemove={editing() ? (item) => stageRemove(item.id) : undefined}
-        add={editing() ? { placeholder: "Add a member...", options: addable().map((p) => ({ id: p.id, label: userName(p) })), onAdd: stageAdd, canAdd: true } : undefined}
+        onRemove={editing() ? (item) => removeMember(item.id) : undefined}
+        add={editing() ? { placeholder: "Add a member...", options: addable().map((p) => ({ id: p.id, label: userName(p) })), onAdd: addMember, canAdd: true } : undefined}
       />
 
       <div class="flex flex-col gap-1.5">
@@ -213,8 +226,8 @@ export function GroupDetail(props: { id: string }) {
           label="Identity provider groups"
           items={mappingItems()}
           empty="No identity provider group maps here."
-          onRemove={editing() ? (item) => stageMapRemove(item.id) : undefined}
-          add={editing() ? { placeholder: "A groups claim value, e.g. av-support", onAdd: stageMapAdd, canAdd: true } : undefined}
+          onRemove={editing() ? (item) => removeMapping(item) : undefined}
+          add={editing() ? { placeholder: "A groups claim value, e.g. av-support", onAdd: addMapping, canAdd: true } : undefined}
         />
         <p class="text-xs text-faint">
           A person who signs in with single sign-on joins this group when their provider's groups claim carries one of these

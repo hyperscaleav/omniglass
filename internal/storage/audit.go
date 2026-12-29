@@ -2,7 +2,10 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
+
+	"github.com/hyperscaleav/omniglass/internal/scope"
 )
 
 // AuditEntry is one row of the audit trail, with the actor (and, for an
@@ -66,6 +69,11 @@ const AuditChannelDirect = "direct"
 const auditDefaultLimit = 100
 const auditMaxLimit = 500
 
+// ErrAuditForbidden is a read of the audit log by a caller whose audit read is
+// not over the whole fleet. The log is fleet-wide: no location, system or
+// component holds a row of it.
+var ErrAuditForbidden = errors.New("storage: reading the audit log requires an all-scope grant")
+
 // ListAuditLog returns recent audit rows, newest first, resolving each actor to
 // its identifier. It is the read side of the audit trail; writes go through
 // writeAuditRes (fleet mutations, in the caller's tx) and WriteAuthEvent (auth
@@ -78,7 +86,10 @@ const auditMaxLimit = 500
 // hand, which resolved a human actor live and a service actor only from the
 // snapshot: a fourth statement of a policy stated three times too often, and
 // asymmetric between two kinds for no reason anybody wrote down.
-func (p *PG) ListAuditLog(ctx context.Context, f AuditFilter) ([]AuditEntry, error) {
+func (p *PG) ListAuditLog(ctx context.Context, f AuditFilter, read scope.Set) ([]AuditEntry, error) {
+	if !read.All {
+		return nil, ErrAuditForbidden
+	}
 	limit := f.Limit
 	if limit <= 0 {
 		limit = auditDefaultLimit

@@ -210,9 +210,12 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   **The number is true rather than reserved, and Create is where that is settled.** Nothing is created
   and no number is held while you fill the form in, so somebody else creating in the same place can
   take it first. When that happens your Create is **refused**, with a message naming the number that
-  moved, and the form re-reads and shows the name that is free now: press Create again to take it. You
-  are never quietly given a different name from the one you were shown, which is the whole point of a
-  field that arrives filled in.
+  moved, and the form re-reads and shows the name that is free now. That try created nothing, but an
+  earlier one may have, so look before you press Create again. You are never quietly given a different
+  name from the one you were shown, which is the whole point of a field that arrives filled in.
+
+  **If the server does not answer**, the form says it could not be reached. Your save may or may not
+  have worked (the request can arrive and the reply get lost), so check the list before you try again.
 
   The locked **label** is the real label, rendered by the same rule engine that will stamp it,
   against the classification and placement you have just chosen, and against that same number. The
@@ -543,7 +546,8 @@ A system's and a component's **Timeline** both list their **events** and **log l
 list them the same way, so what you learn on one carries to the other. A row is the **time** (relative,
 with the exact time on hover), a **badge** (an event's key, or a log's severity in its level's color), the
 **member** that wrote it when the list spans several (a system's), and the **message** on one line, however
-long. Click a row to open its detail in place: the whole message wrapped, its source, correlation id, structured
+long. A system's lists also hold the system's own events and log lines, such as a line a service sent about the
+system itself. Click a row to open its detail in place: the whole message wrapped, its source, correlation id, structured
 attributes, the rule that derived it and the alarm it moved (the clock opens that alarm's timeline). An
 internal id in a message (a task's 64-character id) shows as a short labelled reference such as
 `task 9f2c4e7a`; hover it for the full id.

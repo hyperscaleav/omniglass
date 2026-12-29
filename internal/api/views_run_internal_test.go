@@ -64,7 +64,6 @@ func TestToViewBindingRefusesOffContract(t *testing.T) {
 		{"empty key", func(b *viewBindingBody) { b.Keys = []string{""} }, "key is empty"},
 		{"page on a series", func(b *viewBindingBody) { b.Page = "1.1" }, "limit and page"},
 		{"step on events", func(b *viewBindingBody) { b.Primitive = "event"; b.StepSeconds = 60 }, "step_seconds"},
-		{"log on a system", func(b *viewBindingBody) { b.Primitive = "log"; b.Kind = "system"; b.Keys = nil }, "belong to components"},
 		{"log with keys", func(b *viewBindingBody) { b.Primitive = "log" }, "no keys"},
 		{"severity on a metric", func(b *viewBindingBody) { b.Severity = "error" }, "narrow a log"},
 		{"unknown severity", func(b *viewBindingBody) { b.Primitive = "log"; b.Keys = nil; b.Severity = "loud" }, "severity"},

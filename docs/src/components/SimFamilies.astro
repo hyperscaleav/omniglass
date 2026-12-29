@@ -1,12 +1,13 @@
 ---
 // The simulator's families and their models, rendered from the generated facts
 // (docs/src/generated/simulation.json, written by make gen via cmd/simgen from
-// the typed family specs and their model tables). The simulation page used to
+// the family specs and their model tables). The simulation page used to
 // hold these tables by hand, so a family added or a model row added left them
 // stale with nothing failing; this renders what the code holds.
 //
-// Usage: <SimFamilies /> for every family. Each row is one package under
-// sim/component: what it serves, the faces it answers on, and the rows of its
+// Usage: <SimFamilies /> for every family. Each row is one Go package under
+// sim/component or one profile (a .yaml file) under
+// internal/labcatalog/profiles: what it serves, the faces it answers on, and the rows of its
 // model table with the driver that collects each product. A family that powers
 // others from outlets says so, and a family with a boot delay (#2915) says how
 // long its products stay dark once power returns.
@@ -17,7 +18,7 @@ const faces = (f: (typeof facts.families)[number]) =>
 ---
 
 <table class="sim-families">
-  <thead><tr><th>Package</th><th>Serves</th><th>Faces</th><th>Models</th></tr></thead>
+  <thead><tr><th>Package or profile</th><th>Serves</th><th>Faces</th><th>Models</th></tr></thead>
   <tbody>
     {facts.families.map((f) => (
       <tr>

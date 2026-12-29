@@ -55,6 +55,12 @@ func (b *backlogStore) PruneAssistantConversations(ctx context.Context, before t
 	return b.PruneSamples(ctx, "assistant_conversation", before, limit)
 }
 
+// PruneUnmatchedRecords is the time to live lane of the same store, keyed
+// "unmatched_record".
+func (b *backlogStore) PruneUnmatchedRecords(ctx context.Context, before time.Time, limit int) (int64, error) {
+	return b.PruneSamples(ctx, "unmatched_record", before, limit)
+}
+
 func (b *backlogStore) PruneRecords(context.Context, time.Time, int) (int64, error) { return 0, nil }
 
 // PruneEndedInstances is the ended table instance lane of the same store,
@@ -162,7 +168,7 @@ func (b *backlogStore) PruneSamples(_ context.Context, lane string, before time.
 
 func defaultWindows() settings.RetentionSettings {
 	return settings.RetentionSettings{MetricDays: 14, PropertyDays: 90, TrendDays: 730,
-		DebugLogDays: 3, InfoLogDays: 14, WarningLogDays: 30, ErrorLogDays: 90}
+		DebugLogDays: 3, InfoLogDays: 14, WarningLogDays: 30, ErrorLogDays: 90, UnmatchedRecordDays: 7}
 }
 
 // The pass prunes both log tables too (#417 PR 2), each severity band to its
@@ -634,5 +640,26 @@ func TestRetentionPassCompactsPropertyStatesBeforeItPrunes(t *testing.T) {
 	rep, err = retentionPass(context.Background(), failed, now, 10, 5, 0)
 	if err == nil || !strings.Contains(err.Error(), "compact property state trends") || !slices.Contains(rep.Behind, stateCompactionLane) {
 		t.Errorf("a failed rollup: %v, behind %v; want it reported and named behind", err, rep.Behind)
+	}
+}
+
+// The unmatched records leave at their own time to live (#3773), however long
+// values are kept.
+func TestARetentionPassExpiresUnmatchedRecordsAtTheirOwnWindow(t *testing.T) {
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	w := defaultWindows()
+	w.UnmatchedRecordDays = 7
+	store := &backlogStore{windows: w, backlog: map[string]int64{"unmatched_record": 4}}
+	rep, err := retentionPass(context.Background(), store, now, 100, 10, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Deleted["unmatched_record"] != 4 {
+		t.Fatalf("deleted %v, want the four records", rep.Deleted)
+	}
+	for _, c := range store.calls {
+		if c.lane == "unmatched_record" && !c.before.Equal(now.AddDate(0, 0, -7)) {
+			t.Fatalf("cutoff %v, want 7 days back", c.before)
+		}
 	}
 }

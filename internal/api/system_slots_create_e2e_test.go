@@ -21,6 +21,8 @@ import (
 // instRoles are the custom roles these tests grant, inserted before the
 // server reads its role index (it reads it once, on the first request).
 var instRoles = map[string][]string{
+	// Changes the platform's values and reads no outpost.
+	"platform-setter":      {"platform:update"},
 	"annex-places":         {"system:create,read,update", "component:create,update,read", "standard:create"},
 	"annex-places-placed":  {"location:create,read"},
 	"sys-only":             []string{"system:create,read,update", "component:update,read", "location:read", "standard:create"},
@@ -358,7 +360,7 @@ func TestCreateSystemAimsOnlyAtASimulationInReach(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &other.ID, Outpost: &outpost,
+	if _, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &other.ID, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Params: []byte(`{"target":"127.60.0.2:51325"}`)}, all); err != nil {
 		t.Fatal(err)
 	}

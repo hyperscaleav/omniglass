@@ -1748,7 +1748,7 @@ export type CreateSystemInputBody = {
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   name?: string;
-  /** The outpost the endpoints of the slots' components are placed on; needed when any slot attaches */
+  /** The outpost the endpoints of the slots' components are placed on; needed when any slot attaches. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read */
   outpost?: string;
   /** Parent system name; omit for a root system */
   parent?: string;
@@ -4147,7 +4147,7 @@ export type CreateEndpointInputBody = {
   label?: string;
   /** Mark the endpoint a management path (a BMC, a management port) that answers through a reboot of its device, so a reboot's hold leaves its gate open */
   out_of_band?: boolean;
-  /** Outpost placement, by name or id. Omit it to leave the endpoint to the outpost bound above it, or to the server when nothing is bound there */
+  /** Outpost placement, by name or id. Omit it to leave the endpoint to the outpost bound above it, or to the server when nothing is bound there. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read */
   outpost?: string;
   /** Address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss); an attach derives them from the inputs instead */
   params?: unknown;
@@ -5988,6 +5988,15 @@ export type GaugeReading = {
   high_water?: EpochHigh[] | null;
 };
 
+export type PollRunTimes = {
+  /**
+     * @nullable
+     * @items.minimum 0
+     */
+  latency: number[] | null;
+  transport: string;
+};
+
 export type TallyCounters = {
   answered: number;
   connections: number;
@@ -6005,6 +6014,8 @@ export type RequestTallySnapshot = {
   batches_dropped: number;
   busy_workers?: GaugeReading;
   outpost: string;
+  /** @nullable */
+  poll_runs?: PollRunTimes[] | null;
   queue_depth?: GaugeReading;
   started: string;
   /** @nullable */
@@ -11407,13 +11418,14 @@ export type ReportedEventsOutputBody = {
 };
 
 /**
- * What the line landed on: always a component, since a system keeps no log of its own
+ * What the line landed on
  */
 export type ReportedLogBodyOwnerKind = typeof ReportedLogBodyOwnerKind[keyof typeof ReportedLogBodyOwnerKind];
 
 
 export const ReportedLogBodyOwnerKind = {
   component: 'component',
+  system: 'system',
 } as const;
 
 export type ReportedLogBody = {
@@ -11427,11 +11439,11 @@ export type ReportedLogBody = {
   labels?: unknown;
   /** The raw log text */
   message: string;
-  /** The component it landed on, by its current name */
+  /** The component or system it landed on, by its current name */
   owner: string;
   /** Its uuid, the stable form of owner */
   owner_id: string;
-  /** What the line landed on: always a component, since a system keeps no log of its own */
+  /** What the line landed on */
   owner_kind: ReportedLogBodyOwnerKind;
   /** What an operator reads for it; absent when it has no label, and owner stands in */
   owner_label?: string;
@@ -11451,7 +11463,7 @@ export type ReportedLogsOutputBody = {
   /** The managing component */
   component: string;
   /**
-     * The lines the managing component reported on components the caller may view, newest first, the newest 200
+     * The lines the managing component reported on components and systems the caller may view, newest first, the newest 200
      * @nullable
      */
   logs: ReportedLogBody[] | null;
@@ -11604,6 +11616,12 @@ export type RetentionSettings = {
      * @maximum 36500
      */
   trend_days: number;
+  /**
+     * Days a record that no live link names stays on its service's unmatched list after it was last heard, then goes, entirely when nothing it sent is stored; what it did send is kept as metrics, properties and logs are; at least 2, since when a record was last heard is kept to within a day
+     * @minimum 2
+     * @maximum 36500
+     */
+  unmatched_record_days: number;
 };
 
 export type RetryEndpointInputBody = {
@@ -11817,7 +11835,7 @@ export type ViewFilterBody = {
 };
 
 /**
- * The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope. Log lines belong to components
+ * The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope.
  */
 export type ViewBindingBodyKind = typeof ViewBindingBodyKind[keyof typeof ViewBindingBodyKind];
 
@@ -11868,7 +11886,7 @@ export type ViewBindingBody = {
      * @nullable
      */
   keys?: string[] | null;
-  /** The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope. Log lines belong to components */
+  /** The entity kind the selector names. The binding needs <kind>:read on top of view:read, and resolves only inside that read's scope. */
   kind: ViewBindingBodyKind;
   /**
      * An event or log page's size; 100 when unset
@@ -11963,19 +11981,19 @@ export type ViewLogBody = {
   attributes?: unknown;
   /** History rows only */
   correlation_id?: string;
-  /** The writing component's uuid */
+  /** The uuid of the component or system the line is about */
   entity: string;
   facility?: string;
   id: number;
   instance?: string;
   /** History rows only */
   labels?: unknown;
-  /** The component that manages the writer and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line the component reported itself, and when scheduled_by is set */
+  /** The component that manages what the line is about and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line a component reported itself, and when scheduled_by is set */
   managed_by?: UpstreamComponentBody;
   message: string;
   /** When the server received the line, the order the read pages in */
   received_at?: string;
-  /** The component that schedules the writer and the line came through (#3739), named as managed_by names its component. Absent otherwise */
+  /** The component that schedules what the line is about and the line came through (#3739), named as managed_by names its component. Absent otherwise */
   scheduled_by?: UpstreamComponentBody;
   severity?: string;
   /** The channel it arrived on */
@@ -12243,7 +12261,7 @@ export type SetMetricTypeRetentionBody = {
 export type SetOutpostBindingBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both */
+  /** The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read */
   outpost?: string;
   /** true makes the server collect under this owner, whatever is bound above. Give this or outpost, not both */
   server_collects?: boolean;
@@ -12414,7 +12432,7 @@ export type SimProfileBody = {
   model: string;
   name: string;
   /**
-     * The products this profile simulates. A YAML profile leads with the product it is named for; a Go family, named for its wire API, lists its model products only.
+     * The products this profile simulates.
      * @nullable
      */
   products: string[] | null;
@@ -12831,7 +12849,7 @@ export type SystemHealthListOutputBody = {
 export type SystemLogBody = {
   /** Structured fields parsed from the line, when present */
   attributes?: unknown;
-  /** The member component the line is about */
+  /** The member component the line is about; empty for a line about the system itself */
   component: string;
   /** Threads related lines and their derived events */
   correlation_id?: string;
@@ -12841,13 +12859,13 @@ export type SystemLogBody = {
   instance?: string;
   /** Freeform classification labels, when present */
   labels?: unknown;
-  /** The component that manages the member and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line the member reported itself, and when scheduled_by is set */
+  /** The component that manages what the line is about and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line the member reported itself, and when scheduled_by is set */
   managed_by?: UpstreamComponentBody;
   /** The raw log text */
   message: string;
   /** When the server received the line, beside the time it claims; absent for a line stored before it was recorded */
   received_at?: string;
-  /** The component that schedules the member and the line came through (#3739), named as managed_by names its component. Absent otherwise */
+  /** The component that schedules what the line is about and the line came through (#3739), named as managed_by names its component. Absent otherwise */
   scheduled_by?: UpstreamComponentBody;
   /** The line's severity, when classified */
   severity?: string;
@@ -13222,7 +13240,7 @@ export type UpdateEndpointInputBody = {
   label?: string;
   /** Mark the endpoint a management path that answers through a reboot of its device (true), or an ordinary one (false). Omit to leave it alone */
   out_of_band?: boolean;
-  /** Pin the endpoint to an outpost, by name or id. An empty string clears the endpoint's own outpost pin, so it follows its location, component and platform bindings again. Not with pinned_to_server true */
+  /** Pin the endpoint to an outpost, by name or id. An empty string clears the endpoint's own outpost pin, so it follows its location, component and platform bindings again. Not with pinned_to_server true. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read */
   outpost?: string;
   /** Replace the address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss). On a driver-attached endpoint only the timeout is set here: its address derives from its host and port inputs */
   params?: unknown;
@@ -13643,12 +13661,12 @@ export type UpdateTagInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * The value enum a bound value must belong to; omit for free text
+     * The value enum a bound value must belong to; an empty list makes it free text; omit to leave unchanged
      * @nullable
      */
   allowed_values?: string[] | null;
   /**
-     * Entity kinds this key may bind to; omit for universal
+     * Entity kinds this key may bind to; an empty list makes it universal; omit to leave unchanged
      * @nullable
      */
   applies_to?: string[] | null;
@@ -13657,7 +13675,7 @@ export type UpdateTagInputBody = {
      * @maxLength 200
      */
   label?: string;
-  /** Whether bindings cascade to descendants; defaults true */
+  /** Whether bindings cascade to descendants; omit to leave unchanged */
   propagates?: boolean;
 };
 
@@ -16217,7 +16235,7 @@ export const getListAuditLogUrl = (params?: ListAuditLogParams,) => {
 }
 
 /**
- * Recent audit-trail events, newest first, each with the actor and, for an impersonated action, the real actor behind it. Read-only; gated by audit:read:admin (admin/owner only, since the audit trail is admin-sensitive).
+ * Recent audit-trail events, newest first, each with the actor and, for an impersonated action, the real actor behind it. Read-only; gated by audit:read:admin (admin/owner only, since the audit trail is admin-sensitive), held over the whole fleet: the log is fleet-wide, so a grant at one location, system or component is a 403.
  * @summary List audit-trail events
  */
 export const listAuditLog = async (params?: ListAuditLogParams, options?: Parameters<typeof ogFetch>[1]): Promise<listAuditLogResponse> => {
@@ -20413,7 +20431,7 @@ export const getSetComponentOutpostBindingUrl = (name: string,) => {
 }
 
 /**
- * Sets the outpost that collects every unpinned endpoint on this component and on the components below it in the component tree, ahead of any location or platform binding. One binding per component: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by component:update; the read and update scopes drive the 404 versus 403 split.
+ * Sets the outpost that collects every unpinned endpoint on this component and on the components below it in the component tree, ahead of any location or platform binding. One binding per component: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. An outpost the caller may not choose answers as one that does not exist, a 422: without a fleet-wide outpost:read, choose one that already serves a location or component you can read. Gated by component:update; the read and update scopes drive the 404 versus 403 split.
  * @summary Set a component's outpost
  */
 export const setComponentOutpostBinding = async (name: string,
@@ -20848,7 +20866,7 @@ export const getListComponentReportedLogsUrl = (name: string,
 }
 
 /**
- * Returns the log lines the component reported on the components it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the managing component and is not here. Gated by component:read on the managing component; each component is held to component:read, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.
+ * Returns the log lines the component reported on the components and systems it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. Gated by component:read on the managing component; each owner is held to its own tier's view, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.
  * @summary List the log lines a component reported on others
  */
 export const listComponentReportedLogs = async (name: string,
@@ -21033,7 +21051,7 @@ export const getListUnmatchedRecordsUrl = (name: string,) => {
 }
 
 /**
- * A service reports records about other systems and components. A record's values land on the system or component its relationship (manages or schedules) names. A record with no relationship is about none of them yet: its values are kept, and it is listed here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, the latest value of each metric and property it sent, and, when the service's driver matches records to components and systems, what it found for this one: one that fits is pending in GET /approvals. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making a relationship for a record (POST /relationships) takes it off this list, and the values it sent since the relationship starts show on what it names. Only someone who may update the service sees the list, its values included: gated by component:update on it. Making a relationship takes more, on both of its ends: POST /relationships says what. A service outside the caller's read is a non-disclosing 404, and one it reads but cannot update a 403.
+ * A service reports records about other systems and components. A record's values land on the system or component its relationship (manages or schedules) names. A record with no relationship is about none of them yet: its values are kept, and it is listed here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, the latest value of each metric and property it sent, and, when the service's driver matches records to components and systems, what it found for this one: one that fits is pending in GET /approvals. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for its time to live (the retention.unmatched_record_days setting, seven days by default) goes, keeping what it sent for as long as metrics, properties and logs are kept. Making a relationship for a record (POST /relationships) takes it off this list, and the values it sent since the relationship starts show on what it names. Only someone who may update the service sees the list, its values included: gated by component:update on it. Making a relationship takes more, on both of its ends: POST /relationships says what. A service outside the caller's read is a non-disclosing 404, and one it reads but cannot update a 403.
  * @summary List the records a service reported that no relationship names
  */
 export const listUnmatchedRecords = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listUnmatchedRecordsResponse> => {
@@ -24638,7 +24656,7 @@ export const getSetLocationOutpostBindingUrl = (name: string,) => {
 }
 
 /**
- * Sets the outpost that collects every unpinned endpoint on the components placed at this location and below it, unless a deeper location or a component binds another. One binding per location: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by location:update; the read and update scopes drive the 404 versus 403 split.
+ * Sets the outpost that collects every unpinned endpoint on the components placed at this location and below it, unless a deeper location or a component binds another. One binding per location: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. An outpost the caller may not choose answers as one that does not exist, a 422: without a fleet-wide outpost:read, choose one that already serves a location or component you can read. Gated by location:update; the read and update scopes drive the 404 versus 403 split.
  * @summary Set a location's outpost
  */
 export const setLocationOutpostBinding = async (name: string,
@@ -25519,7 +25537,7 @@ export const getSetMetricTypeRetentionUrl = (namespace: string,
 }
 
 /**
- * Sets how many days this type's samples are kept, overriding the metric lane's window (retention.metric_days), or with null returns it to the lane's. Works on an official type: a shipped type's definition is read-only, but how long an install keeps its samples is the install's, and the boot seed never resets it. A command's intended values are never removed; a series with no sample inside the window reads as no reading within retention (ADR-1275). 3 to 36,500 days (a metric day folds into blocks 48 hours after it starts, so a shorter window folds nothing). Audited as set_retention. Gated by metric_type:update and platform:update.
+ * Sets how many days this type's samples are kept, overriding the metric lane's window (retention.metric_days), or with null returns it to the lane's. Works on an official type: a shipped type's definition is read-only, but how long an install keeps its samples is the install's, and the boot seed never resets it. A command's intended values are never removed; a series with no sample inside the window reads as no reading within retention (ADR-1275). 3 to 36,500 days (a metric day folds into blocks 48 hours after it starts, so a shorter window folds nothing). Audited as set_retention. Gated by metric_type:update and platform:update. platform:update counts only from a grant over the whole install.
  * @summary Set a metric type's retention window
  */
 export const setMetricTypeRetention = async (namespace: string,
@@ -27257,7 +27275,7 @@ export const getDeletePlatformOutpostBindingUrl = () => {
 }
 
 /**
- * Removes the platform's placement binding, so endpoints no location or component binds go back to the server. An install with no platform binding is a 404. Gated by platform:update. Hard delete: the row is removed.
+ * Removes the platform's placement binding, so endpoints no location or component binds go back to the server. An install with no platform binding is a 404. Gated by platform:update. platform:update counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Remove the platform's outpost
  */
 export const deletePlatformOutpostBinding = async ( options?: Parameters<typeof ogFetch>[1]): Promise<deletePlatformOutpostBindingResponse> => {
@@ -27301,7 +27319,7 @@ export const getSetPlatformOutpostBindingUrl = () => {
 }
 
 /**
- * Sets the outpost that collects every unpinned endpoint no location or component binds: the floor of placement. One binding for the platform: this creates it or changes it. server_collects true makes the server collect, which is also what an install with no binding does. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it.
+ * Sets the outpost that collects every unpinned endpoint no location or component binds: the floor of placement. One binding for the platform: this creates it or changes it. server_collects true makes the server collect, which is also what an install with no binding does. An outpost the caller may not choose answers as one that does not exist, a 422: without a fleet-wide outpost:read, choose one that already serves a location or component you can read. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it. platform:update counts only from a grant over the whole install.
  * @summary Set the platform's outpost
  */
 export const setPlatformOutpostBinding = async (setOutpostBindingBody: NonReadonly<SetOutpostBindingBody>, options?: Parameters<typeof ogFetch>[1]): Promise<setPlatformOutpostBindingResponse> => {
@@ -28229,7 +28247,7 @@ export const getSetPropertyTypeRetentionUrl = (namespace: string,
 }
 
 /**
- * Sets how many days this type's transitions are kept, overriding the property lane's window (retention.property_days), or with null returns it to the lane's. Works on an official type: a shipped type's definition is read-only, but how long an install keeps its samples is the install's, and the boot seed never resets it. The retention floor still holds: a declared value and a series' latest value are never removed. 1 to 36,500 days. Audited as set_retention. Gated by property_type:update and platform:update.
+ * Sets how many days this type's transitions are kept, overriding the property lane's window (retention.property_days), or with null returns it to the lane's. Works on an official type: a shipped type's definition is read-only, but how long an install keeps its samples is the install's, and the boot seed never resets it. The retention floor still holds: a declared value and a series' latest value are never removed. 1 to 36,500 days. Audited as set_retention. Gated by property_type:update and platform:update. platform:update counts only from a grant over the whole install.
  * @summary Set a property type's retention window
  */
 export const setPropertyTypeRetention = async (namespace: string,
@@ -28681,7 +28699,7 @@ export const getCreateSecretUrl = () => {
 }
 
 /**
- * Seals a secret at an owner scope. Fields are validated and encrypted against the type shape. An owner the caller cannot read (its read on the owner's tier) answers the 422 an owner that does not exist gets, and one it can read but may not create a secret on is a 403. Gated by secret:create, plus platform:create when owner_kind is platform (the install-wide tier).
+ * Seals a secret at an owner scope. Fields are validated and encrypted against the type shape. An owner the caller cannot read (its read on the owner's tier) answers the 422 an owner that does not exist gets, and one it can read but may not create a secret on is a 403. Gated by secret:create, plus platform:create when owner_kind is platform (the install-wide tier). platform:create counts only from a grant over the whole install.
  * @summary Create a secret
  */
 export const createSecret = async (createSecretInputBody: NonReadonly<CreateSecretInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSecretResponse> => {
@@ -28723,7 +28741,7 @@ export const getDeleteSecretUrl = (secret: string,) => {
 }
 
 /**
- * Removes a secret, by name or uuid. Gated by secret:delete, plus platform:delete when the secret sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. Hard delete: the row is removed.
+ * Removes a secret, by name or uuid. Gated by secret:delete, plus platform:delete when the secret sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. platform:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete a secret
  */
 export const deleteSecret = async (secret: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteSecretResponse> => {
@@ -28767,7 +28785,7 @@ export const getUpdateSecretUrl = (secret: string,) => {
 }
 
 /**
- * Replaces the given field values on a secret, re-sealing secret fields, and patches its label. Only those change; name, type, and owner are fixed at creation. An omitted field keeps its value, an omitted label leaves it alone, and an empty label clears it. Gated by secret:update, plus platform:update when the secret sits at the platform tier.
+ * Replaces the given field values on a secret, re-sealing secret fields, and patches its label. Only those change; name, type, and owner are fixed at creation. An omitted field keeps its value, an omitted label leaves it alone, and an empty label clears it. Gated by secret:update, plus platform:update when the secret sits at the platform tier. platform:update counts only from a grant over the whole install.
  * @summary Update a secret
  */
 export const updateSecret = async (secret: string,
@@ -28986,7 +29004,7 @@ export const getDeleteSettingsNamespaceUrl = (namespace: string,) => {
 }
 
 /**
- * Drops the namespace's platform binding, restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update. Hard delete: the row is removed.
+ * Drops the namespace's platform binding, restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update. platform:update counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Restore a settings namespace to defaults
  */
 export const deleteSettingsNamespace = async (namespace: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteSettingsNamespaceResponse> => {
@@ -29030,7 +29048,7 @@ export const getPatchSettingsNamespaceUrl = (namespace: string,) => {
 }
 
 /**
- * Applies an RFC 7386 JSON Merge Patch to the namespace's platform binding; null on a key restores it (for example {"egress_allow":null}). Gated by settings:update and platform:update.
+ * Applies an RFC 7386 JSON Merge Patch to the namespace's platform binding; null on a key restores it (for example {"egress_allow":null}). Gated by settings:update and platform:update. platform:update counts only from a grant over the whole install.
  * @summary Update a settings namespace
  */
 export const patchSettingsNamespace = async (namespace: string,
@@ -29073,7 +29091,7 @@ export const getRestoreSettingsDefaultsUrl = () => {
 }
 
 /**
- * Removes every platform binding (a factory reset), restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update.
+ * Removes every platform binding (a factory reset), restoring the env layer, the file layer and the declared defaults. Gated by settings:update and platform:update. platform:update counts only from a grant over the whole install.
  * @summary Restore all settings to defaults
  */
 export const restoreSettingsDefaults = async ( options?: Parameters<typeof ogFetch>[1]): Promise<restoreSettingsDefaultsResponse> => {
@@ -32118,8 +32136,8 @@ export const getListSystemLogsUrl = (name: string,
 }
 
 /**
- * Returns the raw log lines of the members the caller's component:read admits, merged newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400) and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources those members' lines carry in the window. Gated by system:read; an out-of-scope system is a non-disclosing 404.
- * @summary List a system's members' recent log lines
+ * Returns the system's own log lines, those a service reported about it, and the raw log lines of the members the caller's component:read admits, merged newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400) and capped, each member's line naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources those lines carry in the window. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * @summary List a system's recent log lines, members included
  */
 export const listSystemLogs = async (name: string,
     params?: ListSystemLogsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemLogsResponse> => {
@@ -33888,7 +33906,7 @@ export const getUpdateTagUrl = (name: string,) => {
 }
 
 /**
- * Replaces a key's governance fields (applies_to, propagates) and patches its label; the name is fixed. Gated by tag:update (all-scope).
+ * Patches a key's label and governance fields; the name is fixed. The fields present in the body change and the rest are left alone; an empty list or string clears. Gated by tag:update (all-scope).
  * @summary Update a tag key
  */
 export const updateTag = async (name: string,
@@ -33931,7 +33949,7 @@ export const getClearPlatformTagUrl = (name: string,) => {
 }
 
 /**
- * Removes the platform-tier binding for a key. Gated by tag:update (all-scope) and platform:update.
+ * Removes the platform-tier binding for a key. Gated by tag:update (all-scope) and platform:update. platform:update counts only from a grant over the whole install.
  * @summary Clear a platform tag value
  */
 export const clearPlatformTag = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<clearPlatformTagResponse> => {
@@ -33975,7 +33993,7 @@ export const getSetPlatformTagUrl = (name: string,) => {
 }
 
 /**
- * Binds an install-wide default value for a key at the platform tier. Gated by tag:update (all-scope) and platform:update.
+ * Binds an install-wide default value for a key at the platform tier. Gated by tag:update (all-scope) and platform:update. platform:update counts only from a grant over the whole install.
  * @summary Set a platform tag value
  */
 export const setPlatformTag = async (name: string,
@@ -36230,7 +36248,7 @@ export const getCreateVariableUrl = () => {
 }
 
 /**
- * Sets a variable at an owner scope. The value is validated against value_type; the optional label is what an operator reads instead of the name. An owner the caller cannot read (its read on the owner's tier) answers the 422 an owner that does not exist gets, and one it can read but may not create a variable on is a 403. Gated by variable:create, plus platform:create when owner_kind is platform (the install-wide tier).
+ * Sets a variable at an owner scope. The value is validated against value_type; the optional label is what an operator reads instead of the name. An owner the caller cannot read (its read on the owner's tier) answers the 422 an owner that does not exist gets, and one it can read but may not create a variable on is a 403. Gated by variable:create, plus platform:create when owner_kind is platform (the install-wide tier). platform:create counts only from a grant over the whole install.
  * @summary Create a variable
  */
 export const createVariable = async (createVariableInputBody: NonReadonly<CreateVariableInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createVariableResponse> => {
@@ -36272,7 +36290,7 @@ export const getDeleteVariableUrl = (variable: string,) => {
 }
 
 /**
- * Removes a variable, by name or uuid. Gated by variable:delete, plus platform:delete when the variable sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. Hard delete: the row is removed.
+ * Removes a variable, by name or uuid. Gated by variable:delete, plus platform:delete when the variable sits at the platform tier; read and delete scopes on the owner drive the 404 versus 403 split. platform:delete counts only from a grant over the whole install. Hard delete: the row is removed.
  * @summary Delete a variable
  */
 export const deleteVariable = async (variable: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteVariableResponse> => {
@@ -36316,7 +36334,7 @@ export const getUpdateVariableUrl = (variable: string,) => {
 }
 
 /**
- * Replaces a variable's value (validated against its fixed value_type) and patches its label; either may be omitted, and an empty label clears it. Name, type, and owner are fixed at creation. Gated by variable:update, plus platform:update when the variable sits at the platform tier.
+ * Replaces a variable's value (validated against its fixed value_type) and patches its label; either may be omitted, and an empty label clears it. Name, type, and owner are fixed at creation. Gated by variable:update, plus platform:update when the variable sits at the platform tier. platform:update counts only from a grant over the whole install.
  * @summary Update a variable
  */
 export const updateVariable = async (variable: string,

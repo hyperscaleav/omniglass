@@ -342,7 +342,8 @@ omnibot: stored the secret lobby-community; omnibot knows its name, not its valu
 
 `/secret <name> <type> [location:<name>|component:<name>]` asks for each value the secret type
 takes, with the terminal's echo off for a sealed one, and creates the secret with **your** token, not
-omnibot's (it is a platform secret when no owner is named, which takes `platform:create`). The audit
+omnibot's (it is a platform secret when no owner is named, which takes `platform:create` from a grant
+over the whole install). The audit
 trail files that create as yours, with no agent. omnibot is then told only the secret's name, type and
 owner, and binds it by name, as `secret:bind` lets it (a `credential destination` call, which asks you
 first by default); the poll runs on the server with the bound credential. The value is in nothing the
