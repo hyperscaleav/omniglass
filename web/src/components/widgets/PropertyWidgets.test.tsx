@@ -162,11 +162,12 @@ it("opens History by the device's id, so two devices of one name stay apart", as
       property: [{ entity: AMP, key: "input", instance: "", carried_in: "usbc", points: [] }],
     });
   const s = widgetServer(twins, facts);
-  const r = render(() => <PropertyTimeline binding={binding} options={{}} hub={s.hub} />);
+  window.history.pushState({}, "", "/web/");
+  const r = render(() => <PropertyTimeline binding={binding} options={{}} hub={s.hub} />, { base: "/web" });
   await waitFor(() => expect(r.getAllByTestId("property-row")[0].textContent).toContain("seen 1m ago"));
   fireEvent.keyDown(within(r.getAllByTestId("property-row")[0]).getByRole("button", { name: /Actions for amp/ }), { key: "Enter" });
   const history = await screen.findByTestId("menu-history");
   history.focus();
   fireEvent.keyDown(history, { key: "Enter" });
-  await waitFor(() => expect(window.location.pathname).toBe(`/components/${AMP}`));
+  await waitFor(() => expect(window.location.pathname).toBe(`/web/components/${AMP}`));
 });
