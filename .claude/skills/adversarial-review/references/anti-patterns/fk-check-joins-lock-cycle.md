@@ -9,8 +9,3 @@
   the parent.
 - **Fix:** take the parent in the insert's own source `FOR SHARE SKIP LOCKED`, so a held parent is
   passed over and retried later (`markCalcWindowsDue`, internal/storage/calc_eval.go).
-- **Instance (#4174):** a round of alarms wrote the id of the correlation rule that linked each alarm. Its
-  subselect still saw a rule another transaction was deleting, so the foreign key check waited for the delete,
-  and then refused the whole write. Fixed by having no foreign key: the column is history, and every read already
-  takes a rule that is gone for none. The key was also checked once for each of thousands of alarms
-  (`TestAnAlarmOpensWhileItsRuleIsWritten`).
