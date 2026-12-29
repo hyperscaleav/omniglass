@@ -44,7 +44,7 @@ func TestComponentFaultsAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	comp, outpost := "projector", "edge"
-	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &comp, Outpost: &outpost,
+	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Params: []byte(`{"target":"127.60.0.6:161"}`)}, all); err != nil {
 		t.Fatal(err)
 	}

@@ -31,7 +31,7 @@ type SimSystemComponent struct {
 // scope, #510: ComponentRead and ComponentUpdate are the component end).
 type SimSystemScopes struct {
 	SystemCreate, LocationRead, ComponentCreate, SystemRead, SystemUpdate, EndpointCreate, SecretRead, SecretBind scope.Set
-	ComponentRead, ComponentUpdate, SimulationUpdate                                                              scope.Set
+	ComponentRead, ComponentUpdate, SimulationUpdate, OutpostRead                                                 scope.Set
 	CanAdmin                                                                                                      bool
 }
 
@@ -68,7 +68,7 @@ func (p *PG) CreateSimSystem(ctx context.Context, actorID string, spec SimSystem
 		LocationRead: sc.LocationRead, SystemCreate: sc.SystemCreate, SystemRead: sc.SystemRead, SystemUpdate: sc.SystemUpdate,
 		ComponentCreate: sc.ComponentCreate, ComponentRead: sc.ComponentRead, ComponentUpdate: sc.ComponentUpdate,
 		EndpointCreate: sc.EndpointCreate, SecretRead: sc.SecretRead, SecretBind: sc.SecretBind, CanAdmin: sc.CanAdmin,
-		SimulationUpdate: sc.SimulationUpdate,
+		SimulationUpdate: sc.SimulationUpdate, OutpostRead: sc.OutpostRead,
 	})
 	if err != nil {
 		return nil, err

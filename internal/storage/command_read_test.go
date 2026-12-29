@@ -87,7 +87,7 @@ func newStatusRig(t *testing.T, settle string) *statusRig {
 		t.Fatalf("create driver: %v", err)
 	}
 	name, drv, outpost := "switcher", "status-proto", "edge"
-	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &name, Outpost: &outpost,
+	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &name, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.20.4.60", "login": "switcher-login"}, SecretRead: all, SecretBind: all, CanAdmin: true}, all); err != nil {
 		t.Fatalf("attach: %v", err)
 	}

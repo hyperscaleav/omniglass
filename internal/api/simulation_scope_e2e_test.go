@@ -101,7 +101,7 @@ func newSimScopeStack(t *testing.T) *simScopeStack {
 			t.Fatal(err)
 		}
 		s.ids[name] = cmp.ID
-		if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &cmp.ID, Outpost: &outpost,
+		if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &cmp.ID, Outpost: &outpost, Choice: storage.AnyOutpost,
 			Params: []byte(`{"target":"` + d.target + `"}`)}, all); err != nil {
 			t.Fatal(err)
 		}
@@ -617,7 +617,7 @@ func TestAnEndpointIsAimedOnlyAtASimulationInReach(t *testing.T) {
 	all := scope.Set{All: true}
 	outpost, out := "site-a", s.ids["panel-out"]
 	// panel-out also has a real address.
-	if _, err := s.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "http", Component: &out, Outpost: &outpost,
+	if _, err := s.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "http", Component: &out, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Params: []byte(`{"target":"10.0.0.5:80"}`)}, all); err != nil {
 		t.Fatal(err)
 	}
@@ -629,7 +629,7 @@ func TestAnEndpointIsAimedOnlyAtASimulationInReach(t *testing.T) {
 			"emits": [{"name": "video-input", "extract": {"regex": "^INPUT (\\S+)$"}}]}]}`)}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &driver, Component: &out, Outpost: &outpost, Inputs: inputs}, all); err != nil {
+	if _, err := s.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &driver, Component: &out, Outpost: &outpost, Choice: storage.AnyOutpost, Inputs: inputs}, all); err != nil {
 		t.Fatal(err)
 	}
 	target := func(to string) map[string]any { return map[string]any{"target": to} }
@@ -719,7 +719,7 @@ func TestAPlannedSimulatedAddressIsCheckedAgain(t *testing.T) {
 	panel, _ := lineProtocolProduct(t, ctx, s.gw)
 	var transport, address string
 	gw := &lateAim{PG: s.gw, take: func() {
-		if _, err := s.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: transport, Component: &in, Outpost: &outpost,
+		if _, err := s.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: transport, Component: &in, Outpost: &outpost, Choice: storage.AnyOutpost,
 			Params: []byte(`{"target":"` + address + `:8080"}`)}, all); err != nil {
 			t.Error(err)
 		}
@@ -810,7 +810,7 @@ func TestAFaultLeftOnAnAimedComponentIsNotShown(t *testing.T) {
 			if outpost == first {
 				transport = "tcp" // named for its transport, so it is the first
 			}
-			if _, err := s.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: transport, Component: &split.ID, Outpost: &outpost, Params: []byte(`{"target":"` + target + `"}`)}, all); err != nil {
+			if _, err := s.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: transport, Component: &split.ID, Outpost: &outpost, Choice: storage.AnyOutpost, Params: []byte(`{"target":"` + target + `"}`)}, all); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -852,13 +852,13 @@ func TestTheSimulationListChecksItsActionsOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &cmp.ID, Outpost: &outpost, Params: []byte(`{"target":"127.60.0.9:51325"}`)}, all); err != nil {
+	if _, err := s.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &cmp.ID, Outpost: &outpost, Choice: storage.AnyOutpost, Params: []byte(`{"target":"127.60.0.9:51325"}`)}, all); err != nil {
 		t.Fatal(err)
 	}
 	// aimed is served by both outposts: panel-out answers for it on site-a, where
 	// a change to it lands, and it answers for itself on site-b.
 	aimed := s.ids["aimed"]
-	if _, err := s.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "udp", Component: &aimed, Outpost: &outpost, Params: []byte(`{"target":"127.60.0.8:51325"}`)}, all); err != nil {
+	if _, err := s.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "udp", Component: &aimed, Outpost: &outpost, Choice: storage.AnyOutpost, Params: []byte(`{"target":"127.60.0.8:51325"}`)}, all); err != nil {
 		t.Fatal(err)
 	}
 	s.hub.Pulled(outpost, collection.SimCapabilities{}, []string{cmp.ID, aimed})
@@ -899,7 +899,7 @@ func TestAChangeIsOfferedWhereItIsTaken(t *testing.T) {
 		transport, target string
 		outpost           *string
 	}{{"tcp", "127.60.0.11:51325", &siteB}, {"udp", "127.60.0.2:51325", &siteA}} {
-		if _, err := s.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: e.transport, Component: &cmp.ID, Outpost: e.outpost, Params: []byte(`{"target":"` + e.target + `"}`)}, all); err != nil {
+		if _, err := s.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: e.transport, Component: &cmp.ID, Outpost: e.outpost, Choice: storage.AnyOutpost, Params: []byte(`{"target":"` + e.target + `"}`)}, all); err != nil {
 			t.Fatal(err)
 		}
 	}

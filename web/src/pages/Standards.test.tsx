@@ -208,8 +208,8 @@ describe("Standards page", () => {
     fireEvent.click(within(blade).getByText("Save"));
 
     await waitFor(() => expect(sent).toBeTruthy());
-    // Clearing the picker drops the parent from the patch (a standalone standard).
-    expect(sent).toEqual({ label: "Huddle" });
+    // Clearing the picker sends the empty parent, which is what clears it (#4183).
+    expect(sent).toEqual({ label: "Huddle", parent_standard_id: "" });
   });
 
   // The other way to a standard (#1329): the New standard drawer offers a

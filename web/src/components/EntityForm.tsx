@@ -1,4 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, flush } from "solid-js";
+import { changedFields, hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { revalidate } from "@solidjs/router";
 import { revalidated, useRead } from "../lib/read";
@@ -235,6 +236,8 @@ export default function EntityForm(props: {
   const draftState = () =>
     JSON.stringify([pen.overridden(), pen.value(), name(), standard(), systemType(), locationType(), parentName(), stagedPrimary(), [...removedMembers()].sort(), [...addedMembers()].sort()]);
   let seeded = "";
+  // The fields as the form opened, which a save compares with (#4182).
+  let opened = { name: "", label: "", standard_id: "", system_type_id: "", location_type: "" };
 
   // Everything a write to this entity can have changed: the kind's list, the
   // fleet view, and for a component both ends of the membership relation (the
@@ -290,6 +293,14 @@ export default function EntityForm(props: {
       seedLabelPen(pen, r);
       setName(r.name);
       const rec = row()!;
+      opened = {
+        name: r.name,
+        // What the label pen reads just after seeding: "" while the platform holds it.
+        label: r.label_generated ? "" : (r.label ?? ""),
+        standard_id: (rec.standard as string) ?? "",
+        system_type_id: (rec.system_type as string) ?? "",
+        location_type: (rec.location_type as string) ?? "",
+      };
       if (props.kind === "system") {
         setStandard((rec.standard as string) ?? "");
         setSystemType((rec.system_type as string) ?? "");
@@ -313,20 +324,33 @@ export default function EntityForm(props: {
       setErr(null);
       const r = raw();
       if (!r) return;
-      const renamed = canRename() && name().trim() !== r.name;
+      const renamed = canRename() && name().trim() !== opened.name;
       const moved = props.kind === "location" && canMove() && parentName() !== initialParent();
       try {
         // Addressed by uuid throughout (#627): a duplicate name in another
         // placement is legal, and the route carries the id a rename never moves.
         if (props.kind === "system") {
-          await updateSystem(r.id, { label: pen.value(), standard_id: standard(), system_type_id: systemType() });
+          const changed = changedFields(
+            { label: opened.label, standard_id: opened.standard_id, system_type_id: opened.system_type_id },
+            { label: pen.value(), standard_id: standard(), system_type_id: systemType() },
+          );
+          if (hasChanges(changed)) await updateSystem(r.id, changed);
+          // What landed is what a retry compares with, should a later step fail.
+          Object.assign(opened, changed);
         } else if (props.kind === "location") {
-          await updateLocation(r.id, { label: pen.value(), location_type: locationType() || undefined });
+          const changed = changedFields({ label: opened.label, location_type: opened.location_type }, { label: pen.value(), location_type: locationType() });
+          if (hasChanges(changed)) await updateLocation(r.id, changed);
+          Object.assign(opened, changed);
           // The move posts the parent's uuid (#627): the API dual-accepts, and
           // a name would 409 on the legal duplicate.
-          if (moved) await moveLocation(r.id, parentName());
+          if (moved) {
+            await moveLocation(r.id, parentName());
+            setInitialParent(parentName());
+          }
         } else {
-          await updateComponent(r.id, { label: pen.value() });
+          const changed = changedFields({ label: opened.label }, { label: pen.value() });
+          if (hasChanges(changed)) await updateComponent(r.id, changed);
+          Object.assign(opened, changed);
           // Membership is its own verb, not a field on the patch. After the
           // update, before the rename: addressed by uuid, so the rename moving
           // the name changes nothing here, and a refusal keeps the face open.

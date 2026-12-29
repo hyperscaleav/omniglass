@@ -51,7 +51,7 @@ func TestListOutpostEndpoints(t *testing.T) {
 	}
 	mk := func(comp, outpost, target string) *storage.Endpoint {
 		t.Helper()
-		ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "icmp", Component: &comp, Outpost: &outpost,
+		ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "icmp", Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 			Params: []byte(`{"target":"` + target + `"}`)}, all)
 		if err != nil {
 			t.Fatalf("endpoint on %s: %v", comp, err)

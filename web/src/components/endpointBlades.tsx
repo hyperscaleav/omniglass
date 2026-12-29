@@ -1,4 +1,5 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
+import { changedFields, hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { revalidate } from "@solidjs/router";
 import { keyPrefix, revalidated, useRead } from "../lib/read";
@@ -149,8 +150,11 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
 
   // Fill the drafts from the row as it stands; bound below, the slot runs this
   // on entering edit and again on reseed (#748).
+  // The endpoint as the edit opened on it, which a save compares with (#4182).
+  let was: ReturnType<typeof i>;
   const seedDrafts = () => {
     const iface = i();
+    was = iface;
     setOutpost(iface?.pinned_to_server ? SERVER_PIN : iface?.outpost ?? "");
     setTarget(iface ? endpointTarget(iface) : "");
     // The RAW column, never entityLabel: seeding the editor with the fallback
@@ -177,7 +181,7 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
   }
 
   async function save() {
-    const iface = i();
+    const iface = was;
     if (!iface) return;
     // Patch only the changed mutable fields. Choosing "use what it inherits" clears the
     // pin: an empty outpost for an outpost pin, pinned_to_server false for a server pin.
@@ -190,24 +194,23 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
     // A driver-attached endpoint's target derives from its host and port
     // inputs (edited below, #1061), so a raw target patch is a bare probe
     // endpoint's alone.
-    if (!iface.driver && target() && target() !== endpointTarget(iface)) patch.params = { target: target().trim() };
+    if (!iface.driver && target().trim() !== endpointTarget(iface)) patch.params = { target: target().trim() };
     // The label is sent whenever it differs, including when it is now empty:
     // clearing one is an instruction, not an omission.
-    if (label() !== (iface.label ?? "")) patch.label = label();
+    Object.assign(patch, changedFields({ label: iface.label ?? "" }, { label: label() }));
     // A driver-attached endpoint sends only the inputs the operator changed;
     // the server validates them against the driver and re-derives in place.
     if (iface.driver) {
-      const changed: Record<string, string> = {};
-      for (const [k, v] of Object.entries(inputs())) {
-        // A cleared field is sent empty: the server clears an optional input
-        // (its default fills it) and refuses a required one by name.
-        if (v.trim() !== (iface.inputs?.[k] ?? "")) changed[k] = v.trim();
-      }
-      if (Object.keys(changed).length > 0) patch.inputs = changed;
+      // A cleared field is sent empty: the server clears an optional input
+      // (its default fills it) and refuses a required one by name.
+      const keys = Object.keys(inputs());
+      const trimmed = (from: Record<string, unknown>) => Object.fromEntries(keys.map((k) => [k, String(from[k] ?? "").trim()]));
+      const changed = changedFields(trimmed(iface.inputs ?? {}), trimmed(inputs()));
+      if (hasChanges(changed)) patch.inputs = changed as Record<string, string>;
     }
     setErr(null);
     try {
-      await updateEndpoint(iface.id, patch);
+      if (hasChanges(patch)) await updateEndpoint(iface.id, patch);
       await refresh(iface);
     } catch (e) {
       setErr(describeError(e));

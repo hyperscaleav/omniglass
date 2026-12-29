@@ -101,7 +101,7 @@ func newBindingRig(t *testing.T) *bindingRig {
 func (r *bindingRig) bind(t *testing.T, kind, owner string, outpost *string) {
 	t.Helper()
 	all := scope.Set{All: true}
-	if _, err := r.gw.SetOutpostBinding(context.Background(), "", kind, owner, outpost, all, all, true, allSecrets); err != nil {
+	if _, err := r.gw.SetOutpostBinding(context.Background(), "", kind, owner, outpost, storage.AnyOutpost, all, all, true, allSecrets); err != nil {
 		t.Fatalf("bind %s %s: %v", kind, owner, err)
 	}
 }
@@ -258,7 +258,7 @@ func TestAnEndpointPinBeatsEveryBinding(t *testing.T) {
 	if _, err := r.gw.UpdateEndpoint(ctx, "", r.ep["comp-a1"].ID, storage.EndpointPatch{Server: &on}, all, all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.gw.UpdateEndpoint(ctx, "", r.ep["comp-b1"].ID, storage.EndpointPatch{Outpost: &b}, all, all); err != nil {
+	if _, err := r.gw.UpdateEndpoint(ctx, "", r.ep["comp-b1"].ID, storage.EndpointPatch{Outpost: &b, Choice: storage.AnyOutpost}, all, all); err != nil {
 		t.Fatal(err)
 	}
 	wantCollectors(t, r.collectors(t), map[string]string{
@@ -298,7 +298,7 @@ func TestThereIsNoSystemBinding(t *testing.T) {
 	r := newBindingRig(t)
 	ctx := context.Background()
 	all := scope.Set{All: true}
-	if _, err := r.gw.SetOutpostBinding(ctx, "", "system", "anything", strptr("edge-a"), all, all, true, allSecrets); !errors.Is(err, storage.ErrUnknownOwnerKind) {
+	if _, err := r.gw.SetOutpostBinding(ctx, "", "system", "anything", strptr("edge-a"), storage.AnyOutpost, all, all, true, allSecrets); !errors.Is(err, storage.ErrUnknownOwnerKind) {
 		t.Fatalf("a system binding = %v, want ErrUnknownOwnerKind", err)
 	}
 	if _, err := r.conn.Exec(ctx, `insert into outpost_binding (owner_kind) values ('system')`); err == nil {
@@ -421,7 +421,7 @@ func TestABindingNamesARealOutpost(t *testing.T) {
 	ctx := context.Background()
 	all := scope.Set{All: true}
 	for _, name := range []string{"nope", storage.ServerToken} {
-		if _, err := r.gw.SetOutpostBinding(ctx, "", "location", "campus-a", strptr(name), all, all, true, allSecrets); !errors.Is(err, storage.ErrOutpostNotFound) {
+		if _, err := r.gw.SetOutpostBinding(ctx, "", "location", "campus-a", strptr(name), storage.AnyOutpost, all, all, true, allSecrets); !errors.Is(err, storage.ErrOutpostNotFound) {
 			t.Fatalf("binding to %q = %v, want ErrOutpostNotFound", name, err)
 		}
 	}
@@ -441,20 +441,20 @@ func TestBindingWritesAreScoped(t *testing.T) {
 	}
 	inA := scope.Set{IDs: []string{loc.ID}}
 	// Inside the scope: fine, at campus-a and below it.
-	if _, err := r.gw.SetOutpostBinding(ctx, "", "location", "bldg-a", strptr("edge-a"), inA, inA, false, allSecrets); err != nil {
+	if _, err := r.gw.SetOutpostBinding(ctx, "", "location", "bldg-a", strptr("edge-a"), storage.AnyOutpost, inA, inA, false, allSecrets); err != nil {
 		t.Fatalf("a binding inside the scope: %v", err)
 	}
 	// campus-b is out of read scope: not found. Readable but not writable: forbidden.
-	if _, err := r.gw.SetOutpostBinding(ctx, "", "location", "campus-b", strptr("edge-a"), inA, inA, false, allSecrets); !errors.Is(err, storage.ErrLocationNotFound) {
+	if _, err := r.gw.SetOutpostBinding(ctx, "", "location", "campus-b", strptr("edge-a"), storage.AnyOutpost, inA, inA, false, allSecrets); !errors.Is(err, storage.ErrLocationNotFound) {
 		t.Fatalf("a binding outside read scope = %v, want ErrLocationNotFound", err)
 	}
-	if _, err := r.gw.SetOutpostBinding(ctx, "", "location", "campus-b", strptr("edge-a"), all, inA, false, allSecrets); !errors.Is(err, storage.ErrLocationForbidden) {
+	if _, err := r.gw.SetOutpostBinding(ctx, "", "location", "campus-b", strptr("edge-a"), storage.AnyOutpost, all, inA, false, allSecrets); !errors.Is(err, storage.ErrLocationForbidden) {
 		t.Fatalf("a binding readable but outside the write scope = %v, want ErrLocationForbidden", err)
 	}
-	if _, err := r.gw.SetOutpostBinding(ctx, "", "component", "comp-x", strptr("edge-a"), all, inA, false, allSecrets); !errors.Is(err, storage.ErrComponentForbidden) {
+	if _, err := r.gw.SetOutpostBinding(ctx, "", "component", "comp-x", strptr("edge-a"), storage.AnyOutpost, all, inA, false, allSecrets); !errors.Is(err, storage.ErrComponentForbidden) {
 		t.Fatalf("a component binding outside the write scope = %v, want ErrComponentForbidden", err)
 	}
-	if _, err := r.gw.SetOutpostBinding(ctx, "", "platform", "", strptr("edge-a"), all, all, false, allSecrets); !errors.Is(err, storage.ErrOutpostBindingForbidden) {
+	if _, err := r.gw.SetOutpostBinding(ctx, "", "platform", "", strptr("edge-a"), storage.AnyOutpost, all, all, false, allSecrets); !errors.Is(err, storage.ErrOutpostBindingForbidden) {
 		t.Fatalf("the platform binding without platform:update = %v, want ErrOutpostBindingForbidden", err)
 	}
 	if err := r.gw.DeleteOutpostBinding(ctx, "", "location", "bldg-a", inA, inA, false, allSecrets); err != nil {
@@ -574,11 +574,11 @@ func TestClearingAPinReturnsAnEndpointToItsBindings(t *testing.T) {
 	b, on, off, none := "edge-b", true, false, ""
 
 	// An outpost pin beats the binding, and clearing it falls back to the binding.
-	if _, err := r.gw.UpdateEndpoint(ctx, "", r.ep["comp-a1"].ID, storage.EndpointPatch{Outpost: &b}, all, all); err != nil {
+	if _, err := r.gw.UpdateEndpoint(ctx, "", r.ep["comp-a1"].ID, storage.EndpointPatch{Outpost: &b, Choice: storage.AnyOutpost}, all, all); err != nil {
 		t.Fatal(err)
 	}
 	wantCollectors(t, r.collectors(t), map[string]string{"comp-a1": "edge-b"})
-	got, err := r.gw.UpdateEndpoint(ctx, "", r.ep["comp-a1"].ID, storage.EndpointPatch{Outpost: &none}, all, all)
+	got, err := r.gw.UpdateEndpoint(ctx, "", r.ep["comp-a1"].ID, storage.EndpointPatch{Outpost: &none, Choice: storage.AnyOutpost}, all, all)
 	if err != nil {
 		t.Fatalf("clear the outpost pin: %v", err)
 	}
@@ -598,11 +598,11 @@ func TestClearingAPinReturnsAnEndpointToItsBindings(t *testing.T) {
 	wantCollectors(t, r.collectors(t), map[string]string{"comp-b1": "edge-a"})
 
 	// An empty outpost with the server pin in one patch is a contradiction.
-	if _, err := r.gw.UpdateEndpoint(ctx, "", r.ep["comp-a1"].ID, storage.EndpointPatch{Outpost: &none, Server: &on}, all, all); !errors.Is(err, storage.ErrEndpointPatchInvalid) {
+	if _, err := r.gw.UpdateEndpoint(ctx, "", r.ep["comp-a1"].ID, storage.EndpointPatch{Outpost: &none, Choice: storage.AnyOutpost, Server: &on}, all, all); !errors.Is(err, storage.ErrEndpointPatchInvalid) {
 		t.Fatalf("clear and pin together: err = %v, want ErrEndpointPatchInvalid", err)
 	}
 	// Clearing an endpoint that has no pin changes nothing and is not an error.
-	if _, err := r.gw.UpdateEndpoint(ctx, "", r.ep["comp-x"].ID, storage.EndpointPatch{Outpost: &none}, all, all); err != nil {
+	if _, err := r.gw.UpdateEndpoint(ctx, "", r.ep["comp-x"].ID, storage.EndpointPatch{Outpost: &none, Choice: storage.AnyOutpost}, all, all); err != nil {
 		t.Fatalf("clear a pin that is not there: %v", err)
 	}
 }

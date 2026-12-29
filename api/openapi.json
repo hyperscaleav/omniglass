@@ -5802,7 +5802,7 @@
             "type": "boolean"
           },
           "outpost": {
-            "description": "Outpost placement, by name or id. Omit it to leave the endpoint to the outpost bound above it, or to the server when nothing is bound there",
+            "description": "Outpost placement, by name or id. Omit it to leave the endpoint to the outpost bound above it, or to the server when nothing is bound there. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read",
             "type": "string"
           },
           "params": {
@@ -7403,7 +7403,7 @@
             "type": "string"
           },
           "outpost": {
-            "description": "The outpost the endpoints of the slots' components are placed on; needed when any slot attaches",
+            "description": "The outpost the endpoints of the slots' components are placed on; needed when any slot attaches. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read",
             "type": "string"
           },
           "parent": {
@@ -22636,7 +22636,7 @@
             "type": "string"
           },
           "outpost": {
-            "description": "The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both",
+            "description": "The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read",
             "type": "string"
           },
           "server_collects": {
@@ -27208,7 +27208,7 @@
             "type": "boolean"
           },
           "outpost": {
-            "description": "Pin the endpoint to an outpost, by name or id. An empty string clears the endpoint's own outpost pin, so it follows its location, component and platform bindings again. Not with pinned_to_server true",
+            "description": "Pin the endpoint to an outpost, by name or id. An empty string clears the endpoint's own outpost pin, so it follows its location, component and platform bindings again. Not with pinned_to_server true. Without a fleet-wide outpost:read it must be one that already serves a location or component you can read",
             "type": "string"
           },
           "params": {
@@ -28076,7 +28076,7 @@
             "type": "string"
           },
           "allowed_values": {
-            "description": "The value enum a bound value must belong to; omit for free text",
+            "description": "The value enum a bound value must belong to; an empty list makes it free text; omit to leave unchanged",
             "items": {
               "type": "string"
             },
@@ -28086,7 +28086,7 @@
             ]
           },
           "applies_to": {
-            "description": "Entity kinds this key may bind to; omit for universal",
+            "description": "Entity kinds this key may bind to; an empty list makes it universal; omit to leave unchanged",
             "items": {
               "type": "string"
             },
@@ -28101,7 +28101,7 @@
             "type": "string"
           },
           "propagates": {
-            "description": "Whether bindings cascade to descendants; defaults true",
+            "description": "Whether bindings cascade to descendants; omit to leave unchanged",
             "type": "boolean"
           }
         },
@@ -35264,7 +35264,7 @@
         "x-removal": "hard"
       },
       "put": {
-        "description": "Sets the outpost that collects every unpinned endpoint on this component and on the components below it in the component tree, ahead of any location or platform binding. One binding per component: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by component:update; the read and update scopes drive the 404 versus 403 split.",
+        "description": "Sets the outpost that collects every unpinned endpoint on this component and on the components below it in the component tree, ahead of any location or platform binding. One binding per component: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. An outpost the caller may not choose answers as one that does not exist, a 422: without a fleet-wide outpost:read, choose one that already serves a location or component you can read. Gated by component:update; the read and update scopes drive the 404 versus 403 split.",
         "operationId": "set-component-outpost-binding",
         "parameters": [
           {
@@ -40060,7 +40060,7 @@
         "x-removal": "hard"
       },
       "put": {
-        "description": "Sets the outpost that collects every unpinned endpoint on the components placed at this location and below it, unless a deeper location or a component binds another. One binding per location: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. Gated by location:update; the read and update scopes drive the 404 versus 403 split.",
+        "description": "Sets the outpost that collects every unpinned endpoint on the components placed at this location and below it, unless a deeper location or a component binds another. One binding per location: this creates it or changes it. server_collects true makes the server collect there. An endpoint's own pin beats it. The collectors whose endpoints moved are told at once. An outpost the caller may not choose answers as one that does not exist, a 422: without a fleet-wide outpost:read, choose one that already serves a location or component you can read. Gated by location:update; the read and update scopes drive the 404 versus 403 split.",
         "operationId": "set-location-outpost-binding",
         "parameters": [
           {
@@ -42764,7 +42764,7 @@
         "x-removal": "hard"
       },
       "put": {
-        "description": "Sets the outpost that collects every unpinned endpoint no location or component binds: the floor of placement. One binding for the platform: this creates it or changes it. server_collects true makes the server collect, which is also what an install with no binding does. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it. platform:update counts only from a grant over the whole install.",
+        "description": "Sets the outpost that collects every unpinned endpoint no location or component binds: the floor of placement. One binding for the platform: this creates it or changes it. server_collects true makes the server collect, which is also what an install with no binding does. An outpost the caller may not choose answers as one that does not exist, a 422: without a fleet-wide outpost:read, choose one that already serves a location or component you can read. Gated by platform:update, the install-wide authority; a fleet-wide scope does not stand in for it. platform:update counts only from a grant over the whole install.",
         "operationId": "set-platform-outpost-binding",
         "requestBody": {
           "content": {
@@ -50293,7 +50293,7 @@
         "x-removal": "hard"
       },
       "patch": {
-        "description": "Replaces a key's governance fields (applies_to, propagates) and patches its label; the name is fixed. Gated by tag:update (all-scope).",
+        "description": "Patches a key's label and governance fields; the name is fixed. The fields present in the body change and the rest are left alone; an empty list or string clears. Gated by tag:update (all-scope).",
         "operationId": "update-tag",
         "parameters": [
           {

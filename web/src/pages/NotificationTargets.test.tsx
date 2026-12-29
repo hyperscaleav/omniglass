@@ -221,3 +221,16 @@ describe("NotificationTargets", () => {
     expect(screen.getByText("A webhook needs the URL it posts to.")).toBeTruthy();
   });
 });
+
+describe("saving a target (#4182)", () => {
+  it("sends nothing when nothing changed", async () => {
+    const server = await mount(admin, { "PATCH /notification-targets/ops-chat": opsChat });
+    fireEvent.click(within(await openBlade("Ops chat")).getByText("Edit"));
+    await server.settle();
+    const button = (await screen.findByRole("button", { name: /Save target/ })) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+    fireEvent.click(button);
+    await server.settle();
+    expect(server.calls.filter((c) => c.method === "PATCH")).toEqual([]);
+  });
+});
