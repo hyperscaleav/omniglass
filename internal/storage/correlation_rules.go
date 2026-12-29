@@ -151,18 +151,19 @@ func listCorrelationRules(ctx context.Context, q querier) ([]CorrelationRule, er
 
 // GetCorrelationRule reads one rule by name or uuid.
 func (p *PG) GetCorrelationRule(ctx context.Context, ref string) (*CorrelationRule, error) {
-	return getCorrelationRule(ctx, p.pool, ref, "")
+	return getCorrelationRule(ctx, p.pool, ref, false)
 }
 
-// getCorrelationRule reads one rule, taking lock on its row when it is set. A
-// delete locks the row for update. An edit locks it for no key update, so an
-// alarm can still name the rule while it is being changed (setCauseSQL).
-func getCorrelationRule(ctx context.Context, q querier, ref, lock string) (*CorrelationRule, error) {
+func getCorrelationRule(ctx context.Context, q querier, ref string, forUpdate bool) (*CorrelationRule, error) {
 	if err := RejectAddressForm("correlation_rule", ref); err != nil {
 		return nil, err
 	}
+	lock := ""
+	if forUpdate {
+		lock = " for update of r"
+	}
 	r, err := scanCorrelationRule(q.QueryRow(ctx, `select `+correlationRuleCols+` from correlation_rule r
-		where r.id = (select x.id from `+refRows("correlation_rule", ref)+` x where x.`+catalogRefCol(ref)+` = $1) `+lock, ref))
+		where r.id = (select x.id from `+refRows("correlation_rule", ref)+` x where x.`+catalogRefCol(ref)+` = $1)`+lock, ref))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrCorrelationRuleNotFound
 	}
@@ -271,7 +272,7 @@ func (p *PG) CreateCorrelationRule(ctx context.Context, actorID string, spec Cor
 		if err != nil {
 			return nil, fmt.Errorf("storage: insert correlation rule %q: %w", spec.Name, err)
 		}
-		made, err := getCorrelationRule(ctx, tx, id, "")
+		made, err := getCorrelationRule(ctx, tx, id, false)
 		if err != nil {
 			return nil, err
 		}
@@ -338,7 +339,7 @@ func (p *PG) UpdateCorrelationRule(ctx context.Context, actorID, ref string, pat
 		return nil, ErrCorrelationRuleForbidden
 	}
 	return inRuleTx(ctx, p, "update", func(tx pgx.Tx) (*CorrelationRule, error) {
-		before, err := getCorrelationRule(ctx, tx, ref, "for no key update of r")
+		before, err := getCorrelationRule(ctx, tx, ref, true)
 		if err != nil {
 			return nil, err
 		}
@@ -363,14 +364,12 @@ func (p *PG) UpdateCorrelationRule(ctx context.Context, actorID, ref string, pat
 				return nil, err
 			}
 		}
-		// The name is not written: a write to a key column locks the row as a
-		// delete does.
 		if _, err := tx.Exec(ctx, `update correlation_rule set label = $1, description = $2, event_sample_key = $3, related_sample_key = $4,
 				related_alarm_effect = $5, side = $6, protocols = $7, same_port = $8, time_limit = $9, cause = $10, enabled = $11, updated_at = now()
 			where id = $12::uuid`, append(correlationRuleArgs(&now)[1:], now.Enabled, before.ID)...); err != nil {
 			return nil, fmt.Errorf("storage: update correlation rule %q: %w", ref, err)
 		}
-		after, err := getCorrelationRule(ctx, tx, before.ID, "")
+		after, err := getCorrelationRule(ctx, tx, before.ID, false)
 		if err != nil {
 			return nil, err
 		}
@@ -391,15 +390,8 @@ func (p *PG) DeleteCorrelationRule(ctx context.Context, actorID, ref string, act
 	if !action.All {
 		return ErrCorrelationRuleForbidden
 	}
-	// The delete takes the rule's name off every alarm it linked, in no order a
-	// round of alarms shares, so the two can deadlock. It is asked again.
-	_, err := retryDeadlock(ctx, func() (*CorrelationRule, error) { return p.deleteCorrelationRule(ctx, actorID, ref) })
-	return err
-}
-
-func (p *PG) deleteCorrelationRule(ctx context.Context, actorID, ref string) (*CorrelationRule, error) {
-	return inRuleTx(ctx, p, "delete", func(tx pgx.Tx) (*CorrelationRule, error) {
-		before, err := getCorrelationRule(ctx, tx, ref, "for update of r")
+	_, err := inRuleTx(ctx, p, "delete", func(tx pgx.Tx) (*CorrelationRule, error) {
+		before, err := getCorrelationRule(ctx, tx, ref, true)
 		if err != nil {
 			return nil, err
 		}
@@ -411,4 +403,5 @@ func (p *PG) deleteCorrelationRule(ctx context.Context, actorID, ref string) (*C
 		}
 		return nil, writeAuditRes(ctx, tx, actorID, "delete", "correlation_rule", before.ID, before, nil)
 	})
+	return err
 }

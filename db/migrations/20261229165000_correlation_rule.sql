@@ -65,16 +65,17 @@ CREATE OR REPLACE TRIGGER correlation_rule_changed AFTER INSERT OR UPDATE OR DEL
 -- How an alarm was linked. cause_alarm_id is its direct cause, where
 -- root_alarm_id is the root of the whole chain. The rule and the relationship
 -- (what it carries, the component at its other end and the port there) are of the
--- alarm's own component. cause_component_id has no key: it is read with the
--- component when that is still there. All stay as history once the alarm clears.
+-- alarm's own component. None has a foreign key: each is read with the row it
+-- names when that is still there. An outage links thousands of alarms in one
+-- write, and a key would be checked for each, and would refuse them all when a
+-- rule is deleted at that moment. All stay as history once the alarm clears.
 ALTER TABLE public.alarm
-    ADD COLUMN IF NOT EXISTS cause_alarm_id uuid REFERENCES public.alarm(id) ON DELETE SET NULL,
-    ADD COLUMN IF NOT EXISTS correlation_rule_id uuid REFERENCES public.correlation_rule(id) ON DELETE SET NULL,
+    ADD COLUMN IF NOT EXISTS cause_alarm_id uuid,
+    ADD COLUMN IF NOT EXISTS correlation_rule_id uuid,
     ADD COLUMN IF NOT EXISTS cause_component_id uuid,
     ADD COLUMN IF NOT EXISTS cause_protocol text,
     ADD COLUMN IF NOT EXISTS cause_port text;
 CREATE INDEX IF NOT EXISTS alarm_cause_idx ON public.alarm USING btree (cause_alarm_id) WHERE cause_alarm_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS alarm_correlation_rule_idx ON public.alarm USING btree (correlation_rule_id) WHERE correlation_rule_id IS NOT NULL;
 
 -- When the event an alarm is about happened, where that is not when the alarm
 -- was raised: a severity turned on opens an alarm for a rule that fired long
@@ -84,7 +85,6 @@ ALTER TABLE public.alarm ADD COLUMN IF NOT EXISTS event_at timestamp with time z
 -- migrate:down
 
 ALTER TABLE public.alarm DROP COLUMN IF EXISTS event_at;
-DROP INDEX IF EXISTS public.alarm_correlation_rule_idx;
 DROP INDEX IF EXISTS public.alarm_cause_idx;
 ALTER TABLE public.alarm
     DROP COLUMN IF EXISTS cause_port,

@@ -6542,16 +6542,12 @@
      {
       "name": "cause_alarm_id",
       "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "alarm.id"
+      "nullable": true
      },
      {
       "name": "correlation_rule_id",
       "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "correlation_rule.id"
+      "nullable": true
      },
      {
       "name": "cause_component_id",

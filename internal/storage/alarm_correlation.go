@@ -362,14 +362,11 @@ func (r rootingRows) args(more ...any) []any {
 }
 
 // rootingSQL is the rows of a rootingRows, its parameters the first seven, and
-// setCauseSQL writes one's cause over the alarm a. A rule deleted meanwhile,
-// or being deleted now, is left out: its key would refuse the whole write, or
-// wait for the delete, which may be waiting for an alarm this transaction
-// holds. The lock keeps the rule until the write commits. An edit of the rule
-// does not conflict with it (getCorrelationRule).
+// setCauseSQL writes one's cause over the alarm a. A rule or an alarm deleted
+// meanwhile leaves an id nothing answers to, which every read takes for none.
 const rootingSQL = `unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[]) as t(id, root, cause, rule, via, protocol, port)`
 
-const setCauseSQL = `cause_alarm_id = nullif(t.cause, '')::uuid, correlation_rule_id = (select c.id from correlation_rule c where c.id = nullif(t.rule, '')::uuid for key share skip locked),
+const setCauseSQL = `cause_alarm_id = nullif(t.cause, '')::uuid, correlation_rule_id = nullif(t.rule, '')::uuid,
 			cause_component_id = nullif(t.via, '')::uuid, cause_protocol = nullif(t.protocol, ''), cause_port = nullif(t.port, '')`
 
 // rootRoundTx roots a round's raised component alarms, raised in the order
@@ -488,17 +485,22 @@ func markMovedRoots(ctx context.Context, tx pgx.Tx, set *ruleSet, moved []string
 // Each path that gives an alarm a new root calls it, but for the sweep's own
 // check: that one reads everything below what it checks and moves it together.
 // A clear and a promotion need no mark: they give no alarm another root.
+//
+// The moved alarms are read first, on their own. Joined to the alarms that name
+// them, the whole list was searched again for each of those: seconds, for an
+// outage that takes in thousands (#4174).
 func markBelowMoved(ctx context.Context, tx pgx.Tx, moved []string) error {
 	if len(moved) == 0 {
 		return nil
 	}
-	if _, err := tx.Exec(ctx, `insert into alarm_root_recheck_due (component_id)
-		select a.component_id from alarm m join alarm a on a.root_alarm_id = m.id
-		where m.id = any($1::uuid[]) and m.root_alarm_id is not null
+	if _, err := tx.Exec(ctx, `with m as materialized (select id, root_alarm_id from alarm where id = any($1::uuid[]))
+		insert into alarm_root_recheck_due (component_id)
+		select a.component_id from m join alarm a on a.root_alarm_id = m.id
+		where m.root_alarm_id is not null
 			and a.component_id is not null and a.cleared_at is null and a.promoted_at is null
 		union
-		select a.component_id from alarm m join alarm a on a.cause_alarm_id = m.id
-		where m.id = any($1::uuid[]) and a.root_alarm_id is not null and a.root_alarm_id <> coalesce(m.root_alarm_id, m.id)
+		select a.component_id from m join alarm a on a.cause_alarm_id = m.id
+		where a.root_alarm_id is not null and a.root_alarm_id <> coalesce(m.root_alarm_id, m.id)
 			and a.component_id is not null and a.cleared_at is null and a.promoted_at is null`, moved); err != nil {
 		return fmt.Errorf("storage: mark the alarms below %d moved ones: %w", len(moved), err)
 	}

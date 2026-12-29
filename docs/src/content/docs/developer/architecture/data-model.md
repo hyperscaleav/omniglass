@@ -317,9 +317,7 @@ telemetry: {
     shape: sql_table
     id: uuid {constraint: primary_key}
     acknowledged_by: uuid {constraint: foreign_key}
-    cause_alarm_id: uuid {constraint: foreign_key}
     component_id: uuid {constraint: foreign_key}
-    correlation_rule_id: uuid {constraint: foreign_key}
     opening_event_id: bigint {constraint: foreign_key}
     raised_by_rule_id: uuid {constraint: foreign_key}
     root_alarm_id: uuid {constraint: foreign_key}
@@ -1226,9 +1224,7 @@ telemetry.action_rule_opt_out.user_id -> identity.users.id
 telemetry.action_rule_target.rule_id -> telemetry.action_rule.id
 telemetry.action_rule_target.target_id -> telemetry.notification_target.id
 telemetry.alarm.acknowledged_by -> identity.users.id
-telemetry.alarm.cause_alarm_id -> telemetry.alarm.id
 telemetry.alarm.component_id -> fleet.component.id
-telemetry.alarm.correlation_rule_id -> telemetry.correlation_rule.id
 telemetry.alarm.opening_event_id -> telemetry.event.id
 telemetry.alarm.raised_by_rule_id -> telemetry.component_event_rule.id
 telemetry.alarm.root_alarm_id -> telemetry.alarm.id
