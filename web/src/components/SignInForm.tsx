@@ -78,7 +78,7 @@ export default function SignInForm(props: {
   return (
     <>
       <Show when={guest()}>
-        <Button type="button" intent="action" size="md" class="w-full" loading={busy()} onClick={onGuest}>
+        <Button reads type="button" intent="action" size="md" class="w-full" loading={busy()} onClick={onGuest}>
           Sign in as guest
         </Button>
         <Show when={!anotherUser() && error()}>
@@ -106,7 +106,7 @@ export default function SignInForm(props: {
         <Show when={ssoProvider()}>
           {(provider) => (
             <>
-              <Button type="button" intent="action" size="md" class="w-full" describedBy={props.over ? "sso-leaves" : undefined} onClick={() => onSso(provider())}>
+              <Button reads type="button" intent="action" size="md" class="w-full" describedBy={props.over ? "sso-leaves" : undefined} onClick={() => onSso(provider())}>
                 Sign in with SSO
               </Button>
               <Show when={props.over}>
@@ -116,7 +116,7 @@ export default function SignInForm(props: {
             </>
           )}
         </Show>
-        <form onSubmit={onSubmit} class="flex flex-col gap-3">
+        <form data-reads onSubmit={onSubmit} class="flex flex-col gap-3">
           <Show
             when={mode() === "password"}
             fallback={
@@ -168,7 +168,7 @@ export default function SignInForm(props: {
           <Show when={error()}>
             <div role="alert" class="alert alert-error alert-soft text-sm"><span>{error()}</span></div>
           </Show>
-          <Button type="submit" intent="action" size="md" class="w-full" loading={busy()} disabled={!canSubmit()}>
+          <Button reads type="submit" intent="action" size="md" class="w-full" loading={busy()} disabled={!canSubmit()}>
             {busy() ? "Signing in…" : "Sign in"}
           </Button>
         </form>

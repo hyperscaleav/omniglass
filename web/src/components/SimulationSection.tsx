@@ -39,7 +39,7 @@ export default function SimulationSection(props: { componentId: string }): JSX.E
           <Eyebrow
             label="Simulation"
             hint="A simulator beside the outpost answers for this component: a loopback address speaking its product's protocols, so collection reads it as real hardware. Impair it to watch monitoring notice."
-            right={<Show when={!hidden()}><Button size="xs" icon={FlaskConical} onClick={() => setOpen(true)}>Open simulation</Button></Show>}
+            right={<Show when={!hidden()}><Button reads size="xs" icon={FlaskConical} onClick={() => setOpen(true)}>Open simulation</Button></Show>}
           />
           {/* Rows align on their first baseline (#1379): a monospace
               outpost, address or hit count beside the card's text label. */}

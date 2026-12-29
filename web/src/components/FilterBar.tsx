@@ -301,7 +301,7 @@ export default function FilterBar<T>(props: {
           </Show>
         </div>
         <Show when={props.clearable && props.chips.length > 0}>
-          <Button class="flex-none text-xs" onClick={() => props.onChips([])}>Clear</Button>
+          <Button reads class="flex-none text-xs" onClick={() => props.onChips([])}>Clear</Button>
         </Show>
         <Show when={props.count && props.chips.length > 0 ? props.count : undefined}>
           {(c) => (

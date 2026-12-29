@@ -343,7 +343,7 @@ function ValueDomainEditor(p: { isEnum: boolean; values: string[]; onIsEnum: (b:
               onInput={(e) => setDraft(e.currentTarget.value)}
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addValue(); } }}
             />
-            <Button square intent="action" icon={Plus} label="Add value" title="Add value" disabled={!draft().trim()} onClick={addValue} />
+            <Button reads square intent="action" icon={Plus} label="Add value" title="Add value" disabled={!draft().trim()} onClick={addValue} />
           </div>
         </div>
       </Show>

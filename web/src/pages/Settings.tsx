@@ -119,6 +119,7 @@ export default function Settings() {
         <Show when={canEdit()}>
           <div class="flex flex-none items-center gap-2">
             <Button
+              reads={editing()}
               intent={editing() ? "action" : "quiet"}
               icon={editing() ? Check : Pencil}
               onClick={() => setEditing((v) => !v)}
