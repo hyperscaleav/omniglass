@@ -52,7 +52,7 @@ export function isDenied(err: unknown): boolean {
 // that changes nothing says less.
 const NOT_REACHED = "The server could not be reached.";
 // What a request may have done, or null when it does nothing.
-type Deed = "saved" | "deleted" | "sent" | null;
+type Deed = "saved" | "removed" | "sent" | null;
 export class NoAnswerError extends Error {
   readonly detail: string;
   readonly mayHaveLanded: boolean;
@@ -88,12 +88,15 @@ export function orMessage<A extends unknown[], R>(write: (...args: A) => Promise
 const SAVES_NOTHING = /(:renderLabel|:preview|:previewDelete|:plan|:checkName|:testDraft|:validate|:size|:reveal|:copy|\/auth\/me\/action-rules\/[^/]+:test|\/views:run|\/polls\/[^/]+:run|\/auth\/(login|guest))$/;
 // The POSTs that send something out, to a receiver or a component.
 const SENDS = /(\/notification-targets\/[^/]+:test|\/notifications\/[^/]+:retry|\/commands:issue|\/simulation:fire)$/;
+// DELETEs that remove nothing: clearing an alarm keeps it in history, and
+// restoring settings puts the defaults back.
+const REMOVES_NOTHING = /(\/alarms\/[^/]+|\/settings\/[^/]+)$/;
 function deedOf(method: string, url: string, body: BodyInit | null | undefined): Deed {
   if (method === "GET" || method === "HEAD") return null;
   const path = url.split("?")[0];
   if (SAVES_NOTHING.test(path)) return null;
   if (typeof body === "string" && body.includes('"validate_only":true')) return null;
-  if (method === "DELETE" || path.endsWith(":purge")) return "deleted";
+  if ((method === "DELETE" && !REMOVES_NOTHING.test(path)) || path.endsWith(":purge")) return "removed";
   return SENDS.test(path) ? "sent" : "saved";
 }
 

@@ -226,7 +226,7 @@ describe("client, when the server does not answer", () => {
     lost();
     expect(await words(api.POST("/vendors", { body: { name: "x" } as never }))).toBe(WRITE);
     expect(await words(api.PATCH("/auth/me", { body: {} }))).toBe(WRITE);
-    expect(await words(api.DELETE("/components/{name}", { params: { path: { name: "x" } } }))).toBe(WRITE.replace("saved", "deleted"));
+    expect(await words(api.DELETE("/components/{name}", { params: { path: { name: "x" } } }))).toBe(WRITE.replace("saved", "removed"));
   });
 
   it("says the same when the reply is cut off after it started", async () => {
@@ -290,10 +290,15 @@ describe("client, a proxy's page and the words for a delete and a send (#4212)",
     expect(await words(vendor())).toBe("no simulator answered");
   });
 
-  it("says a delete may or may not have been deleted", async () => {
+  it("does not say removed for a DELETE that removes nothing: clearing an alarm, restoring settings", async () => {
+    await expect.soft(words(api.DELETE("/components/{name}/alarms/{id}", { params: { path: { name: "x", id: "a" } } }))).resolves.toBe(may("saved"));
+    await expect.soft(words(api.DELETE("/settings/{namespace}", { params: { path: { namespace: "ui" } } }))).resolves.toBe(may("saved"));
+  });
+
+  it("says a delete may or may not have been removed", async () => {
     lost();
-    expect(await words(api.DELETE("/components/{name}", { params: { path: { name: "x" } } }))).toBe(may("deleted"));
-    expect(await words(api.POST("/users/{id}:purge", { params: { path: { id: "x" } }, body: {} as never }))).toBe(may("deleted"));
+    expect(await words(api.DELETE("/components/{name}", { params: { path: { name: "x" } } }))).toBe(may("removed"));
+    expect(await words(api.POST("/users/{id}:purge", { params: { path: { id: "x" } }, body: {} as never }))).toBe(may("removed"));
   });
 
   it("says a send may or may not have been sent", async () => {
