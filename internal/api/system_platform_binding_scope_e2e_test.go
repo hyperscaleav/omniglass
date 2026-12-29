@@ -78,7 +78,7 @@ func TestAPlatformBindingTakesTheRightToEditRules(t *testing.T) {
 			}
 			before := tableDigests(t, f.ctx, f.dsn)
 			code, out := f.c.send(tok, w.method, path, w.body)
-			if code != http.StatusForbidden || !strings.Contains(string(out), "rule:update") {
+			if code != http.StatusForbidden || !strings.Contains(string(out), "rule:update from a grant over the whole install") {
 				t.Errorf("%s: %s %s = %d %s, want a 403 naming rule:update", p.name, w.method, path, code, out)
 			}
 			for table, sum := range tableDigests(t, f.ctx, f.dsn) {

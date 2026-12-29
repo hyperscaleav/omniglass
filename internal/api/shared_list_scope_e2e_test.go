@@ -157,7 +157,7 @@ func (f *listFixture) row(collection string) (body map[string]any, ok bool) {
 	case "event-rules":
 		body["sample_key"], body["fire_criteria"], body["fire_event_type"] = "endpoint-reachable", down, "rule-fired"
 	case "system-event-rules":
-		body["fire_criteria"], body["fire_event_type"] = map[string]any{"expr": `slot.sensor["signal-state"] == "absent"`}, "rule-fired"
+		body["fire_criteria"], body["fire_event_type"] = map[string]any{"expr": `any(members, .alarm_effect == "outage")`}, "rule-fired"
 	case "action-rules":
 		body["on"], body["targets"] = []string{"raised"}, []string{"ops-chat"}
 	case "calc-rules", "system-calc-rules":
@@ -171,10 +171,12 @@ func (f *listFixture) row(collection string) (body map[string]any, ok bool) {
 	return body, true
 }
 
-// point is the shared row a rule binds to on a list's bindings route: a product
-// or a transport for a component's rule, a standard for a system's.
+// point is the shared point a rule binds to on a list's bindings route: a product
+// or a transport for a component's rule, a standard or the platform for a system's.
 func point(collection, perm string) map[string]any {
 	switch {
+	case perm == "rule:update" && collection == "system-event-rules":
+		return map[string]any{"platform": true}
 	case perm == "rule:update":
 		return map[string]any{"transport": "tcp"}
 	case strings.HasPrefix(collection, "system-"):
@@ -266,7 +268,10 @@ func (f *listFixture) request(w sharedListWrite) (path string, body any, known b
 			return at + "/bindings", childBody, true
 		}
 		for kind, name := range childBody {
-			child = at + "/bindings/" + kind + ":" + name.(string)
+			child = at + "/bindings/" + kind
+			if name, ok := name.(string); ok {
+				child += ":" + name
+			}
 		}
 	default:
 		return unknown()
@@ -382,6 +387,9 @@ func TestSharedListWriteNeedsAWholeInstallGrant(t *testing.T) {
 				want := r.w.perm + " from a grant over the whole install"
 				if r.w.platform != "" && code == http.StatusForbidden && strings.Contains(string(out), r.w.platform+" from a grant over the whole install") {
 					want = "" // the list right was there, and the platform one was not
+				}
+				if r.w.perm == r.w.conditional && strings.Contains(string(out), r.w.alternate+" from a grant over the whole install") {
+					want = "" // refused by the route's own gate, before the point is read
 				}
 				if code != http.StatusForbidden || !strings.Contains(string(out), want) {
 					t.Errorf("%s %s = %d %s, want a 403 naming %q", r.w.method, r.path, code, out, want)

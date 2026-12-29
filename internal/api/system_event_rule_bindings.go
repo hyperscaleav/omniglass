@@ -222,14 +222,17 @@ func (a *authenticator) systemBindingGate(ctx context.Context, point string) err
 		return huma.Error403Forbidden("binding a system event rule takes rule:read")
 	}
 	// A platform binding applies the rule, or a change to it, to every system,
-	// now and later: system:update and rule:update (#4250), each on an
+	// now and later: rule:update (#4250) and system:update, each on an
 	// all-scope grant (the Gateway also holds it to an all-scope
 	// component:read).
 	if point == "platform" {
+		if err := a.requireAt(ctx, "binding a system event rule at the platform takes rule:update", "rule", "update"); err != nil {
+			return err
+		}
 		if !a.scopeFor(ctx, "system", "update").All {
 			return huma.Error403Forbidden("binding a system event rule at the platform reaches every system, so it takes system:update on an all-scope grant")
 		}
-		return a.requireAt(ctx, "binding a system event rule at the platform takes rule:update", "rule", "update")
+		return nil
 	}
 	if err := a.requireAt(ctx, "binding a system event rule to a "+point+" takes "+point+":update", point, "update"); err != nil {
 		return err
