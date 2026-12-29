@@ -13,6 +13,7 @@ import { render as mount, type JSX } from "@solidjs/web";
 import { createRoot, flush } from "solid-js";
 import { browserHistory, createRouter, query, type RouteDefinition, type RouteSectionProps } from "@solidjs/router";
 import { configure, fireEvent as domFireEvent, getQueriesForElement } from "@testing-library/dom";
+import { resetGate } from "../lib/session_gate";
 import { WAIT_LIMIT_MS } from "./limits";
 
 // Every waitFor and findBy gets the one limit (#3482), not the library's 1 s.
@@ -89,6 +90,8 @@ export function renderRoot<T>(fn: () => T) {
 export function cleanup() {
   for (const unmount of [...mounted]) unmount();
   query.clear();
+  // Whose page it was goes too, as a page load would drop it.
+  resetGate();
 }
 
 afterEach(cleanup);

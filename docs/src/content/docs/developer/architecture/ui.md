@@ -43,6 +43,38 @@ have answered again. A query's name joins its group with a slash (`user-groups/m
 inline create knows the row it made) sets it with `setRead`: every read of the key on screen shows it
 at once, and a `revalidate` after it keeps that answer up until the server's lands.
 
+## When the session ends
+
+A page belongs to the person `/auth/me` named when it loaded. When the server refuses their session, the
+session gate (`web/src/lib/session_gate.ts`) shuts, and `SignInBox` opens over the page so what they
+typed stays ([ADR-4194](/developer/architecture/decisions/adr-4194/)). Every request goes through one
+`send` (`web/src/api/client.ts`), which asks the gate first, so a page writes no code for this:
+
+- **Many refusals, one box.** Each refused request waits at the same gate.
+- **Nothing is sent and nothing lands.** New requests and late answers wait. The live stream closes, and
+  the timers in `lib/read.ts` and `lib/clock.ts` stop. Everything in the body but the box is `inert`.
+- **A read is sent again** once the person is back, so a page never sees the refusal.
+- **A write is not.** It answers with an error that says to try again. That covers the later steps of a
+  save that was under way, whatever the person presses meanwhile.
+- **The page opens again only for the same person**, by user id, and only when the id names one human
+  both before and after. A guest, a machine user, an agent, an impersonated user, or a token that is not in the
+  person's own list does not count. For anyone else the page loads fresh, without asking about unsaved
+  typing.
+- **Back and Forward are undone** before the router hears of them, so no page changes and no page asks
+  about unsaved typing behind the box.
+- **Other tabs follow.** The tabs share one stored value, `og-user`: who is signed in, or empty from a
+  sign-out or the start of a sign-in until `/auth/me` has answered. Every request checks it first. Empty
+  shuts the gate, somebody else's id loads the page fresh, and the same person's id opens the gate once
+  the server agrees. If the answer is lost, the gate stays shut.
+
+Signing out on purpose opens no box. It counts as done only when the server answers `204`, or `401` for a
+session that was already over. The sign-in page and the box both draw `SignInForm`, so they always offer
+the same ways in.
+
+A form keeps its typing only if it is built once. A form drawn from what the person may do must not be
+built again when `/auth/me` answers: `useMe` keeps the same object when nothing changed, and `FlatList`
+builds its create form once each time it opens.
+
 ## Information architecture
 
 Two layers, deliberately separate:

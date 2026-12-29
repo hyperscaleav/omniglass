@@ -1,6 +1,6 @@
 import { Show, createRenderEffect } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { CloseButton, Content, Overlay, Portal, Root, Title } from "@kobalte/core/dialog";
+import { CloseButton, Content, Description, Overlay, Portal, Root, Title } from "@kobalte/core/dialog";
 import { Content as AlertContent } from "@kobalte/core/alert-dialog";
 
 // ModalDialog: the console's one modal surface (#2485), over Kobalte Dialog.
@@ -32,6 +32,8 @@ export interface ModalDialogProps {
   overlayClass?: string;
   frameClass?: string;
   initialFocus?: (panel: HTMLElement) => HTMLElement | null | undefined;
+  // Where it is drawn; the body's end by default.
+  mount?: HTMLElement;
   "data-testid"?: string;
   children: JSX.Element;
 }
@@ -95,7 +97,7 @@ export default function ModalDialog(props: ModalDialogProps) {
   );
   return (
     <Root open={props.open} onOpenChange={(o) => !o && props.onClose()}>
-      <Portal>
+      <Portal mount={props.mount}>
         <Overlay class={props.overlayClass ?? OVERLAY_CLASS} style={props.style} />
         <Show when={props.frameClass} fallback={content()}>
           <div class={props.frameClass} style={props.style}>{content()}</div>
@@ -108,6 +110,11 @@ export default function ModalDialog(props: ModalDialogProps) {
 // The dialog's heading and accessible name (an h2). Inside a ModalDialog only.
 export function DialogHeading(props: { class?: string; children: JSX.Element }) {
   return <Title class={props.class}>{props.children}</Title>;
+}
+
+// What the dialog is about, read out after its name. Inside a ModalDialog only.
+export function DialogDescription(props: { class?: string; children: JSX.Element }) {
+  return <Description class={props.class}>{props.children}</Description>;
 }
 
 // A close control: closes through the dialog's onClose, as Esc does.

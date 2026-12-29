@@ -58,6 +58,8 @@ export default function Button(props: {
   // announces itself as expanded or collapsed, pointing at what it opens.
   expanded?: boolean;
   controls?: string;
+  // The id of the words beside it that say what pressing it does.
+  describedBy?: string;
   tabindex?: number;
   class?: string;
   children?: JSX.Element;
@@ -86,6 +88,7 @@ export default function Button(props: {
   const plain = () => (
     <button
       type={props.type ?? "button"}
+      aria-describedby={props.describedBy}
       class={cls()}
       disabled={props.disabled || props.loading}
       onClick={(e) => props.onClick?.(e)}
