@@ -344,6 +344,7 @@ type wsFrame struct {
 // every frame, and the pinger writes only control frames, which the
 // library lets any goroutine send.
 type wsConn struct {
+	owed   owedAnswers
 	ws     *websocket.Conn
 	target string
 	in     Inbound
@@ -511,11 +512,17 @@ func (c *wsConn) deliver(f wsFrame, armed *lineAsk, pre bool) *lineAsk {
 		return armed
 	}
 	claimed := c.in != nil && c.in.Claim(msg)
+	var until time.Time
+	owed := false
+	if !claimed {
+		until, owed = c.owed.take(f.text)
+	}
 	if armed != nil && armed.abandoned() {
 		armed = nil
 	}
 	if a := armed; a != nil && !pre {
 		switch {
+		case hold(a.held, a.reply, f.text, claimed, owed, until):
 		case (a.reply != nil && a.reply.Accepts(f.text)) || (a.reply == nil && !claimed):
 			a.answer <- lineAnswer{line: f.text} // buffered: never blocks
 			return nil
@@ -593,7 +600,7 @@ func (c *wsConn) Exchange(ctx context.Context, frame string, reply *driver.Reply
 		return "", fmt.Errorf("collection: websocket %s: %w", c.target, c.Err())
 	default:
 	}
-	ask := lineAsk{line: frame, reply: reply, timeout: timeout, answer: make(chan lineAnswer, 1), gone: make(chan struct{}), wrote: &atomic.Bool{}}
+	ask := lineAsk{line: frame, reply: reply, timeout: timeout, answer: make(chan lineAnswer, 1), gone: make(chan struct{}), wrote: &atomic.Bool{}, held: &atomic.Pointer[heldAnswer]{}}
 	select {
 	case c.asks <- ask: // capacity 1, and xmu admits one ask at a time
 	case <-c.done:
@@ -624,6 +631,7 @@ func (c *wsConn) Exchange(ctx context.Context, frame string, reply *driver.Reply
 	case <-ctx.Done():
 		if reply != nil {
 			close(ask.gone)
+			c.owed.giveUp(ask.held, reply, timeout)
 			return "", lostAnswer{fmt.Errorf("collection: websocket %s: %w", c.target, ctx.Err())}
 		}
 		c.fail(fmt.Errorf("exchange abandoned (%v); connection recycled", ctx.Err()))
@@ -631,6 +639,9 @@ func (c *wsConn) Exchange(ctx context.Context, frame string, reply *driver.Reply
 	case <-t.C:
 		if reply != nil {
 			close(ask.gone)
+			if line, ok := c.owed.giveUp(ask.held, reply, timeout); ok {
+				return line, nil
+			}
 			return "", lostAnswer{fmt.Errorf("collection: websocket %s: %s got no answer within %s: %w", c.target, snippet([]byte(frame), nil), timeout, ErrNoAnswer)}
 		}
 		c.fail(ErrExchangeTimeout)

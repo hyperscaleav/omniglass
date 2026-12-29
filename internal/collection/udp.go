@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -77,6 +78,7 @@ const maxDatagram = 64 * 1024
 type datagramAsk struct {
 	reply  *driver.Reply
 	answer chan lineAnswer
+	held   atomic.Pointer[heldAnswer]
 }
 
 // datagramGhost is an answered exchange whose surplus replies may still be
@@ -117,6 +119,7 @@ type DatagramConn struct {
 	cfg     DatagramConfig
 	xmu     sync.Mutex // one exchange at a time
 
+	owed        owedAnswers
 	mu          sync.Mutex
 	peer        *net.UDPAddr // the component's current address; Retarget moves it
 	armed       *datagramAsk
@@ -252,6 +255,7 @@ func (c *DatagramConn) Retarget(ctx context.Context) (from, to string, moved boo
 	// and dropped before routing; left in place it could swallow the new
 	// address's genuine reply to the same ask.
 	c.ghost = nil
+	c.owed.forget()
 	return from, to, true, nil
 }
 
@@ -377,8 +381,14 @@ func (c *DatagramConn) route(line string) {
 	}
 	a := c.armed
 	c.mu.Unlock()
+	var until time.Time
+	owed := false
+	if !claimed {
+		until, owed = c.owed.take(line)
+	}
 	if a != nil {
 		switch {
+		case hold(&a.held, a.reply, line, claimed, owed, until):
 		case (a.reply != nil && a.reply.Accepts(line)) || (a.reply == nil && !claimed):
 			if c.answer(a, lineAnswer{line: line}) {
 				return
@@ -470,11 +480,26 @@ func (c *DatagramConn) Exchange(ctx context.Context, line string, reply *driver.
 			return DatagramAnswer{}, lostAnswer{fmt.Errorf("collection: udp %s: %w", c.cfg.Target, c.cause())}
 		case <-ctx.Done():
 			t.Stop()
+			c.owe(ask, attempt, timeout)
 			return DatagramAnswer{}, lostAnswer{fmt.Errorf("collection: udp %s: %w", c.cfg.Target, ctx.Err())}
 		case <-t.C:
 		}
 	}
+	if held, ok := c.owe(ask, retries+1, timeout); ok {
+		return c.settle(line, lineAnswer{line: held}, DatagramAnswer{Line: held, RTT: time.Since(first), Attempts: retries + 1})
+	}
 	return DatagramAnswer{}, &datagramTimeout{target: c.cfg.Target, line: line, timeout: timeout, attempts: retries + 1}
+}
+
+// owe records that each of an unanswered exchange's sends may still be
+// answered, and returns the held success it may take (owedAnswers.giveUp).
+// A held line already paid off one of the sends' answers, and left it owed.
+func (c *DatagramConn) owe(ask *datagramAsk, sends int, timeout time.Duration) (string, bool) {
+	line, ok := c.owed.giveUp(&ask.held, ask.reply, timeout)
+	for range sends - 1 {
+		c.owed.add(ask.reply, time.Now().Add(owedWindow*timeout))
+	}
+	return line, ok
 }
 
 // learn takes an answered exchange's timing: a send answered at once is a

@@ -2,7 +2,7 @@
 title: "A run that failed fails its command"
 date: 2026-12-29
 status: Accepted
-summary: "A command fails at once, whatever its value reads, when we know it did not run or the component said no. When nobody can know (no answer, a redirect, a 502 or 504, an oversize success, a repeat delivery the outpost does not remember, or an outpost too old to say), what is observed still decides it."
+summary: "A command fails at once, whatever its value reads, when we know it did not run or the component said no. When nobody can know (no answer, a redirect, a 502 or 504, an oversize success, a repeat delivery the outpost does not remember, a refusal that may be an earlier line's, or an outpost too old to say), what is observed still decides it."
 refs: [4253, 2877, 1630]
 ---
 
@@ -26,3 +26,11 @@ refs: [4253, 2877, 1630]
   its real refusal is left to the reading. A 307 or 308 counts as a redirect, though such an answer
   says the request was not carried out. An older outpost's real refusal is left to the reading until
   it is updated.
+- **Late answers:** before this decision a late error line was only noted. Now it decides an outcome,
+  so a line connection (tcp, telnet, udp, websocket) remembers each answer it gave up on. The next
+  line that could be it is held, and the exchange waits for a second. Alone at the timeout, a held
+  success is taken and a held refusal is unanswered. The debt lasts twice the timeout, and passing it
+  on never extends it. A fresh connection per timeout was not used: it costs the sign-in and the
+  pushes a held session carries, and a udp endpoint with a fixed listen port gets the late datagram
+  on the new socket anyway. Two limits remain: an answer later than that is taken for the next
+  line's, and a late success is taken when the next line's own answer does not come in time.

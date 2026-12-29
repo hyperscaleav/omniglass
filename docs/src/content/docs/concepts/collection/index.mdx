@@ -322,7 +322,13 @@ Every inbound message on a held session is routed by one precedence:
 
 A shaped request that gets no answer in time fails only itself and keeps the connection; an unshaped
 one recycles it, since its late reply would answer the next ask. A driver whose protocol mixes pushes
-with answers declares its reply shapes. Commands ride the held session too, falling back to a throwaway
+with answers declares its reply shapes.
+
+A late answer need not say which line it answers, so the connection remembers that one is owed, for
+twice the timeout. The next line that could be it is not proof for the request now waiting, which
+waits for a second one. With no second line by its timeout, a success is taken and a refusal is not:
+the request reads as unanswered. UDP and websocket sessions do the same. A websocket answer that
+carries its request's id is never confused. Commands ride the held session too, falling back to a throwaway
 connection only when none is held.
 
 ### Auth and rejection

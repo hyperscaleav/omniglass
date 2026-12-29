@@ -33,9 +33,9 @@ import (
 var ErrExchangeTimeout = errors.New("exchange timed out; connection recycled")
 
 // ErrNoAnswer fails an exchange that declared a reply shape and got no
-// answer in time. Only that exchange fails: shape routing means a late
-// answer can never be taken for the next ask's, so the connection is kept
-// and the session is not charged.
+// answer in time. Only that exchange fails: the connection is kept and the
+// session is not charged, and the late answer is remembered as owed so it is
+// not taken for the next ask's (owedAnswers).
 var ErrNoAnswer = errors.New("no answer in time")
 
 // RefusedError is an exchange answered by a line matching the request's
@@ -179,6 +179,8 @@ type lineAsk struct {
 	gone chan struct{}
 	// wrote is set once the request is on the wire (AnswerLost).
 	wrote *atomic.Bool
+	// held is a line that may be an earlier ask's answer (owedAnswers).
+	held *atomic.Pointer[heldAnswer]
 }
 
 func (a *lineAsk) abandoned() bool {
@@ -212,6 +214,8 @@ type lineConn struct {
 
 	mu  sync.Mutex
 	err error
+
+	owed owedAnswers
 
 	done      chan struct{}
 	closeOnce sync.Once
@@ -294,11 +298,18 @@ func (r *reader) complete() {
 	line, pre := trimLine(string(r.carry)), r.carryPre
 	r.carry, r.carryPre = r.carry[:0], false
 	claimed := r.c.in != nil && r.c.in.Claim(driver.LineMessage(line))
+	var until time.Time
+	owed := false
+	if !claimed {
+		until, owed = r.c.owed.take(line)
+	}
 	if r.armed != nil && r.armed.abandoned() {
 		r.armed = nil
 	}
 	if a := r.armed; a != nil && !pre {
 		switch {
+		// It may be the earlier line's: keep waiting for another.
+		case hold(a.held, a.reply, line, claimed, owed, until):
 		case (a.reply != nil && a.reply.Accepts(line)) || (a.reply == nil && !claimed):
 			a.answer <- lineAnswer{line: line} // buffered: never blocks
 			r.armed = nil
@@ -433,7 +444,7 @@ func (c *lineConn) Exchange(ctx context.Context, line string, reply *driver.Repl
 		return "", fmt.Errorf("collection: line session %s: %w", c.target, c.Err())
 	default:
 	}
-	ask := lineAsk{line: line, reply: reply, timeout: timeout, answer: make(chan lineAnswer, 1), gone: make(chan struct{}), wrote: &atomic.Bool{}}
+	ask := lineAsk{line: line, reply: reply, timeout: timeout, answer: make(chan lineAnswer, 1), gone: make(chan struct{}), wrote: &atomic.Bool{}, held: &atomic.Pointer[heldAnswer]{}}
 	c.asks <- ask // capacity 1, and xmu admits one ask at a time
 	// Interrupt the reader's blocked read so it takes the ask now.
 	_ = c.c.SetReadDeadline(time.Now())
@@ -452,7 +463,8 @@ func (c *lineConn) Exchange(ctx context.Context, line string, reply *driver.Repl
 		return "", lostIf(ask.wrote.Load(), fmt.Errorf("collection: line session %s: %w", c.target, c.Err()))
 	case <-ctx.Done():
 		if reply != nil {
-			close(ask.gone) // shaped: the late answer cannot be misrouted
+			close(ask.gone) // shaped: the connection is kept, its answer owed
+			c.owed.giveUp(ask.held, reply, timeout)
 			return "", lostAnswer{fmt.Errorf("collection: line session %s: %w", c.target, ctx.Err())}
 		}
 		// The caller gave up (its deadline or a cancel), not the device:
@@ -463,6 +475,9 @@ func (c *lineConn) Exchange(ctx context.Context, line string, reply *driver.Repl
 	case <-t.C:
 		if reply != nil {
 			close(ask.gone)
+			if line, ok := c.owed.giveUp(ask.held, reply, timeout); ok {
+				return line, nil
+			}
 			return "", lostAnswer{fmt.Errorf("collection: line session %s: %q got no answer within %s: %w", c.target, line, timeout, ErrNoAnswer)}
 		}
 		c.fail(ErrExchangeTimeout)
