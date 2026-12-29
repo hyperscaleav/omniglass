@@ -53,7 +53,7 @@ const seed: ComponentType[] = [
   { id: uuidFor("ct-projector"), name: "projector", label: "House Projector", namespace: "builtin", official: true, forked: true, stem: "projector", abbrev: "proj", icon: "projector", default_tags: [] },
 ];
 
-const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username: "viewer" }, permissions: ["*:read"], grants: [] };
 
 const asides = () => document.querySelectorAll("aside[data-blade]");
@@ -296,7 +296,8 @@ describe("ComponentTypes page", () => {
       if (!el || /not found/.test(el.textContent ?? "")) throw new Error("no blade yet");
       return el as HTMLElement;
     });
-    expect((within(blade).getByLabelText("Edit") as HTMLButtonElement).disabled).toBe(true);
+    expect(within(blade).getByTestId("footer-note").textContent).toBe("Official, read-only");
+    expect(within(blade).queryByLabelText("Edit")).toBeNull();
   });
 
   it("names the three origins: official, custom, and overridden", async () => {

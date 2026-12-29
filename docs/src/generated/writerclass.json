@@ -207,6 +207,21 @@
     ]
   },
   {
+    "class": "alarm-lifecycle",
+    "reserved": true,
+    "doc": "the events a person's own raise and clear of an alarm write on its component's timeline",
+    "keys": [
+      "alarm-cleared",
+      "alarm-raised"
+    ],
+    "admits": [
+      {
+        "writer": "hand-alarm",
+        "doc": "a person raising an alarm, or clearing one a person raised"
+      }
+    ]
+  },
+  {
     "class": "calc",
     "reserved": false,
     "doc": "a key a calc rule names as its output",

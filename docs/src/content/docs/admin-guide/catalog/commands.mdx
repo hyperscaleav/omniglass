@@ -62,9 +62,9 @@ visible to every reader; the write gates decide who may change it.
 - Pick a row to open its **detail blade**. The footer **Edit** pencil (with
   `command_type:update`) edits the label, description, target, and settle window; the
   name is fixed at creation, since it is what every invocation is typed by. **Delete** (with
-  `command_type:delete`) removes a custom command type, behind a confirm. A verb you lack greys
-  just that button, its hover reason naming the permission (`Requires command_type:update`,
-  `Requires command_type:delete`); the pair never disappears.
+  `command_type:delete`) removes a custom command type, behind a confirm.
+  **New**, **Edit** and **Delete** show only to someone whose grant covers
+  [everything](/admin-guide/catalog/#who-may-change-a-list).
 - A command type can carry a **params schema** (a JSON Schema for the invocation params), set
   through the API; the console does not show it. A schema whose `required` list
   names a property its `properties` block does not declare is refused at write with the name,

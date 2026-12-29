@@ -194,7 +194,8 @@ export type BladeEdit = {
   destructive: () => BladeDestructive | undefined;
   secondary: () => BladeSecondary[];
   primary: () => BladePrimary | undefined;
-  // The lock (human copy: an official row, a missing permission). A string
+  // The lock (human copy: an official row). A button a caller has no permission
+  // for is not a lock: the page leaves it unbound, so it is not drawn. A string
   // reason greys the Edit / Delete pair in their usual spots, both carrying it
   // as a tooltip, overriding every live slot; an object greys only the sides
   // it names, each with its own reason, leaving the other side's live binding

@@ -1,7 +1,8 @@
 // Command openapigen writes the API's OpenAPI 3.1 document to api/openapi.json
 // and api/openapi.yaml, server-less, from the route registrations. Run via
 // `make gen`. The Go API (the Huma operation registrations) is the single
-// source of truth; the committed spec files are derived artifacts.
+// source of truth; the committed spec files are derived artifacts. It also writes
+// the console's copy of the shared lists (web/src/lib/shared_lists.gen.ts).
 //
 // The JSON is written canonical (canonicalJSON): pretty-printed with its keys
 // sorted, so a route change rewrites only its own lines. Written as Huma emits it
@@ -47,6 +48,7 @@ func main() {
 	}
 	writeFile(filepath.Join("api", "openapi.json"), jsonDoc)
 	writeFile(filepath.Join("api", "openapi.yaml"), append(yamlDoc, '\n'))
+	writeFile(filepath.Join("web", "src", "lib", "shared_lists.gen.ts"), api.SharedListsTS())
 }
 
 func writeFile(path string, body []byte) {

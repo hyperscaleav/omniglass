@@ -295,7 +295,7 @@ function ComponentTypeBladeBody(p: { id: string }): JSX.Element {
         ? { label: "Delete", tone: "danger" as const, onClick: removeType }
         : undefined;
     },
-    locked: () => catalogLock(row(), me.data, "component_type", { forkable: true }),
+    locked: () => catalogLock(row(), can(me.data, "component_type", "update")),
   });
 
   return (

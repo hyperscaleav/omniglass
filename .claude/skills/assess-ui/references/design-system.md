@@ -291,8 +291,7 @@ an operator page.
   read-only"; a kind whose API has no write route (secret types, templates) draws no write button
   at all and says why in one line. `catalog_readonly.test.tsx` reads "has a write route" from the
   generated route table (`web/src/api/paths.gen.ts`) and fails a disabled button on a kind without one. A
-  lock for a missing permission still greys its button, with the permission it needs on the tooltip,
-  because that button works for someone else. Where the app rail plus the catalog subrail would leave
+  button a person has no permission for is not drawn on a catalog page (ADR-4229). Where the app rail plus the catalog subrail would leave
   a list under about 300 px (below 1100 px wide) the subrail folds behind one button that names the
   section you are in.
 - **Client preferences in localStorage, for now.** Column order/visibility
