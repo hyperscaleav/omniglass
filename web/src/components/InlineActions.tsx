@@ -1,7 +1,7 @@
 import { Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Eye, EyeOff, Copy, Check, RefreshCw } from "./icons";
-import Tooltip from "./ui/Tooltip";
+import Button from "./Button";
 
 // The console's one inline-action button family: the reveal / copy / generate
 // buttons that sit in a daisyUI `join` after a value or input (PasswordField,
@@ -9,6 +9,10 @@ import Tooltip from "./ui/Tooltip";
 // so it shares the field's rounded right edge and the collapsed-hover behavior;
 // the copy button owns the transient "copied" check, so that timeout logic lives
 // in one place instead of being reimplemented per field.
+//
+// On a secret the server decrypts, revealing and copying are audited, so a read-only
+// session may not: those are plain Buttons. `reads` marks a value that is already
+// here (a password being typed).
 const BTN = "btn btn-bordered join-item btn-square";
 
 // RevealButton toggles a masked value's visibility (the eye). Presentational:
@@ -19,18 +23,20 @@ export function RevealButton(props: {
   onToggle: () => void;
   label: string;
   disabled?: boolean;
+  reads?: boolean;
 }): JSX.Element {
   return (
-    <Tooltip
-      type="button"
+    <Button
+      reads={props.reads || props.revealed}
+      intent="bare"
       class={BTN}
-      aria-label={props.revealed ? `Hide ${props.label}` : `Reveal ${props.label}`}
-      content={props.revealed ? "Hide" : "Reveal"}
+      label={props.revealed ? `Hide ${props.label}` : `Reveal ${props.label}`}
+      title={props.revealed ? "Hide" : "Reveal"}
       onClick={() => props.onToggle()}
       disabled={props.disabled}
     >
       <Show when={props.revealed} fallback={<Eye size={15} />}><EyeOff size={15} /></Show>
-    </Tooltip>
+    </Button>
   );
 }
 
@@ -42,6 +48,7 @@ export function CopyButton(props: {
   onCopy: () => boolean | Promise<boolean>;
   label: string;
   disabled?: boolean;
+  reads?: boolean;
 }): JSX.Element {
   const [copied, setCopied] = createSignal(false);
   const doCopy = async () => {
@@ -50,16 +57,17 @@ export function CopyButton(props: {
     setTimeout(() => setCopied(false), 1500);
   };
   return (
-    <Tooltip
-      type="button"
+    <Button
+      reads={props.reads}
+      intent="bare"
       class={BTN}
-      aria-label={`Copy ${props.label}`}
-      content="Copy"
+      label={`Copy ${props.label}`}
+      title="Copy"
       onClick={doCopy}
       disabled={props.disabled}
     >
       <Show when={copied()} fallback={<Copy size={15} />}><Check size={15} /></Show>
-    </Tooltip>
+    </Button>
   );
 }
 
@@ -71,15 +79,16 @@ export function GenerateButton(props: {
   disabled?: boolean;
 }): JSX.Element {
   return (
-    <Tooltip
-      type="button"
+    <Button
+      reads
+      intent="bare"
       class={BTN}
-      aria-label={props.label}
-      content={props.label}
+      label={props.label}
+      title={props.label}
       onClick={() => props.onGenerate()}
       disabled={props.disabled}
     >
       <RefreshCw size={15} />
-    </Tooltip>
+    </Button>
   );
 }

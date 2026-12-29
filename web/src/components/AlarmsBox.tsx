@@ -68,7 +68,7 @@ export default function AlarmsBox<T extends RowAlarm>(props: {
             <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs">
               <span>The alarms could not be read: {describeError(props.error)}</span>
               <Show when={props.onRetry}>
-                <Button size="xs" intent="quiet" onClick={() => props.onRetry!()}>Retry</Button>
+                <Button reads size="xs" intent="quiet" onClick={() => props.onRetry!()}>Retry</Button>
               </Show>
             </div>
           </Show>

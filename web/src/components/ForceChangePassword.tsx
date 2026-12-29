@@ -98,7 +98,7 @@ export default function ForceChangePassword() {
             <div role="alert" class="alert alert-error alert-soft py-2 text-sm">{error()}</div>
           </Show>
           <div class="card-actions items-center justify-between">
-            <Button onClick={async () => setError((await logout()) ? null : `${SIGN_OUT_UNFINISHED.title}. ${SIGN_OUT_UNFINISHED.body}`)}>Sign out</Button>
+            <Button reads onClick={async () => setError((await logout()) ? null : `${SIGN_OUT_UNFINISHED.title}. ${SIGN_OUT_UNFINISHED.body}`)}>Sign out</Button>
             <Button type="submit" intent="action" disabled={!canSubmit()}>{busy() ? "Saving…" : "Set password"}</Button>
           </div>
         </div>

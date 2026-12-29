@@ -26,7 +26,7 @@ function ExpandButton(props: { to: string }) {
   const navigate = useNavigate();
   const blades = useBlades();
   return (
-    <Button
+    <Button reads
       square
       icon={Maximize}
       title="Expand"

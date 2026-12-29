@@ -125,6 +125,22 @@ func TestImpersonationAPI(t *testing.T) {
 		t.Fatalf("audit actor=%s real_actor=%s, want target=%s real=owner=%s", actor, realActor, targetID, ownerID)
 	}
 
+	// The console greys what would change something by this one flag (#4252): an
+	// act-as session writes, so it is not read-only; a view-as session is.
+	readOnly := func(token string) bool {
+		t.Helper()
+		var me struct {
+			ReadOnly *bool `json:"read_only"`
+		}
+		if err := json.Unmarshal(c.do(token, http.MethodGet, "/auth/me", nil, http.StatusOK), &me); err != nil || me.ReadOnly == nil {
+			t.Fatalf("auth/me carries no read_only (%v)", err)
+		}
+		return *me.ReadOnly
+	}
+	if readOnly(actTok) {
+		t.Fatal("an act-as session's /auth/me says read_only=true, want false")
+	}
+
 	// Stopping the session kills the token on its next request.
 	if code, _ := c.send(actTok, http.MethodPost, "/auth/me:stopImpersonation", nil); code != http.StatusNoContent {
 		t.Fatalf("stop impersonation: want 204, got %d", code)
@@ -164,8 +180,14 @@ func TestImpersonationAPI(t *testing.T) {
 	if code, _ := c.send(viewAdminTok, http.MethodPost, "/auth/me/notifications:markAllRead", nil); code != http.StatusForbidden {
 		t.Fatalf("view-as mark all read: want 403 read-only, got %d", code)
 	}
-	// But GET /auth/me still reads, and the session may end itself.
-	c.do(viewTok, http.MethodGet, "/auth/me", nil, http.StatusOK)
+	// But GET /auth/me still reads and says the session is read-only, whoever is
+	// viewed, and the session may end itself.
+	if !readOnly(viewTok) || !readOnly(viewAdminTok) {
+		t.Fatal("a view-as session's /auth/me says read_only=false, want true")
+	}
+	if readOnly(adminTok) {
+		t.Fatal("an admin's own /auth/me says read_only=true, want false")
+	}
 	if code, _ := c.send(viewTok, http.MethodPost, "/auth/me:stopImpersonation", nil); code != http.StatusNoContent {
 		t.Fatalf("view-as stop: want 204, got %d", code)
 	}

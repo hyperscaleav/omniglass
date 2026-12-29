@@ -59,9 +59,9 @@ export default function PasswordField(props: {
           disabled={props.disabled}
           aria-required={props.required === undefined ? undefined : props.required ? "true" : "false"}
         />
-        <RevealButton revealed={reveal()} onToggle={() => setReveal((r) => !r)} label="password" disabled={props.disabled} />
+        <RevealButton reads revealed={reveal()} onToggle={() => setReveal((r) => !r)} label="password" disabled={props.disabled} />
         <Show when={props.generate}>
-          <CopyButton onCopy={doCopy} label="password" disabled={props.disabled || !props.value} />
+          <CopyButton reads onCopy={doCopy} label="password" disabled={props.disabled || !props.value} />
           <GenerateButton onGenerate={doGenerate} label="Generate a strong password" disabled={props.disabled} />
         </Show>
       </div>
