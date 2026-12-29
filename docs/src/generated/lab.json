@@ -16,7 +16,7 @@
     {
       "name": "seed",
       "image": "omniglass",
-      "command": "lab seed --scenario corporate --systems 20 --user dev --password dev --scene training --omnibot-replay training --keep",
+      "command": "lab seed --scenario corporate --systems 20 --user dev --scene training --omnibot-replay training --keep",
       "user": "the image's (nonroot)",
       "caps": [],
       "sysctls": [],
@@ -109,8 +109,8 @@
     },
     {
       "id": "add-a-dependency",
-      "title": "Add and remove a relationship",
-      "description": "Read why a loop is refused, then add a real relationship and remove it again.",
+      "title": "Add and end a relationship",
+      "description": "Read why a loop is refused, then add a real relationship and end it again.",
       "lab": [],
       "setup": []
     },

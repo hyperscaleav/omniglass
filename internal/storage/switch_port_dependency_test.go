@@ -9,12 +9,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
-// A switch port is a path dependency (#2875): a path edge names the port of
+// A switch port is a network link (#2875): a network link names the port of
 // the switch the component hangs off, the port's link as the switch reports
 // it explains the component, and the switch's LLDP neighbor and forwarding
 // tables propose such edges for an operator to accept or dismiss, never
@@ -172,56 +175,55 @@ func proposed(ps []storage.DependencyProposal) string {
 	return strings.Join(out, ",")
 }
 
-func (r *switchRig) upstreams(t *testing.T, comp string) []storage.ComponentDependency {
+// feeds is each connection that feeds comp.
+func (r *switchRig) feeds(t *testing.T, comp string) []storage.Relationship {
 	t.Helper()
-	l, err := r.gw.ListComponentDependencies(context.Background(), comp, scope.Set{All: true})
+	l, err := r.gw.ListRelationships(context.Background(), storage.RelationshipFilter{Type: relationship.TypeConnection,
+		DownstreamKind: relationship.KindComponent, Downstream: comp}, storagetest.LinkScopes(scope.Set{All: true}))
 	if err != nil {
-		t.Fatalf("list dependencies of %s: %v", comp, err)
+		t.Fatalf("list what feeds %s: %v", comp, err)
 	}
-	return l.Upstreams
+	return l.Relationships
 }
 
-func TestAPathEdgeNamesItsPortAndThePortsLinkExplainsIt(t *testing.T) {
+func TestANetworkLinkNamesItsPortAndThePortsLinkExplainsIt(t *testing.T) {
 	t.Parallel()
 	r := newSwitchRig(t)
 	ctx := context.Background()
 	all := scope.Set{All: true}
 
-	if _, err := r.gw.CreateComponentDependency(ctx, r.actor, "cam-r", storage.ComponentDependencySpec{Upstream: "sw-r", Kind: "power", Outlet: "1", Port: "ge2"}, all, all); !errors.Is(err, storage.ErrDependencyInvalid) {
-		t.Fatalf("a power edge naming a port = %v, want ErrDependencyInvalid", err)
-	}
-	d, err := r.gw.CreateComponentDependency(ctx, r.actor, "cam-r", storage.ComponentDependencySpec{Upstream: "sw-r", Kind: "path", Port: "ge2"}, all, all)
+	d, err := storagetest.Connect(ctx, r.gw, r.actor, "cam-r", storagetest.Link{Upstream: "sw-r", Kind: connection.KindNetworkLink, Port: "ge2"}, all)
 	if err != nil {
 		t.Fatalf("declare the camera on ge2: %v", err)
 	}
-	if d.Port != "ge2" || d.Kind != "path" {
-		t.Fatalf("created = %+v, want a path edge on ge2", d)
+	if d.UpstreamInstance != "ge2" || d.Kind != connection.KindNetworkLink {
+		t.Fatalf("created = %+v, want a network link on ge2", d)
 	}
-	ups := r.upstreams(t, "cam-r")
-	if len(ups) != 1 || ups[0].Port != "ge2" || ups[0].PortState != storage.PortUp {
+	ups := r.feeds(t, "cam-r")
+	if len(ups) != 1 || ups[0].UpstreamInstance != "ge2" || ups[0].PortState != storage.PortUp {
 		t.Fatalf("the camera's upstream = %+v, want sw-r on ge2, up", ups)
 	}
 
 	// The switch reports ge2 down: the camera's upstream port explains it,
 	// on its own page and on the switch's.
 	r.read(t, "ports", map[string]map[string]string{"ge1": {"link-state": "up"}, "ge2": {"link-state": "down"}})
-	ups = r.upstreams(t, "cam-r")
+	ups = r.feeds(t, "cam-r")
 	if len(ups) != 1 || ups[0].PortState != storage.PortDown {
 		t.Fatalf("ge2 down: the camera's upstream = %+v, want its port down", ups)
 	}
-	l, err := r.gw.ListComponentDependencies(ctx, "sw-r", all)
+	l, err := r.gw.ListComponentRelationships(ctx, "sw-r", relationship.TypeConnection, storagetest.LinkScopes(all))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(l.Dependents) != 1 || l.Dependents[0].ComponentName != "cam-r" || l.Dependents[0].Port != "ge2" || l.Dependents[0].PortState != storage.PortDown {
-		t.Fatalf("the switch's dependents = %+v, want the camera on ge2, down", l.Dependents)
+	if on := l.Relationships; len(on) != 1 || on[0].DownstreamName != "cam-r" || on[0].UpstreamInstance != "ge2" || on[0].PortState != storage.PortDown {
+		t.Fatalf("what is on the switch = %+v, want the camera on ge2, down", on)
 	}
 
 	// A port the switch has never reported reads as unknown, not up.
-	if _, err := r.gw.CreateComponentDependency(ctx, r.actor, "tp-r", storage.ComponentDependencySpec{Upstream: "sw-r", Kind: "path", Port: "ge9"}, all, all); err != nil {
+	if _, err := storagetest.Connect(ctx, r.gw, r.actor, "tp-r", storagetest.Link{Upstream: "sw-r", Kind: connection.KindNetworkLink, Port: "ge9"}, all); err != nil {
 		t.Fatal(err)
 	}
-	if ups := r.upstreams(t, "tp-r"); len(ups) != 1 || ups[0].PortState != storage.PortUnknown {
+	if ups := r.feeds(t, "tp-r"); len(ups) != 1 || ups[0].PortState != storage.PortUnknown {
 		t.Fatalf("an unreported port = %+v, want unknown", ups)
 	}
 }
@@ -242,8 +244,8 @@ func TestTheSwitchTablesProposeEachPluggedComponentWithItsEvidence(t *testing.T)
 		t.Fatalf("open proposals = %s, want bar-r@ge1,cam-r@ge2", got)
 	}
 	bar := open[0]
-	if bar.UpstreamName != "sw-r" || bar.Kind != storage.DependencyPath || bar.Source != storage.SourceSwitchTables {
-		t.Fatalf("the bar's proposal = %+v, want a path edge on sw-r from the switch tables", bar)
+	if bar.UpstreamName != "sw-r" || bar.Kind != connection.KindNetworkLink || bar.Source != storage.SourceSwitchTables {
+		t.Fatalf("the bar's proposal = %+v, want a network link from sw-r from the switch tables", bar)
 	}
 	var ev []storage.ProposalEvidence
 	if err := json.Unmarshal(bar.Evidence, &ev); err != nil {
@@ -259,7 +261,7 @@ func TestTheSwitchTablesProposeEachPluggedComponentWithItsEvidence(t *testing.T)
 	}
 
 	// Proposed is not applied: nothing depends on the switch yet.
-	if ups := r.upstreams(t, "bar-r"); len(ups) != 0 {
+	if ups := r.feeds(t, "bar-r"); len(ups) != 0 {
 		t.Fatalf("an open proposal recorded an edge: %+v", ups)
 	}
 	// A second pass over the same tables opens nothing new.
@@ -283,17 +285,17 @@ func TestAcceptingAProposalDeclaresTheEdgeAndAMoveReproposesNeverRewrites(t *tes
 		t.Fatalf("open = %+v, want the bar", open)
 	}
 
-	p, d, err := r.gw.AcceptDependencyProposal(ctx, r.actor, open[0].ID, all, all)
+	p, d, err := r.gw.AcceptDependencyProposal(ctx, r.actor, open[0].ID, storagetest.LinkScopes(all))
 	if err != nil {
 		t.Fatalf("accept: %v", err)
 	}
-	if p.State != storage.ProposalAccepted || p.DecidedAt == nil || d.Port != "ge1" || d.Kind != storage.DependencyPath {
-		t.Fatalf("accepted = %+v, edge %+v; want accepted, a path edge on ge1", p, d)
+	if p.State != storage.ProposalAccepted || p.DecidedAt == nil || d.UpstreamInstance != "ge1" || d.Kind != connection.KindNetworkLink {
+		t.Fatalf("accepted = %+v, edge %+v; want accepted, a network link on ge1", p, d)
 	}
-	if ups := r.upstreams(t, "bar-r"); len(ups) != 1 || ups[0].UpstreamName != "sw-r" || ups[0].Port != "ge1" {
+	if ups := r.feeds(t, "bar-r"); len(ups) != 1 || ups[0].UpstreamName != "sw-r" || ups[0].UpstreamInstance != "ge1" {
 		t.Fatalf("after accept the bar's upstreams = %+v, want sw-r on ge1", ups)
 	}
-	if _, _, err := r.gw.AcceptDependencyProposal(ctx, r.actor, open[0].ID, all, all); !errors.Is(err, storage.ErrProposalDecided) {
+	if _, _, err := r.gw.AcceptDependencyProposal(ctx, r.actor, open[0].ID, storagetest.LinkScopes(all)); !errors.Is(err, storage.ErrProposalDecided) {
 		t.Fatalf("a second accept = %v, want ErrProposalDecided", err)
 	}
 	// The declared edge is what the tables say: nothing is proposed again.
@@ -310,18 +312,18 @@ func TestAcceptingAProposalDeclaresTheEdgeAndAMoveReproposesNeverRewrites(t *tes
 	if proposed(open) != "bar-r@ge3" {
 		t.Fatalf("after the move, open = %s, want bar-r@ge3", proposed(open))
 	}
-	if ups := r.upstreams(t, "bar-r"); len(ups) != 1 || ups[0].Port != "ge1" {
+	if ups := r.feeds(t, "bar-r"); len(ups) != 1 || ups[0].UpstreamInstance != "ge1" {
 		t.Fatalf("a re-proposal rewrote the edge: %+v", ups)
 	}
-	if _, d, err = r.gw.AcceptDependencyProposal(ctx, r.actor, open[0].ID, all, all); err != nil || d.Port != "ge3" {
+	if _, d, err = r.gw.AcceptDependencyProposal(ctx, r.actor, open[0].ID, storagetest.LinkScopes(all)); err != nil || d.UpstreamInstance != "ge3" {
 		t.Fatalf("accept the move = %+v %v, want the edge on ge3", d, err)
 	}
-	if ups := r.upstreams(t, "bar-r"); len(ups) != 1 || ups[0].Port != "ge3" {
+	if ups := r.feeds(t, "bar-r"); len(ups) != 1 || ups[0].UpstreamInstance != "ge3" {
 		t.Fatalf("after accepting the move = %+v, want one edge on ge3", ups)
 	}
 	var verbs []string
 	rows, err := connectDSN(t, r.dsn).Query(ctx, `select resource || ':' || verb from audit_log
-		where resource in ('component_dependency', 'dependency_proposal') order by ts, id`)
+		where resource in ('relationship', 'dependency_proposal') order by ts, id`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,7 +334,7 @@ func TestAcceptingAProposalDeclaresTheEdgeAndAMoveReproposesNeverRewrites(t *tes
 		}
 		verbs = append(verbs, v)
 	}
-	if got := strings.Join(verbs, ","); got != "component_dependency:create,dependency_proposal:accept,component_dependency:update,dependency_proposal:accept" {
+	if got := strings.Join(verbs, ","); got != "relationship:create,dependency_proposal:accept,relationship:update,dependency_proposal:accept" {
 		t.Fatalf("audit = %s", got)
 	}
 }
@@ -359,7 +361,7 @@ func TestADismissedProposalStaysDismissedAndAVanishedOneIsWithdrawn(t *testing.T
 	if got := proposed(r.proposals(t, storage.ProposalDismissed, all)); got != "cam-r@ge2" {
 		t.Fatalf("dismissed = %s, want the camera", got)
 	}
-	if ups := r.upstreams(t, "cam-r"); len(ups) != 0 {
+	if ups := r.feeds(t, "cam-r"); len(ups) != 0 {
 		t.Fatalf("a dismissed proposal recorded an edge: %+v", ups)
 	}
 
@@ -397,7 +399,7 @@ func TestAProposalIsVisibleAndDecidableOnlyWithinScope(t *testing.T) {
 	if got := proposed(r.proposals(t, storage.ProposalOpen, camOnly)); got != "" {
 		t.Fatalf("scoped to the camera without the switch = %s, want none", got)
 	}
-	if _, _, err := r.gw.AcceptDependencyProposal(ctx, r.actor, open[1].ID, camOnly, camOnly); !errors.Is(err, storage.ErrProposalNotFound) {
+	if _, _, err := r.gw.AcceptDependencyProposal(ctx, r.actor, open[1].ID, storagetest.LinkScopes(camOnly)); !errors.Is(err, storage.ErrProposalNotFound) {
 		t.Fatalf("accept outside read = %v, want the non-disclosing ErrProposalNotFound", err)
 	}
 	if _, err := r.gw.DismissDependencyProposal(ctx, r.actor, open[0].ID, barAndSwitch, scope.Set{}); !errors.Is(err, storage.ErrComponentForbidden) {
@@ -431,7 +433,7 @@ func TestAnOpenProposalIsWithdrawnWhenNothingIsLeftToPropose(t *testing.T) {
 
 	r.neighbors(t, map[string]string{"1": "bar-r"})
 	r.discover(t)
-	if _, err := r.gw.CreateComponentDependency(ctx, r.actor, "bar-r", storage.ComponentDependencySpec{Upstream: "sw-r", Kind: "path", Port: "ge1"}, all, all); err != nil {
+	if _, err := storagetest.Connect(ctx, r.gw, r.actor, "bar-r", storagetest.Link{Upstream: "sw-r", Kind: connection.KindNetworkLink, Port: "ge1"}, all); err != nil {
 		t.Fatal(err)
 	}
 	// The declare withdrew it at once (TestDeclaringAnEdgeWithdrawsItsOpenProposalAtOnce),
@@ -462,7 +464,7 @@ func TestDeclaringAnEdgeWithdrawsItsOpenProposalAtOnce(t *testing.T) {
 	if got := proposed(r.proposals(t, storage.ProposalOpen, all)); got != "bar-r@ge1,cam-r@ge2,cam-r@ge9" {
 		t.Fatalf("open = %s", got)
 	}
-	if _, err := r.gw.CreateComponentDependency(ctx, r.actor, "cam-r", storage.ComponentDependencySpec{Upstream: "sw-r", Kind: "path", Port: "ge2"}, all, all); err != nil {
+	if _, err := storagetest.Connect(ctx, r.gw, r.actor, "cam-r", storagetest.Link{Upstream: "sw-r", Kind: connection.KindNetworkLink, Port: "ge2"}, all); err != nil {
 		t.Fatal(err)
 	}
 	if got := proposed(r.proposals(t, storage.ProposalOpen, all)); got != "bar-r@ge1,cam-r@ge9" {
@@ -487,19 +489,19 @@ func TestARacingAcceptAndCreateOfOneEdgeNeverDeadlock(t *testing.T) {
 		}
 		errs := make(chan error, 2)
 		go func() {
-			_, _, err := r.gw.AcceptDependencyProposal(ctx, r.actor, open[0].ID, all, all)
+			_, _, err := r.gw.AcceptDependencyProposal(ctx, r.actor, open[0].ID, storagetest.LinkScopes(all))
 			errs <- err
 		}()
 		go func() {
-			_, err := r.gw.CreateComponentDependency(ctx, r.actor, "cam-r", storage.ComponentDependencySpec{Upstream: "sw-r", Kind: "path", Port: "ge2"}, all, all)
+			_, err := storagetest.Connect(ctx, r.gw, r.actor, "cam-r", storagetest.Link{Upstream: "sw-r", Kind: connection.KindNetworkLink, Port: "ge2"}, all)
 			errs <- err
 		}()
 		for range 2 {
-			if err := <-errs; err != nil && !errors.Is(err, storage.ErrDependencyExists) && !errors.Is(err, storage.ErrProposalNotFound) && !errors.Is(err, storage.ErrProposalDecided) {
+			if err := <-errs; err != nil && !errors.Is(err, storage.ErrConnectionExists) && !errors.Is(err, storage.ErrProposalNotFound) && !errors.Is(err, storage.ErrProposalDecided) {
 				t.Fatalf("round %d: %v", i, err)
 			}
 		}
-		if err := r.gw.DeleteComponentDependency(ctx, r.actor, "cam-r", "path", "sw-r", all, all); err != nil {
+		if err := storagetest.Disconnect(ctx, r.gw, r.actor, "cam-r", connection.KindNetworkLink, "sw-r", all); err != nil {
 			t.Fatalf("round %d: reset: %v", i, err)
 		}
 	}

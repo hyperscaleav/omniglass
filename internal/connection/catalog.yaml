@@ -22,13 +22,18 @@
 #             link (is the link up) or power (is power flowing). A protocol no
 #             port reports on has neither this nor fact_key
 #   fact_key  the key a port reports that fact under (link-state[ge2])
-#   takes_down  which command on the end that provides it takes the other end
-#             down with it: port_command (switching off the port it comes from)
-#             or reboot (rebooting the component). None when no command does
+#   takes_down  what happens to the end that provides it that takes the other
+#             end down too: power (the port it comes from loses power) or reboot
+#             (the component restarts). None when neither does. An outpost is
+#             told this word as the reason it holds an endpoint
 #
 # Fields of a kind of connection:
 #   name             the kind (lower case, words joined by -)
 #   label            how a person names it
+#   upstream_verb    how the end that provides it reads ("powers")
+#   downstream_verb  how the end that depends on it reads ("powered by")
+#   port_word        what a person calls the port it comes from (outlet, port)
+#   port_required    whether making one must say which port it comes from
 #   medium           what it is made of
 #   reached_through  whether the component on the "to" end is reached through
 #                    the one on the "from" end, so its polls stop while that one
@@ -47,7 +52,7 @@ port_types:
   - { name: sfp, label: SFP, protocols: [network] }
 
 protocols:
-  - { name: ac_power, label: AC power, fact: power, fact_key: outlet-state, takes_down: port_command }
+  - { name: ac_power, label: AC power, fact: power, fact_key: outlet-state, takes_down: power }
   - { name: audio, label: Audio }
   # A component that runs on another. No cable carries it: a host link is
   # copied into the derived table under this name until #3635 moves it.
@@ -67,28 +72,44 @@ media:
 kinds:
   - name: hdmi-cable
     label: HDMI cable
+    upstream_verb: connected to
+    downstream_verb: connected to
+    port_word: port
     medium: hdmi
     carries:
       - { protocol: audio, direction: forward, provider: from }
       - { protocol: video, direction: forward, provider: from }
   - name: network-link
     label: Network link
+    upstream_verb: connected to
+    downstream_verb: connected to
+    port_word: port
     medium: cat6
     reached_through: true
     carries:
       - { protocol: network, direction: both, provider: from }
   - name: power-cord
     label: Power cord
+    upstream_verb: powers
+    downstream_verb: powered by
+    port_word: outlet
+    port_required: true
     medium: power-cord
     carries:
       - { protocol: ac_power, direction: forward, provider: from }
   - name: rs232-control
     label: RS-232 control
+    upstream_verb: connected to
+    downstream_verb: connected to
+    port_word: port
     medium: rs232
     carries:
       - { protocol: rs232_control, direction: both, provider: from }
   - name: speaker-wire
     label: Speaker wire
+    upstream_verb: connected to
+    downstream_verb: connected to
+    port_word: port
     medium: speaker-wire
     carries:
       - { protocol: audio, direction: forward, provider: from }

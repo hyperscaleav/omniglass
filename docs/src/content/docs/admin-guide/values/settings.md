@@ -48,6 +48,21 @@ is close: `ui: line 4 is not a setting here, did you mean theme?`
 
 Fix each line, or remove it to use the default, and start the server again.
 
+Under `agent`, a role or tool name in the file must also exist: a role this install has, and a tool
+from the [MCP tools reference](/reference/mcp/) or another API operation ID. These messages do show
+the name:
+
+```text
+error: server: load settings file:
+/etc/omniglass/settings.yaml: agent.roles: line 4: unknown role operater
+/etc/omniglass/settings.yaml: agent.tools: line 6: unknown tool delete-componet
+```
+
+A file with a wrong name that an older release accepted now stops the server. The name never did
+anything, so correct it or remove the line. A tool that a later release renames or removes stops the
+server the same way. The server checks values first and names second, so you may see these only after
+you fix any wrong values.
+
 In the console, **Settings** shows every namespace; **Edit** opens each key for change, its save
 button writes that one key, and a notice in the corner (`ui.theme saved`) confirms the save landed. A
 refused value stays on its row, beside the field.

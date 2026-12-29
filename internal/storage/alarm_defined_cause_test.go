@@ -10,9 +10,11 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/db"
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/migrate"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
 // An alarm is caused by another only where a defined cause says it can be
@@ -149,7 +151,7 @@ func TestAnAlarmThatOpenedLongBeforeTheOutageStandsAlone(t *testing.T) {
 		t.Errorf("the alarm a minute old is under %q, want switch-1", got)
 	}
 	// Judged again by a removed relationship, it is not grouped then either.
-	if err := r.gw.DeleteComponentDependency(r.ctx, "", "decoder-1", "path", "switch-1", r.all, r.all); err != nil {
+	if err := storagetest.Disconnect(r.ctx, r.gw, "", "decoder-1", connection.KindNetworkLink, "switch-1", r.all); err != nil {
 		t.Fatal(err)
 	}
 	r.sweep(t)
@@ -189,7 +191,7 @@ func TestADarkPortGroupsOnlyWhatIsPluggedIntoIt(t *testing.T) {
 	t.Parallel()
 	r := newCauseRig(t)
 	for comp, port := range map[string]string{"speaker-1": "ge2", "amp-1": "ge3"} {
-		if _, err := r.gw.CreateComponentDependency(r.ctx, "", comp, storage.ComponentDependencySpec{Upstream: "switch-1", Kind: "path", Port: port}, r.all, r.all); err != nil {
+		if _, err := storagetest.Connect(r.ctx, r.gw, "", comp, storagetest.Link{Upstream: "switch-1", Kind: connection.KindNetworkLink, Port: port}, r.all); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -228,11 +230,11 @@ func TestAChainNamesOneRootWhateverOrderItIsNoticedIn(t *testing.T) {
 		if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "wall-1"}, r.all, r.all, r.all, r.all, r.all); err != nil {
 			t.Fatal(err)
 		}
-		for dep, spec := range map[string]storage.ComponentDependencySpec{
-			"switch-1": {Upstream: "pdu-1", Kind: storage.DependencyPower, Outlet: "1"},
-			"wall-1":   {Upstream: "decoder-1", Kind: storage.DependencySignal, Role: "media"},
+		for dep, spec := range map[string]storagetest.Link{
+			"switch-1": {Upstream: "pdu-1", Kind: connection.KindPowerCord, Port: "1"},
+			"wall-1":   {Upstream: "decoder-1", Kind: connection.KindHDMICable},
 		} {
-			if _, err := r.gw.CreateComponentDependency(r.ctx, "", dep, spec, r.all, r.all); err != nil {
+			if _, err := storagetest.Connect(r.ctx, r.gw, "", dep, spec, r.all); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -265,7 +267,7 @@ func (r *causeRig) throughCore(t *testing.T) {
 	if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "core-1"}, r.all, r.all, r.all, r.all, r.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "switch-1", storage.ComponentDependencySpec{Upstream: "core-1", Kind: "path"}, r.all, r.all); err != nil {
+	if _, err := storagetest.Connect(r.ctx, r.gw, "", "switch-1", storagetest.Link{Upstream: "core-1", Kind: connection.KindNetworkLink}, r.all); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -348,7 +350,7 @@ func TestAnAlarmFollowsOneThatMovesWhenItsRootClears(t *testing.T) {
 	if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "pdu-1"}, r.all, r.all, r.all, r.all, r.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "switch-1", storage.ComponentDependencySpec{Upstream: "pdu-1", Kind: storage.DependencyPower, Outlet: "1"}, r.all, r.all); err != nil {
+	if _, err := storagetest.Connect(r.ctx, r.gw, "", "switch-1", storagetest.Link{Upstream: "pdu-1", Kind: connection.KindPowerCord, Port: "1"}, r.all); err != nil {
 		t.Fatal(err)
 	}
 	core := r.down(t, "core-1")
@@ -410,14 +412,14 @@ func TestTheSweepsCheckMovesAChainTogether(t *testing.T) {
 		if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "pdu-1"}, r.all, r.all, r.all, r.all, r.all); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := r.gw.CreateComponentDependency(r.ctx, "", "switch-1", storage.ComponentDependencySpec{Upstream: "pdu-1", Kind: storage.DependencyPower, Outlet: "1"}, r.all, r.all); err != nil {
+		if _, err := storagetest.Connect(r.ctx, r.gw, "", "switch-1", storagetest.Link{Upstream: "pdu-1", Kind: connection.KindPowerCord, Port: "1"}, r.all); err != nil {
 			t.Fatal(err)
 		}
 		r.down(t, "core-1")
 		edge, display := r.down(t, "switch-1"), r.down(t, "display-1")
 		r.down(t, "pdu-1")
 		r.sent(t)
-		if err := r.gw.DeleteComponentDependency(r.ctx, "", "switch-1", "path", "core-1", r.all, r.all); err != nil {
+		if err := storagetest.Disconnect(r.ctx, r.gw, "", "switch-1", connection.KindNetworkLink, "core-1", r.all); err != nil {
 			t.Fatal(err)
 		}
 		if held {
@@ -440,7 +442,7 @@ func TestTheSweepsCheckMovesAChainTogether(t *testing.T) {
 func TestAnAlarmWhoseRootMovesUnderALaterOneStandsAlone(t *testing.T) {
 	t.Parallel()
 	r := newCauseRig(t)
-	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "switch-1", storage.ComponentDependencySpec{Upstream: "server-1", Kind: "host"}, r.all, r.all); err != nil {
+	if _, err := storagetest.Connect(r.ctx, r.gw, "", "switch-1", storagetest.Link{Upstream: "server-1", Kind: storage.DependencyHost}, r.all); err != nil {
 		t.Fatal(err)
 	}
 	display := r.down(t, "display-1")
@@ -519,7 +521,7 @@ func TestAnOperatorsKeyOfTheSameNameIsNoDefinedCause(t *testing.T) {
 func TestARoundTakesOnlyTheAlarmsItCouldMove(t *testing.T) {
 	t.Parallel()
 	r := newCauseRig(t)
-	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "switch-1", storage.ComponentDependencySpec{Upstream: "server-1", Kind: "host"}, r.all, r.all); err != nil {
+	if _, err := storagetest.Connect(r.ctx, r.gw, "", "switch-1", storagetest.Link{Upstream: "server-1", Kind: storage.DependencyHost}, r.all); err != nil {
 		t.Fatal(err)
 	}
 	fresh, old, feed := r.down(t, "display-1"), r.down(t, "display-2"), r.noSignal(t, "decoder-1")

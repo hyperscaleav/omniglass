@@ -124,10 +124,14 @@ terms:
         replacement: component (the managed thing; device only means the physical box that answers on the wire)
   - word: dependency proposal
     plural: dependency proposals
-    definition: A dependency between two components that discovery found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it.
+    definition: A connection between two components that discovery found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it.
     audience: operator
     collection: dependency-proposals
     schema: DependencyProposalBody
+  - word: connection
+    plural: connections
+    definition: A relationship type for one cable or link between two components, such as a power cord from a PDU's outlet or a network link from a switch's port, and what it carries.
+    audience: operator
   - word: relationship
     plural: relationships
     definition: How two things in the fleet are joined, such as a UCC platform that manages a system.

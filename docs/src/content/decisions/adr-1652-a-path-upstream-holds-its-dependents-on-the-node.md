@@ -6,7 +6,7 @@ summary: "Accepted: a path dependency edge is followed live on the node. While a
 refs: [1652, 1650, 1648, 1651, 1655, 1624, 1703]
 ---
 
-- **Date:** 2026-11-10 | **Status:** Folded into [Outposts](/concepts/collection/outposts/) | **Pages:** [nodes](/architecture/nodes/#implicit-reachability), [collection](/concepts/collection/#the-connection-fingerprint-and-the-layered-gate), [core entities](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits)
+- **Date:** 2026-11-10 | **Status:** Folded into [Outposts](/concepts/collection/outposts/) | **Pages:** [nodes](/architecture/nodes/#implicit-reachability), [collection](/concepts/collection/#the-connection-fingerprint-and-the-layered-gate), [core entities](/concepts/fleet/core-entities/#connections-and-hosts-what-a-component-needs)
 - **Decision:**
   1. **The worklist carries the edges.** A task reached through an upstream carries its component
      and its path upstreams: for every `path` edge from the task's component, the upstream's id,

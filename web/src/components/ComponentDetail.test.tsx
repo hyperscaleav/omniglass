@@ -1042,18 +1042,19 @@ describe("the Relationships tab (#4036)", () => {
     id: uuidFor(`cd-rel-${name}`), type: "manages", by: "hand", upstream_kind: "component", upstream: "videobar-1", upstream_id: CID, upstream_verb: "manages",
     downstream_kind: kind, downstream: name, downstream_id: uuidFor(name), downstream_verb: "managed by", key: "ucc-device-id", value: `rec-${name}`, comes_through: ["values"], created_at: iso(3600),
   });
-  const upstream = { component_id: CID, component: "videobar-1", upstream_id: uuidFor("cd-pdu"), upstream: "pdu-1", kind: "power", outlet: "3" };
-  const proposed = { id: uuidFor("cd-prop"), component: "videobar-1", component_id: CID, upstream: "switch-1", upstream_id: uuidFor("cd-sw"), kind: "path", port: "ge1", evidence: [], state: "open", proposed_at: iso(60) };
-  const dependencies = { upstreams: [upstream], dependents: [], hidden: 0 };
+  const cord = {
+    id: uuidFor("cd-cord"), type: "connection", kind: "power-cord", by: "hand", upstream_kind: "component", upstream: "pdu-1", upstream_id: uuidFor("cd-pdu"), upstream_verb: "powers", upstream_instance: "", upstream_port: "3",
+    downstream_kind: "component", downstream: "videobar-1", downstream_id: CID, downstream_verb: "powered by", carries: [{ protocol: "ac_power", direction: "forward", provider: "from" }], comes_through: [], presence: "live", created_at: iso(3600),
+  };
+  const proposed = { id: uuidFor("cd-prop"), component: "videobar-1", component_id: CID, upstream: "switch-1", upstream_id: uuidFor("cd-sw"), kind: "network-link", upstream_port: "ge1", evidence: [], state: "open", proposed_at: iso(60) };
   const TAB = `/web/components/${CID}?tab=relationships`;
   const LISTS = [`/components/${CID}/relationships`, `/components/${CID}/dependencies`, "/dependency-proposals"];
   const lost = { ...heard, value: "dev-lost" };
   // A platform: it manages a system and two components, and a PDU powers it. One of
   // its records is pending, and another matches nothing. The API's list has both.
   const platform: World = { component: { reports_on_others: true }, over: {
-    "/components/{name}/relationships": { relationships: [link("room-1", "system"), link("codec-1", "component"), link("panel-1", "component")] },
+    "/components/{name}/relationships": { relationships: [link("room-1", "system"), link("codec-1", "component"), link("panel-1", "component"), cord] },
     "/components/{name}/unmatched": { component: "x", records: [heard, lost] },
-    "/components/{name}/dependencies": dependencies,
     "/approvals": { approvals: [pending] },
   } };
   const railTab = (name: string | RegExp) => within(screen.getByTestId("tab-rail")).getByRole("tab", { name, hidden: true });
@@ -1083,7 +1084,7 @@ describe("the Relationships tab (#4036)", () => {
   });
 
   it("says there are none for a component with nothing, and lets someone who may add one", async () => {
-    await mountPage(TAB, { over: { "/components/{name}/dependencies": dependencies } });
+    await mountPage(TAB, { over: { "/components/{name}/relationships": { relationships: [cord] } } });
     await waitFor(() => expect(states()).toEqual(["linked"]));
     expect(screen.queryByText("No relationships.")).toBeNull();
     cleanup();
@@ -1103,12 +1104,12 @@ describe("the Relationships tab (#4036)", () => {
     const out = Promise.withResolvers<unknown>();
     const { server } = await mountPage(TAB, { over: { "/components/{name}/dependencies": () => out.promise } });
     expect(screen.queryByText("No relationships.")).toBeNull();
-    out.resolve({ upstreams: [], dependents: [], hidden: 0 });
+    out.resolve({ upstreams: [], dependents: [] });
     await server.settle();
     expect(await screen.findByText("No relationships.")).toBeTruthy();
     cleanup();
     await mountPage(TAB, { over: { "/components/{name}/dependencies": () => reply({ status: 500, title: "Internal Server Error", detail: "boom" }, 500) } });
-    expect((await screen.findByRole("alert")).textContent).toContain("Could not read its dependencies");
+    expect((await screen.findByRole("alert")).textContent).toContain("Could not read its host");
     expect(screen.queryByText("No relationships.")).toBeNull();
   });
 
@@ -1240,7 +1241,7 @@ describe("the Relationships tab (#4036)", () => {
 
     it("say the relationships could not be read, and read them again on Retry: a failed read is not none", async () => {
       let fail = true;
-      await mountPage(undefined, { ...platform, over: { ...platform.over, "/components/{name}/relationships": () => (fail ? reply({ status: 500, title: "Internal Server Error", detail: "boom" }, 500) : { relationships: [link("room-1", "system")] }) } });
+      await mountPage(undefined, { ...platform, over: { ...platform.over, "/components/{name}/relationships": () => (fail ? reply({ status: 500, title: "Internal Server Error", detail: "boom" }, 500) : { relationships: [link("room-1", "system"), cord] }) } });
       const alert = within(await screen.findByTestId("relationship-counts")).getByRole("alert");
       expect(alert.textContent).toContain("Could not read its relationships");
       fail = false;

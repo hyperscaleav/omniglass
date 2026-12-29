@@ -529,6 +529,28 @@ describe("AddComponentFlow", () => {
     );
   });
 
+  it("does not say part was not saved when the person left and the endpoint got no answer (#4212)", async () => {
+    clearToasts();
+    stub();
+    let answer!: () => void;
+    const held = new Promise<void>((r) => (answer = r));
+    fake.set("POST /endpoints", async () => {
+      await held;
+      return Promise.reject(new TypeError("Failed to fetch"));
+    });
+    await mount();
+    await walkToCredentials();
+    await next("Create and test");
+    await waitFor(() => expect(fake.callsTo("POST", "/endpoints")).toHaveLength(1));
+    window.history.pushState({}, "", "/explore");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await screen.findByTestId("explore");
+    answer();
+    await waitFor(() => expect(toasts().map((t) => t.title)).toEqual(["Component created. Check its endpoint."]));
+    await fake.settle();
+    clearToasts();
+  });
+
   it("creates nothing when cancelled before the commit", async () => {
     const calls = stub();
     await mount();

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { api, clearToken, setToken, setUnauthorizedHandler } from "./client";
+import { uuidFor } from "../lib/testids";
+import { api, clearToken, setToken, setUnauthorizedHandler, writesOut, sendRaw } from "./client";
 import { getCalcRule, previewDeleteOutpost } from "./api.gen";
 import { describeError } from "../lib/format";
 
@@ -139,7 +140,7 @@ describe("client requests", () => {
   });
 
   it("returns a refusal's text when it is not JSON", async () => {
-    stub(() => new Response("bad gateway", { status: 502 }));
+    stub(() => new Response("bad gateway", { status: 409 }));
     const { error } = await api.GET("/users");
     expect(error).toBe("bad gateway");
   });
@@ -153,7 +154,7 @@ describe("client requests", () => {
   });
 
   it("returns no data for an empty success body", async () => {
-    stub(() => new Response("", { status: 200 }));
+    stub(() => new Response("", { status: 200, headers: { "Content-Type": "application/json", "Content-Length": "0" } }));
     const { data } = await api.GET("/users");
     expect(data).toBeUndefined();
   });
@@ -226,7 +227,7 @@ describe("client, when the server does not answer", () => {
     lost();
     expect(await words(api.POST("/vendors", { body: { name: "x" } as never }))).toBe(WRITE);
     expect(await words(api.PATCH("/auth/me", { body: {} }))).toBe(WRITE);
-    expect(await words(api.DELETE("/components/{name}", { params: { path: { name: "x" } } }))).toBe(WRITE);
+    expect(await words(api.DELETE("/components/{name}", { params: { path: { name: "x" } } }))).toBe(WRITE.replace("saved", "removed"));
   });
 
   it("says the same when the reply is cut off after it started", async () => {
@@ -257,5 +258,131 @@ describe("client, when the server does not answer", () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ title: "Conflict", status: 409, detail: "vendor name already exists" }, { status: 409 })));
     const { error } = await api.POST("/vendors", { body: { name: "x" } as never });
     expect(describeError(error)).toBe("vendor name already exists");
+  });
+});
+
+// #4212: what else a lost or replaced answer says.
+describe("client, a proxy's page and the words for a delete and a send (#4212)", () => {
+  const READ = "The server could not be reached.";
+  const may = (done: string) => `${READ} This may or may not have been ${done}. Check before you try again.`;
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  const words = (p: Promise<{ error?: unknown }>) => p.then((r) => (r.error === undefined ? "answered" : describeError(r.error)), describeError);
+  const answer = (make: () => Response) => vi.stubGlobal("fetch", vi.fn(async () => make()));
+  const page = (status: number) => answer(() => new Response("<html><h1>Gateway Time-out</h1></html>", { status, headers: { "Content-Type": "text/html" } }));
+  const vendor = () => api.POST("/vendors", { body: { name: "x" } as never });
+  // The server's own refusal, as a live one sends it.
+  const own = (status: number, detail: string) =>
+    new Response(JSON.stringify({ $schema: "http://host/api/v1/schemas/ErrorModel.json", title: "Refused", status, detail }), { status, headers: { "Content-Type": "application/problem+json" } });
+  const lost = () => vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
+
+  it.each([502, 503, 504])("says a write may have been saved when a proxy answers %i with its own page", async (status) => {
+    page(status);
+    expect(await words(vendor())).toBe(may("saved"));
+    expect(await words(api.GET("/vendors"))).toBe(READ);
+    expect(await words(getCalcRule("local", "x") as never)).toBe(READ);
+  });
+
+  it("counts another program's JSON as a proxy's page too", async () => {
+    answer(() => Response.json({ message: "upstream timed out" }, { status: 504 }));
+    expect(await words(vendor())).toBe(may("saved"));
+  });
+
+  it.each([500, 502, 503, 504, 408])("keeps the server's own words on its own %i", async (status) => {
+    answer(() => own(status, "no simulator answered"));
+    expect(await words(vendor())).toBe("no simulator answered");
+  });
+
+  it.each([500, 408, 520, 524])("says a write may have been saved when a %i is not the server's own", async (status) => {
+    page(status);
+    expect(await words(vendor())).toBe(may("saved"));
+  });
+
+  it.each([
+    ["a gateway's JSON that names the status", "application/json", { status: 504, error: "Gateway Timeout", path: "/api/v1/vendors" }],
+    ["another program's problem JSON", "application/problem+json", { title: "Gateway Timeout", status: 504 }],
+  ])("does not take %s for the server's refusal", async (_, type, body) => {
+    answer(() => new Response(JSON.stringify(body), { status: 504, headers: { "Content-Type": type } }));
+    expect(await words(vendor())).toBe(may("saved"));
+  });
+
+  // A proxy that redirects to its own sign-in page ends in a 200 web page.
+  it("does not take a web page answered 200 for a success", async () => {
+    answer(() => new Response("<html>Sign in</html>", { status: 200, headers: { "Content-Type": "text/html" } }));
+    expect(await words(vendor())).toBe(may("saved"));
+    expect(await words(api.DELETE("/components/{name}", { params: { path: { name: "x" } } }))).toBe(may("removed"));
+    expect(await words(api.GET("/vendors"))).toBe(READ);
+    expect(await words(getCalcRule("local", "x") as never)).toBe(READ);
+  });
+
+  it("tells a closed form the same of a 200 web page, not that it went through", async () => {
+    answer(() => new Response("<html>Sign in</html>", { status: 200, headers: { "Content-Type": "text/html" } }));
+    const sending = vendor().catch(() => {});
+    const [write] = writesOut();
+    await expect(write.done.then(() => "went through", describeError)).resolves.toBe(may("saved"));
+    await sending;
+  });
+
+  it("takes a 204 with no body and an event stream for the success they are", async () => {
+    answer(() => new Response(null, { status: 204 }));
+    expect(await words(api.DELETE("/components/{name}", { params: { path: { name: "x" } } }))).toBe("answered");
+    answer(() => new Response("event: done\n\n", { status: 200, headers: { "Content-Type": "text/event-stream" } }));
+    await expect(sendRaw("/assistant/conversations/x:run", { method: "POST" })).resolves.toMatchObject({ status: 200 });
+  });
+
+  // Only the request's own field makes it a dry run, not text inside a value.
+  it("keeps the warning for a variable whose value holds validate_only", async () => {
+    lost();
+    expect(await words(api.PATCH("/variables/{variable}", { params: { path: { variable: "x" } }, body: { value: { validate_only: true } } as never }))).toBe(may("saved"));
+  });
+
+  it.each([
+    "/auth/me/sessions/{id}:revoke",
+    "/auth/me/sessions:revokeAll",
+    "/users/{id}/sessions:revokeAll",
+    "/auth/me/identity-links/{link}:unlink",
+    "/components/{name}:removeTag",
+    "/users/{id}:removeAvatar",
+  ])("says removed for the POST that takes something away, %s", async (route) => {
+    lost();
+    const post = api.POST as unknown as (r: string, init: object) => Promise<{ error?: unknown }>;
+    expect(await words(post(route, { params: { path: { id: uuidFor("a-thing"), link: uuidFor("a-link"), name: "x" } } }))).toBe(may("removed"));
+  });
+
+  it("does not say removed for a DELETE that removes nothing: clearing an alarm, restoring settings", async () => {
+    lost();
+    await expect(words(api.DELETE("/components/{name}/alarms/{id}", { params: { path: { name: "x", id: uuidFor("an-alarm") } } }))).resolves.toBe(may("saved"));
+    await expect(words(api.DELETE("/settings/{namespace}", { params: { path: { namespace: "ui" } } }))).resolves.toBe(may("saved"));
+  });
+
+  it("says a delete may or may not have been removed", async () => {
+    lost();
+    expect(await words(api.DELETE("/components/{name}", { params: { path: { name: "x" } } }))).toBe(may("removed"));
+    expect(await words(api.POST("/users/{id}:purge", { params: { path: { id: "x" } }, body: {} as never }))).toBe(may("removed"));
+  });
+
+  it("says a send may or may not have been sent", async () => {
+    lost();
+    expect(await words(api.POST("/notification-targets/{name}:test", { params: { path: { name: "x" } } }))).toBe(may("sent"));
+    expect(await words(api.POST("/components/{name}/commands:issue", { params: { path: { name: "x" } }, body: {} as never }))).toBe(may("sent"));
+    expect(await words(api.POST("/notifications/{id}:retry", { params: { path: { id: "x" } } }))).toBe(may("sent"));
+  });
+
+  it("does not talk about saving for the test of a subscription, which sends nothing", async () => {
+    lost();
+    expect(await words(api.POST("/auth/me/action-rules/{name}:test", { params: { path: { name: "x" } }, body: {} as never }))).toBe(READ);
+  });
+
+  // A form closed on a slow save reads the write's own answer (#4180), not the
+  // one the form got, so it needs the same words.
+  it("tells a closed form that the session ended, in the words an open one gets", async () => {
+    answer(() => Response.json({ title: "Unauthorized", status: 401, detail: "unauthenticated" }, { status: 401 }));
+    let release!: (r: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((r) => (release = r))));
+    void vendor().catch(() => {});
+    const [write] = writesOut();
+    release(Response.json({ title: "Unauthorized", status: 401, detail: "unauthenticated" }, { status: 401 }));
+    expect(describeError(await write.done)).toBe("Your session ended, so this was not saved. Try again.");
   });
 });

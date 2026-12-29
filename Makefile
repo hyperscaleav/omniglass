@@ -198,6 +198,7 @@ gen: gen-proto
 	go run ./cmd/seedgen
 	go run ./cmd/writerclassgen
 	go run ./cmd/correlationgen
+	go run ./cmd/connectiongen
 	go run ./cmd/labelgen
 	go run ./cmd/exprgen
 	go run ./cmd/configgen

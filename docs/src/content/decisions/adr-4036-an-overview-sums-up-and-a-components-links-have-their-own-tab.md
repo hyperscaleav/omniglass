@@ -6,7 +6,7 @@ summary: "A component's Overview only sums up. What a person filters, looks into
 refs: [4036, 3624, 3097, 3889, 3752]
 ---
 
-- **Date:** 2026-12-25 | **Status:** Accepted | **Pages:** [explore your fleet](/user-guide/basics/fleet/#relationships), [relationships](/concepts/fleet/relationships/#the-relationships-tab), [core entities](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits), [approvals](/admin-guide/approvals/), [rules](/admin-guide/automation/rules/#bindings-and-overrides-in-the-console)
+- **Date:** 2026-12-25 | **Status:** Accepted | **Pages:** [explore your fleet](/user-guide/basics/fleet/#relationships), [relationships](/concepts/fleet/relationships/#the-relationships-tab), [core entities](/concepts/fleet/core-entities/#connections-and-hosts-what-a-component-needs), [approvals](/admin-guide/approvals/), [rules](/admin-guide/automation/rules/#bindings-and-overrides-in-the-console)
 - **Context:** a platform's Overview opened on a table of links to approve, and every component's Overview ended
   with its dependencies, its rules and its relationships. How the component is doing was hard to find among them.
 - **Decision:** (#4036)
@@ -28,7 +28,8 @@ refs: [4036, 3624, 3097, 3889, 3752]
   8. **A dependency is a relationship,** so it is a row in the same list, on a component's page. A system has none. A row's
      side panel has what you can do to it: approve or reject, end, remove, or say what a record is. Storage and the API still have two reads
      until connections are built (#3752); the console joins them. The word dependency stays where it explains
-     what caused an alarm.
+     what caused an alarm. **Amended (#4165):** connections are in the relationship read. Only host links
+     have a read of their own. What cannot be read and feeds nothing here is not counted, [ADR-4165](/developer/architecture/decisions/adr-4165/).
   9. **A record shows once.** A pending one the reader can see is not listed or counted as unmatched too. The
      API's list of unmatched records does not change.
   10. **Health is never read one row at a time.** The fleet view has the health of each system and of the components

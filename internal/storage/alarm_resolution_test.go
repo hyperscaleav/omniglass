@@ -7,9 +7,11 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/migrate"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
 // The order of resolution (#3101, ADR-2895): when a root alarm clears, its
@@ -261,7 +263,7 @@ func TestACausedAlarmWhoseRootsComponentIsDeletedIsToldOnce(t *testing.T) {
 func TestACausedAlarmWhoseRelationshipIsRemovedIsToldOnce(t *testing.T) {
 	t.Parallel()
 	r := newResolutionRig(t)
-	if err := r.gw.DeleteComponentDependency(r.ctx, "", "display-1", "path", "switch-1", r.all, r.all); err != nil {
+	if err := storagetest.Disconnect(r.ctx, r.gw, "", "display-1", connection.KindNetworkLink, "switch-1", r.all); err != nil {
 		t.Fatal(err)
 	}
 	r.keepDown(t, "display-1")
@@ -288,11 +290,11 @@ func TestACausedAlarmWhoseRelationshipIsRemovedIsToldOnce(t *testing.T) {
 func TestACausedAlarmBehindAPromotedOneStaysQuiet(t *testing.T) {
 	t.Parallel()
 	r := newResolutionRig(t)
-	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "speaker-1", storage.ComponentDependencySpec{Upstream: "display-1", Kind: "path"}, r.all, r.all); err != nil {
+	if _, err := storagetest.Connect(r.ctx, r.gw, "", "speaker-1", storagetest.Link{Upstream: "display-1", Kind: connection.KindNetworkLink}, r.all); err != nil {
 		t.Fatal(err)
 	}
 	behind := r.down(t, "speaker-1")
-	if err := r.gw.DeleteComponentDependency(r.ctx, "", "display-1", "path", "switch-1", r.all, r.all); err != nil {
+	if err := storagetest.Disconnect(r.ctx, r.gw, "", "display-1", connection.KindNetworkLink, "switch-1", r.all); err != nil {
 		t.Fatal(err)
 	}
 	r.keepDown(t, "display-1")
@@ -310,11 +312,11 @@ func TestACausedAlarmBehindAPromotedOneStaysQuiet(t *testing.T) {
 func TestACausedAlarmWhoseRelationshipIsRemovedMovesToAnotherRoot(t *testing.T) {
 	t.Parallel()
 	r := newResolutionRig(t)
-	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "display-1", storage.ComponentDependencySpec{Upstream: "server-1", Kind: "path"}, r.all, r.all); err != nil {
+	if _, err := storagetest.Connect(r.ctx, r.gw, "", "display-1", storagetest.Link{Upstream: "server-1", Kind: connection.KindNetworkLink}, r.all); err != nil {
 		t.Fatal(err)
 	}
 	other := r.down(t, "server-1")
-	if err := r.gw.DeleteComponentDependency(r.ctx, "", "display-1", "path", "switch-1", r.all, r.all); err != nil {
+	if err := storagetest.Disconnect(r.ctx, r.gw, "", "display-1", connection.KindNetworkLink, "switch-1", r.all); err != nil {
 		t.Fatal(err)
 	}
 	r.keepDown(t, "display-1")
@@ -358,7 +360,7 @@ func TestAnAlarmThatNeverHadARootIsNotToldAgainWhenARelationshipIsRemoved(t *tes
 		t.Fatalf("amp alarm = %+v, want no root", a)
 	}
 	before := r.live(t, own.ID, "raised")
-	if err := r.gw.DeleteComponentDependency(r.ctx, "", "display-1", "path", "switch-1", r.all, r.all); err != nil {
+	if err := storagetest.Disconnect(r.ctx, r.gw, "", "display-1", connection.KindNetworkLink, "switch-1", r.all); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.gw.DeleteComponent(r.ctx, "", "server-1", r.all, r.all, storage.Edits{Components: r.all, Systems: r.all}); err != nil {
@@ -375,7 +377,7 @@ func TestAnAlarmThatNeverHadARootIsNotToldAgainWhenARelationshipIsRemoved(t *tes
 func TestTwoSweepsTellALostRootAlarmOnce(t *testing.T) {
 	t.Parallel()
 	r := newResolutionRig(t)
-	if err := r.gw.DeleteComponentDependency(r.ctx, "", "display-1", "path", "switch-1", r.all, r.all); err != nil {
+	if err := storagetest.Disconnect(r.ctx, r.gw, "", "display-1", connection.KindNetworkLink, "switch-1", r.all); err != nil {
 		t.Fatal(err)
 	}
 	r.probe(t, "display-1", "down")
@@ -472,7 +474,7 @@ func TestAnAlarmCommittedAfterItsRelationshipWasSweptIsStillTold(t *testing.T) {
 func TestARecheckPassesOverAHeldAlarmAndComesBack(t *testing.T) {
 	t.Parallel()
 	r := newResolutionRig(t)
-	if err := r.gw.DeleteComponentDependency(r.ctx, "", "display-1", "path", "switch-1", r.all, r.all); err != nil {
+	if err := storagetest.Disconnect(r.ctx, r.gw, "", "display-1", connection.KindNetworkLink, "switch-1", r.all); err != nil {
 		t.Fatal(err)
 	}
 	id := r.ruleAlarm(t, "display-1").ID

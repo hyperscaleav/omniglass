@@ -21,9 +21,9 @@ screenshots:
     # (#2117). The header says no age (#4050).
     mask:
       - "[data-testid=alarms-box]"
-  # The conference room's power conditioner is the world's worked dependency
+  # The conference room's power conditioner is the world's worked connection
   # example (#2915): the rack's PDU feeds the room outlet by outlet, and each
-  # outlet is a power dependency the seed records on what it feeds. Reached
+  # outlet has a power cord the seed records on what it feeds. Reached
   # from its system, since the room also holds the sign that shares it.
   - id: fleet-component-dependencies
     path: /web/systems/hq-divisible-conference-1
@@ -35,8 +35,8 @@ screenshots:
       - action: click
         selector: "[data-testid=component-detail] [role=tab]:text-is('Relationships')"
       - action: wait
-        selector: "[data-testid^='dep-down-']"
-    alt: "A power conditioner's Relationships tab: one list with seven components it gives power to, each with its location, the outlet that feeds it (power to, outlet 1) and its status."
+        selector: "[data-testid^='to-']"
+    alt: "A power conditioner's Relationships tab: one list with seven components it powers, each with its location, the outlet that feeds it (powers, from outlet 1), the connection and its status."
     # The docs lab collects nothing, so the conditioner has no alarm age,
     # and nothing on the page moves with the clock.
   - id: fleet-configure

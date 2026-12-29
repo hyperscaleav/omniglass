@@ -279,8 +279,9 @@ A lab's login is well known and its data is disposable, so it is kept apart from
 
 - **Loopback only.** The console is published on `127.0.0.1`, reachable from this machine alone.
   `--listen` moves it to another address, and the lab then says, once it is ready, that anyone who
-  can reach that address can sign in with the well-known login (on a [public
-  lab](#running-the-public-demo), as the read-only guest, the only login that works there).
+  can reach that address can sign in as the owner with the well-known login. On a [public
+  lab](#running-the-public-demo) they sign in as the read-only guest, the only login that works there.
+  For a lab other people reach and sign in to, [give the owner a password](#giving-the-owner-a-password) first.
 - **It says it is a lab.** The server runs in lab mode, a setting only `omniglass lab run` passes,
   and reports it on `GET /auth/status`; in a lab (not a showcase, see `--presentation` under
   [flags](#flags)) the console shows the **Lab instance** banner on the sign-in page and in the shell,
@@ -304,7 +305,8 @@ command itself; here is when you would reach for each:
   anything is created, rather than silently picking another, so the address you bookmarked survives
   a restart. `--port 0` lets Docker pick a free one, and the ready line prints it.
 - `--listen` publishes the console on another address of this machine, to show a lab to someone on
-  your network. It exposes the well-known login with it, and the lab says so.
+  your network. It exposes the well-known login with it, and the lab warns you, unless you
+  [give the owner a password](#giving-the-owner-a-password).
 - `--fresh` starts over from the seed, removing the lab's data first.
 - `--public` makes the lab a public demo: visitors sign in as the read-only guest and every other
   login is disabled ([running the public demo](#running-the-public-demo)). Add `--keep` to keep its
@@ -419,6 +421,37 @@ to name an image with `--image`, which runs it with the usual warning.
 `main` publishes an image per push. `make fetch-build PR=<n>` or `make fetch-build MAIN=1` downloads one
 of those into `omniglass:dev-<build id>` and `bin/omniglass`, so the lab starts with no build. An older
 `main` image whose version label is not its commit needs the `--image` flag the fetch prints. See [fetch or build](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/release-ci.md#fetch-cis-build-or-build-your-own).
+
+## Giving the owner a password
+
+Everyone knows the lab's login, so a lab that other people can reach needs a password only you know.
+Put it in `OMNIGLASS_LAB_OWNER_PASSWORD` before you start the lab:
+
+```bash
+read -rs OMNIGLASS_LAB_OWNER_PASSWORD && export OMNIGLASS_LAB_OWNER_PASSWORD
+omniglass lab run --scenario corporate --systems 100 --keep
+```
+
+It is a variable and not a flag so that it does not show in the list of running programs. It must meet
+the same rules as any password here: at least 12 characters, not a common one, and without the
+username `dev` in it. A variable that is set but empty is refused.
+
+On every start with it set:
+
+- the owner `dev` signs in with your password, and `dev` / `dev` is refused;
+- everyone who still has the shared password `dev`, such as the people the scene seeds, gets a random
+  one nobody is shown. To use one of those accounts, set a password for it in the console;
+- a person you added, or gave a password, keeps it;
+- the lab never prints your password. A `--ready-file` leaves `LAB_PASSWORD` empty and still carries
+  `LAB_TOKEN`, which signs in as the owner, so keep that file private.
+
+The first time you set it on a lab that ran with the well-known login, every earlier session and token
+stops working too, and guest sign-in is turned off. If strangers could reach that lab, start over with `--fresh`: they could have added
+an account of their own.
+
+Keep the variable set for every start. A password you change in the console lasts only until the next
+one, and a start without the variable puts the owner back on `dev` / `dev`. `--public` refuses it,
+since the guest is the only login there.
 
 ## Running the public demo
 

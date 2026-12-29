@@ -10,10 +10,12 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/correlate"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
 // The correlation rules (#4174, ADR-4174): what caused what is a row a person
@@ -28,7 +30,7 @@ func (r *causeRig) strips(t *testing.T, names ...string) {
 			t.Fatal(err)
 		}
 		r.comps[n] = c.ID
-		if _, err := r.gw.CreateComponentDependency(r.ctx, "", "display-1", storage.ComponentDependencySpec{Upstream: n, Kind: "power", Outlet: string(rune('1' + i))}, r.all, r.all); err != nil {
+		if _, err := storagetest.Connect(r.ctx, r.gw, "", "display-1", storagetest.Link{Upstream: n, Kind: connection.KindPowerCord, Port: string(rune('1' + i))}, r.all); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -95,7 +97,7 @@ func TestACausePassesThroughAStripWeCannotMonitor(t *testing.T) {
 	if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "ups-1"}, r.all, r.all, r.all, r.all, r.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "pdu-1", storage.ComponentDependencySpec{Upstream: "ups-1", Kind: "power", Outlet: "4"}, r.all, r.all); err != nil {
+	if _, err := storagetest.Connect(r.ctx, r.gw, "", "pdu-1", storagetest.Link{Upstream: "ups-1", Kind: connection.KindPowerCord, Port: "4"}, r.all); err != nil {
 		t.Fatal(err)
 	}
 	ups := r.down(t, "ups-1")

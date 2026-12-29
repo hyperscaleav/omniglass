@@ -1,0 +1,47 @@
+---
+// What each thing a connection carries does when the upstream goes down, rendered from the
+// code's own lists: the catalog (docs/src/generated/connections.json, cmd/connectiongen) says
+// what a command takes down and which polls wait, and the correlation rules that ship
+// (docs/src/generated/correlation-rules.json, cmd/correlationgen) say which alarms it explains (#4165).
+//
+// Usage: <ConnectionOutages />
+import catalog from '../generated/connections.json';
+import rules from '../generated/correlation-rules.json';
+
+const HOLDS = { power: 'A power command on that port', reboot: 'A reboot' };
+const kindsOf = (p) => catalog.kinds.filter((k) => k.carries.some((c) => c.protocol === p));
+// PoE is read off the port, so no kind carries it. A host link is not a kind.
+const rows = catalog.protocols
+  .filter((p) => p.name === 'host' || kindsOf(p.name).length)
+  .map((p) => {
+    if (p.takes_down && !HOLDS[p.takes_down]) throw new Error(`ConnectionOutages: no words for takes_down ${p.takes_down}`);
+    return {
+      label: p.label,
+      name: p.name,
+      holds: HOLDS[p.takes_down] ?? 'Nothing',
+      waits: kindsOf(p.name).some((k) => k.reached_through),
+      explains: rules.rules.filter((r) => r.relationship.protocols.includes(p.name)).map((r) => r.description),
+    };
+  });
+---
+
+<table>
+  <thead>
+    <tr>
+      <th>What it carries</th>
+      <th>What holds the downstream</th>
+      <th>Its polls wait</th>
+      <th>What it explains</th>
+    </tr>
+  </thead>
+  <tbody>
+    {rows.map((r) => (
+      <tr>
+        <td>{r.label} (<code>{r.name}</code>)</td>
+        <td>{r.holds}</td>
+        <td>{r.waits ? 'Yes' : 'No'}</td>
+        <td>{r.explains.length ? r.explains.map((e, i) => (<>{i ? <br /> : null}{e}</>)) : 'Nothing'}</td>
+      </tr>
+    ))}
+  </tbody>
+</table>

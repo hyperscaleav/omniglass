@@ -6,7 +6,7 @@ summary: "A fourth dependency kind, signal, says a component's function depends 
 refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927, 3741, 3752, 4132, 4170]
 ---
 
-- **Date:** 2026-12-03 | **Status:** Accepted | **Pages:** [core entities](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits), [alarms and actions](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms), [health](/concepts/health-and-alarms/health/#health-carries-its-cause), [alarms](/user-guide/daily-work/alarms/#one-outage-not-a-storm)
+- **Date:** 2026-12-03 | **Status:** Accepted | **Pages:** [core entities](/concepts/fleet/core-entities/#connections-and-hosts-what-a-component-needs), [alarms and actions](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms), [health](/concepts/health-and-alarms/health/#health-carries-its-cause), [alarms](/user-guide/daily-work/alarms/#one-outage-not-a-storm)
 - **Decision:** (#2895, the architect's rulings of 2026-12-03)
   1. **A signal kind beside power, host and path.** Each kind is defined by what it propagates
      ([ADR-1648](/developer/architecture/decisions/adr-1648/)).
@@ -96,7 +96,8 @@ refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927, 3
       severity of a cause against that of its impact is designed next in #3108 (a root alarm ranks by the impact of its consequential alarms and names what it took down). The criteria environment
       gains `component.dependent_ports` (the component's ports a path dependency names), read in
       the statements that already read the component's name and type. A port with no dependent
-      raises nothing: an unused port going dark is not a fault. A rule on the port's link is
+      raises nothing: an unused port going dark is not a fault. **Amended (2026-12-29, #4165):** rules now read this list
+      as `component.connection_ports.network.source` ([ADR-4165](/developer/architecture/decisions/adr-4165/)). A rule on the port's link is
       judged again for the port when a path edge naming it is created, accepted from a proposal or
       deleted, after the write commits, since a port whose link holds sends no further reading.
       A planned disruption that darkens a device darkens its switch port too, so the port rule's

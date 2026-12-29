@@ -49,7 +49,7 @@ func TestAnAlarmSaysWhyItIsGroupedOrNotOverHTTP(t *testing.T) {
 	f := newDependencyE2E(t)
 	codecOnly := userWithGrants(t, f.ctx, f.dsn, "codec-viewer",
 		[]grant{{role: "viewer", scopeKind: "component", scopeID: f.ids["codec-1"]}})
-	f.c.do(f.owner, http.MethodPost, "/components/codec-1/dependencies", depBody("pdu-1", "power", "3"), http.StatusCreated)
+	f.c.do(f.owner, http.MethodPost, "/relationships", connectBody("power-cord", "pdu-1", "3", "codec-1"), http.StatusCreated)
 	child := f.stopAnswering("codec-1", "codec unreachable")
 
 	alone, _ := f.correlation(f.owner, "codec-1", child)

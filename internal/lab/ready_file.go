@@ -91,6 +91,9 @@ func mintToken(ctx context.Context, c *http.Client, base string) (string, error)
 func ReadyVars(lab *Lab, token string) [][2]string {
 	s := lab.Spec
 	user, password := Login(s)
+	if s.OwnerPassword != "" {
+		password = "" // set by the run's owner, who has it; a script has LAB_TOKEN
+	}
 	labels := OwnedLabels(s)
 	pairs := make([]string, 0, len(labels))
 	for _, k := range SortedKeys(labels) {

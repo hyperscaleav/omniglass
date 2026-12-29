@@ -6,7 +6,7 @@ summary: "Power, network and signal links are stored as connections: one row for
 refs: [3752, 3624, 3779, 3808, 2895, 1652, 1648, 2875, 3635, 3663]
 ---
 
-- **Date:** 2026-12-28 | **Status:** Accepted | **Pages:** [core entities](/concepts/fleet/core-entities/#how-an-edge-is-stored), [relationships](/concepts/fleet/relationships/), [data model](/developer/architecture/data-model/), [storage](/developer/architecture/storage/)
+- **Date:** 2026-12-28 | **Status:** Accepted | **Pages:** [core entities](/concepts/fleet/core-entities/#how-a-connection-is-stored), [relationships](/concepts/fleet/relationships/), [data model](/developer/architecture/data-model/), [storage](/developer/architecture/storage/)
 - **Context:** A power, path or signal link was one row that said "this component depends on that one".
   That says too little about a cable. One cable can carry two things. Two switches can be joined
   with neither one above the other. A link had no input port, and a link that moved kept no trace of
@@ -43,6 +43,8 @@ refs: [3752, 3624, 3779, 3808, 2895, 1652, 1648, 2875, 3635, 3663]
      the name `component_dependency`. An accepted move is one update, on the link that ended, and
      names the connection that took its place. The move answers with that connection, so its id and
      its creation time are new. Before, the old row was changed in place and kept both.
+     **Amended (#4165):** the dependency routes keep only host links. Connections are read, made and ended as
+     relationships, and their audit rows say `relationship`, [ADR-4165](/developer/architecture/decisions/adr-4165/).
 - **Rejected:**
   - A trigger on the old table that keeps the new ones in step. Two shapes would hold the same fact,
     and the rule for who may move a link would live in SQL.
@@ -56,7 +58,8 @@ refs: [3752, 3624, 3779, 3808, 2895, 1652, 1648, 2875, 3635, 3663]
     protocols it travels along. **Amended (#4174):** the list is the correlation rules, and each names its protocols
     ([ADR-4174](/developer/architecture/decisions/adr-4174/)).
   - Marking a network link as carrying PoE because the switch reports power on the port. That is a
-    reading, and it changes; the link is what was declared.
+    reading, and it changes; the link is what was declared. **Amended (#4165):** this stands for
+    what is stored. The list adds PoE while the switch says the port gives power, [ADR-4165](/developer/architecture/decisions/adr-4165/).
   - Making the move in one migration. The tables, the rows and the dropped columns are three, so the
     data move can be run twice in a test and undone.
 - **Consequences:** Going back down puts each live link in the old table. A connection that had

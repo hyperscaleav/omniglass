@@ -84,9 +84,9 @@ for it: the strictest of the class, the caller's roles and an override on the to
 | [`list-component-commands`](/reference/mcp/tools/components/#list-component-commands) | List a component's commands | `command:read` | read-only, idempotent |
 | [`get-component-command`](/reference/mcp/tools/components/#get-component-command) | Read a command | `command:read` | read-only, idempotent |
 | [`issue-component-command`](/reference/mcp/tools/components/#issue-component-command) | Issue a command to a component | `command:issue` | destructive, open-world |
-| [`list-component-dependencies`](/reference/mcp/tools/components/#list-component-dependencies) | List what a component depends on and what depends on it | `component:read` | read-only, idempotent |
-| [`create-component-dependency`](/reference/mcp/tools/components/#create-component-dependency) | Record that a component depends on another | `component:update` | adds |
-| [`delete-component-dependency`](/reference/mcp/tools/components/#delete-component-dependency) | Remove a component's dependency on another | `component:update` | destructive, idempotent |
+| [`list-component-dependencies`](/reference/mcp/tools/components/#list-component-dependencies) | List what a component runs on and what runs on it | `component:read` | read-only, idempotent |
+| [`create-component-dependency`](/reference/mcp/tools/components/#create-component-dependency) | Record that a component runs on another | `component:update` | adds |
+| [`delete-component-dependency`](/reference/mcp/tools/components/#delete-component-dependency) | Remove the record that a component runs on another | `component:update` | destructive, idempotent |
 | [`effective-tags`](/reference/mcp/tools/components/#effective-tags) | Effective tags for a component | `component:read` | read-only, idempotent |
 | [`list-component-event-rules`](/reference/mcp/tools/components/#list-component-event-rules) | List the event rules bound to a component | `component:read` | read-only, idempotent |
 | [`list-component-events`](/reference/mcp/tools/components/#list-component-events) | List a component's recent events | `component:read` | read-only, idempotent |
@@ -106,9 +106,9 @@ for it: the strictest of the class, the caller's roles and an override on the to
 | [`remove-component-tag`](/reference/mcp/tools/components/#remove-component-tag) | Remove a tag value from a component | `component:update` | destructive |
 | [`set-component-tag`](/reference/mcp/tools/components/#set-component-tag) | Set a tag value on a component | `component:update` | adds |
 | [`batch-create-components`](/reference/mcp/tools/components/#batch-create-components) | Create many components in one write | `component:create` | adds |
-| [`list-dependency-proposals`](/reference/mcp/tools/dependency-proposals/#list-dependency-proposals) | List the dependency edges discovery proposes | `component:read` | read-only, idempotent |
-| [`accept-dependency-proposal`](/reference/mcp/tools/dependency-proposals/#accept-dependency-proposal) | Accept a proposed dependency, making it the declared edge | `component:update` | adds |
-| [`dismiss-dependency-proposal`](/reference/mcp/tools/dependency-proposals/#dismiss-dependency-proposal) | Dismiss a proposed dependency | `component:update` | adds |
+| [`list-dependency-proposals`](/reference/mcp/tools/dependency-proposals/#list-dependency-proposals) | List the connections discovery proposes | `component:read` | read-only, idempotent |
+| [`accept-dependency-proposal`](/reference/mcp/tools/dependency-proposals/#accept-dependency-proposal) | Accept a proposed connection, and make it | `component:update` | adds |
+| [`dismiss-dependency-proposal`](/reference/mcp/tools/dependency-proposals/#dismiss-dependency-proposal) | Dismiss a proposed connection | `component:update` | adds |
 | [`list-drivers`](/reference/mcp/tools/drivers/#list-drivers) | List drivers | `driver:read` | read-only, idempotent |
 | [`create-driver`](/reference/mcp/tools/drivers/#create-driver) | Create a driver | `driver:create` | adds |
 | [`get-driver`](/reference/mcp/tools/drivers/#get-driver) | Get a driver | `driver:read` | read-only, idempotent |

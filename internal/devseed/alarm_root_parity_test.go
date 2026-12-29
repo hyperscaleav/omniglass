@@ -14,10 +14,13 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/auth"
 	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/devseed"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
 // Every alarm in the lab fleet keeps the root it had before the root chooser
@@ -50,7 +53,7 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 	// the seed wired them from the simulator's own rule (#3807): the camera
 	// on ge2, the touch panel on ge4, the scheduling panel on ge5 and the
 	// people counter on ge6. It is itself powered from the PDU's fourth outlet.
-	r.depend(t, sw, storage.ComponentDependencySpec{Upstream: pdu, Kind: "power", Outlet: "4"})
+	r.depend(t, sw, storagetest.Link{Upstream: pdu, Kind: connection.KindPowerCord, Port: "4"})
 
 	got := map[string]map[string]string{}
 
@@ -116,9 +119,9 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 	// is out. The control link explains none of it: it carries commands, not a
 	// picture. (No amplifier here: none reports a signal of its own.)
 	second, huddle := room+"-main-display-2", "hq-huddle-room-1-main-display-1"
-	r.depend(t, c("main-display"), storage.ComponentDependencySpec{Upstream: c("codec"), Kind: "signal", Role: "media"})
-	r.depend(t, second, storage.ComponentDependencySpec{Upstream: c("dsp"), Kind: "signal", Role: "audio"})
-	r.depend(t, huddle, storage.ComponentDependencySpec{Upstream: c("control-system"), Kind: "signal", Role: "control"})
+	r.depend(t, c("main-display"), storagetest.Link{Upstream: c("codec"), Kind: connection.KindHDMICable})
+	r.depend(t, second, storagetest.Link{Upstream: c("dsp"), Kind: connection.KindSpeakerWire})
+	r.depend(t, huddle, storagetest.Link{Upstream: c("control-system"), Kind: connection.KindRS232Control})
 	r.noSignalRule(t, c("main-display"), second, huddle)
 	sources, shown := []string{c("codec"), c("dsp"), c("control-system")}, []string{c("main-display"), second, huddle}
 
@@ -201,27 +204,28 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 	// Links that end or move while the alarm they explain is open. Each alarm is
 	// read once with its link in place and once after (#3752). First a host
 	// link: the touch panel runs the people counter.
-	r.depend(t, c("people-counter"), storage.ComponentDependencySpec{Upstream: c("touch-control"), Kind: "host"})
-	for _, l := range []struct{ kind, up, down string }{
-		{"host", c("touch-control"), c("people-counter")},
-		{"power", pdu, c("main-display")},
-		{"path", sw, c("scheduling-panel")},
-		{"signal", c("dsp"), second},
+	r.depend(t, c("people-counter"), storagetest.Link{Upstream: c("touch-control"), Kind: storage.DependencyHost})
+	// The name of each is the word the recorded roots use for it.
+	for _, l := range []struct{ name, kind, up, down string }{
+		{"host", storage.DependencyHost, c("touch-control"), c("people-counter")},
+		{"power", connection.KindPowerCord, pdu, c("main-display")},
+		{"path", connection.KindNetworkLink, sw, c("scheduling-panel")},
+		{"signal", connection.KindSpeakerWire, c("dsp"), second},
 	} {
 		from = r.now(t)
-		if l.kind == "signal" {
+		if l.name == "signal" {
 			r.reach(t, "down", l.up)
 			r.signal(t, "absent", l.down)
 		} else {
 			r.reach(t, "down", l.up, l.down)
 		}
 		r.sweep(t)
-		got["a "+l.kind+" link"] = r.roots(t, from)
+		got["a "+l.name+" link"] = r.roots(t, from)
 		put := r.remove(t, l.down, l.kind, l.up)
 		r.sweep(t)
 		r.sweep(t)
-		got["a "+l.kind+" link removed while its alarm is open"] = r.roots(t, from)
-		if l.kind == "signal" {
+		got["a "+l.name+" link removed while its alarm is open"] = r.roots(t, from)
+		if l.name == "signal" {
 			r.signal(t, "present", l.down)
 			r.reach(t, "up", l.up)
 		} else {
@@ -237,7 +241,7 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 		with := ""
 		if !alone {
 			with = ", another left on it"
-			r.depend(t, train+"-camera-1", storage.ComponentDependencySpec{Upstream: sw, Kind: "path", Port: "ge2"})
+			r.depend(t, train+"-camera-1", storagetest.Link{Upstream: sw, Kind: connection.KindNetworkLink, Port: "ge2"})
 		}
 		from = r.now(t)
 		r.link(t, sw, "ge2", "down")
@@ -483,31 +487,41 @@ func (r *rootRig) now(t *testing.T) time.Time {
 	return now
 }
 
-func (r *rootRig) depend(t *testing.T, comp string, spec storage.ComponentDependencySpec) {
+func (r *rootRig) depend(t *testing.T, comp string, spec storagetest.Link) {
 	t.Helper()
-	if _, err := r.gw.CreateComponentDependency(r.ctx, "", comp, spec, r.all, r.all); err != nil {
+	if _, err := storagetest.Connect(r.ctx, r.gw, "", comp, spec, r.all); err != nil {
 		t.Fatalf("%s depends on %s: %v", comp, spec.Upstream, err)
 	}
 }
 
-// remove deletes a link through the dependency routes' storage, and returns
-// what would put it back.
-func (r *rootRig) remove(t *testing.T, comp, kind, upstream string) storage.ComponentDependencySpec {
+// remove ends a link, and returns what would put it back.
+func (r *rootRig) remove(t *testing.T, comp, kind, upstream string) storagetest.Link {
 	t.Helper()
-	l, err := r.gw.ListComponentDependencies(r.ctx, r.ids[comp], r.all)
+	put := storagetest.Link{Upstream: upstream, Kind: kind}
+	if kind != storage.DependencyHost {
+		put.Port = r.connection(t, comp, upstream, kind).UpstreamInstance
+	}
+	if err := storagetest.Disconnect(r.ctx, r.gw, "", comp, kind, upstream, r.all); err != nil {
+		t.Fatalf("remove the %s link of %s to %s: %v", kind, comp, upstream, err)
+	}
+	return put
+}
+
+// connection is the live connection of the kind from upstream to comp, or of
+// any kind that names a port when kind is "".
+func (r *rootRig) connection(t *testing.T, comp, upstream, kind string) storage.Relationship {
+	t.Helper()
+	l, err := r.gw.ListComponentRelationships(r.ctx, r.ids[comp], relationship.TypeConnection, storagetest.LinkScopes(r.all))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, d := range l.Upstreams {
-		if d.UpstreamName == upstream && d.Kind == kind {
-			if err := r.gw.DeleteComponentDependency(r.ctx, "", comp, kind, upstream, r.all, r.all); err != nil {
-				t.Fatalf("remove the %s link of %s to %s: %v", kind, comp, upstream, err)
-			}
-			return storage.ComponentDependencySpec{Upstream: upstream, Kind: kind, Outlet: d.Outlet, Port: d.Port, Role: d.Role}
+	for _, d := range l.Relationships {
+		if d.UpstreamName == upstream && (d.Kind == kind || kind == "" && d.UpstreamInstance != "") {
+			return d
 		}
 	}
-	t.Fatalf("%s has no %s link to %s: %+v", comp, kind, upstream, l.Upstreams)
-	return storage.ComponentDependencySpec{}
+	t.Fatalf("%s has no %s connection from %s: %+v", comp, kind, upstream, l.Relationships)
+	return storage.Relationship{}
 }
 
 // move accepts a proposal that puts comp on another port of its switch.
@@ -520,7 +534,7 @@ func (r *rootRig) move(t *testing.T, comp, sw, port string) {
 		returning id::text`, r.ids[comp], r.ids[sw], port).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := r.gw.AcceptDependencyProposal(r.ctx, "", id, r.all, r.all); err != nil {
+	if _, _, err := r.gw.AcceptDependencyProposal(r.ctx, "", id, storagetest.LinkScopes(r.all)); err != nil {
 		t.Fatalf("move %s to %s: %v", comp, port, err)
 	}
 }
@@ -707,17 +721,7 @@ func (r *rootRig) signal(t *testing.T, value string, comps ...string) {
 // linkOf is the outlet or the port of upstream that comp hangs off.
 func (r *rootRig) linkOf(t *testing.T, comp, upstream string) string {
 	t.Helper()
-	l, err := r.gw.ListComponentDependencies(r.ctx, r.ids[comp], r.all)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, d := range l.Upstreams {
-		if d.UpstreamName == upstream && d.Outlet+d.Port != "" {
-			return d.Outlet + d.Port
-		}
-	}
-	t.Fatalf("%s hangs off no outlet or port of %s: %+v", comp, upstream, l.Upstreams)
-	return ""
+	return r.connection(t, comp, upstream, "").UpstreamInstance
 }
 
 // gatedBy is the components with an endpoint an outpost stops polling while

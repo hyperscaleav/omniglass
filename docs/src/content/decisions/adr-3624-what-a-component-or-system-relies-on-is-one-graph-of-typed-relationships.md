@@ -102,7 +102,9 @@ refs: [3624, 3756, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875,
      separate relationship permission. (**Amended (#3889):** making a manages or schedules row now takes
      `component:update` and `command:issue` on both components, or update on both ends when it leads to a
      system, and update on either end ends one,
-     [ADR-3889](/developer/architecture/decisions/adr-3889/).) Access to a system is access to all its data, including
+     [ADR-3889](/developer/architecture/decisions/adr-3889/).) (**Amended (#4165):** a connection
+     follows the same rule, and the list names what feeds a component its reader can read, with its port and no id,
+     [ADR-4165](/developer/architecture/decisions/adr-4165/).) Access to a system is access to all its data, including
      values that arrive through manages and schedules rows. Every relationship list (a system's, a
      component's, the fleet's, and a managing component's own page) holds only what the viewer can
      read and says nothing of what it leaves out: no name and no count. A service's unmatched records

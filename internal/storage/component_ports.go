@@ -72,7 +72,7 @@ type PortRow struct {
 
 // PortEnd is a component plugged into a port: its id, name, label, the label
 // of the system it serves first (empty when it serves none, or one its reader
-// cannot read), and how (path or power).
+// cannot read), and the kind of connection it is plugged in by.
 type PortEnd struct {
 	ID, Name, Label, SystemLabel, Kind string
 }
@@ -158,16 +158,15 @@ func portPollsOf(endpoint string, spec driver.Spec) []portPoll {
 	return out
 }
 
-// pluggedInSQL is each component hanging off a port or an outlet of
+// pluggedInSQL is each component connected to a port or an outlet of
 // component $1 that the reader can read, once a port and kind, with the label of the
 // system it serves first when the reader can read that system.
 func pluggedInSQL(cf, sf readFilter) string {
 	return joinReadFilters(cf, sf) + ` select d.port, d.kind, c.id::text, c.name, coalesce(c.label, ''),
 		coalesce(case when s.id is not null and ` + sf.Pred("s.id") + ` then coalesce(nullif(s.label, ''), s.name) end, '')
-	from (select distinct e.provider_port as port, e.dependent_component_id as component_id,
-			case e.protocol when '` + connection.ProtocolACPower + `' then '` + DependencyPower + `' else '` + DependencyPath + `' end as kind
-		from connection_edge e where e.provider_component_id = $1::uuid and e.provider_port is not null
-		  and e.protocol in ('` + connection.ProtocolACPower + `', '` + connection.ProtocolNetwork + `')) d
+	from (select distinct e.provider_port as port, e.dependent_component_id as component_id, r.kind
+		from connection_edge e join connection_relationship r on r.id = e.connection_id
+		where e.provider_component_id = $1::uuid and e.provider_port is not null) d
 	join component c on c.id = d.component_id
 	left join membership_relationship m on m.upstream_component_id = c.id and m.is_primary
 	left join system s on s.id = m.downstream_system_id
