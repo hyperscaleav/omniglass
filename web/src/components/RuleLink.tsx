@@ -46,7 +46,7 @@ export function CalcRuleLink(props: { name: string; id: string; link?: boolean }
     <span class="shrink-0 text-[11px] text-faint">
       by calc rule{" "}
       <Show when={props.link ?? true} fallback={<span class="font-data">{props.name}</span>}>
-        <a href={withBase(calcRuleHref(props.id))} class="font-data text-base-content/70 hover:underline">{props.name}</a>
+        <a href={withBase(calcRuleHref(props.id))} class="font-data underline decoration-base-content/40 underline-offset-2 hover:decoration-current focus-visible:ring-1 focus-visible:ring-primary/60">{props.name}</a>
       </Show>
     </span>
   );
