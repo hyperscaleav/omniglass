@@ -30,12 +30,11 @@ type benchRunsSection struct {
 // phaseModel fits the fixed cost form on the bench's standards section and
 // records the costs, their source and the held-out verdict. It is nil when
 // the bench has no standards section. Runs of more than one evaluator are
-// refused: their costs are of different code. Runs of an evaluator that is
-// not current, the hash of the evaluator's code in this tree, are written
-// and marked so (#3620): the forecast they price is hidden as stale, and make
-// gen and CI keep running. An empty current hash, one that could not be
-// read, is never current.
-func phaseModel(src NamedBytes, current string) (*capacity.PhaseModel, error) {
+// refused: their costs are of different code. The evaluator the runs measured
+// is recorded in the source builds; whether it is the code a server runs is
+// the server's to decide, from the hash its build stamped (#3620), so the
+// table changes only when the bench runs again.
+func phaseModel(src NamedBytes) (*capacity.PhaseModel, error) {
 	var sr standardsRuns
 	if err := json.Unmarshal(src.Data, &sr); err != nil {
 		return nil, fmt.Errorf("%s: %w", src.Path, err)
@@ -83,7 +82,7 @@ func phaseModel(src NamedBytes, current string) (*capacity.PhaseModel, error) {
 	slices.Sort(source.Standards)
 	form := capacity.FixedCostForm()
 	costs := capacity.FitCosts(train, form, idle)
-	pm := &capacity.PhaseModel{Source: source, CurrentEvaluatorHash: current, MeasuredOnCurrentEvaluator: current != "" && hashes[0] == current}
+	pm := &capacity.PhaseModel{Source: source}
 	for _, ph := range capacity.CostPhases {
 		p := capacity.PhaseModelPhase{Phase: ph, IdleMsPerPass: idle[ph], PassesPerS: passes[ph], Terms: []capacity.PhaseModelTerm{}}
 		for n, term := range form[ph] {
@@ -102,25 +101,4 @@ func phaseModel(src NamedBytes, current string) (*capacity.PhaseModel, error) {
 			MinBandStepsPerStandard: capacity.MinBandStepsPerStandard},
 	}
 	return pm, nil
-}
-
-// staleWarning is the one line capacitygen prints when the phase model was
-// measured on an evaluator that is not current (#3620), naming both and how
-// to measure again; empty when it is current or there is no model.
-func staleWarning(pm *capacity.PhaseModel) string {
-	if pm == nil || pm.MeasuredOnCurrentEvaluator {
-		return ""
-	}
-	var measured []string
-	for _, b := range pm.Source.Builds {
-		if !slices.Contains(measured, b.EvaluatorHash) {
-			measured = append(measured, b.EvaluatorHash)
-		}
-	}
-	now := pm.CurrentEvaluatorHash
-	if now == "" {
-		now = "unknown (it could not be read)"
-	}
-	return fmt.Sprintf("warning: the phase model was measured on evaluator %s, but the evaluator in this tree is %s, so the evaluation forecast is hidden as stale; "+
-		"to measure it again, run make eval-bench, then make eval-bench-merge, then make gen", strings.Join(measured, ", "), now)
 }

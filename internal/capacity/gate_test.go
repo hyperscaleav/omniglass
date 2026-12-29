@@ -8,13 +8,15 @@ import "testing"
 // figure from the bench's evaluations per system.
 
 // gateCosts is the unit costs with a phase model whose verdict is verdict,
-// with rate bounds to price at.
+// with rate bounds to price at, read by a binary built from the evaluator the
+// model measured.
 func gateCosts(verdict string) SizingCosts {
 	c := unitCosts()
 	m := priceModel()
 	m.HeldOut.Verdict = verdict
 	m.RateBounds = rangeBounds()
 	c.PhaseModel = &m
+	c.BuildEvaluatorHash = priceModelHash
 	return c
 }
 
@@ -24,36 +26,72 @@ func gateCatalog(systems int) *EvaluationCatalog {
 
 func TestTheGateReadsTheVerdictAndThePrice(t *testing.T) {
 	t.Parallel()
-	proven, unproven, blank, stale, staleUnproven := priceModel(), priceModel(), priceModel(), priceModel(), priceModel()
+	proven, unproven, blank, unbounded := priceModel(), priceModel(), priceModel(), priceModel()
 	unproven.HeldOut.Verdict, blank.HeldOut.Verdict = VerdictUnproven, ""
-	stale.MeasuredOnCurrentEvaluator = false
-	staleUnproven.MeasuredOnCurrentEvaluator, staleUnproven.HeldOut.Verdict = false, VerdictUnproven
-	for _, m := range []*PhaseModel{&proven, &unproven, &blank, &stale, &staleUnproven} {
+	for _, m := range []*PhaseModel{&proven, &unproven, &blank} {
 		m.RateBounds = rangeBounds()
 	}
-	unbounded := priceModel()
-	unbounded.MeasuredOnCurrentEvaluator = false
+	twoEvaluators, noBuilds := proven, proven
+	twoEvaluators.Source.Builds = []BenchBuild{{EvaluatorHash: priceModelHash}, {EvaluatorHash: "another"}}
+	noBuilds.Source.Builds = nil
+	const other = "other-evaluator"
 	for _, c := range []struct {
 		name   string
 		m      *PhaseModel
 		priced bool
+		build  string
 		want   string
 	}{
-		{"proven and priced", &proven, true, ""},
-		{"unproven", &unproven, true, ForecastNotProven},
-		{"no verdict", &blank, true, ForecastNotProven},
-		{"no phase model", nil, false, ForecastNotPriced},
-		{"proven but not priced", &proven, false, ForecastNotPriced},
-		// Measured on older evaluation code (#3620): stale, checked before
-		// the verdict, after a model with nothing to price at.
-		{"stale", &stale, true, ForecastStale},
-		{"stale and unproven", &staleUnproven, true, ForecastStale},
-		{"stale and not priced", &stale, false, ForecastStale},
-		{"stale with no rate bounds", &unbounded, false, ForecastNotPriced},
+		{"proven and priced", &proven, true, priceModelHash, ""},
+		{"unproven", &unproven, true, priceModelHash, ForecastNotProven},
+		{"no verdict", &blank, true, priceModelHash, ForecastNotProven},
+		{"no phase model", nil, false, priceModelHash, ForecastNotPriced},
+		{"proven but not priced", &proven, false, priceModelHash, ForecastNotPriced},
+		// The binary was built from other evaluation code than the model
+		// measured (#3620): stale, checked before the verdict, after a
+		// model with nothing to price at.
+		{"stale", &proven, true, other, ForecastStale},
+		{"stale and unproven", &unproven, true, other, ForecastStale},
+		{"stale and not priced", &proven, false, other, ForecastStale},
+		{"stale with no rate bounds", &unbounded, false, other, ForecastNotPriced},
+		// A binary with no stamp (a plain go build, go test or go run) does
+		// not know its evaluation code: unknown is not current.
+		{"unstamped", &proven, true, "", ForecastStale},
+		{"unstamped and unproven", &unproven, true, "", ForecastStale},
+		// A model whose runs name no evaluator, or more than one, was not
+		// measured on any one build.
+		{"runs of two evaluators", &twoEvaluators, true, priceModelHash, ForecastStale},
+		{"runs with no build", &noBuilds, true, priceModelHash, ForecastStale},
 	} {
-		if got := EvaluationGate(c.m, c.priced); got != c.want {
+		if got := EvaluationGate(c.m, c.priced, c.build); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+// The model's measured evaluator is the one hash its runs name; it is current
+// only for a binary stamped with that same hash.
+func TestTheModelIsCurrentOnlyForTheBuildItMeasured(t *testing.T) {
+	t.Parallel()
+	m := priceModel()
+	if got := MeasuredEvaluatorHash(&m); got != priceModelHash {
+		t.Errorf("measured hash %q, want %q", got, priceModelHash)
+	}
+	if MeasuredEvaluatorHash(nil) != "" {
+		t.Error("no model has a measured hash")
+	}
+	for _, c := range []struct {
+		build string
+		want  bool
+	}{{priceModelHash, true}, {"other", false}, {"", false}} {
+		if got := MeasuredOnBuild(&m, c.build); got != c.want {
+			t.Errorf("build %q: current %v, want %v", c.build, got, c.want)
+		}
+	}
+	empty := priceModel()
+	empty.Source.Builds = []BenchBuild{{Commit: "c0ffee"}}
+	if MeasuredOnBuild(&empty, "") {
+		t.Error("a model with no measured hash is current for an unstamped binary")
 	}
 }
 
@@ -177,19 +215,22 @@ func TestAnUnprovenModelWithholdsTheRange(t *testing.T) {
 	}
 }
 
-// A model measured on older evaluation code withholds the range as stale,
-// whatever its verdict (#3620): its costs are of code that has changed.
+// A model measured on other evaluation code than the binary was built from
+// withholds the range as stale, whatever its verdict (#3620): its costs are of
+// code that has changed. A binary with no stamp withholds it too.
 func TestAStaleModelWithholdsTheRange(t *testing.T) {
 	t.Parallel()
-	costs := gateCosts(VerdictProven)
-	costs.PhaseModel.MeasuredOnCurrentEvaluator = false
-	v := BuildLiveView(nil, benchVolume(100), costs, planDep(), nil, gateCatalog(100000))
-	e := vq(v, QueueEvaluation)
-	if e.Withheld != ForecastStale || e.FullAtSystems != 0 || e.LateAtSystems != 0 || e.Bottleneck || e.Action != ScaleNone {
-		t.Errorf("evaluation row = %+v, want withheld as stale", e)
-	}
-	if v.Bottleneck == QueueEvaluation {
-		t.Error("a withheld forecast is the bottleneck")
+	for _, build := range []string{"other-evaluator", ""} {
+		costs := gateCosts(VerdictProven)
+		costs.BuildEvaluatorHash = build
+		v := BuildLiveView(nil, benchVolume(100), costs, planDep(), nil, gateCatalog(100000))
+		e := vq(v, QueueEvaluation)
+		if e.Withheld != ForecastStale || e.FullAtSystems != 0 || e.LateAtSystems != 0 || e.Bottleneck || e.Action != ScaleNone {
+			t.Errorf("build %q: evaluation row = %+v, want withheld as stale", build, e)
+		}
+		if v.Bottleneck == QueueEvaluation {
+			t.Errorf("build %q: a withheld forecast is the bottleneck", build)
+		}
 	}
 }
 

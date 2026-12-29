@@ -23,10 +23,6 @@ type Inputs struct {
 	// Catalog is the benched catalog: the lab's catalog as the bench drove
 	// it, which the phase model's rate bounds are read from. Nil writes none.
 	Catalog *capacity.CatalogSnapshot
-	// EvaluatorHash is the hash of the evaluator's source in the tree the
-	// table is generated in (evalbench.EvaluatorHash). A phase model is
-	// written only when the runs it is fitted on measured this evaluator.
-	EvaluatorHash string
 }
 
 // evalKinds are the rule kinds the table prices, in order. action_rule is
@@ -293,7 +289,7 @@ func Generate(in Inputs) ([]byte, error) {
 			f.Classes[i].Queues = queueRows(eb, f, in.EvalBench.Path)
 		}
 	}
-	pm, err := phaseModel(in.EvalBench, in.EvaluatorHash)
+	pm, err := phaseModel(in.EvalBench)
 	if err != nil {
 		return nil, err
 	}

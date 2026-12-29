@@ -253,7 +253,7 @@ func BuildLiveView(live []QueueReading, volumes Volume, costs SizingCosts, dep D
 	}
 
 	factors := calibrationsOf(byQueue, costs)
-	f := ShowEvaluationRange(Proven(Model(volumes, costs, dep, factors)), costs.PhaseModel, cat, dep)
+	f := ShowEvaluationRange(Proven(Model(volumes, costs, dep, factors)), costs.PhaseModel, costs.BuildEvaluatorHash, cat, dep)
 
 	v := View{
 		NotMeasured:             NotMeasured(),

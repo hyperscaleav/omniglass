@@ -153,26 +153,32 @@ func TestCapacityForecastWritesFromTheHistory(t *testing.T) {
 func TestEvaluationAlarmReasonFollowsTheGate(t *testing.T) {
 	t.Parallel()
 	bounds := []capacity.RateBound{{Lane: "component"}}
-	model := func(current bool, verdict string) *capacity.PhaseModel {
-		return &capacity.PhaseModel{MeasuredOnCurrentEvaluator: current, HeldOut: capacity.PhaseModelHeldOut{Verdict: verdict}, RateBounds: bounds}
+	const measured = "measured-evaluator"
+	model := func(verdict string) *capacity.PhaseModel {
+		return &capacity.PhaseModel{Source: capacity.PhaseModelSource{Builds: []capacity.BenchBuild{{EvaluatorHash: measured}}},
+			HeldOut: capacity.PhaseModelHeldOut{Verdict: verdict}, RateBounds: bounds}
 	}
 	for _, c := range []struct {
-		name string
-		m    *capacity.PhaseModel
-		want string
+		name  string
+		m     *capacity.PhaseModel
+		build string
+		want  string
 	}{
-		{"no model", nil, capacity.ForecastNotPriced},
-		{"stale", model(false, capacity.VerdictProven), capacity.ForecastStale},
-		{"stale and unproven", model(false, capacity.VerdictUnproven), capacity.ForecastStale},
-		{"unproven", model(true, capacity.VerdictUnproven), capacity.ForecastNotProven},
-		{"proven and current", model(true, capacity.VerdictProven), capacity.ForecastNotPriced},
+		{"no model", nil, measured, capacity.ForecastNotPriced},
+		{"stale", model(capacity.VerdictProven), "other-evaluator", capacity.ForecastStale},
+		{"stale and unproven", model(capacity.VerdictUnproven), "other-evaluator", capacity.ForecastStale},
+		{"unstamped", model(capacity.VerdictProven), "", capacity.ForecastStale},
+		{"unproven", model(capacity.VerdictUnproven), measured, capacity.ForecastNotProven},
+		{"proven and current", model(capacity.VerdictProven), measured, capacity.ForecastNotPriced},
 	} {
-		if got := evaluationAlarmReason(c.m); got != c.want {
+		if got := evaluationAlarmReason(c.m, c.build); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
-	// The shipped table's reason is the gate's on the shipped model.
-	if got, want := evaluationAlarmReason(shippedPhaseModel()), capacity.EvaluationGate(shippedPhaseModel(), false); got != want {
+	// The shipped table's reason is the gate's on the shipped model, read by
+	// this binary's stamp.
+	build := capacity.BuildEvaluatorHash()
+	if got, want := evaluationAlarmReason(shippedPhaseModel(), build), capacity.EvaluationGate(shippedPhaseModel(), false, build); got != want {
 		t.Errorf("shipped: %q, want %q", got, want)
 	}
 }

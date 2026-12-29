@@ -89,8 +89,6 @@ func withStandards(t *testing.T, sec map[string]any) Inputs {
 		t.Fatal(err)
 	}
 	in.EvalBench.Data = b
-	// The fixture's runs measured evaluator h1, and the tree is at h1 too.
-	in.EvaluatorHash = "h1"
 	return in
 }
 
@@ -199,50 +197,26 @@ func TestNoStandardsNoPhaseModel(t *testing.T) {
 	}
 }
 
-// A phase model measured on an older evaluator is written and marked, never
-// refused (#3620): make gen and CI keep running, and the forecast it prices
-// is hidden instead. Runs of the evaluator in the tree are marked current;
-// runs of another, or a tree whose evaluator could not be read, are not. The
-// table names the evaluator in the tree beside the runs' own.
-func TestAPhaseModelRecordsWhetherItsEvaluatorIsCurrent(t *testing.T) {
-	for _, c := range []struct {
-		name, current string
-		want          bool
-	}{
-		{"the same evaluator", "h1", true},
-		{"another evaluator", "h9", false},
-		{"no evaluator read", "", false},
-	} {
-		in := withStandards(t, standardsFixture(t, nil))
-		in.EvaluatorHash = c.current
-		pm := class(t, build(t, in), 8, 16).PhaseModel
-		if pm == nil {
-			t.Fatalf("%s: no phase model written", c.name)
-		}
-		if pm.MeasuredOnCurrentEvaluator != c.want || pm.CurrentEvaluatorHash != c.current {
-			t.Errorf("%s: measured on current %v, current hash %q; want %v, %q", c.name, pm.MeasuredOnCurrentEvaluator, pm.CurrentEvaluatorHash, c.want, c.current)
-		}
-		warn := staleWarning(pm)
-		if c.want {
-			if warn != "" {
-				t.Errorf("%s: warned %q", c.name, warn)
-			}
-			continue
-		}
-		for _, want := range []string{"h1", "make eval-bench", "make eval-bench-merge", "make gen"} {
-			if !strings.Contains(warn, want) {
-				t.Errorf("%s: warning %q does not name %q", c.name, warn, want)
-			}
-		}
-		if c.current != "" && !strings.Contains(warn, c.current) {
-			t.Errorf("%s: warning %q does not name the current evaluator %q", c.name, warn, c.current)
-		}
-		if strings.Contains(warn, "\n") {
-			t.Errorf("%s: warning %q is more than one line", c.name, warn)
+// The table says what the runs measured and nothing about the tree it was
+// generated in (#3620): it changes only when the bench runs again, and the
+// server compares the hash its build stamped with the runs' own. So the phase
+// model names the runs' evaluator in its source builds and carries no
+// "current" hash or flag.
+func TestThePhaseModelCarriesNoCurrentEvaluator(t *testing.T) {
+	out, err := Generate(withStandards(t, standardsFixture(t, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, gone := range []string{"current_evaluator_hash", "measured_on_current_evaluator"} {
+		if strings.Contains(string(out), gone) {
+			t.Errorf("the table still writes %q", gone)
 		}
 	}
-	// With no standards section there is no phase model, and nothing to warn.
-	if staleWarning(nil) != "" {
-		t.Error("warned with no phase model")
+	pm := class(t, build(t, withStandards(t, standardsFixture(t, nil))), 8, 16).PhaseModel
+	if pm == nil {
+		t.Fatal("no phase model written")
+	}
+	if got := capacity.MeasuredEvaluatorHash(pm); got != "h1" {
+		t.Errorf("the model's measured evaluator is %q, want the runs' h1", got)
 	}
 }

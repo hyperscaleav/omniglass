@@ -29,12 +29,15 @@ func TestPassBoundsAreTheFewestAndMostPassesAFitMayRead(t *testing.T) {
 	}
 }
 
+// priceModelHash is the evaluator hash priceModel's runs measured.
+const priceModelHash = "measured-evaluator"
+
 // priceModel is a phase model with round costs, so a price can be worked out
-// by hand.
+// by hand, measured on the evaluator priceModelHash.
 func priceModel() PhaseModel {
 	return PhaseModel{
-		HeldOut:                    PhaseModelHeldOut{Verdict: VerdictProven},
-		MeasuredOnCurrentEvaluator: true,
+		Source:  PhaseModelSource{Builds: []BenchBuild{{Commit: "c0ffee", EvaluatorHash: priceModelHash}}},
+		HeldOut: PhaseModelHeldOut{Verdict: VerdictProven},
 		Phases: []PhaseModelPhase{
 			{Phase: PhaseEventPass, IdleMsPerPass: 2, PassesPerS: PhaseModelPasses{Low: 1, High: 2},
 				Terms: []PhaseModelTerm{{Term: "BF1", MsPerUnit: 10}, {Term: "V", MsPerUnit: 0}, {Term: "Tr", MsPerUnit: 5}}},

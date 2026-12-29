@@ -125,24 +125,29 @@ func TestTheLiveViewPricesTheLabCatalogAsARange(t *testing.T) {
 	if costs.PhaseModel == nil || costs.PhaseModel.HeldOut.Verdict != capacity.VerdictProven {
 		t.Fatalf("the shipped cost table's phase model is not proven: %+v", costs.PhaseModel)
 	}
-	if costs.PhaseModel.MeasuredOnCurrentEvaluator {
-		t.Fatalf("the shipped cost table's phase model is marked current (evaluator %s); this test expects the campaign's older evaluator", costs.PhaseModel.CurrentEvaluatorHash)
+	measured := capacity.MeasuredEvaluatorHash(costs.PhaseModel)
+	if measured == "" {
+		t.Fatalf("the shipped cost table's phase model names no one evaluator: %+v", costs.PhaseModel.Source.Builds)
 	}
+	// A binary built from other evaluation code than the model measured
+	// withholds the forecast as stale (#3620), and so does an unstamped
+	// one, as this test binary is.
 	dep := capacity.DefaultDeployment()
-	view, err := liveView(ctx, gw, costs, dep, slog.Default())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, q := range toCapacityBody(view, nil, capacity.BasisInstall, time.Now()).Queues {
-		if q.Queue == string(capacity.QueueEvaluation) && (q.ForecastWithheld != capacity.ForecastStale || q.ForecastUtilization != nil) {
-			t.Errorf("the shipped table did not withhold the evaluation forecast as stale: %+v", q)
+	for _, build := range []string{"", "other-evaluator"} {
+		costs.BuildEvaluatorHash = build
+		view, err := liveView(ctx, gw, costs, dep, slog.Default())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, q := range toCapacityBody(view, nil, capacity.BasisInstall, time.Now()).Queues {
+			if q.Queue == string(capacity.QueueEvaluation) && (q.ForecastWithheld != capacity.ForecastStale || q.ForecastUtilization != nil) {
+				t.Errorf("build %q: the evaluation forecast was not withheld as stale: %+v", build, q)
+			}
 		}
 	}
 
-	// The same table marked as measured on the current evaluator shows it.
-	pmCurrent := *costs.PhaseModel
-	pmCurrent.MeasuredOnCurrentEvaluator = true
-	costs.PhaseModel = &pmCurrent
+	// A binary stamped with the evaluator the model measured shows it.
+	costs.BuildEvaluatorHash = measured
 	snap, err := gw.CatalogStructure(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -161,7 +166,7 @@ func TestTheLiveViewPricesTheLabCatalogAsARange(t *testing.T) {
 	}
 	t.Logf("%d systems of %d standards: %.2f..%.2f ms a second, busy %.4f..%.4f", systems, len(in.SystemsByStandard), r.LowMs, r.HighMs, r.LowBusy, r.HighBusy)
 
-	view, err = liveView(ctx, gw, costs, dep, slog.Default())
+	view, err := liveView(ctx, gw, costs, dep, slog.Default())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,8 +236,9 @@ func TestACatalogReadErrorWithholdsTheEvaluationRowAsNotPriced(t *testing.T) {
 		t.Fatal("the shipped cost table has no phase model")
 	}
 	pm := *costs.PhaseModel
-	pm.MeasuredOnCurrentEvaluator, pm.HeldOut.Verdict = true, capacity.VerdictProven
+	pm.HeldOut.Verdict = capacity.VerdictProven
 	costs.PhaseModel = &pm
+	costs.BuildEvaluatorHash = capacity.MeasuredEvaluatorHash(&pm)
 	var logs bytes.Buffer
 	view, err := liveView(context.Background(), failingCatalog{}, costs, capacity.DefaultDeployment(), slog.New(slog.NewTextHandler(&logs, nil)))
 	if err != nil {

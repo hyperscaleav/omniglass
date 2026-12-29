@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -28,10 +27,7 @@ func TestThePhaseModelCarriesTheRateBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	eb := read(evalBenchSrc)
-	// The rate bounds, not the evaluator mark (#3620), are under test: the
-	// runs measured the evaluator in the tree.
-	f := build(t, Inputs{EvalBench: eb, DriverCost: read(driverCostSrc), Catalog: &snap, EvaluatorHash: measuredEvaluator(t, eb)})
+	f := build(t, Inputs{EvalBench: read(evalBenchSrc), DriverCost: read(driverCostSrc), Catalog: &snap})
 	var pm *capacity.PhaseModel
 	for _, c := range f.Classes {
 		if c.PhaseModel != nil {
@@ -61,21 +57,4 @@ func TestNoCatalogWritesNoRateBounds(t *testing.T) {
 			t.Fatalf("rate bounds %+v", c.PhaseModel.RateBounds)
 		}
 	}
-}
-
-// measuredEvaluator is the evaluator hash the bench file's standards runs
-// measured.
-func measuredEvaluator(t *testing.T, eb NamedBytes) string {
-	t.Helper()
-	var sr standardsRuns
-	if err := json.Unmarshal(eb.Data, &sr); err != nil {
-		t.Fatal(err)
-	}
-	for _, s := range sr.Sections {
-		if s.ID == standardsSection && len(s.Runs) > 0 {
-			return s.Runs[0].Build.EvaluatorHash
-		}
-	}
-	t.Fatal("no standards runs")
-	return ""
 }

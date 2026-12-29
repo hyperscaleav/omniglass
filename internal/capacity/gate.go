@@ -4,7 +4,8 @@ import "math"
 
 // The gate (#3621): the evaluation queue's forecast is the install's catalog
 // priced as a range by the phase model (#3619), and a reader sees it only
-// when that model was measured on the evaluation code in the build (#3620),
+// when that model was measured on the evaluation code the binary was built
+// from (#3620, the hash the build stamps),
 // passed its held-out check (the verdict capacitygen writes) and the range
 // could be priced. The old single figure, the bench's
 // evaluations per system times a unit cost, no longer drives the evaluation
@@ -21,9 +22,10 @@ import "math"
 const ForecastNotPriced = "not priced: the cost model could not price this install's rules"
 
 // ForecastStale is why the evaluation queue's forecast is left out when the
-// phase model was measured on evaluation code that has changed since
-// (#3620): a speedup or a slowdown since would price the forecast wrong, so
-// it is hidden until the bench measures the code again.
+// phase model was measured on other evaluation code than the binary was built
+// from, or the binary does not know its own (#3620): a speedup or a slowdown
+// since would price the forecast wrong, so it is hidden until the bench
+// measures the code again.
 const ForecastStale = "not current: measured on older evaluation code"
 
 // EvaluationCatalog is what the range prices: the install's catalog as the
@@ -38,16 +40,18 @@ type EvaluationCatalog struct {
 }
 
 // EvaluationGate is why the evaluation forecast is left out, empty when it is
-// shown. In order: no phase model, or one with no rate bounds to price at, is
-// "not priced"; a model measured on older evaluation code is "not current",
-// whatever its verdict; a model whose verdict is not proven (failed, or never
-// written) is "not proven"; a proven model whose range could not be priced is
-// "not priced".
-func EvaluationGate(m *PhaseModel, priced bool) string {
+// shown. build is the evaluator hash the binary was stamped with
+// (BuildEvaluatorHash). In order: no phase model, or one with no rate bounds
+// to price at, is "not priced"; a model not measured on build's evaluation
+// code (MeasuredOnBuild, never true for an unstamped binary) is "not
+// current", whatever its verdict; a model whose verdict is not proven
+// (failed, or never written) is "not proven"; a proven model whose range
+// could not be priced is "not priced".
+func EvaluationGate(m *PhaseModel, priced bool, build string) string {
 	switch {
 	case m == nil || len(m.RateBounds) == 0:
 		return ForecastNotPriced
-	case !m.MeasuredOnCurrentEvaluator:
+	case !MeasuredOnBuild(m, build):
 		return ForecastStale
 	case m.HeldOut.Verdict != VerdictProven:
 		return ForecastNotProven
@@ -58,7 +62,8 @@ func EvaluationGate(m *PhaseModel, priced bool) string {
 }
 
 // ShowEvaluationRange is f (already through Proven) with the evaluation
-// queue's forecast replaced by the gate's answer. The range is priced from
+// queue's forecast replaced by the gate's answer, for a binary stamped with
+// the evaluator hash build. The range is priced from
 // cat by m on dep's per-core speed and carried on the row whenever it was
 // priced. Withheld, the row keeps Proven's empty figures and takes the gate's
 // reason. Shown, the row reads the range:
@@ -76,7 +81,7 @@ func EvaluationGate(m *PhaseModel, priced bool) string {
 //
 // The database pool and the server CPU still lean on the old unit costs and
 // stay as Proven left them. It never changes its input.
-func ShowEvaluationRange(f Forecast, m *PhaseModel, cat *EvaluationCatalog, dep Deployment) Forecast {
+func ShowEvaluationRange(f Forecast, m *PhaseModel, build string, cat *EvaluationCatalog, dep Deployment) Forecast {
 	i := -1
 	for n, r := range f.Queues {
 		if r.Queue == QueueEvaluation {
@@ -102,7 +107,7 @@ func ShowEvaluationRange(f Forecast, m *PhaseModel, cat *EvaluationCatalog, dep 
 	if priced {
 		e.ForecastLow, e.ForecastHigh, e.HasRange = r.LowBusy, r.HighBusy, true
 	}
-	if reason := EvaluationGate(m, priced); reason != "" {
+	if reason := EvaluationGate(m, priced, build); reason != "" {
 		// Proven has already left out what a calibrated row's forecast
 		// drives; only the reason changes. An uncalibrated row forecasts
 		// nothing to withhold.

@@ -121,14 +121,6 @@ type PhaseModel struct {
 	// benched catalog (RateBoundsOf): the range an install's estimate reads
 	// until its own rates are measured. Absent when the catalog was not read.
 	RateBounds []RateBound `json:"rate_bounds,omitempty"`
-	// CurrentEvaluatorHash is the hash of the evaluator's code in the tree
-	// the table was generated in (#3620), empty when it could not be read.
-	CurrentEvaluatorHash string `json:"current_evaluator_hash"`
-	// MeasuredOnCurrentEvaluator is whether the runs the model was fitted on
-	// measured that same code. When it is false the costs are of older code,
-	// so the forecast they price is hidden as stale (EvaluationGate) until
-	// the runs are measured again; make gen and CI still run.
-	MeasuredOnCurrentEvaluator bool `json:"measured_on_current_evaluator"`
 }
 
 // PhaseModelSource is what the model was fitted on: a bench file's section,

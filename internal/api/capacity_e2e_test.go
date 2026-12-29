@@ -352,7 +352,8 @@ func sizeFleetRig(t *testing.T) (*platformViewRig, string) {
 }
 
 // shippedModelCurrent is whether the cost table in the binary was measured on
-// the evaluator in the tree it was generated in (#3620).
+// the evaluation code the binary was built from (#3620). A plain go test is
+// not stamped, so it is false here unless the test run was stamped.
 func shippedModelCurrent(t *testing.T) bool {
 	t.Helper()
 	f, err := capacity.ParseUnitCosts(generated.UnitCostsJSON)
@@ -360,7 +361,7 @@ func shippedModelCurrent(t *testing.T) bool {
 		t.Fatal(err)
 	}
 	pm := capacity.SizingFromFile(f).PhaseModel
-	return pm != nil && pm.MeasuredOnCurrentEvaluator
+	return capacity.MeasuredOnBuild(pm, capacity.BuildEvaluatorHash())
 }
 
 // assertEvaluationForecastHidden: the evaluation queue carries its reason
@@ -444,8 +445,8 @@ func TestCapacitySizeLeftEmptyUsesTheFleetMix(t *testing.T) {
 	}
 	// A sizing prices no catalog, so it has no range to show: the
 	// evaluation forecast is withheld as not priced (#3621), or, while the
-	// shipped model was measured on older evaluation code, as not current
-	// (#3620), which the gate checks first.
+	// shipped model was measured on other evaluation code than this binary
+	// was built from, as not current (#3620), which the gate checks first.
 	why := capacity.ForecastNotPriced
 	if !shippedModelCurrent(t) {
 		why = capacity.ForecastStale
@@ -558,8 +559,9 @@ func TestCapacityViewPutsAGrowingBacklogFirst(t *testing.T) {
 			continue
 		}
 		// The shipped phase model is proven and the rig's catalog prices, so
-		// the range is shown (#3621); while the model was measured on older
-		// evaluation code it is withheld as not current (#3620). Either way
+		// the range is shown (#3621); while the model was measured on other
+		// evaluation code than this binary was built from it is withheld as
+		// not current (#3620). Either way
 		// the growing backlog still leads.
 		if shippedModelCurrent(t) {
 			if q.ForecastWithheld != "" || q.ForecastHigh == nil || q.ForecastUtilization == nil || *q.ForecastUtilization != *q.ForecastHigh {

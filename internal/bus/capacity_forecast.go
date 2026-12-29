@@ -106,13 +106,13 @@ var shippedPhaseModel = sync.OnceValue(func() *capacity.PhaseModel {
 })
 
 // evaluationAlarmReason is why the evaluation queue's forecast alarm is
-// closed: the capacity view's gate on the phase model (#3620, #3621). This
-// job prices no catalog yet, so while the page hides the forecast the alarm
-// closes with the page's reason, but once the page shows the range (a
-// current, proven model) the alarm still closes as "not priced", until
-// #4222. Pure.
-func evaluationAlarmReason(m *capacity.PhaseModel) string {
-	return capacity.EvaluationGate(m, false)
+// closed: the capacity view's gate on the phase model, read by a binary
+// stamped with the evaluator hash build (#3620, #3621). This job prices no
+// catalog yet, so while the page hides the forecast the alarm closes with the
+// page's reason, but once the page shows the range (a current, proven model)
+// the alarm still closes as "not priced", until #4222. Pure.
+func evaluationAlarmReason(m *capacity.PhaseModel, build string) string {
+	return capacity.EvaluationGate(m, false, build)
 }
 
 // evaluationAlarmMessages is the message an evaluation forecast alarm is
@@ -139,7 +139,7 @@ func (s *Server) recordQueueForecast(ctx context.Context, now time.Time) error {
 		if s.phaseModel != nil {
 			pm = s.phaseModel
 		}
-		why := evaluationAlarmReason(pm())
+		why := evaluationAlarmReason(pm(), capacity.BuildEvaluatorHash())
 		if err := e.EndQueueForecastAlarms(ctx, queueForecastRule, func(_, i string) bool { return capacity.Queue(i) == capacity.QueueEvaluation },
 			why, evaluationAlarmMessages[why]); err != nil {
 			return err
