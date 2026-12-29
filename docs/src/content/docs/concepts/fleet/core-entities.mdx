@@ -365,9 +365,19 @@ reports none), and a port that is down explains the component plugged into it be
 outlet switched off does. It holds nothing on its own: a down port is an explanation, and the path
 edge's hold still follows the switch's own gate.
 
-Shipped correlation rules use these edges to say which alarm caused which. A rule names what a connection
-carries, not the kind: `path` is `network`, `power` is `ac_power`, `host` is `host`, and `signal` is `video`
-for the role `media` and `audio` for the role `audio`. When a component stops answering, what depends on it by
+Shipped correlation rules use these edges to say which alarm caused which. A rule names the protocols an edge
+carries, not its kind:
+
+| Edge | Protocols |
+| --- | --- |
+| `power` | `ac_power` |
+| `path` | `network` |
+| `signal` with the role `media` | `audio`, `video` |
+| `signal` with the role `audio` | `audio` |
+| `signal` with the role `control` | `rs232_control` |
+| `host` | `host` |
+
+When a component stops answering, what depends on it by
 `power`, `host` or `path` stops answering because of it, and what it feeds by `signal` has no signal
 because of it. Any other alarm on the dependent stands alone
 ([the rules that ship, and how to add one](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
