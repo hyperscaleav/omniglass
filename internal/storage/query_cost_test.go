@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/auth"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -2884,6 +2886,63 @@ func TestQueryCostOfCheckingWhatABatchCreateReachesInManyLocations(t *testing.T)
 				return scope.Set{LocationIDs: []string{hq.ID}, IDs: []string{hq.ID}}
 			}, false)
 			return func() error { return gw.CheckPlanReach(ctx, systems, sc) }
+		},
+	})
+}
+
+// A power command names one port of a switch: the issue checks it against the
+// port table's rows that have a PoE setting (#4177), in one statement however
+// many ports the switch has.
+func TestQueryCostOfIssuingACommandOnOnePortOfALargeSwitch(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "issue a command on one port of a large switch",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			_, hash, prefix, err := auth.NewBearerToken()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := gw.BootstrapOwner(ctx, storage.OwnerSpec{Username: "root", SecretHash: hash, Prefix: prefix}); err != nil {
+				t.Fatal(err)
+			}
+			var actor string
+			if err := db.Conn.QueryRow(ctx, `select user_id from person where username = 'root'`).Scan(&actor); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := gw.CreatePropertyType(ctx, "", storage.PropertyTypeSpec{Name: "rig-port-state", DataType: "string",
+				Validation: []byte(`{"enum": ["on", "off"]}`)}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := gw.CreateCommandType(ctx, "", storage.CommandTypeSpec{Name: "rig-set-port", TargetPropertyType: "rig-port-state",
+				ParamsSchema:  []byte(`{"type":"object","required":["port","state"],"properties":{"port":{"type":"string"},"state":{"enum":["on","off"]}}}`),
+				InstanceParam: "port", ValueParam: "state", SettleWindowSeconds: 60}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: "rig-ports", Label: "rig-ports", Version: "1.0.0", Spec: []byte(`{"version": 1, "transport": "snmp",
+				"inputs": [{"name": "host", "kind": "string", "required": true}, {"name": "community", "kind": "secret", "secret_type": "snmp-community", "required": true}],
+				"polls": [{"name": "ports", "schedule": {"every": "30s"}, "row": "port", "request": {"walk": {"columns": ["1.3.6.1.4.1.9.1.2"]}},
+					"emits": [{"name": "rig-port-state", "extract": {"oid": "1.3.6.1.4.1.9.1.2"}}]}]}`)}); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'switch', (select id from product limit 1)`)
+			db.Exec(t, `insert into endpoint (name, transport, component, driver_id, params)
+				select 'snmp', 'snmp', c.id, (select id from driver where name = 'rig-ports'), '{"target": "10.0.0.1:161"}' from component c where c.name = 'switch'`)
+			db.Exec(t, `insert into table_read (endpoint_id, function_name, read_at) select id, 'ports', now() from endpoint`)
+			db.Exec(t, `insert into table_instance (endpoint_id, function_name, instance, last_observed_at)
+				select e.id, 'ports', 'ge' || n, now() from endpoint e, generate_series(1, $1::int) n`, items)
+			db.Exec(t, `insert into property (owner_kind, component_id, property_type_id, instance, value, provenance, source)
+				select 'component', c.id, (select id from property_type where name = 'rig-port-state'), 'ge' || n, '"on"', 'observed', 'snmp'
+				from component c, generate_series(1, $1::int) n where c.name = 'switch'`, items)
+			db.Exec(t, `analyze`)
+			return func() error {
+				_, err := gw.IssueCommand(ctx, actor, "component", "switch", "rig-set-port", "", nil, json.RawMessage(`{"port":"ge1","state":"off"}`))
+				return err
+			}
 		},
 	})
 }
