@@ -58,14 +58,14 @@ type commandState struct {
 	executed map[int64]commandOutcome
 	// held is each command this process was first handed and has not run
 	// yet, so its later delivery is still the first run (#4253).
-	held        map[int64]bool
+	held        map[int64]time.Time
 	pullFailing bool
 	// refused is the reason the last pull was refused, logged when it changes.
 	refused string
 }
 
 func newCommandState() *commandState {
-	return &commandState{executed: map[int64]commandOutcome{}, held: map[int64]bool{}}
+	return &commandState{executed: map[int64]commandOutcome{}, held: map[int64]time.Time{}}
 }
 
 // runCommands runs one pull-execute-report cycle. A pull failure is counted
@@ -87,6 +87,11 @@ func runCommands(ctx context.Context, nc *nats.Conn, name, release string, runne
 	watch func(w collection.SettleWatch)) {
 	now := time.Now()
 	pruneCommandMemory(st.executed, now)
+	for id, at := range st.held {
+		if now.Sub(at) > commandMemoryTTL {
+			delete(st.held, id)
+		}
+	}
 	req := nats.NewMsg(collection.CommandSubject(name))
 	req.Header.Set(collection.ReleaseHeader, release)
 	msg, err := nc.RequestMsg(req, worklistTimeout)
@@ -119,7 +124,7 @@ func runCommands(ctx context.Context, nc *nats.Conn, name, release string, runne
 	for _, d := range reply.Commands {
 		if commandWaits(d, sessions) {
 			if !d.Redelivery {
-				st.held[d.ID] = true
+				st.held[d.ID] = now
 			}
 			continue
 		}
@@ -129,7 +134,7 @@ func runCommands(ctx context.Context, nc *nats.Conn, name, release string, runne
 			reply, outcome, unanswered = deliverOnLane(ctx, runner, d, sessions, pool)
 			// A delivery this process never held may have run before a
 			// restart, so failing now proves nothing (#4253).
-			if d.Redelivery && !st.held[d.ID] && outcome != "" {
+			if d.Redelivery && st.held[d.ID].IsZero() && outcome != "" {
 				unanswered = true
 			}
 			delete(st.held, d.ID)

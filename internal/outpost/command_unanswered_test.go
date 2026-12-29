@@ -141,8 +141,18 @@ func TestAFailureOnARedeliveryIsUnanswered(t *testing.T) {
 	if !run(newCommandState(), 2, true) {
 		t.Error("a redelivery this process never saw: failed, want unanswered")
 	}
-	state.held[3] = true
+	state.held[3] = time.Now()
 	if run(state, 3, true) {
 		t.Error("a command this process held back and then ran: unanswered, want a failed run")
+	}
+	// One held back that never ran is forgotten once it cannot be sent again.
+	state.held[4] = time.Now().Add(-commandMemoryTTL - time.Minute)
+	state.held[5] = time.Now()
+	run(state, 6, false)
+	if _, kept := state.held[4]; kept {
+		t.Error("a held id past the delivery window is still remembered")
+	}
+	if _, kept := state.held[5]; !kept {
+		t.Error("a held id inside the delivery window was forgotten")
 	}
 }
