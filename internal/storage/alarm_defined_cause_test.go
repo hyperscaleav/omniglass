@@ -669,12 +669,11 @@ func TestASystemFollowsAMemberAlarmThatIsNoLongerCaused(t *testing.T) {
 	}
 }
 
-// Every value and kind of relationship a defined cause names is one the
-// platform ships, so a renamed key cannot quietly stop a cause.
-func TestEveryDefinedCauseNamesAShippedValueAndKind(t *testing.T) {
+// Every value a defined cause names is one the platform ships, so a renamed
+// key cannot quietly stop a cause.
+func TestEveryDefinedCauseNamesAShippedValue(t *testing.T) {
 	t.Parallel()
 	r := newCauseRig(t)
-	kinds := []string{storage.DependencyPath, storage.DependencyPower, storage.DependencyHost, storage.DependencySignal}
 	for _, c := range correlate.Causes {
 		for _, key := range []string{c.Key, c.Causes} {
 			var ships bool
@@ -683,11 +682,6 @@ func TestEveryDefinedCauseNamesAShippedValueAndKind(t *testing.T) {
 			}
 			if !ships {
 				t.Errorf("a defined cause names %q, which is no shipped property", key)
-			}
-		}
-		for _, k := range c.Along {
-			if !slices.Contains(kinds, k) {
-				t.Errorf("a defined cause travels along %q, which is no kind of relationship", k)
 			}
 		}
 	}

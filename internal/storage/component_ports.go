@@ -21,8 +21,8 @@ import (
 // poll the driver maps to a port (driver.Poll.PortOf, an LLDP neighbor found
 // through port-index) are listed under it. Nothing is stored: the read
 // regroups the instance read (ComponentInstances), and finds what is plugged
-// into each port in today's dependencies (a path on a switch port, power on
-// an outlet).
+// into each port among its connections (a network link on a switch port, a power
+// cord on an outlet).
 
 // Port is one port of a component.
 type Port struct {
@@ -158,19 +158,20 @@ func portPollsOf(endpoint string, spec driver.Spec) []portPoll {
 	return out
 }
 
-// pluggedInSQL is each dependency hanging off a port or an outlet of
-// component $1 whose dependent the reader can read, with the label of the
+// pluggedInSQL is each component hanging off a port or an outlet of
+// component $1 that the reader can read, once a port and kind, with the label of the
 // system it serves first when the reader can read that system.
 func pluggedInSQL(cf, sf readFilter) string {
-	return joinReadFilters(cf, sf) + ` select coalesce(nullif(d.port, ''), d.outlet), d.kind, c.id::text, c.name, coalesce(c.label, ''),
+	return joinReadFilters(cf, sf) + ` select d.port, d.kind, c.id::text, c.name, coalesce(c.label, ''),
 		coalesce(case when s.id is not null and ` + sf.Pred("s.id") + ` then coalesce(nullif(s.label, ''), s.name) end, '')
-	from component_dependency d
+	from (select distinct e.provider_port as port, e.dependent_component_id as component_id,
+			case e.protocol when '` + connection.ProtocolACPower + `' then '` + DependencyPower + `' else '` + DependencyPath + `' end as kind
+		from connection_edge e where e.provider_component_id = $1::uuid and e.provider_port is not null
+		  and e.protocol in ('` + connection.ProtocolACPower + `', '` + connection.ProtocolNetwork + `')) d
 	join component c on c.id = d.component_id
 	left join membership_relationship m on m.upstream_component_id = c.id and m.is_primary
 	left join system s on s.id = m.downstream_system_id
-	where d.upstream_id = $1::uuid and d.kind in ('path', 'power')
-	  and coalesce(nullif(d.port, ''), d.outlet) is not null
-	  and ` + cf.Pred("c.id") + `
+	where ` + cf.Pred("c.id") + `
 	order by c.name`
 }
 
