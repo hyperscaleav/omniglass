@@ -130,6 +130,18 @@ describe("Metrics page", () => {
     expect(within(blade).getByRole("button", { name: /delete/i })).toBeInTheDocument();
   });
 
+  // #4240's fault nearby: the footer said "The operation failed." too.
+  it("says only what a precision must be when Save is pressed on a bad one", async () => {
+    await mount(cataloger);
+    const blade = await openBlade("boot-count");
+    fireEvent.click(within(blade).getByLabelText("Edit"));
+    fireEvent.input(await within(blade).findByLabelText("Precision"), { target: { value: "1.5" } });
+    fireEvent.click(within(blade).getByRole("button", { name: "Save" }));
+    await within(blade).findAllByRole("alert");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(within(blade).getAllByRole("alert").map((a) => a.textContent)).toEqual(["Precision is a whole number of decimal places."]);
+  });
+
   it("shows New metric for an admin and for a role-scoped metric_type:create holder", async () => {
     await mount(admin);
     expect(screen.getByText("New metric")).toBeInTheDocument();
