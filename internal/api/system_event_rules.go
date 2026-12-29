@@ -121,7 +121,7 @@ type createSystemEventRuleInput struct {
 	Body struct {
 		CatalogCreateNamespace
 		Name     string `json:"name" minLength:"1" doc:"The rule's name (lowercase kebab)"`
-		Platform bool   `json:"platform,omitempty" required:"false" doc:"Bind the new rule at the platform (every system) in the same write; its criteria then read only members, unslotted, slots and system, and name no slot, since no slot name is common to every system. Takes what a platform binding takes: rule:read and system:update on an all-scope grant"`
+		Platform bool   `json:"platform,omitempty" required:"false" doc:"Bind the new rule at the platform (every system) in the same write; its criteria then read only members, unslotted, slots and system, and name no slot, since no slot name is common to every system. Takes what a platform binding takes: rule:read, and rule:update and system:update on all-scope grants"`
 		Standard string `json:"standard,omitempty" required:"false" doc:"Bind the new rule to this standard, by name or uuid, in the same write: a standard that does not declare a slot the rule reads refuses the create (422 naming the slot) and leaves no rule. Takes what a standard binding takes: rule:read and standard:update with an all-scope grant"`
 		System   string `json:"system,omitempty" required:"false" doc:"Bind the new rule to this system, by name, in the same write, as standard does; takes what a system binding takes: rule:read and system:update over the system"`
 		SystemEventRuleSpecBody

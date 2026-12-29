@@ -125,7 +125,7 @@ Authors an evaluation over a standard's slots together, compiled at save against
 | `--message` | string | (none) | The message its events and alarm carry |
 | `--name` | string | (none) | The rule's name (lowercase kebab) |
 | `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows |
-| `--platform` | bool | `false` | Bind the new rule at the platform (every system) in the same write; its criteria then read only members, unslotted, slots and system, and name no slot, since no slot name is common to every system. Takes what a platform binding takes: rule:read and system:update on an all-scope grant |
+| `--platform` | bool | `false` | Bind the new rule at the platform (every system) in the same write; its criteria then read only members, unslotted, slots and system, and name no slot, since no slot name is common to every system. Takes what a platform binding takes: rule:read, and rule:update and system:update on all-scope grants |
 | `--severity` | string | (none) | The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone |
 | `--standard` | string | (none) | Bind the new rule to this standard, by name or uuid, in the same write: a standard that does not declare a slot the rule reads refuses the create (422 naming the slot) and leaves no rule. Takes what a standard binding takes: rule:read and standard:update with an all-scope grant |
 | `--system` | string | (none) | Bind the new rule to this system, by name, in the same write, as standard does; takes what a system binding takes: rule:read and system:update over the system |

@@ -5076,7 +5076,7 @@ export type CreateSystemEventRuleInputBody = {
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   namespace?: string;
-  /** Bind the new rule at the platform (every system) in the same write; its criteria then read only members, unslotted, slots and system, and name no slot, since no slot name is common to every system. Takes what a platform binding takes: rule:read and system:update on an all-scope grant */
+  /** Bind the new rule at the platform (every system) in the same write; its criteria then read only members, unslotted, slots and system, and name no slot, since no slot name is common to every system. Takes what a platform binding takes: rule:read, and rule:update and system:update on all-scope grants */
   platform?: boolean;
   /** The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone */
   severity?: string;

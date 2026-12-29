@@ -7347,7 +7347,7 @@
             "type": "string"
           },
           "platform": {
-            "description": "Bind the new rule at the platform (every system) in the same write; its criteria then read only members, unslotted, slots and system, and name no slot, since no slot name is common to every system. Takes what a platform binding takes: rule:read and system:update on an all-scope grant",
+            "description": "Bind the new rule at the platform (every system) in the same write; its criteria then read only members, unslotted, slots and system, and name no slot, since no slot name is common to every system. Takes what a platform binding takes: rule:read, and rule:update and system:update on all-scope grants",
             "type": "boolean"
           },
           "severity": {
