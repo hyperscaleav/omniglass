@@ -290,19 +290,18 @@ type ReportedEvents struct {
 	More bool
 }
 
-// eventOwners is the condition that keeps events on the owners given, with its
-// arguments added to args. A side with no owners adds nothing, so a read
-// narrowed to one thing is an equality on that thing's own column and not an
-// either-or the planner cannot use an index for.
-func eventOwners(args []any, comps, syss []string) (string, []any) {
+// ownerArc is the condition that keeps a table's (alias) rows on the owners
+// given, with its arguments added to args. A side with no owners adds nothing,
+// so a read narrowed to one thing searches its index alone.
+func ownerArc(alias string, args []any, comps, syss []string) (string, []any) {
 	var parts []string
 	if len(comps) > 0 {
 		args = append(args, comps)
-		parts = append(parts, fmt.Sprintf("e.component_id = any($%d::uuid[])", len(args)))
+		parts = append(parts, fmt.Sprintf("%s.component_id = any($%d::uuid[])", alias, len(args)))
 	}
 	if len(syss) > 0 {
 		args = append(args, syss)
-		parts = append(parts, fmt.Sprintf("e.system_id = any($%d::uuid[])", len(args)))
+		parts = append(parts, fmt.Sprintf("%s.system_id = any($%d::uuid[])", alias, len(args)))
 	}
 	if len(parts) == 0 {
 		return "false", args
@@ -315,7 +314,7 @@ func eventOwners(args []any, comps, syss []string) (string, []any) {
 
 // aboutSomethingSQL keeps a service's rows (alias, its subject columns) to those
 // about a component or system: one range, newest first, of the table's upstream
-// index (event_upstream_ts_idx, log_line_upstream_arrival_idx), so a page stops
+// index (event_upstream_ts_idx, log_line_upstream_subject_arrival_idx), so a page stops
 // at its limit however many records the service reports.
 func aboutSomethingSQL(alias, subject string) string {
 	return alias + ".upstream_component_id is not null and num_nonnulls(" + subject + ") = 1"
@@ -352,7 +351,7 @@ func (p *PG) ReportedEvents(ctx context.Context, managerID string, rng HistoryRa
 			return out, nil
 		}
 		// One thing's events are found by the thing instead.
-		if cond, args = eventOwners(args, owners.components, owners.systems); !narrowed {
+		if cond, args = ownerArc("e", args, owners.components, owners.systems); !narrowed {
 			cond = aboutSomethingSQL("e", "e.component_id, e.system_id") + " and " + cond
 		}
 	}
@@ -382,7 +381,7 @@ func (p *PG) ReportedEvents(ctx context.Context, managerID string, rng HistoryRa
 }
 
 // ReportedLogs is the log lines a managing component reported in a window,
-// newest first, each naming the component it landed on in Component.
+// newest first, each naming the component or system it landed on in Component.
 type ReportedLogs struct {
 	Rows []LogLine
 	// More is true when the reader may view more matching lines in the range
@@ -390,14 +389,9 @@ type ReportedLogs struct {
 	More bool
 }
 
-// ReportedLogs lists the log lines the managing component reported on the components it
-// manages inside rng, newest first. A system keeps no log of its own, so a
-// line about a system stays on the managing component and is not here.
-func (p *PG) ReportedLogs(ctx context.Context, managerID string, rng HistoryRange, limit int, filter LogFilter, compRead scope.Set, only ...ReportedOwner) (ReportedLogs, error) {
-	// A system keeps no log of its own, so narrowed to one, nothing is read.
-	if one, narrowed := onlyOwner(only); narrowed && one.Kind == "system" {
-		return ReportedLogs{}, nil
-	}
+// ReportedLogs lists the log lines the managing component reported on the
+// components and systems it manages or schedules inside rng, newest first.
+func (p *PG) ReportedLogs(ctx context.Context, managerID string, rng HistoryRange, limit int, filter LogFilter, compRead, sysRead scope.Set, only ...ReportedOwner) (ReportedLogs, error) {
 	var out ReportedLogs
 	bound, args := rng.predicate(logArrival, managerID, limit+1)
 	cond, args, err := filter.where(args)
@@ -407,24 +401,25 @@ func (p *PG) ReportedLogs(ctx context.Context, managerID string, rng HistoryRang
 	if limit <= 0 {
 		return out, nil
 	}
+	const subject = "log_line.component_id, log_line.system_id"
 	_, narrowed := onlyOwner(only)
-	about := aboutSomethingSQL("log_line", "log_line.component_id") + " and " + everLinkedSQL("log_line.component_id", "null::uuid")
-	if narrowed || !compRead.All {
-		owners, err := reportedOwnersOf(ctx, p.pool, managerID, compRead, scope.Set{}, only...)
+	about := aboutSomethingSQL("log_line", subject) + " and " + everLinkedSQL("log_line.component_id", "log_line.system_id")
+	if narrowed || !compRead.All || !sysRead.All {
+		owners, err := reportedOwnersOf(ctx, p.pool, managerID, compRead, sysRead, only...)
 		if err != nil {
 			return ReportedLogs{}, err
 		}
-		if len(owners.components) == 0 {
+		if len(owners.components)+len(owners.systems) == 0 {
 			return out, nil
 		}
-		args = append(args, owners.components)
-		about = fmt.Sprintf("log_line.component_id = any($%d::uuid[])", len(args))
-		if !narrowed {
-			about = aboutSomethingSQL("log_line", "log_line.component_id") + " and " + about
+		// One thing's lines are found by the thing instead.
+		if about, args = ownerArc("log_line", args, owners.components, owners.systems); !narrowed {
+			about = aboutSomethingSQL("log_line", subject) + " and " + about
 		}
 	}
 	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
-		select log_line.id, ts, `+ownerNameSQL("log_line.component_id")+`, log_line.component_id::text, instance, source,
+		select log_line.id, ts, `+ownerNameSQL("coalesce(log_line.component_id, log_line.system_id)")+`,
+			coalesce(log_line.component_id::text, ''), coalesce(log_line.system_id::text, ''), instance, source,
 			coalesce(severity, ''), coalesce(facility, ''), message, attributes, labels, coalesce(correlation_id, ''), received_at, %s
 		from log_line
 		where log_line.upstream_component_id = $1::uuid and %s and %s%s
@@ -436,7 +431,7 @@ func (p *PG) ReportedLogs(ctx context.Context, managerID string, rng HistoryRang
 	defer rows.Close()
 	for rows.Next() {
 		var l LogLine
-		if err := rows.Scan(&l.ID, &l.TS, &l.Component, &l.ComponentID, &l.Instance, &l.Source, &l.Severity, &l.Facility, &l.Message, &l.Attributes, &l.Labels, &l.CorrelationID, &l.ReceivedAt, &l.UpstreamID, &l.Upstream, &l.UpstreamThrough); err != nil {
+		if err := rows.Scan(&l.ID, &l.TS, &l.Component, &l.ComponentID, &l.SystemID, &l.Instance, &l.Source, &l.Severity, &l.Facility, &l.Message, &l.Attributes, &l.Labels, &l.CorrelationID, &l.ReceivedAt, &l.UpstreamID, &l.Upstream, &l.UpstreamThrough); err != nil {
 			return out, fmt.Errorf("storage: scan a reported log line: %w", err)
 		}
 		out.Rows = append(out.Rows, l)

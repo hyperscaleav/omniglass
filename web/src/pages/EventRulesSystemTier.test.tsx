@@ -331,3 +331,17 @@ describe("Event rules page, system tier", () => {
     expect(calls.find((c) => c.method === "POST")!.body).toMatchObject({ fire_event_type: "no-picture", clear_event_type: "rule-cleared" });
   });
 });
+
+describe("saving a system event rule (#4182)", () => {
+  it("sends nothing when nothing changed", async () => {
+    await mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture");
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    const save = await waitFor(() => screen.getByText("Save rule").closest("button") as HTMLButtonElement);
+    await current.settle();
+    await waitFor(() => expect(save.disabled).toBe(false));
+    fireEvent.click(save);
+    await blade();
+    expect(current.calls.filter((c) => c.method === "PATCH")).toEqual([]);
+  });
+});
+

@@ -233,15 +233,16 @@ func announceMoved(ctx context.Context, tx pgx.Tx, before, after *placementReach
 // so it creates the binding or changes the one there, and the audit row says
 // which. The owner resolves with the read-then-action split of its own tier,
 // the platform needs canPlatform (platform:update), and the write announces
-// every collector whose endpoints moved. The outpost must exist; the server's
-// own token is no outpost (ErrOutpostNotFound).
-func (p *PG) SetOutpostBinding(ctx context.Context, actorID, kind, owner string, outpost *string, read, action scope.Set, canPlatform bool, use SecretUse) (*OutpostBinding, error) {
+// every collector whose endpoints moved. The outpost must be one the caller may
+// name (chooseOutpost), or the one the binding names already; any other, and the
+// server's own token, is ErrOutpostNotFound.
+func (p *PG) SetOutpostBinding(ctx context.Context, actorID, kind, owner string, outpost *string, may OutpostChoice, read, action scope.Set, canPlatform bool, use SecretUse) (*OutpostBinding, error) {
 	return retryDeadlock(ctx, func() (*OutpostBinding, error) {
-		return p.setOutpostBindingOnce(ctx, actorID, kind, owner, outpost, read, action, canPlatform, use)
+		return p.setOutpostBindingOnce(ctx, actorID, kind, owner, outpost, may, read, action, canPlatform, use)
 	})
 }
 
-func (p *PG) setOutpostBindingOnce(ctx context.Context, actorID, kind, owner string, outpost *string, read, action scope.Set, canPlatform bool, use SecretUse) (*OutpostBinding, error) {
+func (p *PG) setOutpostBindingOnce(ctx context.Context, actorID, kind, owner string, outpost *string, may OutpostChoice, read, action scope.Set, canPlatform bool, use SecretUse) (*OutpostBinding, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin set outpost binding: %w", err)
@@ -255,16 +256,20 @@ func (p *PG) setOutpostBindingOnce(ctx context.Context, actorID, kind, owner str
 	if err != nil {
 		return nil, err
 	}
-	outpostID, err := endpointOutpostID(ctx, tx, outpost)
+	before, err := bindingAt(ctx, tx, kind, ownerID, true)
+	if err != nil && !errors.Is(err, ErrOutpostBindingNotFound) {
+		return nil, err
+	}
+	var held *string
+	if before != nil {
+		held = before.OutpostID
+	}
+	outpostID, err := chooseOutpost(ctx, tx, outpost, held, may)
 	if err != nil {
 		return nil, err
 	}
 	reachBefore, err := placementReach(ctx, tx, kind, ownerID)
 	if err != nil {
-		return nil, err
-	}
-	before, err := bindingAt(ctx, tx, kind, ownerID, true)
-	if err != nil && !errors.Is(err, ErrOutpostBindingNotFound) {
 		return nil, err
 	}
 	comp, loc := bindingArc(kind, ownerID)

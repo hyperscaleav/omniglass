@@ -24,10 +24,11 @@ type Facts struct {
 	Coverage Coverage `json:"coverage"`
 }
 
-// Family is one Go device family: one wire API, its models the rows of its
-// table.
+// Family is one simulated device family, a Go family or a profile: one wire
+// API, its models the rows of its table.
 type Family struct {
-	// Package is the family's directory under sim/component.
+	// Package is where the family is written: its directory under sim/component,
+	// or its profile's file under internal/labcatalog/profiles.
 	Package string `json:"package"`
 	// Name is the family's id, the profile name a fleet snapshot carries.
 	Name         string     `json:"name"`
@@ -135,13 +136,13 @@ func Of() (Facts, error) {
 		byID[p.ID] = product{p.DriverID, p.ComponentType}
 	}
 
-	fams, dirs := component.Families(), component.Dirs()
-	if len(fams) != len(dirs) {
-		return Facts{}, fmt.Errorf("simfacts: %d families but %d directories: run make gen", len(fams), len(dirs))
+	fams, sources := component.Families(), component.Sources()
+	if len(fams) != len(sources) {
+		return Facts{}, fmt.Errorf("simfacts: %d families but %d sources: run make gen", len(fams), len(sources))
 	}
 	var out Facts
 	for i, s := range fams {
-		out.Families = append(out.Families, familyOf(s, dirs[i], func(id string) (string, string) {
+		out.Families = append(out.Families, familyOf(s, sources[i], func(id string) (string, string) {
 			p := byID[id]
 			return p.driver, p.componentType
 		}))
@@ -153,9 +154,9 @@ func Of() (Facts, error) {
 	return out, nil
 }
 
-func familyOf(s spec.Spec, dir string, seeded func(product string) (driver, componentType string)) Family {
+func familyOf(s spec.Spec, source string, seeded func(product string) (driver, componentType string)) Family {
 	f := Family{
-		Package: dir, Name: s.Name, Manufacturer: s.Identity.Manufacturer,
+		Package: source, Name: s.Name, Manufacturer: s.Identity.Manufacturer,
 		DeviceType: s.Identity.ComponentType, Summary: s.Identity.Summary,
 		Interfaces: []Face{}, Models: []Model{}, PowerSource: s.Outlets != nil,
 	}

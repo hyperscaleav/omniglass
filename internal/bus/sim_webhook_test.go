@@ -72,7 +72,7 @@ func TestSimlistCarriesAWebhookSubscriptionToTheSimulatorAlone(t *testing.T) {
 			Inputs: map[string]string{"signing-key": "signing-" + name}, SecretRead: all, SecretBind: all, CanAdmin: true}, all); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &comp, Outpost: &outpost,
+		if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 			Params: []byte(`{"target":"` + target + `"}`)}, all); err != nil {
 			t.Fatal(err)
 		}

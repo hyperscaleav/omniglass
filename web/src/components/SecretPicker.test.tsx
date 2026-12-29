@@ -11,7 +11,7 @@ import { serve } from "../testing/server";
 // the input's kind, chosen by name, and a missing one created in place with
 // its kind already set.
 
-const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 const secrets = [
   { id: uuidFor("s-sim"), name: "sim-community", label: "Sim community", secret_type: "snmp-community", owner_kind: "platform", fields: [] },
   { id: uuidFor("s-login"), name: "kestrel-login", secret_type: "http-basic", owner_kind: "platform", fields: [] },

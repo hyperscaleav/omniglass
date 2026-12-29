@@ -1,0 +1,59 @@
+package storage_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+)
+
+// TestAPlainOutletOnSettlesOnTheNextCompleteRead (#4176): outlet 2 was last
+// read on, and a property is stored only when it changes, so the next walk
+// writes nothing for an on sent to it. The complete read after issue settles
+// it, without waiting out the window.
+func TestAPlainOutletOnSettlesOnTheNextCompleteRead(t *testing.T) {
+	t.Parallel()
+	r := newGateRig(t)
+	before := time.Now().Add(-time.Hour)
+	r.confirm(t, "2", before)
+	r.observe(t, "2", "on", before)
+
+	id, issued := r.issue(t, "set-outlet", `{"outlet": 2, "state": "on"}`, 20*time.Second)
+	if status, reason := r.status(t, "set-outlet", "2", id); status != "issued" {
+		t.Fatalf("on sent to an outlet last read on, no read since: status %s (%s), want still issued", status, reason)
+	}
+	r.confirm(t, "2", issued.Add(5*time.Second))
+	// The sweep judges it: a complete read that changed nothing wakes nothing.
+	if err := r.gw.SweepCommandSettlements(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var status, reason string
+	if err := connectDSN(t, r.dsn).QueryRow(context.Background(),
+		`select status, coalesce(reason, '') from command where id = $1`, id).Scan(&status, &reason); err != nil {
+		t.Fatal(err)
+	}
+	if status != "settled" {
+		t.Fatalf("on sent to an outlet last read on, a complete read after issue: status %s (%s), want settled inside the window", status, reason)
+	}
+}
+
+// TestAPlainOutletCommandWithNoReadAfterItTimesOut (#4176): a power strip
+// that stopped answering leaves the old matching reading behind. A plain on
+// or off with no complete read since it was sent times out, never settles.
+func TestAPlainOutletCommandWithNoReadAfterItTimesOut(t *testing.T) {
+	t.Parallel()
+	for _, state := range []string{"on", "off"} {
+		t.Run(state, func(t *testing.T) {
+			t.Parallel()
+			r := newGateRig(t)
+			before := time.Now().Add(-time.Hour)
+			r.confirm(t, "2", before)
+			r.observe(t, "2", state, before)
+
+			id, _ := r.issue(t, "set-outlet", `{"outlet": 2, "state": "`+state+`"}`, 100*time.Second)
+			if status, reason := r.status(t, "set-outlet", "2", id); status != "timed-out" || !strings.Contains(reason, "not confirmed by a complete read") {
+				t.Fatalf("%s with no read after it, past its window: %s (%s), want timed out saying no complete read confirmed it", state, status, reason)
+			}
+		})
+	}
+}

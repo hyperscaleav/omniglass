@@ -69,7 +69,7 @@ func rederiveFixture(t *testing.T) (context.Context, *storage.PG, *pgx.Conn, *st
 	}
 	comp, drv, outpost := "panel-r", "newtron-panel-nvp", "edge-r"
 	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-		Driver: &drv, Component: &comp, Outpost: &outpost,
+		Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.20.4.60"}, SecretRead: all, SecretBind: all, CanAdmin: true,
 	}, all)
 	if err != nil {
@@ -231,7 +231,7 @@ func TestDriverUpdateRederivesAttachedEndpoints(t *testing.T) {
 	}
 	comp, name, outpost := "panel-u", "panel-proto", "edge-u"
 	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-		Driver: &name, Component: &comp, Outpost: &outpost,
+		Driver: &name, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.20.4.61"}, SecretRead: all, SecretBind: all, CanAdmin: true,
 	}, all)
 	if err != nil {
@@ -355,7 +355,7 @@ func attachRace(ctx context.Context, gw *storage.PG) (*storage.Endpoint, error) 
 	all := scope.Set{All: true}
 	comp, name, outpost := "panel-x", "panel-race", "edge-x"
 	return gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
-		Driver: &name, Component: &comp, Outpost: &outpost,
+		Driver: &name, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "10.20.4.80"}, SecretRead: all, SecretBind: all, CanAdmin: true,
 	}, all)
 }

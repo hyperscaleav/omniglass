@@ -54,7 +54,7 @@ func TestSimAddressClaim(t *testing.T) {
 		}
 	}
 	attach := func(comp, host string) error {
-		_, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost,
+		_, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 			Inputs: map[string]string{"host": host}}, all)
 		return err
 	}
@@ -113,7 +113,7 @@ func TestSimAddressClaim(t *testing.T) {
 		return err
 	}
 	mover := "mover"
-	moved, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &mover, Outpost: &outpost,
+	moved, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &mover, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Inputs: map[string]string{"host": "127.60.0.30"}}, all)
 	if err != nil {
 		t.Fatalf("attach to a second free address: %v", err)
@@ -135,7 +135,7 @@ func TestSimAddressClaim(t *testing.T) {
 	}
 	// A probe aimed at a simulated device is an alias, not a claim (#2461).
 	probe := "prober"
-	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &probe, Outpost: &outpost,
+	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &probe, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Params: []byte(`{"target":"127.60.0.10:8080"}`)}, all); err != nil {
 		t.Fatalf("probe aimed at a simulated device: %v", err)
 	}
@@ -192,14 +192,14 @@ func TestSimAddressClaimFollowsTheEffectivePlacement(t *testing.T) {
 	// Binding the platform to edge would put both on edge at one address, so
 	// the binding is refused (#3514) until the second one is gone.
 	edge := "edge"
-	if _, err := gw.SetOutpostBinding(ctx, "", "platform", "", &edge, all, all, true, allSecrets); !errors.Is(err, storage.ErrSimAddressTaken) {
+	if _, err := gw.SetOutpostBinding(ctx, "", "platform", "", &edge, storage.AnyOutpost, all, all, true, allSecrets); !errors.Is(err, storage.ErrSimAddressTaken) {
 		t.Fatalf("a platform binding that puts two endpoints on one address: err = %v, want ErrSimAddressTaken", err)
 	}
 	if err := gw.DeleteEndpoint(ctx, "", "two/"+two.Name, all, all); err != nil {
 		t.Fatal(err)
 	}
 	// Bind the platform to edge. A new attach with no outpost lands on edge.
-	if _, err := gw.SetOutpostBinding(ctx, "", "platform", "", &edge, all, all, true, allSecrets); err != nil {
+	if _, err := gw.SetOutpostBinding(ctx, "", "platform", "", &edge, storage.AnyOutpost, all, all, true, allSecrets); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := attach("three", "127.60.0.8"); err != nil {
@@ -272,7 +272,7 @@ func TestAPlacementWriteClaimsTheSimAddressesItMoves(t *testing.T) {
 	}
 	attach := func(component string, pin *string) *storage.Endpoint {
 		t.Helper()
-		ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: strptr(drv), Component: &component, Outpost: pin,
+		ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: strptr(drv), Component: &component, Outpost: pin, Choice: storage.AnyOutpost,
 			Inputs: map[string]string{"host": addr}}, all)
 		if err != nil {
 			t.Fatalf("attach on %s: %v", component, err)
@@ -280,7 +280,7 @@ func TestAPlacementWriteClaimsTheSimAddressesItMoves(t *testing.T) {
 		return ep
 	}
 	bind := func(kind, owner string, outpost *string) error {
-		_, err := gw.SetOutpostBinding(ctx, "", kind, owner, outpost, all, all, true, allSecrets)
+		_, err := gw.SetOutpostBinding(ctx, "", kind, owner, outpost, storage.AnyOutpost, all, all, true, allSecrets)
 		return err
 	}
 	taken := func(what string, err error) {
@@ -363,7 +363,7 @@ func TestAPlacementWriteClaimsTheSimAddressesItMoves(t *testing.T) {
 	if err := bind("component", "pinned", &edgeA); err != nil {
 		t.Fatalf("a binding over a pinned endpoint moves nothing: %v", err)
 	}
-	_, err = gw.UpdateEndpoint(ctx, "", "pinned/"+pinned.Name, storage.EndpointPatch{Outpost: strptr("")}, all, all)
+	_, err = gw.UpdateEndpoint(ctx, "", "pinned/"+pinned.Name, storage.EndpointPatch{Outpost: strptr(""), Choice: storage.AnyOutpost}, all, all)
 	taken("clearing a pin onto a held address", err)
 }
 

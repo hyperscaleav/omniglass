@@ -24,7 +24,7 @@ const (
 	// after020 is the first migration 0.2.0 did not have.
 	after020 = "20261211170000"
 	// metricSeriesDoubtVersion is the migration under test.
-	metricSeriesDoubtVersion = "20261228193846"
+	metricSeriesDoubtVersion = "20261229031935"
 )
 
 // install020 is an install on 0.2.0: a service, svc, and the things it reports on.

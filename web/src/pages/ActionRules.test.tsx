@@ -1,3 +1,4 @@
+import { revalidate as refetch } from "@solidjs/router";
 import { uuidFor } from "../lib/testids";
 import { describe, it, expect, afterEach } from "vitest";
 import { screen, waitFor, fireEvent, within, renderRoutes } from "../testing/render";
@@ -195,5 +196,37 @@ describe("ActionRules", () => {
     await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(save);
     expect((await screen.findByTestId("action-rule-when-refused")).textContent).toBe("Line 1, column 1: unknown name sevrity");
+  });
+});
+
+describe("saving an action rule (#4182)", () => {
+  async function editing() {
+    const server = await mount(admin, [], { "PATCH /action-rules/local/page-ops": pageOps });
+    fireEvent.click(within(await openBlade("Page ops")).getByText("Edit"));
+    const label = await screen.findByPlaceholderText("Page ops");
+    const save = async () => {
+      const button = screen.getByRole("button", { name: /Save action rule/ }) as HTMLButtonElement;
+      await waitFor(() => expect(button.disabled).toBe(false));
+      fireEvent.click(button);
+      await server.settle();
+    };
+    const sent = () => server.calls.filter((c) => c.method === "PATCH").map((c) => c.body);
+    return { server, label, save, sent };
+  }
+
+  it("sends nothing when nothing changed", async () => {
+    const f = await editing();
+    await f.save();
+    expect(f.sent()).toEqual([]);
+  });
+
+  it("leaves what someone else changed", async () => {
+    const f = await editing();
+    f.server.set("/action-rules", { action_rules: [{ ...pageOps, enabled: false, opt_out_allowed: true }, quiet, shipped] });
+    refetch();
+    await f.server.settle();
+    fireEvent.input(f.label, { target: { value: "Mine" } });
+    await f.save();
+    expect(f.sent()).toEqual([{ label: "Mine" }]);
   });
 });

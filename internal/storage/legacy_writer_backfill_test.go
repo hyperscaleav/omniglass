@@ -76,7 +76,7 @@ const metricTrendFirstLastFile = "20261204202502_metric_trend_first_last_ts.sql"
 const metricSeriesRecordFile = "20261223183001_metric_series_names_its_record.sql"
 
 // metricSeriesDoubtFile takes back the ones the upgrade could not know (#4186).
-const metricSeriesDoubtFile = "20261228193846_metric_series_drops_a_doubtful_record.sql"
+const metricSeriesDoubtFile = "20261229031935_metric_series_drops_a_doubtful_record.sql"
 
 // belowNarrowMetric stands a fixture's database just below the narrow metric
 // lane (#1275): the backfill is frozen at the wide metric table it ran

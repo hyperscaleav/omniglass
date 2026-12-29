@@ -12,6 +12,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/db"
 	"github.com/hyperscaleav/omniglass/internal/migrate"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
@@ -262,11 +263,11 @@ func TestAMovedRelationshipSaysHowItWasMade(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(gw.Close)
-	rows, err := gw.ListAuditLog(context.Background(), storage.AuditFilter{Resource: "identity_binding", Limit: 5})
+	rows, err := gw.ListAuditLog(context.Background(), storage.AuditFilter{Resource: "identity_binding", Limit: 5}, scope.Set{All: true})
 	if err != nil || len(rows) != 5 || rows[0].Resource != "identity_binding" || rows[0].CurrentResource != "identity_binding" || rows[0].ActorName != "olga" {
 		t.Errorf("the audit trail read by identity_binding = %+v (%v), want the bindings' rows under their own name, naming who wrote them", rows, err)
 	}
-	if rows, err := gw.ListAuditLog(context.Background(), storage.AuditFilter{Resource: "relationship", Limit: 5}); err != nil || len(rows) != 0 {
+	if rows, err := gw.ListAuditLog(context.Background(), storage.AuditFilter{Resource: "relationship", Limit: 5}, scope.Set{All: true}); err != nil || len(rows) != 0 {
 		t.Errorf("the audit trail read by relationship = %+v (%v), want no binding's row", rows, err)
 	}
 }

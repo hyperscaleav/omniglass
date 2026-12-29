@@ -247,13 +247,14 @@ polls:
 That lands `link-state` at `Gi1/0/1`, `Gi1/0/2` and so on, the endpoint in `source`. The lab's
 `gantry-poe-snmp` reads a PoE switch's ports this way (#2892): its `ports` poll walks ifName,
 ifOperStatus and ifHighSpeed beside the vendor's per-port PoE draw and error columns, joined by the
-port's index, so every port lands as `link-state`, `link-speed`, `port-poe-power` and
-`port-error-count` at its ifName (`ge1` to `ge48`), and the 8-, 24- and 48-port models share the one
+port's index, so every port lands as `link-state`, `link-speed`, `port-poe-power`,
+`port-error-count` and `poe-state` (whether the port is set to give power, #4168) at its ifName (`ge1` to `ge48`), and the 8-, 24- and 48-port models share the one
 driver. ifName is the name column because it is the one an agent keeps unique: ifDescr repeats across
 vendors' ports and ifAlias is operator text. With no
 `instance`, a row is named by its OID index (`10101`). The lab's `ferrite-pdu-snmp` reads a PDU's
 outlets this way with no `instance`: its `outlets` poll walks the state column
-(`1.3.6.1.4.1.55560.2.1.2`), so each outlet lands as `outlet-state` at its outlet number, which is
+(`1.3.6.1.4.1.55560.2.1.2`) and the current column (`.3`, #4168), so each outlet lands as `outlet-state`
+and `outlet-current` (in amperes) at its outlet number, which is
 physical, where the outlet's name is operator text and would rename the row. A walk stops at the end of each column, at its
 row cap (`max_rows`, 10,000 by default and 100,000 at most) or at the poll's timeout, and says which
 rows exist only when it read every column to its end: past the cap it lands the rows it read and a

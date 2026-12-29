@@ -99,5 +99,6 @@ refs: [3820, 3624, 3739, 3760, 3778, 3889, 3773, 3840, 3879, 3987, 1282, 2865]
     hand a value to the wrong thing at the next purge.
   - Refusing to delete a service that has history, or copying it out first.
 - **Consequences:** a record's parts are not told apart beyond their instance
-  ([#3840](https://github.com/hyperscaleav/omniglass/issues/3840)). How long a record nobody linked is kept is
-  not a setting yet ([#3773](https://github.com/hyperscaleav/omniglass/issues/3773)).
+  ([#3840](https://github.com/hyperscaleav/omniglass/issues/3840)). How long a record stays on
+  the unmatched list is a setting of its own, seven days by default. The architect ruled on 2026-12-28 that the
+  history keeps the windows in point 10 ([#3773](https://github.com/hyperscaleav/omniglass/issues/3773)).

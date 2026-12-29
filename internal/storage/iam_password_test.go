@@ -137,7 +137,7 @@ func TestSetUserPassword(t *testing.T) {
 	}
 
 	// The reset is audited with the admin (root) as the actor, not alice.
-	entries, err := gw.ListAuditLog(ctx, storage.AuditFilter{Limit: 500})
+	entries, err := gw.ListAuditLog(ctx, storage.AuditFilter{Limit: 500}, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("list audit: %v", err)
 	}
