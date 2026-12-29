@@ -1,0 +1,26 @@
+title: An emptied value says what to type
+description: Empty a number variable, press Save, and read what the value must be.
+setup:
+  - post: /variables
+    body: { name: retry-limit, label: Retry limit, value_type: int, owner_kind: platform, value: 30 }
+  - post: /variables
+    body: { name: poll-options, label: Poll options, value_type: json, owner_kind: platform, value: { every: 30 } }
+steps:
+  - goto: /variables
+    caption: Variables hold settings. Retry limit is a whole number.
+  - click: 'text=Retry limit'
+    caption: Open the variable.
+  - click: { role: button, name: Edit }
+    caption: Press Edit.
+  - click: 'input[type=number]'
+    caption: Empty the value.
+  - press: Control+a
+    caption: Select what is there.
+  - press: Backspace
+    caption: And take it out.
+  - click: { role: button, name: Save }
+    caption: Save. It used to just say it failed.
+  - wait: { text: 'Type a whole number, like 30.' }
+    caption: It now says what to type.
+    hold: 2500
+    poster: true
