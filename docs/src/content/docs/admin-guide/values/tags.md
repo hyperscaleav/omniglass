@@ -26,6 +26,8 @@ carry none at the end.
   governance fields (applies_to, propagates); the **name** is fixed, and a tag carries no rename (only a
   component, system, location, and user group have one). **Delete** (with `tag:delete`)
   removes the key and, with it, every binding across the fleet, behind a confirm.
+  **New**, **Edit** and **Delete** show only to someone whose grant covers
+  [everything](/admin-guide/catalog/#who-may-change-a-list), since every location uses the same keys.
 
 Minting a **key** is admin-gated here; **setting a value** on a key is the ordinary entity write. Open a
 component, system, or location, and its detail blade carries a **Tags** panel: type a key (the picker

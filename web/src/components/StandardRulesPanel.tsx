@@ -199,6 +199,8 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
   // blade's edit mode. Overrides and binds on the standard are the effective
   // rules' own, offered where the server's read says the caller may.
   const canAuthor = () => bladeEditing() && !props.official && can(me.data, "standard", "update") && can(me.data, "rule", "update");
+  // The new rule's binding reaches every system built to the standard.
+  const canAdd = () => canAuthor() && can(me.data, "rule", "create") && canFleet(me.data, "system", "update");
 
   // The rule being edited, by namespace and name.
   const [editing, setEditing] = createSignal<string | null>(null);
@@ -290,7 +292,7 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
         )}
         footer={(kind) => (
           <Show when={kind === "system-event"}>
-            <Show when={canAuthor()}>
+            <Show when={canAdd()}>
               <RuleAddRow std={std()} onWritten={refresh} />
             </Show>
             <Preview />

@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { CATALOG_GROUPS, FORKABLE_LOCK, OFFICIAL_LOCK, entryActive, entryCount, entryHref, catalogLock, catalogOrigin, visibleGroups } from "./catalog";
-import { type Me } from "./auth";
 import { routeTokens } from "./nav";
 
 const entry = (header: string, label: string) =>
@@ -80,73 +79,29 @@ describe("shell route nesting", () => {
   });
 });
 
-// catalogLock is the catalog blades' one read-only verdict, the value the edit
-// slot's `locked` binding carries. Three arms: an official row returns the one
-// string (both buttons greyed, everyone, owner included); a custom row returns a
-// per-side object, each side null when the caller holds that verb and otherwise
-// naming exactly the permission that would unlock THAT button (so a delete-only
-// caller keeps a live Delete beside a greyed Edit, and a greyed Delete never
-// claims update would unlock it); both verbs held collapses to null (no lock).
+// catalogLock is the footer note of a shipped row, and only that: what a caller may
+// not use is not drawn, so it never names a permission.
 describe("catalogLock", () => {
-  const owner: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
-  const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username: "v" }, permissions: ["*:read"], grants: [] };
-  const deleteOnly: Me = { user: { id: "u-del", kind: "person" }, person: { username: "d" }, permissions: ["*:read", "vendor:delete"], grants: [] };
-  const updateOnly: Me = { user: { id: "u-upd", kind: "person" }, person: { username: "u" }, permissions: ["*:read", "vendor:update"], grants: [] };
-
-  it("locks an official row with the official sentence, for the owner too", () => {
-    expect(catalogLock({ official: true }, owner, "vendor")).toBe(OFFICIAL_LOCK);
-    expect(catalogLock({ official: true }, viewer, "vendor")).toBe(OFFICIAL_LOCK);
+  it("notes an official row", () => {
+    expect(catalogLock({ official: true })).toBe(OFFICIAL_LOCK);
   });
 
-  it("locks both sides for a caller holding neither verb, each side naming its own permission", () => {
-    expect(catalogLock({ official: false }, viewer, "vendor")).toEqual({
-      edit: "Requires vendor:update",
-      delete: "Requires vendor:delete",
-    });
+  it("leaves a row the operator made, a row with no official flag and an unresolved row alone", () => {
+    expect(catalogLock({ official: false })).toBeNull();
+    expect(catalogLock({})).toBeNull();
+    expect(catalogLock(undefined)).toBeNull();
   });
 
-  it("greys only Edit for a delete-only caller, keeping Delete live", () => {
-    expect(catalogLock({ official: false }, deleteOnly, "vendor")).toEqual({
-      edit: "Requires vendor:update",
-      delete: null,
-    });
+  // A catalog that has adopted the fork (#655, ADR-0095): an edit on a shipped row
+  // saves the operator's own version, so Edit stays live for a caller who may.
+  it("says an edit saves as your own version only to a caller who may make one", () => {
+    expect(catalogLock({ official: true }, true)).toEqual({ edit: null, delete: FORKABLE_LOCK });
+    expect(catalogLock({ official: true }, false)).toBe(OFFICIAL_LOCK);
   });
 
-  it("greys only Delete for an update-only caller, keeping Edit live", () => {
-    expect(catalogLock({ official: false }, updateOnly, "vendor")).toEqual({
-      edit: null,
-      delete: "Requires vendor:delete",
-    });
-  });
-
-  it("returns null (no lock) for a caller holding both verbs", () => {
-    expect(catalogLock({ official: false }, owner, "vendor")).toBeNull();
-  });
-
-  it("locks nothing while the row has not resolved", () => {
-    expect(catalogLock(undefined, viewer, "vendor")).toBeNull();
-  });
-
-  // A catalog that has adopted the fork (#655, ADR-0095) opts in with
-  // forkable. Edit stops being flatly locked on a shipped row, because an edit
-  // there forks rather than writes, and is judged on update like any other row.
-  // Delete keeps the official sentence while the row is pristine (a shipped row
-  // is never deleted and there is nothing yet to discard) and unlocks once the
-  // row is forked, where the page puts Restore in that slot.
-  it("opens Edit on a shipped row for a fork-adopting catalog, judged on update", () => {
-    expect(catalogLock({ official: true }, owner, "component_type", { forkable: true }))
-      .toEqual({ edit: null, delete: FORKABLE_LOCK });
-    expect(catalogLock({ official: true }, viewer, "component_type", { forkable: true }))
-      .toEqual({ edit: "Requires component_type:update", delete: FORKABLE_LOCK });
-  });
-
-  it("unlocks the destructive slot on a forked shipped row, for Restore", () => {
-    expect(catalogLock({ official: true, forked: true }, owner, "component_type", { forkable: true }))
-      .toEqual({ edit: null, delete: null });
-  });
-
-  it("leaves a catalog that has not adopted the fork flatly locked, forked flag or not", () => {
-    expect(catalogLock({ official: true, forked: true }, owner, "vendor")).toBe(OFFICIAL_LOCK);
+  it("has no note on a shipped row the operator has changed, where Restore sits", () => {
+    expect(catalogLock({ official: true, forked: true }, true)).toBeNull();
+    expect(catalogLock({ official: true, forked: true }, false)).toBeNull();
   });
 
   // The three-state origin a fork-adopting catalog shows.
@@ -154,13 +109,5 @@ describe("catalogLock", () => {
     expect(catalogOrigin({ official: true, forked: false })).toBe("shipped");
     expect(catalogOrigin({ official: true, forked: true })).toBe("overridden");
     expect(catalogOrigin({ official: false, forked: false })).toBe("yours");
-  });
-
-  it("treats a row without an official flag (a tag) on the permission arm alone", () => {
-    expect(catalogLock({}, viewer, "tag")).toEqual({
-      edit: "Requires tag:update",
-      delete: "Requires tag:delete",
-    });
-    expect(catalogLock({}, owner, "tag")).toBeNull();
   });
 });
