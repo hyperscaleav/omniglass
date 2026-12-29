@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/docker-mirror
@@ -61,7 +61,12 @@ jobs:
           . web/e2e/lib/lab.sh
           lab_init oge2e
           STACK_SCENARIO=empty lab_up
-          lab_pw node_modules/.bin/playwright test e2e/sign-in-over-page.spec.ts --repeat-each=60 --workers=3 --max-failures=4 --trace retain-on-failure
+          rc=0
+          for i in 1 2 3 4 5 6; do
+            echo "=== suite pass $i"
+            lab_pw node_modules/.bin/playwright test || rc=1
+          done
+          exit $rc
           SH
           cp "$RUNNER_TEMP/repeat.sh" web/e2e/tmp-repeat.sh  # lab.sh finds the repo from its own path
           bash web/e2e/tmp-repeat.sh
