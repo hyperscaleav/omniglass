@@ -35,7 +35,9 @@ two narrow, hard hunts, such as access rules or several servers at once. Each fi
   how the same thing works on a sibling page. "I would have done it differently" is not a bug;
 - at most 10 bugs, worst first. Data that is lost or wrong beats a crash, and a crash beats friction;
 - what was tried and held, in one list, so the next wave does not repeat it;
-- a security finding goes in the report only, marked as one.
+- a security finding goes in the report only, marked as one;
+- when a race passes on the build under test, run the same script on `main`. If it passes there too,
+  the script misses the race: make it harder before you call the fix good.
 
 **The upgrade lab** starts on an older release, holds data, and moves to this tree's build:
 
@@ -71,7 +73,14 @@ Run the builders as `/sweep-bugs` does: about five at a time, test first, each p
 before it is called ready. Cap a wave at about 10 pull requests: review time is the real limit. Take
 the worst bugs first and leave the rest filed.
 
+Say in each brief which sibling pages and routes are in scope. A builder told only about one page
+fixes one page, and the finder then finds the next. When a fix comes back for a third shape of the
+same fault, stop adding shapes: change the rule behind them, or add a test that walks every place.
+
 ### 4. Prove
+
+A review that says Ship is not proof. In the first wave, 9 of 14 fixes passed review the first time,
+and the finders then broke 4 of those 9.
 
 Before a pull request is called ready, send the finder that found the bug back to it, on a lab built
 from the pull request's head:
@@ -83,11 +92,23 @@ from the pull request's head:
 A break that the fix should have covered goes back to the builder. A different bug is a new finding
 and does not hold the pull request. Write the result in the pull request's folded details.
 
+Send the finder back again after each fix, until nothing it should have covered breaks. Then try the
+branch merged with today's `main` and with the other ready pull requests. A branch can pass alone and
+fail once `main` moves: three did in the first wave.
+
 ### 5. Learn
 
 For every real bug, ask why no test caught it, and add the thing that would have: a test, a check, or
 a mission. Then open one small pull request that puts the wave's lessons into this skill, `/explore`
 or `/sweep-bugs`.
+
+What the tests had missed in the first wave, so look here first when you write one:
+
+- **two people at once**: two editors on one thing, where the second save undoes the first;
+- **a later step that fails**: part of a save is stored, and the next try fails on that part;
+- **the page reads again while someone types** or has changes not saved yet;
+- **a role between the two ends**: tests used the owner and a viewer, never an admin of one place;
+- **the answer that is lost**: the server did the work, and the person never hears.
 
 ## What each wave counts
 
