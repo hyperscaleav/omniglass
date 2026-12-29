@@ -186,6 +186,47 @@ func TestQueryCostOfAnOutageTakingInAlarmsThatWereRoots(t *testing.T) {
 	})
 }
 
+// One component behind a switch stops answering. What finding its cause reads
+// does not grow with the connections of everything else on the switch.
+func TestQueryCostOfOneAlarmAmongManyConnections(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name: "find the cause of one alarm among many connections",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'core', (select id from product limit 1)`)
+			db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+			db.Exec(t, networkLinksSQL(`from component c join component u on u.name = 'core' where c.name like 'leaf-%'`))
+			db.Exec(t, unreachableSQL, `core`)
+			db.Exec(t, unreachableSQL, `leaf-1`)
+			db.Exec(t, `analyze`)
+			var leaf string
+			if err := db.Conn.QueryRow(ctx, `select a.id::text from alarm a join component c on c.id = a.component_id where c.name = 'leaf-1'`).Scan(&leaf); err != nil {
+				t.Fatal(err)
+			}
+			return func() error { return gw.ExportRootRound(ctx, leaf) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var rooted int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from alarm where root_alarm_id is not null`).Scan(&rooted); err != nil {
+				t.Fatal(err)
+			}
+			if rooted != 1 {
+				t.Errorf("%d alarms have a cause, want one", rooted)
+			}
+		},
+	})
+	for sql, large := range r.Large.Costs {
+		if small := r.Small.Costs[sql]; large.Pages > 2*small.Pages+20 {
+			t.Errorf("it read %d pages among %d connections and %d among %d, want no growth: %s", small.Pages, r.Small.Items, large.Pages, r.Large.Items, sql)
+		}
+	}
+}
+
 // An access switch's alarm waits to be sent, with a fleet of quiet alarms under
 // it, while the core switch above it is out (#3741): its delivery puts it under
 // the core's, and marks the ones under it for the sweep. They are not locked.

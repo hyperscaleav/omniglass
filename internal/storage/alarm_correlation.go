@@ -66,7 +66,8 @@ var linkInstanceSQL = `(case when k.key = '` + PortLinkKey + `' and a.dedup_key 
 // alone: longer than correlate.NoticeGap before the oldest alarm the raise could pass
 // on (earliest: the raise itself, those above it, and the roots they name).
 // Then the edges above the raised and adoptable alarms' components (the union
-// keeps a cycle finite), and the open alarms a cause names on a component
+// keeps a cycle finite; the causes of one value are merged first, so each
+// component's edges are looked up once), and the open alarms a cause names on a component
 // there: the value its rule reads, whether its level takes its component out,
 // its port when it is a port's link alarm, and its own root while that root is
 // still open and it is unpromoted (a root cleared or gone passes nothing on,
@@ -118,7 +119,8 @@ var roundInputsSQL = `
 		join connection_edge d on d.dependent_component_id = up.id and d.protocol = any(c.protocols)
 	)
 	select distinct false, d.dependent_component_id::text, d.provider_component_id::text, d.protocol, coalesce(d.provider_port, ''), null::timestamptz, false, '', false, '', '', null::timestamptz, ''
-	from up join cause c on c.causes = up.key join connection_edge d on d.dependent_component_id = up.id and d.protocol = any(c.protocols)
+	from up join (select causes, array_agg(distinct p) as protocols from cause, unnest(protocols) as p group by causes) c on c.causes = up.key
+	join connection_edge d on d.dependent_component_id = up.id and d.protocol = any(c.protocols)
 	union all
 	select true, a.id::text, a.component_id::text, ` + linkInstanceSQL + `, '', a.raised_at, l.health_effect = 'outage',
 		case when r.cleared_at is null and a.promoted_at is null then coalesce(r.id::text, '') else '' end,
