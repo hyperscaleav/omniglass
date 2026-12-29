@@ -115,7 +115,7 @@ var secretUserOutpostsSQL = `
 	select pl.outpost_id, e.transport from endpoint e ` + placementForSQL("e", "pl", `select id from hit`) + `
 	where e.id in (select id from hit)`
 
-// pathEdgeOutpostsSQL selects the outposts whose worklist carries the path edge
+// pathEdgeOutpostsSQL selects the outposts whose worklist carries the network link
 // from component $2 to upstream $3: those where both have an in-band endpoint,
 // the join OutpostWorklist's path upstreams make.
 var pathEdgeOutpostsSQL = `

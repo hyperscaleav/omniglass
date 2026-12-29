@@ -8,6 +8,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -45,7 +46,7 @@ func TestTwoWritersCannotCloseALoopBetweenThem(t *testing.T) {
 	t.Parallel()
 	r := newConnRig(t, "a", "b")
 	link := func(from, to string) storage.ExportConnection {
-		return storage.ExportConnection{Kind: connection.KindNetworkLink, From: r.ids[from], To: r.ids[to], Source: "hand"}
+		return storage.ExportConnection{Kind: connection.KindNetworkLink, From: r.ids[from], To: r.ids[to], By: "hand"}
 	}
 	second := make(chan error, 1)
 	first := link("a", "b")
@@ -62,8 +63,8 @@ func TestTwoWritersCannotCloseALoopBetweenThem(t *testing.T) {
 	if t.Failed() {
 		return
 	}
-	if err := <-second; !errors.Is(err, storage.ErrDependencyCycle) {
-		t.Errorf("the second writer = %v, want ErrDependencyCycle", err)
+	if err := <-second; !errors.Is(err, storage.ErrConnectionLoop) {
+		t.Errorf("the second writer = %v, want ErrConnectionLoop", err)
 	}
 	same(t, "connections", r.live(t), "a>b network-link > hand")
 }
@@ -74,7 +75,7 @@ func TestTwoWritersCannotCloseALoopBetweenThem(t *testing.T) {
 func TestAcceptingAMoveWhileItsComponentIsDeletedRunsAgain(t *testing.T) {
 	t.Parallel()
 	r := newConnRig(t, "sw", "cam")
-	if err := r.create("cam", storage.ComponentDependencySpec{Upstream: "sw", Kind: "path", Port: "ge1"}); err != nil {
+	if err := r.create("cam", storagetest.Link{Upstream: "sw", Kind: connection.KindNetworkLink, Port: "ge1"}); err != nil {
 		t.Fatal(err)
 	}
 	proposal := scalar(t, r.conn, `insert into dependency_proposal (component_id, upstream_id, kind, outlet, port, source, evidence, proposed_at, observed_at)
@@ -90,7 +91,7 @@ func TestAcceptingAMoveWhileItsComponentIsDeletedRunsAgain(t *testing.T) {
 	}
 	accepted, deleted := make(chan error, 1), make(chan error, 1)
 	go func() {
-		_, _, err := r.gw.AcceptDependencyProposal(r.ctx, r.actor, proposal, r.all, r.all)
+		_, _, err := r.gw.AcceptDependencyProposal(r.ctx, r.actor, proposal, storagetest.LinkScopes(r.all))
 		accepted <- err
 	}()
 	waitForLock(t, r.conn, 1, accepted)

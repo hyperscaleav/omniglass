@@ -10,8 +10,10 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/querycount"
 )
 
@@ -122,7 +124,7 @@ func newCountedComponentRig(t *testing.T, rooms int) *countedComponentRig {
 		if err := f.gw.AssignSlot(ctx, "", sys, "table-mic", comp, all, all, all, all); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.gw.CreateComponentDependency(ctx, "", comp, storage.ComponentDependencySpec{Upstream: "up-core", Kind: "path"}, all, all); err != nil {
+		if _, err := storagetest.Connect(ctx, f.gw, "", comp, storagetest.Link{Upstream: "up-core", Kind: connection.KindNetworkLink}, all); err != nil {
 			t.Fatal(err)
 		}
 	}

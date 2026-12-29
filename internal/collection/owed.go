@@ -73,9 +73,17 @@ func (o *owedAnswers) forget() {
 }
 
 // hold keeps the line for the ask when it may be an earlier one's, and reports
-// whether it did. An AnyLine or unshaped ask takes whatever comes, so it holds nothing.
-func hold(held *atomic.Pointer[heldAnswer], reply *driver.Reply, line string, claimed, owed bool, until time.Time) bool {
-	if !owed || reply == nil || reply.IsAny() {
+// whether it did. An AnyLine ask takes whatever comes, so it holds nothing.
+// Nor does an ask with no shape, which cannot tell one line from another: it
+// takes the line and the debt stays, since its own may still be coming.
+func (o *owedAnswers) hold(held *atomic.Pointer[heldAnswer], reply *driver.Reply, line string, claimed, owed bool, until time.Time) bool {
+	if !owed || reply.IsAny() {
+		return false
+	}
+	if reply == nil {
+		if !claimed {
+			o.add(nil, until)
+		}
 		return false
 	}
 	refused := !reply.Accepts(line)

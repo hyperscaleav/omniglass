@@ -6,7 +6,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
 // The shipped port-link rule (#2895, ADR-2895): a switch port going down
@@ -22,7 +24,7 @@ func TestTheShippedPortRuleRootsWhatIsPluggedIntoTheDownPort(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close(f.ctx) })
-	if _, err := f.gw.CreateComponentDependency(f.ctx, "", "speaker-1", storage.ComponentDependencySpec{Upstream: "switch-1", Kind: "path", Port: "ge2"}, f.all, f.all); err != nil {
+	if _, err := storagetest.Connect(f.ctx, f.gw, "", "speaker-1", storagetest.Link{Upstream: "switch-1", Kind: connection.KindNetworkLink, Port: "ge2"}, f.all); err != nil {
 		t.Fatal(err)
 	}
 	// Every alarm pages here, the port's Average one included.
@@ -124,7 +126,7 @@ func TestAPortRuleIsJudgedAgainWhenAnEdgeOnItsPortIsWritten(t *testing.T) {
 		}
 		return n
 	}
-	if _, err := f.gw.CreateComponentDependency(f.ctx, "", "speaker-1", storage.ComponentDependencySpec{Upstream: "switch-1", Kind: "path", Port: "ge2"}, f.all, f.all); err != nil {
+	if _, err := storagetest.Connect(f.ctx, f.gw, "", "speaker-1", storagetest.Link{Upstream: "switch-1", Kind: connection.KindNetworkLink, Port: "ge2"}, f.all); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := conn.Exec(f.ctx, `update component_event_rule_state set since = since - interval '20 seconds'`); err != nil {
@@ -136,7 +138,7 @@ func TestAPortRuleIsJudgedAgainWhenAnEdgeOnItsPortIsWritten(t *testing.T) {
 	if n := open(); n != 1 {
 		t.Fatalf("ge2, dark before speaker-1 was declared on it, holds %d port alarms after the sustain, want 1", n)
 	}
-	if err := f.gw.DeleteComponentDependency(f.ctx, "", "speaker-1", "path", "switch-1", f.all, f.all); err != nil {
+	if err := storagetest.Disconnect(f.ctx, f.gw, "", "speaker-1", connection.KindNetworkLink, "switch-1", f.all); err != nil {
 		t.Fatal(err)
 	}
 	if n := open(); n != 0 {
@@ -160,7 +162,7 @@ func TestAnApprovedMoveJudgesTheOldPortAgain(t *testing.T) {
 		Key: storage.PortLinkKey, Instance: "ge2", Value: "down", TS: time.Now().UTC()}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.CreateComponentDependency(f.ctx, "", "speaker-1", storage.ComponentDependencySpec{Upstream: "switch-1", Kind: "path", Port: "ge2"}, f.all, f.all); err != nil {
+	if _, err := storagetest.Connect(f.ctx, f.gw, "", "speaker-1", storagetest.Link{Upstream: "switch-1", Kind: connection.KindNetworkLink, Port: "ge2"}, f.all); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := conn.Exec(f.ctx, `update component_event_rule_state set since = since - interval '20 seconds'`); err != nil {
@@ -192,7 +194,7 @@ func TestAnApprovedMoveJudgesTheOldPortAgain(t *testing.T) {
 		f.comps["speaker-1"], f.comps["switch-1"]).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
-	if _, d, err := f.gw.AcceptDependencyProposal(f.ctx, "", id, f.all, f.all); err != nil || d.Port != "ge3" {
+	if _, d, err := f.gw.AcceptDependencyProposal(f.ctx, "", id, storagetest.LinkScopes(f.all)); err != nil || d.UpstreamInstance != "ge3" {
 		t.Fatalf("accept the move = %+v %v, want the edge on ge3", d, err)
 	}
 	if n := open(); n != 0 {

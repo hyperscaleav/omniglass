@@ -6,7 +6,7 @@ summary: "Accepted: a component declares what it depends on apart from where it 
 refs: [1648, 1651, 1652, 1653, 1654, 1655, 1656]
 ---
 
-- **Date:** 2026-11-09 | **Status:** Folded into [Core entities](/concepts/fleet/core-entities/) | **Pages:** [core entities](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits), [commands](/concepts/telemetry/commands/#the-hold-set-follows-dependency-edges), [collection](/concepts/collection/#endpoints-the-devices-apis-declared-once), [nodes](/architecture/nodes/#implicit-reachability)
+- **Date:** 2026-11-09 | **Status:** Folded into [Core entities](/concepts/fleet/core-entities/) | **Pages:** [core entities](/concepts/fleet/core-entities/#connections-and-hosts-what-a-component-needs), [commands](/concepts/telemetry/commands/#the-hold-set-follows-connections-and-hosts), [collection](/concepts/collection/#endpoints-the-devices-apis-declared-once), [nodes](/architecture/nodes/#implicit-reachability)
 - **Decision:**
   1. **Containment is not dependency.** A component's `parent_id` says where it sits (a line card
      in its chassis, a display in its rack); it says nothing about what goes down with what. A

@@ -37,7 +37,7 @@ func (e *ruleEvaluator) prefetchOwners(ctx context.Context, tx pgx.Tx, comps []s
 	if len(want) == 0 {
 		return nil
 	}
-	rows, err := tx.Query(ctx, `select c.id::text, c.name, coalesce(ct.name, ''), `+dependentPortsSQL("c.id")+`,
+	rows, err := tx.Query(ctx, `select c.id::text, c.name, coalesce(ct.name, ''), `+networkPortsSQL("c.id")+`,
 			`+componentBindingsSQL("c.id", "")+` from component c
 		left join product p on p.id = c.product_id left join component_type ct on ct.id = p.component_type_id
 		where c.id = any($1::uuid[])`, want)

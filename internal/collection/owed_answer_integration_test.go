@@ -76,6 +76,22 @@ var owedCases = map[string][]turn{
 		{shape: ack, answer: "OK", want: "OK"},
 		{shape: ack, answer: "-ERR no", wait: time.Second, want: "refused: -ERR no"},
 	},
+	// A line with no reply shape takes the first answer, late or its own,
+	// and what it may still be owed is not charged to the next.
+	"a line with no shape after a late answer": {
+		{shape: ack, answer: "OK", after: 550 * time.Millisecond, want: "lost"},
+		{answer: "OK", want: "OK"},
+		{shape: ack, answer: "OK", want: "OK"},
+	},
+	"a late answer to a line with no shape's neighbour": {
+		{shape: ack, answer: "-ERR busy", after: 550 * time.Millisecond, want: "lost"},
+		{answer: "-ERR mine", after: 100 * time.Millisecond, want: "-ERR busy"},
+		{shape: ack, answer: "OK", want: "OK"},
+	},
+	"a line with no shape after a lost answer": {
+		{shape: ack, want: "lost"},
+		{answer: "OK", want: "OK"},
+	},
 	"a refusal long after a silent command": {
 		{shape: ack, want: "lost"},
 		{shape: ack, answer: "-ERR no", wait: time.Second, want: "refused: -ERR no"},

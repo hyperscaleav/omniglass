@@ -1224,7 +1224,7 @@ func (s *Server) answerCommands(ctx context.Context, outpost, release string, re
 			ID: d.ID, CommandType: d.CommandType, Transport: d.Transport, Target: d.Target, Line: d.Line,
 			EndpointID: d.EndpointID, Reply: d.Reply, SessionOnly: d.SessionOnly, Retries: d.Retries, Request: d.Request,
 			Redelivery: d.Redelivery,
-			Disruptive: d.Disruptive, QuietSeconds: d.QuietSeconds, HoldSeconds: d.HoldSeconds, HoldEndpoints: d.HoldEndpoints,
+			Disruptive: d.Disruptive, QuietSeconds: d.QuietSeconds, HoldSeconds: d.HoldSeconds, HoldReason: d.HoldReason, HoldEndpoints: d.HoldEndpoints,
 			Watch: settleWatches(d.Watch),
 		})
 	}

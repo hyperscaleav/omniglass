@@ -1147,8 +1147,8 @@ func (UnimplementedGateway) ReconcilePortTypes(context.Context, []connection.Por
 func (UnimplementedGateway) ListDependencyProposals(context.Context, DependencyProposalFilter, scope.Set) ([]DependencyProposal, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) AcceptDependencyProposal(context.Context, string, string, scope.Set, scope.Set) (*DependencyProposal, *ComponentDependency, error) {
-	return &DependencyProposal{}, &ComponentDependency{}, nil
+func (UnimplementedGateway) AcceptDependencyProposal(context.Context, string, string, RelationshipScopes) (*DependencyProposal, *Relationship, error) {
+	return &DependencyProposal{}, &Relationship{}, nil
 }
 func (UnimplementedGateway) DismissDependencyProposal(context.Context, string, string, scope.Set, scope.Set) (*DependencyProposal, error) {
 	return &DependencyProposal{}, nil

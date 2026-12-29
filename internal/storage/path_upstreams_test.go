@@ -5,8 +5,10 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
 // TestOutpostWorklistCarriesPathUpstreams pins #1652's worklist end: an in-band
@@ -36,9 +38,9 @@ func TestOutpostWorklistCarriesPathUpstreams(t *testing.T) {
 	}
 	f.endpoint(t, "pdu-p", "icmp", false)
 	f.endpoint(t, "host-p", "icmp", false)
-	f.depend(t, "dev-p", "gw-p", storage.DependencyPath, "")
-	f.depend(t, "dev-p", "far-p", storage.DependencyPath, "")
-	f.depend(t, "dev-p", "pdu-p", storage.DependencyPower, "3")
+	f.depend(t, "dev-p", "gw-p", connection.KindNetworkLink, "")
+	f.depend(t, "dev-p", "far-p", connection.KindNetworkLink, "")
+	f.depend(t, "dev-p", "pdu-p", connection.KindPowerCord, "3")
 	f.depend(t, "dev-p", "host-p", storage.DependencyHost, "")
 
 	byEndpoint := func() map[string]storage.WorklistTask {
@@ -69,8 +71,8 @@ func TestOutpostWorklistCarriesPathUpstreams(t *testing.T) {
 		t.Fatalf("the upstream carries %+v; want none", gwTask.PathUpstreams)
 	}
 
-	if err := f.gw.DeleteComponentDependency(ctx, f.actor, "dev-p", storage.DependencyPath, "gw-p", all, all); err != nil {
-		t.Fatalf("delete path edge: %v", err)
+	if err := storagetest.Disconnect(ctx, f.gw, f.actor, "dev-p", connection.KindNetworkLink, "gw-p", all); err != nil {
+		t.Fatalf("delete network link: %v", err)
 	}
 	if got := byEndpoint()[devIn].PathUpstreams; len(got) != 0 {
 		t.Fatalf("dev path upstreams after the edge was deleted = %+v; want none", got)

@@ -47,8 +47,10 @@ before the symptom started is the lead.
 
 ## 4. What is around it?
 
-Read its dependencies with `tool:list-component-dependencies`. A component
-that depends on a faulted one inherits its fault; fix the one it depends on.
+Read what feeds it with `tool:list-component-relationships` (the rows of type
+`connection` where it is the downstream: its power, its switch port, its video
+source), and what it runs on with `tool:list-component-dependencies`. A component
+fed by a faulted one shows that fault too; fix the one that feeds it.
 
 ## 5. Propose a fix, then wait
 
