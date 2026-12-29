@@ -7,11 +7,12 @@ name: test
 # suite, the Go tiers as five shards (internal/storage, internal/devseed,
 # internal/bus, internal/evalbench, and every other package, the last derived by
 # the Makefile so a new package joins it on its own), then the NET_ADMIN tier.
-# Three shards run in parts, each part on a runner of its own. internal/storage
+# Four shards run in parts, each part on a runner of its own. internal/storage
 # runs as three and internal/bus as two (#3374): both are bound by a 4-core
 # runner's CPU with their tests already parallel, so more runners is what
 # shortens the wait. internal/evalbench runs as two (#3664): its bench runs take
-# real time, one after another. The required check is the `test` job
+# real time, one after another. The rest runs as three, by whole packages, to
+# stay well under its time limit (#4245). The required check is the `test` job
 # at the bottom, which rolls them up. The integration and e2e tiers use
 # testcontainers-go, which needs a Docker daemon; ubuntu-latest ships one.
 #
@@ -192,8 +193,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2]
-    name: test-go-rest (${{ matrix.part }}/2)
+        part: [1, 2, 3]
+    name: test-go-rest (${{ matrix.part }}/3)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         env: # give up on a stuck fetch and try again (#4095)
@@ -221,8 +222,8 @@ jobs:
       - name: Allow unprivileged ICMP (for the icmp capability gate)
         run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
 
-      - name: Test (make test-go-rest, part ${{ matrix.part }} of 2)
-        run: make test-go-rest TEST_PARALLEL="$(nproc)" GO_TEST_PARTS=2 GO_TEST_PART=${{ matrix.part }}
+      - name: Test (make test-go-rest, part ${{ matrix.part }} of 3)
+        run: make test-go-rest TEST_PARALLEL="$(nproc)" GO_TEST_PARTS=3 GO_TEST_PART=${{ matrix.part }}
 
   # The SPA's typecheck and vitest suite. Needs node and nothing else.
   test-web:
