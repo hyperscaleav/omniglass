@@ -290,20 +290,21 @@ type viewPropertySeriesBody struct {
 // lineage fields are history's alone. Spelled out rather than embedding
 // eventBody, which Huma's schema would not flatten.
 type viewEventBody struct {
-	Entity        string                 `json:"entity" doc:"The owning entity's uuid"`
-	ID            int64                  `json:"id" doc:"The row's id, the page order's tiebreak"`
-	TS            time.Time              `json:"ts"`
-	Key           string                 `json:"key" doc:"The event type's name"`
-	Instance      string                 `json:"instance,omitempty"`
-	Origin        string                 `json:"origin" doc:"caught, caused, derived or scheduled"`
-	Message       string                 `json:"message"`
-	Attributes    json.RawMessage        `json:"attributes,omitempty"`
-	Provenance    string                 `json:"provenance,omitempty" doc:"The occurrence's lineage; history rows only"`
-	Source        string                 `json:"source,omitempty" doc:"The transport that produced it; history rows only"`
-	DerivedByRule string                 `json:"derived_by_rule,omitempty" doc:"The deriving event rule's name; history rows only"`
-	AlarmID       string                 `json:"alarm_id,omitempty" doc:"The alarm a rule's event opened or resolved; history rows only"`
-	ManagedBy     *upstreamComponentBody `json:"managed_by,omitempty" doc:"The component that manages the owner and the occurrence came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for an occurrence the owner reported itself, and when scheduled_by is set"`
-	ScheduledBy   *upstreamComponentBody `json:"scheduled_by,omitempty" doc:"The component that schedules the owner and the occurrence came through (#3739), named as managed_by names its component. Absent otherwise"`
+	Entity          string                 `json:"entity" doc:"The owning entity's uuid"`
+	ID              int64                  `json:"id" doc:"The row's id, the page order's tiebreak"`
+	TS              time.Time              `json:"ts"`
+	Key             string                 `json:"key" doc:"The event type's name"`
+	Instance        string                 `json:"instance,omitempty"`
+	Origin          string                 `json:"origin" doc:"caught, caused, derived or scheduled"`
+	Message         string                 `json:"message"`
+	Attributes      json.RawMessage        `json:"attributes,omitempty"`
+	Provenance      string                 `json:"provenance,omitempty" doc:"The occurrence's lineage; history rows only"`
+	Source          string                 `json:"source,omitempty" doc:"The transport that produced it; history rows only"`
+	DerivedByRule   string                 `json:"derived_by_rule,omitempty" doc:"The deriving event rule's name; history rows only"`
+	DerivedByRuleID string                 `json:"derived_by_rule_id,omitempty" doc:"The deriving rule's uuid while the rule exists; absent once it is deleted (derived_by_rule keeps its name); history rows only"`
+	AlarmID         string                 `json:"alarm_id,omitempty" doc:"The alarm a rule's event opened or resolved; history rows only"`
+	ManagedBy       *upstreamComponentBody `json:"managed_by,omitempty" doc:"The component that manages the owner and the occurrence came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for an occurrence the owner reported itself, and when scheduled_by is set"`
+	ScheduledBy     *upstreamComponentBody `json:"scheduled_by,omitempty" doc:"The component that schedules the owner and the occurrence came through (#3739), named as managed_by names its component. Absent otherwise"`
 	// upstreamID is the upstream component's id as the store kept it;
 	// fillViewUpstreams turns it into ManagedBy or ScheduledBy.
 	upstreamID string
@@ -385,7 +386,7 @@ func toViewResultBody(cursor string, r storage.ViewResult) viewResultBody {
 	for _, e := range r.Events {
 		out.Events = append(out.Events, viewEventBody{Entity: e.OwnerID, ID: e.ID, TS: e.TS, Key: e.Key, Instance: e.Instance,
 			Origin: e.Origin, Message: e.Message, Attributes: json.RawMessage(e.Attributes), Provenance: e.Provenance,
-			Source: e.Source, DerivedByRule: e.DerivedByRule, AlarmID: derefOr(e.AlarmID), upstreamID: e.UpstreamID})
+			Source: e.Source, DerivedByRule: e.DerivedByRule, DerivedByRuleID: derefOr(e.DerivedByRuleID), AlarmID: derefOr(e.AlarmID), upstreamID: e.UpstreamID})
 	}
 	for _, l := range r.Logs {
 		out.Logs = append(out.Logs, viewLogBody{Entity: l.Component, ID: l.ID, TS: l.TS, ReceivedAt: l.ReceivedAt, Source: l.Source,

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -862,5 +863,86 @@ func TestViewsWatchTopicsResumeOrderingAgainstTheFollowPlace(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("no reset for a resume across a change nobody followed")
+	}
+}
+
+// TestViewsEventRowsNameTheRuleAsTheEventsListDoes: a history row carries the
+// deriving rule's id (#1832) exactly as the events list does, to a reader who
+// cannot open the rule too, and a deleted rule keeps its name with no id.
+func TestViewsEventRowsNameTheRuleAsTheEventsListDoes(t *testing.T) {
+	t.Parallel()
+	f := newViewsFixture(t)
+	// Before the first request: the server reads roles once.
+	reader := f.customRoleTok(t, "vr-reader", []string{"view:read", "component:read", "event:read"})
+	rule := map[string]any{"name": "vr-watch", "sample_key": "endpoint-reachable",
+		"fire_criteria": map[string]any{"op": "eq", "value": "down"}, "severity": "high", "fire_event_type": "rule-fired"}
+	f.c.do(f.ownerTok, http.MethodPost, "/event-rules", rule, http.StatusCreated)
+	f.c.do(f.ownerTok, http.MethodPost, "/event-rules/local/vr-watch/bindings", map[string]any{"component": "codec-a"}, http.StatusCreated)
+	if err := insertProperties(f.ctx, f.gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "codec-a",
+		Key: "endpoint-reachable", Instance: "tcp", Value: "down", TS: time.Now()}}); err != nil {
+		t.Fatal(err)
+	}
+	f.c.do(reader, http.MethodGet, "/event-rules/local/vr-watch", nil, http.StatusForbidden)
+
+	type row struct {
+		Key             string `json:"key"`
+		DerivedByRule   string `json:"derived_by_rule"`
+		DerivedByRuleID string `json:"derived_by_rule_id"`
+	}
+	fired := func(rows []row) row {
+		t.Helper()
+		for _, r := range rows {
+			if r.Key == "rule-fired" {
+				return r
+			}
+		}
+		t.Fatalf("rows = %+v, want a rule-fired one", rows)
+		return row{}
+	}
+	both := func(tok string) (view, list row) {
+		t.Helper()
+		var v struct {
+			Results []struct {
+				Events []row `json:"events"`
+			} `json:"results"`
+		}
+		b := map[string]any{"primitive": "event", "kind": "component", "refs": []string{"codec-a"}, "window_seconds": 3600}
+		if err := json.Unmarshal(f.c.do(tok, http.MethodPost, "/views:run", map[string]any{"bindings": []any{b}}, http.StatusOK), &v); err != nil {
+			t.Fatal(err)
+		}
+		var l struct {
+			Events []row `json:"events"`
+		}
+		if err := json.Unmarshal(f.c.do(tok, http.MethodGet, "/components/codec-a/events", nil, http.StatusOK), &l); err != nil {
+			t.Fatal(err)
+		}
+		return fired(v.Results[0].Events), fired(l.Events)
+	}
+
+	// The rule's evaluation may land after the write returns.
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		var l struct {
+			Events []row `json:"events"`
+		}
+		if err := json.Unmarshal(f.c.do(f.ownerTok, http.MethodGet, "/components/codec-a/events", nil, http.StatusOK), &l); err != nil {
+			t.Fatal(err)
+		}
+		if slices.ContainsFunc(l.Events, func(r row) bool { return r.Key == "rule-fired" }) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the rule never fired: %+v", l.Events)
+		}
+	}
+	for _, tok := range []string{f.ownerTok, reader} {
+		view, list := both(tok)
+		if view.DerivedByRuleID == "" || view != list || view.DerivedByRule != "vr-watch" {
+			t.Fatalf("view row %+v, events list row %+v, want the same, with the live rule's id", view, list)
+		}
+	}
+	f.c.do(f.ownerTok, http.MethodDelete, "/event-rules/local/vr-watch", nil, http.StatusNoContent)
+	view, list := both(reader)
+	if view.DerivedByRuleID != "" || view.DerivedByRule != "vr-watch" || view != list {
+		t.Fatalf("after the delete view row %+v, events list row %+v, want the name and no id", view, list)
 	}
 }

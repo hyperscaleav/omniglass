@@ -29478,6 +29478,10 @@
             "description": "The deriving event rule's name; history rows only",
             "type": "string"
           },
+          "derived_by_rule_id": {
+            "description": "The deriving rule's uuid while the rule exists; absent once it is deleted (derived_by_rule keeps its name); history rows only",
+            "type": "string"
+          },
           "entity": {
             "description": "The owning entity's uuid",
             "type": "string"

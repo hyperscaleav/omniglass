@@ -12194,6 +12194,8 @@ export type ViewEventBody = {
   attributes?: unknown;
   /** The deriving event rule's name; history rows only */
   derived_by_rule?: string;
+  /** The deriving rule's uuid while the rule exists; absent once it is deleted (derived_by_rule keeps its name); history rows only */
+  derived_by_rule_id?: string;
   /** The owning entity's uuid */
   entity: string;
   /** The row's id, the page order's tiebreak */
