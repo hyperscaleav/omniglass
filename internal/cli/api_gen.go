@@ -4312,6 +4312,258 @@ func generatedCommands() []*cobra.Command {
 	}())
 	roots = append(roots, func() *cobra.Command {
 		parent := &cobra.Command{
+			Use:   "dashboard",
+			Short: "Commands for the dashboard resource",
+		}
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var fDescription string
+				var fLabel string
+				var fName string
+				var fNamespace string
+				var fSchemaVersion int
+				var fTemplateRef string
+				var fVariables string
+				var fWidgets string
+				cmd := &cobra.Command{
+					Use:     "create",
+					Short:   "Create a dashboard",
+					Long:    "Stores a new dashboard, sent whole as JSON or as YAML (Content-Type application/yaml); the answer is always JSON. A document that is not valid is a 422 that names the field of each problem. The shape is checked first and what it says second, so fixing one round can bring out another. A schema_version this server does not know is refused before anything else is read. What a binding or a variable names is not looked up, so a dashboard may name a component that does not exist yet, or one you cannot see. A taken name is a 409. Audited. Gated by dashboard:create. dashboard:create counts only from a grant over the whole install.",
+					Example: "  omniglass dashboard create --name name --schema-version <int>",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/dashboards")
+						body := map[string]any{}
+						if cmd.Flags().Changed("description") {
+							body["description"] = fDescription
+						}
+						if cmd.Flags().Changed("label") {
+							body["label"] = fLabel
+						}
+						if cmd.Flags().Changed("name") {
+							body["name"] = fName
+						}
+						if cmd.Flags().Changed("namespace") {
+							body["namespace"] = fNamespace
+						}
+						if cmd.Flags().Changed("schema-version") {
+							body["schema_version"] = fSchemaVersion
+						}
+						if cmd.Flags().Changed("template-ref") {
+							body["template_ref"] = jsonOrString(fTemplateRef)
+						}
+						if cmd.Flags().Changed("variables") {
+							body["variables"] = jsonOrString(fVariables)
+						}
+						if cmd.Flags().Changed("widgets") {
+							body["widgets"] = jsonOrString(fWidgets)
+						}
+						return runAPICommand(cmd, "POST", path, body)
+					},
+				}
+				cmd.Flags().StringVar(&fDescription, "description", "", "What the dashboard is for")
+				cmd.Flags().StringVar(&fLabel, "label", "", "What people see in place of the name")
+				cmd.Flags().StringVar(&fName, "name", "", "The dashboard's name, unique among yours (lowercase letters, digits and hyphens). Fixed once created")
+				_ = cmd.MarkFlagRequired("name")
+				cmd.Flags().StringVar(&fNamespace, "namespace", "", "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows")
+				cmd.Flags().IntVar(&fSchemaVersion, "schema-version", 0, "The version of the document format. This server reads version 1 and refuses any other")
+				_ = cmd.MarkFlagRequired("schema-version")
+				cmd.Flags().StringVar(&fTemplateRef, "template-ref", "", "The template this dashboard was copied from, for the record. Nothing is read from it again: the copy is its own dashboard")
+				cmd.Flags().StringVar(&fVariables, "variables", "", "What a person picks to point the dashboard at something (a JSON array)")
+				cmd.Flags().StringVar(&fWidgets, "widgets", "", "What the dashboard shows (a JSON array)")
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
+					Use:     "delete <name>",
+					Short:   "Delete a dashboard",
+					Long:    "Removes a dashboard. One Omniglass ships is read-only (409). Audited. Gated by dashboard:delete. dashboard:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
+					Example: "  omniglass dashboard delete system-health",
+					Args:    pathArgs(1),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						ns0, key0, err := catalogAddress(cmd, "dashboards", args[0])
+						if err != nil {
+							return err
+						}
+						path := fmt.Sprintf("/api/v1/dashboards/%s/%s", ns0, key0)
+						return runAPICommand(cmd, "DELETE", path, nil)
+					},
+				}
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
+					Use:     "get <name>",
+					Short:   "Get a dashboard",
+					Long:    "Returns one dashboard, whole. It holds each widget's query and none of its data, so every reader gets the same document: run a widget's binding through POST /views:run to read what your own scope reaches. Gated by dashboard:read.",
+					Example: "  omniglass dashboard get system-health",
+					Args:    pathArgs(1),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						ns0, key0, err := catalogAddress(cmd, "dashboards", args[0])
+						if err != nil {
+							return err
+						}
+						path := fmt.Sprintf("/api/v1/dashboards/%s/%s", ns0, key0)
+						return runAPICommand(cmd, "GET", path, nil)
+					},
+				}
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
+					Use:     "list",
+					Short:   "List dashboards",
+					Long:    "Lists every dashboard, by name, without its variables and widgets: read one to get its whole document. Dashboards are shared by the whole install, so every reader gets the same list. Gated by dashboard:read.",
+					Example: "  omniglass dashboard list",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/dashboards")
+						return runAPICommand(cmd, "GET", path, nil)
+					},
+				}
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var fDescription string
+				var fLabel string
+				var fRevision int
+				var fSchemaVersion int
+				var fUpdateMask string
+				var fVariables string
+				var fWidgets string
+				cmd := &cobra.Command{
+					Use:     "update <name>",
+					Short:   "Update a dashboard",
+					Long:    "Changes a dashboard's label, description, variables or widgets, sent as JSON or as YAML. A field left out stays as it is; a list you send replaces the whole list. To replace a list, send the revision you read and the schema_version it is written in: if somebody has changed the dashboard since, nothing is written and the answer is a 409. The dashboard is checked as it would be after the change, and one that would not be valid is a 422 that names the field of each problem. Its name and template_ref are fixed at creation. One Omniglass ships is read-only (409). Audited. Gated by dashboard:update. dashboard:update counts only from a grant over the whole install.",
+					Example: "  omniglass dashboard update system-health",
+					Args:    pathArgs(1),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						ns0, key0, err := catalogAddress(cmd, "dashboards", args[0])
+						if err != nil {
+							return err
+						}
+						path := fmt.Sprintf("/api/v1/dashboards/%s/%s", ns0, key0)
+						body := map[string]any{}
+						if cmd.Flags().Changed("description") {
+							body["description"] = fDescription
+						}
+						if cmd.Flags().Changed("label") {
+							body["label"] = fLabel
+						}
+						if cmd.Flags().Changed("revision") {
+							body["revision"] = fRevision
+						}
+						if cmd.Flags().Changed("schema-version") {
+							body["schema_version"] = fSchemaVersion
+						}
+						if cmd.Flags().Changed("update-mask") {
+							body["update_mask"] = jsonOrString(fUpdateMask)
+						}
+						if cmd.Flags().Changed("variables") {
+							body["variables"] = jsonOrString(fVariables)
+						}
+						if cmd.Flags().Changed("widgets") {
+							body["widgets"] = jsonOrString(fWidgets)
+						}
+						return runAPICommand(cmd, "PATCH", path, body)
+					},
+				}
+				cmd.Flags().StringVar(&fDescription, "description", "", "What the dashboard is for (empty clears it)")
+				cmd.Flags().StringVar(&fLabel, "label", "", "What people see in place of the name (empty clears it)")
+				cmd.Flags().IntVar(&fRevision, "revision", 0, "The dashboard's revision when you read it. Required to change variables or widgets, since a list replaces the whole one stored. If the dashboard has changed since, nothing is written and the answer is a 409")
+				cmd.Flags().IntVar(&fSchemaVersion, "schema-version", 0, "The version of the document format variables and widgets are written in. Required to change either")
+				cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED; send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it (a JSON array)")
+				cmd.Flags().StringVar(&fVariables, "variables", "", "The whole list of variables, replacing the one stored; an empty list clears it (a JSON array)")
+				cmd.Flags().StringVar(&fWidgets, "widgets", "", "The whole list of widgets, replacing the one stored; an empty list clears it. To change one widget, patch it by its id (a JSON array)")
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "widget",
+				Short: "Commands for the widget resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fBinding string
+					var fGrid string
+					var fLabel string
+					var fOptions string
+					var fStackOrder int
+					var fType string
+					var fUpdateMask string
+					var fVariable string
+					cmd := &cobra.Command{
+						Use:     "update <name> <widget>",
+						Short:   "Update one widget",
+						Long:    "Changes one widget of a dashboard by its id, sent as JSON or as YAML, and leaves every other widget alone. A field left out stays as it is, so moving a widget takes only its grid. Two people changing two widgets at once both keep their change. The answer is the whole dashboard. It needs no revision, since it replaces nothing it does not name. To add or remove a widget, send the dashboard's whole widget list. An id the dashboard does not have is a 404. One Omniglass ships is read-only (409). Audited. Gated by dashboard:update. dashboard:update counts only from a grant over the whole install.",
+						Example: "  omniglass dashboard widget update system-health temperature",
+						Args:    pathArgs(2),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "dashboards", args[0])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/dashboards/%s/%s/widgets/%s", ns0, key0, pathSegment(args[1]))
+							body := map[string]any{}
+							if cmd.Flags().Changed("binding") {
+								body["binding"] = jsonOrString(fBinding)
+							}
+							if cmd.Flags().Changed("grid") {
+								body["grid"] = jsonOrString(fGrid)
+							}
+							if cmd.Flags().Changed("label") {
+								body["label"] = fLabel
+							}
+							if cmd.Flags().Changed("options") {
+								body["options"] = jsonOrString(fOptions)
+							}
+							if cmd.Flags().Changed("stack-order") {
+								body["stack_order"] = fStackOrder
+							}
+							if cmd.Flags().Changed("type") {
+								body["type"] = fType
+							}
+							if cmd.Flags().Changed("update-mask") {
+								body["update_mask"] = jsonOrString(fUpdateMask)
+							}
+							if cmd.Flags().Changed("variable") {
+								body["variable"] = fVariable
+							}
+							return runAPICommand(cmd, "PATCH", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fBinding, "binding", "", "The query the widget reads by, replacing the one stored. Name binding in update_mask with no value here to CLEAR it")
+					cmd.Flags().StringVar(&fGrid, "grid", "", "Where it sits, all four numbers")
+					cmd.Flags().StringVar(&fLabel, "label", "", "The heading over the widget (empty clears it)")
+					cmd.Flags().StringVar(&fOptions, "options", "", "Settings for this type of widget, replacing all of the ones stored; an empty object clears them (a JSON object)")
+					cmd.Flags().IntVar(&fStackOrder, "stack-order", 0, "Where it comes when the widgets stack in one column, lowest first. Name stack_order in update_mask with no value here to CLEAR it back to reading order")
+					cmd.Flags().StringVar(&fType, "type", "", "The kind of widget that draws it")
+					cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (binding or stack_order back to unset); send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it (a JSON array)")
+					cmd.Flags().StringVar(&fVariable, "variable", "", "The dashboard variable whose picks the binding reads (empty clears it)")
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
+		}())
+		return parent
+	}())
+	roots = append(roots, func() *cobra.Command {
+		parent := &cobra.Command{
 			Use:   "dependency-proposal",
 			Short: "Commands for the dependency-proposal resource",
 		}
@@ -12294,7 +12546,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fName, "name", "", "The rule's name (lowercase kebab)")
 				_ = cmd.MarkFlagRequired("name")
 				cmd.Flags().StringVar(&fNamespace, "namespace", "", "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows")
-				cmd.Flags().BoolVar(&fPlatform, "platform", false, "Bind the new rule at the platform (every system) in the same write; its criteria then read only members, unslotted, slots and system, and name no slot, since no slot name is common to every system. Takes what a platform binding takes: rule:read and system:update on an all-scope grant")
+				cmd.Flags().BoolVar(&fPlatform, "platform", false, "Bind the new rule at the platform (every system) in the same write; its criteria then read only members, unslotted, slots and system, and name no slot, since no slot name is common to every system. Takes what a platform binding takes: rule:update, system:update, system:read and component:read on all-scope grants")
 				cmd.Flags().StringVar(&fSeverity, "severity", "", "The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone")
 				cmd.Flags().StringVar(&fStandard, "standard", "", "Bind the new rule to this standard, by name or uuid, in the same write: a standard that does not declare a slot the rule reads refuses the create (422 naming the slot) and leaves no rule. Takes what a standard binding takes: rule:read and standard:update with an all-scope grant")
 				cmd.Flags().StringVar(&fSystem, "system", "", "Bind the new rule to this system, by name, in the same write, as standard does; takes what a system binding takes: rule:read and system:update over the system")
@@ -13124,7 +13376,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list <id>",
 						Short:   "Get a user's profile picture",
-						Long:    "Returns the user's profile picture as a base64-encoded JPEG. Gated by user:read:admin. A user without a picture is a 404.",
+						Long:    "Returns the user's profile picture as a base64-encoded JPEG. Gated by user:read:admin, held over the whole fleet. A user without a picture is a 404.",
 						Example: "  omniglass user avatar list <id>",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -13233,7 +13485,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "get <id>",
 					Short:   "Get a user",
-					Long:    "Fetches one user by id with its profile and grants. Gated by user:read:admin.",
+					Long:    "Fetches one user by id with its profile and grants. Gated by user:read:admin, held over the whole fleet.",
 					Example: "  omniglass user get <id>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -13381,7 +13633,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "impersonate <id>",
 					Short:   "Impersonate a user (view-as or act-as)",
-					Long:    "Mints a bounded, revocable token to view as (read-only) or act as (full) the target. Gated by user:impersonate (all-scope). Refused on self, on an owner target (owners are un-impersonatable by anyone), when it would grant a capability the caller lacks (the escalation guard), from within an existing impersonation, or to an agent token.",
+					Long:    "Mints a bounded, revocable token to view as (read-only) or act as (full) the target. Gated by user:impersonate, held over the whole fleet. Refused on self, on an owner target (owners are un-impersonatable by anyone), when it would grant a capability the caller lacks (the escalation guard), from within an existing impersonation, or to an agent token.",
 					Example: "  omniglass user impersonate <id> --mode mode",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -13410,7 +13662,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "list",
 					Short:   "List users",
-					Long:    "Lists all users (people and machine users) with their grants. Gated by user:read:admin.",
+					Long:    "Lists all users (people and machine users) with their grants. Gated by user:read:admin, held over the whole fleet.",
 					Example: "  omniglass user list",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -13711,7 +13963,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "get <group>",
 					Short:   "Get a user group",
-					Long:    "One user group, by name or uuid. Gated by user_group:read:admin.",
+					Long:    "One user group, by name or uuid. Gated by user_group:read:admin, held over the whole fleet.",
 					Example: "  omniglass user-group get night-shift",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -13790,7 +14042,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list <group>",
 						Short:   "List a group's grants",
-						Long:    "The role x scope grants a group confers on its members. Gated by user_group:read:admin.",
+						Long:    "The role x scope grants a group confers on its members. Gated by user_group:read:admin, held over the whole fleet.",
 						Example: "  omniglass user-group grant list night-shift",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -13860,7 +14112,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list <group>",
 						Short:   "List a group's identity provider mappings",
-						Long:    "The identity provider groups that put a person in this group: each a value of the provider's groups claim, keyed by its issuer. At each single sign-on sign-in, and each re-check refresh whose id_token carries the claim, a person's idp memberships from that issuer are set to exactly the mapped set. Gated by user_group:read:admin.",
+						Long:    "The identity provider groups that put a person in this group: each a value of the provider's groups claim, keyed by its issuer. At each single sign-on sign-in, and each re-check refresh whose id_token carries the claim, a person's idp memberships from that issuer are set to exactly the mapped set. Gated by user_group:read:admin, held over the whole fleet.",
 						Example: "  omniglass user-group idp-mapping list night-shift",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -13879,7 +14131,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "list",
 					Short:   "List user groups",
-					Long:    "Every user group. Gated by user_group:read:admin.",
+					Long:    "Every user group. Gated by user_group:read:admin, held over the whole fleet.",
 					Example: "  omniglass user-group list",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -13942,7 +14194,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list <group>",
 						Short:   "List a group's members",
-						Long:    "The users in a group, each with its source: local (an admin added it) or idp (synced from an identity provider's groups claim through a mapping, with the issuer). Gated by user_group:read:admin.",
+						Long:    "The users in a group, each with its source: local (an admin added it) or idp (synced from an identity provider's groups claim through a mapping, with the issuer). Gated by user_group:read:admin, held over the whole fleet.",
 						Example: "  omniglass user-group member list night-shift",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {

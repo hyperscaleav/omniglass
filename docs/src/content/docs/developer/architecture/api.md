@@ -93,7 +93,7 @@ Rows without a name stay uuid-only: an alarm, an audit row, a grant, a session o
 
 Every catalog route that names a row (metric, property, event and command types, component, system
 and location types, severity levels, notification types, event, action and calc rules, vendors,
-products, drivers and standards; secret types and roles are listed whole and have no item route)
+products, drivers, standards and dashboards; secret types and roles are listed whole and have no item route)
 addresses it as exactly two path segments, `/<collection>/{namespace}/{key}`: `builtin` for
 the platform's shipped rows, `local` for the operator's. So `GET /metric-types/{namespace}/{name}`
 answers `builtin/rtt` and `local/rtt` each with its own row, even where the operator's `rtt` shadows the
@@ -257,6 +257,10 @@ question) goes through a [view binding](/developer/architecture/views/) instead:
 and `GET /views:watch` for the live tail, the scoped reads of the sample store, beside one more:
 `GET /views/windowed-value`, one key on one owner this period against the last
 ([a value, period over period](/developer/architecture/views/#a-value-period-over-period)).
+
+The writes of a [dashboard](/developer/architecture/dashboards/), a document people also keep in
+files, take YAML as well as JSON (`Content-Type: application/yaml`): it is turned into JSON
+before it is checked, so a refusal names the same field either way, and the answer is JSON.
 
 The same stream is how the console stays current without polling
 ([ADR-2731](/developer/architecture/decisions/adr-2731/)):

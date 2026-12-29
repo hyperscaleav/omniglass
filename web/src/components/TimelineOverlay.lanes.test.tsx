@@ -63,7 +63,7 @@ function stub(o: Opts = {}) {
         });
       if (path.endsWith("/alarms")) return json({ alarms: [] });
       if (path.endsWith("/commands")) return json({ commands: o.commands ?? [] });
-      if (path === "/auth/me") return json({ username: "dev", permissions: o.permissions ?? ["*:*"], fleet_permissions: o.fleet ?? o.permissions ?? ["*:*"] });
+      if (path === "/auth/me") return json({ user: { id: "u-dev", kind: "person" }, person: { username: "dev" }, grants: [], permissions: o.permissions ?? ["*:*"], fleet_permissions: o.fleet ?? o.permissions ?? ["*:*"] });
       if (path === "/event-rules") return json({ event_rules: [{ id: ruleMetric, name: "loss-high", sample_lane: "metric", sample_key: "packet-loss" }] });
       if (path === "/components/disp/properties")
         return json({ properties: [{ property_type_name: "signal-state", label: "Signal State", property_type_id: "p", data_type: "string", from_contract: true, is_set: false, required: false }] });
@@ -262,7 +262,7 @@ describe("TimelineOverlay as the one home", () => {
       const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
       if (path === "/endpoints") return json({ endpoints: [] });
       if (path === "/drivers") return json({ drivers: [] });
-      if (path === "/auth/me") return json({ username: "dev", permissions: ["*:*"] });
+      if (path === "/auth/me") return json({ user: { id: "u-dev", kind: "person" }, person: { username: "dev" }, grants: [], permissions: ["*:*"] });
       if (path.endsWith("/health")) return json({ health: "healthy", transitions: [] });
       if (path.endsWith("/commands")) return json({ commands: [] });
       if (path === "/views:run") return json({ cursor: "b", now: new Date(now).toISOString(), results: [{ events: [], logs: [], property: [], metric: [], entities: [] }] });

@@ -20,7 +20,7 @@ var sharedListResources = []string{
 	"vendor", "product", "driver", "standard",
 	"component_type", "system_type", "location_type",
 	"property_type", "metric_type", "event_type", "command_type", "notification_type",
-	"tag", "rule", "severity_level",
+	"tag", "rule", "severity_level", "dashboard",
 }
 
 // operatorListWrites are the list writes the seeded operator role holds. An
@@ -29,6 +29,7 @@ var operatorListWrites = []string{
 	"property_type:create", "property_type:update", "metric_type:create", "metric_type:update",
 	"event_type:create", "event_type:update", "command_type:create", "command_type:update",
 	"notification_type:create", "notification_type:update",
+	"dashboard:create", "dashboard:update",
 }
 
 // isSharedListWrite reports whether a stamp is a change to a shared list. A read
@@ -154,6 +155,9 @@ func (f *listFixture) row(collection string) (body map[string]any, ok bool) {
 		body["subject"], body["text"] = "A subject", "A text"
 	case "severity-levels":
 		body["color"], body["rank"] = "orange", 100+f.n
+	case "dashboards":
+		body["schema_version"] = 1
+		body["widgets"] = []map[string]any{{"id": "a", "type": "text", "grid": map[string]any{"x": 0, "y": 0, "w": 4, "h": 2}}}
 	case "event-rules":
 		body["sample_key"], body["fire_criteria"], body["fire_event_type"] = "endpoint-reachable", down, "rule-fired"
 	case "system-event-rules":
@@ -262,6 +266,8 @@ func (f *listFixture) request(w sharedListWrite) (path string, body any, known b
 		child, childBody = at+"/properties/builtin/serial-number", map[string]any{}
 	case "slots":
 		child, childBody, put = at+"/slots/screen", map[string]any{"label": "Screen", "quorum": 1}, http.MethodPatch
+	case "widgets":
+		return at + "/widgets/a", map[string]any{"label": "Changed"}, true
 	case "bindings":
 		childBody, put, status = point(collection, w.perm), http.MethodPost, http.StatusCreated
 		if w.method == http.MethodPost {
@@ -524,6 +530,6 @@ var sharedListTables = []string{
 	"vendor", "product", "driver", "standard",
 	"component_type", "system_type", "location_type",
 	"property_type", "metric_type", "event_type", "command_type", "notification_type",
-	"tag", "severity_level", "system_slot", "slot_choice", "choice_alternate",
+	"tag", "severity_level", "dashboard", "system_slot", "slot_choice", "choice_alternate",
 	"component_event_rule_binding", "system_event_rule_binding", "component_calc_rule_binding", "system_calc_rule_binding",
 }

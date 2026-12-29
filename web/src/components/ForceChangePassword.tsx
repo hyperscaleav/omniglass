@@ -1,7 +1,7 @@
 import { createSignal, Show } from "solid-js";
 import PasswordField from "./PasswordField";
 import { passwordError, isPasswordPolicyMessage } from "../lib/validate";
-import { useMe, useChangePassword, useLogout } from "../lib/auth";
+import { useMe, useChangePassword, useLogout, SIGN_OUT_UNFINISHED } from "../lib/auth";
 import Button from "./Button";
 
 // ForceChangePassword is the full-screen gate shown when an administrator has reset
@@ -95,10 +95,10 @@ export default function ForceChangePassword() {
             />
           </div>
           <Show when={error()}>
-            <div class="alert alert-error alert-soft py-2 text-sm">{error()}</div>
+            <div role="alert" class="alert alert-error alert-soft py-2 text-sm">{error()}</div>
           </Show>
           <div class="card-actions items-center justify-between">
-            <Button onClick={() => logout()}>Sign out</Button>
+            <Button onClick={async () => setError((await logout()) ? null : `${SIGN_OUT_UNFINISHED.title}. ${SIGN_OUT_UNFINISHED.body}`)}>Sign out</Button>
             <Button type="submit" intent="action" disabled={!canSubmit()}>{busy() ? "Saving…" : "Set password"}</Button>
           </div>
         </div>

@@ -323,13 +323,16 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
 
       <Show when={create() && createOpen()}>
         <Drawer open={true} onClose={() => setCreateOpen(false)} title={`New ${cfg.entity.name}`}>
-          {create()!.body({
-            close: () => setCreateOpen(false),
-            select: (row) => {
-              openRow(row);
-              setCreateOpen(false);
-            },
-          })}
+          {/* Built once per opening: a change to who is signed in keeps the form. */}
+          {untrack(() =>
+            create()!.body({
+              close: () => setCreateOpen(false),
+              select: (row) => {
+                openRow(row);
+                setCreateOpen(false);
+              },
+            }),
+          )}
         </Drawer>
       </Show>
 

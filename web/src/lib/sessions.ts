@@ -1,6 +1,7 @@
 import { query } from "@solidjs/router";
-import { api } from "../api/client";
-import { meQuery } from "./auth";
+import { api, throughGate } from "../api/client";
+import { leave } from "./auth";
+import { signOut } from "./session_gate";
 import { keyPrefix, revalidated, useRead } from "./read";
 
 // Self-service sessions for the SPA (issue #172). A session or token is a bearer
@@ -48,19 +49,20 @@ export function useSessions() {
   return useRead(sessionsQuery);
 }
 
-// useRevokeSession revokes one of the caller's own sessions by id, then invalidates
-// the list. It also invalidates /auth/me: revoking the CURRENT session signs it out
-// (the next /auth/me resolves to null and the auth guard bounces to the login
-// screen), while revoking another leaves the current user untouched. A 404 means
+// useRevokeSession revokes one of the caller's own sessions, then invalidates the
+// list. Revoking the CURRENT one is signing out on purpose, so it goes to the
+// sign-in page; revoking another leaves the current user untouched. A 404 means
 // the row was already gone (revoked elsewhere), which is not an error to the user.
 export function useRevokeSession() {
-  return async (id: string): Promise<{ ok: true } | { ok: false; message: string }> => {
-    const { error, response } = await api.POST("/auth/me/sessions/{id}:revoke", { params: { path: { id } } });
-    if (error && response.status !== 404) {
-      return { ok: false, message: "Could not revoke that session." };
-    }
-    await revalidated(sessionsQuery.key);
-    await revalidated(meQuery.key);
+  return async (s: Pick<Session, "id" | "current">): Promise<{ ok: true } | { ok: false; message: string }> => {
+    const revoke = async () => {
+      const { error, response } = await api.POST("/auth/me/sessions/{id}:revoke", { params: { path: { id: s.id } } });
+      return !error || response.status === 404 || (s.current && response.status === 401);
+    };
+    const done = s.current ? await signOut(() => throughGate(revoke)) : await revoke();
+    if (!done) return { ok: false, message: "Could not revoke that session." };
+    if (s.current) await leave();
+    else await revalidated(sessionsQuery.key);
     return { ok: true };
   };
 }

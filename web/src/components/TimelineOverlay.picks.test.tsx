@@ -48,7 +48,7 @@ function stub() {
       const path = new URL(req.url).pathname.replace(/^\/api\/v1/, "");
       const body = req.method === "POST" ? await req.clone().json() : undefined;
       if (path.endsWith("/health")) return json({ health: "healthy", carried_in: "healthy", transitions: [] });
-      if (path === "/auth/me") return json({ username: "dev", permissions: ["*:*"] });
+      if (path === "/auth/me") return json({ user: { id: "u-dev", kind: "person" }, person: { username: "dev" }, grants: [], permissions: ["*:*"] });
       if (path === "/components/disp/properties") return json({ properties: ["input", "firmware", "power"].map(prop) });
       if (path === "/views:run") {
         const b = body!.bindings[0];
