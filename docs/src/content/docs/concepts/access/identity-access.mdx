@@ -406,6 +406,10 @@ location and cannot change a platform value. Two grants do not add up: the grant
 be the one whose role holds the platform permission. A refusal is a 403 that names the permission and
 the grant it needs.
 
+Binding a system event rule to the platform applies it to every system, so it takes the right to edit rules:
+`rule:update` and `system:update`, each from a grant over everything. Binding the same rule to one system takes
+only `system:update` over that system.
+
 `platform` is a sensitive resource, so a custom role with `*:update` still holds no install-wide
 authority. Only `admin` is seeded `platform:*`.
 
