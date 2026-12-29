@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +21,8 @@ type uccLeftOut struct {
 	rooms map[string]calendar.Room
 	cal   *calendar.Calendar
 	c     caught
+	left  string // the rooms left out, as the last leave named them
+	sent  int    // the posts the ticks so far have made
 }
 
 func newUCCLeftOut(t *testing.T, start time.Time) *uccLeftOut {
@@ -36,14 +39,26 @@ func newUCCLeftOut(t *testing.T, start time.Time) *uccLeftOut {
 func (u *uccLeftOut) leave(rooms string) {
 	u.t.Helper()
 	uccCall(u.t, u.d, http.MethodPost, "/api/rooms/left-out", `{"rooms": "`+rooms+`"}`)
+	u.left = rooms
 }
 
-// tick moves the clock and ticks once, giving a post time to arrive.
+// tick moves the clock, ticks once and, when the tick says it posts a boundary,
+// waits for that post: delivery is off the tick, and no sleep bounds it. A tick
+// that says it posts nothing has sent nothing to wait for.
 func (u *uccLeftOut) tick(at time.Time) {
 	u.t.Helper()
 	*u.at = at
 	tickByName(u.t, u.d, "rooms_calendar")
-	time.Sleep(100 * time.Millisecond)
+	if kind, _ := u.d.ReadPath("status.sim.announce.kind").(string); kind == "" {
+		return
+	}
+	room, _ := u.d.ReadPath("status.sim.announce.room").(string)
+	if slices.Contains(strings.Split(u.left, ","), room) {
+		u.t.Errorf("the tick at %s announced %s while it was left out", at.Format("15:04:05"), room)
+		return
+	}
+	u.sent++
+	u.c.wait(u.t, u.sent)
 }
 
 // drain ticks enough for every boundary due at a time to be posted.
