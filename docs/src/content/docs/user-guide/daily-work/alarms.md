@@ -212,7 +212,7 @@ three ways, and each follows the [dependencies](/user-guide/basics/fleet/) recor
 
 - A component stops answering, so what depends on it for its network, its power or its host stops answering.
 - A switch port goes dark, so what is plugged into that port stops answering.
-- A component stops answering, so what it feeds has no signal.
+- A component stops answering, so what it sends a picture or sound to has no signal. A control link does not count.
 
 Every other alarm keeps its own line and is sent as usual. A worn lamp on a display behind a dead switch is
 still a worn lamp, and you are told. So is an alarm that opened more than five minutes before the outage: it was

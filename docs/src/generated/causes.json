@@ -25,7 +25,8 @@
     {
       "key": "endpoint-reachable",
       "along": [
-        "signal"
+        "signal (media)",
+        "signal (audio)"
       ],
       "on_port": false,
       "causes": "signal-state",

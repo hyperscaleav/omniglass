@@ -4,9 +4,11 @@
 # deletes a row that drops out. A driver's port declaration (a poll's `port:`)
 # is checked against it when the driver is saved.
 #
-# This first cut holds network and power only. Video, audio and control ports
-# come with the ports phase (#3804), and the connections built on them with
-# #3752.
+# It also holds what a connection can be (#3752): the kinds, what each is made
+# of (its medium) and which protocols it carries. The boot seed writes those
+# into connection_medium, connection_protocol, connection_kind and
+# connection_kind_protocol. The list holds what today's links need. Video,
+# audio and control ports come with the ports phase (#3804).
 #
 # Fields of a port type:
 #   name       the port type, as a driver names it (lower case, words joined by -)
@@ -17,8 +19,27 @@
 #   name      the protocol, as a driver names it (lower case, words joined by _)
 #   label     how the console names it
 #   fact      the word rules and the walk use for what the port says about it:
-#             link (is the link up) or power (is power flowing)
+#             link (is the link up) or power (is power flowing). A protocol no
+#             port reports on has neither this nor fact_key
 #   fact_key  the key a port reports that fact under (link-state[ge2])
+#   takes_down  which command on the end that provides it takes the other end
+#             down with it: port_command (switching off the port it comes from)
+#             or reboot (rebooting the component). None when no command does
+#
+# Fields of a kind of connection:
+#   name             the kind (lower case, words joined by -)
+#   label            how a person names it
+#   medium           what it is made of
+#   reached_through  whether the component on the "to" end is reached through
+#                    the one on the "from" end, so its polls stop while that one
+#                    does not answer
+#   carries          each protocol it carries: direction is which way it flows
+#                    (forward from the "from" end, reverse, or both), and
+#                    provider is the end the other one depends on for it (from,
+#                    to, or none when the cable only carries it)
+#
+# Which alarm can cause which along a protocol is not here: it is in
+# internal/correlate/causes.go.
 
 port_types:
   - { name: iec-outlet, label: IEC outlet, protocols: [ac_power] }
@@ -26,6 +47,48 @@ port_types:
   - { name: sfp, label: SFP, protocols: [network] }
 
 protocols:
-  - { name: ac_power, label: AC power, fact: power, fact_key: outlet-state }
+  - { name: ac_power, label: AC power, fact: power, fact_key: outlet-state, takes_down: port_command }
+  - { name: audio, label: Audio }
+  # A component that runs on another. No cable carries it: a host link is
+  # copied into the derived table under this name until #3635 moves it.
+  - { name: host, label: Host, takes_down: reboot }
   - { name: network, label: Network, fact: link, fact_key: link-state }
   - { name: poe, label: PoE, fact: power, fact_key: port-poe-power }
+  - { name: rs232_control, label: RS-232 control }
+  - { name: video, label: Video }
+
+media:
+  - { name: cat6, label: Cat6 }
+  - { name: hdmi, label: HDMI }
+  - { name: power-cord, label: Power cord }
+  - { name: rs232, label: RS-232 }
+  - { name: speaker-wire, label: Speaker wire }
+
+kinds:
+  - name: hdmi-cable
+    label: HDMI cable
+    medium: hdmi
+    carries:
+      - { protocol: audio, direction: forward, provider: from }
+      - { protocol: video, direction: forward, provider: from }
+  - name: network-link
+    label: Network link
+    medium: cat6
+    reached_through: true
+    carries:
+      - { protocol: network, direction: both, provider: from }
+  - name: power-cord
+    label: Power cord
+    medium: power-cord
+    carries:
+      - { protocol: ac_power, direction: forward, provider: from }
+  - name: rs232-control
+    label: RS-232 control
+    medium: rs232
+    carries:
+      - { protocol: rs232_control, direction: both, provider: from }
+  - name: speaker-wire
+    label: Speaker wire
+    medium: speaker-wire
+    carries:
+      - { protocol: audio, direction: forward, provider: from }
