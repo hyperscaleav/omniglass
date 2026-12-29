@@ -179,7 +179,7 @@ describe("LocationTypes page", async () => {
     expect(root.checked).toBe(false);
   });
 
-  it("edit blade pre-checks the existing allowed_parent_types and saving sends that set", async () => {
+  it("edit blade pre-checks the existing allowed_parent_types and saving sends the changed set", async () => {
     let sent: unknown;
     await mount(admin, {
       "PATCH /location-types/{namespace}/{id}": (req: Req) => {
@@ -202,11 +202,10 @@ describe("LocationTypes page", async () => {
     expect(root.checked).toBe(true);
     expect(campus.checked).toBe(true);
 
+    fireEvent.click(root);
     fireEvent.click(within(blade).getByText("Save"));
     await waitFor(() => expect(sent).toBeTruthy());
-    expect(sent).toHaveProperty("allowed_parent_types");
-    expect(sent).toMatchObject({ allowed_parent_types: expect.arrayContaining(["campus", "root"]) });
-    expect((sent as { allowed_parent_types: string[] }).allowed_parent_types).toHaveLength(2);
+    expect(sent).toEqual({ allowed_parent_types: ["campus"] });
   });
 
   it("read-only blade shows allowed parents by label, with the root sentinel labeled", async () => {
@@ -440,14 +439,11 @@ describe("LocationTypes page", async () => {
     expect(within(blade).getByText(/Named 1, then 2/)).toBeTruthy();
     fireEvent.click(within(blade).getByLabelText("Edit"));
     fireEvent.click(within(blade).getByLabelText("The platform names locations of this type"));
+    fireEvent.input(within(blade).getByLabelText("Label"), { target: { value: "Decks" } });
     fireEvent.click(within(blade).getByText("Save"));
     await waitFor(() => expect(sent).toBeTruthy());
-    expect(sent).toEqual({
-      label: "Deck",
-      icon: "map-pin",
-      allowed_parent_types: [],
-      update_mask: ["label", "icon", "allowed_parent_types", "name_rule"],
-    });
+    // The mask governs the whole write, so it names every changed field (#4182).
+    expect(sent).toEqual({ label: "Decks", update_mask: ["label", "name_rule"] });
   });
 
   // A rule the server refuses comes back as a 422 naming the reason, and the

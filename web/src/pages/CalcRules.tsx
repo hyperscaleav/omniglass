@@ -1,4 +1,5 @@
 import { For, Show, createContext, createMemo, createSignal, createUniqueId, useContext } from "solid-js";
+import { hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { createStore } from "solid-js";
 
@@ -732,7 +733,9 @@ function OutputCreate(p: { lane: "metric" | "property"; onCreated: (name: string
 export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSaved: (r: CalcRule) => void }): JSX.Element {
   const properties = useRead(propertiesQuery);
   const metrics = useRead(metricTypesQuery);
-  const [d, setD] = createStore<CalcDraft>(p.rule ? draftFromCalcRule(p.rule) : emptyCalcDraft());
+  // The rule as the drawer opened on it, which a save compares with (#4182).
+  let opened = p.rule;
+  const [d, setD] = createStore<CalcDraft>(opened ? draftFromCalcRule(opened) : emptyCalcDraft());
   const [touched, setTouched] = createSignal(false);
   // Leaving the name says what is wrong with the name alone: revealing every
   // field's fault then would move the form under the pointer.
@@ -777,11 +780,14 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
         p.onSaved(saved);
         return;
       }
-      const was = p.rule!;
+      const was = opened!;
       const to = d.name.trim();
       const body = updateCalcBody(d, was);
       let saved = was;
-      if (to === was.name || Object.keys(body).length > 0) saved = await updateCalcRule(was, body);
+      // A rename alone, or nothing at all, sends no PATCH.
+      if (hasChanges(body)) saved = await updateCalcRule(was, body);
+      // What landed is what a retry compares with, should the rename fail.
+      opened = saved;
       if (to !== was.name) saved = await renameCalcRule(was, to);
       await revalidated(calcRulesQuery.key);
       p.onSaved(saved);

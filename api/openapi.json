@@ -28076,7 +28076,7 @@
             "type": "string"
           },
           "allowed_values": {
-            "description": "The value enum a bound value must belong to; omit for free text",
+            "description": "The value enum a bound value must belong to; an empty list makes it free text; omit to leave unchanged",
             "items": {
               "type": "string"
             },
@@ -28086,7 +28086,7 @@
             ]
           },
           "applies_to": {
-            "description": "Entity kinds this key may bind to; omit for universal",
+            "description": "Entity kinds this key may bind to; an empty list makes it universal; omit to leave unchanged",
             "items": {
               "type": "string"
             },
@@ -28101,7 +28101,7 @@
             "type": "string"
           },
           "propagates": {
-            "description": "Whether bindings cascade to descendants; defaults true",
+            "description": "Whether bindings cascade to descendants; omit to leave unchanged",
             "type": "boolean"
           }
         },
@@ -50293,7 +50293,7 @@
         "x-removal": "hard"
       },
       "patch": {
-        "description": "Replaces a key's governance fields (applies_to, propagates) and patches its label; the name is fixed. Gated by tag:update (all-scope).",
+        "description": "Patches a key's label and governance fields; the name is fixed. The fields present in the body change and the rest are left alone; an empty list or string clears. Gated by tag:update (all-scope).",
         "operationId": "update-tag",
         "parameters": [
           {

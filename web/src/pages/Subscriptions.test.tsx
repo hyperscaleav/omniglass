@@ -1,3 +1,4 @@
+import { revalidate as refetch } from "@solidjs/router";
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { screen, waitFor, fireEvent, within, renderRoutes } from "../testing/render";
 import Subscriptions from "./Subscriptions";
@@ -194,6 +195,8 @@ describe("Subscriptions", () => {
     const dialog = await screen.findByRole("dialog");
     const save = within(dialog).getByRole("button", { name: "Save" }) as HTMLButtonElement;
     await waitFor(() => expect(save.disabled).toBe(false));
+    // A save sends only what changed (#4182), so there must be a change to refuse.
+    fireEvent.input(within(dialog).getByLabelText("Label"), { target: { value: "HQ outages now" } });
     fireEvent.click(save);
     expect((await within(dialog).findByTestId("when-refused")).textContent).toBe("Line 1, column 1: unknown name sevrity");
   });
@@ -227,5 +230,22 @@ describe("Subscriptions", () => {
     await mount({ rules: [] });
     await screen.findByTestId("subs-denied").catch(() => null);
     expect(pageHeader()?.trail).toEqual([{ key: "profile", label: "Profile", href: "/profile" }]);
+  });
+});
+
+describe("saving a subscription (#4182)", () => {
+  it("leaves what someone else changed", async () => {
+    const { server } = await mount({ rules: [outages], routes: { "PATCH /auth/me/action-rules/{name}": outages } });
+    fireEvent.click(await screen.findByRole("button", { name: "Edit HQ outages" }));
+    const dialog = await screen.findByRole("dialog");
+    server.set("/auth/me/action-rules", { action_rules: [{ ...outages, enabled: !outages.enabled }] });
+    refetch();
+    await server.settle();
+    fireEvent.input(within(dialog).getByLabelText("Label"), { target: { value: "Mine" } });
+    const save = within(dialog).getByRole("button", { name: "Save" }) as HTMLButtonElement;
+    await waitFor(() => expect(save.disabled).toBe(false));
+    fireEvent.click(save);
+    await server.settle();
+    expect(server.calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([{ label: "Mine" }]);
   });
 });
