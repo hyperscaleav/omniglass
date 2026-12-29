@@ -11,6 +11,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
 // A component's ports (#3808): the lab switch's ports and the lab PDU's
@@ -187,7 +188,7 @@ func TestAPortNamesWhatIsPluggedInAndItsSystemOnlyAsFarAsTheReaderReads(t *testi
 		}
 	}
 	for comp, port := range map[string]string{"cam-a": "ge2", "cam-b": "ge3"} {
-		if _, err := r.gw.CreateComponentDependency(ctx, r.actor, comp, storage.ComponentDependencySpec{Upstream: "sw-r", Kind: "path", Port: port}, all, all); err != nil {
+		if _, err := storagetest.Connect(ctx, r.gw, r.actor, comp, storagetest.Link{Upstream: "sw-r", Kind: connection.KindNetworkLink, Port: port}, all); err != nil {
 			t.Fatalf("plug %s into %s: %v", comp, port, err)
 		}
 	}

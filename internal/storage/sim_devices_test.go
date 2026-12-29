@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -264,14 +265,14 @@ func TestOutpostSimDevicesCarryTheirPowerFeeds(t *testing.T) {
 	}
 	depend := func(comp, up, kind, outlet string) {
 		t.Helper()
-		if _, err := gw.CreateComponentDependency(ctx, "", ids[comp], storage.ComponentDependencySpec{Upstream: ids[up], Kind: kind, Outlet: outlet}, all, all); err != nil {
+		if _, err := storagetest.Connect(ctx, gw, "", ids[comp], storagetest.Link{Upstream: ids[up], Kind: kind, Port: outlet}, all); err != nil {
 			t.Fatalf("depend %s on %s by %s: %v", comp, up, kind, err)
 		}
 	}
-	depend("display", "pdu", "power", "1")
-	depend("codec", "pdu", "power", "1")
-	depend("codec", "display", "power", "3")
-	depend("panel", "codec", "host", "")
+	depend("display", "pdu", connection.KindPowerCord, "1")
+	depend("codec", "pdu", connection.KindPowerCord, "1")
+	depend("codec", "display", connection.KindPowerCord, "3")
+	depend("panel", "codec", storage.DependencyHost, "")
 
 	got, err := gw.OutpostSimDevices(ctx, "sim-p", all, all)
 	if err != nil {

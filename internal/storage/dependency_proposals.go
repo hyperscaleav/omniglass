@@ -9,19 +9,22 @@ import (
 	"slices"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/discovery"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/jackc/pgx/v5"
 )
 
-// Dependency proposals (#2875, ADR-2875): an edge a discovery source found
+// Dependency proposals (#2875, ADR-2875): a connection a discovery source found
 // evidence for, held for an operator to accept or dismiss. A source never
-// writes an edge. It reconciles its own open proposals on an upstream against
+// makes one. It reconciles its own open proposals on an upstream against
 // what it found (reconcileProposals): a new finding opens a proposal, one it
 // still finds keeps its evidence fresh, one it no longer finds is withdrawn.
-// A proposal names its edge in the edge's own shape (the dependent, the
-// upstream, the kind and its outlet or port), so any source proposes any kind
-// the way the switch's tables propose a port.
+// A proposal names its two components, the kind of connection and the port it
+// comes from, so any source proposes any kind the way the switch's tables
+// propose a port. Its table keeps the older words (storedShape) until #4167
+// moves proposals to Approvals.
 //
 // An edge already declared exactly as found is not proposed. A dismissed
 // proposal keeps that exact edge from being proposed again; a different
@@ -52,6 +55,32 @@ var (
 	ErrProposalDecided = errors.New("storage: dependency proposal already decided")
 )
 
+// storedShape is how dependency_proposal's columns name a kind of connection and
+// the port it comes from: a power cord is power with an outlet, a network link
+// is path with a port, and a host link is host.
+func storedShape(kind, port string) (stored, outlet, storedPort string, err error) {
+	switch kind {
+	case connection.KindPowerCord:
+		return "power", port, "", nil
+	case connection.KindNetworkLink:
+		return "path", "", port, nil
+	case DependencyHost:
+		return DependencyHost, "", "", nil
+	}
+	return "", "", "", fmt.Errorf("%w: a %q is not proposed", ErrDependencyInvalid, kind)
+}
+
+// proposalKindSQL is a stored proposal p's kind as the reads name it.
+const proposalKindSQL = `case p.kind when 'power' then '` + connection.KindPowerCord + `' when 'path' then '` + connection.KindNetworkLink + `' else p.kind end`
+
+// linkShape is what makes two proposals, or a proposal and a link, the same:
+// the two components, the kind and the port it comes from.
+type linkShape struct{ ComponentID, UpstreamID, Kind, Port string }
+
+func connectionShape(r *Relationship) linkShape {
+	return linkShape{ComponentID: r.DownstreamID, UpstreamID: r.UpstreamID, Kind: r.Kind, Port: r.UpstreamInstance}
+}
+
 // ProposalEvidence is one entry behind a proposal: the table it was read
 // from, its row, the field that matched and its value, and the port (or
 // other instance) that entry puts the component on.
@@ -63,8 +92,9 @@ type ProposalEvidence struct {
 	Port  string `json:"port,omitempty"`
 }
 
-// DependencyProposal is one proposed edge, each end as uuid and name, with
-// its source, evidence (a JSON array of ProposalEvidence) and state.
+// DependencyProposal is one proposed connection, each end as uuid and name, its
+// Kind a kind of connection (or host) and Port what it comes from, with its
+// source, evidence (a JSON array of ProposalEvidence) and state.
 type DependencyProposal struct {
 	ID            string
 	ComponentID   string
@@ -72,7 +102,6 @@ type DependencyProposal struct {
 	UpstreamID    string
 	UpstreamName  string
 	Kind          string
-	Outlet        string
 	Port          string
 	Source        string
 	Evidence      json.RawMessage
@@ -95,7 +124,6 @@ type ProposedEdge struct {
 	ComponentID string
 	UpstreamID  string
 	Kind        string
-	Outlet      string
 	Port        string
 	Evidence    []ProposalEvidence
 }
@@ -104,18 +132,16 @@ type dependencyProposalAudit struct {
 	Component string `json:"component"`
 	Upstream  string `json:"upstream"`
 	Kind      string `json:"kind"`
-	Outlet    string `json:"outlet,omitempty"`
 	Port      string `json:"port,omitempty"`
 	Source    string `json:"source"`
 	State     string `json:"state"`
 }
 
 func (d *DependencyProposal) audit() dependencyProposalAudit {
-	return dependencyProposalAudit{Component: d.ComponentName, Upstream: d.UpstreamName, Kind: d.Kind, Outlet: d.Outlet,
-		Port: d.Port, Source: d.Source, State: d.State}
+	return dependencyProposalAudit{Component: d.ComponentName, Upstream: d.UpstreamName, Kind: d.Kind, Port: d.Port, Source: d.Source, State: d.State}
 }
 
-const proposalCols = `p.id, p.component_id, pc.name, p.upstream_id, pu.name, p.kind, p.outlet, p.port, p.source, p.evidence,
+const proposalCols = `p.id, p.component_id, pc.name, p.upstream_id, pu.name, ` + proposalKindSQL + `, coalesce(nullif(p.outlet, ''), p.port), p.source, p.evidence,
 	p.state, p.proposed_at, p.observed_at, p.decided_at`
 
 const proposalFrom = ` from dependency_proposal p
@@ -125,7 +151,7 @@ const proposalFrom = ` from dependency_proposal p
 func scanProposal(row pgx.Row) (*DependencyProposal, error) {
 	var d DependencyProposal
 	var ev []byte
-	if err := row.Scan(&d.ID, &d.ComponentID, &d.ComponentName, &d.UpstreamID, &d.UpstreamName, &d.Kind, &d.Outlet, &d.Port,
+	if err := row.Scan(&d.ID, &d.ComponentID, &d.ComponentName, &d.UpstreamID, &d.UpstreamName, &d.Kind, &d.Port,
 		&d.Source, &ev, &d.State, &d.ProposedAt, &d.ObservedAt, &d.DecidedAt); err != nil {
 		return nil, err
 	}
@@ -177,10 +203,12 @@ func (p *PG) ListDependencyProposals(ctx context.Context, f DependencyProposalFi
 }
 
 // decideProposal opens an accept's or a dismiss's transaction on an open
-// proposal: the row locked, its dependent resolved in read then update (a
-// decision is a fact about the dependent, as its edge is) and its upstream in
-// read. An end outside read is ErrProposalNotFound; a dependent read but not
-// writable is ErrComponentForbidden; a decided proposal is ErrProposalDecided.
+// proposal: the row locked, both its ends resolved in read, and its dependent in
+// update (a decision is a fact about the dependent). An end outside read is
+// ErrProposalNotFound; a dependent read but not writable is
+// ErrComponentForbidden; a decided proposal is ErrProposalDecided. An accept
+// passes its read as update: what it takes is what making the connection does,
+// on both ends (acceptProposalOnce).
 func (p *PG) decideProposal(ctx context.Context, id string, read, update scope.Set) (pgx.Tx, *DependencyProposal, error) {
 	if !isUUID(id) {
 		return nil, nil, ErrProposalNotFound
@@ -241,84 +269,104 @@ func markDecided(ctx context.Context, tx pgx.Tx, actorID string, d *DependencyPr
 	return writeAuditRes(ctx, tx, actorID, verb, "dependency_proposal", d.ID, before.audit(), d.audit())
 }
 
-// AcceptDependencyProposal makes an open proposal the declared edge, in one
-// transaction with its audit rows: the edge is created as a create would
-// (the cycle check included), or, when the two components already have an
-// edge of the kind, it moves to the proposed outlet or port: the connection
-// there ends and a new one takes its place (writeConnection). It
-// returns the accepted proposal and the edge as now declared.
-func (p *PG) AcceptDependencyProposal(ctx context.Context, actorID, id string, read, update scope.Set) (*DependencyProposal, *ComponentDependency, error) {
+// AcceptDependencyProposal makes an open proposal a connection, in one
+// transaction with its audit rows. It takes what making one by hand takes, edit
+// and command rights on both components (holdToLink). The connection is made as
+// a create would (the loop check included), or, when the two components already
+// have one for the same thing, that one ends and a new one takes its place
+// (writeConnection). It returns the accepted proposal and the connection made,
+// nil for a host link, which is none.
+func (p *PG) AcceptDependencyProposal(ctx context.Context, actorID, id string, sc RelationshipScopes) (*DependencyProposal, *Relationship, error) {
 	// The delete of either component takes the proposal and the link from the
 	// other end, so the two can cross.
-	a, err := retryDeadlock(ctx, func() (acceptedProposal, error) { return p.acceptProposalOnce(ctx, actorID, id, read, update) })
+	a, err := retryDeadlock(ctx, func() (acceptedProposal, error) { return p.acceptProposalOnce(ctx, actorID, id, sc) })
 	if err != nil {
 		return nil, nil, err
 	}
-	p.rejudgePortRules(ctx, a.moved)
-	p.rejudgePortRules(ctx, a.edge)
-	return a.proposal, a.edge, nil
+	for i := range a.ended {
+		p.rejudgePortRules(ctx, &a.ended[i])
+	}
+	p.rejudgePortRules(ctx, a.made)
+	return a.proposal, a.made, nil
 }
 
-// acceptedProposal is what one accept did. moved is the edge as it was, nil
-// when there was none.
+// acceptedProposal is what one accept did: the connections that made way, and
+// the one made.
 type acceptedProposal struct {
-	proposal    *DependencyProposal
-	moved, edge *ComponentDependency
+	proposal *DependencyProposal
+	ended    []Relationship
+	made     *Relationship
 }
 
-func (p *PG) acceptProposalOnce(ctx context.Context, actorID, id string, read, update scope.Set) (acceptedProposal, error) {
+func (p *PG) acceptProposalOnce(ctx context.Context, actorID, id string, sc RelationshipScopes) (acceptedProposal, error) {
 	var none acceptedProposal
-	tx, d, err := p.decideProposal(ctx, id, read, update)
+	tx, d, err := p.decideProposal(ctx, id, sc.ComponentRead, sc.ComponentRead)
 	if err != nil {
 		return none, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	spec := ComponentDependencySpec{Upstream: d.UpstreamID, Kind: d.Kind, Outlet: d.Outlet, Port: d.Port}
-	if err := ValidateDependencyEdge(spec); err != nil {
+	if err := holdToLink(ctx, tx, []linkEnds{{d.UpstreamID, relationship.KindComponent, d.ComponentID}}, sc); err != nil {
 		return none, err
 	}
 	// decideProposal holds the source's lock, so no pass and no create of the
-	// same edge runs beside this.
-	before, edge, err := acceptEdge(ctx, tx, actorID, d, spec)
-	if err != nil {
-		return none, err
+	// same connection runs beside this.
+	out := acceptedProposal{proposal: d}
+	if d.Kind == DependencyHost {
+		// A host link already there is the one proposed: it has no port.
+		var there bool
+		if err := tx.QueryRow(ctx, `select exists (select 1 from component_dependency where component_id = $1 and upstream_id = $2)`,
+			d.ComponentID, d.UpstreamID).Scan(&there); err != nil {
+			return none, fmt.Errorf("storage: read component dependency: %w", err)
+		}
+		if !there {
+			if _, err := insertHostLink(ctx, tx, actorID, d.ComponentID, d.UpstreamID); err != nil {
+				return none, err
+			}
+		}
+	} else {
+		spec := RelationshipSpec{Kind: d.Kind, UpstreamInstance: d.Port}
+		if err := spec.validConnection(); err != nil {
+			return none, err
+		}
+		if out.ended, out.made, err = writeConnection(ctx, tx, actorID, connectionSpec{Kind: d.Kind, FromID: d.UpstreamID, FromPort: d.Port,
+			ToID: d.ComponentID, By: relationship.ByProposal}); err != nil {
+			return none, err
+		}
 	}
-	if err := withdrawDeclaredProposals(ctx, tx, edge, d.ID); err != nil {
+	if err := withdrawDeclaredProposals(ctx, tx, linkShape{ComponentID: d.ComponentID, UpstreamID: d.UpstreamID, Kind: d.Kind, Port: d.Port}, d.ID); err != nil {
 		return none, err
 	}
 	if err := markDecided(ctx, tx, actorID, d, ProposalAccepted, "accept"); err != nil {
 		return none, err
 	}
+	if out.made != nil {
+		if err := p.fillConnections(ctx, tx, []*Relationship{out.made}); err != nil {
+			return none, err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return none, fmt.Errorf("storage: commit accept dependency proposal: %w", err)
 	}
-	return acceptedProposal{proposal: d, moved: before, edge: edge}, nil
+	return out, nil
 }
 
-// acceptEdge writes the edge an accepted proposal names, and returns the one it
-// moved, nil for none, with the edge as now declared. A proposal names no input
-// port, so at most one connection makes way for it today. Once one can name an
-// input (#4167), several can, and the caller must have the ports of each evaluated again.
-func acceptEdge(ctx context.Context, tx pgx.Tx, actorID string, d *DependencyProposal, spec ComponentDependencySpec) (*ComponentDependency, *ComponentDependency, error) {
-	if spec.Kind != DependencyHost {
-		ended, made, err := writeConnection(ctx, tx, actorID, connectionFor(d.ComponentID, d.UpstreamID, spec, claimProposal))
-		if err != nil || len(ended) == 0 {
-			return nil, made, err
-		}
-		return &ended[0], made, nil
-	}
-	there, err := scanDependency(tx.QueryRow(ctx, `select `+dependencyCols+dependencyFrom+`
-		where d.component_id = $1 and d.upstream_id = $2 and d.kind = $3`, d.ComponentID, d.UpstreamID, d.Kind))
-	if errors.Is(err, pgx.ErrNoRows) {
-		made, err := insertHostLink(ctx, tx, actorID, d.ComponentID, d.UpstreamID)
-		return nil, made, err
-	}
+// withdrawDeclaredProposals deletes, in tx, every open proposal of exactly the
+// link just made (#2875): declared is not proposed, so the list stops offering
+// it at once rather than at the source's next pass. A proposal of another shape
+// (the same component on another port) stays, and so does keep, the proposal an
+// accept is deciding. An open proposal is its source's state, never an
+// operator's, so its withdrawal is not audited apart from the link's own write.
+func withdrawDeclaredProposals(ctx context.Context, tx pgx.Tx, l linkShape, keep string) error {
+	kind, outlet, port, err := storedShape(l.Kind, l.Port)
 	if err != nil {
-		return nil, nil, fmt.Errorf("storage: read component dependency: %w", err)
+		return nil // no source proposes this kind
 	}
-	// A host link names no outlet and no port, so one already there is the
-	// edge proposed.
-	return there, there, writeAuditRes(ctx, tx, actorID, "update", "component_dependency", there.ID, there.audit(), there.audit())
+	if _, err := tx.Exec(ctx, `delete from dependency_proposal
+		where component_id = $1 and upstream_id = $2 and kind = $3 and outlet = $4 and port = $5
+		  and state = 'open' and id::text <> $6`, l.ComponentID, l.UpstreamID, kind, outlet, port, keep); err != nil {
+		return fmt.Errorf("storage: withdraw the declared edge's proposals: %w", err)
+	}
+	return nil
 }
 
 // DismissDependencyProposal turns an open proposal down, in one transaction
@@ -351,10 +399,15 @@ func reconcileProposals(ctx context.Context, tx pgx.Tx, source, upstreamID strin
 	// is NULL, which would withdraw nothing when nothing is found.
 	kept := []string{}
 	for _, e := range found {
+		kind, outlet, port, err := storedShape(e.Kind, e.Port)
+		if err != nil {
+			return 0, 0, err
+		}
 		var declared bool
-		if err := tx.QueryRow(ctx, `select exists(select 1 from `+dependencyRowsSQL+` d
-			where component_id = $1 and upstream_id = $2 and kind = $3 and coalesce(outlet, '') = $4 and coalesce(port, '') = $5)`,
-			e.ComponentID, e.UpstreamID, e.Kind, e.Outlet, e.Port).Scan(&declared); err != nil {
+		if err := tx.QueryRow(ctx, `select exists(select 1 from connection_relationship c where c.to_component_id = $1 and c.from_component_id = $2
+				and c.kind = $3 and coalesce(c.from_port, '') = $4 and c.ended_at is null)
+			or ($3 = 'host' and exists(select 1 from component_dependency h where h.component_id = $1 and h.upstream_id = $2))`,
+			e.ComponentID, e.UpstreamID, e.Kind, e.Port).Scan(&declared); err != nil {
 			return 0, 0, fmt.Errorf("storage: read declared edge: %w", err)
 		}
 		if declared {
@@ -376,7 +429,7 @@ func reconcileProposals(ctx context.Context, tx pgx.Tx, source, upstreamID strin
 				decided_at = case when dependency_proposal.state = 'dismissed' then dependency_proposal.decided_at end,
 				decided_by = case when dependency_proposal.state = 'dismissed' then dependency_proposal.decided_by end
 			returning id, (xmax = 0) or (proposed_at = $8 and state = 'open')`,
-			e.ComponentID, e.UpstreamID, e.Kind, e.Outlet, e.Port, source, ev, now).Scan(&id, &inserted); err != nil {
+			e.ComponentID, e.UpstreamID, kind, outlet, port, source, ev, now).Scan(&id, &inserted); err != nil {
 			return 0, 0, fmt.Errorf("storage: write dependency proposal: %w", err)
 		}
 		if inserted {
@@ -393,11 +446,11 @@ func reconcileProposals(ctx context.Context, tx pgx.Tx, source, upstreamID strin
 }
 
 // sortProposals orders a list: open proposals first, then by upstream, its
-// port as people count them (ge2 before ge10), outlet and dependent. Pure.
+// port as people count them (ge2 before ge10) and dependent. Pure.
 func sortProposals(ps []DependencyProposal) {
 	slices.SortStableFunc(ps, func(a, b DependencyProposal) int {
 		return cmp.Or(cmp.Compare(btoi(a.State != ProposalOpen), btoi(b.State != ProposalOpen)),
 			cmp.Compare(a.UpstreamName, b.UpstreamName), discovery.NaturalCompare(a.Port, b.Port),
-			discovery.NaturalCompare(a.Outlet, b.Outlet), cmp.Compare(a.ComponentName, b.ComponentName))
+			cmp.Compare(a.ComponentName, b.ComponentName))
 	})
 }

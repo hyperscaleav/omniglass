@@ -48,6 +48,7 @@ const (
 	ProtocolAudio        = "audio"
 	ProtocolHost         = "host"
 	ProtocolNetwork      = "network"
+	ProtocolPoE          = "poe"
 	ProtocolRS232Control = "rs232_control"
 	ProtocolVideo        = "video"
 )
@@ -62,11 +63,12 @@ const (
 	KindSpeakerWire  = "speaker-wire"
 )
 
-// The commands on a component that take down what depends on it.
+// What happens to a component that takes down what depends on it. It is also
+// the reason an outpost is given for holding an endpoint.
 const (
-	// PortCommand switches off the port a protocol comes from (an outlet).
-	PortCommand = "port_command"
-	// Reboot restarts the component itself.
+	// Power is the port a protocol comes from (an outlet) losing power.
+	Power = "power"
+	// Reboot is the component itself restarting.
 	Reboot = "reboot"
 )
 
@@ -82,12 +84,12 @@ const (
 var (
 	directions = []string{"forward", "reverse", "both"}
 	providers  = []string{EndFrom, EndTo, EndNone}
-	takesDown  = []string{PortCommand, Reboot}
+	takesDown  = []string{Power, Reboot}
 )
 
 // Protocol is one protocol: the logical side of a port, what it carries. Fact
-// and FactKey are empty for one no port reports on. TakesDown is the command
-// on its provider that takes the other end down, empty for none.
+// and FactKey are empty for one no port reports on. TakesDown is what
+// happens to its provider that takes the other end down, empty for none.
 type Protocol struct {
 	Name      string `yaml:"name" json:"name"`
 	Label     string `yaml:"label" json:"label"`
@@ -110,10 +112,15 @@ type Carried struct {
 	Provider  string `yaml:"provider" json:"provider"`
 }
 
-// Kind is one kind of connection: a ready-made cable or link.
+// Kind is one kind of connection: a ready-made cable or link. Its verbs say
+// how each end reads, and PortWord what a person calls the port it comes from.
 type Kind struct {
 	Name           string    `yaml:"name" json:"name"`
 	Label          string    `yaml:"label" json:"label"`
+	UpstreamVerb   string    `yaml:"upstream_verb" json:"upstream_verb"`
+	DownstreamVerb string    `yaml:"downstream_verb" json:"downstream_verb"`
+	PortWord       string    `yaml:"port_word" json:"port_word"`
+	PortRequired   bool      `yaml:"port_required" json:"port_required"`
 	Medium         string    `yaml:"medium" json:"medium"`
 	ReachedThrough bool      `yaml:"reached_through" json:"reached_through"`
 	Carries        []Carried `yaml:"carries" json:"carries"`
@@ -165,12 +172,12 @@ func KindByName(name string) (Kind, bool) {
 	return shipped().Kinds[i], true
 }
 
-// TakenDownBy is the protocols whose other end goes down with command
-// (PortCommand, Reboot) on the end that provides them, by name.
-func TakenDownBy(command string) []string {
+// TakenDownBy is the protocols whose other end goes down with what happens
+// (Power, Reboot) to the end that provides them, by name.
+func TakenDownBy(what string) []string {
 	var out []string
 	for _, p := range shipped().Protocols {
-		if p.TakesDown == command {
+		if p.TakesDown == what {
 			out = append(out, p.Name)
 		}
 	}
@@ -335,6 +342,8 @@ func checkKinds(c Catalog, protocols map[string]Protocol) error {
 			return fmt.Errorf("connection: kind %q is made of %q, which is not a medium of the catalog", k.Name, k.Medium)
 		case len(k.Carries) == 0:
 			return fmt.Errorf("connection: kind %q carries nothing", k.Name)
+		case k.UpstreamVerb == "" || k.DownstreamVerb == "" || k.PortWord == "":
+			return fmt.Errorf("connection: kind %q needs both verbs and a port_word", k.Name)
 		}
 		seen := map[string]bool{}
 		for _, p := range k.Carries {

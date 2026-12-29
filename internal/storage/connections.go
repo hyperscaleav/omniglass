@@ -4,10 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/hyperscaleav/omniglass/internal/connection"
+	"github.com/hyperscaleav/omniglass/internal/correlate"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -27,9 +31,27 @@ import (
 // host links of component_dependency copied in. The alarm, hold and polling
 // reads walk it and nothing else.
 //
-// Every write goes through writeConnection and endConnection, whatever its
-// source. The dependency routes (dependencies.go) speak their own words (a
-// power, path or signal dependency) and write connections underneath.
+// A connection is a relationship type (#4165): it is made, read, ended and
+// purged through the relationship reads and writes (relationships.go), which
+// come here for what is a connection's own. Every write goes through
+// writeConnection and endConnection, whatever its source.
+
+// Connection sentinels.
+var (
+	// ErrConnectionInvalid is a connection whose shape is wrong on its own: an
+	// unknown kind, a power cord with no outlet, a port too long, or a record.
+	ErrConnectionInvalid = errors.New("storage: the connection is invalid")
+	// ErrConnectionExists is a connection to an input that already has one, or
+	// a second between the same two components for the same thing.
+	ErrConnectionExists = errors.New("storage: the two are already connected for this")
+	// ErrConnectionLoop is a connection whose provider already depends, through
+	// others that carry the same thing, on the end it would provide for.
+	ErrConnectionLoop = errors.New("storage: the connection would close a loop")
+)
+
+// ConnectionPortMax is the longest port name a connection holds, in
+// characters; the table's CHECK holds the same bound.
+const ConnectionPortMax = 64
 
 // The sources of a claim on a connection. The migration that moved the old
 // links in wrote a third, backfill.
@@ -37,56 +59,6 @@ const (
 	claimHand     = "hand"
 	claimProposal = "proposal"
 )
-
-// dependencyWord is how the dependency routes name one kind of connection.
-type dependencyWord struct{ connection, kind, role string }
-
-// dependencyWords is every kind of connection the dependency routes know. A
-// kind missing from here cannot be written yet: writeConnection reads back what
-// it made in these words, finds no row and fails. A new kind (#4165) needs a
-// line here, or its own way of being read back.
-var dependencyWords = []dependencyWord{
-	{connection.KindPowerCord, DependencyPower, ""},
-	{connection.KindNetworkLink, DependencyPath, ""},
-	{connection.KindHDMICable, DependencySignal, SignalMedia},
-	{connection.KindSpeakerWire, DependencySignal, SignalAudio},
-	{connection.KindRS232Control, DependencySignal, SignalControl},
-}
-
-// connectionKindOf is the kind of connection a dependency of this kind and
-// role is stored as, "" for a host link, which is not a connection.
-func connectionKindOf(kind, role string) string {
-	for _, w := range dependencyWords {
-		if w.kind == kind && w.role == role {
-			return w.connection
-		}
-	}
-	return ""
-}
-
-// connectionAsDependencySQL is connection_relationship c read as the
-// dependency routes read a link: d.id, the dependent (component_id), what it
-// depends on (upstream_id), and the kind, outlet, port and role in their words.
-var connectionAsDependencySQL = func() string {
-	rows := make([]string, len(dependencyWords))
-	for i, w := range dependencyWords {
-		rows[i] = fmt.Sprintf("('%s', '%s', '%s')", w.connection, w.kind, w.role)
-	}
-	return `select c.id, c.to_component_id as component_id, c.from_component_id as upstream_id, w.kind,
-			case when w.kind = '` + DependencyPower + `' then c.from_port end as outlet, case when w.kind = '` + DependencyPath + `' then c.from_port end as port,
-			w.role as signal, c.created_at
-		from connection_relationship c join (values ` + strings.Join(rows, ", ") + `) w(connection, kind, role) on w.connection = c.kind`
-}()
-
-// dependencyRowsSQL is every live link the dependency routes show: the host
-// links, and the connections where one end depends on the other. It joins two
-// stores, so it serves a page read and never a walk.
-var dependencyRowsSQL = `(select h.id, h.component_id, h.upstream_id, h.kind, null::text as outlet, null::text as port, ''::text as signal, h.created_at
-		from component_dependency h
-	union all
-	` + connectionAsDependencySQL + `
-		where c.ended_at is null and exists (select 1 from connection_edge e
-			where e.connection_id = c.id and e.dependent_component_id = c.to_component_id))`
 
 // linkedPairsSQL is, as a FROM item, each component (component_id) that
 // depends on another (upstream_id) where the derived rows e meet where, each
@@ -131,9 +103,9 @@ func lockLinks(ctx context.Context, tx pgx.Tx, protocols []string) error {
 	return nil
 }
 
-// refuseLoop refuses a component coming to depend on provider for protocol
-// when provider already depends on it, however far up.
-func refuseLoop(ctx context.Context, tx pgx.Tx, dependent, provider, protocol string) error {
+// loops is whether provider already depends on dependent for protocol, however
+// far up, so that dependent coming to depend on provider would close a loop.
+func loops(ctx context.Context, tx pgx.Tx, dependent, provider, protocol string) (bool, error) {
 	var loop bool
 	if err := tx.QueryRow(ctx, `
 		with recursive up(id) as (
@@ -142,21 +114,19 @@ func refuseLoop(ctx context.Context, tx pgx.Tx, dependent, provider, protocol st
 			select d.provider_component_id from connection_edge d join up on d.dependent_component_id = up.id where d.protocol = any($3)
 		)
 		select exists (select 1 from up where id = $2::uuid)`, provider, dependent, loopProtocols(protocol)).Scan(&loop); err != nil {
-		return fmt.Errorf("storage: check for a dependency loop: %w", err)
+		return false, fmt.Errorf("storage: check for a dependency loop: %w", err)
 	}
-	if loop {
-		return ErrDependencyCycle
-	}
-	return nil
+	return loop, nil
 }
 
 // connectionSpec is one connection to make. Carries is what it carries, nil
-// for what its kind does. A port nobody named is "".
+// for what its kind does. A port nobody named is "". By is how it is made, as on
+// any relationship.
 type connectionSpec struct {
 	Kind             string
 	FromID, FromPort string
 	ToID, ToPort     string
-	Source           string
+	By               string
 	Carries          []connection.Carried
 }
 
@@ -165,18 +135,18 @@ type connectionSpec struct {
 //
 // One is already there when it holds the same input port, or joins the same
 // two components with a protocol in common and either names no input port. An
-// input takes one cable. So a person's write is refused (ErrDependencyExists),
+// input takes one cable. So a person's write is refused (ErrConnectionExists),
 // and an accepted proposal moves it: the old connection ends and a new one is
-// made. A loop is refused whatever the source (ErrDependencyCycle).
+// made. A loop is refused however it is made (ErrConnectionLoop).
 //
 // It returns the connections that ended, and the one made.
-func writeConnection(ctx context.Context, tx pgx.Tx, actorID string, spec connectionSpec) ([]ComponentDependency, *ComponentDependency, error) {
+func writeConnection(ctx context.Context, tx pgx.Tx, actorID string, spec connectionSpec) ([]Relationship, *Relationship, error) {
 	kind, ok := connection.KindByName(spec.Kind)
 	if !ok {
-		return nil, nil, fmt.Errorf("%w: %q is no kind of connection", ErrDependencyInvalid, spec.Kind)
+		return nil, nil, fmt.Errorf("%w: %q is no kind of connection", ErrConnectionInvalid, spec.Kind)
 	}
 	if spec.FromID == spec.ToID {
-		return nil, nil, fmt.Errorf("%w: a component does not depend on itself", ErrDependencyInvalid)
+		return nil, nil, fmt.Errorf("%w: a component does not connect to itself", ErrConnectionInvalid)
 	}
 	carries := spec.Carries
 	if carries == nil {
@@ -193,8 +163,8 @@ func writeConnection(ctx context.Context, tx pgx.Tx, actorID string, spec connec
 	if err != nil {
 		return nil, nil, err
 	}
-	if len(there) > 0 && spec.Source != claimProposal {
-		return nil, nil, ErrDependencyExists
+	if len(there) > 0 && spec.By != relationship.ByProposal {
+		return nil, nil, ErrConnectionExists
 	}
 	for _, old := range there {
 		if err := endConnection(ctx, tx, old.ID); err != nil {
@@ -204,20 +174,23 @@ func writeConnection(ctx context.Context, tx pgx.Tx, actorID string, spec connec
 	// After what is there has ended, so a move is not refused for the
 	// connection it replaces.
 	for _, c := range carries {
+		dependent, provider := spec.ToID, spec.FromID
 		switch c.Provider {
-		case connection.EndFrom:
-			err = refuseLoop(ctx, tx, spec.ToID, spec.FromID, c.Protocol)
+		case connection.EndNone:
+			continue
 		case connection.EndTo:
-			err = refuseLoop(ctx, tx, spec.FromID, spec.ToID, c.Protocol)
+			dependent, provider = provider, dependent
 		}
-		if err != nil {
+		if loop, err := loops(ctx, tx, dependent, provider, c.Protocol); err != nil {
 			return nil, nil, err
+		} else if loop {
+			return nil, nil, ErrConnectionLoop
 		}
 	}
 	var id string
-	err = tx.QueryRow(ctx, `insert into connection_relationship (from_component_id, from_port, to_component_id, to_port, kind, medium, reached_through)
-		values ($1::uuid, nullif($2, ''), $3::uuid, nullif($4, ''), $5, $6, $7) returning id::text`,
-		spec.FromID, spec.FromPort, spec.ToID, spec.ToPort, kind.Name, kind.Medium, kind.ReachedThrough).Scan(&id)
+	err = tx.QueryRow(ctx, `insert into connection_relationship (from_component_id, from_port, to_component_id, to_port, kind, medium, reached_through, by)
+		values ($1::uuid, nullif($2, ''), $3::uuid, nullif($4, ''), $5, $6, $7, $8) returning id::text`,
+		spec.FromID, spec.FromPort, spec.ToID, spec.ToPort, kind.Name, kind.Medium, kind.ReachedThrough, spec.By).Scan(&id)
 	if err != nil {
 		return nil, nil, connectionWriteErr(err)
 	}
@@ -225,13 +198,13 @@ func writeConnection(ctx context.Context, tx pgx.Tx, actorID string, spec connec
 		select $1::uuid, * from unnest($2::text[], $3::text[], $4::text[])`, id, protocols, ways, given); err != nil {
 		return nil, nil, connectionWriteErr(err)
 	}
-	if _, err := tx.Exec(ctx, `insert into connection_claim (connection_id, source) values ($1::uuid, $2)`, id, spec.Source); err != nil {
+	if _, err := tx.Exec(ctx, `insert into connection_claim (connection_id, source) values ($1::uuid, $2)`, id, claimOf(spec.By)); err != nil {
 		return nil, nil, connectionWriteErr(err)
 	}
 	if _, err := tx.Exec(ctx, connectionEdgesSQL, id); err != nil {
 		return nil, nil, connectionWriteErr(err)
 	}
-	made, err := scanDependency(tx.QueryRow(ctx, `select `+dependencyCols+` from (`+connectionAsDependencySQL+`) d`+dependencyEnds+` where d.id = $1`, id))
+	made, err := readRelationship(ctx, tx, relationship.TypeConnection, id)
 	if err != nil {
 		return nil, nil, fmt.Errorf("storage: read the connection made: %w", err)
 	}
@@ -258,7 +231,7 @@ const connectionEdgesSQL = `insert into connection_edge
 // connectionsInTheWay is the live connections spec cannot stand beside, each
 // row locked: the one on its input port, and any between its two components
 // that carries one of protocols while either of the two names no input port.
-func connectionsInTheWay(ctx context.Context, tx pgx.Tx, spec connectionSpec, protocols []string) ([]ComponentDependency, error) {
+func connectionsInTheWay(ctx context.Context, tx pgx.Tx, spec connectionSpec, protocols []string) ([]Relationship, error) {
 	ids, err := collectStrings(ctx, tx, `select c.id::text from connection_relationship c
 		where c.to_component_id = $2::uuid and c.ended_at is null
 		  and (c.to_port = nullif($3, '')
@@ -268,19 +241,19 @@ func connectionsInTheWay(ctx context.Context, tx pgx.Tx, spec connectionSpec, pr
 	if err != nil {
 		return nil, fmt.Errorf("storage: read what is already connected: %w", err)
 	}
-	var out []ComponentDependency
+	var out []Relationship
 	for _, id := range ids {
-		d, err := scanDependency(tx.QueryRow(ctx, `select `+dependencyCols+` from (`+connectionAsDependencySQL+`) d`+dependencyEnds+` where d.id = $1`, id))
+		r, err := readRelationship(ctx, tx, relationship.TypeConnection, id)
 		if err != nil {
 			return nil, fmt.Errorf("storage: read what is already connected: %w", err)
 		}
-		out = append(out, *d)
+		out = append(out, *r)
 	}
 	return out, nil
 }
 
 // endConnection ends a live connection: its row stays, stamped, and its claims
-// and derived rows go. ErrDependencyNotFound when it is not live, as when
+// and derived rows go. ErrRelationshipEnded when it is not live, as when
 // another transaction ended it first.
 func endConnection(ctx context.Context, tx pgx.Tx, id string) error {
 	// A transaction can start before the one that made the connection, so its
@@ -290,7 +263,7 @@ func endConnection(ctx context.Context, tx pgx.Tx, id string) error {
 		return fmt.Errorf("storage: end a connection: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
-		return ErrDependencyNotFound
+		return ErrRelationshipEnded
 	}
 	if _, err := tx.Exec(ctx, `delete from connection_claim where connection_id = $1::uuid`, id); err != nil {
 		return fmt.Errorf("storage: end a connection's claims: %w", err)
@@ -302,30 +275,262 @@ func endConnection(ctx context.Context, tx pgx.Tx, id string) error {
 }
 
 // recordConnectionWrite writes a connection write's audit rows and tells the
-// outposts it concerns. A move between the same two components for the same
-// thing is one update, on the connection that ended, naming the one that took
-// its place. Any other connection that made way is a delete.
-func recordConnectionWrite(ctx context.Context, tx pgx.Tx, actorID string, ended []ComponentDependency, made *ComponentDependency) error {
+// outposts it concerns. A move between the same two components by the same kind
+// is one update, on the connection that ended, naming the one that took its
+// place. Any other connection that made way is an end. What a seed makes writes
+// no audit row, as with any relationship.
+func recordConnectionWrite(ctx context.Context, tx pgx.Tx, actorID string, ended []Relationship, made *Relationship) error {
 	moved := false
-	for _, old := range ended {
-		if !moved && old.ComponentID == made.ComponentID && old.UpstreamID == made.UpstreamID && old.Kind == made.Kind {
+	for i := range ended {
+		old := &ended[i]
+		if !moved && old.DownstreamID == made.DownstreamID && old.UpstreamID == made.UpstreamID && old.Kind == made.Kind {
 			// The pair still stands, so no outpost's worklist changes.
 			moved = true
 			after := made.audit()
 			after.MovedTo = made.ID
-			if err := writeAuditRes(ctx, tx, actorID, "update", "component_dependency", old.ID, old.audit(), after); err != nil {
+			if err := writeAuditRes(ctx, tx, actorID, "update", "relationship", old.ID, old.audit(), after); err != nil {
 				return err
 			}
 			continue
 		}
-		if err := recordDependencyEnd(ctx, tx, actorID, &old); err != nil {
+		if err := recordConnectionEnd(ctx, tx, actorID, old); err != nil {
 			return err
 		}
 	}
 	if moved {
 		return nil
 	}
-	return recordDependencyMade(ctx, tx, actorID, made)
+	if err := announceConnection(ctx, tx, made); err != nil {
+		return err
+	}
+	if !relationship.Audited(made.By) {
+		return nil
+	}
+	return writeAuditRes(ctx, tx, actorID, "create", "relationship", made.ID, nil, made.audit())
+}
+
+// recordConnectionEnd writes the audit row of a connection that has ended and
+// tells the outposts it concerns.
+func recordConnectionEnd(ctx context.Context, tx pgx.Tx, actorID string, before *Relationship) error {
+	if err := announceConnection(ctx, tx, before); err != nil {
+		return err
+	}
+	after, err := readRelationship(ctx, tx, relationship.TypeConnection, before.ID)
+	if err != nil {
+		return fmt.Errorf("storage: read the ended connection: %w", err)
+	}
+	return writeAuditRes(ctx, tx, actorID, "end", "relationship", before.ID, before.audit(), after.audit())
+}
+
+// announceConnection tells the outposts that poll either end when one end is
+// reached through the other: their worklists say so.
+func announceConnection(ctx context.Context, tx pgx.Tx, r *Relationship) error {
+	if kind, _ := connection.KindByName(r.Kind); !kind.ReachedThrough {
+		return nil
+	}
+	return announceOutpostsOf(ctx, tx, pathEdgeOutpostsSQL, r.DownstreamID, r.UpstreamID)
+}
+
+// claimOf is the claim a connection made this way starts with: what a person
+// approved is held by its proposal, and any other by hand.
+func claimOf(by string) string {
+	if by == relationship.ByProposal {
+		return claimProposal
+	}
+	return claimHand
+}
+
+// validConnection holds a new connection's shape, before any row is read: a
+// kind the catalog has, the port when the kind needs one, and no record.
+func (spec *RelationshipSpec) validConnection() error {
+	kind, ok := connection.KindByName(spec.Kind)
+	switch {
+	case spec.Kind == "":
+		return fmt.Errorf("%w: name its kind", ErrConnectionInvalid)
+	case !ok:
+		return fmt.Errorf("%w: %q is no kind of connection", ErrConnectionInvalid, spec.Kind)
+	case spec.Key != "" || spec.Value != "":
+		return fmt.Errorf("%w: a connection takes no key and no value", ErrConnectionInvalid)
+	case spec.UpstreamInstance == "" && kind.PortRequired:
+		return fmt.Errorf("%w: name the %s it comes from", ErrConnectionInvalid, kind.PortWord)
+	case utf8.RuneCountInString(spec.UpstreamInstance) > ConnectionPortMax:
+		return fmt.Errorf("%w: the name of the %s is at most %d characters", ErrConnectionInvalid, kind.PortWord, ConnectionPortMax)
+	}
+	return nil
+}
+
+// createConnection makes the connection spec asks for between two components
+// already resolved, and withdraws any open proposal of the same one.
+func createConnection(ctx context.Context, tx pgx.Tx, actorID, upID, downID string, spec RelationshipSpec) (*Relationship, error) {
+	// The proposal source's lock first, as an accept (decideProposal) and a
+	// discovery pass take it: a create then withdraws a proposal an accept
+	// may hold, and without one order the two deadlock. It also keeps a pass
+	// from proposing what a create is making.
+	if err := lockAdvisory(ctx, tx, "dependency_proposal:"+SourceSwitchTables); err != nil {
+		return nil, err
+	}
+	_, made, err := writeConnection(ctx, tx, actorID, connectionSpec{Kind: spec.Kind, FromID: upID, FromPort: spec.UpstreamInstance, ToID: downID, By: spec.By})
+	if err != nil {
+		return nil, err
+	}
+	return made, withdrawDeclaredProposals(ctx, tx, connectionShape(made), "")
+}
+
+// endConnectionRow ends a connection lockRelationshipToEnd holds, with its
+// audit row.
+func endConnectionRow(ctx context.Context, tx pgx.Tx, actorID string, before *Relationship) error {
+	if err := endConnection(ctx, tx, before.ID); err != nil {
+		return err
+	}
+	return recordConnectionEnd(ctx, tx, actorID, before)
+}
+
+// rejudgePortRules evaluates every enabled rule on a port's link again for the
+// port a network link leaves from (#2895), after its write commits: a rule
+// reading component.connection_ports decides differently once something is
+// connected to the port or taken off it, and a port whose link holds sends no
+// further reading to evaluate it by. One that fails is logged; the reconcile
+// takes the series from there, and the connection stands.
+func (p *PG) rejudgePortRules(ctx context.Context, r *Relationship) {
+	if r == nil || r.UpstreamInstance == "" || !carriesNetwork(r.Kind) {
+		return
+	}
+	port := r.UpstreamInstance
+	rows, err := p.pool.Query(ctx, `select id::text, name from component_event_rule where enabled and sample_key = $1`, PortLinkKey)
+	if err != nil {
+		slog.Warn("a port's rules could not be read to judge again", "facility", "rules", "port", port, "error", err.Error())
+		return
+	}
+	cands, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ruleCandidate, error) {
+		c := ruleCandidate{component: r.UpstreamID, instance: port}
+		return c, row.Scan(&c.rule.ID, &c.rule.Name)
+	})
+	if err != nil {
+		slog.Warn("a port's rules could not be read to judge again", "facility", "rules", "port", port, "error", err.Error())
+		return
+	}
+	for _, c := range cands {
+		if err := p.rejudgeSeries(ctx, c, false); err != nil {
+			slog.Warn("a port's rule could not be judged again after its connection changed; the event rule reconcile takes it from here",
+				"facility", "rules", "rule", c.rule.Name, "port", port, "error", err.Error())
+		}
+	}
+}
+
+func carriesNetwork(kind string) bool {
+	k, _ := connection.KindByName(kind)
+	return slices.ContainsFunc(k.Carries, func(c connection.Carried) bool { return c.Protocol == connection.ProtocolNetwork })
+}
+
+// PortLinkKey is the property a switch reports each port's link on, one
+// instance per port named as its port table names it (link-state[ge3]): the
+// state a network link's port reads as (#2875).
+const PortLinkKey = correlate.LinkKey
+
+// networkPortsSQL is the ports of component col that a network link leaves
+// from, sorted: a rule's component.connection_ports.network.source.
+func networkPortsSQL(col string) string {
+	return `array(select distinct d.provider_port from connection_edge d where d.provider_component_id = ` + col +
+		` and d.protocol = '` + connection.ProtocolNetwork + `' and d.provider_port is not null order by d.provider_port)`
+}
+
+// PortLinkRule is the shipped event rule on PortLinkKey (#2895): a port with
+// something connected to it going down raises an alarm on the switch about that
+// port, which roots the alarms of what is on it (ADR-2895).
+const PortLinkRule = "port-link-down"
+
+// The states a network link's port reads as (#2875): the upstream's own
+// link-state of the port, up or down, or unknown while it reports none.
+const (
+	PortUp      = "up"
+	PortDown    = "down"
+	PortUnknown = ""
+)
+
+// portStateOf reads a port's link-state as a port state: up or down as
+// reported, unknown for none or any other word.
+func portStateOf(reported string) string {
+	if reported == PortUp || reported == PortDown {
+		return reported
+	}
+	return PortUnknown
+}
+
+// fillConnections reads what each connection of a list carries and, for a live
+// one whose upstream port is named, how that port stands now: its link, and
+// PoE beside the network when the port says it is giving power. PoE is read
+// here and never stored, so a link made before the switch's first reading shows
+// it once the reading lands (ADR-3752). Nothing is read of an upstream its
+// reader cannot open. It is at most two reads, however long the list.
+func (p *PG) fillConnections(ctx context.Context, q querier, rels []*Relationship) error {
+	byID := map[string]*Relationship{}
+	var ids []string
+	for _, r := range rels {
+		if r.Type == relationship.TypeConnection {
+			byID[r.ID] = r
+			ids = append(ids, r.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := q.Query(ctx, `select connection_id::text, protocol, direction, provider from connection_relationship_protocol
+		where connection_id = any($1::uuid[]) order by connection_id, protocol`, ids)
+	if err != nil {
+		return fmt.Errorf("storage: read what connections carry: %w", err)
+	}
+	var id string
+	var c connection.Carried
+	if _, err := pgx.ForEachRow(rows, []any{&id, &c.Protocol, &c.Direction, &c.Provider}, func() error {
+		byID[id].Carries = append(byID[id].Carries, c)
+		return nil
+	}); err != nil {
+		return fmt.Errorf("storage: read what connections carry: %w", err)
+	}
+	var on []*Relationship
+	var comps, ports []string
+	for _, id := range ids {
+		r := byID[id]
+		network := slices.ContainsFunc(r.Carries, func(c connection.Carried) bool { return c.Protocol == connection.ProtocolNetwork })
+		if network && !r.UpstreamHidden && r.UpstreamInstance != "" && r.EndedAt == nil {
+			on, comps, ports = append(on, r), append(comps, r.UpstreamID), append(ports, r.UpstreamInstance)
+		}
+	}
+	if len(on) == 0 {
+		return nil
+	}
+	lane, err := p.metricLane(ctx, q)
+	if err != nil {
+		return err
+	}
+	poe, _ := connection.ProtocolByName(connection.ProtocolPoE)
+	rows, err = q.Query(ctx, `select a.ord - 1,
+			coalesce((select property.value #>> '{}' from property where property.component_id = a.component
+				and property.property_type_id = (select t.id from property_type_in_effect() t where t.name = $3) and property.instance = a.port
+				and property.provenance = 'observed' and `+liveObserverOfSQL("property", "a.component", "$3", "$5", "$6")+`
+				order by property.ts desc, property.id desc limit 1), ''),
+			coalesce((select n.value from metric_series s cross join lateral (`+metricNewestSQL("s.id", lane)+`) n
+				where s.owner_id = a.component and s.owner_kind = 'component' and s.instance = a.port and s.provenance = 'observed'
+				  and s.metric_type_id = (select t.id from metric_type_in_effect() t where t.name = $4)
+				order by n.ts desc, n.id desc limit 1), 0) > 0
+		from unnest($1::uuid[], $2::text[]) with ordinality a(component, port, ord)`,
+		comps, ports, PortLinkKey, poe.FactKey, transportNames(), nativeKeys())
+	if err != nil {
+		return fmt.Errorf("storage: read how the ports stand: %w", err)
+	}
+	var i int
+	var link string
+	var power bool
+	if _, err := pgx.ForEachRow(rows, []any{&i, &link, &power}, func() error {
+		on[i].PortState = portStateOf(link)
+		if power {
+			on[i].Carries = append(on[i].Carries, connection.Carried{Protocol: connection.ProtocolPoE, Direction: "forward", Provider: connection.EndFrom})
+		}
+		return nil
+	}); err != nil {
+		return fmt.Errorf("storage: read how the ports stand: %w", err)
+	}
+	return nil
 }
 
 // connectionWriteErr names a refused write: a place another writer took first,
@@ -335,9 +540,9 @@ func connectionWriteErr(err error) error {
 	if errors.As(err, &pgErr) {
 		switch pgErr.Code {
 		case "23505":
-			return ErrDependencyExists
+			return ErrConnectionExists
 		case "23514":
-			return fmt.Errorf("%w: %s", ErrDependencyInvalid, pgErr.ConstraintName)
+			return fmt.Errorf("%w: %s", ErrConnectionInvalid, pgErr.ConstraintName)
 		}
 	}
 	return fmt.Errorf("storage: write a connection: %w", err)

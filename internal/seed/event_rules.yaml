@@ -41,9 +41,9 @@ rules:
     label: Port link down
     description: A switch port that a declared dependent is plugged into lost its link.
     sample_key: link-state
-    fire_criteria: { expr: 'value == "down" && instance in component.dependent_ports' }
+    fire_criteria: { expr: 'value == "down" && instance in component.connection_ports.network.source' }
     fire_sustain: 15s
-    clear_criteria: { expr: 'value == "up" || !(instance in component.dependent_ports)' }
+    clear_criteria: { expr: 'value == "up" || !(instance in component.connection_ports.network.source)' }
     severity: average
     fire_event_type: rule-fired
     clear_event_type: rule-cleared

@@ -7,8 +7,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/correlate"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
 // bound has the reachability rule apply to each component and leaves it up.
@@ -156,7 +158,7 @@ func TestAnAlarmThatCommitsAsTheSweepMovesTheOneAboveItFollowsIt(t *testing.T) {
 	}
 	tx, late := r.lateBelow(t, "display-1", edge)
 	// The lead to the PDU is recorded after the display was read.
-	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "switch-1", storage.ComponentDependencySpec{Upstream: "pdu-1", Kind: storage.DependencyPower, Outlet: "1"}, r.all, r.all); err != nil {
+	if _, err := storagetest.Connect(r.ctx, r.gw, "", "switch-1", storagetest.Link{Upstream: "pdu-1", Kind: connection.KindPowerCord, Port: "1"}, r.all); err != nil {
 		t.Fatal(err)
 	}
 	r.sweep(t)
@@ -181,7 +183,7 @@ func TestAnAlarmThatCommitsAfterTwoMovesFollowsBoth(t *testing.T) {
 	for _, sweepBetween := range []bool{false, true} {
 		r := newCauseRig(t)
 		r.throughCore(t)
-		if _, err := r.gw.CreateComponentDependency(r.ctx, "", "core-1", storage.ComponentDependencySpec{Upstream: "server-1", Kind: "host"}, r.all, r.all); err != nil {
+		if _, err := storagetest.Connect(r.ctx, r.gw, "", "core-1", storagetest.Link{Upstream: "server-1", Kind: storage.DependencyHost}, r.all); err != nil {
 			t.Fatal(err)
 		}
 		r.bound(t, "core-1", "server-1")
@@ -216,7 +218,7 @@ func TestAnAlarmThatCommitsAsTheRootAboveItClearsFollowsIt(t *testing.T) {
 	t.Parallel()
 	r := newCauseRig(t)
 	r.throughCore(t)
-	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "core-1", storage.ComponentDependencySpec{Upstream: "server-1", Kind: "host"}, r.all, r.all); err != nil {
+	if _, err := storagetest.Connect(r.ctx, r.gw, "", "core-1", storagetest.Link{Upstream: "server-1", Kind: storage.DependencyHost}, r.all); err != nil {
 		t.Fatal(err)
 	}
 	r.bound(t, "server-1")
@@ -263,7 +265,7 @@ func TestTwoServersMoveTheSameAlarmsWithoutBlockingEachOther(t *testing.T) {
 	t.Parallel()
 	r := newCauseRig(t)
 	r.throughCore(t)
-	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "core-1", storage.ComponentDependencySpec{Upstream: "server-1", Kind: "host"}, r.all, r.all); err != nil {
+	if _, err := storagetest.Connect(r.ctx, r.gw, "", "core-1", storagetest.Link{Upstream: "server-1", Kind: storage.DependencyHost}, r.all); err != nil {
 		t.Fatal(err)
 	}
 	other, err := storage.NewPG(r.ctx, r.dsn)

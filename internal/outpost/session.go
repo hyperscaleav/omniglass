@@ -1045,7 +1045,7 @@ func (m *sessionManager) disrupt(d collection.CommandDelivery) {
 		m.syncRejection(ep)
 	}
 	slog.Info("disruptive command closed its endpoints' gates", "facility", "command", "command", d.ID,
-		"command_type", d.CommandType, "endpoints", d.HoldEndpoints, "quiet_seconds", d.QuietSeconds, "hold_seconds", d.HoldSeconds)
+		"command_type", d.CommandType, "reason", d.HoldReason, "endpoints", d.HoldEndpoints, "quiet_seconds", d.QuietSeconds, "hold_seconds", d.HoldSeconds)
 	m.settle()
 	if m.hooks.gateMoved != nil {
 		m.hooks.gateMoved()

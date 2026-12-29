@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/auth"
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -47,7 +48,7 @@ func TestQueryCostOfCheckingAlarmsBelowARemovedRelationship(t *testing.T) {
 			db.Exec(t, unreachableSQL, `leaf-%`)
 			db.Exec(t, `update alarm set root_alarm_id = (select a.id from alarm a join component c on c.id = a.component_id where c.name = 'core')
 				where component_id in (select id from component where name like 'leaf-%')`)
-			if err := gw.DeleteComponentDependency(ctx, "", "access", "path", "core", all, all); err != nil {
+			if err := storagetest.Disconnect(ctx, gw, "", "access", connection.KindNetworkLink, "core", all); err != nil {
 				t.Fatal(err)
 			}
 			return func() error { return gw.ExportRecheckRoots(ctx) }
@@ -68,8 +69,8 @@ func TestQueryCostOfCheckingAlarmsBelowARemovedRelationship(t *testing.T) {
 // each pair ends (a FROM clause) gives, as the write rule stores such a link.
 func networkLinksSQL(ends string) string {
 	return `with made as (
-		insert into connection_relationship (from_component_id, to_component_id, kind, medium, reached_through)
-		select u.id, c.id, 'network-link', 'cat6', true ` + ends + ` returning id, from_component_id, to_component_id
+		insert into connection_relationship (from_component_id, to_component_id, kind, medium, reached_through, by)
+		select u.id, c.id, 'network-link', 'cat6', true, 'hand' ` + ends + ` returning id, from_component_id, to_component_id
 	), carried as (
 		insert into connection_relationship_protocol (connection_id, protocol, direction, provider) select id, 'network', 'both', 'from' from made
 	), claimed as (

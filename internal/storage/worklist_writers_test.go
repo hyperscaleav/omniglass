@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/seed"
@@ -220,13 +221,13 @@ func TestWorklistWritersPathEdges(t *testing.T) {
 	expectChanges(t, f.changes, "a second amp-b endpoint", "edge-a")
 
 	// A path edge rides the dependent's tasks on the outposts the upstream shares.
-	if _, err := gw.CreateComponentDependency(ctx, "", "amp-a", storage.ComponentDependencySpec{Upstream: "amp-b", Kind: storage.DependencyPath}, all, all); err != nil {
+	if _, err := storagetest.Connect(ctx, gw, "", "amp-a", storagetest.Link{Upstream: "amp-b", Kind: connection.KindNetworkLink}, all); err != nil {
 		t.Fatal(err)
 	}
 	expectChanges(t, f.changes, "a path edge add", "edge-a")
 
 	// amp-c's outpost holds no amp-b endpoint, so its worklist is unchanged.
-	if _, err := gw.CreateComponentDependency(ctx, "", "amp-c", storage.ComponentDependencySpec{Upstream: "amp-b", Kind: storage.DependencyPath}, all, all); err != nil {
+	if _, err := storagetest.Connect(ctx, gw, "", "amp-c", storagetest.Link{Upstream: "amp-b", Kind: connection.KindNetworkLink}, all); err != nil {
 		t.Fatal(err)
 	}
 	f.quiet(t, "a path edge with no shared outpost")
@@ -237,13 +238,13 @@ func TestWorklistWritersPathEdges(t *testing.T) {
 	}
 	expectChanges(t, f.changes, "a path upstream rename", "edge-a")
 
-	if err := gw.DeleteComponentDependency(ctx, "", "amp-a", storage.DependencyPath, "amp-b2", all, all); err != nil {
+	if err := storagetest.Disconnect(ctx, gw, "", "amp-a", connection.KindNetworkLink, "amp-b2", all); err != nil {
 		t.Fatal(err)
 	}
 	expectChanges(t, f.changes, "a path edge delete", "edge-a")
 
 	// A host edge, and a rename with no path dependents, change no worklist.
-	if _, err := gw.CreateComponentDependency(ctx, "", "amp-a", storage.ComponentDependencySpec{Upstream: "amp-c", Kind: storage.DependencyHost}, all, all); err != nil {
+	if _, err := storagetest.Connect(ctx, gw, "", "amp-a", storagetest.Link{Upstream: "amp-c", Kind: storage.DependencyHost}, all); err != nil {
 		t.Fatal(err)
 	}
 	f.quiet(t, "a host edge add")
@@ -253,7 +254,7 @@ func TestWorklistWritersPathEdges(t *testing.T) {
 	f.quiet(t, "a rename with no path dependents")
 
 	// A refused edge announces nothing.
-	if _, err := gw.CreateComponentDependency(ctx, "", "amp-a", storage.ComponentDependencySpec{Upstream: "amp-a", Kind: storage.DependencyPath}, all, all); err == nil {
+	if _, err := storagetest.Connect(ctx, gw, "", "amp-a", storagetest.Link{Upstream: "amp-a", Kind: connection.KindNetworkLink}, all); err == nil {
 		t.Fatal("a self edge was accepted")
 	}
 	f.quiet(t, "a refused path edge")

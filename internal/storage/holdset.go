@@ -5,45 +5,18 @@ import (
 	"math"
 	"slices"
 	"strconv"
+
+	"github.com/hyperscaleav/omniglass/internal/connection"
 )
 
-// Dependency kinds (#1648): what the dependency routes say the dependent needs
-// from its upstream. A host edge is stored in component_dependency, and any
-// other as a connection (#3752).
-const (
-	// DependencyPower: the dependent is fed from an outlet of the upstream
-	// (a PDU). A power command on that outlet takes the dependent down whole.
-	DependencyPower = "power"
-	// DependencyHost: the dependent is hosted by the upstream (a chassis and
-	// its line card, a codec and the peripheral it reboots), so whatever
-	// disrupts the upstream disrupts it.
-	DependencyHost = "host"
-	// DependencyPath: the dependent is reached through the upstream (a
-	// gateway). Read by the upstream gate (#1652), never by the hold set.
-	DependencyPath = "path"
-	// DependencySignal: the dependent's function depends on the upstream (a
-	// decoder on a video server, a speaker on an amplifier, #3099). It holds
-	// nothing, the dependent stays reachable and its "no signal" is worth
-	// seeing; it exists so the upstream's outage explains the dependent's
-	// alarms (ADR-2895), except a control edge's (ADR-3752).
-	DependencySignal = "signal"
-)
-
-// The roles a signal edge carries (#3099): what flows from the upstream. One
-// that controls the dependent feeds it no picture or sound, so it explains no
-// missing signal (#3752).
-const (
-	SignalMedia   = "media"
-	SignalAudio   = "audio"
-	SignalControl = "control"
-)
-
-// HoldEdge is one dependency edge as the hold-set loader reads it.
+// HoldEdge is one component depending on another as the hold-set loader reads
+// it. Behavior is what happens to the upstream that takes the dependent down
+// with it (connection.Power or connection.Reboot), from the protocol catalog.
 type HoldEdge struct {
 	ComponentID string // the dependent
 	UpstreamID  string // what it depends on
-	Kind        string
-	Outlet      string // set on a power edge only
+	Behavior    string
+	Outlet      string // the port it comes from, for connection.Power
 }
 
 // HoldEndpoint is one endpoint of a component the walk can reach, with the
@@ -74,18 +47,18 @@ type HoldInput struct {
 //
 // A command that is not a power command takes its target down: the target's
 // in-band endpoints are held (an out-of-band one, a BMC, answers through a
-// reboot), and so are the in-band endpoints of every host dependent,
+// reboot), and so are the in-band endpoints of everything that runs on it,
 // transitively. A power command on an outlet takes down what that outlet
-// feeds: every endpoint of each component with a power edge to the target on
-// the outlet, out-of-band included (it loses power too), plus those
-// components' host dependents' in-band endpoints. The PDU itself keeps
+// feeds: every endpoint of each component powered from the outlet, out-of-band
+// included (it loses power too), plus the in-band endpoints of what runs on
+// those components. The PDU itself keeps
 // running, so its own endpoints are never held by a power command.
-// Containment (parent_id) is not read and neither are path edges. The walk
+// Containment (parent_id) is not read, and neither is a network link. The walk
 // keeps a visited set, so a cycle that got in anyway terminates.
 func ResolveHoldSet(in HoldInput) []string {
 	hostDependents := map[string][]string{}
 	for _, e := range in.Edges {
-		if e.Kind == DependencyHost {
+		if e.Behavior == connection.Reboot {
 			hostDependents[e.UpstreamID] = append(hostDependents[e.UpstreamID], e.ComponentID)
 		}
 	}
@@ -97,7 +70,7 @@ func ResolveHoldSet(in HoldInput) []string {
 	if in.Power {
 		// The PDU keeps running: visited, never held.
 		for _, e := range in.Edges {
-			if e.Kind == DependencyPower && e.UpstreamID == in.Target && in.Outlet != "" && e.Outlet == in.Outlet && !visited[e.ComponentID] {
+			if e.Behavior == connection.Power && e.UpstreamID == in.Target && in.Outlet != "" && e.Outlet == in.Outlet && !visited[e.ComponentID] {
 				visited[e.ComponentID] = true
 				whole[e.ComponentID] = true
 				queue = append(queue, e.ComponentID)
