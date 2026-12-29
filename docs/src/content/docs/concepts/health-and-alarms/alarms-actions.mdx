@@ -904,7 +904,7 @@ rule says what it is about.
   why an alarm is grouped. For one that stands alone it names each rule and the first thing that did not fit:
   the rule is `off`, the alarm is about another `event`, no such `relationship` is there, no
   `related_event` is open, its `alarm_effect` is too mild, it is not the `same_port`, the `time_limit` has
-  passed, or the link would be a `loop`. It is judged from what you may open: a component you may not open is left out
+  passed, or the link would be a `loop`. It is evaluated from what you may open: a component you may not open is left out
   before the rules are asked.
 - **Alarm reads carry it.** Every alarm read (a component's, a system's, the fleet queue, the API, the
   CLI) carries `caused` and `root_alarm` (its id, component and label, message and times). A reader who

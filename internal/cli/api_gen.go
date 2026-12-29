@@ -2200,7 +2200,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "correlation <name> <id>",
 						Short:   "Read why an alarm is grouped, or why it is not",
-						Long:    "For an alarm another caused: its direct cause, the correlation rule that linked the two and the relationship it went through. For an open alarm that stands alone: each correlation rule and the first thing about it that did not fit, judged now. A component the caller may not read is left out before the rules are asked, so a rule whose only fit is on one reads as finding no relationship. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Long:    "For an alarm another caused: its direct cause, the correlation rule that linked the two and the relationship it went through. For an open alarm that stands alone: each correlation rule and the first thing about it that did not fit, evaluated now. A component the caller may not read is left out before the rules are asked, so a rule whose only fit is on one reads as finding no relationship. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass component alarm correlation <name> <id>",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -4478,7 +4478,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <name>",
 					Short:   "Update a correlation rule",
-					Long:    "Patches a rule (an absent field is unchanged; event, related_event and relationship are replaced whole). It moves no open alarm at once: each is judged by the rules there are when it is next judged. A shipped (official) rule takes only enabled; anything else is a 409. Audited. Gated by rule:update on an all-scope grant. rule:update counts only from a grant over the whole install.",
+					Long:    "Patches a rule (an absent field is unchanged; event, related_event and relationship are replaced whole). It moves no open alarm at once: each is evaluated by the rules there are when it is next evaluated. A shipped (official) rule takes only enabled; anything else is a 409. Audited. Gated by rule:update on an all-scope grant. rule:update counts only from a grant over the whole install.",
 					Example: "  omniglass correlation-rule update <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {

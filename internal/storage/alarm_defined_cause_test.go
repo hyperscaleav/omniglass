@@ -548,7 +548,7 @@ func TestARoundTakesOnlyTheAlarmsItCouldMove(t *testing.T) {
 	}
 	// An hour-old outage above the raise could be passed on to the hour-old
 	// alarm, so the round takes it now. It takes the fresh one too, though the
-	// server's alarm is its root already: it is judged again, as if the
+	// server's alarm is its root already: it is evaluated again, as if the
 	// switch had gone down first (#4174).
 	r.opened(t, server, time.Hour)
 	want = []string{fresh.ID, old.ID}

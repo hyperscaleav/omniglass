@@ -249,7 +249,7 @@ var catalog = []tooldef.Def{
 	{
 		Name:        "get-component-alarm-correlation",
 		Title:       "Read why an alarm is grouped, or why it is not",
-		Description: "For an alarm another caused: its direct cause, the correlation rule that linked the two and the relationship it went through. For an open alarm that stands alone: each correlation rule and the first thing about it that did not fit, judged now. A component the caller may not read is left out before the rules are asked, so a rule whose only fit is on one reads as finding no relationship. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.",
+		Description: "For an alarm another caused: its direct cause, the correlation rule that linked the two and the relationship it went through. For an open alarm that stands alone: each correlation rule and the first thing about it that did not fit, evaluated now. A component the caller may not read is left out before the rules are asked, so a rule whose only fit is on one reads as finding no relationship. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.",
 		Method:      "GET",
 		Path:        "/components/{name}/alarms/{id}:correlation",
 		Permission:  "alarm:read",

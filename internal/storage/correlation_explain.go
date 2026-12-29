@@ -28,12 +28,12 @@ type CorrelationVerdict struct {
 // ExplainAlarm reads one alarm of a component and, when it is open and nothing
 // causes it, says for each correlation rule by name why the rule does not link
 // it, asking the chooser itself. One that is caused names its cause, and one
-// that has cleared is not judged again. It is judged from what
+// that has cleared is not evaluated again. It is evaluated from what
 // read admits alone: a component the reader may not open, its relationships and
 // its alarms are taken out before anything is asked, so no answer tells one is
 // there. It writes nothing. The caller has checked the component's own scope; an
 // alarm that is not on it is ErrAlarmNotFound. An alarm the reader may open, under
-// a root they may not, is judged as a root itself, so no answer tells when the
+// a root they may not, is evaluated as a root itself, so no answer tells when the
 // one they cannot see opened.
 func (p *PG) ExplainAlarm(ctx context.Context, componentID, alarmID string, read scope.Set) (*Alarm, []CorrelationVerdict, error) {
 	if len(uuidRoots([]string{alarmID})) == 0 {

@@ -5434,7 +5434,7 @@
             "type": "string"
           },
           "enabled": {
-            "description": "Whether the rule is on. Switching it changes no open alarm at once: each is judged by the rules there are when it is next judged",
+            "description": "Whether the rule is on. Switching it changes no open alarm at once: each is evaluated by the rules there are when it is next evaluated",
             "type": "boolean"
           },
           "event": {
@@ -5500,7 +5500,7 @@
             "type": "string"
           },
           "failed": {
-            "description": "The first thing that did not fit, checked in this order. off: the rule is switched off. event: the alarm is about another event. relationship: nothing its component depends on is joined by such a connection. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is judged again",
+            "description": "The first thing that did not fit, checked in this order. off: the rule is switched off. event: the alarm is about another event. relationship: nothing its component depends on is joined by such a connection. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is evaluated again",
             "enum": [
               "off",
               "event",
@@ -34664,7 +34664,7 @@
     },
     "/components/{name}/alarms/{id}:correlation": {
       "get": {
-        "description": "For an alarm another caused: its direct cause, the correlation rule that linked the two and the relationship it went through. For an open alarm that stands alone: each correlation rule and the first thing about it that did not fit, judged now. A component the caller may not read is left out before the rules are asked, so a rule whose only fit is on one reads as finding no relationship. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.",
+        "description": "For an alarm another caused: its direct cause, the correlation rule that linked the two and the relationship it went through. For an open alarm that stands alone: each correlation rule and the first thing about it that did not fit, evaluated now. A component the caller may not read is left out before the rules are asked, so a rule whose only fit is on one reads as finding no relationship. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.",
         "operationId": "get-component-alarm-correlation",
         "parameters": [
           {
@@ -37958,7 +37958,7 @@
         "x-omniglass-permission": "rule:read"
       },
       "patch": {
-        "description": "Patches a rule (an absent field is unchanged; event, related_event and relationship are replaced whole). It moves no open alarm at once: each is judged by the rules there are when it is next judged. A shipped (official) rule takes only enabled; anything else is a 409. Audited. Gated by rule:update on an all-scope grant. rule:update counts only from a grant over the whole install.",
+        "description": "Patches a rule (an absent field is unchanged; event, related_event and relationship are replaced whole). It moves no open alarm at once: each is evaluated by the rules there are when it is next evaluated. A shipped (official) rule takes only enabled; anything else is a 409. Audited. Gated by rule:update on an all-scope grant. rule:update counts only from a grant over the whole install.",
         "operationId": "update-correlation-rule",
         "parameters": [
           {

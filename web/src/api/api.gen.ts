@@ -865,7 +865,7 @@ export type AlarmBody = {
 };
 
 /**
- * The first thing that did not fit, checked in this order. off: the rule is switched off. event: the alarm is about another event. relationship: nothing its component depends on is joined by such a connection. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is judged again
+ * The first thing that did not fit, checked in this order. off: the rule is switched off. event: the alarm is about another event. relationship: nothing its component depends on is joined by such a connection. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is evaluated again
  */
 export type CorrelationVerdictBodyFailed = typeof CorrelationVerdictBodyFailed[keyof typeof CorrelationVerdictBodyFailed];
 
@@ -884,7 +884,7 @@ export const CorrelationVerdictBodyFailed = {
 export type CorrelationVerdictBody = {
   /** The related alarm the rule found there; absent when it found none */
   alarm_id?: string;
-  /** The first thing that did not fit, checked in this order. off: the rule is switched off. event: the alarm is about another event. relationship: nothing its component depends on is joined by such a connection. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is judged again */
+  /** The first thing that did not fit, checked in this order. off: the rule is switched off. event: the alarm is about another event. relationship: nothing its component depends on is joined by such a connection. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is evaluated again */
   failed?: CorrelationVerdictBodyFailed;
   /** The relationship the rule came closest along; absent when it found none */
   relationship?: AlarmRelationshipBody;
@@ -3936,7 +3936,7 @@ export type CorrelationRuleBody = {
   cause: boolean;
   created_at: string;
   description?: string;
-  /** Whether the rule is on. Switching it changes no open alarm at once: each is judged by the rules there are when it is next judged */
+  /** Whether the rule is on. Switching it changes no open alarm at once: each is evaluated by the rules there are when it is next evaluated */
   enabled: boolean;
   /** The event being explained */
   event: CorrelationEventBody;
@@ -19727,7 +19727,7 @@ export const getGetComponentAlarmCorrelationUrl = (name: string,
 }
 
 /**
- * For an alarm another caused: its direct cause, the correlation rule that linked the two and the relationship it went through. For an open alarm that stands alone: each correlation rule and the first thing about it that did not fit, judged now. A component the caller may not read is left out before the rules are asked, so a rule whose only fit is on one reads as finding no relationship. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.
+ * For an alarm another caused: its direct cause, the correlation rule that linked the two and the relationship it went through. For an open alarm that stands alone: each correlation rule and the first thing about it that did not fit, evaluated now. A component the caller may not read is left out before the rules are asked, so a rule whose only fit is on one reads as finding no relationship. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.
  * @summary Read why an alarm is grouped, or why it is not
  */
 export const getComponentAlarmCorrelation = async (name: string,
@@ -22426,7 +22426,7 @@ export const getUpdateCorrelationRuleUrl = (namespace: string,
 }
 
 /**
- * Patches a rule (an absent field is unchanged; event, related_event and relationship are replaced whole). It moves no open alarm at once: each is judged by the rules there are when it is next judged. A shipped (official) rule takes only enabled; anything else is a 409. Audited. Gated by rule:update on an all-scope grant. rule:update counts only from a grant over the whole install.
+ * Patches a rule (an absent field is unchanged; event, related_event and relationship are replaced whole). It moves no open alarm at once: each is evaluated by the rules there are when it is next evaluated. A shipped (official) rule takes only enabled; anything else is a 409. Audited. Gated by rule:update on an all-scope grant. rule:update counts only from a grant over the whole install.
  * @summary Update a correlation rule
  */
 export const updateCorrelationRule = async (namespace: string,

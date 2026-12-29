@@ -58,7 +58,7 @@ type correlationRuleBody struct {
 	Relationship correlationRelationshipBody `json:"relationship" doc:"What joins the two events' components"`
 	TimeLimit    string                      `json:"time_limit" doc:"The longest time allowed between the two events, such as 10m0s"`
 	Cause        bool                        `json:"cause" doc:"Whether the related event caused the event: the alarms are grouped and people are told about the root alone"`
-	Enabled      bool                        `json:"enabled" doc:"Whether the rule is on. Switching it changes no open alarm at once: each is judged by the rules there are when it is next judged"`
+	Enabled      bool                        `json:"enabled" doc:"Whether the rule is on. Switching it changes no open alarm at once: each is evaluated by the rules there are when it is next evaluated"`
 	Namespace    string                      `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
 	Official     bool                        `json:"official" doc:"Shipped with Omniglass by the boot seed: only its enabled switch is the operator's, and it cannot be deleted"`
 	CreatedAt    time.Time                   `json:"created_at"`
@@ -191,7 +191,7 @@ func registerCorrelationRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		Method:      http.MethodPatch,
 		Path:        "/correlation-rules/{namespace}/{name}",
 		Summary:     "Update a correlation rule",
-		Description: "Patches a rule (an absent field is unchanged; event, related_event and relationship are replaced whole). It moves no open alarm at once: each is judged by the rules there are when it is next judged. A shipped (official) rule takes only enabled; anything else is a 409. Audited. Gated by rule:update on an all-scope grant.",
+		Description: "Patches a rule (an absent field is unchanged; event, related_event and relationship are replaced whole). It moves no open alarm at once: each is evaluated by the rules there are when it is next evaluated. A shipped (official) rule takes only enabled; anything else is a 409. Audited. Gated by rule:update on an all-scope grant.",
 	}, "rule", "update"), func(ctx context.Context, in *updateCorrelationRuleInput) (*correlationRuleOutput, error) {
 		if err := refuseWhen(in.Body.When); err != nil {
 			return nil, err
@@ -259,7 +259,7 @@ type correlationVerdictBody struct {
 	Rule         string                 `json:"rule" doc:"The correlation rule, by name"`
 	RuleLabel    string                 `json:"rule_label,omitempty" doc:"The rule's label"`
 	RuleID       string                 `json:"rule_id" doc:"The rule's uuid"`
-	Failed       string                 `json:"failed,omitempty" enum:"off,event,relationship,related_event,alarm_effect,same_port,time_limit,loop" doc:"The first thing that did not fit, checked in this order. off: the rule is switched off. event: the alarm is about another event. relationship: nothing its component depends on is joined by such a connection. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is judged again"`
+	Failed       string                 `json:"failed,omitempty" enum:"off,event,relationship,related_event,alarm_effect,same_port,time_limit,loop" doc:"The first thing that did not fit, checked in this order. off: the rule is switched off. event: the alarm is about another event. relationship: nothing its component depends on is joined by such a connection. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is evaluated again"`
 	Relationship *alarmRelationshipBody `json:"relationship,omitempty" doc:"The relationship the rule came closest along; absent when it found none"`
 	AlarmID      string                 `json:"alarm_id,omitempty" doc:"The related alarm the rule found there; absent when it found none"`
 }
@@ -284,7 +284,7 @@ func registerAlarmCorrelationRoute(api huma.API, a *authenticator, gw storage.Ga
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/alarms/{id}:correlation",
 		Summary:     "Read why an alarm is grouped, or why it is not",
-		Description: "For an alarm another caused: its direct cause, the correlation rule that linked the two and the relationship it went through. For an open alarm that stands alone: each correlation rule and the first thing about it that did not fit, judged now. A component the caller may not read is left out before the rules are asked, so a rule whose only fit is on one reads as finding no relationship. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.",
+		Description: "For an alarm another caused: its direct cause, the correlation rule that linked the two and the relationship it went through. For an open alarm that stands alone: each correlation rule and the first thing about it that did not fit, evaluated now. A component the caller may not read is left out before the rules are asked, so a rule whose only fit is on one reads as finding no relationship. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.",
 	}, "alarm", "read"), func(ctx context.Context, in *clearAlarmInput) (*alarmCorrelationOutput, error) {
 		compID, err := requireComponentInScope(ctx, a, gw, in.Name, "read")
 		if err != nil {

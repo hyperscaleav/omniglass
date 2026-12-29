@@ -1671,7 +1671,7 @@ type Gateway interface {
 	// like a catalog's; a write needs an all-scope grant, and a shipped rule takes
 	// only its enabled switch. UpsertCorrelationRule is the boot seed's.
 	// ExplainAlarm reads one alarm of a component and, when it is open and
-	// nothing causes it, what each correlation rule says of it, judged from what
+	// nothing causes it, what each correlation rule says of it, evaluated from what
 	// read admits alone.
 	ExplainAlarm(ctx context.Context, componentID, alarmID string, read scope.Set) (*Alarm, []CorrelationVerdict, error)
 	ListCorrelationRules(ctx context.Context) ([]CorrelationRule, error)

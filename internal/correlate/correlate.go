@@ -150,7 +150,7 @@ func Root(x Alarm, rules []Rule, edges []Edge, alarms []Alarm) (Rooting, bool) {
 
 // graph indexes a round's rules, edges and alarms once, so each component's
 // root is a walk, not a rebuild. An alarm hidden is not open yet: a round's
-// raises are judged in the order they were raised. The rules and the edges are
+// raises are evaluated in the order they were raised. The rules and the edges are
 // put in one order, so a walk gives one answer however they were read.
 type graph struct {
 	rules    []Rule
@@ -428,7 +428,7 @@ func visitedAt(depth map[state]int, s state) bool {
 
 // Round is what one evaluation round reads to root its component alarms: the
 // correlation rules that are on, the dependency edges above every component it
-// judges (and so between each raise and what it may adopt), every open alarm on
+// evaluates (and so between each raise and what it may adopt), every open alarm on
 // the components those edges name that a rule can read, the alarms the round
 // raised in the order it raised them, and, when it is Adopting, the open alarms
 // already standing it may adopt (below a raise along the rules).
@@ -477,12 +477,12 @@ func (g *graph) moved(root string) bool {
 // Decide roots a round's alarms as if they opened one after another, in the
 // order the round raised them: each raise is rooted from what is open before
 // it, and then, when it explains others and the round is Adopting, the open
-// alarms it can cause are judged again, nearest first (then by id). A raise
+// alarms it can cause are evaluated again, nearest first (then by id). A raise
 // earlier in the round counts among them, so roots raised in the same round
 // flatten nearest first: a display under a switch under a PDU, all three raised
 // at once, names the PDU's alarm whatever the order. One already under another
-// root is judged again too: had this outage opened first, it might stand here.
-// An alarm keeps its root unless the judging names another, or its root has
+// root is evaluated again too: had this outage opened first, it might stand here.
+// An alarm keeps its root unless the evaluation names another, or its root has
 // itself moved under one that opened too long after the alarm: it can name
 // neither, so it is left with no root ("" in Adopted) and stands alone.
 // Each raise is judged once, with its adoption.

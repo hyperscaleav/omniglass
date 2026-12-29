@@ -23,7 +23,7 @@ import (
 // relationship it went through. Any other alarm is a root.
 // internal/correlate is the one chooser (#3632): storage keeps the rules in
 // memory (ruleSet), reads a round's inputs in one statement and records what
-// correlate.Decide answers. It is judged when the alarm opens, and again for
+// correlate.Decide answers. It is evaluated when the alarm opens, and again for
 // every open alarm downstream when an alarm that can explain others opens, so
 // one outage gives one answer whichever of its alarms opens first.
 //
@@ -377,7 +377,7 @@ const setCauseSQL = `cause_alarm_id = nullif(t.cause, '')::uuid, correlation_rul
 // another root are marked for the sweep's health recompute (markHealthDue,
 // #3102): their health locks are not waited on while their alarm rows are held.
 // It reports each raised alarm it rooted, to its root. A skipped (locked) alarm
-// keeps its root, or none, until it is judged again (the delivery tick judges
+// keeps its root, or none, until it is evaluated again (the delivery tick evaluates
 // its queued raise; ADR-2895 point 3). One still under an alarm that got a new
 // root here is marked for the sweep's check (markBelowMoved, #3741), and so is
 // every alarm that got one (markMovedRoots, #4132).

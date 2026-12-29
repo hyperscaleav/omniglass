@@ -323,7 +323,7 @@ func TestAnAlarmTheRulesCannotBeAskedAboutStandsAloneAndIsTold(t *testing.T) {
 }
 
 // A rule's time limit is between two events. A severity turned on opens an
-// alarm for a rule that fired long ago, and it is judged by when that was.
+// alarm for a rule that fired long ago, and it is evaluated by when that was.
 func TestAnAlarmOpenedLateIsJudgedByWhenItsEventHappened(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -475,7 +475,7 @@ func TestAnAlarmSaysWhyNoRuleLinksIt(t *testing.T) {
 		}
 	}
 	// The switch's own root opened too late for the display. A reader who may
-	// not open that root is judged by the switch alone, and learns no time of it.
+	// not open that root is evaluated by the switch alone, and learns no time of it.
 	r.opened(t, other, 8*time.Minute)
 	r.opened(t, sw, 5*time.Minute)
 	if _, err := r.conn.Exec(r.ctx, `update alarm set root_alarm_id = $2::uuid, cause_alarm_id = $2::uuid where id = $1::uuid`, sw.ID, pdu.ID); err != nil {
@@ -496,7 +496,7 @@ func TestAnAlarmSaysWhyNoRuleLinksIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	if a, vs := ask("display-2", hand.ID, r.all); a.Active() || len(vs) != 0 {
-		t.Errorf("a cleared alarm is judged again: %v", vs)
+		t.Errorf("a cleared alarm is evaluated again: %v", vs)
 	}
 }
 

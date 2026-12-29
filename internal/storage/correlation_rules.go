@@ -334,7 +334,7 @@ func (p *PG) UpsertCorrelationRule(ctx context.Context, spec CorrelationRuleSpec
 // rule takes only its enabled switch. No open alarm is touched, by the
 // architect's ruling on #4174: a rule is previewed before it changes any open
 // alarm, and the preview is #4197. One already grouped keeps its cause until it
-// is next asked, and is then judged by the rules of that moment.
+// is next asked, and is then evaluated by the rules of that moment.
 func (p *PG) UpdateCorrelationRule(ctx context.Context, actorID, ref string, patch CorrelationRulePatch, action scope.Set) (*CorrelationRule, error) {
 	if !action.All {
 		return nil, ErrCorrelationRuleForbidden
