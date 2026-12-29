@@ -1,9 +1,14 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createSignal, Show } from "solid-js";
 import { render, fireEvent, screen, waitFor, flush } from "../testing/render";
 import Drawer from "./Drawer";
+import { api } from "../api/client";
+import { saveWait } from "../lib/leave_guard";
+import { clearToasts, toasts } from "../lib/toast";
+import { reply, serve } from "../testing/server";
 import { useDrawerDraft } from "../lib/drawerdraft";
 import { BladeEditContext, createEditSlot } from "../lib/blades";
+import { useFormActions } from "../lib/formactions";
 
 // A Drawer that holds typing asks before a close throws it away (#3913):
 // Escape, a click outside and the X. A drawer with nothing typed closes at once.
@@ -184,5 +189,100 @@ describe("a drawer holding typed input", () => {
     await waitFor(() => expect(asked()).toBeTruthy());
     const ask = asked()!;
     expect(Number(ask.parentElement!.style.zIndex)).toBeGreaterThan(under);
+  });
+});
+
+// While a create is out there is nothing to discard: the drawer's ways out do
+// nothing until the answer is in (#4180).
+describe("a drawer whose save is out", () => {
+  const Saving = () => {
+    useFormActions().bind({ submitLabel: "Create", submit: () => {}, busy: () => true });
+    return <input aria-label="Label" />;
+  };
+  for (const [how, close] of ways) {
+    it(`stays open on ${how}, and asks nothing`, async () => {
+      const { onClose } = mount(() => <Saving />);
+      await settle();
+      type(screen.getByLabelText("Label"), "Room is warm");
+      close();
+      await settle();
+      expect(asked()).toBeNull();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(drawer()).toBeTruthy();
+    });
+  }
+});
+
+// After a while with no answer the drawer says so and can be closed (#4180).
+describe("a drawer whose save is not answered", () => {
+  const WAITING = /Still saving/;
+  beforeEach(() => (saveWait.ms = 40));
+  afterEach(() => { saveWait.ms = 10_000; clearToasts(); });
+  const titles = () => toasts().map((t) => t.title);
+
+  async function sent() {
+    let answer!: (r: Response) => void;
+    const wait = new Promise<Response>((r) => (answer = r));
+    let other!: (r: Response) => void;
+    const elsewhere = new Promise<Response>((r) => (other = r));
+    serve({ "POST /vendors": () => wait, "POST /products": () => elsewhere });
+    // A save someone else has out, sent before this drawer's.
+    void api.POST("/products", { body: { name: "p" } as never });
+    const onCancel = vi.fn();
+    const Body = () => {
+      const [busy, setBusy] = createSignal(false);
+      useFormActions().bind({
+        submitLabel: "Create",
+        submit: () => { setBusy(true); void api.POST("/vendors", { body: { name: "x" } as never }); },
+        busy,
+        cancel: onCancel,
+      });
+      return <input aria-label="Label" />;
+    };
+    const m = mount(() => <Body />);
+    await settle();
+    type(screen.getByLabelText("Label"), "Room is warm");
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    flush();
+    expect(screen.queryByText(WAITING)).toBeNull();
+    await screen.findByText(WAITING);
+    return { ...m, answer, onCancel, other };
+  }
+
+  for (const [how, close] of [...ways, ["Cancel", () => fireEvent.click(screen.getByRole("button", { name: "Cancel" }))] as const]) {
+    it(`closes on ${how}, asks nothing, and tells them how it ended`, async () => {
+      const { onClose, answer } = await sent();
+      close();
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(asked()).toBeNull();
+      answer(reply({ id: "1" }, 200));
+      await waitFor(() => expect(titles()).toContain("Your save went through."));
+    });
+  }
+
+  it("tells them a refusal that comes after they closed it", async () => {
+    const { answer } = await sent();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    flush();
+    answer(reply({ status: 409, detail: "name taken" }, 409));
+    await waitFor(() => expect(titles()).toContain("Your change was not saved."));
+  });
+
+  it("says nothing about a save it did not send", async () => {
+    const { answer, other } = await sent();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    flush();
+    other(reply({ status: 409, detail: "not this drawer's" }, 409));
+    await settle();
+    expect(titles()).toEqual([]);
+    answer(reply({ id: "1" }, 200));
+    await waitFor(() => expect(titles()).toEqual(["Your save went through."]));
+  });
+
+  it("says nothing more when they stayed for the answer", async () => {
+    const { answer } = await sent();
+    answer(reply({ id: "1" }, 200));
+    await settle();
+    expect(titles()).toEqual([]);
   });
 });

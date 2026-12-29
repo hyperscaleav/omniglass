@@ -11,6 +11,7 @@ import { locationsQuery } from "../lib/locations";
 import { useRead } from "../lib/read";
 import { entityLabel } from "../lib/entities";
 import { pushToast } from "../lib/toast";
+import { whenGone } from "../lib/leave_guard";
 
 const KIND_NOUN = { location: "Location", system: "System", component: "Component" } as const;
 
@@ -43,6 +44,9 @@ export default function CreatePage(props: { kind: "location" | "system" | "compo
   const back = () => navigate(origin().href);
   const choice = useTemplateChoice(props.kind === "system" ? "standard" : undefined);
   const actions = createFormActions();
+  // A create can land after the person left: it says so and moves nobody (#4180).
+  const gone = whenGone();
+  const landed = (href: string) => !gone() && navigate(href);
   return (
     <section class="fade-in flex max-w-3xl flex-col gap-4">
       <Button class="flex-none self-start" onClick={back}>{"←"} {origin().label}</Button>
@@ -57,8 +61,10 @@ export default function CreatePage(props: { kind: "location" | "system" | "compo
               kind={props.kind}
               under={under()}
               onCreated={(created) => {
-                pushToast({ tone: "success", title: `${KIND_NOUN[props.kind]} created.` });
-                navigate(`/${props.kind}s/${encodeURIComponent(created.id)}`);
+                const href = `/${props.kind}s/${encodeURIComponent(created.id)}`;
+                const away = gone();
+                pushToast({ tone: "success", title: `${KIND_NOUN[props.kind]} created.`, action: away ? { label: "Open", onClick: () => navigate(href) } : undefined });
+                landed(href);
               }}
               onCancel={back}
             />
@@ -67,7 +73,7 @@ export default function CreatePage(props: { kind: "location" | "system" | "compo
           <div class="flex flex-col gap-5">
             <h2 class="text-lg font-semibold tracking-tight">New system from a standard</h2>
             <FormActionsContext value={actions}>
-              <SystemFromStandardForm location={under()} onDone={(href) => navigate(href)} onCancel={back} />
+              <SystemFromStandardForm location={under()} onDone={landed} onCancel={back} />
               <FormActionBar actions={actions} inline />
             </FormActionsContext>
           </div>

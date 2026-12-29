@@ -6,6 +6,8 @@ import Button from "./Button";
 import PanelFooter from "./PanelFooter";
 import { OFFICIAL_NOTES } from "../lib/catalog";
 import SaveError from "./SaveError";
+import { createSlow, watchWrites, holdUnsaved } from "../lib/leave_guard";
+import StillSaving from "./StillSaving";
 import { type BladeController, type BladeDef, BladeEditContext, createEditSlot } from "../lib/blades";
 
 // BladeStack: the Azure-style right-hand blade stack, lifted out of TreeList so
@@ -42,9 +44,11 @@ export default function BladeStack(props: {
 
   // Escape pops the top blade.
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === "Escape" && stack().length) {
+    // Escape inside a dialog over the stack (a confirm, a drawer) is that one's.
+    const over = e.target instanceof Element && e.target.closest("[role=dialog]:not([data-blade]), [role=alertdialog]");
+    if (e.key === "Escape" && stack().length && !over) {
       e.stopPropagation();
-      props.controller.pop();
+      props.controller.dismiss("pop");
     }
   };
   window.addEventListener("keydown", onKey);
@@ -92,7 +96,7 @@ export default function BladeStack(props: {
   return (
     <Show when={stack().length}>
       <Portal>
-      <div class="fixed inset-0 z-60 bg-black/45" onClick={() => props.controller.close()} />
+      <div class="fixed inset-0 z-60 bg-black/45" onClick={() => props.controller.dismiss("close")} />
       <For each={stack()}>
         {(ref, i) => {
           const def = () => props.registry[ref.kind];
@@ -102,6 +106,19 @@ export default function BladeStack(props: {
           // Save / Cancel (edit); the body reads it to switch its sections. Provided
           // via context so the header chrome and the body share one editing state.
           const edit = createEditSlot();
+          const busy = () => !!edit.primary()?.busy?.();
+          const busySlow = createSlow(busy);
+          const writes = watchWrites(busy);
+          const waiting = () => edit.slow() || busySlow();
+          // The edit slot reports its own late answer; a create form cannot.
+          const unsaved = {
+            dirty: edit.dirty,
+            saving: () => edit.saving() || busy(),
+            slow: waiting,
+            left: () => busySlow() && writes.tell(),
+          };
+          onCleanup(props.controller.hold(ref, unsaved));
+          onCleanup(holdUnsaved({ ...unsaved, modal: true }));
           // The lock, split per footer side. A string reason locks both sides
           // (the official row) and overrides every live slot; an object locks
           // only the sides it names, each with its own reason.
@@ -140,6 +157,7 @@ export default function BladeStack(props: {
               {(d) => (
                 <BladeEditContext value={edit}>
                   <aside
+                    ref={writes.watch}
                     data-blade
                     tabindex={-1}
                     role="dialog"
@@ -153,7 +171,7 @@ export default function BladeStack(props: {
                     <header class="flex items-center justify-between gap-3 border-b border-base-300 px-4 py-3">
                       <div class="flex min-w-0 items-center gap-2">
                         <Show when={i()}>
-                          <Button square icon={ChevronLeft} title="Back" label="Back" onClick={() => props.controller.pop()} />
+                          <Button square icon={ChevronLeft} title="Back" label="Back" onClick={() => props.controller.dismiss("pop")} />
                         </Show>
                         <div id={titleId} class="min-w-0 truncate text-sm font-semibold">
                           <Dynamic component={d().Title} id={ref.id} />
@@ -163,7 +181,7 @@ export default function BladeStack(props: {
                         <Show when={d().headerExtra}>
                           <Dynamic component={d().headerExtra!} id={ref.id} />
                         </Show>
-                        <Button square icon={X} title="Close" label="Close" onClick={() => props.controller.close()} />
+                        <Button square icon={X} title="Close" label="Close" onClick={() => props.controller.dismiss("close")} />
                       </div>
                     </header>
                     {/* A covered blade's body is out of reach (inert, and out of
@@ -173,6 +191,7 @@ export default function BladeStack(props: {
                         was changed then would not be in it, and the form would close
                         on it as saved (#4192). */}
                     <div
+                      ref={edit.watch}
                       class={["flex-1 overflow-auto p-5", { "pointer-events-none opacity-55": !isTop() }]}
                       inert={isTop() && !edit.saving() ? undefined : true}
                       aria-hidden={isTop() ? undefined : "true"}
@@ -194,8 +213,8 @@ export default function BladeStack(props: {
                         carries the reason as aria-label for AT; app.css reveals the
                         tooltip when the wrapper itself is focus-visible, the keyboard
                         path. */}
-                    <Show when={edit.editable() || !!edit.destructive() || edit.secondary().length > 0 || !!edit.primary() || editLock() != null || deleteLock() != null}>
-                      <PanelFooter dimmed={!isTop()} notice={<SaveError slot={edit} />}>
+                    <Show when={edit.editable() || !!edit.destructive() || edit.secondary().length > 0 || !!edit.primary() || editLock() != null || deleteLock() != null || waiting()}>
+                      <PanelFooter dimmed={!isTop()} notice={<><SaveError slot={edit} /><StillSaving when={waiting()} /></>}>
                         <Show
                           when={!lockAll() && deleteLock()}
                           fallback={
@@ -261,7 +280,7 @@ export default function BladeStack(props: {
                                   when={edit.editing()}
                                   fallback={<Button intent="action" icon={Pencil} label="Edit" onClick={() => edit.begin()}>Edit</Button>}
                                 >
-                                  <Button icon={X} onClick={() => edit.cancel()} disabled={edit.saving()}>Cancel</Button>
+                                  <Button icon={X} onClick={() => edit.cancel()} disabled={edit.saving() && !edit.slow()}>Cancel</Button>
                                   <Button intent="action" icon={Save} onClick={() => { edit.save().catch(() => { /* the slot keeps the reason; SaveError shows it in this footer */ }); }} loading={edit.saving()} disabled={!edit.valid()}>Save</Button>
                                 </Show>
                               </Show>
@@ -279,7 +298,7 @@ export default function BladeStack(props: {
                     {/* Clicking a covered blade returns to it: push its own ref, which
                         truncates-to-existing and folds the stack back to this depth. */}
                     <Show when={!isTop()}>
-                      <div class="absolute inset-0 cursor-pointer" onClick={() => props.controller.push(ref)} />
+                      <div class="absolute inset-0 cursor-pointer" onClick={() => props.controller.dismiss(ref)} />
                     </Show>
                   </aside>
                 </BladeEditContext>

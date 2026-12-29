@@ -59,7 +59,7 @@ export default function Groups() {
             // The handoff is the URL (#762): ?open=<id>&edit=1 opens the new group's
             // blade already editing, so members and grants are added without a
             // second step.
-            ? { label: "New user group", can: () => can(me.data, "user_group", "create"), body: (ctx) => <CreateGroupForm onCreated={(g) => { setParams({ open: g.id, g: undefined, edit: "1" }); ctx.close(); }} onClose={ctx.close} /> }
+            ? { label: "New user group", can: () => can(me.data, "user_group", "create"), body: (ctx) => <CreateGroupForm onCreated={(g) => { if (ctx.gone()) return; setParams({ open: g.id, g: undefined, edit: "1" }); ctx.close(); }} onClose={ctx.close} /> }
             : undefined,
         }}
       />

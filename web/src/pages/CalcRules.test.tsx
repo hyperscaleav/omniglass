@@ -12,6 +12,7 @@ import { answerConfirms } from "../lib/confirm.testkit";
 import { reply, serve, type Req, type Server, type Table } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 import { freezeClock } from "../testing/clock";
+import { held, PARTLY, shortSaveWait, toastTitles } from "../testing/slow_save";
 
 // The Calc rules page (#999, #1018): a FlatList over /calc-rules, each row
 // reading its owner kind, inputs, reduce (an expression, as code), output and
@@ -629,4 +630,42 @@ describe("a calc rule save that lands in part (#4182)", () => {
     await save();
     expect(reqs.filter((r) => r.method === "PATCH").map((r) => r.body)).toEqual([{ label: "B" }, { label: "Room mean" }]);
   });
+});
+
+// A save of two requests reports what landed, however late (#4180).
+describe("a calc rule closed while its save is out", () => {
+  shortSaveWait();
+  afterEach(() => {
+    extra = {};
+  });
+  const refused = () => reply({ title: "Conflict", status: 409, detail: "name taken" }, 409);
+
+  for (const [slowOne, end, said] of [
+    ["PATCH", "refused", PARTLY],
+    ["rename", "refused", PARTLY],
+    ["PATCH", "taken", "Your save went through."],
+  ] as const) {
+    it(`says what landed when the ${slowOne} is slow and the rename is ${end}`, async () => {
+      const h = held();
+      routes();
+      extra[`${slowOne === "PATCH" ? "PATCH" : "POST"} /system-calc-rules/{namespace}/{name}${slowOne === "rename" ? ":rename" : ""}`] = h.route;
+      if (slowOne === "PATCH" && end === "refused") extra["POST /system-calc-rules/{namespace}/{name}:rename"] = refused;
+      await mount();
+      fireEvent.click(screen.getByText("Room mean"));
+      await blade();
+      fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+      await current.settle();
+      const name = await waitFor(() => screen.getByLabelText("Name") as HTMLInputElement);
+      fireEvent.input(name, { target: { value: "room-avg" } });
+      fireEvent.input(screen.getByLabelText("Label"), { target: { value: "Room average" } });
+      const submit = screen.getByText("Save rule").closest("button") as HTMLButtonElement;
+      await waitFor(() => expect(submit.disabled).toBe(false));
+      fireEvent.click(submit);
+      await screen.findByText(/Still saving/);
+      const drawer = submit.closest<HTMLElement>("[role=dialog]")!;
+      fireEvent.click(within(drawer).getByRole("button", { name: "Close" }));
+      h.answer(slowOne === "PATCH" ? reply({ ...mean, label: "Room average" }, 200) : refused());
+      await waitFor(() => expect(toastTitles()).toEqual([said]));
+    });
+  }
 });

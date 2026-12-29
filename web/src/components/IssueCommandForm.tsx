@@ -23,6 +23,7 @@ import {
 import { commandsOverPrefix } from "../lib/timeline_reads";
 import { pushToast } from "../lib/toast";
 import { describeError } from "../lib/format";
+import { createFormSave, whenGone } from "../lib/leave_guard";
 
 // IssueCommandForm (#1155): tell a component to do something. The type is one
 // a driver attached to the component binds (only those reach it); its value
@@ -67,7 +68,11 @@ export default function IssueCommandForm(props: { component: string; name: strin
   const shows = (field: string) => (touched() || (draft()[field] ?? "") !== "") && !!read().errors[field];
   const set = (field: string, v: string) => setDraft((d) => ({ ...d, [field]: v }));
 
+  // The form says the command went itself, so a closed panel adds nothing.
+  const saves = createFormSave(() => {});
+  const gone = whenGone();
   useFormActions().bind({
+    tell: saves.tell,
     submitLabel: "Issue",
     submitIcon: Zap,
     submit: () => void submit(),
@@ -86,7 +91,10 @@ export default function IssueCommandForm(props: { component: string; name: strin
       const body: IssueCommand = { command_type: typeName() };
       if (r.value !== undefined) body.value = r.value;
       if (r.params) body.params = r.params;
-      const cmd = await issueCommand(props.component, body);
+      let cmd!: Awaited<ReturnType<typeof issueCommand>>;
+      await saves.run(async () => {
+        cmd = await issueCommand(props.component, body);
+      });
       setRead(commandQuery, [props.component, cmd.id], cmd);
       await revalidated(componentCommandsQuery.keyFor(props.component));
       // The Timeline's Commands lane reads by window, under its own keys; the
@@ -102,7 +110,7 @@ export default function IssueCommandForm(props: { component: string; name: strin
         action: { label: "Open", onClick: () => navigate(`/components/${encodeURIComponent(where)}?tab=timeline&command=${cmd.id}`) },
         ttlMs: 20_000,
       });
-      props.close();
+      if (!gone()) props.close();
     } catch (e) {
       setErr(describeError(e));
     } finally {

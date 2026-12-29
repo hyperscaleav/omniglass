@@ -26,11 +26,42 @@ const valueOf = (el: HTMLElement) =>
 
 const isEditor = (el: HTMLElement) => !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement);
 
+// A choice: what a person picks with no typing. An edit panel counts these too
+// (#4181); a New drawer does not. A picker's trigger is read by what it shows.
+const CHOICE = "select, input[type=checkbox], input[type=radio], input[role=combobox], [data-field-target]:not(input)";
+
+const chosenValue = (el: HTMLElement) =>
+  el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio")
+    ? String(el.checked)
+    : el instanceof HTMLInputElement || el instanceof HTMLSelectElement
+      ? el.value
+      : (el.textContent ?? "");
+
+// The choice an event lands on, by the control itself or by its label.
+function choice(t: EventTarget | null): HTMLElement | null {
+  if (!(t instanceof Element) || t.closest("[data-draft=kept]")) return null;
+  const el = t.closest<HTMLElement>(CHOICE) ?? t.closest("label")?.control;
+  return el?.matches(CHOICE) ? (el as HTMLElement) : null;
+}
+
 export function createDrawerDraft() {
   // Each field's value before it was typed in, and the inputs typed in.
   const before = new Map<HTMLElement, string>();
   const typed = new Set<HTMLElement>();
   const held = new Set<() => boolean>();
+  // Each choice's value before it was first touched.
+  const picked = new Map<HTMLElement, string>();
+  // Read on the way down, before the click or key changes it. A radio's whole
+  // group is read, since picking one changes another.
+  const onTouch = (e: Event) => {
+    const el = choice(e.target);
+    if (!el) return;
+    const group =
+      el instanceof HTMLInputElement && el.type === "radio" && el.name
+        ? [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLInputElement>("input[type=radio]")].filter((r) => r.name === el.name)
+        : [el];
+    for (const one of group) if (!picked.has(one)) picked.set(one, chosenValue(one));
+  };
   const onFocusIn = (e: Event) => {
     const el = field(e.target);
     if (el && !before.has(el)) before.set(el, valueOf(el));
@@ -49,11 +80,14 @@ export function createDrawerDraft() {
     watch: (root: HTMLElement) => {
       root.addEventListener("focusin", onFocusIn);
       root.addEventListener("input", onInput);
+      for (const type of ["focusin", "pointerdown", "keydown"]) root.addEventListener(type, onTouch, true);
     },
     // A code editor applies a paste or a completion itself, with no input
     // event, so any editor that had the focus is compared.
     dirty: () =>
       [...typed].some(changed) || [...before.keys()].some((el) => isEditor(el) && changed(el)) || [...held].some((h) => h()),
+    // Does any touched choice hold something else now?
+    chosen: () => [...picked].some(([el, was]) => el.isConnected && chosenValue(el) !== was),
     holds: (h: () => boolean) => {
       held.add(h);
       onCleanup(() => held.delete(h));
@@ -61,6 +95,7 @@ export function createDrawerDraft() {
     clear: () => {
       before.clear();
       typed.clear();
+      picked.clear();
     },
   };
 }

@@ -18,9 +18,11 @@ import { displayValue, parseInput, type ValueType } from "../lib/variables";
 import { useMe, can } from "../lib/auth";
 import { type BladeDef, type BladeEdit } from "../lib/blades";
 import { describeError } from "../lib/format";
+import { NoAnswerError } from "../api/client";
 import FieldControl from "./FieldControl";
 import BladeTitle from "./BladeTitle";
 import { Check } from "./icons";
+import type { Step } from "../lib/leave_guard";
 
 // PropertiesPanel lists an owner's effective properties. A property comes from the
 // owner's CLASSIFIER: the product a component is an instance of, the standard a
@@ -200,7 +202,7 @@ export default function PropertiesPanel(
   // override switched on sets its value (idempotent, so a retry is safe), an
   // override switched off (or left blank) clears back to the contract default. A
   // write error aborts and keeps the blade in edit.
-  const flush = async () => {
+  const flush = async (step: Step) => {
     setInvalid(() => ({}));
     let anyInvalid = false;
     for (const p of rows()) {
@@ -208,9 +210,14 @@ export default function PropertiesPanel(
       const empty = overridingOf(p) ? draftOf(p).trim() === "" : !hasDefault(p);
       if (empty) { setInvalid((s) => { s[p.property_type_name] = true; }); anyInvalid = true; }
     }
-    if (anyInvalid) throw new Error("A required property is missing a value.");
+    if (anyInvalid) {
+      const missing = "A required property is missing a value.";
+      throw Object.assign(new Error(missing), { detail: missing });
+    }
 
-    let firstErr: string | undefined;
+    // Thrown as it came, so its reason and its kind reach whoever reports the
+    // save; a lost answer goes before a refusal, since it may have saved (#4180).
+    let failed: unknown;
     setErrs(() => ({}));
     const { kind, name } = owner();
     for (const p of rows()) {
@@ -219,22 +226,22 @@ export default function PropertiesPanel(
       try {
         if (!on || draft.trim() === "") {
           // Inherit: clear a declared value. An unset property is a no-op.
-          if (p.is_set) await clearOwnerProperty(kind, name, p.property_type_name);
+          if (p.is_set) await step(clearOwnerProperty(kind, name, p.property_type_name));
         } else {
           // Override: set when new or the value changed (the set is idempotent).
           const current = p.is_set ? displayValue(p.set_value) : null;
           if (current === null || draft !== current) {
-            await setOwnerProperty(kind, name, p.property_type_name, parseInput(p.data_type as ValueType, draft, p.property_type_name));
+            await step(setOwnerProperty(kind, name, p.property_type_name, parseInput(p.data_type as ValueType, draft, p.property_type_name)));
           }
         }
       } catch (e) {
         const msg = describeError(e);
         setErrs((s) => { s[p.property_type_name] = msg; });
-        if (!firstErr) firstErr = msg;
+        if (!failed || e instanceof NoAnswerError) failed = e;
       }
     }
     await revalidated(ownerPropertiesKeys(owner().kind, owner().name));
-    if (firstErr) throw new Error(firstErr);
+    if (failed) throw failed;
   };
   const off = props.edit?.onSave(flush);
   onCleanup(() => off?.());

@@ -1,6 +1,7 @@
 import { Show, createEffect, createMemo } from "solid-js";
 import { useLocation, useParams } from "@solidjs/router";
 import { useNavigate } from "../lib/base";
+import { pass } from "../lib/leave_guard";
 import { useRead } from "../lib/read";
 import Page from "../components/Page";
 import DetailGate from "../components/DetailGate";
@@ -40,7 +41,8 @@ export default function LocationZoom() {
       return matches.length === 1 ? matches[0].id : undefined;
     },
     (uuid) => {
-      if (uuid) navigate(`/locations/${uuid}${route.search}`, { replace: true });
+      // The same page under its own address, so not a leave (#4181).
+      if (uuid) pass(() => navigate(`/locations/${uuid}${route.search}`, { replace: true }));
     },
   );
   const crumbs = createMemo(() => {

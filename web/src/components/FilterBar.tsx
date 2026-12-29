@@ -238,6 +238,8 @@ export default function FilterBar<T>(props: {
           <input
             ref={inputRef}
             type="text"
+            // A filter is not a draft: closing over it loses nothing to ask about.
+            data-draft="kept"
             class="w-full bg-transparent px-0.5 py-1 text-sm outline-none placeholder:text-faint"
             value={text()}
             placeholder={props.chips.length ? "" : (props.placeholder ?? "filter: key, operator, value")}

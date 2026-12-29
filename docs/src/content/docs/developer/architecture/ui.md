@@ -145,11 +145,32 @@ edit someone left (`web/src/lib/editurl.ts`). Every state a URL reaches is one t
 
 One edit slot per host knows an editor is open, and four rules hang off it: a delete invalidates every
 read that held the row, a failed save keeps the editor open with the server's reason beside Save,
-leaving Configure with unsaved drafts asks first (`web/src/lib/leave_guard.ts`), and a blade's fields hold
+nothing drops typed text, a staged change or a running save without saying so, and a blade's fields hold
 still while its save is on the way. A page reads its data again each time its browser tab is come back
 to, so an editor never copies the stored rows into its draft and resets it when they change. A list
 editor keeps only the changes and lays them over the rows as they now read (`web/src/lib/staged.ts`). A changed route id
 keys a fresh Configure face, so one entity's half-typed edit never shows under another.
+
+One leave guard holds typed text and running saves (`web/src/lib/leave_guard.ts`), so a page writes none of its own.
+The Configure tab, each blade and each drawer register two facts: something is typed, and a save is
+out. Typed text is read off the fields themselves (`web/src/lib/drawerdraft.ts`), so a new form is
+covered with no wiring. While a panel or Configure is editing, a changed select, checkbox or picker
+counts too. A list that is staged with buttons (grants, members, tag values) binds the slot's `dirty`.
+A New drawer counts typed text only. The router, a page reload, the tab rail and the blade stack ask those facts:
+
+- **Typed text** is asked about before a link, Back, a reload or a close drops it.
+- **While a save is out**, Cancel, Escape, Close and a click outside do nothing.
+- **After 10 seconds with no answer** the panel says the save is still going, and those exits work
+  again, with no question: what was typed has been sent. Configure's **Edit** stays off until the
+  answer is in, so a second edit cannot change what the first goes on to send.
+- **A save that lands late**, after the person left, shows a toast. A refusal is always said, a
+  lost answer says the save may or may not have happened, and nothing late moves them off the page
+  they went to.
+- **A save of several requests** is judged as one: everything saved, nothing saved, or part of it.
+  A slot's `save` gets a `step` to send each request through; a form in a panel runs its save with
+  `createFormSave` and binds its `tell`. Without it each request is reported by itself.
+- **A redirect** (`/components` to Explore, a name to its uuid) is part of the move already
+  answered for, so it goes through `pass()` and asks nothing.
 
 ## Tooltips, not prose
 

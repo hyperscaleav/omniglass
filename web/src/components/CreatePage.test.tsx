@@ -118,6 +118,31 @@ describe("CreatePage's way back and its landing (#2465)", () => {
     await waitFor(() => expect(landed).toBe(`/systems/${uuidFor("sys-new")}`));
     expect(toasts().map((t) => t.title)).toEqual(["System created."]);
   });
+
+  // A create that lands, or is refused, after the person went to another page
+  // says so and moves nobody (#4180).
+  for (const [how, status, title] of [["lands", 201, "System created."], ["is refused", 500, "The system was not created."]] as const) {
+    it(`toasts and stays put when a create ${how} after the person left`, async () => {
+      let answer!: () => void;
+      const wait = new Promise<void>((r) => (answer = r));
+      const server = await mount("/systems/create");
+      server.set("POST /systems", async () => {
+        await wait;
+        return reply(status === 201 ? { id: uuidFor("sys-new") } : { status, detail: "boom" }, status);
+      });
+      const form = await screen.findByTestId("entity-create-form");
+      fireEvent.input(within(form).getByPlaceholderText("main-stage"), { target: { value: "one-off" } });
+      fireEvent.click(within(form).getByRole("button", { name: /create system/i }));
+      await waitFor(() => expect(server.callsTo("POST", "/systems")).toHaveLength(1));
+      window.history.pushState({}, "", `/locations/${west.id}`);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      await screen.findByTestId("landed");
+      answer();
+      await waitFor(() => expect(toasts().map((t) => t.title)).toEqual([title]));
+      await server.settle();
+      expect(window.location.pathname).toBe(`/locations/${west.id}`);
+    });
+  }
 });
 
 describe("CreatePage's ways in", () => {

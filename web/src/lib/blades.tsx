@@ -1,6 +1,8 @@
 import { type Context, createContext, createSignal, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { describeError } from "./format";
+import { createDrawerDraft } from "./drawerdraft";
+import { blocking, confirmDiscard, createSaveRun, createSlow, losing, modalSaving, notSaved, savedLate, saveWait, whenGone, type Step, type Unsaved } from "./leave_guard";
 
 // The blade stack's shared state and cross-entity refs. A stack entry is a
 // { kind, id } ref (not a bare node id), so one stack can hold a user blade with
@@ -38,8 +40,17 @@ export type BladeController = {
   // close or fold-back that would drop that blade asks it first, so a detail
   // body's unsaved Configure drafts are never discarded silently. Returns the
   // unregister function (call it on cleanup).
-  guard: (ref: BladeRef, g: { confirmLeave: () => true | Promise<boolean> }) => () => void;
+  guard: (ref: BladeRef, g: BladeGuard) => () => void;
+  // The blade's own typed text and running save, which dismiss reads.
+  hold: (ref: BladeRef, u: Unsaved) => () => void;
+  // The person's own way out: Escape, Close, a click outside, Back, or a click
+  // on a covered blade. While a save is out it does nothing; typed text is
+  // asked about first. A body closing itself after its own act uses pop, close
+  // or push, which only its registered guards can hold.
+  dismiss: (to: "pop" | "close" | BladeRef, then?: () => void) => void;
 };
+
+export type BladeGuard = { confirmLeave: () => true | Promise<boolean> } & Partial<Unsaved>;
 
 const key = (r: BladeRef) => `${r.kind}:${r.id}`;
 
@@ -56,7 +67,8 @@ export function createBladeController(): BladeController {
     setShown(next);
   };
   const stack = () => shown();
-  const guards = new Map<string, { confirmLeave: () => true | Promise<boolean> }>();
+  const guards = new Map<string, BladeGuard>();
+  const holds = new Map<string, Unsaved>();
   // May these blades be dropped? Each one's guard is asked, top first; a clean
   // guard answers at once, a dirty one in the one confirm dialog (#2463). Only
   // if every one agrees, and the stack is still the one asked about, does the
@@ -89,11 +101,32 @@ export function createBladeController(): BladeController {
     whenMayDrop(s.slice(-1), () => set(s.slice(0, -1)));
   };
   const close = () => whenMayDrop(current, () => set([]));
-  const guard = (ref: BladeRef, g: { confirmLeave: () => true | Promise<boolean> }) => {
+  const guard = (ref: BladeRef, g: BladeGuard) => {
     guards.set(key(ref), g);
     return () => {
       if (guards.get(key(ref)) === g) guards.delete(key(ref));
     };
+  };
+  const hold = (ref: BladeRef, u: Unsaved) => {
+    holds.set(key(ref), u);
+    return () => {
+      if (holds.get(key(ref)) === u) holds.delete(key(ref));
+    };
+  };
+  const dismiss: BladeController["dismiss"] = (to, then) => {
+    const s = current;
+    const keep = to === "close" ? 0 : to === "pop" ? s.length - 1 : s.findIndex((r) => key(r) === key(to)) + 1;
+    const dropped = s.slice(Math.max(0, keep));
+    const held = dropped.flatMap((r) => [holds.get(key(r)), guards.get(key(r))]).filter((u) => !!u);
+    // A save in a drawer opened over a blade holds the stack too.
+    if (modalSaving() || held.some((u) => "saving" in u && blocking(u as Unsaved))) return;
+    const drop = () => {
+      dropped.forEach((r) => holds.get(key(r))?.left?.());
+      set(s.slice(0, Math.max(0, keep)));
+      then?.();
+    };
+    if (held.some((u) => !!u.dirty && losing(u as Unsaved))) return void confirmDiscard().then((ok) => ok && current === s && drop());
+    whenMayDrop(dropped, drop);
   };
   const filter = (pred: (r: BladeRef) => boolean) => {
     const next = current.filter(pred);
@@ -101,7 +134,7 @@ export function createBladeController(): BladeController {
   };
   // For the view, so it reads the signal and re-draws with the stack.
   const isTop = (i: number) => i === shown().length - 1;
-  return { stack, push, pop, close, filter, isTop, guard };
+  return { stack, push, pop, close, filter, isTop, guard, hold, dismiss };
 }
 
 export const BladesContext: Context<BladeController | null> = createContext<BladeController | null>(null);
@@ -156,15 +189,20 @@ export type BladeEdit = {
   editable: () => boolean;
   editing: () => boolean;
   saving: () => boolean;
+  // The save out has gone unanswered so long the person may leave it (#4180).
+  slow: () => boolean;
   // Why the last save failed, in the operator's words, or null. Set when a save
   // rejects (the slot stays editing), cleared by the next save, begin or cancel.
   // The host shows it beside Save: a long form scrolled to its last section
   // would otherwise show the spinner stopping and nothing else.
   saveError: () => string | null;
   // True while editing with drafts that differ from the row, from the bound
-  // `dirty`; a body that binds none is never dirty. A host asks it before
-  // dropping the drafts (leaving the tab).
+  // `dirty`, or while a field under `watch` holds typed text. A host asks it
+  // before dropping the drafts.
   dirty: () => boolean;
+  // The host's element whose typed fields count as dirty (lib/drawerdraft), so
+  // a body registers nothing to have its typing guarded.
+  watch: (root: HTMLElement) => void;
   // valid gates the footer Save: false disables it, so a body with a field that
   // fails inline validation cannot be committed. Defaults to always-valid.
   valid: () => boolean;
@@ -190,7 +228,7 @@ export type BladeEdit = {
   // bound primary save, so they target the entity's current name before a rename;
   // a contributor that throws aborts the save and keeps the blade in edit mode.
   // Returns an unregister function for onCleanup.
-  onSave: (saver: () => Promise<void>) => () => void;
+  onSave: (saver: (step: Step) => Promise<void>) => () => void;
   destructive: () => BladeDestructive | undefined;
   secondary: () => BladeSecondary[];
   primary: () => BladePrimary | undefined;
@@ -208,7 +246,8 @@ export type BladeEdit = {
     valid?: () => boolean;
     // Do the drafts differ from the row as it stands (see `dirty` above).
     dirty?: () => boolean;
-    save?: () => Promise<void>;
+    // Each request of a save goes through step, so a partial one is told as such.
+    save?: (step: Step) => Promise<void>;
     cancel?: () => void;
     // Fill this body's draft signals from the row as it stands. Bound, the slot
     // runs it on entering edit (so the body needs no effect of its own) and
@@ -228,10 +267,17 @@ export function createEditSlot(): BladeEdit {
   const [saveError, setSaveError] = createSignal<string | null>(null, { ownedWrite: true });
   // bind runs in a body's setup, an owned scope, so the write is owned.
   const [bound, setBound] = createSignal(false, { ownedWrite: true });
-  let handler: { save: () => Promise<void>; cancel: () => void } = { save: async () => {}, cancel: () => {} };
+  let handler: { save: (step: Step) => Promise<void>; cancel: () => void } = { save: async () => {}, cancel: () => {} };
   let editablePred: () => boolean = () => false;
   let validPred: () => boolean = () => true;
   let dirtyPred: () => boolean = () => false;
+  const typed = createDrawerDraft();
+  // A save refused after its host left the page is still reported (#4180).
+  const gone = whenGone();
+  // out stays true while a save the person walked away from is unanswered.
+  const [out, setOut] = createSignal(false, { ownedWrite: true });
+  const slow = createSlow(out);
+  let attempt = 0;
   let destructivePred: () => BladeDestructive | undefined = () => undefined;
   let secondaryPred: () => BladeSecondary[] = () => [];
   let primaryPred: () => BladePrimary | undefined = () => undefined;
@@ -239,14 +285,17 @@ export function createEditSlot(): BladeEdit {
   let seedFn: () => void = () => {};
   // Extra savers panels contribute (the fields panel, etc.), flushed before the
   // primary save.
-  const contributors = new Set<() => Promise<void>>();
+  const contributors = new Set<(step: Step) => Promise<void>>();
   return {
-    editable: () => bound() && editablePred(),
+    // Not while a save left behind is out: editing would change what it sends.
+    editable: () => bound() && editablePred() && !(out() && !saving()),
+    slow,
     editing,
     saving,
     valid: () => validPred(),
     saveError,
-    dirty: () => editing() && dirtyPred(),
+    dirty: () => (editing() && (dirtyPred() || typed.chosen())) || typed.dirty(),
+    watch: typed.watch,
     // Seed BEFORE the edit controls render, so they mount holding the row's
     // values rather than being filled a tick later.
     begin: () => {
@@ -256,22 +305,41 @@ export function createEditSlot(): BladeEdit {
     },
     reseed: () => seedFn(),
     cancel: () => {
-      handler.cancel();
+      // The save is out: there is nothing left to take back (#4180). Once it
+      // is slow the person may walk away, and the drafts wait for its answer.
+      if (saving() && !slow()) return;
+      typed.clear();
+      if (saving()) {
+        attempt++;
+        setSaving(false);
+      } else handler.cancel();
       setSaveError(null);
       setEditing(false);
     },
     save: async () => {
+      const mine = ++attempt;
+      const sentAt = Date.now();
+      const walkedAway = () => mine !== attempt || gone();
       setSaving(true);
+      setOut(true);
       setSaveError(null);
+      const run = createSaveRun();
       try {
-        for (const contribute of [...contributors]) await contribute();
-        await handler.save();
-        setEditing(false);
+        for (const contribute of [...contributors]) await contribute(run.step);
+        await handler.save(run.step);
+        if (walkedAway() && Date.now() - sentAt >= saveWait.ms) savedLate();
+        if (mine === attempt) {
+          typed.clear();
+          setEditing(false);
+        }
       } catch (e) {
-        setSaveError(describeError(e));
+        if (mine === attempt) setSaveError(describeError(e));
+        if (walkedAway()) notSaved("Your change was not saved.", e, run.landed());
         throw e;
       } finally {
-        setSaving(false);
+        if (mine === attempt) setSaving(false);
+        else if (!gone()) handler.cancel();
+        setOut(false);
       }
     },
     onSave: (saver) => {

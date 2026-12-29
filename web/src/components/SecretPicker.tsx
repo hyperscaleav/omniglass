@@ -9,6 +9,7 @@ import { secretsQuery } from "../lib/secrets";
 import { useRead } from "../lib/read";
 import { secretOptions } from "../lib/add_component_flow";
 import { can, useMe } from "../lib/auth";
+import { whenGone } from "../lib/leave_guard";
 
 // SecretPicker: choose the secret a driver input names (#2460, an instance of
 // the reference pickers of #2289), filtered to the secret type the input takes,
@@ -52,14 +53,20 @@ export default function SecretPicker(props: {
       </Show>
       <Drawer open={creating() !== null} onClose={() => setCreating(null)} title="New secret" above>
         <Show when={creating() !== null}>
+          {(_) => {
+            const gone = whenGone();
+            return (
           <CreateSecretForm
             type={props.secretType}
             label={creating() ?? undefined}
             onCreated={(s) => {
+              if (gone()) return;
               props.onChange(s.name);
               setCreating(null);
             }}
           />
+            );
+          }}
         </Show>
       </Drawer>
     </div>

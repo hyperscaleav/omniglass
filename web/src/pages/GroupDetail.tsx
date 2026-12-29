@@ -28,6 +28,7 @@ import { componentsQuery } from "../lib/components";
 import { useMe, can } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { confirmDelete } from "../lib/confirm";
+import type { Step } from "../lib/leave_guard";
 
 // What can be staged on a group. A stored member is named by the user it is, so
 // that user's id is the row's id. A mapping is named by its claim value and its
@@ -72,8 +73,9 @@ export function GroupDetail(props: { id: string }) {
   const [label, setLabel] = createSignal("");
   const [description, setDescription] = createSignal("");
   const [err, setErr] = createSignal<string | null>(null);
-  let grantCommit: () => Promise<void> = async () => {};
+  let grantCommit: (step?: Step) => Promise<void> = async () => {};
   let grantCancel: () => void = () => {};
+  let grantDirty: () => boolean = () => false;
 
   // Seed the profile inputs from the group when edit mode opens (untracked on the
   // group data, so a background refetch does not clobber in-progress edits).
@@ -128,22 +130,27 @@ export function GroupDetail(props: { id: string }) {
 
   edit.bind({
     editable: canManage,
+    // Staged members and grants are picked, not typed, and still the person's (#4181).
+    dirty: () => {
+      const [people, maps] = [memberMerge(), mappingMerge()];
+      return [people.adds, people.removes, maps.adds, maps.removes].some((l) => l.length > 0) || grantDirty();
+    },
     destructive: () => (canDelete() ? { label: "Delete user group", tone: "danger", onClick: removeGroup } : undefined),
-    save: async () => {
+    save: async (step) => {
       setErr(null);
       try {
         // An emptied field is sent empty, which clears it (#4183).
         const wire = (f: typeof opened) => ({ label: f.label.trim(), description: f.description.trim() });
         const changed = changedFields(wire(opened), wire({ label: label(), description: description() }));
-        if (hasChanges(changed)) await updateGroup(props.id, changed);
+        if (hasChanges(changed)) await step(updateGroup(props.id, changed));
         // What landed is what a retry compares with, should a later step fail.
         Object.assign(opened, changed);
         const [people, maps] = [memberMerge(), mappingMerge()];
-        for (const m of people.removes) await removeGroupMember(props.id, m.id);
-        for (const m of people.adds) await addGroupMember(props.id, m.id);
-        for (const m of maps.removes) await deleteGroupMapping(props.id, m.id);
-        for (const m of maps.adds) await createGroupMapping(props.id, m.claim_value);
-        await grantCommit();
+        for (const m of people.removes) await step(removeGroupMember(props.id, m.id));
+        for (const m of people.adds) await step(addGroupMember(props.id, m.id));
+        for (const m of maps.removes) await step(deleteGroupMapping(props.id, m.id));
+        for (const m of maps.adds) await step(createGroupMapping(props.id, m.claim_value));
+        await grantCommit(step);
         await revalidated(GROUPS_KEY);
         resetStaging();
       } catch (e) {
@@ -243,7 +250,7 @@ export function GroupDetail(props: { id: string }) {
           editing={editing()}
           canGrant={canGrant()}
           canRevoke={canRevoke()}
-          onBind={(h) => { grantCommit = h.commit; grantCancel = h.cancel; }}
+          onBind={(h) => { grantCommit = h.commit; grantCancel = h.cancel; grantDirty = h.dirty; }}
         />
       </div>
     </div>
@@ -277,12 +284,12 @@ function GroupGrantEditor(props: { id: string; editing: boolean; canGrant: boole
     return list.map((e) => ({ id: e.id, value: e.id, label: e.name, parentId: e.parent, rank: 0 }));
   };
 
-  async function onSave(diff: { adds: GrantRef[]; removes: ExistingGrant[] }) {
+  async function onSave(diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step) {
     for (const a of diff.adds) {
-      await createGroupGrant(props.id, { role: a.role, scope_kind: a.scope_kind, scope_id: a.scope_kind === "all" ? undefined : a.scope_id, scope_op: a.scope_kind === "all" ? undefined : a.scope_op });
+      await step(createGroupGrant(props.id, { role: a.role, scope_kind: a.scope_kind, scope_id: a.scope_kind === "all" ? undefined : a.scope_id, scope_op: a.scope_kind === "all" ? undefined : a.scope_op }));
     }
     for (const r of diff.removes) {
-      await revokeGroupGrant(props.id, r.id);
+      await step(revokeGroupGrant(props.id, r.id));
     }
     await revalidated(groupGrantsQuery.keyFor(props.id));
   }
