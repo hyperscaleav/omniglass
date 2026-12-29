@@ -1,0 +1,21 @@
+title: When View as ends
+description: A View as session that has ended says so, and the console goes back to your own view.
+steps:
+  - goto: /users
+    caption: An owner wants to see what a colleague sees.
+  - click: 'role=row[name=/Fleet Viewer/] >> nth=0'
+    caption: Open the colleague.
+  - click: { role: button, name: More actions }
+    caption: Open the menu.
+  - click: 'text="View as"'
+    caption: Choose View as.
+  - wait: { selector: '[data-testid="impersonation-banner"]' }
+    caption: The strip says whose view this is.
+  - cli: { run: omniglass user disable viewer && omniglass user get viewer, shows: '"active": false', lines: 9 }
+    caption: The colleague's account is turned off. That ends the session.
+  - click: { role: link, name: Explore }
+    caption: Open another page.
+  - wait: { selector: '[data-testid="impersonation-ended"]' }
+    caption: The console says the session has ended, and is back in the owner's own view.
+    poster: true
+    hold: 2500
