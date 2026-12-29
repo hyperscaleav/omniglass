@@ -535,6 +535,11 @@ describe("Back and Forward under the box", () => {
     expect(question).not.toHaveBeenCalled();
     expect(screen.getByTestId("at")).toHaveTextContent("/vendors");
     expect(screen.getByLabelText("Name")).toHaveValue("Acme");
+    // A return trip the browser drops is made again.
+    undone.mockImplementationOnce(() => {});
+    window.history.back();
+    await waitFor(() => expect(window.history.state).not.toEqual(here));
+    await waitFor(() => expect(window.history.state).toEqual(here));
     await signIn("ann");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByLabelText("Name")).toHaveValue("Acme");

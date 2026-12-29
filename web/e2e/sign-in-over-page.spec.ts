@@ -63,14 +63,24 @@ test.describe("a session that ends over a half-filled form", () => {
     await page.getByRole("link", { name: /^Vendors/ }).first().click();
     await page.waitForURL((u) => u.pathname === "/web/vendors");
     const { form, box } = await endWhileTyping(page, "Still here", { here: true });
+    // Further back is another page load, which only the browser can ask about. Stay.
+    let asked = 0;
+    page.on("dialog", (d) => {
+      asked++;
+      void d.dismiss();
+    });
+    await page.evaluate(() => history.back());
+    await expect.poll(() => new URL(page.url()).pathname).toBe("/web/vendors");
+    expect(asked).toBe(0);
     await page.evaluate(() => {
       history.back();
       history.back();
+      history.back();
     });
-    await page.goBack().catch(() => null);
+    await expect.poll(() => asked).toBeGreaterThan(0);
     await expect.poll(() => new URL(page.url()).pathname).toBe("/web/vendors");
     await expect(box).toBeVisible();
-    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await expect(page.getByText("Discard your unsaved changes?")).toHaveCount(0);
     await signInOver(page, USER!, PASSWORD!);
     await expect(box).toHaveCount(0);
     expect(new URL(page.url()).pathname).toBe("/web/vendors");

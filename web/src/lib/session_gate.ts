@@ -9,7 +9,7 @@
 // The gate opens only for the person it shut on. For anyone else, and for anyone
 // who cannot be shown to be that person, it never opens: the page loads fresh.
 //
-// It holds no timers and knows no routes. The transport (api/client.ts) asks it
+// It knows no routes. The transport (api/client.ts) asks it
 // about each request, lib/auth.ts tells it who signed in, and the few things
 // that move on a timer (lib/read.ts, lib/live.ts, lib/clock.ts) stop with it.
 import { createSignal } from "solid-js";
@@ -105,6 +105,7 @@ export function reopen(): void {
   const wasShut = phase === "asking";
   phase = "in";
   if (!wasShut) return;
+  goBackToPlace();
   untouched = true;
   for (const c of calls) leftOver.add(c);
   hold(false);
@@ -232,11 +233,19 @@ const depthNow = () => (window.history.state as { _depth?: number } | null)?._de
 window.addEventListener("popstate", (e) => {
   if (!pageHeld()) return;
   e.stopImmediatePropagation();
+  goBackToPlace();
+});
+let checking: ReturnType<typeof setTimeout> | undefined;
+function goBackToPlace() {
+  clearTimeout(checking);
   if (place === undefined) return;
   // An entry with no depth is from before the router started, so it is further back.
   const away = place - (depthNow() ?? place - 1);
-  if (away) window.history.go(away);
-});
+  if (!away) return;
+  window.history.go(away);
+  // The browser drops a move when several are asked for at once: look again.
+  checking = setTimeout(() => pageHeld() && goBackToPlace(), 250);
+}
 
 // watchOtherTabs follows who the other tabs say is signed in: the page stops when
 // somebody signs out in one of them, loads fresh for somebody else, and goes on for
@@ -267,6 +276,7 @@ export function watchOtherTabs(on: Partial<Tabs>): () => void {
 // was waiting is left waiting, so it cannot run into the next test.
 export function resetGate(): void {
   if (phase === "asking") hold(false);
+  clearTimeout(checking);
   person = null;
   phase = "in";
   signingOut = undefined;
