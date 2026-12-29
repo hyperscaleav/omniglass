@@ -35,7 +35,7 @@ import { driversQuery } from "../lib/drivers";
 import { nounWords, removeWords, type InstanceGroup } from "../lib/instance_groups";
 import { alarmOnThisHref } from "../lib/rule_form";
 import { calcRuleHref } from "../lib/calc_rules";
-import { ruleHref } from "./RuleLink";
+import { CalcRuleLink, ruleHref } from "./RuleLink";
 import type { DetailHost } from "../lib/tabstate";
 import {
   DEFAULT_GROUP,
@@ -80,7 +80,7 @@ import { createSizeWatch } from "../lib/size_watch";
 // the address, and the focus lands back on the row's ⋯.
 
 const telemetryHint = (system: boolean) =>
-  `Every value this ${system ? "system" : "component"} holds now: a property (a state it is in) or a metric (a measurement), with when collection last observed it and its trend over the page's range. Point at any trend to read every row at that instant. A key read from a table lists its instances inline, and its trend runs across all of them; open it for a row each, or point at the chips to see every one. A stale age means collection has not seen the value for three of its polls; a default tag means the contract's default stands in for a value the ${system ? "system" : "component"} never reported. Each row's menu says where the value came from, opens its history${system ? "" : ", or starts a rule on it"}.`;
+  `Every value this ${system ? "system" : "component"} holds now: a property (a state it is in) or a metric (a measurement), with when collection last observed it and its trend over the page's range. Point at any trend to read every row at that instant. A key read from a table lists its instances inline, and its trend runs across all of them; open it for a row each, or point at the chips to see every one. A calculated value shows when its rule last worked it out. A stale age means collection has not seen the value for three of its polls, or the calc rule behind it has a problem; a default tag means the contract's default stands in for a value the ${system ? "system" : "component"} never reported. Each row's menu says where the value came from, opens its history${system ? "" : ", or starts a rule on it"}.`;
 
 const glanceHint = (system: boolean) =>
   `The values worth seeing first: each value whose driver stars its key, the driver that read it (a value a platform fans out to this ${system ? "system" : "component"} counts its platform driver's stars), each as its Telemetry row (its value, when collection last observed it, and its trend over the page's range). The driver decides them, so a change to its stars changes every page it reads for.`;
@@ -273,7 +273,11 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   // Cells are drawn once per kept row (cellAt) and read the newest entry
   // through their accessor: a poll every five seconds must not close an open
   // chip popover or menu, or drop the focus inside one.
-  const relayed = createMemo(() => entries().some((e) => !!upstreamOf(entryItem(e)?.origin)));
+  const calcRule = (e: TelemetryEntry) => {
+    const o = props.glance ? undefined : entryItem(e)?.origin;
+    return o?.kind === "calculated" && o.rule && o.rule_id ? { name: o.rule, id: o.rule_id } : undefined;
+  };
+  const sourced = createMemo(() => entries().some((e) => !!upstreamOf(entryItem(e)?.origin) || !!calcRule(e)));
   const columns = createMemo<FlatColumn<TelemetryEntry>[]>(() => [
     { key: "name", label: "Name", headClass: "min-w-56 whitespace-nowrap", cellClass: "whitespace-nowrap", cellAt: (e) => <NameCell entry={e} group={state.group()} open={(k) => expanded().has(k)} onToggle={toggle} /> },
     ...(state.group() === "none"
@@ -297,10 +301,11 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
     },
     { key: "observed", label: "Last observed", headClass: "whitespace-nowrap", cellClass: "whitespace-nowrap text-xs text-muted", cell: (e) => <Observed item={observedItem(e)} now={now()} /> },
     // Where a value came in from, when a managing component sent it (#3739):
-    // "managed by" or "scheduled by" it. Blank for the component's own polls,
+    // "managed by" or "scheduled by" it; or the calc rule that works it out
+    // (#4268; a card leaves that to the row's menu). Blank for the component's own polls,
     // and no column at all when every value is its own.
-    ...(relayed()
-      ? [{ key: "source", label: "Source", headClass: "whitespace-nowrap", cellClass: "whitespace-nowrap", cell: (e: TelemetryEntry) => <UpstreamLink of={entryItem(e)?.origin} /> }]
+    ...(sourced()
+      ? [{ key: "source", label: "Source", headClass: "whitespace-nowrap", cellClass: "whitespace-nowrap", cell: (e: TelemetryEntry) => <Show when={calcRule(e)} fallback={<UpstreamLink of={entryItem(e)?.origin} />}>{(r) => <CalcRuleLink name={r().name} id={r().id} link={can(me.data, "rule", "read")} />}</Show> }]
       : []),
     ...(canTrend()
       ? [

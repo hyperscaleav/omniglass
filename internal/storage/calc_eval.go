@@ -340,18 +340,55 @@ func (p *PG) markCalcPending(ctx context.Context, tx pgx.Tx, marks *calcMarks, e
 }
 
 // CalcStaleAfter is the staleness bound on an input's list: an instance
-// whose newest sample is older is left out (a collector that stopped
-// reporting it should not hold the result), and is named in the rule's state
-// as stale.
+// whose value was last seen longer ago (inputSeenSQL) is left out (a collector
+// that stopped reporting it should not hold the result), and is named in the
+// rule's state as stale.
 const CalcStaleAfter = time.Hour
 
 // calcMarkRecheck is how long a rule may go without computing on an owner
 // before a landing marks it again though the value did not change (#3358):
 // a steady owner is computed again about this often, after its remembered
-// fingerprint has expired (fingerprintTTL), so a metric output the skip would
+// fingerprint has expired (calcPrintTTL), so a metric output the skip would
 // leave stale is rewritten at calcOutputRefresh and a rule's state does not
 // outlive a change nothing marked.
-const calcMarkRecheck = 2 * fingerprintTTL
+//
+// It is also how far a running rule's computed_at may lag, which is what says
+// its steady output is still worked out (calcWorkedOutSQL, #4268), so it is
+// under half of CalcStaleAfter: an input read every C lands the rule's next
+// computation within calcMarkRecheck + C, or within C when C is the longer,
+// and both are inside the bound for any C that is.
+const calcMarkRecheck = 25 * time.Minute
+
+// calcWorkedOutSQL is when a tier's rule last worked out the value it holds on
+// an owner (SQL expressions for the two ids): its last computation's time, NULL
+// when that gave no value (an error, a missing input) or the rule has no state
+// there (deleted, turned off, unbound). An output is stored only when it moves,
+// so this, not the row's ts, says whether it still stands (#4268).
+//
+// A rule reading nothing but folds over closed spans (previous month) is due
+// again only when the span rolls over, so until then its value stands now,
+// however long ago it was computed.
+func calcWorkedOutSQL(t calcTier, rule, owner string) string {
+	return `(select case when st.window_due_at > now() and not exists (select 1 from ` + t.input + ` fi where fi.rule_id = st.rule_id and fi.fold is null)
+			then now() else st.computed_at end from ` + t.state + ` st where st.rule_id = ` + rule + ` and st.` + t.ownerCol + ` = ` + owner + `
+		and st.value is not null and st.error = '' and st.missing = '[]'::jsonb)`
+}
+
+// propertySeenSQL is when the value of the property row aliased alias, on a
+// tier's owner, was last seen: observed for a collected one (its stamp),
+// worked out for a calc rule's, and never before the row's own ts. A property
+// is stored only when it changes, so ts alone is when it last changed.
+func propertySeenSQL(t calcTier, alias, owner string) string {
+	return `greatest(` + alias + `.ts, case when ` + alias + `.provenance = 'observed' then ` + observedStampSQL(alias, owner) + `
+		else ` + calcWorkedOutSQL(t, alias+".source_rule_id", owner) + ` end)`
+}
+
+// metricSeenSQL is propertySeenSQL for a metric series' newest sample, n of the
+// series s: every reading is stored, so only a calc rule's output, stored when
+// it moves, is seen later than its ts.
+func metricSeenSQL(t calcTier) string {
+	return `greatest(n.ts, ` + calcWorkedOutSQL(t, "n.source_rule_id", "s.owner_id") + `)`
+}
 
 // calcRetryBackoff is how far a mark whose computation failed (a database
 // fault) is pushed back, so one bad mark cannot hold the head of the queue.
@@ -1260,20 +1297,22 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 		args = append(args, in.Instance)
 	}
 	var sql string
+	t := calcTierOf(owner.kind)
+	seen := propertySeenSQL(t, "p", "$1::uuid")
 	if one == "" {
 		sql = fmt.Sprintf(`with recursive inst(instance) as (
 				(select instance from %[1]s where %[4]s = $1::uuid and %[2]s = $2::uuid order by instance limit 1)
 				union all
 				select (select x.instance from %[1]s x where x.%[4]s = $1::uuid and x.%[2]s = $2::uuid and x.instance > inst.instance
 					order by x.instance limit 1) from inst where inst.instance is not null)
-			select i.instance, n.v, n.ts from inst i,
-				lateral (select %[3]s as v, ts from %[1]s where %[4]s = $1::uuid and %[2]s = $2::uuid and instance = i.instance
+			select i.instance, n.v, n.ts, n.seen from inst i,
+				lateral (select %[3]s as v, ts, %[5]s as seen from %[1]s p where %[4]s = $1::uuid and %[2]s = $2::uuid and instance = i.instance
 					and provenance in ('observed', 'calculated') order by ts desc, id desc limit 1) n
-			where i.instance is not null`, table, typeCol, value, col)
+			where i.instance is not null`, table, typeCol, value, col, seen)
 	} else {
-		sql = fmt.Sprintf(`select %[5]s::text, n.v, n.ts from
-				lateral (select %[3]s as v, ts from %[1]s where %[4]s = $1::uuid and %[2]s = $2::uuid and instance = %[5]s
-					and provenance in ('observed', 'calculated') order by ts desc, id desc limit 1) n`, table, typeCol, value, col, one)
+		sql = fmt.Sprintf(`select %[5]s::text, n.v, n.ts, n.seen from
+				lateral (select %[3]s as v, ts, %[6]s as seen from %[1]s p where %[4]s = $1::uuid and %[2]s = $2::uuid and instance = %[5]s
+					and provenance in ('observed', 'calculated') order by ts desc, id desc limit 1) n`, table, typeCol, value, col, one, seen)
 	}
 	if in.Lane == rules.LaneMetric {
 		// Each instance's newest observed or calculated sample, across the
@@ -1282,8 +1321,8 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 		if one != "" {
 			only = `and s.instance = ` + one
 		}
-		sql = `select x.instance, x.v, x.ts from (
-				select distinct on (s.instance) s.instance, n.value::text as v, n.ts
+		sql = `select x.instance, x.v, x.ts, x.seen from (
+				select distinct on (s.instance) s.instance, n.value::text as v, n.ts, ` + metricSeenSQL(t) + ` as seen
 				from metric_series s cross join lateral (` + metricNewestSQL("s.id", days) + `) n
 				where s.owner_id = $1::uuid and s.metric_type_id = $2::uuid and s.provenance in ('observed', 'calculated') ` + only + `
 				order by s.instance, n.ts desc, n.id desc) x
@@ -1297,7 +1336,7 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 		}
 		for rows.Next() {
 			var x calcInputRow
-			if err := rows.Scan(&x.instance, &x.raw, &x.ts); err != nil {
+			if err := rows.Scan(&x.instance, &x.raw, &x.ts, &x.seen); err != nil {
 				rows.Close()
 				return nil, nil, nil, fmt.Errorf("storage: read calc input %s: %w", in.Key, err)
 			}
@@ -1340,7 +1379,7 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 	}
 	cutoff := time.Now().Add(-CalcStaleAfter)
 	for _, x := range named {
-		if x.ts.Before(cutoff) {
+		if x.seen.Before(cutoff) {
 			stale = append(stale, staleInstance{Component: owner.id, Key: in.Key, Instance: x.instance})
 			continue
 		}
@@ -1381,15 +1420,18 @@ func (p *PG) writeCalcOutput(ctx context.Context, tx pgx.Tx, r CalcRule, owner c
 	}
 	if current != nil && current == v {
 		if r.OutputLane != rules.LaneMetric {
-			return nil
+			return markSteadyReaders(ctx, tx, r, []string{owner.id})
 		}
 		// The metric lane keeps no floor (ADR-1275): a series with no row
 		// inside its window reads as no value. An output that holds steady
 		// is written again once its newest row is calcOutputRefresh old, so
 		// a rule still producing it keeps a value within retention.
 		fresh, err := metricOutputFresh(ctx, tx, r, owner, days)
-		if err != nil || fresh {
+		if err != nil {
 			return err
+		}
+		if fresh {
+			return markSteadyReaders(ctx, tx, r, []string{owner.id})
 		}
 	}
 	if current == nil || current != v {
@@ -1417,6 +1459,51 @@ func (p *PG) writeCalcOutput(ctx context.Context, tx pgx.Tx, r CalcRule, owner c
 	}
 	if owner.kind == rules.OwnerSystem {
 		return p.markSystemValueReaders(ctx, tx, []string{owner.id}, []string{r.OutputKey})
+	}
+	return nil
+}
+
+// markSteadyReaders marks the calc rules that read a component rule's output on
+// owners where the rule just worked it out again and it had not moved (#4268).
+// Nothing is written, so no landing marks them, and a rule reading only that
+// output would never be worked out again. A reader is marked where it has not
+// computed for calcMarkRecheck, the bound a landing's marks keep, or where it
+// left this output out as stale, which this computation puts right; any other
+// already holds the answer. A system rule's output feeds no plain input, only
+// folds, which the clock marks. The marks go in (rule, owner) order.
+func markSteadyReaders(ctx context.Context, tx pgx.Tx, r CalcRule, owners []string) error {
+	if r.OwnerKind != rules.OwnerComponent || len(owners) == 0 {
+		return nil
+	}
+	typeCol := "metric_type_id"
+	if r.OutputLane != rules.LaneMetric {
+		typeCol = "property_type_id"
+	}
+	for _, t := range calcTiers {
+		// owner is the reader's owner row, src the component the output is on.
+		src, from := "o.id", "component o"
+		if t.kind == rules.OwnerSystem {
+			src = "ram.upstream_component_id"
+			from = `membership_relationship ram
+				join slot_fill ra on ra.membership_relationship_id = ram.id
+				join system o on o.id = ra.system_id
+				join system_slot sr on sr.id = ra.slot_id and ` + slotOfSystemSQL("sr", "o")
+		}
+		keyCol, keyVal := t.markKey("m.owner_id")
+		if _, err := tx.Exec(ctx, `insert into `+t.pending+` (rule_id, `+t.ownerCol+keyCol+`)
+			select m.rule_id, m.owner_id`+keyVal+` from (
+				select distinct c.id as rule_id, o.id as owner_id
+				from `+t.rule+` c join `+t.input+` i on i.rule_id = c.id and i.`+typeCol+` = $2::uuid and i.fold is null and i.window_seconds is null
+				cross join `+from+`
+				where c.enabled and c.id <> $3::uuid and `+src+` = any($1::uuid[]) and `+t.boundSQL("c.id", "o")+`
+					and not exists (select 1 from `+t.state+` st where st.rule_id = c.id and st.`+t.ownerCol+` = o.id
+						and st.computed_at > now() - $4::interval
+						and not st.stale @> jsonb_build_array(jsonb_build_object('component', `+src+`::text, 'key', $5::text)))) m
+			order by m.rule_id, m.owner_id
+			on conflict on constraint `+t.pending+`_key do update set marked_at = `+t.pending+`.marked_at where false`,
+			owners, r.outputID, r.ID, calcMarkRecheck, r.OutputKey); err != nil {
+			return fmt.Errorf("storage: mark the readers of steady calc output %s: %w", r.OutputKey, err)
+		}
 	}
 	return nil
 }

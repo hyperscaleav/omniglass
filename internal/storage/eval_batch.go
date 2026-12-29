@@ -830,12 +830,21 @@ type remembered struct {
 // together.
 const fingerprintTTL = time.Hour
 
-// printTTL is the key's span: fingerprintTTL scaled to between three
+// calcPrintTTL is fingerprintTTL for a calc rule's owner, at its longest under
+// calcMarkRecheck, so a landing that marks a steady owner to be worked out
+// again is never passed over by the skip (#4268).
+const calcPrintTTL = 16 * time.Minute
+
+// printTTL is the key's span: its kind's TTL scaled to between three
 // quarters and five quarters by a hash of the key.
-func printTTL(key string) time.Duration {
+func printTTL(kind, key string) time.Duration {
+	ttl := fingerprintTTL
+	if kind == "calc" {
+		ttl = calcPrintTTL
+	}
 	h := fnv.New64a()
 	_, _ = h.Write([]byte(key))
-	return fingerprintTTL*3/4 + time.Duration(h.Sum64()%uint64(fingerprintTTL/2))
+	return ttl*3/4 + time.Duration(h.Sum64()%uint64(ttl/2))
 }
 
 // unchanged is whether an owner's fingerprint is the one it was last
@@ -848,7 +857,7 @@ func (e *batchEvaluator) unchanged(kind, rule, owner, fp string) bool {
 	if !ok || p.fp != fp {
 		return false
 	}
-	if e.now().Sub(p.at) >= printTTL(key) {
+	if e.now().Sub(p.at) >= printTTL(kind, key) {
 		delete(e.prints, key)
 		return false
 	}
@@ -959,7 +968,7 @@ func (e *batchEvaluator) serveTierBatch(ctx context.Context, t calcTier, holding
 			return e.fallback(ctx, tx, holding, claims, err)
 		}
 	}
-	var spentRules, spentOwners []string
+	spent := 0
 	failed := map[calcClaim]error{}
 	var prints []func()
 	// The batch stops at its pass's budget between claims (#3419): a claim not
@@ -982,20 +991,20 @@ func (e *batchEvaluator) serveTierBatch(ctx context.Context, t calcTier, holding
 		if err != nil {
 			return e.fallback(ctx, tx, holding, claims, err)
 		}
-		for _, o := range done {
-			spentRules, spentOwners = append(spentRules, ruleID), append(spentOwners, o)
+		// The rule's marks are spent before the next rule computes: an output a
+		// later rule of the batch writes may mark this one again, and a mark
+		// still standing would take that in and be spent with it (#4268).
+		if len(done) > 0 {
+			if _, err := tx.Exec(ctx, `delete from `+t.pending+` where rule_id = $1::uuid and `+t.ownerCol+` = any($2::uuid[])`, ruleID, done); err != nil {
+				return e.fallback(ctx, tx, holding, claims, fmt.Errorf("storage: spend calc marks: %w", err))
+			}
+			spent += len(done)
 		}
 		for o, ferr := range fails {
 			failed[calcClaim{ruleID, o}] = ferr
 		}
 		if remember != nil {
 			prints = append(prints, remember)
-		}
-	}
-	if len(spentRules) > 0 {
-		if _, err := tx.Exec(ctx, `delete from `+t.pending+` p using unnest($1::uuid[], $2::uuid[]) as k(r, o)
-			where p.rule_id = k.r and p.`+t.ownerCol+` = k.o`, spentRules, spentOwners); err != nil {
-			return e.fallback(ctx, tx, holding, claims, fmt.Errorf("storage: spend calc marks: %w", err))
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -1008,13 +1017,13 @@ func (e *batchEvaluator) serveTierBatch(ctx context.Context, t calcTier, holding
 	for c, ferr := range failed {
 		r, err := e.p.GetCalcRule(ctx, t.kind, c.rule)
 		if err != nil {
-			return len(spentRules), len(failed), heldNow, err
+			return spent, len(failed), heldNow, err
 		}
 		if err := e.p.deferCalcMark(ctx, *r, calcOwner{kind: t.kind, id: c.owner}, ferr); err != nil {
-			return len(spentRules), len(failed), heldNow, err
+			return spent, len(failed), heldNow, err
 		}
 	}
-	return len(spentRules), len(failed), heldNow, nil
+	return spent, len(failed), heldNow, nil
 }
 
 // scanClaims reads a claim's rows.
@@ -1430,6 +1439,9 @@ func (p *PG) writeCalcOutputs(ctx context.Context, tx pgx.Tx, t calcTier, states
 	}
 	writes := map[lineage][]MetricSampleWrite{}
 	var order []lineage
+	// steady is the owners whose output did not move; a batch's states are
+	// one rule's, so they share its output.
+	var steady []string
 	for _, s := range states {
 		out := s.out
 		if !reached[s.owner] || out.value == nil || out.err != "" || len(out.missing) > 0 {
@@ -1446,6 +1458,7 @@ func (p *PG) writeCalcOutputs(ctx context.Context, tx pgx.Tx, t calcTier, states
 				return err
 			}
 			if fresh {
+				steady = append(steady, s.owner)
 				continue
 			}
 		} else {
@@ -1457,6 +1470,11 @@ func (p *PG) writeCalcOutputs(ctx context.Context, tx pgx.Tx, t calcTier, states
 		}
 		writes[l] = append(writes[l], MetricSampleWrite{OwnerKind: owner.kind, OwnerID: owner.id, Key: s.e.OutputKey,
 			Value: out.value.(float64), Source: calcSource, TS: time.Now().UTC()})
+	}
+	if len(steady) > 0 {
+		if err := markSteadyReaders(ctx, tx, states[0].e, steady); err != nil {
+			return err
+		}
 	}
 	var owners, keys []string
 	for _, l := range order {
@@ -1514,10 +1532,12 @@ func (p *PG) markSystemValueReaders(ctx context.Context, tx txQuerier, systems, 
 type calcPrefetchKey struct{}
 
 // calcInputRow is one instance's newest sample of a calc input, as
-// readCalcInput reads it.
+// readCalcInput reads it: ts is the sample's own time, seen when its value was
+// last seen (propertySeenSQL, metricSeenSQL), which staleness goes by. A
+// windowed input's samples carry no seen.
 type calcInputRow struct {
 	instance, raw string
-	ts            time.Time
+	ts, seen      time.Time
 }
 
 // calcInputKey names one readCalcInput read: an owner's key, all its
@@ -1592,7 +1612,7 @@ func (pf *calcPrefetch) print(t calcTier, owner string, e CalcRule) string {
 		}
 		for _, c := range comps {
 			for _, row := range pf.inputs[calcInputKey{owner: c, keyID: in.KeyID, instance: in.Instance, one: in.Instance != ""}] {
-				fmt.Fprintf(&b, "%s/%s/%s=%s:%v;", c, in.KeyID, row.instance, row.raw, row.ts.Before(cutoff))
+				fmt.Fprintf(&b, "%s/%s/%s=%s:%v;", c, in.KeyID, row.instance, row.raw, row.seen.Before(cutoff))
 			}
 		}
 	}
@@ -1679,8 +1699,8 @@ func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier,
 		if one {
 			only = `and s.instance = $3`
 		}
-		sql = `select x.owner, x.instance, x.v, x.ts from (
-				select distinct on (s.owner_id, s.instance) s.owner_id::text as owner, s.instance, n.value::text as v, n.ts
+		sql = `select x.owner, x.instance, x.v, x.ts, x.seen from (
+				select distinct on (s.owner_id, s.instance) s.owner_id::text as owner, s.instance, n.value::text as v, n.ts, ` + metricSeenSQL(t) + ` as seen
 				from metric_series s cross join lateral (` + metricNewestSQL("s.id", days) + `) n
 				where s.owner_id = any($1::uuid[]) and s.metric_type_id = $2::uuid and s.provenance in ('observed', 'calculated') ` + only + `
 				order by s.owner_id, s.instance, n.ts desc, n.id desc) x
@@ -1690,9 +1710,13 @@ func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier,
 		if one {
 			only = `and p.instance = $3`
 		}
-		sql = `select distinct on (p.` + col + `, p.instance) p.` + col + `::text, p.instance, p.value #>> '{}', p.ts from property p
-			where p.` + col + ` = any($1::uuid[]) and p.property_type_id = $2::uuid and p.provenance in ('observed', 'calculated') ` + only + `
-			order by p.` + col + `, p.instance, p.ts desc, p.id desc`
+		// The newest row of each instance first, then when its value was last
+		// seen, so the stamp is read once an instance and not once a row.
+		sql = `select p.` + col + `::text, p.instance, p.value #>> '{}', p.ts, ` + propertySeenSQL(t, "p", "p."+col) + ` from (
+				select distinct on (p.` + col + `, p.instance) p.* from property p
+				where p.` + col + ` = any($1::uuid[]) and p.property_type_id = $2::uuid and p.provenance in ('observed', 'calculated') ` + only + `
+				order by p.` + col + `, p.instance, p.ts desc, p.id desc) p
+			order by p.` + col + `, p.instance`
 	}
 	for _, o := range owners {
 		pf.inputs[calcInputKey{owner: o, keyID: keyID, instance: instance, one: one}] = nil
@@ -1705,7 +1729,7 @@ func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier,
 	for rows.Next() {
 		var o string
 		var x calcInputRow
-		if err := rows.Scan(&o, &x.instance, &x.raw, &x.ts); err != nil {
+		if err := rows.Scan(&o, &x.instance, &x.raw, &x.ts, &x.seen); err != nil {
 			return err
 		}
 		k := calcInputKey{owner: o, keyID: keyID, instance: instance, one: one}

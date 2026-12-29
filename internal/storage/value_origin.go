@@ -209,6 +209,19 @@ func (p *PG) fillMetricOrigins(ctx context.Context, ownerKind, arc string, ms []
 			m.Observers[j].ValueOrigin = observed(m.Observers[j].Source, m.Observers[j].Instance)
 		}
 	}
+	var ruleIDs []string
+	for _, x := range ms {
+		if x.SourceRuleID != "" {
+			ruleIDs = append(ruleIDs, x.SourceRuleID)
+		}
+	}
+	standing, err := p.calcStandings(ctx, ownerKind, arc, ruleIDs)
+	if err != nil {
+		return err
+	}
+	for i := range ms {
+		ms[i].Calc = standing[ms[i].SourceRuleID]
+	}
 	return nil
 }
 
@@ -267,6 +280,19 @@ func (p *PG) fillPropertyOrigins(ctx context.Context, ownerKind, arc string, es 
 		case len(e.DefaultValue) > 0 && string(e.DefaultValue) != "null":
 			e.ValueOrigin = valueorigin.Default()
 		}
+	}
+	var ruleIDs []string
+	for _, x := range es {
+		if x.SourceRuleID != "" {
+			ruleIDs = append(ruleIDs, x.SourceRuleID)
+		}
+	}
+	standing, err := p.calcStandings(ctx, ownerKind, arc, ruleIDs)
+	if err != nil {
+		return err
+	}
+	for i := range es {
+		es[i].Calc = standing[es[i].SourceRuleID]
 	}
 	return nil
 }

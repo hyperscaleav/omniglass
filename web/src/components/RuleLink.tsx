@@ -40,12 +40,14 @@ export default function RuleLink(props: { name: string; id?: string }): JSX.Elem
 // CalcRuleLink names the calc rule a calculated value was derived by ("by
 // calc rule room-mean", #999), linked by the rule's id, so a rename since
 // leaves the link working; the name shown is the one the sample was written
-// under.
-export function CalcRuleLink(props: { name: string; id: string }): JSX.Element {
+// under. A viewer who cannot read rules (link false) gets the name alone.
+export function CalcRuleLink(props: { name: string; id: string; link?: boolean }): JSX.Element {
   return (
     <span class="shrink-0 text-[11px] text-faint">
       by calc rule{" "}
-      <a href={withBase(calcRuleHref(props.id))} class="font-data text-base-content/70 hover:underline">{props.name}</a>
+      <Show when={props.link ?? true} fallback={<span class="font-data">{props.name}</span>}>
+        <a href={withBase(calcRuleHref(props.id))} class="font-data text-base-content/70 hover:underline">{props.name}</a>
+      </Show>
     </span>
   );
 }
