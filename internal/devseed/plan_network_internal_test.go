@@ -3,6 +3,7 @@ package devseed
 import (
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/sim/component/gantrypoe"
 )
 
@@ -27,8 +28,8 @@ func TestNetworkLinksPlugTheRoomsPeersIntoTheSwitchPorts(t *testing.T) {
 	}
 	got := map[string]string{}
 	for _, d := range networkLinks(comps) {
-		if d.Kind != "path" || d.Outlet != "" {
-			t.Errorf("a link of kind %q with outlet %q, want a path link with no outlet", d.Kind, d.Outlet)
+		if d.Kind != connection.KindNetworkLink {
+			t.Errorf("a link of kind %q, want a network link", d.Kind)
 		}
 		got[comps[d.Comp].Key] = comps[d.Upstream].Key + " " + d.Port
 	}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/correlate"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
@@ -64,14 +65,14 @@ func newCorrFixture(t *testing.T) *corrFixture {
 		t.Fatal(err)
 	}
 	bindEverywhere(t, gw, "no-signal")
-	for _, e := range []struct{ dep, up, kind, role string }{
-		{"display-1", "switch-1", "path", ""},
-		{"display-2", "switch-1", "path", ""},
-		{"decoder-1", "switch-1", "path", ""},
-		{"decoder-1", "server-1", "signal", "media"},
-		{"speaker-1", "amp-1", "signal", "audio"},
+	for _, e := range []struct{ dep, up, kind string }{
+		{"display-1", "switch-1", connection.KindNetworkLink},
+		{"display-2", "switch-1", connection.KindNetworkLink},
+		{"decoder-1", "switch-1", connection.KindNetworkLink},
+		{"decoder-1", "server-1", connection.KindHDMICable},
+		{"speaker-1", "amp-1", connection.KindSpeakerWire},
 	} {
-		if _, err := gw.CreateComponentDependency(ctx, "", e.dep, storage.ComponentDependencySpec{Upstream: e.up, Kind: e.kind, Role: e.role}, f.all, f.all); err != nil {
+		if _, err := storagetest.Connect(ctx, gw, "", e.dep, storagetest.Link{Upstream: e.up, Kind: e.kind}, f.all); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -256,10 +257,10 @@ func TestACycleAcrossKindsKeepsTheOlderOutageTheRoot(t *testing.T) {
 	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "pdu-1"}, f.all, f.all, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.CreateComponentDependency(f.ctx, "", "switch-1", storage.ComponentDependencySpec{Upstream: "pdu-1", Kind: storage.DependencyPower, Outlet: "1"}, f.all, f.all); err != nil {
+	if _, err := storagetest.Connect(f.ctx, f.gw, "", "switch-1", storagetest.Link{Upstream: "pdu-1", Kind: connection.KindPowerCord, Port: "1"}, f.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.CreateComponentDependency(f.ctx, "", "pdu-1", storage.ComponentDependencySpec{Upstream: "switch-1", Kind: "path"}, f.all, f.all); err != nil {
+	if _, err := storagetest.Connect(f.ctx, f.gw, "", "pdu-1", storagetest.Link{Upstream: "switch-1", Kind: connection.KindNetworkLink}, f.all); err != nil {
 		t.Fatal(err)
 	}
 	pdu := f.down(t, "pdu-1")
@@ -385,7 +386,7 @@ func TestAChainOfOutagesNamesOneRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = core
-	if _, err := f.gw.CreateComponentDependency(f.ctx, "", "switch-1", storage.ComponentDependencySpec{Upstream: "core-1", Kind: "path"}, f.all, f.all); err != nil {
+	if _, err := storagetest.Connect(f.ctx, f.gw, "", "switch-1", storagetest.Link{Upstream: "core-1", Kind: connection.KindNetworkLink}, f.all); err != nil {
 		t.Fatal(err)
 	}
 	edge := f.down(t, "switch-1")
@@ -407,7 +408,7 @@ func TestAChainOfOutagesNamesOneRoot(t *testing.T) {
 func TestOnlyAPortsLinkAlarmRootsWhatIsPluggedIntoIt(t *testing.T) {
 	t.Parallel()
 	f := newCorrFixture(t)
-	if _, err := f.gw.CreateComponentDependency(f.ctx, "", "speaker-1", storage.ComponentDependencySpec{Upstream: "switch-1", Kind: "path", Port: "ge2"}, f.all, f.all); err != nil {
+	if _, err := storagetest.Connect(f.ctx, f.gw, "", "speaker-1", storagetest.Link{Upstream: "switch-1", Kind: connection.KindNetworkLink, Port: "ge2"}, f.all); err != nil {
 		t.Fatal(err)
 	}
 	// A hand-raised alarm keyed like a rule's port alarm is no rule on the
@@ -588,7 +589,7 @@ func TestAFleetWideOutageAdoptsInSets(t *testing.T) {
 		if i%2 == 1 {
 			sw = "edge-sw"
 		}
-		if _, err := gw.CreateComponentDependency(ctx, "", name, storage.ComponentDependencySpec{Upstream: sw, Kind: "path"}, all, all); err != nil {
+		if _, err := storagetest.Connect(ctx, gw, "", name, storagetest.Link{Upstream: sw, Kind: connection.KindNetworkLink}, all); err != nil {
 			t.Fatal(err)
 		}
 		a := stopAnswering(t, ctx, gw, name)
@@ -597,7 +598,7 @@ func TestAFleetWideOutageAdoptsInSets(t *testing.T) {
 		}
 		displays = append(displays, a)
 	}
-	if _, err := gw.CreateComponentDependency(ctx, "", "edge-sw", storage.ComponentDependencySpec{Upstream: "core-sw", Kind: "path"}, all, all); err != nil {
+	if _, err := storagetest.Connect(ctx, gw, "", "edge-sw", storagetest.Link{Upstream: "core-sw", Kind: connection.KindNetworkLink}, all); err != nil {
 		t.Fatal(err)
 	}
 	counter.reset()

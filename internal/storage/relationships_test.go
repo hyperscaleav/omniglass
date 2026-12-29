@@ -86,13 +86,13 @@ func TestTheRelationshipTablesMatchTheirCatalogRows(t *testing.T) {
 	}
 
 	for _, ty := range want {
-		cols := []string{"id", "upstream_instance", "downstream_instance", "by", "created_at", "ended_at"}
+		cols := []string{"id", ty.InstanceColumn("upstream"), ty.InstanceColumn("downstream"), "by", "created_at", "ended_at"}
 		var ends []string
 		for _, k := range ty.UpstreamKinds {
-			ends = append(ends, relationship.EndColumn("upstream", k))
+			ends = append(ends, ty.EndColumn("upstream", k))
 		}
 		for _, k := range ty.DownstreamKinds {
-			ends = append(ends, relationship.EndColumn("downstream", k))
+			ends = append(ends, ty.EndColumn("downstream", k))
 		}
 		cols = append(cols, ends...)
 		for _, c := range ty.ExtraColumns {
@@ -100,6 +100,10 @@ func TestTheRelationshipTablesMatchTheirCatalogRows(t *testing.T) {
 		}
 		if ty.QuorumAllowed {
 			cols = append(cols, "quorum_group")
+		}
+		if ty.Name == relationship.TypeConnection {
+			// A connection keeps two facts of its kind, for the reads that walk it.
+			cols = append(cols, "medium", "reached_through")
 		}
 		sort.Strings(cols)
 		rows, err := f.conn.Query(f.ctx, `select column_name from information_schema.columns
@@ -121,8 +125,10 @@ func TestTheRelationshipTablesMatchTheirCatalogRows(t *testing.T) {
 		}
 		for _, col := range ends {
 			end := "upstream"
-			if col[:len("downstream")] == "downstream" {
-				end = "downstream"
+			for _, k := range ty.DownstreamKinds {
+				if col == ty.EndColumn("downstream", k) {
+					end = "downstream"
+				}
 			}
 			rule := ty.OnDelete.Upstream
 			if end == "downstream" {

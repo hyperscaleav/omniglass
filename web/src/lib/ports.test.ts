@@ -3,7 +3,7 @@ import { endText, middleText, portColumns, rowsText, stateTone, type Port, type 
 
 const v = (key: string, value: unknown, extra: Partial<PortValue> = {}): PortValue => ({ key, value, lane: "property", ts: "2026-12-21T00:00:00Z", ...extra });
 
-const end = (name: string, label: string, system_label: string): PortEnd => ({ id: `id-${name}`, name, label, system_label, kind: "path" });
+const end = (name: string, label: string, system_label: string): PortEnd => ({ id: `id-${name}`, name, label, system_label, kind: "network-link" });
 
 const port = (name: string, p: Partial<Port> = {}): Port => ({
   name,

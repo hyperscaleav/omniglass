@@ -25,7 +25,7 @@ func TestALinkToASpareComponentIsNoWayToCommandAPlatformsDisplay(t *testing.T) {
 	editor := f.user("platform-editor", on("component-editor", "ucc-cloud"), on("operator", "spare"))
 	f.c.do(editor, http.MethodDelete, "/relationships/"+r.rel.ID, nil, http.StatusNoContent)
 	st, raw := f.c.send(editor, http.MethodPost, "/relationships", manageBody("ucc-cloud", "D-1", "spare"))
-	if st != http.StatusForbidden || !strings.Contains(string(raw), "command:issue on the upstream component ucc-cloud") {
+	if st != http.StatusForbidden || !strings.Contains(string(raw), "you need command:issue on ucc-cloud too. ") {
 		t.Errorf("linking the platform's record to the spare = %d %s, want a 403 naming command:issue on the platform", st, raw)
 	}
 	var sent routedWire
@@ -72,13 +72,13 @@ func TestALinkTakesEditAndCommandOnBothComponents(t *testing.T) {
 	}
 	for i, r := range linkRightsOf {
 		who := but("lacks-"+r.end+"-"+strings.ReplaceAll(r.permission, ":", "-"), i)
-		want := r.permission + " on the " + r.end + " component " + r.component
+		want := "you need " + r.permission + " on " + r.component + " too. "
 		st, raw := f.c.send(who, http.MethodPost, "/relationships", link)
 		if st != http.StatusForbidden || !strings.Contains(string(raw), want) {
 			t.Errorf("making it without %s = %d %s, want a 403 that says so", want, st, raw)
 		}
 		for _, o := range linkRightsOf {
-			if other := o.permission + " on the " + o.end; o != r && strings.Contains(string(raw), other) {
+			if other := o.permission + " on " + o.component; o != r && strings.Contains(string(raw), other) {
 				t.Errorf("without %s the refusal also names %s: %s", want, other, raw)
 			}
 		}
@@ -129,7 +129,7 @@ func TestALinkToASystemTakesUpdateOnBothEnds(t *testing.T) {
 	commander := f.user("reads-and-commands", grant{role: "component-commander", scopeKind: "all"}, reader)
 	for _, typ := range []string{"manages", "schedules"} {
 		link := map[string]any{"type": typ, "upstream": "ucc-cloud", "downstream_kind": "system", "downstream": "room-a", "key": "ucc-room-id", "value": "R-" + typ}
-		for tok, want := range map[string]string{serviceOnly: "system:update on the downstream system room-a", systemOnly: "", commander: ""} {
+		for tok, want := range map[string]string{serviceOnly: "you need system:update on the system room-a too. ", systemOnly: "", commander: ""} {
 			if st, raw := f.c.send(tok, http.MethodPost, "/relationships", link); st != http.StatusForbidden || !strings.Contains(string(raw), want) {
 				t.Errorf("%s with one side = %d %s, want a 403 with %q", typ, st, raw, want)
 			}

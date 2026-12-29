@@ -150,9 +150,9 @@ standard lands on the conference system's slots alone. A standard's `feeds` (#29
 power source powers, one line an outlet: `{ from: power, outlet: 1, slots: [main-display, codec] }`
 names the slot the PDU fills (its first component when the slot holds several), the outlet as the PDU
 numbers it from 1, and the slots whose every component that outlet powers. It is the room's one
-wiring declaration: the seed records each line as a `power`
-[dependency](/concepts/telemetry/commands/#the-hold-set-follows-dependency-edges) of the fed components, and each site's simulator is handed
-those dependencies, so the outlet a console command switches is the outlet the simulator darkens. A
+wiring declaration: the seed records each line as a
+[power cord](/concepts/fleet/core-entities/#connections-and-hosts-what-a-component-needs) to the fed components, and each site's simulator is handed
+those outlets, so the outlet a console command switches is the outlet the simulator darkens. A
 feed's source must be a product whose simulated component has outlets, and each slot it powers one the
 standard fills, not the source's own, once per outlet. The corporate conference room's PDU powers
 its rack as its outlets' load reads it: outlet 1 the display, the bar and the codec, outlet 2 the
@@ -163,7 +163,7 @@ PDU's 5 s cycle and each one's boot delay after (20 s, 30 s and 40 s), and the c
 endpoints until each reads up again. None of them raises **Reachability lost**: the bar and the codec,
 dark past `set-outlet`'s 15 s quiet, are read down once it ends, but the rule does not fire while the
 command's hold stands, and each one's own up reading ends it. A `feeds` line is not the only wiring the seed records. A room's
-network switch (`gantry-poe-8`) also gets a `path` [dependency](/concepts/telemetry/commands/#the-hold-set-follows-dependency-edges)
+network switch (`gantry-poe-8`) also gets a [network link](/concepts/fleet/core-entities/#connections-and-hosts-what-a-component-needs)
 from each port to the component plugged into it, with the port named (`ge1`, `ge2`). Nothing in the manifest says
 which port: the seed reads the switch simulator's own wiring rule, the component of each wired product in the switch's
 room, so the links and the switch's neighbor table cannot disagree. A port the room has no peer for has no link. Pulling a

@@ -9,8 +9,10 @@ import (
 	"sort"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 	"github.com/hyperscaleav/omniglass/internal/labcatalog"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
@@ -215,28 +217,28 @@ type planRows struct {
 	Pushers []pusherRow
 	// Services are the polled services (#2765): components with no slot and no webhook.
 	Services []serviceRow
-	// Dependencies are the power dependencies the plan's feeds declare (#2915)
-	// and its switches' path links (#3807), each end an index into Components.
-	Dependencies []dependencyRow
+	// Connections are the power cords the plan's feeds declare (#2915)
+	// and its switches' network links (#3807), each end an index into Components.
+	Connections []connectionRow
 }
 
-// dependencyRow is one dependency of a plan, both ends an index into
-// planRows.Components: a power one, where the component at Comp is fed by
-// Outlet of the one at Upstream, or a path one (#3807), where it is plugged
-// into Port of the switch at Upstream.
-type dependencyRow struct {
+// connectionRow is one connection of a plan, both ends an index into
+// planRows.Components: a power cord, where the component at Comp is fed by the
+// outlet Port of the one at Upstream, or a network link (#3807), where it is
+// plugged into Port of the switch at Upstream.
+type connectionRow struct {
 	Comp, Upstream int
 	Kind           string
-	Outlet, Port   string
+	Port           string
 }
 
-// networkLinks are the path links of a plan's switches (#3807): for each
+// networkLinks are the network links of a plan's switches (#3807): for each
 // switch of the Gantry line, a link from each port to the component the
 // simulator plugs into it. The rule is the simulator's own (gantrypoe.Wiring),
 // and so is the lookup: the peer of a port is the component of the wired
 // product in the switch's own room, the last such when a room holds two, as the
 // simulator finds it. A port whose product the room lacks has no link. Pure.
-func networkLinks(comps []componentRow) []dependencyRow {
+func networkLinks(comps []componentRow) []connectionRow {
 	type place struct{ site, room string }
 	last := map[place]map[string]int{} // the last component of each product, by room
 	for i, c := range comps {
@@ -249,7 +251,7 @@ func networkLinks(comps []componentRow) []dependencyRow {
 		}
 		last[k][c.Product] = i
 	}
-	var out []dependencyRow
+	var out []connectionRow
 	for i, c := range comps {
 		wires, ok := gantrypoe.Wiring(c.Product)
 		if !ok || c.Room == "" {
@@ -257,7 +259,7 @@ func networkLinks(comps []componentRow) []dependencyRow {
 		}
 		for _, w := range wires {
 			if peer, found := last[place{c.Site, c.Room}][w.Product]; found && peer != i {
-				out = append(out, dependencyRow{Comp: peer, Upstream: i, Kind: "path", Port: w.Port})
+				out = append(out, connectionRow{Comp: peer, Upstream: i, Kind: connection.KindNetworkLink, Port: w.Port})
 			}
 		}
 	}
@@ -353,7 +355,7 @@ func planRowsOf(p *scenario.Plan, sending bool) planRows {
 						continue
 					}
 					for n := 0; n < fill.Count; n++ {
-						r.Dependencies = append(r.Dependencies, dependencyRow{Comp: first[fill.Slot] + n, Upstream: up, Kind: "power", Outlet: feed.Outlet})
+						r.Connections = append(r.Connections, connectionRow{Comp: first[fill.Slot] + n, Upstream: up, Kind: connection.KindPowerCord, Port: feed.Outlet})
 					}
 				}
 			}
@@ -381,7 +383,7 @@ func planRowsOf(p *scenario.Plan, sending bool) planRows {
 			}
 		}
 	}
-	r.Dependencies = append(r.Dependencies, networkLinks(r.Components)...)
+	r.Connections = append(r.Connections, networkLinks(r.Components)...)
 	return r
 }
 
@@ -723,13 +725,15 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 		}
 	}
 	run.done("slots")
-	for _, d := range rows.Dependencies {
-		spec := storage.ComponentDependencySpec{Upstream: compIDs[d.Upstream], Kind: d.Kind, Outlet: d.Outlet, Port: d.Port}
-		if _, err := gw.CreateComponentDependency(ctx, actorID, compIDs[d.Comp], spec, all, all); err != nil && !errors.Is(err, storage.ErrDependencyExists) {
-			return nil, nil, nil, nil, fmt.Errorf("devseed: %s link of %s to %s (outlet %q, port %q): %w", d.Kind, rows.Components[d.Comp].Key, rows.Components[d.Upstream].Key, d.Outlet, d.Port, err)
+	scopes := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all, ComponentCommand: all}
+	for _, d := range rows.Connections {
+		spec := storage.RelationshipSpec{Type: relationship.TypeConnection, Kind: d.Kind, UpstreamInstance: d.Port, By: relationship.BySeed,
+			Upstream: compIDs[d.Upstream], DownstreamKind: relationship.KindComponent, Downstream: compIDs[d.Comp]}
+		if _, err := gw.CreateRelationship(ctx, actorID, spec, scopes); err != nil && !errors.Is(err, storage.ErrConnectionExists) {
+			return nil, nil, nil, nil, fmt.Errorf("devseed: %s of %s to %s (port %q): %w", d.Kind, rows.Components[d.Comp].Key, rows.Components[d.Upstream].Key, d.Port, err)
 		}
 	}
-	run.done("dependencies")
+	run.done("connections")
 	if err := seedRoomRules(ctx, gw, actorID); err != nil {
 		return nil, nil, nil, nil, err
 	}

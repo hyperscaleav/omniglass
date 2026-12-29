@@ -24,7 +24,9 @@ refs: [3633, 3764, 3040, 3100]
      card names it on the alarm's row, "caused by Main PDU", as plain text with no link.
   4. **What stays hidden.** The reader cannot open the outside thing or read any of its other data. A list of
      relationships leaves out each one whose other end the reader cannot read, and says nothing of it: no
-     name and no count ([ADR-3624](/developer/architecture/decisions/adr-3624/) decision 9). A slot's
+     name and no count ([ADR-3624](/developer/architecture/decisions/adr-3624/) decision 9). (**Amended
+     (#4165):** what feeds a component through a connection is named, with its port and no id. What it feeds is still
+     left out, [ADR-4165](/developer/architecture/decisions/adr-4165/).) A slot's
      `hidden` and the members a health read leaves out stay counted, not named, as before.
   5. **The guard holds it.** `TestNoReadNamesARowItsReaderCannotOpen` exempts `root_alarm`, `managed_by` and
      `scheduled_by` by key: only those name keys are dropped before the scan, so an id or any other field of a

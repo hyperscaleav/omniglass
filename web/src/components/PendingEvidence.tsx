@@ -3,13 +3,13 @@ import type { JSX } from "@solidjs/web";
 import Tooltip from "./ui/Tooltip";
 import { disagreeing, evidenceWords, type Proposal } from "../lib/dependencies";
 
-// PendingEvidence is what a proposed dependency rests on (#2875): the network switch's
+// PendingEvidence is what a proposed connection rests on (#2875): the network switch's
 // table entries that say what is plugged into its port, and the other ports its tables
 // name when they disagree.
 export default function PendingEvidence(props: { proposal: Proposal }): JSX.Element {
   const p = () => props.proposal;
   return (
-    <section data-testid="dep-proposal-evidence" class="flex flex-col gap-1.5 text-xs">
+    <section data-testid="proposal-evidence" class="flex flex-col gap-1.5 text-xs">
       <ul class="flex flex-col gap-1">
         <For each={p().evidence ?? []} keyed={(e) => `${e.table}:${e.row}:${e.field}`}>
           {(e) => {
@@ -24,8 +24,8 @@ export default function PendingEvidence(props: { proposal: Proposal }): JSX.Elem
         </For>
       </ul>
       <Show when={disagreeing(p()).length > 0}>
-        <p data-testid="dep-proposal-disagrees" class="text-warning">
-          The tables disagree: an entry puts it on {disagreeing(p()).map((e) => e.port).join(", ")}. LLDP, the neighbor's own word, names port {p().port}.
+        <p data-testid="proposal-disagrees" class="text-warning">
+          The tables disagree: an entry puts it on {disagreeing(p()).map((e) => e.port).join(", ")}. LLDP, the neighbor's own word, names port {p().upstream_port}.
         </p>
       </Show>
     </section>

@@ -1,6 +1,6 @@
 ---
 title: Relationships
-description: "How components and systems are tied together: a relationship has two ends and a type, and the three types built so far are a component managing a system or another component, a booking service scheduling a system, and a component or system being a member of a system."
+description: "How components and systems are tied together: one manages another, a booking service schedules a system, a device belongs to a system, or a cable connects two devices."
 sidebar:
   order: 104
 ---
@@ -21,7 +21,7 @@ Every relationship has the same parts:
   making one costs. `GET /relationship-types` (`relationship_type:read`) lists every type with all of
   those facts; the code holds the list, so it is the same on every install.
 - **A record**: the row of the upstream the relationship is on, named by a key and a value. A manages
-  or schedules relationship is always on a record; a membership never is.
+  or schedules relationship is always on a record; a membership or a connection never is.
 - **How it was made**, in `by`: by hand, from a proposal someone approved, derived, or by a seed. A
   link from an older version may say a match made it.
 
@@ -540,17 +540,19 @@ delete is refused, and says how many. Then ask someone who can edit them.
 
 ## Making and ending a relationship
 
-`POST /relationships` makes a **manages** or a **schedules** relationship. A membership is not made
+`POST /relationships` makes a **manages**, a **schedules** or a **connection** relationship. A membership is not made
 here: see [Membership](#membership-a-component-or-system-is-a-member-of-a-system) for how one is made.
 
-**Making one takes rights on both ends.** For a manages relationship to a component, that is
-`component:update` and `command:issue` on the service and on the component. For a manages or a schedules
+**Making one takes rights on both ends.** For a manages relationship to a component, or a connection, that is
+`component:update` and `command:issue` on both components. For a manages or a schedules
 relationship to a system, it is `component:update` on the service and `system:update` on the system. An end
 you cannot read is answered as if it does not exist (404). A right you lack on an end you can read is refused
-(403), and the refusal names each one. The relationship is on a record, so making one needs its `key` and `value`
-(422 without them).
+(403), and the refusal names each one and the thing it is missing on. A manages or schedules relationship is on a
+record, so making one needs its `key` and `value` (422 without them). A connection needs its `kind`, and a power cord
+needs the outlet in `upstream_port`
+([the kinds](/concepts/fleet/core-entities/#connections-and-hosts-what-a-component-needs)).
 
-**Either side can end one.** Update on the service or on the thing it links to is enough, even if you
+**Either side can end one.** Update on either end is enough, even if you
 cannot see the other end. So someone who sees wrong data on their own component can stop it. If you can
 read both ends and update neither, you are refused (403).
 [Who decides a link](/concepts/access/identity-access/#who-decides-a-link) says why.
@@ -573,13 +575,21 @@ history keeps the names even after an end is gone.
 `GET /systems/{name}/relationships` (`system:read`) lists a system's live relationships, at either end:
 what manages or schedules it, its members, and the system it is a member of.
 `GET /components/{name}/relationships` (`component:read`) lists a component's, at either end: what it
-manages or schedules, what manages it, and the systems it is a member of (`?type=manages` narrows it to
-one type). `GET /relationships`
+manages or schedules, what manages it, what it is connected to, and the systems it is a member of (`?type=manages`
+narrows it to one type). `GET /relationships`
 lists them across the fleet, filtered by type or by either end. It lists memberships only when you name
 an end, since every component is a member of some system: `?type=membership` with no end is refused
-(422), so name a system or a component. You see a relationship only when you can
+(422), so name a system or a component. Connections work the same way. You see a relationship only when you can
 read both of its ends. One whose other end is outside your read is left out, and the list says nothing
 about it: no name and no count.
+
+**What feeds a component is the one exception.** If you can read a display but not the PDU that feeds it, you still see
+the PDU's name and the outlet, because that is what you need to tell someone which outlet to check. You get no id and
+no link, and you cannot open it. From the PDU's side the usual rule holds: what it feeds and you cannot read is left
+out, with no count.
+
+A connection says what it is (`kind`), what it carries (`carries`), the port it comes from (`upstream_port`), and the
+state the switch gives that port (`port_state`).
 
 ## The Relationships tab
 
@@ -587,8 +597,8 @@ Every component's page and every system's page has a **Relationships** tab. It i
 joined to, and of what it could be:
 
 - **What is linked**: what manages or schedules it, what it manages or schedules, and, for a component, what it
-  needs or is needed for by power, host, path or signal
-  ([dependencies](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits)).
+  is connected to and what hosts it
+  ([connections and hosts](/concepts/fleet/core-entities/#connections-and-hosts-what-a-component-needs)).
 - **What is pending**: a link that someone has to approve. A driver's match proposes some, and what a network
   switch sees on its ports proposes others. The tab says how many there are, as in **Relationships (3)**.
 - **What is unmatched**: a record this component reports that is linked to nothing. See
@@ -598,9 +608,10 @@ The list is a tree, like Explore's. What is pending comes first, then what is un
 component relies on, and then each system with the components of it that are linked here folded under it. A
 component in no system comes last. A system's row says how many components it holds, such as **3 components**. That
 counts the ones linked here, not all the system has. While it is folded it also says **1 pending** or
-**2 not healthy** when some of them are. A component that is in two systems is under each of them, marked **also in** the
+**2 not healthy** when some of them are. A component that this one manages and that is in two systems is under each of them, marked **also in** the
 other, as in Explore. It is still one link: the counts on the Overview and on the tab count it once, and a row of it opens the
-same panel. If only one of its systems is linked here, it is under that one; if none is, it heads each of them. The list starts with 50 rows, and **Show 50 more** adds more.
+same panel. If only one of its systems is linked here, it is under that one; if none is, it heads each of them. What is connected
+here is never folded under a system, so it has one row, marked **also in** too. The list starts with 50 rows, and **Show 50 more** adds more.
 
 Each row is **one thing, joined in one way**. A thing joined in two ways has two rows. A column shows only when some
 row has something for it:
@@ -612,8 +623,10 @@ row has something for it:
   the path is too long for the column, the front is cut and the end stays, so the system stays in sight. Hover
   to read all of it. A component folded under its system leaves it out, since it is where the system is.
 - **Relationship**: how the two are joined, in the type's own words from this page's side: **managed by** on a
-  codec, **manages** on the platform, **scheduled by** on a system. A dependency reads the same way, with its
-  outlet, port or role after it: **power from, outlet 1**, **path for, port ge3**, **signal from, media**.
+  codec, **manages** on the platform, **scheduled by** on a system. A connection reads the same way, with its
+  outlet or port after it: **powered by, outlet 1** on a display, **connected to, on port ge3** on a switch.
+- **Connection**: what the connection is and what it carries, such as **Network link: Network, PoE**. While this
+  column shows, the record is in the side panel.
 - **Record**: the ID the managing component knows the thing by, such as `dev-42`. A thing known by two
   records shows both, and is still one row.
 - **Status**: **pending**, **unmatched**, or how the linked thing is doing: healthy, degraded or outage. **unknown**
@@ -677,9 +690,12 @@ that fails for any other reason shows an error with **Retry**, never "Nothing re
 
 **A pending row** shows what would be linked, what the match compared, and since when, with **Approve** and
 **Reject** at the foot. When the link would also fill a slot of the system, **Slot** says which
-([how a service fills a slot](#how-a-service-fills-a-slot)). A link move also shows **Linked now**: what the record is linked to today. **A dependency** shows
-how the two are joined and how the other one is. The (i) beside **Relationship** says what happens when one of them goes
-down. **Remove** is at the foot, on the page of the component that relies on the other.
+([how a service fills a slot](#how-a-service-fills-a-slot)). A link move also shows **Linked now**: what the record is linked to today.
+
+**A connection** says how the two are joined in one line, such as **Powered by pdu-1, outlet 3**, then what it is, what
+it carries and how the other one is. The (i) beside **Relationship** says what happens when one of them goes
+down. **End** is at the foot for anyone with update on either component. When you cannot open what feeds this
+component, there is no **Open page**. A host link has **Remove** instead, on the page of the component that runs on the other.
 
 ### Unmatched
 
@@ -953,11 +969,11 @@ generated from them.
 - **Instance parents are still in place.** System parents and component parents still exist beside relationships.
   System parents come out in [#3780](https://github.com/hyperscaleav/omniglass/issues/3780), and component
   parents with runtime bays ([#3635](https://github.com/hyperscaleav/omniglass/issues/3635)).
-- **Manages, schedules and membership are the only types.** A power, network or signal link is stored as a
-  connection ([how an edge is stored](/concepts/fleet/core-entities/#how-an-edge-is-stored)), but you still read and
-  write it as a dependency. The relationship list and its history leave it out, and only the console shows it with the
-  rest. Runtime comes in a later phase. Tracked in
-  [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
+- **A host link is not a relationship yet.** What a component runs on is read and written with
+  `omniglass component dependency`, and only the console lists it with the rest. It moves in
+  [#3635](https://github.com/hyperscaleav/omniglass/issues/3635).
+- **A connection found by discovery is still called a dependency proposal in the API and the CLI.** It joins the other
+  links in Approvals in [#4167](https://github.com/hyperscaleav/omniglass/issues/4167).
 - **Which systems are inside a system still follows system parents.** A system that fills a slot but
   is not a child counts as outside it when an alarm is read for `own` or `impacted`. System parents come
   out in [#3780](https://github.com/hyperscaleav/omniglass/issues/3780).

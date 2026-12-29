@@ -3,8 +3,8 @@
     {
       "key": "endpoint-reachable",
       "along": [
-        "path",
-        "power",
+        "network",
+        "ac_power",
         "host"
       ],
       "on_port": false,
@@ -15,7 +15,7 @@
     {
       "key": "link-state",
       "along": [
-        "path"
+        "network"
       ],
       "on_port": true,
       "causes": "endpoint-reachable",
@@ -25,8 +25,8 @@
     {
       "key": "endpoint-reachable",
       "along": [
-        "signal (media)",
-        "signal (audio)"
+        "video",
+        "audio"
       ],
       "on_port": false,
       "causes": "signal-state",

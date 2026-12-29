@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -27,7 +28,7 @@ func TestSetOutletOffHoldsHoweverTheOutletIsSpelled(t *testing.T) {
 	}
 	attachFerritePDUAPI(t, f, "pdu-s")
 	codecAPI := f.endpoint(t, "codec-s", "http", false)
-	f.depend(t, "codec-s", "pdu-s", storage.DependencyPower, "2")
+	f.depend(t, "codec-s", "pdu-s", connection.KindPowerCord, "2")
 
 	for _, outlet := range []string{`2`, `2.0`, `2e0`, `20e-1`} {
 		cmd, err := f.gw.IssueCommand(ctx, f.actor, "component", "pdu-s", "set-outlet", "", nil,

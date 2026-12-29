@@ -5,29 +5,19 @@ import type { Component } from "./components";
 import type { Reachability } from "./reachability";
 import { query } from "@solidjs/router";
 
-// The component dependencies data layer (#2428, #1648): thin typed wrappers
-// over the generated client plus the pure derivations over them. The console
-// lists a dependency as one kind of relationship (lib/joined, #4036).
+// The host links a component has, what holds it, and the connections discovery
+// proposes: thin typed wrappers over the generated client plus the pure
+// derivations over them. What a component is connected to by a cable is a
+// relationship (lib/relationships, #4165). A host link, which says a component
+// runs on another, keeps a read of its own until #3635 moves it; the console
+// lists the two together (lib/joined, #4036).
 //
-// A dependency edge says a component needs another (its UPSTREAM) by power
-// (fed from one of the upstream's outlets), host (hosted by it), path
-// (reached through it) or signal (its function depends on it, #3099). It is a fact about the dependent, so a write costs
-// component:update on it. The list answers both ways in one read: the
-// upstreams of the component and its dependents (the downstream).
+// A host link is a fact about the component that runs on the other, so a write
+// costs component:update on it. The list answers both ways in one read.
 
 export type Dependency = ComponentDependencyBody;
 export type Dependencies = ListComponentDependenciesOutputBody;
 export type DependencyKind = Dependency["kind"];
-
-export type SignalRole = NonNullable<Dependency["role"]>;
-
-// The roles a signal edge carries (#3099): what flows from the upstream. They
-// word the explanation and behave the same.
-export const SIGNAL_ROLES: { role: SignalRole; label: string }[] = [
-  { role: "media", label: "Media" },
-  { role: "audio", label: "Audio" },
-  { role: "control", label: "Control" },
-];
 
 export async function listDependencies(component: string): Promise<Dependencies> {
   const { data, error } = await api.GET("/components/{name}/dependencies", { params: { path: { name: component } } });
@@ -37,17 +27,8 @@ export async function listDependencies(component: string): Promise<Dependencies>
 
 export const dependenciesQuery = query(listDependencies, "component-dependencies");
 
-export async function addDependency(component: string, upstream: string, kind: DependencyKind, outlet?: string, port?: string, role?: SignalRole): Promise<Dependency> {
-  const { data, error } = await api.POST("/components/{name}/dependencies", {
-    params: { path: { name: component } },
-    body: {
-      upstream,
-      kind,
-      ...(kind === "power" && outlet ? { outlet } : {}),
-      ...(kind === "path" && port ? { port } : {}),
-      ...(kind === "signal" && role ? { role } : {}),
-    },
-  });
+export async function addDependency(component: string, upstream: string, kind: DependencyKind): Promise<Dependency> {
+  const { data, error } = await api.POST("/components/{name}/dependencies", { params: { path: { name: component } }, body: { upstream, kind } });
   if (error) throw error;
   return data as Dependency;
 }
@@ -60,9 +41,10 @@ export async function removeDependency(component: string, kind: DependencyKind, 
 }
 
 // refusalWords is a refused write in the words the panel shows in place: a
-// 422 carries the server's own reason (a cycle, a self-reference, a missing
-// outlet), a 409 an edge that is already recorded, a 404 an upstream gone or
-// outside what the caller reads, a 403 a component outside its update scope.
+// 422 carries the server's own reason (a component joined to itself, a missing
+// outlet), a 409 one that is already there or would close a loop, a 404 an
+// upstream gone or outside what the caller reads, a 403 the right that is
+// missing and on which component.
 export function refusalWords(e: unknown): string {
   const o = e as { status?: number; detail?: string; title?: string } | null | undefined;
   const why = o?.detail ?? o?.title ?? "The operation failed.";
@@ -112,26 +94,27 @@ export function upstreamHolds(reach: Reachability | undefined): Holder[] {
   return [...out.values()];
 }
 
-// edgeKey is a row's stable handle across polls.
-export const edgeKey = (d: Pick<Dependency, "component_id" | "upstream_id" | "kind">) => `${d.kind}:${d.component_id}:${d.upstream_id}`;
+// isHeldBy is whether a holder is this thing. One the reader may not open has no
+// id on either side, so its name says it.
+export const isHeldBy = (h: Holder, other: { id: string; name: string; label?: string }): boolean =>
+  h.id || other.id ? h.id === other.id : !!h.name && h.name === entityLabel(other);
 
-// distantHolders are the components holding this one that are not among its
-// direct upstreams: a gate reason names the root of a chain (a switch behind
-// a core), so with the core down the bar's own upstream, the switch, carries
-// no mark and the root is named beside the list instead.
-export function distantHolders(holds: Holder[], upstreams: { upstream_id: string }[]): Holder[] {
-  const direct = new Set(upstreams.map((u) => u.upstream_id));
-  return holds.filter((h) => !direct.has(h.id));
+// distantHolders are the components holding this one that are not among what it
+// directly relies on: a gate reason names the root of a chain (a switch behind
+// a core), so with the core down the bar's own switch carries no mark and the
+// root is named beside the list instead.
+export function distantHolders(holds: Holder[], direct: { id: string; name: string; label?: string }[]): Holder[] {
+  return holds.filter((h) => !direct.some((o) => isHeldBy(h, o)));
 }
 
-// portDown is whether an edge's port is one its upstream reports down (#2875):
-// the switch port the component is plugged into has no link, which explains
-// the component being dark the way an outlet switched off does.
-export function portDown(d: { port?: string; port_state?: string }): boolean {
-  return !!d.port && d.port_state === "down";
+// portDown is whether a connection's port is one the switch reports down
+// (#2875): the port has no link, which explains the component being dark the
+// way an outlet switched off does.
+export function portDown(r: { upstream_port?: string; port_state?: string }): boolean {
+  return !!r.upstream_port && r.port_state === "down";
 }
 
-// Dependency proposals (#2875): an edge a discovery source found evidence for
+// Proposals (#2875): a connection a discovery source found evidence for
 // (today, a switch's LLDP neighbor and forwarding tables naming the component
 // plugged into a port), waiting for an operator to accept or dismiss it.
 export type Proposal = DependencyProposalBody;
@@ -175,5 +158,5 @@ export function evidenceWords(e: Evidence): { source: string; words: string } {
 // the one proposed: LLDP, the neighbor's own word, names the proposed port,
 // and a forwarding entry elsewhere is shown, not hidden.
 export function disagreeing(p: Proposal): Evidence[] {
-  return (p.evidence ?? []).filter((e) => !!e.port && !!p.port && e.port !== p.port);
+  return (p.evidence ?? []).filter((e) => !!e.port && !!p.upstream_port && e.port !== p.upstream_port);
 }
