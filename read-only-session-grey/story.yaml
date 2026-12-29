@@ -1,0 +1,29 @@
+title: View as someone, and change nothing
+description: While you view as another person, the buttons that would change something are grey and say why. Stop, and they work again.
+steps:
+  - goto: /users
+    caption: Dev is the owner, and wants to see what Operator sees.
+  - click: { role: button, name: Operator }
+    caption: Open Operator.
+  - click: { role: button, name: More actions }
+    caption: Open the menu.
+  - click: { role: button, name: View as, exact: true }
+    caption: View as Operator.
+  - wait: { selector: '[data-testid=impersonation-banner]' }
+    caption: The bar says who you view as, and that it is read-only.
+  - goto: /alarms
+    caption: Operator may acknowledge an alarm, so the buttons are here. They are grey.
+  - hover: 'button[aria-label^="Acknowledge "] >> nth=0'
+    caption: Point at one, and it says why.
+    hold: 1500
+  - wait: { selector: '[role=tooltip]:has-text("Read-only while you view as Operator")' }
+    caption: Read-only while you view as Operator.
+    poster: true
+  - click: { role: button, name: Stop, exact: true }
+    caption: Stop viewing as Operator.
+  - goto: /alarms
+    caption: Dev is back, and the buttons work.
+  - click: 'button[aria-label^="Acknowledge "] >> nth=0'
+    caption: Acknowledge the alarm.
+  - wait: { selector: '[role=tooltip]:has-text("Acknowledged by dev")' }
+    caption: It is done, in Dev's own name.
