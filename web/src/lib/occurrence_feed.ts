@@ -45,7 +45,8 @@ function fromEventRow(b: ViewBinding, e: ViewEventBody, name: string | undefined
       provenance: e.provenance,
       origin: e.origin,
       attributes: e.attributes,
-      rule: e.derived_by_rule ? { name: e.derived_by_rule } : undefined,
+      // The view's row carries no rule id (#1832), so the rule is named, not linked.
+      rule: e.derived_by_rule ? { name: e.derived_by_rule, noId: true } : undefined,
       upstream: { managed_by: e.managed_by, scheduled_by: e.scheduled_by },
       // An alarm's timeline is read off its component.
       alarm: e.alarm_id && b.kind === "component" ? { id: e.alarm_id, component: e.entity } : undefined,

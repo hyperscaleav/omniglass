@@ -77,6 +77,15 @@ describe("LogList", () => {
 });
 
 describe("EventList", () => {
+  it("names a rule without calling it deleted, since the view carries no rule id", async () => {
+    const s = widgetServer(() => result({ metric: undefined, events: [{ ...event(1, -10), derived_by_rule: "reachability-lost" }], entities: [{ id: AMP, name: "amp", kind: "component" }] }));
+    const r = render(() => <EventList binding={events} options={{}} hub={s.hub} />);
+    const row = await waitFor(() => r.getByTestId("occurrence-row"));
+    expect(row.textContent).toContain("by rule reachability-lost");
+    expect(row.textContent).not.toContain("(deleted)");
+    expect(row.querySelector("a")).toBeNull();
+  });
+
   it("draws events with their key, and appends live ones", async () => {
     const s = widgetServer(eventHistory);
     const r = render(() => <EventList binding={events} options={{}} hub={s.hub} />);

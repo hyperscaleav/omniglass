@@ -95,7 +95,7 @@ export default function OccurrenceRow(p: { o: Occurrence; showSource?: boolean; 
         </button>
         {/* A rule's event names the rule and carries the alarm it moved (#951):
             beside the row's button, never inside it. */}
-        <Show when={p.o.rule}>{(r) => <RuleLink name={r().name} id={r().id} />}</Show>
+        <Show when={p.o.rule}>{(r) => <RuleLink name={r().name} id={r().id} noId={r().noId} />}</Show>
         {/* Where it came from (#2864): the driver and listener or poll that
             caught it, and the managing component when fanned. A rule's event is named by
             its RuleLink above, so the mark would say it twice. */}
