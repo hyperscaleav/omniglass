@@ -15,7 +15,7 @@ Replace the certificate authority outposts trust, so every outpost must be enrol
 omniglass reset-bus-ca [flags]
 ```
 
-Makes a new certificate authority (CA) for the connection between the server and its outposts. Use it when the encryption key is lost, or when someone may have the old CA's private key. Restart every server afterwards, then enroll every outpost again: no outpost connects with a token made before.
+Makes a new certificate authority (CA) for the connection between the server and its outposts. Use it when the encryption key is lost, or when someone may have the old CA's private key. Run it with the encryption key the servers will start with. It ends every outpost's token: restart every server afterwards, then enroll every outpost again.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|

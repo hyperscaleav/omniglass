@@ -295,8 +295,12 @@ no way to turn it off ([ADR-1250](/developer/architecture/decisions/adr-1250/)).
 - **The bus's address does not matter.** The check is of the CA, not of a host name, so the bus can sit
   behind a load balancer or a tunnel. That hop has to pass TLS through, not end it.
 
-An outpost whose token names another CA stops and says to enroll it again. That happens after an upgrade
-from a release without TLS, and after the CA is [replaced](/deployment/production/#replacing-the-bus-ca).
+An outpost started with a token that does not name the server's CA stops and says to enroll it again. That
+happens after an upgrade from a release without TLS, and after the CA is
+[replaced](/deployment/production/#replacing-the-bus-ca). One already running when the CA is replaced logs the
+same advice and keeps trying. Either way the old tokens no longer sign in.
+
+An outpost also checks the certificate's dates, so its clock has to be right to within a day.
 
 ## Placement
 

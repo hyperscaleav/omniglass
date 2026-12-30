@@ -2,6 +2,7 @@ package outpost
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -726,7 +727,16 @@ var (
 // credential and inbox, over TLS that trusts the server's CA alone (#1250),
 // reconnecting without limit.
 func connectBus(creds Credentials, name string) (*nats.Conn, error) {
+	// A CA replaced while the outpost runs is said once per outage: it keeps
+	// trying, but only a new token brings it back.
+	var said atomic.Bool
 	return nats.Connect(creds.NatsURL,
+		nats.ReconnectErrHandler(func(_ *nats.Conn, err error) {
+			if errors.As(err, new(x509.UnknownAuthorityError)) && said.CompareAndSwap(false, true) {
+				slog.Error("the server's bus certificate is not from the CA this outpost trusts: if the CA was replaced, enroll the outpost again and start it with the new token", "outpost", name, "error", err)
+			}
+		}),
+		nats.ReconnectHandler(func(*nats.Conn) { said.Store(false) }),
 		busca.Trust(creds.CACert),
 		nats.UserInfo(creds.Username, creds.Password),
 		nats.CustomInboxPrefix(collection.InboxPrefix(name)),

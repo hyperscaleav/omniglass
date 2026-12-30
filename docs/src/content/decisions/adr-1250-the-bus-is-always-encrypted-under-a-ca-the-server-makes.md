@@ -29,4 +29,5 @@ refs: [1250, 3267]
   only our own two programs use. A setting that allows plaintext: someone would leave it on. Trusting whatever CA
   the first claim returns: anyone who can answer that call could read everything after it. Both steps in one
   change: the bus would have stayed open until the larger one was done.
-- **Breaking:** every outpost is enrolled again once, and started with its new token.
+- **Breaking:** the upgrade ends every outpost's token, since each was sent unencrypted at least once. Every outpost
+  is enrolled again, and started with its new token.

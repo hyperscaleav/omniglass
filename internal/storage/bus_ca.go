@@ -77,22 +77,29 @@ func (p *PG) sealBusCAKey(ctx context.Context, ca *busca.CA) ([]byte, error) {
 	return json.Marshal(env)
 }
 
-// ResetBusCA replaces the bus CA with a new one. Every enrollment token made
-// under the old one stops working once the servers restart.
+// ResetBusCA replaces the bus CA with a new one and ends every outpost's token:
+// whoever held the old CA's key could have read them.
 func (p *PG) ResetBusCA(ctx context.Context) (*busca.CA, error) {
 	ca, err := busca.New(time.Now())
 	if err != nil {
 		return nil, err
 	}
-	if err := p.SetBusCA(ctx, ca); err != nil {
+	if err := p.setBusCA(ctx, ca, "reset", func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `delete from credential where kind = 'bearer' and user_id in (select user_id from outpost)`)
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	return ca, nil
 }
 
-// SetBusCA makes ca the install's bus CA: the reset's, or the one a lab made
-// before its database was up, so the tokens it already handed out hold.
+// SetBusCA makes ca the install's bus CA: the one a lab made before its
+// database was up, so the tokens it already handed out hold.
 func (p *PG) SetBusCA(ctx context.Context, ca *busca.CA) error {
+	return p.setBusCA(ctx, ca, "set", func(pgx.Tx) error { return nil })
+}
+
+func (p *PG) setBusCA(ctx context.Context, ca *busca.CA, verb string, also func(pgx.Tx) error) error {
 	key, err := p.sealBusCAKey(ctx, ca)
 	if err != nil {
 		return err
@@ -111,7 +118,10 @@ func (p *PG) SetBusCA(ctx context.Context, ca *busca.CA) error {
 		string(ca.CertPEM()), key); err != nil {
 		return fmt.Errorf("storage: set the bus CA: %w", err)
 	}
-	if err := writeAuditRes(ctx, tx, "", "reset", "bus_ca", "", nil, map[string]string{"fingerprint": fp}); err != nil {
+	if err := also(tx); err != nil {
+		return fmt.Errorf("storage: %s the bus CA: %w", verb, err)
+	}
+	if err := writeAuditRes(ctx, tx, "", verb, "bus_ca", "", nil, map[string]string{"fingerprint": fp}); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {

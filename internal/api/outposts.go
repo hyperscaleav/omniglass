@@ -385,7 +385,6 @@ func registerOutpostRoutes(api huma.API, a *authenticator, gw storage.Gateway, n
 
 	huma.Register(api, huma.Operation{
 		OperationID: "claim-outpost",
-		Extensions:  plaintext(),
 		Method:      http.MethodPost,
 		Path:        "/outposts:claim",
 		Summary:     "Claim an outpost identity in exchange for its NATS credential",

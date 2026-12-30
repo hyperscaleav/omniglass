@@ -45351,8 +45351,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Claim an outpost identity in exchange for its NATS credential",
-        "x-omniglass-plaintext": true
+        "summary": "Claim an outpost identity in exchange for its NATS credential"
       }
     },
     "/platform/capacity": {

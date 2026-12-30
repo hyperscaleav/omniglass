@@ -3,6 +3,7 @@ package secret
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -96,6 +97,25 @@ func LoadKEK(getenv func(string) string, dataDir string, warn func(string)) ([]b
 		return kek, SourceFile, nil
 	}
 	return loadOrCreateFallback(dataDir, warn)
+}
+
+// ErrNoKEK is an install whose encryption key is nowhere to be found.
+var ErrNoKEK = errors.New("secret: no encryption key: set " + envKey + " or " + envKeyFile + ", or name the server's data directory, as the server does")
+
+// LoadExistingKEK is LoadKEK for a command run beside the server: it never
+// makes a key, because one the server does not have seals what the server then
+// cannot open.
+func LoadExistingKEK(getenv func(string) string, dataDir string, warn func(string)) ([]byte, string, error) {
+	named := false
+	for _, v := range []string{envKey, envKeyFile, legacyEnvKey, legacyEnvKeyFile} {
+		named = named || getenv(v) != ""
+	}
+	if !named {
+		if _, err := os.Stat(filepath.Join(dataDir, fallback)); errors.Is(err, os.ErrNotExist) {
+			return nil, "", ErrNoKEK
+		}
+	}
+	return LoadKEK(getenv, dataDir, warn)
 }
 
 func loadOrCreateFallback(dataDir string, warn func(string)) ([]byte, string, error) {

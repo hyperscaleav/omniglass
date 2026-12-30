@@ -211,6 +211,9 @@ Replace the CA only when that key is lost, or when someone may have the CA's pri
 omniglass reset-bus-ca --yes
 ```
 
+Run it where the server runs, so it finds the encryption key the server will start with. It ends every
+outpost's token.
+
 Then restart every server, enroll every outpost again, and start each one with its new token. Until then
 no outpost connects.
 

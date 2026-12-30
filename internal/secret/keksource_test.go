@@ -1,7 +1,9 @@
 package secret
 
 import (
+	"bytes"
 	"encoding/base64"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -80,5 +82,26 @@ func TestLoadKEKFallbackPersistsAndWarns(t *testing.T) {
 	}
 	if string(kek1) != string(kek2) {
 		t.Fatalf("fallback key not stable across loads")
+	}
+}
+
+// A command beside the server never makes the key: sealed under one the server
+// does not have, its work could not be read.
+func TestLoadExistingKEKNeverMakesAKey(t *testing.T) {
+	dir := t.TempDir()
+	none := func(string) string { return "" }
+	quiet := func(string) {}
+	if _, _, err := LoadExistingKEK(none, dir, quiet); !errors.Is(err, ErrNoKEK) {
+		t.Fatalf("no key anywhere: %v, want ErrNoKEK", err)
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 0 {
+		t.Fatalf("it wrote %v", left)
+	}
+	made, _, err := LoadKEK(none, dir, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _, err := LoadExistingKEK(none, dir, quiet); err != nil || !bytes.Equal(got, made) {
+		t.Fatalf("the server's own key: %v", err)
 	}
 }
