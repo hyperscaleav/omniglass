@@ -37,11 +37,19 @@ type Store = {
   down: boolean;
   // The next grant write is stored, its answer is lost, and the network drops.
   loseGrant: boolean;
+  // How many more reads of the grants answer.
+  grantReads: number;
+  // The next grant write is stored and its answer lost; reads go on.
+  loseAnswer: boolean;
 };
 
 function fake(over: Partial<Store> = {}) {
-  const s: Store = { label: "Help Desk", mappings: [], grants: [], refuse: new Set(), refuseLabel: false, loseMapping: false, loseLabel: false, down: false, loseGrant: false, ...over };
+  const s: Store = { label: "Help Desk", mappings: [], grants: [], refuse: new Set(), refuseLabel: false, loseMapping: false, loseLabel: false, down: false, loseGrant: false, grantReads: Infinity, loseAnswer: false, ...over };
   const answer = <T,>(body: T): T => {
+    if (s.loseAnswer) {
+      s.loseAnswer = false;
+      return lost();
+    }
     if (!s.loseGrant) return body;
     s.loseGrant = false;
     s.down = true;
@@ -49,11 +57,14 @@ function fake(over: Partial<Store> = {}) {
   };
   const addGrant = (req: Req) => {
     if (s.down) return lost();
-    const role = roles.find((r) => r.id === (req.body as { role: string }).role)!.name;
+    const roleId = (req.body as { role: string }).role;
+    const role = roles.find((r) => r.id === roleId)!.name;
+    // Two roles of one name are two roles, and only the row's id tells the rows apart.
+    const given: Grant = { ...grant(role), ...(roleId === uuidFor(`r-${role}`) ? {} : { id: uuidFor(`g-${roleId}`) }) };
     if (s.refuse.has(role)) return conflict(`no ${role} grant here`);
-    if (s.grants.some((g) => g.role === role)) return conflict("that grant already exists");
-    s.grants = [...s.grants, grant(role)];
-    return answer(reply(grant(role), 201));
+    if (s.grants.some((g) => g.id === given.id)) return conflict("that grant already exists");
+    s.grants = [...s.grants, given];
+    return answer(reply(given, 201));
   };
   const dropGrant = (req: Req) => {
     if (s.down) return lost();
@@ -64,6 +75,7 @@ function fake(over: Partial<Store> = {}) {
   const group = () => ({ id: G, name: "help-desk", label: s.label, member_count: 0, grant_count: s.grants.length });
   const alice = (): User => ({ id: ALICE, kind: "person", active: true, person: { username: "alice", email: "alice@example.com", label: s.label }, grants: s.grants as User["grants"], groups: [] });
   const read = <T,>(body: T): T => (s.down ? lost() : body);
+  const grants = <T,>(body: () => T): T => (s.grantReads-- <= 0 ? lost() : read(body()));
   const keepLabel = (value: string) => {
     if (s.down) lost();
     s.label = value;
@@ -95,11 +107,11 @@ function fake(over: Partial<Store> = {}) {
       }
       return reply(m, 201);
     },
-    "/user-groups/{group}/grants": () => read({ grants: s.grants }),
+    "/user-groups/{group}/grants": () => grants(() => ({ grants: s.grants })),
     "POST /user-groups/{group}/grants": addGrant,
     "DELETE /user-groups/{group}/grants/{grant}": dropGrant,
-    "/users": () => read({ users: [alice()] }),
-    "/users/{id}": () => read(alice()),
+    "/users": () => grants(() => ({ users: [alice()] })),
+    "/users/{id}": () => grants(alice),
     "PATCH /users/{id}": (req: Req) => {
       keepLabel((req.body as { label: string }).label);
       return alice();
@@ -371,28 +383,99 @@ describe("a label put back after two Saves that got nowhere (#4184)", () => {
 });
 
 // A stored grant names its role only. Where two roles share the name, the page
-// cannot tell which was taken away, so it gives neither back (#4184).
+// cannot tell which is held, so it never gives, takes or keeps one without a
+// word (#4184).
 describe.each(["groups", "users"] as const)("a role name two roles share, on the %s page (#4184)", (page) => {
-  it("sends nothing after an unanswered revoke is undone, and says so", async () => {
-    const twin = { id: uuidFor("r-operator-local"), name: "operator", label: "Operator (ours)", permissions: [] };
+  const twin = { id: uuidFor("r-operator-local"), name: "operator", label: "Operator (ours)", permissions: [] };
+  afterEach(() => {
+    if (roles.includes(twin)) roles.splice(roles.indexOf(twin), 1);
+  });
+  const save = async (server: Server) => {
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await server.settle();
+  };
+  const writes = (server: Server) => server.calls.filter((c) => c.method !== "GET" && c.path.includes("grants"));
+  const open_ = () => !!screen.queryByRole("button", { name: "Save" });
+  const says = (text: string) => expect(document.body.textContent).toContain(text);
+  const given = "Two roles are named operator, so this grant was not given back. Add it again from the list.";
+  const taken = "Two roles are named operator, so this grant was not taken away. Remove it from the list.";
+
+  async function unansweredRevokeUndone() {
     roles.push(twin);
-    try {
-      const { s, server } = await open(page, { grants: [grant("operator")], loseGrant: true });
-      fireEvent.click(screen.getByRole("button", { name: "Remove operator @ all" }));
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
-      await server.settle();
-      // The revoke is stored; the page has not read it, so Restore is offered.
-      expect(s.grants).toEqual([]);
-      fireEvent.click(screen.getByRole("button", { name: "Restore operator @ all" }));
+    const o = await open(page, { grants: [grant("operator")], loseGrant: true });
+    fireEvent.click(screen.getByRole("button", { name: "Remove operator @ all" }));
+    await save(o.server);
+    // The revoke is stored; the page has not read it, so Restore is offered.
+    expect(o.s.grants).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Restore operator @ all" }));
+    o.s.down = false;
+    o.server.calls.length = 0;
+    return o;
+  }
+
+  it("sends nothing after an unanswered revoke is undone, and says so", async () => {
+    const { server } = await unansweredRevokeUndone();
+    await save(server);
+    expect(writes(server)).toEqual([]);
+    says(given);
+    expect(screen.queryByRole("button", { name: "Restore operator @ all" })).toBeNull();
+    await save(server);
+    expect(open_()).toBe(false);
+  });
+
+  // The first read is the one Save makes; the page's own, after it, fails.
+  for (const failing of ["once", "for good"] as const) {
+    it(`stays open while the page cannot read the grant gone, failing ${failing}`, async () => {
+      const { s, server } = await unansweredRevokeUndone();
+      s.grantReads = 1;
+      await save(server);
+      says(given);
+      if (failing === "once") s.grantReads = Infinity;
+      await save(server);
+      expect(open_()).toBe(true);
+      // Reading still fails: the next Save that can read says it again.
+      if (failing === "for good") {
+        s.grantReads = Infinity;
+        await save(server);
+      }
+      says(given);
+      expect(screen.queryByRole("button", { name: "Remove operator @ all" })).toBeNull();
+      await save(server);
+      expect(open_()).toBe(false);
+      expect(writes(server)).toEqual([]);
+    });
+  }
+
+  for (const [read, then] of [["read", "taken back"], ["not read", "taken back"], ["read", "swapped for the other"], ["not read", "swapped for the other"]] as const) {
+    it(`says an added grant was not taken away: ${then}, page ${read}`, async () => {
+      roles.push(twin);
+      const { s, server } = await open(page, {});
+      stage("operator");
+      if (read === "read") {
+        // Stored, its answer lost, and the reads go on working.
+        s.loseAnswer = true;
+      } else s.loseGrant = true;
+      await save(server);
+      expect(s.grants.map((g) => g.role)).toEqual(["operator"]);
+      fireEvent.click(screen.getByRole("button", { name: "Remove staged operator @ all" }));
+      if (then === "swapped for the other") {
+        const box = screen.getByRole("combobox", { name: "Add a grant" });
+        for (const v of ["ours", "all"]) {
+          fireEvent.input(box, { target: { value: v } });
+          fireEvent.keyDown(box, { key: "Enter" });
+        }
+      }
       s.down = false;
       server.calls.length = 0;
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
-      await server.settle();
-      expect(server.calls.filter((c) => c.method !== "GET" && c.path.includes("grants"))).toEqual([]);
-      expect(document.body.textContent).toContain("Two roles are named operator, so this grant was not given back. Add it again from the list.");
-      expect(screen.queryByRole("button", { name: "Restore operator @ all" })).toBeNull();
-    } finally {
-      roles.pop();
-    }
-  });
+      await save(server);
+      says(taken);
+      expect(writes(server)).toEqual([]);
+      expect(s.grants.map((g) => g.role)).toEqual(["operator"]);
+      // The stored one is on the page to take away.
+      fireEvent.click(screen.getByRole("button", { name: "Remove operator @ all" }));
+      await save(server);
+      expect(writes(server).map((c) => c.method)).toEqual(then === "taken back" ? ["DELETE"] : ["POST", "DELETE"]);
+      expect(document.body.textContent).not.toContain(taken);
+    });
+  }
 });

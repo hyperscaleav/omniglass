@@ -236,10 +236,15 @@ export default function Picker(props: PickerProps) {
     );
   }
   const p = props;
+  // With something typed, the same choice read again stays the same object, or
+  // Kobalte writes its label back over the text.
+  const chosen = createMemo(() => (p.value === null ? null : (byValue().get(p.value) ?? null)), {
+    equals: (a, b) => typed() !== "" && a?.value === b?.value && a?.label === b?.label,
+  });
   return (
     <Root<Row>
       {...shared}
-      value={p.value === null ? null : (byValue().get(p.value) ?? null)}
+      value={chosen()}
       onChange={(next) => {
         if (next?.create) return pick(next);
         p.onChange(next ? next.value : null);

@@ -58,6 +58,8 @@ export function createUnsure<M = string>() {
       }
     },
     any: () => marks.length > 0,
+    // An unknown this form did not send itself, or one still not shown.
+    keep: (...what: M[]) => void marks.push(...what),
     // The person's clicks since (lib/staged clicked), and writes something else
     // has since taken over: `change` gives each mark back, or nothing to drop it.
     amend: (change: (mark: M) => M | undefined) =>

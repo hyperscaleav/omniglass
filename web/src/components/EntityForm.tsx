@@ -253,7 +253,9 @@ export default function EntityForm(props: {
   let opened = fieldsOf({});
   // A field, or a staged system change, whose write got no answer (#4184).
   type Sys = { id: string };
-  type Unknown = FieldMark | ({ list: "system" } & Mark<Sys, Sys>);
+  // `read`: a Move stored part, or may have. It asks nothing of Save, which
+  // still reads before it closes.
+  type Unknown = FieldMark | ({ list: "system" } & Mark<Sys, Sys>) | { read: "move" };
   const unsure = createUnsure<Unknown>();
   // A system whose write got no answer remembers what was last asked of it.
   const clickSystem = (id: string, wants: boolean) =>
@@ -649,6 +651,7 @@ export default function EntityForm(props: {
                     await refresh();
                   }}
                   onPartial={async (to) => {
+                    unsure.keep({ read: "move" });
                     // They chose it, so it is wanted, whether or not the read
                     // below works: a removal still unanswered gives way.
                     if (to) {

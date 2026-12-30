@@ -585,3 +585,38 @@ describe("after a removal that got no answer (#4184)", () => {
     });
   }
 });
+
+// A Move's unanswered step is as unknown as a Save's: the next Save reads before
+// it closes, and stays open when it cannot (#4184).
+describe("a Save after a half-done Move whose reads fail (#4184)", () => {
+  const writes = ["the join", "the primary", "the leave"];
+  for (const [skip, cut] of writes.entries()) {
+    for (const how of ["lost", "refused"] as const) {
+      // A first write refused stores nothing, so the page is not out of date.
+      if (how === "refused" && skip === 0) continue;
+      it(`${cut} ${how}: Save stays open until it can read`, async () => {
+        const f = await face({ arrived: true, reread: false, action: "nothing", other: false }, [{ id: alpha, primary: true }, { id: delta, primary: false }]);
+        if (how === "lost") {
+          f.run.net.armed = true;
+          f.run.net.skip = skip;
+        } else {
+          f.run.net.refuse = true;
+          f.run.net.allow = skip;
+          f.run.net.blind = true;
+        }
+        fireEvent.click(screen.getByRole("button", { name: "Move to..." }));
+        fireEvent.click(screen.getByRole("radio", { name: "Another system" }));
+        await pickInPicker(screen.getByRole("combobox", { name: "Destination" }), "Beta Room");
+        fireEvent.click(screen.getByRole("button", { name: "Move" }));
+        await f.run.server.settle();
+        const after = structuredClone(f.state.held);
+        await f.run.save();
+        expect(f.run.closed()).toBe(false);
+        f.run.net.down = false;
+        f.run.net.refuse = false;
+        await f.run.save();
+        expect({ closed: f.run.closed(), held: f.state.held }).toEqual({ closed: true, held: after });
+      });
+    }
+  }
+});

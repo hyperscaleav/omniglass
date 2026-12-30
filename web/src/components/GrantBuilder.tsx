@@ -3,6 +3,7 @@ import { flattenTree, type TreeNode } from "../lib/treeselect";
 import {
   chipStates,
   sameGrant,
+  grantKey,
   validateStage,
   SCOPE_OPS,
   TREE_OP,
@@ -266,22 +267,37 @@ export default function GrantBuilder(props: {
     const got = unsure.any() ? await unsure.settle(() => props.read()) : undefined;
     let changes = diff();
     if (got) {
-      // A stored grant names its role only. Where two roles share the name, one
-      // to be given back cannot be told from the other, so nothing is sent.
+      // A stored grant names its role only. Where two roles share the name, the
+      // page cannot tell which one is held, so it says so instead of giving one
+      // back, or leaving one stored that was taken back.
       const named = (role: string) => props.roles.filter((r) => r.name === role);
-      const unsureRole = got.marks.find((m) => m.op === "remove" && m.wants && named(m.item.role).length > 1 && !got.now.some((g) => g.id === m.item.id));
-      const next = resettle(staged(), got.marks.filter((m) => m !== unsureRole), got.now, same(), (g) => ({ role: named(g.role)[0]?.id ?? g.role, scope_kind: g.scope_kind, scope_id: g.scope_id, scope_op: g.scope_op }));
+      const byName = (g: GrantRef): GrantRef => ({ ...g, role: props.roles.find((r) => r.id === g.role)?.name ?? g.role });
+      const untold = got.marks.filter((m) => {
+        const item = byName(m.item);
+        if (named(item.role).length < 2) return false;
+        const key = grantKey(item);
+        // Given back: not stored, and not picked again from the list.
+        if (m.op === "remove") return !!m.wants && !got.now.some((g) => g.id === m.item.id) && !staged().adds.some((a) => grantKey(byName(a)) === key);
+        // Taken back: one is stored, and not marked to go.
+        return m.wants === false && got.now.some((g) => grantKey(g) === key && !staged().removes.some((r) => r.id === g.id));
+      });
+      const next = resettle(staged(), got.marks.filter((m) => !untold.includes(m)), got.now, same(), (g) => ({ role: named(g.role)[0]?.id ?? g.role, scope_kind: g.scope_kind, scope_id: g.scope_id, scope_op: g.scope_op }));
       setStaged(next);
       changes = mergeStaged(got.now, next, same());
-      if (unsureRole) {
+      if (untold.length) {
         // The other unknown changes keep their places in what is staged.
         try {
           await props.reread?.();
         } catch {
           // The refusal below is what is told.
         }
+        // Until the page shows what is stored, the next Save reads again.
+        const ids = (list: ExistingGrant[]) => list.map((g) => g.id).sort().join();
+        if (ids(props.current) !== ids(got.now)) unsure.keep(...untold);
+        const { op, item } = untold[0];
+        const role = byName(item).role;
         // In the shape of an API refusal, which is what the blades show.
-        throw { detail: `Two roles are named ${unsureRole.item.role}, so this grant was not given back. Add it again from the list.` };
+        throw { detail: `Two roles are named ${role}, so this grant was not ${op === "remove" ? "given back. Add it again from the list." : "taken away. Remove it from the list."}` };
       }
     }
     try {
