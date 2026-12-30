@@ -430,3 +430,26 @@ it("folds more changes than a bar can show into one band that says how many", as
   expect(segments).toHaveLength(1);
   expect(segments[0].getAttribute("data-segment")).toMatch(/^\d+ changes in range$/);
 });
+
+// A property may report the empty string, which is a value and not a gap.
+it("draws an empty value as a value, beside the gaps and the shared slice", async () => {
+  const brief = Array.from({ length: 20 }, (_, i) => ({ ts: at(-200 + i / 20), value: `v${i}` }));
+  const answer = (points: { ts: string; value: string }[]) => () =>
+    result({ metric: undefined, entities: [{ id: AMP, name: "amp", kind: "component" }], property: [{ entity: AMP, key: "input", instance: "", carried_in: "hdmi1", points }] });
+  const slices = (r: ReturnType<typeof render>) => [...r.getByTestId("property-row").querySelectorAll(".og-statestrip > div > div > div")];
+  const one = { ...binding, refs: ["amp"] };
+  // Few changes on the timeline, or it folds them into one band.
+  const held = [{ ts: at(-300), value: "" }, { ts: at(-199), value: "hdmi1" }];
+
+  const timeline = render(() => <PropertyTimeline binding={one} options={{}} hub={widgetServer(answer(held), facts).hub} />);
+  await waitFor(() => expect(timeline.getByTestId("property-row")).toBeTruthy());
+  expect(slices(timeline).filter((el) => el.hasAttribute("data-segment")).length).toBeGreaterThan(1);
+  expect(slices(timeline).filter((el) => el.hasAttribute("data-segment") && el.classList.contains("bg-transparent"))).toEqual([]);
+  timeline.unmount();
+
+  const share = render(() => <PropertyDistribution binding={{ ...one, window_seconds: 900 }} options={{}} hub={widgetServer(answer([held[0], ...brief, held[1]]), facts).hub} />);
+  await waitFor(() => expect(share.getByTestId("property-row")).toBeTruthy());
+  const hatched = slices(share).filter((el) => el.className.includes("repeating-linear-gradient"));
+  expect(hatched).toHaveLength(1);
+  expect(slices(share)).toHaveLength(3);
+});

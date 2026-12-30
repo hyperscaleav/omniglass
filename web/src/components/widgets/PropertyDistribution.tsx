@@ -37,6 +37,8 @@ export default function PropertyDistribution(props: WidgetProps<NoOptions>): JSX
 
 const brief = (share: number) => share < 0.01;
 const BRIEF_SLICES = 8;
+// The shared slice. A value may be the empty string, so this is not one.
+const REST = "\u0000rest";
 // Never 100% beside another value, nor 0% for one that was held.
 const percent = (share: number) => (brief(share) ? "under 1%" : share < 1 && share >= 0.995 ? ">99%" : `${Math.round(share * 100)}%`);
 // The words of a hover, kept in the text too for a screen reader, which hears
@@ -63,7 +65,7 @@ function Row(props: { row: PropertyRow; view: PropertyViewModel; words: Property
     const all = shares();
     const short = all.filter((s) => brief(s.share));
     if (short.length <= BRIEF_SLICES) return all.map(slice);
-    const rest = { value: "", weight: short.reduce((n, s) => n + s.share, 0), tone: `${BUSY_TONE} min-w-2` };
+    const rest = { value: REST, weight: short.reduce((n, s) => n + s.share, 0), tone: `${BUSY_TONE} min-w-2` };
     return [...all.filter((s) => !brief(s.share)).map(slice), rest];
   });
   const tones = createMemo(() => new Map(bar().map((s) => [s.value, s.tone])));

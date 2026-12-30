@@ -20,6 +20,8 @@ import type { WidgetProps } from "./ViewWidget";
 const COLUMNS = "@lg:grid-cols-[minmax(6rem,1fr)_minmax(0,3fr)_6.5rem_3.5rem_1.5rem]";
 
 const BUSY = "\u0000busy";
+// Time with no value. A value may be the empty string, so this is not one.
+const GAP = "\u0000gap";
 
 export default function PropertyTimeline(props: WidgetProps<NoOptions>): JSX.Element {
   return (
@@ -57,7 +59,7 @@ function Row(props: { row: PropertyRow; view: PropertyViewModel; words: Property
     const spans = props.row.spans;
     // The stretches before the first known value, and after now in a range
     // that ends later, are left blank.
-    const gap = spans.length && spans[0].from > from() ? [{ value: "", weight: (spans[0].from - from()) / props.view.windowMs }] : [];
+    const gap = spans.length && spans[0].from > from() ? [{ value: GAP, weight: (spans[0].from - from()) / props.view.windowMs }] : [];
     const ahead = spans.length ? props.view.now - spans.at(-1)!.to : 0;
     return [
       ...gap,
@@ -68,7 +70,7 @@ function Row(props: { row: PropertyRow; view: PropertyViewModel; words: Property
             weight: (s.to - s.from) / props.view.windowMs,
             tip: valueSpanTip(s, (iso) => fmtTime(iso), props.view.until),
           }))),
-      ...(ahead > 1000 ? [{ value: "", weight: ahead / props.view.windowMs }] : []),
+      ...(ahead > 1000 ? [{ value: GAP, weight: ahead / props.view.windowMs }] : []),
     ];
   };
   return (
@@ -78,7 +80,7 @@ function Row(props: { row: PropertyRow; view: PropertyViewModel; words: Property
         <Show when={props.row.spans.length} fallback={<span class="text-xs text-faint">No values</span>}>
           <StateStrip
             segments={segments()}
-            tone={(v) => (v === "" ? "bg-transparent" : v === BUSY ? BUSY_TONE : stateTone(props.words.color(props.row.key, v)))}
+            tone={(v) => (v === GAP ? "bg-transparent" : v === BUSY ? BUSY_TONE : stateTone(props.words.color(props.row.key, v)))}
             track="gap-px rounded-sm bg-base-content/10"
             height="h-3"
           />
