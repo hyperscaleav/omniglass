@@ -164,8 +164,8 @@ for now, and the page says so.
 
 Swapping an `owner` grant and a provider group still takes away first, even in your own group, because
 the server will not have both at once. If the `owner` grant is the only thing that lets you edit the
-group, its removal goes through and the provider group is then refused, so have someone else make that
-swap.
+group, its removal goes through, the provider group is then refused, and nothing else in that **Save**
+is added. Give the group its new grant in a **Save** of its own first, or have someone else make the swap.
 
 A scope targets the entity by its internal id, so a grant survives a rename of that entity. One rule
 the server always holds: the **last owner grant cannot be revoked**, so the platform can never be
