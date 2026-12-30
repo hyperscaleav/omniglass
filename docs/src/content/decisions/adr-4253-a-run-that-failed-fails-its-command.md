@@ -32,7 +32,8 @@ refs: [4253, 2877, 1630]
   more timeout for a second. With none, a held success is taken and a held refusal is unanswered, with
   the component's words; after that quiet nothing is owed, so one lost answer costs one exchange. A
   line that hears nothing twice running leaves nothing owed, so a poll the component ignores does not
-  cast doubt on every command after it. A fresh connection per timeout was not used: it costs the
+  cast doubt on every command after it. A held line the driver declares terminal refuses the session
+  whichever line drew it, and the command is left unanswered. A fresh connection per timeout was not used: it costs the
   sign-in and the pushes a held session carries, and a udp endpoint with a fixed listen port gets the
   late datagram on the new socket anyway.
 - **Late answer limits:** an answer more than twice the timeout late is taken for a later line's. A

@@ -650,7 +650,7 @@ wait:
 			case success:
 				return got, nil
 			case holding:
-				return "", &unsureAnswer{target: "websocket " + c.target, request: snippet([]byte(frame), nil), line: snippet([]byte(got), nil)}
+				return "", &unsureAnswer{target: "websocket " + c.target, request: snippet([]byte(frame), nil), line: got}
 			}
 			return "", lostAnswer{fmt.Errorf("collection: websocket %s: %s got no answer within %s: %w", c.target, snippet([]byte(frame), nil), timeout, ErrNoAnswer)}
 		}

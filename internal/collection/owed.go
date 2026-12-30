@@ -177,10 +177,13 @@ func (o *owedAnswers) abandon(ask string, reply *driver.Reply, sends int, timeou
 // unsureAnswer is an exchange whose only line may answer an earlier one: the
 // component spoke, and nobody can say to which. It reads as a timeout, and as
 // an answer that never came.
-type unsureAnswer struct{ target, request, line string }
+type unsureAnswer struct {
+	target, request, line string
+}
 
 func (e *unsureAnswer) Error() string {
-	return fmt.Sprintf("collection: %s: %q drew %q, which may answer an earlier line", e.target, e.request, e.line)
+	// The line is kept whole for the terminal rules, and shortened here.
+	return fmt.Sprintf("collection: %s: %q drew %q, which may answer an earlier line", e.target, e.request, snippet([]byte(e.line), nil))
 }
 func (e *unsureAnswer) Unwrap() error    { return ErrNoAnswer }
 func (e *unsureAnswer) answerLost() bool { return true }

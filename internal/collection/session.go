@@ -524,7 +524,8 @@ func (s *Session) Exchange(ctx context.Context, line string, reply *driver.Reply
 			terr := s.terminalReply(answer, err, refusedCh)
 			inflight.Done()
 			if terr != nil {
-				return "", fmt.Errorf("collection: session to %s: %w", s.cfg.Target, terr)
+				// An unsure line says nothing about whether this one ran.
+				return "", lostIf(AnswerLost(err), fmt.Errorf("collection: session to %s: %w", s.cfg.Target, terr))
 			}
 			if err == nil {
 				select {
@@ -564,10 +565,16 @@ func (s *Session) terminalReply(answer string, err error, refusedCh chan *Termin
 	line := answer
 	if err != nil {
 		var refused *RefusedError
-		if !errors.As(err, &refused) {
+		var unsure *unsureAnswer
+		switch {
+		case errors.As(err, &refused):
+			line = refused.Line
+		case errors.As(err, &unsure):
+			// Whichever line drew it, the session is refused.
+			line = unsure.line
+		default:
 			return nil
 		}
-		line = refused.Line
 	}
 	terr := s.cfg.Terminal.classify(line)
 	if terr == nil {
