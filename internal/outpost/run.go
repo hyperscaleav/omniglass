@@ -516,12 +516,13 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	// (deferred calls run last first).
 	defer d.settle()
 	spool.setMasks(wl.Tasks)
+	// The first command pull comes before the first session and the first poll:
+	// it brings back the commands this outpost ran before it started, so every
+	// reading lists them, one a component pushes as it connects too (#4335).
+	// What it hands out runs after the pass, as before.
+	pulled, _ := pullCommands(ctx, nc, cfg.Name, cfg.Version, sessions, executedCommands, self)
 	sessions.reconcile(wl.Tasks)
 	d.sync(wl, time.Now())
-	// The first command pull comes before the first poll: it brings back the
-	// commands this outpost ran before it started, so the poll lists them
-	// (#4335). What it hands out runs after the pass, as before.
-	pulled, _ := pullCommands(ctx, nc, cfg.Name, cfg.Version, sessions, executedCommands, self)
 	d.pass(ctx, time.Now())
 	if cfg.Once {
 		d.settle()

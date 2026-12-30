@@ -1,8 +1,11 @@
 package outpost
 
 import (
+	"context"
 	"encoding/json"
+	"net"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -61,6 +64,8 @@ type commandServer struct {
 	reply   collection.CommandPullReply
 	pulls   chan string
 	reports chan collection.CommandStatus
+	// answering, when set, runs before each pull is answered.
+	answering func()
 }
 
 func newCommandServer(t *testing.T, outpost string) *commandServer {
@@ -81,7 +86,11 @@ func newCommandServer(t *testing.T, outpost string) *commandServer {
 	t.Cleanup(nc.Close)
 	s := &commandServer{nc: nc, pulls: make(chan string, 4), reports: make(chan collection.CommandStatus, 4)}
 	if _, err := nc.Subscribe(collection.CommandSubject(outpost), func(m *nats.Msg) {
-		s.pulls <- string(m.Data)
+		if s.answering != nil {
+			s.answering()
+		} else {
+			s.pulls <- string(m.Data)
+		}
 		b, _ := json.Marshal(s.reply)
 		_ = m.Respond(b)
 	}); err != nil {
@@ -123,6 +132,72 @@ func TestARestartedOutpostListsWhatItRanBefore(t *testing.T) {
 	}
 	if got := m.runs.beforeRead(); !slices.Equal(got, []int64{41}) {
 		t.Errorf("its readings list %v, want 41", got)
+	}
+}
+
+// TestARestartedOutpostLearnsItsRunsBeforeItConnects (#4335): a component may
+// push its state only once, as a held session connects, so the outpost has its
+// earlier runs back before it starts one.
+func TestARestartedOutpostLearnsItsRunsBeforeItConnects(t *testing.T) {
+	t.Parallel()
+	const name = "edge-13"
+	s := newCommandServer(t, name)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	connected := make(chan struct{}, 16)
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+			select {
+			case connected <- struct{}{}:
+			default:
+			}
+		}
+	}()
+	early := make(chan bool, 1)
+	if _, err := s.nc.Subscribe(collection.WorklistSubject(name), func(m *nats.Msg) {
+		task := pollTaskWithLogin("p1", "ep-1", "newtron", 0)
+		task.EndpointParams, _ = json.Marshal(map[string]string{"target": l.Addr().String()})
+		b, _ := json.Marshal(collection.WorklistReply{Tasks: []collection.TaskSpec{task}})
+		_ = m.Respond(b)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s.answering = sync.OnceFunc(func() {
+		select {
+		case <-connected:
+			early <- true
+		case <-time.After(500 * time.Millisecond):
+			early <- false
+		}
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = Run(ctx, Config{Name: name, HeartbeatEvery: time.Second, KeepDefaultLogger: true, SkipProcessFigures: true,
+			Credentials: &Credentials{NatsURL: s.nc.ConnectedUrl()}})
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+	select {
+	case was := <-early:
+		if was {
+			t.Fatal("it connected to the component before it had its earlier runs back")
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the outpost never pulled its commands")
+	}
+	select {
+	case <-connected:
+	case <-time.After(20 * time.Second):
+		t.Fatal("it never connected to the component")
 	}
 }
 
