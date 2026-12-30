@@ -168,8 +168,9 @@ type Request struct {
 	// Retries is how many times a datagram request is sent again when no
 	// answer comes (#1037), udp alone: absent, a poll's and the request
 	// rung's default (DefaultPollRetries) or a command's
-	// (DefaultCommandRetries). The endpoint's timeout bounds the whole
-	// exchange, each attempt an equal share of it.
+	// (DefaultCommandRetries). The endpoint's timeout bounds the sends,
+	// each attempt an equal share of it; an exchange holding a line that
+	// may be an earlier one's waits one more timeout.
 	Retries *int `json:"retries,omitempty"`
 	// Paginate is how an http poll's list answer pages (#2789): the engine
 	// walks every page in one poll and reads the function's records out of

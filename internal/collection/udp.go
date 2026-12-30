@@ -19,7 +19,8 @@ import (
 // The datagram primitive (#1037): an endpoint's udp socket. The line
 // protocol rides it as datagrams, one line each: an exchange sends the
 // request and takes the reply by its declared shape, a lost datagram is
-// re-sent within the one timeout, and a datagram from the component that
+// re-sent within the one timeout (an exchange holding a line that may be an
+// earlier one's waits one more), and a datagram from the component that
 // no exchange takes is offered to the endpoint's listeners. Each endpoint
 // binds its own local port (the driver's listen-port input, else one the
 // kernel picks) and its requests leave from it, so a reply and a push
