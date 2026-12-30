@@ -97,6 +97,11 @@ func TestACommandTypeCreatedBetweenBatchesSettlesOnTheNext(t *testing.T) {
 		t.Fatalf("issue: %v", err)
 	}
 
+	// Its run is reported, so the next reading may confirm it.
+	if _, err := conn.Exec(ctx, `update command set executed_at = now() where id = $1`, cmd.ID); err != nil {
+		t.Fatal(err)
+	}
+
 	land("b-2", "eco")
 	rec, err := gw.GetComponentCommand(ctx, comp.ID, cmd.ID, scope.Set{All: true})
 	if err != nil {

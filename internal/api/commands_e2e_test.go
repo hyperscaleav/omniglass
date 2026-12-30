@@ -60,22 +60,23 @@ func TestCommandIssueAPI(t *testing.T) {
 	defer srv.Close()
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 
-	// Issue set-input-now to hdmi2: the observed value already matches, so past the
-	// zero window it settles. The response carries the caused event id and the
-	// recorded status (#590), which round-trips the terminal outcome.
-	var settled struct {
+	// Issue set-input-now to hdmi2: the observed value already matches, but no
+	// outpost reported running it inside the zero window (#4348).
+	// The response carries the caused event id and the recorded status (#590),
+	// which round-trips the terminal outcome.
+	var matched struct {
 		CausedEventID int64  `json:"caused_event_id"`
 		Settlement    string `json:"settlement"`
 		Status        string `json:"status"`
 	}
 	json.Unmarshal(c.do(ownerTok, http.MethodPost, "/components/disp-1/commands:issue", map[string]any{
 		"command_type": "set-input-now", "value": "hdmi2",
-	}, http.StatusOK), &settled)
-	if settled.Settlement != "settled" || settled.CausedEventID == 0 {
-		t.Fatalf("issue to matching value: want settled with a caused event, got %+v", settled)
+	}, http.StatusOK), &matched)
+	if matched.Settlement != "failed" || matched.CausedEventID == 0 {
+		t.Fatalf("issue to matching value: want failed with a caused event, got %+v", matched)
 	}
-	if settled.Status != "settled" {
-		t.Fatalf("issue to matching value: want recorded status settled, got %q", settled.Status)
+	if matched.Status != "timed-out" {
+		t.Fatalf("issue to matching value: want recorded status timed-out, got %q", matched.Status)
 	}
 
 	// The caused event was recorded: a command-issued occurrence with origin caused.

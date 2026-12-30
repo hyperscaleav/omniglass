@@ -86,6 +86,7 @@ type waitedCommand struct {
 	DeliveredAt *string `json:"delivered_at"`
 	ExecutedAt  *string `json:"executed_at"`
 	SettledAt   *string `json:"settled_at"`
+	IssuedAt    string  `json:"issued_at"`
 	Issuer      string  `json:"issuer"`
 	Settlement  string  `json:"settlement"`
 }

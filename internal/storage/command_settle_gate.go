@@ -35,11 +35,12 @@ type settleGate struct {
 	Through json.RawMessage
 }
 
-func (g settleGate) empty() bool { return g.After == nil && len(bytes.TrimSpace(g.Through)) == 0 }
+func (g settleGate) through() bool { return len(bytes.TrimSpace(g.Through)) > 0 }
+func (g settleGate) empty() bool   { return g.After == nil && !g.through() }
 
-// reasonNeverRun is gatedVerdict's reason for a delayed command whose value
-// matches but that no outpost reported running; the settle-check words it by
-// how far the command got (timeoutReason).
+// reasonNeverRun is the reason for a command whose value matches but that no
+// outpost reported running; the settle-check words it by how far the command
+// got (timeoutReason).
 const reasonNeverRun = "the outpost never reported running it, so no read could confirm it"
 
 // gatedVerdict judges a gated command. Pure. confirmed is when the instance
@@ -58,7 +59,7 @@ func gatedVerdict(g settleGate, match bool, confirmed, ran *time.Time, throughSe
 		notBefore = *ran
 	}
 	isConfirmed := confirmed != nil && !confirmed.Before(notBefore) && (g.After == nil || ran != nil)
-	through := len(bytes.TrimSpace(g.Through)) > 0
+	through := g.through()
 	if match && isConfirmed && (!through || throughSeen) {
 		return SettlementSettled, ""
 	}
@@ -211,13 +212,14 @@ func paramProp(schema []byte, param string) json.RawMessage {
 	return s.Properties[param]
 }
 
-// commandGate loads what an issued command was stamped with, and when the
-// outpost reported running it.
-func commandGate(ctx context.Context, q querier, id int64) (issued time.Time, ran *time.Time, g settleGate, err error) {
-	if err := q.QueryRow(ctx, `select ts, executed_at, settle_after_seconds, settle_through from command where id = $1`, id).Scan(&issued, &ran, &g.After, &g.Through); err != nil {
-		return issued, nil, g, fmt.Errorf("storage: settle gate of command %d: %w", id, err)
+// commandGate loads what an issued command was stamped with, when the outpost
+// reported running it, and whether that outpost lists the commands it ran
+// with its readings.
+func commandGate(ctx context.Context, q querier, id int64) (issued time.Time, ran *time.Time, listed bool, g settleGate, err error) {
+	if err := q.QueryRow(ctx, `select ts, executed_at, run_listed_by is not null, settle_after_seconds, settle_through from command where id = $1`, id).Scan(&issued, &ran, &listed, &g.After, &g.Through); err != nil {
+		return issued, nil, false, g, fmt.Errorf("storage: settle gate of command %d: %w", id, err)
 	}
-	return issued, ran, g, nil
+	return issued, ran, listed, g, nil
 }
 
 // confirmingRowsSQL is the live table rows that confirm key at a component's

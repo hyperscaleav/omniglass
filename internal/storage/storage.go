@@ -1012,6 +1012,10 @@ type Gateway interface {
 	PendingOutpostCommands(ctx context.Context, name string) ([]CommandDelivery, error)
 	RecordCommandExecution(ctx context.Context, name string, commandID int64, execErr, reply string) error
 	RecordUnansweredExecution(ctx context.Context, name string, commandID int64, execErr, reply string) error
+	RecordListedExecution(ctx context.Context, name string, commandID int64, execErr, reply string, unanswered bool) error
+	// OpenCommandRuns is the commands an outpost ran whose settle window is
+	// still open, which it asks for once after it starts (#4335).
+	OpenCommandRuns(ctx context.Context, name string) ([]CommandRun, error)
 	// SweepCommandSettlements judges issued commands whose settle window has passed.
 	SweepCommandSettlements(ctx context.Context) error
 	// EnsureMachine and SetMachineToken are the trusted lane's

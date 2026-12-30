@@ -102,6 +102,18 @@ type CommandDelivery struct {
 	// change as short as a reboot's off is seen. Empty for a command with no
 	// target or no window, or whose window has closed.
 	Watch []CommandWatch
+	// SettleMs is how long a reading may still confirm the command, as the
+	// time left when the queue was read; zero for a command nothing observed
+	// settles. The outpost lists the command with its readings that long
+	// (#4335).
+	SettleMs int64
+}
+
+// CommandRun is a command an outpost ran that a reading may still confirm, and
+// for how long.
+type CommandRun struct {
+	ID       int64
+	SettleMs int64
 }
 
 // CommandWatch is one task a settle watch reads.
@@ -172,7 +184,7 @@ func commandCandidates(lower, components string, issuedOnly bool) string {
 		select distinct on (c.id)
 			c.id, c.ts, c.status, c.dispatched_at, c.first_dispatched_at, c.delivery_count, ct.name as command_type, c.params,
 			i.id as endpoint_id, i.transport, i.params as endpoint_params, d.spec,
-			ct.disruptive, ct.quiet_seconds, ct.hold_seconds, ct.disruptive_when,
+			ct.disruptive, ct.quiet_seconds, ct.hold_seconds, ct.disruptive_when, ct.settle_window_seconds,
 			c.component_id::text as target_id, coalesce(ct.power_outlet_param, '') as power_outlet_param,
 			coalesce(ct.value_param, '') as value_param, r.id is not null as managed, r.upstream_instance as managed_instance,
 			coalesce(rk.name, '') as managed_key, coalesce(` + commandTargetSQL + `, '') as target
@@ -264,7 +276,7 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 			(select pr.value from property pr where pr.command_id = k.id and pr.provenance = 'intended' order by pr.id desc limit 1),
 			(select m.value from metric_declared m where m.command_id = k.id order by m.id desc limit 1),
 			k.disruptive, k.quiet_seconds, k.hold_seconds, k.target_id, coalesce(k.outpost_id::text, ''), k.power_outlet_param, k.disruptive_when,
-			k.managed, coalesce(k.managed_instance, ''), k.managed_key, k.target, k.value_param
+			k.managed, coalesce(k.managed_instance, ''), k.managed_key, k.target, k.value_param, `+settleLeftSQL("k.ts", "k.settle_window_seconds")+`
 		from candidate k
 		where `+collectedBySQL("k.outpost_id", "k.transport", "$1")+`
 		  and (k.dispatched_at is null or k.dispatched_at < now() - interval '`+redeliverAfter+`')`, outpost)
@@ -293,13 +305,14 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		// port managedInstance.
 		managed                                         bool
 		managedInstance, managedKey, target, valueParam string
+		settleMs                                        int64
 	}
 	var pending []pendingRow
 	for rows.Next() {
 		var r pendingRow
 		if err := rows.Scan(&r.id, &r.commandType, &r.params, &r.endpointID, &r.transport, &r.endpointParams, &r.spec, &r.intendedProp, &r.intendedMetric,
 			&r.disruptive, &r.quiet, &r.hold, &r.targetID, &r.outpostID, &r.outletParam, &r.when,
-			&r.managed, &r.managedInstance, &r.managedKey, &r.target, &r.valueParam); err != nil {
+			&r.managed, &r.managedInstance, &r.managedKey, &r.target, &r.valueParam, &r.settleMs); err != nil {
 			return nil, fmt.Errorf("storage: scan pending command: %w", err)
 		}
 		pending = append(pending, r)
@@ -406,6 +419,9 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 			d.Line = frame
 		}
 		d.Watch = watches[r.id]
+		if len(r.intendedProp) > 0 || r.intendedMetric != nil {
+			d.SettleMs = r.settleMs
+		}
 		out = append(out, d)
 		// A command sent for another component is held by the server's own
 		// record too, since that component is often read by another outpost.
@@ -431,6 +447,38 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		}
 	}
 	return kept, nil
+}
+
+// settleLeftSQL is how much of a command's settle window is left, in
+// milliseconds and never below zero: a duration, never a timestamp an outpost
+// would compare to its own clock (#2912).
+func settleLeftSQL(issued, window string) string {
+	return `greatest(0, extract(epoch from (` + issued + ` + make_interval(secs => ` + window + `) - clock_timestamp())) * 1000)::bigint`
+}
+
+// OpenCommandRuns is the commands the outpost reported running, listing them
+// with its readings, that a reading may still confirm (#4335). An outpost keeps
+// what it ran in memory, so one that restarted asks for them and lists them
+// again: every reading it takes from then on is after those runs.
+func (p *PG) OpenCommandRuns(ctx context.Context, outpost string) ([]CommandRun, error) {
+	rows, err := p.pool.Query(ctx, `select c.id, `+settleLeftSQL("c.ts", "ct.settle_window_seconds")+`
+		from command c join command_type ct on ct.id = c.command_type_id
+		where c.status = 'issued' and c.executed_at is not null and c.run_listed_by = $1
+		  and c.ts + make_interval(secs => ct.settle_window_seconds) > now()
+		order by c.id`, outpost)
+	if err != nil {
+		return nil, fmt.Errorf("storage: open command runs of %q: %w", outpost, err)
+	}
+	defer rows.Close()
+	var out []CommandRun
+	for rows.Next() {
+		var r CommandRun
+		if err := rows.Scan(&r.ID, &r.SettleMs); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // commandValueParams is the param each of these command types takes its
@@ -615,7 +663,7 @@ func (p *PG) recordCommandLatency(ctx context.Context, tx pgx.Tx, id int64, m Pl
 // the command against its intent; a confirmation settles it; a reply that
 // fails the binding's reading, or an execution error, fails it at once.
 func (p *PG) RecordCommandExecution(ctx context.Context, outpost string, commandID int64, execErr, reply string) error {
-	return p.recordExecution(ctx, outpost, commandID, execErr, reply, false)
+	return p.recordExecution(ctx, outpost, commandID, execErr, reply, false, false)
 }
 
 // RecordUnansweredExecution is RecordCommandExecution for a command that went
@@ -624,10 +672,18 @@ func (p *PG) RecordCommandExecution(ctx context.Context, outpost string, command
 // and one that settles from its reply, have nothing else to decide them and
 // fail as with any execution error.
 func (p *PG) RecordUnansweredExecution(ctx context.Context, outpost string, commandID int64, execErr, reply string) error {
-	return p.recordExecution(ctx, outpost, commandID, execErr, reply, true)
+	return p.recordExecution(ctx, outpost, commandID, execErr, reply, true, false)
 }
 
-func (p *PG) recordExecution(ctx context.Context, outpost string, commandID int64, execErr, reply string, unanswered bool) error {
+// RecordListedExecution is RecordCommandExecution, or with unanswered set
+// RecordUnansweredExecution, for an outpost that sends with each reading the
+// ids of the commands it had run before it (#4335). A reading of its own that
+// leaves the command out then never confirms it.
+func (p *PG) RecordListedExecution(ctx context.Context, outpost string, commandID int64, execErr, reply string, unanswered bool) error {
+	return p.recordExecution(ctx, outpost, commandID, execErr, reply, unanswered, true)
+}
+
+func (p *PG) recordExecution(ctx context.Context, outpost string, commandID int64, execErr, reply string, unanswered, listed bool) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin record execution: %w", err)
@@ -638,13 +694,16 @@ func (p *PG) recordExecution(ctx context.Context, outpost string, commandID int6
 		latencyMS                                         *float64
 		executedAt                                        time.Time
 		platform                                          *string
+		issued                                            time.Time
+		window                                            int
+		confirmed                                         *time.Time
 	)
 	// The confining stamp first: a report the outpost had no standing to make
 	// is refused before anything about the endpoint (its secrets included)
 	// is read, and the mask below is the endpoint this stamp names, never a
 	// guess read before it.
 	err = tx.QueryRow(ctx, `
-		update command c set executed_at = now()
+		update command c set executed_at = now(), run_listed_by = case when $4 then $2 when $5 then '' end
 		where c.id = $1
 		  and c.executed_at is null
 		  and c.dispatched_endpoint_id is not null
@@ -656,8 +715,10 @@ func (p *PG) recordExecution(ctx context.Context, outpost string, commandID int6
 		returning c.owner_kind, coalesce(c.component_id, c.system_id, c.location_id, c.outpost_id)::text,
 			c.instance, (select name from command_type where id = c.command_type_id), c.dispatched_endpoint_id::text,
 			extract(epoch from c.executed_at - c.first_dispatched_at) * 1000, c.executed_at,
-			coalesce((select platform_component_id::text from outpost where name = $2), nullif($3, ''))`,
-		commandID, outpost, p.serverComponentIDFor(outpost)).Scan(&ownerKind, &arc, &instance, &commandType, &endpointID, &latencyMS, &executedAt, &platform)
+			coalesce((select platform_component_id::text from outpost where name = $2), nullif($3, '')),
+			c.ts, (select settle_window_seconds from command_type where id = c.command_type_id), c.confirmed_at`,
+		commandID, outpost, p.serverComponentIDFor(outpost), listed, unanswered).Scan(&ownerKind, &arc, &instance, &commandType, &endpointID, &latencyMS, &executedAt, &platform,
+		&issued, &window, &confirmed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrCommandNotDispatchedHere
 	}
@@ -697,14 +758,17 @@ func (p *PG) recordExecution(ctx context.Context, outpost string, commandID int6
 			}
 			o = &r
 		}
-		if o == nil {
-			return nil
-		}
-		o.reason = mask(o.reason)
 		now, err := dbNow(ctx, sp)
 		if err != nil {
 			return err
 		}
+		if o == nil {
+			// Nothing in the report decides it, so a reading does: one that
+			// listed the command and came first (#4335), or, from an outpost
+			// that sends no ids, what is observed already (#4348).
+			return p.settleOnReport(ctx, sp, commandID, ownerKind, arc, commandType, confirmed != nil && insideWindow(issued, window, now), confirmed, now)
+		}
+		o.reason = mask(o.reason)
 		return recordOutcome(ctx, sp, commandID, *o, now)
 	}()
 	if serr != nil {
@@ -730,6 +794,28 @@ func (p *PG) recordExecution(ctx context.Context, outpost string, commandID int6
 		return fmt.Errorf("storage: commit record execution: %w", err)
 	}
 	return nil
+}
+
+// settleOnReport judges a command its report leaves to a reading, now that it
+// is known to have run: settled on the reading that confirmed it before the
+// report arrived, else judged on what is observed.
+func (p *PG) settleOnReport(ctx context.Context, q txQuerier, commandID int64, ownerKind, arc, commandType string, confirmed bool, at *time.Time, now time.Time) error {
+	ct, err := scanCommandType(q.QueryRow(ctx, `select `+commandTypeCols+` from command_type where id = (select command_type_id from command where id = $1)`, commandID))
+	if err != nil {
+		return fmt.Errorf("storage: command type %s: %w", commandType, err)
+	}
+	if confirmed {
+		intended, err := p.commandIntendedValue(ctx, q, ct, commandID)
+		if err != nil || intended == nil {
+			return err
+		}
+		return recordOutcome(ctx, q, commandID, confirmedOutcome(intended.Value, *at), now)
+	}
+	pending, err := p.pendingCommands(ctx, q, `select c.id, `+commandSeriesSQL+` from command c where c.id = $1 and c.status = 'issued'`, commandID)
+	if err != nil {
+		return fmt.Errorf("storage: series of command %d: %w", commandID, err)
+	}
+	return p.judgeCommands(ctx, q, ct, ownerKind, arc, pending, now)
 }
 
 // withAbsence leads a failed run's reason with the instance's absence when no
@@ -788,7 +874,7 @@ func (p *PG) recordRenderFault(ctx context.Context, id int64, endpointID string,
 		delivered                        int
 		ownerKind, arc, instance, ofType string
 	)
-	err = tx.QueryRow(ctx, `update command c set executed_at = now(), exec_error = $2, dispatched_endpoint_id = $3
+	err = tx.QueryRow(ctx, `update command c set executed_at = now(), exec_error = $2, dispatched_endpoint_id = $3, run_listed_by = ''
 		where c.id = $1 and c.executed_at is null
 		returning c.delivery_count, c.owner_kind, coalesce(c.component_id, c.system_id, c.location_id, c.outpost_id)::text,
 			c.instance, (select name from command_type where id = c.command_type_id)`,

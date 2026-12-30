@@ -38,11 +38,10 @@ type IngestBatch struct {
 	Metrics     []MetricSampleWrite
 	Events      []EventWrite
 	Properties  []PropertySampleWrite
-	// CommandTargeted is the property type names some command type targets,
-	// as the caller last read them (CommandTargetedProperties), so the
-	// property lane need not read them in the batch's transaction (#1299).
-	// Nil reads them there. Read only, so a caller may share one set across
-	// batches.
+	// CommandTargeted is the property and metric type names some command type
+	// targets, as the caller last read them (CommandTargetedProperties), so the
+	// batch need not read them in its transaction (#1299). Nil reads them
+	// there. Read only, so a caller may share one set across batches.
 	CommandTargeted map[string]bool
 	// Unmatched is what the batch heard of records no relationship names
 	// (#1282), kept in the service's unmatched records in the batch's
@@ -368,6 +367,9 @@ func (p *PG) landBatch(ctx context.Context, b IngestBatch, isolate bool, drop ma
 		if err := recordTableReads(ctx, bt, tableReads(groups, res.Refused)); err != nil {
 			return err
 		}
+		if err := p.confirmOnBatch(ctx, bt, b.Outpost, groups, res.Refused); err != nil {
+			return err
+		}
 		if err := noteRecordsRead(ctx, bt, recordReads(groups, res.Refused)); err != nil {
 			return err
 		}
@@ -555,9 +557,6 @@ func stampEndpointsSeen(ctx context.Context, tx pgx.Tx, ids []string) error {
 func (p *PG) landIsolated(ctx context.Context, bt *batchTx, live []landGroup, res *LandResult) (coalesced int, err error) {
 	// Read once on the batch, so no savepoint reads them again.
 	if _, err := bt.clock(ctx); err != nil {
-		return 0, err
-	}
-	if _, err := commandTargetedProperties(ctx, bt); err != nil {
 		return 0, err
 	}
 	for _, g := range live {

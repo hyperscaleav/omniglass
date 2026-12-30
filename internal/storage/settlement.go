@@ -1,7 +1,6 @@
 package storage
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -275,19 +274,58 @@ func (p *PG) judgeCommands(ctx context.Context, q txQuerier, ct *CommandType, ow
 // commandVerdict judges one command on its observation: Settle, or, for a
 // command issued with a settle gate (#2891), gatedVerdict on the instance's
 // last complete-read confirmation and whether its through value was seen. A
-// reason is a timeout the gate names.
+// reason is a timeout it names.
+//
+// A verdict of settled stands only once the command is known to have run
+// (#4348), and only where its outpost cannot say which readings came after the
+// run (#4335): where it can, the reading itself settles the command as it
+// arrives (confirmCommands), and a value that merely matches proves nothing.
 func (p *PG) commandVerdict(ctx context.Context, q querier, ct *CommandType, ownerKind, arc string, pc pendingCommand,
 	intended, observed *CurrentValue, now time.Time) (Settlement, string, error) {
-	issued, ran, gate, err := commandGate(ctx, q, pc.id)
+	issued, ran, listed, gate, err := commandGate(ctx, q, pc.id)
 	if err != nil {
 		return "", "", err
 	}
-	if gate.empty() {
-		return Settle(intended, observed, ct.SettleWindowSeconds, now), "", nil
+	verdict, why := Settle(intended, observed, ct.SettleWindowSeconds, now), ""
+	if !gate.empty() {
+		if verdict, why, err = p.gateVerdict(ctx, q, ct, ownerKind, arc, pc, intended, observed, issued, ran, gate, now); err != nil {
+			return "", "", err
+		}
 	}
+	// A report that came too late is the reason, before what a gate missed.
+	late := why != "" && ran != nil && !insideWindow(issued, ct.SettleWindowSeconds, *ran)
+	if verdict == SettlementSettled || late {
+		verdict, why = provenVerdict(issued, ran, listed, ct.SettleWindowSeconds, now)
+	}
+	return verdict, why, nil
+}
+
+// provenVerdict is what a matching value makes of a command: settled only while
+// the window is open and once its run was reported by an outpost that cannot
+// say which readings came after it; else pending, and past the window a timeout
+// with the reason. What could settle it by then has: a reading and a report
+// each settle it as they arrive. Pure.
+func provenVerdict(issued time.Time, ran *time.Time, listed bool, window int, now time.Time) (Settlement, string) {
+	switch open := insideWindow(issued, window, now); {
+	case open && ran != nil && !listed:
+		return SettlementSettled, ""
+	case open:
+		return SettlementPending, ""
+	case ran == nil:
+		return SettlementFailed, reasonNeverRun
+	case !insideWindow(issued, window, *ran):
+		return SettlementFailed, fmt.Sprintf("the outpost reported running it only after its %s settle window closed", windowText(window))
+	}
+	return SettlementFailed, fmt.Sprintf("no reading taken after it ran showed the intended value within its %s settle window", windowText(window))
+}
+
+// gateVerdict is commandVerdict for a command issued with a settle gate.
+func (p *PG) gateVerdict(ctx context.Context, q querier, ct *CommandType, ownerKind, arc string, pc pendingCommand,
+	intended, observed *CurrentValue, issued time.Time, ran *time.Time, gate settleGate, now time.Time) (Settlement, string, error) {
 	instance, _ := observerSeries(pc.instance)
 	match := observed != nil && sameValue(observed.Value, intended.Value)
 	var confirmed *time.Time
+	var err error
 	if gate.After != nil {
 		if confirmed, err = confirmedAt(ctx, q, ownerKind, arc, instance, ct.TargetPropertyType+ct.TargetMetricType); err != nil {
 			return "", "", err
@@ -296,7 +334,7 @@ func (p *PG) commandVerdict(ctx context.Context, q querier, ct *CommandType, own
 		confirmed = &observed.TS
 	}
 	seen := false
-	if len(bytes.TrimSpace(gate.Through)) > 0 && ct.TargetPropertyType != "" {
+	if gate.through() && ct.TargetPropertyType != "" {
 		if seen, err = throughSeen(ctx, q, ct, ownerKind, arc, instance, gate.Through, pc.id); err != nil {
 			return "", "", err
 		}
@@ -494,56 +532,6 @@ func (p *PG) intendedSeries(ctx context.Context, q querier, ct *CommandType, own
 	return series, nil
 }
 
-// settleOnObservation runs when an observation of a property lands: every
-// issued command whose type targets that property, on that owner, and whose
-// series is the observation's instance or none at all (an owner-level intent
-// judged on every instance, ADR-0456), is judged. The second way a command
-// settles (ADR-0141).
-func (p *PG) settleOnObservation(ctx context.Context, q txQuerier, ownerKind, arc, propertyKey, instance string, now time.Time) error {
-	col, err := ownerColumn(ownerKind)
-	if err != nil {
-		return err
-	}
-	rows, err := q.Query(ctx, `select distinct ct.name from command_type ct
-		join property_type pt on pt.id = ct.target_property_type_id
-		where pt.name = $1`, propertyKey)
-	if err != nil {
-		return fmt.Errorf("storage: command types targeting %s: %w", propertyKey, err)
-	}
-	var types []string
-	for rows.Next() {
-		var n string
-		if err := rows.Scan(&n); err != nil {
-			rows.Close()
-			return err
-		}
-		types = append(types, n)
-	}
-	rows.Close()
-	for _, name := range types {
-		ct, err := scanCommandType(q.QueryRow(ctx, `select `+commandTypeCols+` from `+refRows("command_type", name)+` command_type where `+catalogRefCol(name)+` = $1`, name))
-		if err != nil {
-			return fmt.Errorf("storage: command type %s: %w", name, err)
-		}
-		// The series settleCheck judges a command on: the observation's
-		// instance reaches a command on that series and every owner-level
-		// one, and never a command on another series.
-		sql := fmt.Sprintf(`select c.id, `+commandSeriesSQL+` from command c
-			where c.status = 'issued' and c.owner_kind = $1 and c.%s = $2 and c.command_type_id = $3
-			  and (`+commandSeriesSQL+` in ($4::text, '') or ($4::text = '' and `+commandSeriesSQL+` like '@%%')
-				or (c.relationship_id is not null and c.instance = $4::text))
-			order by c.id`, col)
-		pending, err := p.pendingCommands(ctx, q, sql, ownerKind, arc, ct.ID, instance)
-		if err != nil {
-			return fmt.Errorf("storage: commands awaiting %s: %w", propertyKey, err)
-		}
-		if err := p.judgeCommands(ctx, q, ct, ownerKind, arc, pending, now); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // SweepCommandSettlements judges every issued command whose window has
 // passed, so a command nothing else settles reaches timed-out (or failed)
 // without waiting for another command or read: a settleable command past its
@@ -557,9 +545,9 @@ func (p *PG) SweepCommandSettlements(ctx context.Context) error {
 		from command c join command_type ct on ct.id = c.command_type_id
 		where c.status = 'issued' and (c.ts < now() - case when `+commandOpensIntendedSQL+`
 			then make_interval(secs => ct.settle_window_seconds) else interval '`+deliveryTTL+`' end
-			-- A delayed command (#2891) settles on a complete read's
-			-- confirmation, which writes no property row to wake it, so it
-			-- is judged each sweep once its delay has passed.
+			-- A delayed command (#2891) read by an outpost that sends no
+			-- ids of the commands it ran is judged each sweep once its
+			-- delay has passed.
 			or (c.settle_after_seconds is not null and c.ts < now() - make_interval(secs => c.settle_after_seconds)))`)
 	if err != nil {
 		return fmt.Errorf("storage: sweep settlements: %w", err)
@@ -612,8 +600,8 @@ func (p *PG) sweepSeries(ctx context.Context, ownerKind, arc, commandType, insta
 	return tx.Commit(ctx)
 }
 
-// commandTargetedProperties is the set of property types some command type
-// targets: the observations settlement has to look at. A batch that carries
+// commandTargetedProperties is the set of property and metric types some
+// command type targets: the observations settlement has to look at. A batch that carries
 // the set (IngestBatch.CommandTargeted, #1299) answers from it.
 func commandTargetedProperties(ctx context.Context, q querier) (map[string]bool, error) {
 	if b, ok := q.(*batchTx); ok && b.targeted != nil {

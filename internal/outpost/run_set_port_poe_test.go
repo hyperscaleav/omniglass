@@ -130,7 +130,6 @@ func TestSetPortPoeCycleSettlesAfterOffThenOn(t *testing.T) {
 	s.waitForAt("switch-1", "poe-state", "ge2", is("on"), "ge2 on, as the switch starts")
 
 	cmd := s.issue(t, "ge2", "cycle")
-	issued := time.Now()
 	sawOff := false
 	for deadline := time.Now().Add(patience(45 * time.Second)); cmd.Status != "settled"; {
 		if time.Now().After(deadline) || cmd.Status == "failed" || cmd.Status == "timed-out" {
@@ -145,7 +144,20 @@ func TestSetPortPoeCycleSettlesAfterOffThenOn(t *testing.T) {
 	if !sawOff {
 		t.Error("the simulated ge2 was never seen off during the cycle")
 	}
-	if since := time.Since(issued); since < 10*time.Second {
+	// The command's own times, both the database's: this process's clock starts
+	// only once the issue has answered.
+	issued, err := time.Parse(time.RFC3339Nano, cmd.IssuedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cmd.SettledAt == nil {
+		t.Fatalf("a settled command with no settled_at: %+v", cmd)
+	}
+	settled, err := time.Parse(time.RFC3339Nano, *cmd.SettledAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if since := settled.Sub(issued); since < 10*time.Second {
 		t.Errorf("the cycle settled %v after issue, before its 10 s settle delay", since)
 	}
 	if got := fmt.Sprint(sw.ReadPath("status.ports.1.poe")); got != "on" {
