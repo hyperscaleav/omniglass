@@ -305,14 +305,23 @@ func TestPushLoopPushesOnItsCredentialAndLogsNoToken(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	d.StopPush()
-	logMu.Lock()
-	defer logMu.Unlock()
-	if !strings.Contains(logged.String(), "push") {
-		t.Errorf("a rejected push logged nothing:\n%s", logged.String())
+	// The server holds the push before the loop has read the answer, and a
+	// push cancelled by the stop is not logged. So wait for the line first.
+	log := func() string {
+		logMu.Lock()
+		defer logMu.Unlock()
+		return logged.String()
 	}
-	if strings.Contains(logged.String(), "never-in-a-log") {
-		t.Errorf("the log carries the token:\n%s", logged.String())
+	deadline = time.Now().Add(5 * time.Second)
+	for !strings.Contains(log(), "sim: push failed") {
+		if time.Now().After(deadline) {
+			t.Fatalf("a rejected push logged nothing:\n%s", log())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	d.StopPush()
+	if strings.Contains(log(), "never-in-a-log") {
+		t.Errorf("the log carries the token:\n%s", log())
 	}
 }
 

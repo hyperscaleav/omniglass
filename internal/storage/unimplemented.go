@@ -126,7 +126,7 @@ func (UnimplementedGateway) RenameGroup(context.Context, string, string, string,
 	return nil, nil
 }
 func (UnimplementedGateway) DeleteGroup(context.Context, string, string, scope.Set) error { return nil }
-func (UnimplementedGateway) AddGroupMember(context.Context, string, string, string, scope.Set) error {
+func (UnimplementedGateway) AddGroupMember(context.Context, string, string, string, scope.Set, RoleCover) error {
 	return nil
 }
 func (UnimplementedGateway) RemoveGroupMember(context.Context, string, string, string, scope.Set) error {
@@ -150,7 +150,7 @@ func (UnimplementedGateway) ListGroupGrants(context.Context, string, scope.Set) 
 func (UnimplementedGateway) ListGroupIdPMappings(context.Context, string, scope.Set) ([]GroupIdPMapping, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) CreateGroupIdPMapping(context.Context, string, string, string, string, scope.Set) (*GroupIdPMapping, error) {
+func (UnimplementedGateway) CreateGroupIdPMapping(context.Context, string, string, string, string, scope.Set, RoleCover) (*GroupIdPMapping, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) DeleteGroupIdPMapping(context.Context, string, string, string, scope.Set) error {

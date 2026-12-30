@@ -1,3 +1,5 @@
+import { SYSTEM_EVENT_RULES_KEY } from "../lib/system_event_rules";
+import { revalidated } from "../lib/read";
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import Rules from "./Rules";
@@ -11,6 +13,7 @@ import { pickInPicker } from "../components/ui/Picker.testkit";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { reply, serve, type Req, type Server } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
+import { held } from "../testing/slow_save";
 
 // The Event rules page serves both tiers (#3329, architect ruling), as Calc
 // rules does: a system event rule, an evaluation over a standard's slots, is a
@@ -345,3 +348,150 @@ describe("saving a system event rule (#4182)", () => {
   });
 });
 
+
+describe("a system event rule's edit drawer while the rules are read again (#4239)", () => {
+  async function openEdit() {
+    await mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture");
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByText("Save rule"));
+  }
+  const label = () => screen.getByPlaceholderText("No picture on the display") as HTMLInputElement;
+  const reread = async (next: SystemEventRule) => {
+    current.set("/system-event-rules", { system_event_rules: [next, ...rules.slice(1)] });
+    await revalidated(SYSTEM_EVENT_RULES_KEY);
+    await current.settle();
+  };
+
+  it("keeps what was typed, and Save sends it alone", async () => {
+    await openEdit();
+    const input = label();
+    fireEvent.input(input, { target: { value: "Blank screen" } });
+    await reread(rule({ firing: 7, description: "changed elsewhere" }));
+    expect(label().value).toBe("Blank screen");
+    expect(label()).toBe(input);
+    calls = [];
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
+    expect(calls.find((c) => c.method === "PATCH")!.body).toEqual({ label: "Blank screen" });
+  });
+
+  it("does not undo another person's addition when a rule is unticked and ticked again", async () => {
+    const other = (name: string, label: string) => rule({ id: uuidFor(`ser-${name}`), name, label, explains: [] });
+    const list = [rule({ explains: ["idle-room", "dark-room"] }), other("dark-room", "Dark room"), other("idle-room", "Idle room"), other("loud-room", "Loud room")];
+    await mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture", list);
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByText("Save rule"));
+    const box = () => screen.getByRole("checkbox", { name: /Idle room/ }) as HTMLInputElement;
+    fireEvent.click(box());
+    fireEvent.click(box());
+    current.set("/system-event-rules", { system_event_rules: [rule({ explains: ["dark-room", "idle-room", "loud-room"] }), ...list.slice(1)] });
+    await revalidated(SYSTEM_EVENT_RULES_KEY);
+    await current.settle();
+    fireEvent.input(label(), { target: { value: "Blank screen" } });
+    calls = [];
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
+    expect(calls.find((c) => c.method === "PATCH")!.body).toEqual({ label: "Blank screen" });
+  });
+
+  it("keeps what was typed while the save ran, when the rename is then refused", async () => {
+    await openEdit();
+    const h = held();
+    current.set("PATCH /system-event-rules/{namespace}/{name}", () => rule({ label: "Blank screen" }));
+    current.set("POST /system-event-rules/{namespace}/{name}:rename", h.route);
+    fireEvent.input(label(), { target: { value: "Blank screen" } });
+    fireEvent.input(screen.getByPlaceholderText("no-picture-main-display"), { target: { value: "taken" } });
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    const criteria = () => screen.getByPlaceholderText('slot.display["power-state"] == "on"') as HTMLTextAreaElement;
+    fireEvent.input(criteria(), { target: { value: "typed while saving" } });
+    await waitFor(() => expect(h.answer).toBeDefined());
+    h.answer(reply({ title: "Conflict", status: 409, detail: "a rule already has that name" }, 409));
+    expect(await screen.findByText(/already has that name/)).toBeTruthy();
+    expect(criteria().value).toBe("typed while saving");
+  });
+
+  it("shows what is stored after a space typed after the criteria", async () => {
+    await openEdit();
+    const criteria = () => screen.getByPlaceholderText('slot.display["power-state"] == "on"') as HTMLTextAreaElement;
+    fireEvent.input(criteria(), { target: { value: `${criteria().value}\n ` } });
+    await reread(rule({ fire_criteria: { expr: "theirs == 1" } }));
+    expect(criteria().value).toBe("theirs == 1");
+    fireEvent.input(label(), { target: { value: "Blank screen" } });
+    calls = [];
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
+    expect(calls.find((c) => c.method === "PATCH")!.body).toEqual({ label: "Blank screen" });
+  });
+
+  // A save sends both criteria together, so a preview asks about them as that
+  // save would leave them, with no read in between.
+  const banded = (over: Partial<SystemEventRule> = {}) => rule({ fire_criteria: { expr: "was == 1" }, clear_criteria: { expr: "was == 2" }, ...over });
+  async function previewAfter(box: string, typed: string, theirs: Partial<SystemEventRule> | "refused" | "deleted") {
+    await mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture", [banded(), ...rules.slice(1)]);
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByText("Save rule"));
+    const form = screen.getByText("Save rule").closest("form") ?? (screen.getByDisplayValue(box).closest("form") as HTMLFormElement);
+    fireEvent.input(screen.getByDisplayValue(box), { target: { value: typed } });
+    if (theirs === "refused") current.set("/system-event-rules", () => reply({ title: "Unavailable", status: 503, detail: "the rules are away" }, 503));
+    else current.set("/system-event-rules", { system_event_rules: theirs === "deleted" ? rules.slice(1) : [banded(theirs), ...rules.slice(1)] });
+    calls = [];
+    const section = within(form as HTMLElement).getByRole("region", { name: "Preview" });
+    fireEvent.click(within(section).getByRole("button", { name: "Preview" }));
+    await current.settle();
+    return { sent: calls.filter((c) => c.path.endsWith(":preview")).map((c) => c.body), section };
+  }
+  const both = (fire: string, clear: string) => ({ name: "no-picture", fire_criteria: { expr: fire }, clear_criteria: { expr: clear } });
+
+  it("previews the clear a save would store when someone else changed it", async () => {
+    const { sent } = await previewAfter("was == 1", "mine == 1", { clear_criteria: { expr: "theirs == 3" } });
+    expect(sent).toEqual([both("mine == 1", "was == 2")]);
+  });
+
+  it("previews the fire criteria a save would store when someone else changed them", async () => {
+    const { sent } = await previewAfter("was == 2", "mine == 2", { fire_criteria: { expr: "theirs == 3" } });
+    expect(sent).toEqual([both("was == 1", "mine == 2")]);
+  });
+
+  it("previews only the changed side when nobody else changed the rule, so a system's override is used", async () => {
+    const { sent } = await previewAfter("was == 1", "mine == 1", {});
+    expect(sent).toEqual([{ name: "no-picture", fire_criteria: { expr: "mine == 1" } }]);
+  });
+
+  it("says the rule could not be read, and shows no preview", async () => {
+    const { sent, section } = await previewAfter("was == 1", "mine == 1", "refused");
+    expect(sent).toEqual([]);
+    expect(within(section).getByRole("alert").textContent).toContain("the rules are away");
+  });
+
+  it("says the rule was deleted when a preview finds it gone", async () => {
+    const { sent, section } = await previewAfter("was == 1", "mine == 1", "deleted");
+    expect(sent).toEqual([]);
+    expect(within(section).getByRole("alert").textContent).toBe("This rule was deleted.");
+  });
+
+  it("sends no PATCH for a rename alone", async () => {
+    await openEdit();
+    fireEvent.input(screen.getByPlaceholderText("no-picture-main-display"), { target: { value: "no-picture-2" } });
+    calls = [];
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
+    expect(calls.filter((c) => c.method === "PATCH")).toEqual([]);
+  });
+
+  it("saves to the new name after someone else renames the rule", async () => {
+    await openEdit();
+    fireEvent.input(label(), { target: { value: "Blank screen" } });
+    await reread(rule({ name: "no-picture-2" }));
+    calls = [];
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
+    expect(JSON.stringify(calls.find((c) => c.method === "PATCH"))).toContain("/system-event-rules/local/no-picture-2");
+    expect(calls.some((c) => c.method === "POST" && JSON.stringify(c).includes(":rename"))).toBe(false);
+  });
+
+  it("shows new server data when nothing was typed", async () => {
+    await openEdit();
+    await reread(rule({ label: "Renamed elsewhere" }));
+    await waitFor(() => expect(label().value).toBe("Renamed elsewhere"));
+  });
+});

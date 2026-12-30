@@ -5,7 +5,7 @@ import type { Cursor } from "../lib/cursor";
 import { cursorText, snapCursor, stepCursor, laneTransitions } from "../lib/plot_cursor";
 import { stateFill } from "../lib/state_palette";
 import type { ValueSpan } from "../lib/timeline_lanes";
-import { shareOverTime, trendBuckets, type EnvelopePoint } from "../lib/trends";
+import { shareOverTime, stackBands, trendBuckets, type EnvelopePoint } from "../lib/trends";
 import { formatValue, valueWords } from "../lib/value_format";
 import type { ColorOf } from "./TelemetryTrend";
 import { createSizeWatch } from "../lib/size_watch";
@@ -222,7 +222,7 @@ export default function DrawerPlot(p: {
                 <g data-testid="plot-span" data-value={s.value}>
                   <rect x={x(s.from) + 0.5} y="0" width={wd()} height={plotH()} rx="2" style={{ fill: fill(s.value) }} />
                   <Show when={wd() > s.value.length * 6 + 8}>
-                    <text x={x(s.from) + 5} y={plotH() / 2 + 3.5} font-size="10" class="fill-base-content" pointer-events="none">{s.value}</text>
+                    <text x={x(s.from) + 5} y={plotH() / 2 + 3.5} font-size="10" class="og-lane-label fill-base-content" pointer-events="none">{s.value}</text>
                   </Show>
                 </g>
               );
@@ -236,15 +236,13 @@ export default function DrawerPlot(p: {
           <g data-testid="plot-all">
             <For each={share()}>
               {(b) => {
-                let acc = 0;
+                const bands = stackBands(b.counts.map(([, k]) => k), b.total, ALL_H);
                 return (
                   <For each={b.counts}>
-                    {([v, k]) => {
-                      const y0 = (acc / b.total) * ALL_H;
-                      acc += k;
+                    {([v], i) => (
                       // Half a pixel over the next bucket: adjacent buckets leave no seam.
-                      return <rect x={x(b.t0)} y={y0} width={Math.max(x(b.t1) - x(b.t0), 0.5) + 0.5} height={(k / b.total) * ALL_H} style={{ fill: fill(v) }} />;
-                    }}
+                      <rect x={x(b.t0)} y={bands[i()].y} width={Math.max(x(b.t1) - x(b.t0), 0.5) + 0.5} height={bands[i()].h} style={{ fill: fill(v) }} />
+                    )}
                   </For>
                 );
               }}

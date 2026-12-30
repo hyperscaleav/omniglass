@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -15,7 +14,9 @@ import (
 // members inherit, so an admin assigns access to a team once instead of per user.
 // Group management is all-scope admin work, gated by user_group; granting to
 // a group reuses the user_grant capability and the same escalation
-// cover-check as a direct grant. Inheritance itself lives in the storage grant
+// cover-check as a direct grant. Putting anyone in a group, by adding a member or
+// mapping a provider group, hands them its grants, so it takes that same check
+// against every grant the group carries. Inheritance itself lives in the storage grant
 // loader (a member's group grants are unioned into its grants), so nothing here
 // resolves scope: the gateway does that from the loaded grants.
 
@@ -275,12 +276,13 @@ func registerUserGroupRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Path:          "/user-groups/{group}/members",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Add a member to a group",
-		Description:   "Adds a user to a group; its members inherit the group's grants. The membership is local: a member an identity provider's groups brought (idp) becomes local, so it no longer follows the provider. Gated by user_group:update (all-scope). Idempotent. Under an agent token or the agent ceiling, refused (403) when the group's grants exceed the caller's bounded permissions, since membership is a grant by another route.",
+		Description:   "Adds a user to a group; its members inherit the group's grants. The membership is local: a member an identity provider's groups brought (idp) becomes local, so it no longer follows the provider. Gated by user_group:update (all-scope). Idempotent. Refused (403) when any of the group's grants gives rights you do not hold from grants over everything, exactly as for granting its roles directly.",
 	}, "user_group", "update"), func(ctx context.Context, in *addMemberInput) (*struct{}, error) {
-		if err := a.groupMemberCoverOK(ctx, gw, in.Group); err != nil {
+		cover, err := a.grantCover(ctx)
+		if err != nil {
 			return nil, err
 		}
-		if err := gw.AddGroupMember(ctx, actorID(ctx), in.Group, in.Body.UserID, a.scopeFor(ctx, "user_group", "update")); err != nil {
+		if err := gw.AddGroupMember(ctx, actorID(ctx), in.Group, in.Body.UserID, a.scopeFor(ctx, "user_group", "update"), cover.coversAll); err != nil {
 			return nil, mapUserErr(err)
 		}
 		return nil, nil
@@ -382,12 +384,13 @@ func registerUserGroupRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Path:          "/user-groups/{group}/idp-mappings",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Map an identity provider group to a group",
-		Description:   "Maps a value of the identity provider's groups claim to this group, so a person whose token carries it becomes an idp member at their next sign-in and inherits the group's grants. The issuer defaults to the configured provider's; with none configured and none given it is a 422. Refused (409) when the group carries an owner grant at any scope, since no provider group may reach an owner, and when the group already maps the value. Gated by user_group:update (all-scope). Under an agent token or the agent ceiling, refused (403) when the group's grants exceed the caller's bounded permissions, as adding a member is.",
+		Description:   "Maps a value of the identity provider's groups claim to this group, so a person whose token carries it becomes an idp member at their next sign-in and inherits the group's grants. The issuer defaults to the configured provider's; with none configured and none given it is a 422. Refused (409) when the group carries an owner grant at any scope, since no provider group may reach an owner, and when the group already maps the value. Gated by user_group:update (all-scope). Refused (403) when any of the group's grants gives rights you do not hold from grants over everything, as adding a member is; this is checked before the 409.",
 	}, "user_group", "update"), func(ctx context.Context, in *createGroupMappingInput) (*groupMappingOutput, error) {
-		if err := a.groupMemberCoverOK(ctx, gw, in.Group); err != nil {
+		cover, err := a.grantCover(ctx)
+		if err != nil {
 			return nil, err
 		}
-		m, err := gw.CreateGroupIdPMapping(ctx, actorID(ctx), in.Group, in.Body.Issuer, in.Body.ClaimValue, a.scopeFor(ctx, "user_group", "update"))
+		m, err := gw.CreateGroupIdPMapping(ctx, actorID(ctx), in.Group, in.Body.Issuer, in.Body.ClaimValue, a.scopeFor(ctx, "user_group", "update"), cover.coversAll)
 		if err != nil {
 			return nil, mapGroupMappingErr(err)
 		}
@@ -407,37 +410,6 @@ func registerUserGroupRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		}
 		return nil, nil
 	})
-}
-
-// groupMemberCoverOK refuses a request bounded by an agent token or the agent
-// ceiling (#1179) from adding a member to a group whose grants exceed its own
-// bounded permissions: membership confers the group's grants, so it is a grant
-// by another route. An unconstrained caller is unchanged. A non-nil error is
-// already an HTTP error.
-func (a *authenticator) groupMemberCoverOK(ctx context.Context, gw storage.Gateway, group string) error {
-	if !constrained(ctx) {
-		return nil
-	}
-	actor, ok := userFrom(ctx)
-	if !ok {
-		return huma.Error401Unauthorized("unauthenticated")
-	}
-	idx, err := a.roleIndex(ctx)
-	if err != nil {
-		return huma.Error500InternalServerError("add member failed")
-	}
-	grants, err := gw.ListGroupGrants(ctx, group, scope.Set{All: true})
-	if err != nil {
-		return mapUserErr(err)
-	}
-	roles := make([]string, 0, len(grants))
-	for _, g := range grants {
-		roles = append(roles, g.Role)
-	}
-	if !allScopePerms(ctx, idx, actor).Covers(idx.Flatten(roles)) {
-		return huma.Error403Forbidden("cannot add a member to a group whose grants exceed yours")
-	}
-	return nil
 }
 
 // mapGroupMappingErr maps the identity provider group mapping errors, then

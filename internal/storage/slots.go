@@ -152,6 +152,9 @@ type SystemSlotSpec struct {
 	// caller that predates the mask gets. A NON-NIL empty set is a caller
 	// naming no fields, and writes nothing.
 	Write updatemask.Fields
+	// MustExist refuses a write of a slot the owner does not declare
+	// (ErrSlotNotFound) instead of declaring it (#4208).
+	MustExist bool
 }
 
 // Populated is the spec's implied mask: the fields it carries a non-empty
@@ -700,6 +703,7 @@ func (p *PG) AssignSlotWith(ctx context.Context, actorID, systemName, slotName, 
 	// Staffing binds, and so moves the component's cascade (ownersMoved),
 	// taking rule rows and calc marks that can cross a batch's locks: retried
 	// whole on a deadlock abort, as AddMember is (#3329).
+	ctx = placeRightsGiven(ctx, read, action, componentRead, componentAction)
 	_, err := retryDeadlock(ctx, func() (struct{}, error) {
 		return struct{}{}, p.assignSlotOnce(ctx, actorID, systemName, slotName, componentName, opts, read, action, componentRead, componentAction)
 	})
@@ -871,10 +875,17 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 	// foreign key shares the system's row, which a label cascade holding the
 	// lock waits for (#1214).
 	if !service {
-		if err := lockMemberWrite(ctx, tx, component.ID); err != nil {
+		if err := lockMemberPlace(ctx, tx, component.ID); err != nil {
+			return err
+		}
+		watch, err := watchPlaces(ctx, tx, componentTable, component.ID)
+		if err != nil {
 			return err
 		}
 		if membershipID, err = addMemberTx(ctx, tx, sys.ID, component.ID); err != nil {
+			return err
+		}
+		if err := watch.gained(ctx, tx); err != nil {
 			return err
 		}
 		// That implicit bind is a label write path exactly as an explicit AddMember

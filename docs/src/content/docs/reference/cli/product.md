@@ -169,6 +169,28 @@ Example:
 omniglass product metric list boreal-edge-55
 ```
 
+#### `omniglass product metric patch`
+
+Change part of a declared metric on a product
+
+```
+omniglass product metric patch <id> <metric> [flags]
+```
+
+Changes only the fields the body carries (or that update_mask names) on a line a custom product already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official products are read-only (422). Gated by product:update. product:update counts only from a grant over the whole install.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--default-value` | string | (none) | The contract default, validated against the data_type; name default_value in update_mask with no value here to clear it |
+| `--required` | bool | `false` | Whether an instance must carry it |
+| `--update-mask` | string | (none) | Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here to write it even when the body leaves it empty, which clears it; send ["*"] to replace both (a JSON array) |
+
+Example:
+
+```sh
+omniglass product metric patch boreal-edge-55 <metric>
+```
+
 #### `omniglass product metric update`
 
 Declare a metric on a product
@@ -224,6 +246,28 @@ Example:
 
 ```sh
 omniglass product property list boreal-edge-55
+```
+
+#### `omniglass product property patch`
+
+Change part of a declared property on a product
+
+```
+omniglass product property patch <id> <property> [flags]
+```
+
+Changes only the fields the body carries (or that update_mask names) on a line a custom product already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official products are read-only (422). Gated by product:update. product:update counts only from a grant over the whole install.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--default-value` | string | (none) | The contract default, validated against the data_type; name default_value in update_mask with no value here to clear it |
+| `--required` | bool | `false` | Whether an instance must carry it |
+| `--update-mask` | string | (none) | Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here to write it even when the body leaves it empty, which clears it; send ["*"] to replace both (a JSON array) |
+
+Example:
+
+```sh
+omniglass product property patch boreal-edge-55 <property>
 ```
 
 #### `omniglass product property update`

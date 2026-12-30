@@ -52,7 +52,9 @@ Paths are derivable, not special-cased:
 - **A rename and a move are their own verbs**, never `PATCH` fields. `:rename` breaks every reference
   someone stored outside Omniglass, and `:move` changes what scope a row falls under, so each is an act
   a grant can withhold on its own
-  ([ADR-0088](/developer/architecture/decisions/adr-0088/)).
+  ([ADR-0088](/developer/architecture/decisions/adr-0088/)). Every write that changes where a row sits
+  also asks one rule, in the storage layer: the caller must already hold every right the move would
+  give them ([what a move needs](/concepts/access/identity-access/#what-a-move-needs)).
   A component's, system's, location's or user group's `:rename` takes `validate_only`, as the batch
   creates do: it runs every check the rename runs and writes nothing, so a form checks a typed name in
   the rename's own permission and scopes. The collection's `:checkName` serves a create form only.
@@ -148,6 +150,17 @@ A nullable string keeps the older three-state convention instead: omitted leaves
 value sets it. A nullable object always clears through the mask, since `{}` is a value and a decoded
 `null` looks like an omitted key
 ([ADR-0106](/developer/architecture/decisions/adr-0106/)).
+
+The console saves an edit with the fields the person changed, so a page that was opened earlier does
+not write back what someone else has changed since. Two routes help it do that:
+
+- A contract line (a property or metric on a product, standard or location type) has a `PUT` that
+  writes the whole line, and a `PATCH` that changes part of it. The `PATCH` never declares a line, so
+  one withdrawn meanwhile is a 404.
+- A slot's `PATCH` declares the slot when it is not there. Send `allow_missing: false` to only revise,
+  so a slot withdrawn meanwhile is a 404.
+
+Two people changing the same field still write one over the other.
 
 ## Errors: one problem+json shape
 

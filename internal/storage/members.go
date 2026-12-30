@@ -89,6 +89,7 @@ func (p *PG) AddMember(ctx context.Context, actorID, systemName, componentName s
 	// It moves the component's cascade (ownersMoved), taking rule rows and
 	// calc marks that can cross a batch's locks: retried whole on a deadlock
 	// abort, as DeleteComponent is (#3329).
+	ctx = placeRightsGiven(ctx, read, action, componentRead, componentAction)
 	_, err := retryDeadlock(ctx, func() (struct{}, error) {
 		return struct{}{}, p.addMemberOnce(ctx, actorID, systemName, componentName, read, action, componentRead, componentAction)
 	})
@@ -109,7 +110,7 @@ func (p *PG) addMemberOnce(ctx context.Context, actorID, systemName, componentNa
 	// The label lock before the insert, not at the cascade below: the insert's
 	// foreign key shares the system's row, and a label cascade holding the lock
 	// waits for that row FOR UPDATE (#1214).
-	if err := lockMemberWrite(ctx, tx, componentID); err != nil {
+	if err := lockMemberPlace(ctx, tx, componentID); err != nil {
 		return err
 	}
 	// The before-image is read under the component's membership lock (which
@@ -118,7 +119,14 @@ func (p *PG) addMemberOnce(ctx context.Context, actorID, systemName, componentNa
 	if err != nil {
 		return err
 	}
+	watch, err := watchPlaces(ctx, tx, componentTable, componentID)
+	if err != nil {
+		return err
+	}
 	if _, err := addMemberTx(ctx, tx, systemID, componentID); err != nil {
+		return err
+	}
+	if err := watch.gained(ctx, tx); err != nil {
 		return err
 	}
 	// A component's label can read its PRIMARY system's type (#685), and the
@@ -230,6 +238,7 @@ func (p *PG) RemoveMember(ctx context.Context, actorID, systemName, componentNam
 	// It moves the component's cascade (ownersMoved), taking rule rows and
 	// calc marks that can cross a batch's locks: retried whole on a deadlock
 	// abort, as DeleteComponent is (#3329).
+	ctx = placeRightsGiven(ctx, read, action, componentRead, componentAction)
 	_, err := retryDeadlock(ctx, func() (struct{}, error) {
 		return struct{}{}, p.removeMemberOnce(ctx, actorID, systemName, componentName, read, action, componentRead, componentAction)
 	})
@@ -250,7 +259,7 @@ func (p *PG) removeMemberOnce(ctx context.Context, actorID, systemName, componen
 	if err := refusePlatformMembership(ctx, tx, systemID, componentID); err != nil {
 		return err
 	}
-	if err := lockMemberWrite(ctx, tx, componentID); err != nil {
+	if err := lockMemberPlace(ctx, tx, componentID); err != nil {
 		return err
 	}
 	before, err := memberImage(ctx, tx, systemID, componentID, systemName, componentName)
@@ -268,6 +277,10 @@ func (p *PG) removeMemberOnce(ctx context.Context, actorID, systemName, componen
 	if staffing > 0 {
 		return ErrMemberOccupied
 	}
+	watch, err := watchPlaces(ctx, tx, componentTable, componentID)
+	if err != nil {
+		return err
+	}
 	tag, err := tx.Exec(ctx, `delete from membership_relationship
 		where downstream_system_id = $1::uuid
 		  and upstream_component_id = $2::uuid`,
@@ -283,6 +296,9 @@ func (p *PG) removeMemberOnce(ctx context.Context, actorID, systemName, componen
 	// the first membership its default: a component with one system never carries
 	// an unanswered question.
 	if err := promoteSolePrimary(ctx, tx, componentID); err != nil {
+		return err
+	}
+	if err := watch.gained(ctx, tx); err != nil {
 		return err
 	}
 	// Unbinding moves the primary twice over: away from the system just
@@ -367,6 +383,16 @@ func lockMemberWrite(ctx context.Context, q txQuerier, componentID string) error
 	return lockMemberComponent(ctx, q, componentID)
 }
 
+// lockMemberPlace is lockMemberWrite, then the placement lock, for a write that
+// can change the component's primary system: a component with no location of
+// its own sits where that system does, so the write is a move (#4446).
+func lockMemberPlace(ctx context.Context, q txQuerier, componentID string) error {
+	if err := lockMemberWrite(ctx, q, componentID); err != nil {
+		return err
+	}
+	return lockPlacementWrite(ctx, q)
+}
+
 // promoteSolePrimary makes a component's only remaining membership its default,
 // when losing one left it without a default and with nothing to choose between.
 // Takes the component's id directly (see addMemberTx).
@@ -421,6 +447,14 @@ func (p *PG) releaseSystemMembers(ctx context.Context, tx pgx.Tx, systemID strin
 			return err
 		}
 	}
+	// A member left with one other system falls to it, and sits where it does.
+	if err := lockPlacementWrite(ctx, tx); err != nil {
+		return err
+	}
+	watch, err := watchPlaces(ctx, tx, componentTable, ids...)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `delete from slot_fill where system_id = $1::uuid`, systemID); err != nil {
 		return fmt.Errorf("storage: release system fills: %w", err)
 	}
@@ -431,6 +465,9 @@ func (p *PG) releaseSystemMembers(ctx context.Context, tx pgx.Tx, systemID strin
 		if err := promoteSolePrimary(ctx, tx, id); err != nil {
 			return err
 		}
+	}
+	if err := watch.gained(ctx, tx); err != nil {
+		return err
 	}
 	// One recompute over the whole released set, not one per component: a
 	// system can hold a room's worth of them, and the restamp is the same
@@ -470,6 +507,7 @@ func (p *PG) SetPrimaryMember(ctx context.Context, actorID, systemName, componen
 	// It moves the component's cascade (ownersMoved), taking rule rows and
 	// calc marks that can cross a batch's locks: retried whole on a deadlock
 	// abort, as DeleteComponent is (#3329).
+	ctx = placeRightsGiven(ctx, read, action, componentRead, componentAction)
 	_, err := retryDeadlock(ctx, func() (struct{}, error) {
 		return struct{}{}, p.setPrimaryMemberOnce(ctx, actorID, systemName, componentName, read, action, componentRead, componentAction)
 	})
@@ -487,10 +525,14 @@ func (p *PG) setPrimaryMemberOnce(ctx context.Context, actorID, systemName, comp
 	if err != nil {
 		return err
 	}
-	if err := lockMemberWrite(ctx, tx, componentID); err != nil {
+	if err := lockMemberPlace(ctx, tx, componentID); err != nil {
 		return err
 	}
 	before, err := memberImage(ctx, tx, systemID, componentID, systemName, componentName)
+	if err != nil {
+		return err
+	}
+	watch, err := watchPlaces(ctx, tx, componentTable, componentID)
 	if err != nil {
 		return err
 	}
@@ -513,6 +555,9 @@ func (p *PG) setPrimaryMemberOnce(ctx context.Context, actorID, systemName, comp
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrMemberNotFound
+	}
+	if err := watch.gained(ctx, tx); err != nil {
+		return err
 	}
 	// Re-defaulting is the purest case of the membership write path: nothing
 	// about the component or its systems changed except WHICH one answers a

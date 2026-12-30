@@ -39,7 +39,9 @@ function Message(p: { text: string }): JSX.Element {
   );
 }
 
-export default function OccurrenceRow(p: { o: Occurrence; showSource?: boolean }): JSX.Element {
+// wraps puts the message on a line of its own where the row's container is
+// narrow (#1832): the fixed columns would leave it no width.
+export default function OccurrenceRow(p: { o: Occurrence; showSource?: boolean; wraps?: boolean }): JSX.Element {
   const [open, setOpen] = createSignal(false);
   // Each row owns its timeline toggle: a rule's fire and clear events carry the
   // same alarm, and opening one opens only that row.
@@ -70,10 +72,10 @@ export default function OccurrenceRow(p: { o: Occurrence; showSource?: boolean }
   });
   return (
     <li data-testid="occurrence-row" data-kind={p.o.kind} class="flex min-w-0 flex-col gap-1.5 px-3 py-1.5">
-      <div class="flex min-w-0 items-center gap-2">
+      <div class={["flex min-w-0 items-center gap-2", { "@max-2xl:flex-wrap": p.wraps }]}>
         <button
           type="button"
-          class="grid min-w-0 flex-1 cursor-pointer items-center gap-x-3 text-left"
+          class={["grid min-w-0 flex-1 cursor-pointer items-center gap-x-3 text-left", { "@max-2xl:flex @max-2xl:basis-full @max-2xl:flex-wrap": p.wraps }]}
           style={{ "grid-template-columns": columns() }}
           aria-expanded={open() ? "true" : "false"}
           aria-controls={detailId}
@@ -82,9 +84,9 @@ export default function OccurrenceRow(p: { o: Occurrence; showSource?: boolean }
           <span data-testid="occurrence-time" class="text-[11px] text-faint"><Time iso={p.o.ts} /></span>
           <Tooltip as="span" data-testid="occurrence-badge" content={p.o.badge} class={`badge badge-sm min-w-0 max-w-full justify-self-start font-data text-[10px] ${muted() ? "badge-ghost text-faint" : p.o.badgeClass}`}><span class="truncate">{p.o.badge}</span></Tooltip>
           <Show when={p.showSource}>
-            <Tooltip as="span" data-testid="occurrence-source" class="truncate font-data text-[11px] text-muted" content={p.o.owner ?? p.o.source}>{p.o.owner ?? p.o.source}</Tooltip>
+            <Tooltip as="span" data-testid="occurrence-source" class="min-w-0 truncate font-data text-[11px] text-muted" content={p.o.owner ?? p.o.source}>{p.o.owner ?? p.o.source}</Tooltip>
           </Show>
-          <Tooltip as="span" class="min-w-0 truncate text-sm text-base-content/80" content={p.o.message} data-testid="occurrence-message">
+          <Tooltip as="span" class={`min-w-0 truncate text-sm text-base-content/80 ${p.wraps ? "@max-2xl:basis-full" : ""}`} content={p.o.message} data-testid="occurrence-message">
             <Show when={p.o.kind === "log" && p.o.facility}>
               <span data-testid="occurrence-facility" class="mr-2 font-data text-[11px] text-faint">{p.o.facility}</span>
             </Show>
@@ -93,7 +95,7 @@ export default function OccurrenceRow(p: { o: Occurrence; showSource?: boolean }
         </button>
         {/* A rule's event names the rule and carries the alarm it moved (#951):
             beside the row's button, never inside it. */}
-        <Show when={p.o.rule}>{(r) => <RuleLink name={r().name} id={r().id} />}</Show>
+        <Show when={p.o.rule}>{(r) => <RuleLink name={r().name} id={r().id} noId={r().noId} />}</Show>
         {/* Where it came from (#2864): the driver and listener or poll that
             caught it, and the managing component when fanned. A rule's event is named by
             its RuleLink above, so the mark would say it twice. */}
@@ -102,7 +104,7 @@ export default function OccurrenceRow(p: { o: Occurrence; showSource?: boolean }
         <Show when={p.o.alarm}>{(a) => timelines.button(a().id, p.o.message)}</Show>
       </div>
       <Show when={open()}>
-        <div id={detailId} data-testid="occurrence-detail" class="flex min-w-0 flex-col gap-1.5 pl-[4.5rem] text-[12px]">
+        <div id={detailId} data-testid="occurrence-detail" class={["flex min-w-0 flex-col gap-1.5 pl-[4.5rem] text-[12px]", { "@max-2xl:pl-0": p.wraps }]}>
           <p class="whitespace-pre-wrap text-sm text-base-content/85 [overflow-wrap:anywhere]">{p.o.message}</p>
           <ValueOriginLine origin={p.o.valueOrigin} />
           <Show when={facts().length}>

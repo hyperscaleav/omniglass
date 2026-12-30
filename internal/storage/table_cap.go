@@ -178,7 +178,7 @@ func lockInstanceCaps(ctx context.Context, q txQuerier, groups []landGroup) erro
 // capped is the group with the refused rows of its read left out, its
 // table read counting them, and, when the refusal changed, the fault.
 func (g landGroup) capped(c tableCap) landGroup {
-	read := &TableReadWrite{Refused: len(c.refused), RefusedDigest: refusedDigest(c.refused)}
+	read := &TableReadWrite{ReadAt: g.TableRead.ReadAt, Refused: len(c.refused), RefusedDigest: refusedDigest(c.refused)}
 	if len(c.refused) == 0 {
 		read.Instances = g.TableRead.Instances
 		g.TableRead = read

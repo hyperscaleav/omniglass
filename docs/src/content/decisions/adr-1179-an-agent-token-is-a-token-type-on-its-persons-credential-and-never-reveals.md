@@ -37,6 +37,8 @@ refs: [1179, 1162, 1175, 1166]
      what it hands over. Under an agent token or the ceiling that check uses the constrained set, not
      the person's grants, so an agent cannot give a principal it controls a capability it is itself
      denied. Adding a group member gains that check only for a constrained caller.
+     **Amended (#4445):** adding a group member, or mapping a provider group, takes that check for every
+     caller, by the rule in [ADR-0013](/developer/architecture/decisions/adr-0013/).
   6. **Audit.** `authn` puts the agent name on the request context; the Storage Gateway's audit
      writer stores it in `audit_log.agent` beside the person as actor. The MCP dispatch needed no
      change: it relays the caller's bearer to the route, where `authn` marks it like any other call.

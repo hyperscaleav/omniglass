@@ -41,6 +41,7 @@ const table: Table = {
   "/roles": { roles: [{ id: uuidFor("sl-op"), name: "operator", permissions: [] }], permission_universe: [] },
   "/tags": { tags: [tag] },
   "/locations": { locations: [] },
+  "/location-types": { location_types: [] },
   "/systems": { systems: [] },
   "/components": { components: [] },
 };

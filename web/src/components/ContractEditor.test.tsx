@@ -1,5 +1,6 @@
+import { revalidated } from "../lib/read";
 import { describe, it, expect } from "vitest";
-import { render, fireEvent, waitFor, cleanup } from "../testing/render";
+import { render, fireEvent, waitFor, cleanup, within } from "../testing/render";
 import ContractEditor from "./ContractEditor";
 import { type ClassifierKind, type ClassifierProperty } from "../lib/classifier_properties";
 import { type ClassifierMetric } from "../lib/classifier_metrics";
@@ -105,10 +106,10 @@ describe("ContractEditor on a standard", () => {
     expect(calls()[0].body).toEqual({ required: false, default_value: true }); // coerced to bool
   });
 
-  it("edits a line in place, PUTting the revised default", async () => {
-    const put = "PUT /standards/{namespace}/{id}/properties/{property_namespace}/{property}";
+  it("edits a line in place, PATCHing only the revised default", async () => {
+    const patch = "PATCH /standards/{namespace}/{id}/properties/{property_namespace}/{property}";
     const { getByLabelText, server } = await mount("standard", {
-      over: { [put]: reply({ property_type_name: "display_count", property_type_id: "display_count-id", default_value: 3, required: false }) },
+      over: { [patch]: reply({ property_type_name: "display_count", property_type_id: "display_count-id", default_value: 3, required: false }) },
     });
     fireEvent.click(getByLabelText("Edit display_count"));
     const input = getByLabelText("Default for display_count") as HTMLInputElement;
@@ -116,9 +117,9 @@ describe("ContractEditor on a standard", () => {
     fireEvent.input(input, { target: { value: "3" } });
     fireEvent.click(getByLabelText("Save display_count"));
 
-    const calls = () => server.callsTo("PUT", `${base("standard")}/properties/builtin/display_count`);
+    const calls = () => server.callsTo("PATCH", `${base("standard")}/properties/builtin/display_count`);
     await waitFor(() => expect(calls()).toHaveLength(1));
-    expect(calls()[0].body).toEqual({ required: false, default_value: 3 });
+    expect(calls()[0].body).toEqual({ update_mask: ["default_value"], default_value: 3 });
   });
 
   it("withdraws a line after confirmation, calling DELETE", async () => {
@@ -377,5 +378,339 @@ describe("ContractEditor drafts die with the edit session", () => {
     await Promise.resolve();
     expect(queryByLabelText("Default for seat_count")).toBeNull();
     expect((getByLabelText("Property to declare") as HTMLSelectElement).value).toBe("");
+  });
+});
+
+// Two people have the standard open (#4208). This page is the older one, so what
+// it sends is all it may write.
+describe("ContractEditor saves only what changed", () => {
+  const PATCH = "PATCH /standards/{namespace}/{id}/properties/{property_namespace}/{property}";
+  const line = { property_type_name: "display_count", property_type_id: "display_count-id", default_value: 2, required: false };
+  const path = `${base("standard")}/properties/builtin/display_count`;
+
+  async function open(answer: (n: number) => unknown = () => line) {
+    let n = 0;
+    const r = await mount("standard", { over: { [PATCH]: () => answer(++n) } });
+    fireEvent.click(r.getByLabelText("Edit display_count"));
+    const calls = () => r.server.callsTo("PATCH", path);
+    const save = () => r.getByLabelText("Save display_count") as HTMLButtonElement;
+    const type = (v: string) => fireEvent.input(r.getByLabelText("Default for display_count"), { target: { value: v } });
+    const require = () => fireEvent.click(within(save().parentElement as HTMLElement).getByRole("checkbox"));
+    return { ...r, calls, save, type, require };
+  }
+
+  it("sends required alone, not the default the page opened with", async () => {
+    const r = await open();
+    r.require();
+    fireEvent.click(r.save());
+    await waitFor(() => expect(r.calls()).toHaveLength(1));
+    expect(r.calls()[0].body).toEqual({ update_mask: ["required"], required: true });
+  });
+
+  it("clears the default by naming it with no value", async () => {
+    const r = await open();
+    r.type("");
+    fireEvent.click(r.save());
+    await waitFor(() => expect(r.calls()).toHaveLength(1));
+    expect(r.calls()[0].body).toEqual({ update_mask: ["default_value"] });
+  });
+
+  it("sends nothing, and closes, when nothing changed", async () => {
+    const r = await open();
+    fireEvent.click(r.save());
+    await waitFor(() => expect(r.queryByLabelText("Save display_count")).toBeNull());
+    expect(r.calls()).toHaveLength(0);
+  });
+
+  it("sends the same change again after a refusal, and no more", async () => {
+    const r = await open((n) => (n === 1 ? reply({ status: 409, detail: "standard property not found" }, 409) : line));
+    r.type("9");
+    fireEvent.click(r.save());
+    await waitFor(() => expect(r.getByRole("alert").textContent).toBe("standard property not found"));
+    fireEvent.click(r.save());
+    await waitFor(() => expect(r.calls()).toHaveLength(2));
+    expect(r.calls()[1].body).toEqual(r.calls()[0].body);
+  });
+
+  it("keeps what is typed during a save, and sends only that next", async () => {
+    let land!: () => void;
+    const gate = new Promise<void>((done) => (land = done));
+    const r = await open((n) => (n === 1 ? gate.then(() => line) : line));
+    r.type("9");
+    fireEvent.click(r.save());
+    await waitFor(() => expect(r.calls()).toHaveLength(1));
+    r.require();
+    land();
+    await waitFor(() => expect(r.save().getAttribute("aria-disabled")).toBeNull());
+    fireEvent.click(r.save());
+    await waitFor(() => expect(r.calls()).toHaveLength(2));
+    expect(r.calls()[1].body).toEqual({ update_mask: ["required"], required: true });
+  });
+
+  it("leaves another line's form open when an earlier save lands", async () => {
+    let land!: () => void;
+    const gate = new Promise<void>((done) => (land = done));
+    const r = await open(() => gate.then(() => line));
+    r.type("9");
+    fireEvent.click(r.save());
+    await waitFor(() => expect(r.calls()).toHaveLength(1));
+    fireEvent.click(r.getByLabelText("Cancel"));
+    fireEvent.click(r.getByLabelText("Edit seat_count"));
+    land();
+    await r.server.settle();
+    expect(r.getByLabelText("Save seat_count")).toBeTruthy();
+  });
+});
+
+// The same rule for a contract line (#4208).
+describe("ContractEditor knows what its own save wrote", () => {
+  const PATCH = "PATCH /standards/{namespace}/{id}/properties/{property_namespace}/{property}";
+  const LIST = "/standards/{namespace}/{id}/properties";
+  const written = { ...contract[1], default_value: 9 };
+  const path = `${base("standard")}/properties/builtin/display_count`;
+  const reReads = {
+    "is slow": () => new Promise<never>(() => {}),
+    "fails": () => reply({ status: 500, detail: "down" }, 500),
+  };
+
+  const echo = (req: { body: unknown }) => ({ ...written, ...(req.body as object) });
+
+  async function setUp(again: () => unknown, answer: (req: { body: unknown }) => unknown = echo) {
+    let reads = 0;
+    const r = await mount("standard", { over: { [LIST]: () => (++reads === 1 ? { properties: contract } : again()), [PATCH]: answer } });
+    const edit = () => r.getByLabelText("Edit display_count") as HTMLButtonElement;
+    const input = () => r.getByLabelText("Default for display_count") as HTMLInputElement;
+    const save = (v: string) => {
+      fireEvent.input(input(), { target: { value: v } });
+      fireEvent.click(r.getByLabelText("Save display_count"));
+    };
+    return { ...r, edit, input, save, calls: () => r.server.callsTo("PATCH", path) };
+  }
+
+  for (const [how, again] of Object.entries(reReads)) {
+    it(`sends the old default put back when the re-read ${how}`, async () => {
+      const r = await setUp(again);
+      fireEvent.click(r.edit());
+      r.save("9");
+      await waitFor(() => expect(r.queryByLabelText("Save display_count")).toBeNull());
+      fireEvent.click(r.edit());
+      expect(r.input().value).toBe("9");
+      r.save("2");
+      await waitFor(() => expect(r.calls()).toHaveLength(2));
+      expect(r.calls()[1].body).toEqual({ update_mask: ["default_value"], default_value: 2 });
+      await waitFor(() => expect(r.queryByLabelText("Save display_count")).toBeNull());
+      fireEvent.click(r.edit());
+      expect(r.input().value).toBe("2");
+    });
+  }
+
+  it("does not open a form on a line whose save is still out", async () => {
+    let land!: () => void;
+    const gate = new Promise<void>((done) => (land = done));
+    const r = await setUp(() => new Promise<never>(() => {}), () => gate.then(() => written));
+    fireEvent.click(r.edit());
+    r.save("9");
+    fireEvent.click(r.getByLabelText("Cancel"));
+    expect(r.edit().getAttribute("aria-disabled")).toBe("true");
+    land();
+    await waitFor(() => expect(r.edit().getAttribute("aria-disabled")).toBeNull());
+    fireEvent.click(r.edit());
+    expect(r.input().value).toBe("9");
+  });
+
+  it("reads the lines again when the line is not found, and still says why", async () => {
+    const r = await setUp(() => ({ properties: [contract[0]] }), () => reply({ status: 404, detail: "standard property not found" }, 404));
+    fireEvent.click(r.edit());
+    r.save("9");
+    await waitFor(() => expect(r.queryByText("display_count")).toBeNull());
+    expect(r.getByRole("alert").textContent).toBe("display_count: standard property not found. What you typed was not saved.");
+  });
+});
+
+describe("ContractEditor closes a line that is gone", () => {
+  const LIST = "/standards/{namespace}/{id}/properties";
+  const PATCH = "PATCH /standards/{namespace}/{id}/properties/{property_namespace}/{property}";
+  const DEL = "DELETE /standards/{namespace}/{id}/properties/{property_namespace}/{property}";
+  const without = [contract[0]];
+  const back = [contract[0], { ...contract[1], default_value: 7 }];
+
+  async function setUp() {
+    answerConfirms(true);
+    let now: ClassifierProperty[] = contract;
+    const r = await mount("standard", {
+      over: {
+        [LIST]: () => ({ properties: now }),
+        [PATCH]: () => reply({ status: 404, detail: "standard property not found" }, 404),
+        [DEL]: () => reply(null, 204),
+      },
+    });
+    const type = (v: string) => fireEvent.input(r.getByLabelText("Default for display_count"), { target: { value: v } });
+    const readAgain = async (lines: ClassifierProperty[]) => {
+      now = lines;
+      fireEvent.click(r.getByLabelText("Withdraw seat_count"));
+      await r.server.settle();
+    };
+    return { ...r, type, readAgain, lines: (next: ClassifierProperty[]) => (now = next) };
+  }
+
+  it("stays closed when a line that was not found is declared again, naming it once", async () => {
+    const r = await setUp();
+    fireEvent.click(r.getByLabelText("Edit display_count"));
+    r.type("9");
+    r.lines(without);
+    fireEvent.click(r.getByLabelText("Save display_count"));
+    await waitFor(() => expect(r.queryByText("display_count")).toBeNull());
+    expect(r.getByRole("alert").textContent).toBe("display_count: standard property not found. What you typed was not saved.");
+    await r.readAgain(back);
+    await waitFor(() => expect(r.getByLabelText("Edit display_count")).toBeTruthy());
+    expect(r.queryByLabelText("Save display_count")).toBeNull();
+    expect(r.queryByRole("alert")).toBeNull();
+  });
+
+  it("closes the form, and says so, when a read shows the open line is gone", async () => {
+    const r = await setUp();
+    fireEvent.click(r.getByLabelText("Edit display_count"));
+    r.type("9");
+    await r.readAgain(without);
+    await waitFor(() => expect(r.getByRole("alert").textContent).toBe("display_count: this line was removed. What you typed was not saved."));
+    await r.readAgain(back);
+    await waitFor(() => expect(r.getByLabelText("Edit display_count")).toBeTruthy());
+    expect(r.queryByLabelText("Save display_count")).toBeNull();
+  });
+
+  it("says nothing when the person withdraws the line they are editing", async () => {
+    answerConfirms(true);
+    let now: ClassifierProperty[] = contract;
+    const r = await mount("standard", {
+      over: {
+        [LIST]: () => ({ properties: now }),
+        [DEL]: () => ((now = without), reply(null, 204)),
+      },
+    });
+    fireEvent.click(r.getByLabelText("Edit display_count"));
+    fireEvent.input(r.getByLabelText("Default for display_count"), { target: { value: "9" } });
+    fireEvent.click(r.getByLabelText("Withdraw display_count"));
+    await waitFor(() => expect(r.queryByText("display_count")).toBeNull());
+    await r.server.settle();
+    expect(r.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("ContractEditor: what the gone-row message may claim", () => {
+  const gate = () => {
+    let answer!: (v: unknown) => void;
+    const held = new Promise<unknown>((r) => (answer = r));
+    return { held, answer };
+  };
+  async function setUp(routes: { patch?: () => unknown; del?: () => unknown }) {
+    answerConfirms(true);
+    let now: ClassifierProperty[] = contract;
+    const r = await mount("standard", {
+      over: {
+        "/standards/{namespace}/{id}/properties": () => ({ properties: now }),
+        ...(routes.patch && { "PATCH /standards/{namespace}/{id}/properties/{property_namespace}/{property}": routes.patch }),
+        ...(routes.del && { "DELETE /standards/{namespace}/{id}/properties/{property_namespace}/{property}": routes.del }),
+      },
+    });
+    const type = () => {
+      fireEvent.click(r.getByLabelText("Edit display_count"));
+      fireEvent.input(r.getByLabelText("Default for display_count"), { target: { value: "9" } });
+    };
+    return {
+      ...r,
+      drop: () => (now = [contract[0]]),
+      typeAndSave: () => (type(), fireEvent.click(r.getByLabelText("Save display_count"))),
+      typeAndWithdraw: () => (type(), fireEvent.click(r.getByLabelText("Withdraw display_count"))),
+    };
+  }
+  const removed = "display_count: this line was removed.";
+  const unsaved = `${removed} What you typed was not saved.`;
+
+  it("says nothing while the person's own withdraw is out, whatever is read", async () => {
+    const del = gate();
+    const r = await setUp({ del: () => del.held });
+    r.typeAndWithdraw();
+    r.drop();
+    await revalidated();
+    await r.server.settle();
+    expect(r.queryByRole("alert")).toBeNull();
+    del.answer(reply(null, 204));
+    await r.server.settle();
+    expect(r.queryByRole("alert")).toBeNull();
+  });
+
+  it("says it after all when that withdraw fails and the row is gone", async () => {
+    const del = gate();
+    const r = await setUp({ del: () => del.held });
+    r.typeAndWithdraw();
+    r.drop();
+    await revalidated();
+    await r.server.settle();
+    del.answer(reply({ status: 404, detail: "not found" }, 404));
+    await waitFor(() => expect(r.getByText(unsaved)).toBeTruthy());
+  });
+
+  it("says only that the row was removed while its save is out", async () => {
+    const save = gate();
+    const r = await setUp({ patch: () => save.held });
+    r.typeAndSave();
+    r.drop();
+    await revalidated();
+    await waitFor(() => expect(r.getByRole("alert").textContent).toBe(removed));
+    // Answered, so the row is not left saving for the next test.
+    save.answer(reply({ status: 404, detail: "not found" }, 404));
+    await r.server.settle();
+  });
+
+  it.each([
+    ["got no answer", true],
+    ["is still out", false],
+  ])("says newer typing was not saved when the save %s", async (_, answered) => {
+    const save = gate();
+    const r = await setUp({ patch: () => (answered ? reply({ status: 504, detail: "gateway timeout" }, 504) : save.held) });
+    r.typeAndSave();
+    await r.server.settle();
+    fireEvent.input(r.getByLabelText("Default for display_count"), { target: { value: "8" } });
+    r.drop();
+    await revalidated();
+    await waitFor(() => expect(r.getByText(unsaved)).toBeTruthy());
+    save.answer(reply({ status: 404, detail: "not found" }, 404));
+    await r.server.settle();
+  });
+
+  it("says only that the row was removed when its save got no answer", async () => {
+    const r = await setUp({ patch: () => reply({ status: 504, detail: "gateway timeout" }, 504) });
+    r.typeAndSave();
+    await r.server.settle();
+    r.drop();
+    await revalidated();
+    await waitFor(() => expect(r.queryByLabelText("Default for display_count")).toBeNull());
+    expect(r.getByText(removed)).toBeTruthy();
+    expect(r.queryByText(unsaved)).toBeNull();
+  });
+});
+
+// Two namespaces may declare one name, so a line is told apart by more than it.
+describe("ContractEditor with two lines of one name", () => {
+  it("still says the open one was removed while the other's withdraw is out", async () => {
+    answerConfirms(true);
+    const theirs = { ...contract[1], property_type_id: "local-display_count-id" };
+    const rows = [...catalog.map((c) => (c.name === "display_count" ? { ...c, id: "display_count-id" } : c)), { ...catalog[1], id: "local-display_count-id", namespace: "local", official: false }];
+    let now: ClassifierProperty[] = [contract[1], theirs];
+    const DEL = "DELETE /standards/{namespace}/{id}/properties/{property_namespace}/{property}";
+    let release!: (v: unknown) => void;
+    const held = new Promise<unknown>((r) => (release = r));
+    const r = await mount("standard", {
+      over: { "/standards/{namespace}/{id}/properties": () => ({ properties: now }), "/properties": { properties: rows }, [DEL]: () => held },
+    });
+    fireEvent.click(r.getAllByLabelText("Edit display_count")[1]);
+    fireEvent.input(r.getByLabelText("Default for display_count"), { target: { value: "9" } });
+    fireEvent.click(r.getAllByLabelText("Withdraw display_count")[0]);
+    await r.server.settle();
+    now = [contract[1]];
+    await revalidated();
+    await waitFor(() => expect(r.getByRole("alert").textContent).toBe("display_count: this line was removed. What you typed was not saved."));
+    release(reply(null, 204));
+    await r.server.settle();
   });
 });

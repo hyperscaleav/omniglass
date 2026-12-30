@@ -310,6 +310,9 @@ func (a *authenticator) authn(ctx huma.Context, next func(huma.Context)) {
 	if agentCeiling(pr, channel) && !a.enforceAgentPolicy(ctx, c.Context(), pr.ID, roleIDs) {
 		return
 	}
+	c = huma.WithContext(c, storage.WithPlaceRights(c.Context(), sync.OnceValues(func() (scope.Rights, error) {
+		return scope.RightsOf(scopeGrants(pr), idx, a.registeredPerms()), nil
+	})))
 	c = huma.WithValue(c, permsCtxKey, constrainPerms(idx.Flatten(roleIDs), idx, pr.Agent, agentCeiling(pr, channel)))
 	c = huma.WithValue(c, sessionHashCtxKey, sessHash)
 	c = huma.WithValue(c, credentialCtxKey, cred)
@@ -811,6 +814,13 @@ func (a *authenticator) scopeFor(ctx context.Context, resource, action string, t
 	if err != nil {
 		return scope.Set{}
 	}
+	return scope.Resolve(scopeGrants(pr), idx, resource, action, tier...)
+}
+
+// scopeGrants is a person's grants as the scope resolver takes them. A move
+// compares these alone, never an agent's narrower permissions: what the move
+// leaves within reach is the person's, and lasts past the request.
+func scopeGrants(pr *storage.User) []scope.Grant {
 	grants := make([]scope.Grant, 0, len(pr.Grants))
 	for _, g := range pr.Grants {
 		sg := scope.Grant{Role: g.Role, ScopeKind: g.ScopeKind, ScopeOp: g.ScopeOp}
@@ -819,7 +829,7 @@ func (a *authenticator) scopeFor(ctx context.Context, resource, action string, t
 		}
 		grants = append(grants, sg)
 	}
-	return scope.Resolve(grants, idx, resource, action, tier...)
+	return grants
 }
 
 func bearerToken(header string) (string, bool) {

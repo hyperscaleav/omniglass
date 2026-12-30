@@ -59,6 +59,12 @@ type setProductPropertyInput struct {
 	}
 }
 
+type patchProductPropertyInput struct {
+	ID       string `path:"id" doc:"The product, by name or uuid" example:"boreal-edge-55"`
+	Property string `path:"property" doc:"The property name"`
+	Body     contractPatchBody
+}
+
 // registerProductPropertyRoutes wires the product's declared-property contract,
 // a sub-collection of the product catalog and gated with it: the read rides the
 // product:read viewer floor, the writes sit at product:update / product:delete.
@@ -104,6 +110,29 @@ func registerProductPropertyRoutes(api huma.API, a *authenticator, gw storage.Ga
 			return nil, mapProductPropertyErr(err)
 		}
 		return &productPropertyOutput{Body: toProductPropertyBody(pp)}, nil
+	})
+
+	huma.Register(api, a.gated(huma.Operation{
+		OperationID: "patch-product-property",
+		Method:      http.MethodPatch,
+		Path:        "/products/{namespace}/{id}/properties/{property_namespace}/{property}",
+		Summary:     "Change part of a declared property on a product",
+		Description: "Changes only the fields the body carries (or that update_mask names) on a line a custom product already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official products are read-only (422). Gated by product:update.",
+	}, "product", "update"), func(ctx context.Context, in *patchProductPropertyInput) (*productPropertyOutput, error) {
+		patch, def, required, err := contractPatch(in.Body)
+		if err != nil {
+			return nil, err
+		}
+		line, err := gw.SetProductProperty(ctx, actorID(ctx), in.ID, storage.ProductPropertySpec{
+			PropertyTypeName: in.Property,
+			DefaultValue:     def,
+			Required:         required,
+			Patch:            patch,
+		})
+		if err != nil {
+			return nil, mapProductPropertyErr(err)
+		}
+		return &productPropertyOutput{Body: toProductPropertyBody(line)}, nil
 	})
 
 	huma.Register(api, a.gated(removes(removalHard, huma.Operation{

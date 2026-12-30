@@ -1326,6 +1326,7 @@ func resolveLocationTypeID(ctx context.Context, q querier, ref *string) (*string
 // resolves its variables to, so it evaluates them again as a variable write
 // does (ownersMoved, #3255), retried whole on a deadlock abort.
 func (p *PG) MoveLocation(ctx context.Context, actorID, name string, move LocationMove, read, action scope.Set) (*Location, error) {
+	ctx = placeRightsGiven(ctx, read, action)
 	return retryDeadlock(ctx, func() (*Location, error) {
 		return p.moveLocationOnce(ctx, actorID, name, move, read, action)
 	})
@@ -1411,6 +1412,10 @@ func (p *PG) moveLocationOnce(ctx context.Context, actorID, name string, move Lo
 	if err != nil {
 		return nil, err
 	}
+	watch, err := watchPlaces(ctx, tx, locationTable, before.ID)
+	if err != nil {
+		return nil, err
+	}
 	after, err := scanLocation(tx.QueryRow(ctx, `
 		update location set
 			parent_id = $2,
@@ -1452,6 +1457,9 @@ func (p *PG) moveLocationOnce(ctx context.Context, actorID, name string, move Lo
 	if err := guardMatchedMove(ctx, tx, matchedBefore, matchedAfter, func() ([]string, []string, error) {
 		return placedUnder(ctx, tx, after.ID)
 	}, move.Match); err != nil {
+		return nil, err
+	}
+	if err := watch.gained(ctx, tx); err != nil {
 		return nil, err
 	}
 	if err := p.guardMovedSecrets(ctx, tx, reachBefore, reachAfter, move.Secrets); err != nil {

@@ -284,7 +284,10 @@ func (f *listFixture) request(w sharedListWrite) (path string, body any, known b
 	default:
 		return unknown()
 	}
-	if w.method == http.MethodDelete || tail[1] == "bindings" {
+	// A partial write of a contract line never declares one, so the line has to
+	// be there first (#4208).
+	patchesLine := w.method == http.MethodPatch && (tail[1] == "metrics" || tail[1] == "properties")
+	if w.method == http.MethodDelete || tail[1] == "bindings" || patchesLine {
 		to := child
 		if tail[1] == "bindings" {
 			to = at + "/bindings"
@@ -296,6 +299,9 @@ func (f *listFixture) request(w sharedListWrite) (path string, body any, known b
 	}
 	if tail[1] == "bindings" {
 		childBody = map[string]any{"enabled": false}
+	}
+	if patchesLine {
+		childBody = map[string]any{"required": true}
 	}
 	return child, childBody, true
 }

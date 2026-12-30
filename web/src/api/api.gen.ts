@@ -3946,6 +3946,20 @@ export type ComponentTypeBody = {
   stem?: string;
 };
 
+export type ContractPatchBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The contract default, validated against the data_type; name default_value in update_mask with no value here to clear it */
+  default_value?: unknown;
+  /** Whether an instance must carry it */
+  required?: boolean;
+  /**
+     * Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here to write it even when the body leaves it empty, which clears it; send ["*"] to replace both
+     * @nullable
+     */
+  update_mask?: string[] | null;
+};
+
 export type CorrelationEventBody = {
   /** The property or metric the event's rule reads */
   sample_key?: string;
@@ -13293,6 +13307,8 @@ export type SlotSpecBody = {
      * @nullable
      */
   accepted_types?: string[] | null;
+  /** Whether a slot that is not there is declared by this write. Absent or true declares it; false only revises, so a slot withdrawn meanwhile is a 404 and is not brought back */
+  allow_missing?: boolean;
   /** The choice/alternate this slot joins, addressed as "choice-name/alternate-name" (#626). An empty string detaches the slot, making it unconditional; an unknown choice or alternate is a 422 */
   alternate?: string;
   /**
@@ -22320,7 +22336,7 @@ export const getMoveComponentUrl = (name: string,) => {
 }
 
 /**
- * Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, for the component moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). A service whose driver matches records to components and systems matches what is at its location and below, and the whole fleet with no location, so a move that lets one match more also needs component:update and system:update over what is added (403).
+ * Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, for the component moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). A service whose driver matches records to components and systems matches what is at its location and below, and the whole fleet with no location, so a move that lets one match more also needs component:update and system:update over what is added (403). A move is refused (403) if it would give you a right, over anything that moves, that you do not hold now. The refusal names no row. What moves is this component and every component inside it.
  * @summary Move a component
  */
 export const moveComponent = async (name: string,
@@ -25424,6 +25440,55 @@ export const deleteLocationTypeMetric = async (namespace: string,
 
 
 
+export type patchLocationTypeMetricResponse200 = {
+  data: LocationTypeMetricBody
+  status: 200
+}
+
+export type patchLocationTypeMetricResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type patchLocationTypeMetricResponseSuccess = (patchLocationTypeMetricResponse200) & {
+  headers: Headers;
+};
+export type patchLocationTypeMetricResponseError = (patchLocationTypeMetricResponseDefault) & {
+  headers: Headers;
+};
+
+export type patchLocationTypeMetricResponse = (patchLocationTypeMetricResponseSuccess | patchLocationTypeMetricResponseError)
+
+export const getPatchLocationTypeMetricUrl = (namespace: string,
+    id: string,
+    metricNamespace: string,
+    metric: string,) => {
+
+
+
+
+  return `/location-types/${namespace}/${id}/metrics/${metricNamespace}/${metric}`
+}
+
+/**
+ * Changes only the fields the body carries (or that update_mask names) on a line a location type already declares, and leaves the rest as they are. A shipped (official) type's line is writable too. A line the type does not declare is a 404, so this never declares one. Gated by location_type:update. location_type:update counts only from a grant over the whole install.
+ * @summary Change part of a declared metric on a location type
+ */
+export const patchLocationTypeMetric = async (namespace: string,
+    id: string,
+    metricNamespace: string,
+    metric: string,
+    contractPatchBody: NonReadonly<ContractPatchBody>, options?: Parameters<typeof ogFetch>[1]): Promise<patchLocationTypeMetricResponse> => {
+
+  return ogFetch<patchLocationTypeMetricResponse>(getPatchLocationTypeMetricUrl(namespace,id,metricNamespace,metric),
+  {
+    ...options,
+    ...jsonRequestOptions('PATCH', contractPatchBody, options?.headers)
+  }
+);}
+
+
+
 export type setLocationTypeMetricResponse200 = {
   data: LocationTypeMetricBody
   status: 200
@@ -25564,6 +25629,55 @@ export const deleteLocationTypeProperty = async (namespace: string,
     method: 'DELETE'
 
 
+  }
+);}
+
+
+
+export type patchLocationTypePropertyResponse200 = {
+  data: LocationTypePropertyBody
+  status: 200
+}
+
+export type patchLocationTypePropertyResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type patchLocationTypePropertyResponseSuccess = (patchLocationTypePropertyResponse200) & {
+  headers: Headers;
+};
+export type patchLocationTypePropertyResponseError = (patchLocationTypePropertyResponseDefault) & {
+  headers: Headers;
+};
+
+export type patchLocationTypePropertyResponse = (patchLocationTypePropertyResponseSuccess | patchLocationTypePropertyResponseError)
+
+export const getPatchLocationTypePropertyUrl = (namespace: string,
+    id: string,
+    propertyNamespace: string,
+    property: string,) => {
+
+
+
+
+  return `/location-types/${namespace}/${id}/properties/${propertyNamespace}/${property}`
+}
+
+/**
+ * Changes only the fields the body carries (or that update_mask names) on a line a location type already declares, and leaves the rest as they are. A shipped (official) type's line is writable too. A line the type does not declare is a 404, so this never declares one. Gated by location_type:update. location_type:update counts only from a grant over the whole install.
+ * @summary Change part of a declared property on a location type
+ */
+export const patchLocationTypeProperty = async (namespace: string,
+    id: string,
+    propertyNamespace: string,
+    property: string,
+    contractPatchBody: NonReadonly<ContractPatchBody>, options?: Parameters<typeof ogFetch>[1]): Promise<patchLocationTypePropertyResponse> => {
+
+  return ogFetch<patchLocationTypePropertyResponse>(getPatchLocationTypePropertyUrl(namespace,id,propertyNamespace,property),
+  {
+    ...options,
+    ...jsonRequestOptions('PATCH', contractPatchBody, options?.headers)
   }
 );}
 
@@ -26544,7 +26658,7 @@ export const getMoveLocationUrl = (name: string,) => {
 }
 
 /**
- * Re-parents a location (a tree move): parent is required (422 if omitted), cycle-guarded, and placement-validated against the resolved location_type. Moving to root is not supported: an empty parent resolves nothing, the 404 of a parent that does not exist, since MoveLocation gains no clear-to-root capability locations have never had. A separate act from update, and a separately grantable one (location:move), because a placement change is an authorization act, not a label edit. Recorded under its own audit verb, move, distinct from update. Recomputes health at both ends, for the locations above it now and the ones above it before. A taken name at the destination is a 409. A move can RENAME the location: a platform-generated name is scoped to its parent bucket, so a move that changes the parent re-mints the name and the ordinal under the new parent, from the same location_type name rule. A move that re-states the current parent leaves the name alone, and an operator-typed name is never touched. Gated by location:move; the read and move scopes drive the 404 versus 403 split, for the location moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist).
+ * Re-parents a location (a tree move): parent is required (422 if omitted), cycle-guarded, and placement-validated against the resolved location_type. Moving to root is not supported: an empty parent resolves nothing, the 404 of a parent that does not exist, since MoveLocation gains no clear-to-root capability locations have never had. A separate act from update, and a separately grantable one (location:move), because a placement change is an authorization act, not a label edit. Recorded under its own audit verb, move, distinct from update. Recomputes health at both ends, for the locations above it now and the ones above it before. A taken name at the destination is a 409. A move can RENAME the location: a platform-generated name is scoped to its parent bucket, so a move that changes the parent re-mints the name and the ordinal under the new parent, from the same location_type name rule. A move that re-states the current parent leaves the name alone, and an operator-typed name is never touched. Gated by location:move; the read and move scopes drive the 404 versus 403 split, for the location moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist). A move is refused (403) if it would give you a right, over the location or anything in it, that you do not hold now. The refusal names no row.
  * @summary Move a location
  */
 export const moveLocation = async (name: string,
@@ -29508,6 +29622,55 @@ export const deleteProductMetric = async (namespace: string,
 
 
 
+export type patchProductMetricResponse200 = {
+  data: ProductMetricBody
+  status: 200
+}
+
+export type patchProductMetricResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type patchProductMetricResponseSuccess = (patchProductMetricResponse200) & {
+  headers: Headers;
+};
+export type patchProductMetricResponseError = (patchProductMetricResponseDefault) & {
+  headers: Headers;
+};
+
+export type patchProductMetricResponse = (patchProductMetricResponseSuccess | patchProductMetricResponseError)
+
+export const getPatchProductMetricUrl = (namespace: string,
+    id: string,
+    metricNamespace: string,
+    metric: string,) => {
+
+
+
+
+  return `/products/${namespace}/${id}/metrics/${metricNamespace}/${metric}`
+}
+
+/**
+ * Changes only the fields the body carries (or that update_mask names) on a line a custom product already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official products are read-only (422). Gated by product:update. product:update counts only from a grant over the whole install.
+ * @summary Change part of a declared metric on a product
+ */
+export const patchProductMetric = async (namespace: string,
+    id: string,
+    metricNamespace: string,
+    metric: string,
+    contractPatchBody: NonReadonly<ContractPatchBody>, options?: Parameters<typeof ogFetch>[1]): Promise<patchProductMetricResponse> => {
+
+  return ogFetch<patchProductMetricResponse>(getPatchProductMetricUrl(namespace,id,metricNamespace,metric),
+  {
+    ...options,
+    ...jsonRequestOptions('PATCH', contractPatchBody, options?.headers)
+  }
+);}
+
+
+
 export type setProductMetricResponse200 = {
   data: ProductMetricBody
   status: 200
@@ -29648,6 +29811,55 @@ export const deleteProductProperty = async (namespace: string,
     method: 'DELETE'
 
 
+  }
+);}
+
+
+
+export type patchProductPropertyResponse200 = {
+  data: ProductPropertyBody
+  status: 200
+}
+
+export type patchProductPropertyResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type patchProductPropertyResponseSuccess = (patchProductPropertyResponse200) & {
+  headers: Headers;
+};
+export type patchProductPropertyResponseError = (patchProductPropertyResponseDefault) & {
+  headers: Headers;
+};
+
+export type patchProductPropertyResponse = (patchProductPropertyResponseSuccess | patchProductPropertyResponseError)
+
+export const getPatchProductPropertyUrl = (namespace: string,
+    id: string,
+    propertyNamespace: string,
+    property: string,) => {
+
+
+
+
+  return `/products/${namespace}/${id}/properties/${propertyNamespace}/${property}`
+}
+
+/**
+ * Changes only the fields the body carries (or that update_mask names) on a line a custom product already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official products are read-only (422). Gated by product:update. product:update counts only from a grant over the whole install.
+ * @summary Change part of a declared property on a product
+ */
+export const patchProductProperty = async (namespace: string,
+    id: string,
+    propertyNamespace: string,
+    property: string,
+    contractPatchBody: NonReadonly<ContractPatchBody>, options?: Parameters<typeof ogFetch>[1]): Promise<patchProductPropertyResponse> => {
+
+  return ogFetch<patchProductPropertyResponse>(getPatchProductPropertyUrl(namespace,id,propertyNamespace,property),
+  {
+    ...options,
+    ...jsonRequestOptions('PATCH', contractPatchBody, options?.headers)
   }
 );}
 
@@ -31756,6 +31968,55 @@ export const deleteStandardMetric = async (namespace: string,
 
 
 
+export type patchStandardMetricResponse200 = {
+  data: StandardMetricBody
+  status: 200
+}
+
+export type patchStandardMetricResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type patchStandardMetricResponseSuccess = (patchStandardMetricResponse200) & {
+  headers: Headers;
+};
+export type patchStandardMetricResponseError = (patchStandardMetricResponseDefault) & {
+  headers: Headers;
+};
+
+export type patchStandardMetricResponse = (patchStandardMetricResponseSuccess | patchStandardMetricResponseError)
+
+export const getPatchStandardMetricUrl = (namespace: string,
+    id: string,
+    metricNamespace: string,
+    metric: string,) => {
+
+
+
+
+  return `/standards/${namespace}/${id}/metrics/${metricNamespace}/${metric}`
+}
+
+/**
+ * Changes only the fields the body carries (or that update_mask names) on a line a custom standard already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official standards are read-only (422). Gated by standard:update. standard:update counts only from a grant over the whole install.
+ * @summary Change part of a declared metric on a standard
+ */
+export const patchStandardMetric = async (namespace: string,
+    id: string,
+    metricNamespace: string,
+    metric: string,
+    contractPatchBody: NonReadonly<ContractPatchBody>, options?: Parameters<typeof ogFetch>[1]): Promise<patchStandardMetricResponse> => {
+
+  return ogFetch<patchStandardMetricResponse>(getPatchStandardMetricUrl(namespace,id,metricNamespace,metric),
+  {
+    ...options,
+    ...jsonRequestOptions('PATCH', contractPatchBody, options?.headers)
+  }
+);}
+
+
+
 export type setStandardMetricResponse200 = {
   data: StandardMetricBody
   status: 200
@@ -31896,6 +32157,55 @@ export const deleteStandardProperty = async (namespace: string,
     method: 'DELETE'
 
 
+  }
+);}
+
+
+
+export type patchStandardPropertyResponse200 = {
+  data: StandardPropertyBody
+  status: 200
+}
+
+export type patchStandardPropertyResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type patchStandardPropertyResponseSuccess = (patchStandardPropertyResponse200) & {
+  headers: Headers;
+};
+export type patchStandardPropertyResponseError = (patchStandardPropertyResponseDefault) & {
+  headers: Headers;
+};
+
+export type patchStandardPropertyResponse = (patchStandardPropertyResponseSuccess | patchStandardPropertyResponseError)
+
+export const getPatchStandardPropertyUrl = (namespace: string,
+    id: string,
+    propertyNamespace: string,
+    property: string,) => {
+
+
+
+
+  return `/standards/${namespace}/${id}/properties/${propertyNamespace}/${property}`
+}
+
+/**
+ * Changes only the fields the body carries (or that update_mask names) on a line a custom standard already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official standards are read-only (422). Gated by standard:update. standard:update counts only from a grant over the whole install.
+ * @summary Change part of a declared property on a standard
+ */
+export const patchStandardProperty = async (namespace: string,
+    id: string,
+    propertyNamespace: string,
+    property: string,
+    contractPatchBody: NonReadonly<ContractPatchBody>, options?: Parameters<typeof ogFetch>[1]): Promise<patchStandardPropertyResponse> => {
+
+  return ogFetch<patchStandardPropertyResponse>(getPatchStandardPropertyUrl(namespace,id,propertyNamespace,property),
+  {
+    ...options,
+    ...jsonRequestOptions('PATCH', contractPatchBody, options?.headers)
   }
 );}
 
@@ -33671,7 +33981,7 @@ export const getDeleteSystemUrl = (name: string,) => {
 }
 
 /**
- * Deletes a system, refused (409) while it still has child systems or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by system:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
+ * Deletes a system, refused (409) while it still has child systems or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by system:delete; read and delete scopes drive the 404 versus 403 split. A component with no location of its own sits where its primary system does. A delete that leaves a member in one other system moves it, and is refused (403) if that would give you a right over it that you do not hold now. Hard delete: the row is removed.
  * @summary Delete a system
  */
 export const deleteSystem = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteSystemResponse> => {
@@ -34245,7 +34555,7 @@ export const getRemoveSystemMemberUrl = (name: string,
 }
 
 /**
- * Unbinds this component from the system. Refused with a 409 while it still fills a slot here, since removing it would leave the system staffed by a non-member: unassign the slot first. A component that was not a member is a 404, and so is a member outside the caller's component:read, answered as a component that does not exist. Gated by system:update, and also needs component:update, because unbinding moves the component's primary and restamps its label; read and update scopes drive the system's 404 versus 403 split, and a readable member outside the component:update scope is a 403. Hard delete: the row is removed.
+ * Unbinds this component from the system. Refused with a 409 while it still fills a slot here, since removing it would leave the system staffed by a non-member: unassign the slot first. A component that was not a member is a 404, and so is a member outside the caller's component:read, answered as a component that does not exist. Gated by system:update, and also needs component:update, because unbinding moves the component's primary and restamps its label; read and update scopes drive the system's 404 versus 403 split, and a readable member outside the component:update scope is a 403. A component with no location of its own sits where its primary system does. An unbind that leaves it in one other system moves it, and is refused (403) if that would give you a right over it that you do not hold now. Hard delete: the row is removed.
  * @summary Take a component out of a system
  */
 export const removeSystemMember = async (name: string,
@@ -34291,7 +34601,7 @@ export const getAddSystemMemberUrl = (name: string,
 }
 
 /**
- * Binds this component into the system. Idempotent. A component's first membership becomes its primary with nobody asking, so a component in exactly one system never has to think about the concept; a later membership does not take that default away. Gated by system:update, and also needs component:update, because the binding writes onto the component (its primary, its label, the system band of its cascade): each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403.
+ * Binds this component into the system. Idempotent. A component's first membership becomes its primary with nobody asking, so a component in exactly one system never has to think about the concept; a later membership does not take that default away. Gated by system:update, and also needs component:update, because the binding writes onto the component (its primary, its label, the system band of its cascade): each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403. A component with no location of its own sits where its primary system does. The first membership moves it, and is refused (403) if that would give you a right over it that you do not hold now.
  * @summary Put a component in a system
  */
 export const addSystemMember = async (name: string,
@@ -34337,7 +34647,7 @@ export const getSetPrimaryMemberUrl = (name: string,
 }
 
 /**
- * Moves the component's default to this membership. The default answers questions asked without a system in hand; it does not decide anything that names a system explicitly. A component that was not a member here is a 404, and so is a member outside the caller's component:read, answered as a component that does not exist. Gated by system:update, and also needs component:update, because the default decides which system's band every cascade on the component reads; read and update scopes drive the system's 404 versus 403 split, and a readable member outside the component:update scope is a 403.
+ * Moves the component's default to this membership. The default answers questions asked without a system in hand; it does not decide anything that names a system explicitly. A component that was not a member here is a 404, and so is a member outside the caller's component:read, answered as a component that does not exist. Gated by system:update, and also needs component:update, because the default decides which system's band every cascade on the component reads; read and update scopes drive the system's 404 versus 403 split, and a readable member outside the component:update scope is a 403. A component with no location of its own sits where its primary system does. A new primary moves it, and is refused (403) if that would give you a right over it that you do not hold now.
  * @summary Make this the component's default system
  */
 export const setPrimaryMember = async (name: string,
@@ -34987,7 +35297,7 @@ export const getAssignSystemSlotUrl = (name: string,
 }
 
 /**
- * Puts this component in the slot for this system. Refused with a 422 naming both parties when the component is not a typed match: its product's component_type outside every type the slot accepts, or (if the slot pins products) its product not one of them. A slot with no accepted types takes any type. The component becomes a member of the system. A service does not (a component whose product's kind is service, such as a UCC platform): it fills the slot through its link, a live manages relationship from one of its records to this system, and one with no such link is refused with a 409 that says so. Idempotent. Gated by system:update, and also needs component:update, because staffing a slot writes onto the component: each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403.
+ * Puts this component in the slot for this system. Refused with a 422 naming both parties when the component is not a typed match: its product's component_type outside every type the slot accepts, or (if the slot pins products) its product not one of them. A slot with no accepted types takes any type. The component becomes a member of the system. A service does not (a component whose product's kind is service, such as a UCC platform): it fills the slot through its link, a live manages relationship from one of its records to this system, and one with no such link is refused with a 409 that says so. Idempotent. Gated by system:update, and also needs component:update, because staffing a slot writes onto the component: each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403. A component with no location of its own sits where its primary system does. Filling a slot in its first system moves it, and is refused (403) if that would give you a right over it that you do not hold now.
  * @summary Assign a component to a slot
  */
 export const assignSystemSlot = async (name: string,
@@ -35398,7 +35708,7 @@ export const getMoveSystemUrl = (name: string,) => {
 }
 
 /**
- * Relocates and/or re-parents a system: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a system for read and create only). A separate act from update, and a separately grantable one (system:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. A relocate still recomputes health at both ends (the location it left and the one it arrived at); a reparent does not, since the health rollup runs system -> location, never through the system tree. A taken name at the destination is a 409. A move can RENAME the system: a platform-generated name is scoped to its placement bucket, so a move that changes the bucket re-mints the name and the ordinal in the destination. A move that changes no bucket, including a re-stated placement and a relocate of a parented system (a parent wins over a location), leaves the name alone, and an operator-typed name is never touched. Gated by system:move; read and move scopes drive the 404 versus 403 split, for the system moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422).
+ * Relocates and/or re-parents a system: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a system for read and create only). A separate act from update, and a separately grantable one (system:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. A relocate still recomputes health at both ends (the location it left and the one it arrived at); a reparent does not, since the health rollup runs system -> location, never through the system tree. A taken name at the destination is a 409. A move can RENAME the system: a platform-generated name is scoped to its placement bucket, so a move that changes the bucket re-mints the name and the ordinal in the destination. A move that changes no bucket, including a re-stated placement and a relocate of a parented system (a parent wins over a location), leaves the name alone, and an operator-typed name is never touched. Gated by system:move; read and move scopes drive the 404 versus 403 split, for the system moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). A move is refused (403) if it would give you a right, over anything that moves, that you do not hold now. The refusal names no row. What moves is this row, what is inside it, and the components that take their location from a system that moves.
  * @summary Move a system
  */
 export const moveSystem = async (name: string,
@@ -36893,7 +37203,7 @@ export const getCreateGroupIdpMappingUrl = (group: string,) => {
 }
 
 /**
- * Maps a value of the identity provider's groups claim to this group, so a person whose token carries it becomes an idp member at their next sign-in and inherits the group's grants. The issuer defaults to the configured provider's; with none configured and none given it is a 422. Refused (409) when the group carries an owner grant at any scope, since no provider group may reach an owner, and when the group already maps the value. Gated by user_group:update (all-scope). Under an agent token or the agent ceiling, refused (403) when the group's grants exceed the caller's bounded permissions, as adding a member is.
+ * Maps a value of the identity provider's groups claim to this group, so a person whose token carries it becomes an idp member at their next sign-in and inherits the group's grants. The issuer defaults to the configured provider's; with none configured and none given it is a 422. Refused (409) when the group carries an owner grant at any scope, since no provider group may reach an owner, and when the group already maps the value. Gated by user_group:update (all-scope). Refused (403) when any of the group's grants gives rights you do not hold from grants over everything, as adding a member is; this is checked before the 409.
  * @summary Map an identity provider group to a group
  */
 export const createGroupIdpMapping = async (group: string,
@@ -37026,7 +37336,7 @@ export const getAddGroupMemberUrl = (group: string,) => {
 }
 
 /**
- * Adds a user to a group; its members inherit the group's grants. The membership is local: a member an identity provider's groups brought (idp) becomes local, so it no longer follows the provider. Gated by user_group:update (all-scope). Idempotent. Under an agent token or the agent ceiling, refused (403) when the group's grants exceed the caller's bounded permissions, since membership is a grant by another route.
+ * Adds a user to a group; its members inherit the group's grants. The membership is local: a member an identity provider's groups brought (idp) becomes local, so it no longer follows the provider. Gated by user_group:update (all-scope). Idempotent. Refused (403) when any of the group's grants gives rights you do not hold from grants over everything, exactly as for granting its roles directly.
  * @summary Add a member to a group
  */
 export const addGroupMember = async (group: string,

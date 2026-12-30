@@ -179,6 +179,8 @@ pencil's `location_type:update` is in the path either way.
 - **Declare a property** picks a name from the property catalog, optionally types a **default**,
   and optionally marks it **required**. The property must already exist in the catalog; mint it
   under [Catalog, under Telemetry: Properties](/admin-guide/catalog/properties/) first. Declaring is **idempotent**.
+- **Edit a line** with its pencil. Save writes only what you changed, so it does not write back what
+  someone else changed while your page was open.
 - **Type and validation are the catalog's**, not the contract's, so a location type cannot
   redefine what a property means, only what a fresh location of that type starts with.
 - **Locations inherit live.** Change a default and every location of the type that has not
@@ -186,7 +188,8 @@ pencil's `location_type:update` is in the path either way.
   any value they set, now **off contract**.
 
 From the CLI the contract is `omniglass location-type property list room`,
-`omniglass location-type property update room <property>`, and
+`omniglass location-type property update room <property>` (writes the whole line),
+`omniglass location-type property patch room <property>` (changes part of it), and
 `omniglass location-type property delete room <property>`. The catalog and its contract are one
 noun, mirroring the routes (`/location-types` for the catalog,
 `/location-types/{namespace}/{id}/properties` for its contract): a hyphen joins a two-word noun, a space

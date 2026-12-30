@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/updatemask"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -33,6 +34,8 @@ type LocationTypePropertySpec struct {
 	PropertyTypeName string
 	DefaultValue     json.RawMessage
 	Required         bool
+	// Patch names the fields a partial write changes; nil writes the whole line.
+	Patch updatemask.Fields
 }
 
 const locationTypePropertyCols = `id, location_type_id, (select pr.name from property_type pr where pr.id = location_type_property.property_type_id) as property_type_name, location_type_property.property_type_id as property_type_id, default_value, required, created_at, updated_at`
@@ -157,7 +160,7 @@ func (p *PG) SetLocationTypeProperty(ctx context.Context, actorID, locationTypeI
 	// The before-image decides create vs update and gives the audit its old side.
 	var before any
 	prior, err := scanLocationTypeProperty(tx.QueryRow(ctx,
-		`select `+locationTypePropertyCols+` from location_type_property where location_type_id = (select id from `+refRows("location_type", locationTypeID)+` location_type where `+catalogRefCol(locationTypeID)+` = $1) and property_type_id = (select id from `+refRows("property_type", spec.PropertyTypeName)+` property_type where `+catalogRefCol(spec.PropertyTypeName)+` = $2)`,
+		`select `+locationTypePropertyCols+` from location_type_property where location_type_id = (select id from `+refRows("location_type", locationTypeID)+` location_type where `+catalogRefCol(locationTypeID)+` = $1) and property_type_id = (select id from `+refRows("property_type", spec.PropertyTypeName)+` property_type where `+catalogRefCol(spec.PropertyTypeName)+` = $2)`+contractLineLock(spec.Patch),
 		locationTypeID, spec.PropertyTypeName))
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -165,6 +168,12 @@ func (p *PG) SetLocationTypeProperty(ctx context.Context, actorID, locationTypeI
 		return nil, fmt.Errorf("storage: load location type property %q/%q: %w", locationTypeID, spec.PropertyTypeName, err)
 	default:
 		before = prior
+	}
+	if spec.Patch != nil {
+		if before == nil {
+			return nil, ErrTypeNotFound
+		}
+		keepContractFields(spec.Patch, prior.DefaultValue, prior.Required, &spec.DefaultValue, &spec.Required)
 	}
 
 	pp, err := upsertLocationTypePropertyRow(ctx, tx, locationTypeID, spec)
