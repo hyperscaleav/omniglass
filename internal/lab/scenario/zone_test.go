@@ -176,11 +176,70 @@ archetypes:
 	}
 }
 
-// Corporate stays on UTC: the perf gate's pin and committed baselines read its
-// office hours on that clock (#2874).
-func TestCorporateStaysOnUTCForThePerfGate(t *testing.T) {
-	m, _ := corporate(t)
-	if z := m.ZoneOf("headquarters"); z != "UTC" {
-		t.Errorf("corporate's zone is %q, want UTC until its baselines are re-measured", z)
+// Every corporate site keeps the clock of its own place (#4301), whatever the
+// zone of the computer that starts the lab: a site in New York holds its booked
+// meetings from 08:00 to 18:00 there, and one in Los Angeles three hours later.
+func TestEveryCorporateSiteMeetsOnItsOwnClock(t *testing.T) {
+	was := time.Local
+	time.Local = time.FixedZone("elsewhere", 9*3600)
+	t.Cleanup(func() { time.Local = was })
+	m, cat := corporate(t)
+	want := map[string]string{"hq": "America/New_York", "regional": "America/Chicago", "branch": "America/Los_Angeles"}
+	meetsOnItsClock(t, m, cat, func(archetype string) string { return want[archetype] })
+}
+
+// A run that names a zone puts every site on it, the ones with a zone of their
+// own too, and leaves the manifest it came from alone. The speed tests name UTC,
+// the clock their baselines were measured on (#2874).
+func TestANamedZoneHoldsAtEverySite(t *testing.T) {
+	m, cat := corporate(t)
+	meetsOnItsClock(t, m.InZone("UTC"), cat, func(string) string { return "UTC" })
+	if z := m.ZoneOf("hq"); z != "America/New_York" {
+		t.Errorf("naming a zone changed the manifest it came from: hq keeps %q", z)
+	}
+	if z := m.InZone("").ZoneOf("branch"); z != "America/Los_Angeles" {
+		t.Errorf("naming no zone moved the branch to %q", z)
+	}
+}
+
+// meetsOnItsClock fails unless every site keeps the zone want gives its kind and
+// books its rooms from 08:00 to 18:00 on it.
+func meetsOnItsClock(t *testing.T, m *Manifest, cat Catalog, want func(archetype string) string) {
+	t.Helper()
+	p, err := Resolve(m, cat, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worlds, err := SiteWorlds(m, cat, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	booked := map[string]int{}
+	for name, w := range worlds {
+		cal := w.Calendar()
+		for _, site := range w.Sites {
+			if site.TimeZone != want(site.Archetype) {
+				t.Errorf("%s: site %s keeps %q, want %q", name, site.Name, site.TimeZone, want(site.Archetype))
+				continue
+			}
+			loc, err := time.LoadLocation(site.TimeZone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			day := time.Date(2027, 6, 8, 0, 0, 0, 0, loc)
+			for _, r := range site.Rooms {
+				for _, e := range cal.Entries(calendar.Room{Site: site.Name, Building: r.Building, Room: r.Name}, day, day.AddDate(0, 0, 1), calendar.MeetingKinds) {
+					booked[site.Archetype]++
+					if s, end := e.Start.In(loc), e.End.In(loc); s.Before(day.Add(8*time.Hour-calendar.MaxEarlyStart)) || end.After(day.Add(18*time.Hour)) {
+						t.Errorf("%s meets %s to %s %s, outside 08:00 to 18:00", r.Name, s.Format("15:04"), end.Format("15:04"), site.TimeZone)
+					}
+				}
+			}
+		}
+	}
+	for _, kind := range []string{"hq", "regional", "branch"} {
+		if booked[kind] == 0 {
+			t.Errorf("no %s room meets on a June day", kind)
+		}
 	}
 }

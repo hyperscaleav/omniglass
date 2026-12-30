@@ -41,6 +41,9 @@ type alarmOpening struct {
 	// write writes the event for the alarm just inserted; nil when the event is
 	// already there (a severity turned on for a rule that already fired).
 	write func(alarmID string, eventID int64) error
+	// at is when the event happened, for an alarm opened later than it; nil when
+	// the alarm opens with its event.
+	at *time.Time
 }
 
 // eventMark is an event's own id and time, for one written with a drawn id or
@@ -85,14 +88,14 @@ func writeHandAlarmEvent(ctx context.Context, tx pgx.Tx, key, actorID, component
 }
 
 // firingEvent is the event a component rule wrote when it fired on a component
-// and instance, for an alarm opened later on the same firing: the one the firing
-// kept, else, for a firing from before firings kept it (#4196) or by an older
+// and instance, and when it fired, for an alarm opened later on the same
+// firing: the one the firing kept, else, for a firing from before firings kept it (#4196) or by an older
 // replica, the rule's newest event there at the time it fired. A firing that never had one (the
 // upgrade that began recording firings made some from open alarms) is given its
 // fire event now, at the time it fired, so nothing is written twice and no alarm
 // goes without. It is 0 when the rule holds no firing there: the edit that turned
 // the severity on may have ended it.
-func firingEvent(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string) (int64, error) {
+func firingEvent(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string) (int64, time.Time, error) {
 	var kept, found *int64
 	var since time.Time
 	if err := tx.QueryRow(ctx, `select f.fire_event_id, f.since, coalesce(
@@ -101,12 +104,12 @@ func firingEvent(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, i
 				order by e.id desc limit 1))
 		from component_event_rule_firing f where f.rule_id = $1::uuid and f.component_id = $2::uuid and f.instance = $3`,
 		r.ID, comp.ID, instance).Scan(&kept, &since, &found); errors.Is(err, pgx.ErrNoRows) {
-		return 0, nil
+		return 0, since, nil
 	} else if err != nil {
-		return 0, fmt.Errorf("storage: read the event rule %s wrote when it fired on %s: %w", r.Name, comp.Name, err)
+		return 0, since, fmt.Errorf("storage: read the event rule %s wrote when it fired on %s: %w", r.Name, comp.Name, err)
 	}
 	if found != nil && kept != nil && *found == *kept {
-		return *found, nil
+		return *found, since, nil
 	}
 	var id int64
 	if found != nil {
@@ -114,19 +117,19 @@ func firingEvent(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, i
 	} else {
 		var err error
 		if id, err = drawEventID(ctx, tx); err != nil {
-			return 0, err
+			return 0, since, err
 		}
 		if err := orGenericFire(r.FireEventType, func(typ string) error {
 			return writeRuleEvent(ctx, tx, r, typ, comp, instance, "", transitionSample{}, clearCause{}, eventMark{id, since})
 		}); err != nil {
-			return 0, err
+			return 0, since, err
 		}
 	}
 	if _, err := tx.Exec(ctx, `update component_event_rule_firing set fire_event_id = $4
 		where rule_id = $1::uuid and component_id = $2::uuid and instance = $3`, r.ID, comp.ID, instance, id); err != nil {
-		return 0, fmt.Errorf("storage: record the event rule %s wrote when it fired on %s: %w", r.Name, comp.Name, err)
+		return 0, since, fmt.Errorf("storage: record the event rule %s wrote when it fired on %s: %w", r.Name, comp.Name, err)
 	}
-	return id, nil
+	return id, since, nil
 }
 
 // systemFiringEvent is firingEvent for a system rule. A system rule's event

@@ -30,6 +30,7 @@ import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { confirmDelete } from "../lib/confirm";
 import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
 import CatalogKey from "../components/CatalogKey";
+import { TOO_LARGE, tooLarge } from "../lib/whole_number";
 
 // Metrics: the numeric lane of the signal catalog (Catalog > Metrics), the twin
 // of the Properties page. A metric type is a canonical numeric series a sample
@@ -112,10 +113,11 @@ function useMetricRow(name: string): () => MetricRow | undefined {
 
 // parsePrecision reads the precision draft: blank means none, digits mean that many decimal places, anything else is
 // the caller's error to surface.
-function parsePrecision(draft: string): { ok: true; value?: number } | { ok: false } {
+export function parsePrecision(draft: string): { ok: true; value?: number } | { ok: false; error: string } {
   const t = draft.trim();
   if (t === "") return { ok: true, value: undefined };
-  if (!/^\d+$/.test(t)) return { ok: false };
+  if (!/^\d+$/.test(t)) return { ok: false, error: "Precision is a whole number of decimal places." };
+  if (tooLarge(t)) return { ok: false, error: TOO_LARGE };
   return { ok: true, value: Number(t) };
 }
 
@@ -165,7 +167,7 @@ function MetricBladeBody(p: { name: string }): JSX.Element {
     const prec = parsePrecision(precision());
     if (!prec.ok) {
       // Thrown with the words as its detail: the footer shows them, and the blade stays in edit.
-      const words = "Precision is a whole number of decimal places.";
+      const words = prec.error;
       throw Object.assign(new Error(words), { detail: words });
     }
     try {
@@ -273,7 +275,7 @@ export function CreateMetricForm(p: { onCreated: (r: MetricRow) => void }): JSX.
   async function submit() {
     const prec = parsePrecision(precision());
     if (!prec.ok) {
-      setFormErr("Precision is a whole number of decimal places.");
+      setFormErr(prec.error);
       return;
     }
     setBusy(true);

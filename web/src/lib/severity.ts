@@ -6,6 +6,7 @@ import { useRead } from "./read";
 import type { CreateSeverityLevelInputBody, SeverityLevelBody, UpdateSeverityLevelInputBody } from "../api/api.gen";
 import { entityLabel } from "./entities";
 import { entityNameError } from "./names";
+import { TOO_LARGE, tooLarge } from "./whole_number";
 
 // The severity catalog (#917): how bad an alarm is, as a list of named levels the
 // server owns rather than a fixed set the console hardcodes. Each level carries a
@@ -199,6 +200,7 @@ export function validateLevelDraft(d: LevelDraft, levels: SeverityLevel[], editi
   if (!d.color) e.color = "The hue its alarms wear.";
   const rank = readRank(d.rank);
   if (d.rank.trim() === "") e.rank = "Its position among the levels.";
+  else if (tooLarge(d.rank)) e.rank = TOO_LARGE;
   else if (rank === null) e.rank = "A whole number above zero.";
   else {
     const taken = rest.find((l) => l.rank === rank);

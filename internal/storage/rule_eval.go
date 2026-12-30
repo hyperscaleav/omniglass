@@ -1772,11 +1772,11 @@ func (p *PG) settleFiringSeverity(ctx context.Context, tx pgx.Tx, actorID string
 		return err
 	}
 	if is.Severity != "" {
-		id, err := firingEvent(ctx, tx, is, &o.comp, instance)
+		id, since, err := firingEvent(ctx, tx, is, &o.comp, instance)
 		if err != nil || id == 0 {
 			return err
 		}
-		_, _, err = p.raiseRuleAlarm(ctx, tx, actorID, is, &o.comp, instance, alarmOpening{eventID: id})
+		_, _, err = p.raiseRuleAlarm(ctx, tx, actorID, is, &o.comp, instance, alarmOpening{eventID: id, at: &since})
 		return err
 	}
 	_, err := p.clearRuleAlarmTx(ctx, tx, actorID, is, &o.comp, instance, clearCause{})

@@ -371,10 +371,11 @@ Name a switch port the way the switch does (`ge2`), the same word its `link-stat
 ([instances](/concepts/telemetry/properties/)). The list then gives that port's link as the switch last reported it
 (`port_state`): `up`, `down`, or `unknown` while the switch reports none. A port that is down holds nothing on its own.
 
-These links also say which alarm caused which
-([the causes Omniglass knows](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)),
+These links also let the correlation rules say which alarm caused which
+([the rules that ship, and how to add one](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)),
 and what a reboot or a power command holds
-([the hold set](/concepts/telemetry/commands/#the-hold-set-follows-connections-and-hosts)).
+([the hold set](/concepts/telemetry/commands/#the-hold-set-follows-connections-and-hosts)). A rule names what a
+connection carries, by the short name in the table above.
 
 #### How a connection is stored
 
