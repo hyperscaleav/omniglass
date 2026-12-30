@@ -67,6 +67,13 @@ func (p *PG) UseEnrollmentToken(ctx context.Context, name, tokenHashHex, keyHash
 		user.ID, key, name); err != nil {
 		return fmt.Errorf("storage: keep the certificate of %q: %w", name, err)
 	}
+	// Whoever used the token now holds a standing identity on the bus, so the
+	// key it bound goes on record, in the outpost's own name. The key's hash is
+	// not a secret: the certificate carries the key itself.
+	if err := writeAuditRes(ctx, tx, user.ID, "certify", "outpost", user.ID, nil,
+		map[string]string{"name": name, "key_sha256": keyHashHex}); err != nil {
+		return err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("storage: commit use enrollment token: %w", err)
 	}

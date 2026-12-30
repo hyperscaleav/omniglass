@@ -105,3 +105,45 @@ func TestWhatEndsAnOutpostsCertificate(t *testing.T) {
 		t.Errorf("a token from before the CA reset: %v", err)
 	}
 }
+
+// The key a token binds is written to the audit trail, in the outpost's own
+// name, so whoever used the token is on record. Using it again with the same key
+// binds nothing new and writes nothing.
+func TestUsingATokenIsAudited(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	gw := busCAGateway(t, dsn, 7)
+	token, key := certified(t, gw, "edge-1")
+	if err := gw.UseEnrollmentToken(ctx, "edge-1", token, key); err != nil {
+		t.Fatal(err)
+	}
+	if err := gw.UseEnrollmentToken(ctx, "edge-1", token, hashHex("a thief's key")); !errors.Is(err, storage.ErrTokenUsed) {
+		t.Fatalf("another key: %v, want ErrTokenUsed", err)
+	}
+	rows, err := busCAConn(t, dsn).Query(ctx, `
+		select coalesce(a.actor_user_id::text, ''), a.resource_id, a.new->>'key_sha256'
+		from audit_log a where a.resource = 'outpost' and a.verb = 'certify'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var userID string
+	if err := busCAConn(t, dsn).QueryRow(ctx, `select user_id::text from outpost where name = 'edge-1'`).Scan(&userID); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for rows.Next() {
+		var actor, resource, held string
+		if err := rows.Scan(&actor, &resource, &held); err != nil {
+			t.Fatal(err)
+		}
+		n++
+		if actor != userID || resource != userID || held != key {
+			t.Errorf("audit row: actor %q, resource %q, key %q; want %q, %q, %q", actor, resource, held, userID, userID, key)
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d certify rows, want 1", n)
+	}
+}
