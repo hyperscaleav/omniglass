@@ -19,7 +19,7 @@ steps:
     caption: All five are done. Each one was checked and made on its own.
   - goto: /components/hq-divisible-conference-1-network-switch-1?tab=relationships
     caption: Open the switch.
-  - wait: { selector: '[data-testid^="to-network-link-"]:has-text("port ge3")' }
+  - wait: { selector: '[data-testid^="to-network-link-"]:has-text("ge3")' }
     caption: The codec moved from port 8 to port 3, and everything else is on its own port.
     poster: true
     hold: 1500
