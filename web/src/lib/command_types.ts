@@ -1,6 +1,7 @@
 import { api } from "../api/client";
 import type { CatalogNameRef } from "./catalog_key";
 import { query } from "@solidjs/router";
+import { TOO_LARGE, tooLarge } from "./whole_number";
 
 // The Command Types catalog data layer: thin typed wrappers over the /command-types
 // surface, the "do" twin of the Properties and Event Types catalogs. A command type
@@ -72,6 +73,7 @@ export function readSettleWindow(typed: string, targeted: boolean, stored = fals
   // A seconds count, not a number: "1.5" and "1e3" are refused rather than
   // silently truncated, and "abc" is refused rather than read as 0.
   if (!/^-?\d+$/.test(t)) return { error: "A settle window is a whole number of seconds.", note: null };
+  if (tooLarge(t)) return { error: TOO_LARGE, note: null };
   const seconds = Number(t);
   if (seconds < 0) return { error: "A settle window is a duration in seconds, so it cannot be negative.", note: null };
   if (targeted && seconds === 0) {

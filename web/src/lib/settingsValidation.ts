@@ -1,4 +1,5 @@
 import { settingsSchema } from "../api/settings.schema.gen";
+import { TOO_LARGE, isWhole, jsonTooLarge, tooLarge } from "./whole_number";
 
 export type Constraint = {
   description?: string;
@@ -128,7 +129,10 @@ export function validateField(c: Constraint | undefined, raw: string): string | 
     // nothing forever.
     return textList(raw).some((s) => s === "") ? "list has an empty entry" : null;
   }
-  if (isMap(c)) return parseMap(raw) === null ? "must be a JSON object" : null;
+  if (isMap(c)) {
+    if (parseMap(raw) === null) return "must be a JSON object";
+    return jsonTooLarge(raw) ? TOO_LARGE : null;
+  }
   if (c.enum && !c.enum.includes(raw)) return `must be one of: ${c.enum.join(", ")}`;
   if ((c.type === "integer" || c.type === "number") && raw !== "" && Number.isNaN(Number(raw))) {
     return "must be a number";
@@ -136,7 +140,8 @@ export function validateField(c: Constraint | undefined, raw: string): string | 
   // An integer is a whole number and never blank: the API refuses either, so
   // Save stays disabled rather than sending one (restoring a key sends null,
   // not a blank).
-  if (c.type === "integer" && (raw.trim() === "" || !Number.isInteger(Number(raw)))) {
+  if (c.type === "integer" && tooLarge(raw)) return TOO_LARGE;
+  if (c.type === "integer" && (raw.trim() === "" || !isWhole(raw))) {
     return "must be a whole number";
   }
   if (raw !== "" && !Number.isNaN(Number(raw))) {

@@ -6,6 +6,7 @@ import type { PreviewEventRule } from "./expressions";
 import { rel } from "./format";
 import { entityNameError } from "./names";
 import { query } from "@solidjs/router";
+import { TOO_LARGE, tooLarge } from "./whole_number";
 
 // The event rules data layer (#918, #921; ADR-0144): thin typed wrappers over
 // /event-rules plus the pure core the Rules page reads a rule through. A rule
@@ -139,6 +140,9 @@ export function shortForm(c: RuleCriteria | null | undefined): ShortForm | null 
   if (!/^("(?:[^"\\]|\\.)*"|-?\d+(\.\d+)?)$/.test(lit)) return null;
   try {
     const v: unknown = JSON.parse(lit);
+    // A number the browser cannot hold exactly stays an expression: read into
+    // the builder it would be written back as a different one.
+    if (typeof v === "number" && tooLarge(lit)) return null;
     return typeof v === "string" || typeof v === "number" ? { op: SYMBOL_OP[m[1]], value: v } : null;
   } catch {
     return null;
@@ -378,6 +382,7 @@ export function readValue(raw: string, lane: RuleLane): { value?: string | numbe
   if (raw !== raw.trim()) return { error: "No leading or trailing spaces: the value is compared exactly as written." };
   if (lane === "property") return { value: raw, error: null };
   if (!DECIMAL.test(raw)) return { error: "A metric compares numbers; this is not one. Write a plain decimal, like 40 or -2.5." };
+  if (tooLarge(raw)) return { error: TOO_LARGE };
   return { value: Number(raw), error: null };
 }
 
