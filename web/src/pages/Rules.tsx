@@ -1298,6 +1298,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
               </div>
               {err("clearValue")}
               <Lowered side="clear" />
+              <About side="clear" />
             </FieldRow>
           }
         >

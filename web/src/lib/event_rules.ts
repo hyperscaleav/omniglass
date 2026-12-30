@@ -510,8 +510,15 @@ function sideOut(d: RuleDraft, expr: string | null, op: RuleOp, raw: string, sto
   return { expr: wrapInstance(d.instance, written ?? lowerShort(op, readValue(raw, d.lane).value, d.lane, dataType) ?? "") };
 }
 const fireOut = (d: RuleDraft, dataType?: string) => sideOut(d, d.fireExpr, d.fireOp, d.fireValue, d.fireStored, dataType);
-const clearOut = (d: RuleDraft, dataType?: string): RuleCriteriaInput =>
-  d.clearWhole && d.clearExpr !== null ? { expr: d.clearExpr } : sideOut(d, d.clearExpr, d.clearOp, d.clearValue, d.clearStored, dataType);
+// wholeClear is the text of a clear that keeps its own: the expression, or the
+// stored one while the builder's boxes still say it. Null once it is a new
+// comparison, which is about the rule's instance.
+const wholeClear = (d: Pick<RuleDraft, "clearWhole" | "clearExpr" | "clearStored" | "clearOp" | "clearValue" | "lane">): string | null =>
+  d.clearWhole ? d.clearExpr ?? asStoredText(d.clearStored, d.clearOp, d.clearValue, d.lane) : null;
+const clearOut = (d: RuleDraft, dataType?: string): RuleCriteriaInput => {
+  const whole = wholeClear(d);
+  return whole !== null ? { expr: whole } : sideOut(d, d.clearExpr, d.clearOp, d.clearValue, d.clearStored, dataType);
+};
 
 // createBody: the POST a valid draft sends. Optional text is left off when blank;
 // a clear criterion rides only when the author chose one (absent clears on the
@@ -696,15 +703,20 @@ export function toBuilder(d: RuleDraft, side: Side): RuleDraft {
 }
 
 // instancesApart says which instance each side of a draft is about, when the
-// two differ (#4449), and null when they do not. clear is null when the clear
-// names instances its own way: its text is all there is to say.
-export function instancesApart(d: Pick<RuleDraft, "instance" | "clearMode" | "clearExpr" | "clearWhole">, noun = "instance"): { fire: string; clear: string | null } | null {
-  if (d.clearMode !== "custom" || !d.clearWhole || d.clearExpr === null) return null;
-  const words = (instance: string) => (instance ? `About ${noun} ${instance}` : `About every ${noun}`);
-  const split = splitInstance(d.clearExpr);
-  const clear = split ? split.instance : /\binstance\b/.test(d.clearExpr) ? null : "";
-  if (clear === d.instance) return null;
-  return { fire: words(d.instance), clear: clear === null ? null : words(clear) };
+// two differ (#4449), and null when they do not. A side that names instances
+// its own way is null: its text is all there is to say.
+export function instancesApart(
+  d: Pick<RuleDraft, "instance" | "fireExpr" | "clearMode" | "clearExpr" | "clearWhole" | "clearStored" | "clearOp" | "clearValue" | "lane">,
+  noun = "instance",
+): { fire: string | null; clear: string | null } | null {
+  const text = d.clearMode === "custom" ? wholeClear(d) : null;
+  if (text === null) return null;
+  const named = (expr: string) => splitInstance(expr)?.instance ?? (/\binstance\b/.test(expr) ? null : "");
+  const fire = d.instance || named(d.fireExpr ?? "");
+  const clear = named(text);
+  if (fire === clear) return null;
+  const words = (instance: string | null) => (instance === null ? null : instance ? `About ${noun} ${instance}` : `About every ${noun}`);
+  return { fire: words(fire), clear: words(clear) };
 }
 
 // previewBody is the draft as a candidate rule for POST /event-rules:preview,
