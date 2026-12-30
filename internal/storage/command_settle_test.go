@@ -591,6 +591,25 @@ func TestAnOwnerLevelCommandSettlesWhenAnyInstanceAgrees(t *testing.T) {
 	}
 }
 
+// TestACommandNothingCarriesSaysNothingRanIt (#4348): no endpoint can carry the
+// command, so it times out though an instance shows the value, and the reason
+// does not say that no such reading arrived.
+func TestACommandNothingCarriesSaysNothingRanIt(t *testing.T) {
+	t.Parallel()
+	sr := newSettleRig(t, "")
+	sr.ownerLevelDisplay(t)
+	mustExec(t, sr.conn, `update command_type set settle_window_seconds = 30 where name = 'set-input'`)
+	id := sr.issueOwnerLevel(t, "hdmi3")
+	sr.pushOn(t, "rx-1", "hdmi3")
+	r := &orderRig{gw: sr.gw, conn: sr.conn}
+	r.closeWindow(t, id)
+	r.sweep(t)
+	got, reason, _ := commandEnd(t, sr.conn, id)
+	if want := "no endpoint of this component has a driver that binds set-input, so nothing ran it"; got != "timed-out" || reason != want {
+		t.Fatalf("%s (%s), want timed-out (%s)", got, reason, want)
+	}
+}
+
 // Past the window, an owner-level command whose target was observed on some
 // instance and agreed on none failed, decided by the observation; with
 // nothing observed on any instance it timed out.

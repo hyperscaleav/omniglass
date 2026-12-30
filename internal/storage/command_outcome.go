@@ -190,13 +190,16 @@ func (p *PG) commandStop(ctx context.Context, q querier, id int64) (commandStopF
 	return f, nil
 }
 
-// timeoutReason says where a command stopped when its window closed on no
-// evidence: answered with nothing observed after, delivered with no report,
-// queued for an outpost that never took it, or carried by no endpoint at all.
+// timeoutReason says where a command stopped when its window closed on a
+// matching value but no report that it ran: delivered with no report, queued
+// for an outpost that never took it, or carried by no endpoint at all.
 func (p *PG) timeoutReason(ctx context.Context, q querier, ct *CommandType, id int64) (string, error) {
 	f, err := p.commandStop(ctx, q, id)
 	if err != nil {
 		return "", err
+	}
+	if !f.delivered && !f.executed && !f.carried && !f.routed {
+		return fmt.Sprintf("no endpoint of this component has a driver that binds %s, so nothing ran it", ct.Name), nil
 	}
 	return f.words(ct), nil
 }
