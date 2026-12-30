@@ -492,10 +492,16 @@ func (c *DatagramConn) Exchange(ctx context.Context, line string, reply *driver.
 			return c.settle(line, a, DatagramAnswer{Line: a.line, RTT: time.Since(first), Attempts: attempt})
 		case <-c.done:
 			t.Stop()
+			if got, err, ok := cutShort(&ask.held, "udp "+c.cfg.Target, line); ok {
+				return DatagramAnswer{Line: got}, err
+			}
 			return DatagramAnswer{}, lostAnswer{fmt.Errorf("collection: udp %s: %w", c.cfg.Target, c.cause())}
 		case <-ctx.Done():
 			t.Stop()
 			c.owed.abandon(line, reply, attempt, timeout)
+			if got, err, ok := cutShort(&ask.held, "udp "+c.cfg.Target, line); ok {
+				return DatagramAnswer{Line: got}, err
+			}
 			return DatagramAnswer{}, lostAnswer{fmt.Errorf("collection: udp %s: %w", c.cfg.Target, ctx.Err())}
 		case <-t.C:
 		}

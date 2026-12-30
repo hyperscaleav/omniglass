@@ -21,6 +21,33 @@ import (
 //
 // A line that hears nothing twice running is one the component ignores, and
 // leaves nothing owed until it is answered.
+//
+// The whole rule, for a shaped request (owed_table_integration_test.go walks
+// it on tcp, telnet, udp and websocket). "Owes" is what is owed afterwards
+// for the line this exchange sent; "unsure" is unanswered, quoting the line.
+//
+//	it holds      ended by          it returns               owes
+//	nothing       its own answer    the answer or refusal    nothing
+//	nothing       quiet (timeout)   unanswered               one per send (1)
+//	nothing       hang-up           unanswered               nothing (2)
+//	nothing       cancel            unanswered               one per send
+//	a success     a second line     the second line          nothing
+//	a refusal     a second line     the second line          nothing
+//	a success     quiet (timeout)   the held success         nothing
+//	a refusal     quiet (timeout)   unsure                   nothing
+//	a success     hang-up           the held success (3)     nothing (2)
+//	a refusal     hang-up           unsure                   nothing (2)
+//	a success     cancel            the held success (3)     one per send
+//	a refusal     cancel            unsure                   one per send
+//	a terminal    any of these      the terminal refusal,    session refused
+//	line                            unanswered
+//
+// (1) None if the line heard nothing the time before too.
+// (2) A new connection owes nothing; a udp socket that moves forgets it all.
+// (3) Cut short, so the line was not given the time to prove it another's.
+//
+// A second line that could itself be owed is held in the first one's place. A
+// request with an any-line shape, or none, holds nothing.
 
 // owedWindow is how many of its own timeouts a given-up exchange's answer is
 // waited for. Past it the answer is taken as never coming.
