@@ -1,0 +1,33 @@
+title: Saving keeps what someone else changed
+description: Two people edit one standard; each save writes only its own change.
+setup:
+  - put: /standards/local/huddle-room/properties/builtin/model-number
+    body: { default_value: MN-100 }
+steps:
+  - goto: /standards?open=huddle-room
+    caption: Open a standard.
+  - click: { role: button, name: Edit, exact: true }
+    caption: Start editing.
+  - click: { role: button, name: Edit main-display }
+    caption: Open a slot. Its quorum is 1.
+  - cli: { run: omniglass standard slot update huddle-room main-display --quorum 2, shows: '"quorum": 2' }
+    caption: Meanwhile, someone else sets it to 2.
+  - type: { target: '[aria-label="Name for main-display"]', text: " (front)" }
+    caption: You change only the name.
+  - click: { role: button, name: Save main-display }
+    caption: Save.
+  - wait: { text: Quorum 2 }
+    caption: The name is new, and their 2 stayed.
+    hold: 1500
+    poster: true
+  - click: { role: button, name: Edit model-number }
+    caption: Now a declared property.
+  - cli: { run: omniglass standard property patch huddle-room model-number --default-value MN-200, shows: MN-200 }
+    caption: Someone else changes its default.
+  - click: '[aria-label="Default for model-number"] ~ label input'
+    caption: You only tick required.
+  - click: { role: button, name: Save model-number }
+    caption: Save.
+  - wait: { text: MN-200 }
+    caption: Required is set, and their default stayed.
+    hold: 1500
