@@ -450,7 +450,7 @@ func TestListUsersCostIsFlatInPageSize(t *testing.T) {
 		if _, err := gw.CreateGrant(ctx, "", pr.ID, storage.GrantSpec{Role: "viewer", ScopeKind: "all"}, all); err != nil {
 			t.Fatalf("grant user %d: %v", i, err)
 		}
-		if err := gw.AddGroupMember(ctx, "", grp.ID, pr.ID, all); err != nil {
+		if err := gw.AddGroupMember(ctx, "", grp.ID, pr.ID, all, coversAny); err != nil {
 			t.Fatalf("add user %d to group: %v", i, err)
 		}
 	}

@@ -441,13 +441,17 @@ function StatusSection(props: {
   setErr: (e: string | null) => void;
 }) {
   const activity = (): SimComponent | undefined => props.sim.activity;
-  // The pick follows the server's product only when that product changes: every
-  // poll hands back a fresh object, and re-seeding on each would undo the
-  // operator's choice before they press Change. The memo dedupes by value.
-  const [product, setProduct] = createSignal(props.sim.product ?? "");
-  const serverProduct = createMemo(() => props.sim.product);
-  createEffect(serverProduct, (p) => { setProduct(p ?? ""); }, { defer: true });
+  // Only what the operator picked is held: with nothing picked the select shows
+  // the stored product, and a pick stays through every poll, one that changes
+  // the stored product included (#4203). A pick the profile no longer offers
+  // cannot be sent, so it is let go.
   const variants = () => props.sim.variants ?? [];
+  const [picked, setPicked] = createSignal<string | null>(null);
+  const product = () => {
+    const p = picked();
+    return p !== null && variants().includes(p) ? p : (props.sim.product ?? "");
+  };
+  const pick = (v: string) => setPicked(v === props.sim.product ? null : v);
 
   async function reclassify() {
     props.setBusy(true);
@@ -455,6 +459,7 @@ function StatusSection(props: {
     try {
       await updateComponent(props.id, { product: product() });
       await revalidated([componentSimQuery.keyFor(props.id), simulationQuery.keyFor(), componentsQuery.key]);
+      setPicked(null);
     } catch (e) {
       props.setErr(describeError(e));
     } finally {
@@ -522,7 +527,7 @@ function StatusSection(props: {
             </Button>
           }
         >
-          <select class="select select-bordered join-item w-full font-data" value={product()} onChange={(e) => setProduct(e.currentTarget.value)}>
+          <select class="select select-bordered join-item w-full font-data" value={product()} onChange={(e) => pick(e.currentTarget.value)}>
             <For each={variants()}>{(v) => <option value={v}>{v}</option>}</For>
           </select>
         </FieldRow>

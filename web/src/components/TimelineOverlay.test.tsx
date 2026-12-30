@@ -144,10 +144,20 @@ describe("TimelineOverlay", () => {
     await waitFor(() => expect(screen.getAllByTestId("timeline-property-row")).toHaveLength(2));
     const fills = (row: HTMLElement) => [...row.querySelectorAll("rect")].map((r) => (r as unknown as SVGElement).style.fill).filter(Boolean);
     const [reach, power] = screen.getAllByTestId("timeline-property-row");
-    await waitFor(() => expect(fills(power)).toEqual(["rgb(198, 117, 68)", "rgb(54, 144, 227)", "rgb(198, 117, 68)"]));
-    // power declares off then on: off is the first hue (blue), on the second (copper).
-    // endpoint-reachable declares nothing: down sorts before up.
-    expect(fills(reach)).toEqual(["rgb(198, 117, 68)", "rgb(54, 144, 227)", "rgb(198, 117, 68)"]);
+    // power: a plain colour for each value, on as much as off.
+    await waitFor(() => expect(fills(power)).toEqual(["var(--og-fill-2)", "var(--og-fill-1)", "var(--og-fill-2)"]));
+    // endpoint-reachable: up is green and down red.
+    expect(fills(reach)).toEqual(["var(--og-fill-up)", "var(--og-fill-down)", "var(--og-fill-up)"]);
+  });
+
+  // A hairline drawn as a stroke covers half a unit of each side, so a
+  // narrow stretch showed none of its own colour.
+  it("parts its bands without painting over one", async () => {
+    stub([]);
+    mount(() => hour);
+    const health = await screen.findByTestId("timeline-health-row");
+    await waitFor(() => expect(health.querySelectorAll("rect").length).toBeGreaterThan(0));
+    for (const rect of health.querySelectorAll("rect")) expect((rect as SVGElement).style.stroke).toBe("");
   });
 
   it("names the managing component an event came through where the event opens, linked to it (#3739)", async () => {

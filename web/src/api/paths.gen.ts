@@ -1881,6 +1881,14 @@ export interface paths {
       data: og.deleteLocationTypeMetricResponseSuccess["data"];
       error: og.deleteLocationTypeMetricResponseError["data"];
     };
+    patch: {
+      path: { "namespace": string; "metric_namespace": string; "id": string; "metric": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.patchLocationTypeMetric>[4]>;
+      bodyRequired: true;
+      data: og.patchLocationTypeMetricResponseSuccess["data"];
+      error: og.patchLocationTypeMetricResponseError["data"];
+    };
   };
   "/location-types/{namespace}/{id}/properties": {
     get: {
@@ -1908,6 +1916,14 @@ export interface paths {
       bodyRequired: false;
       data: og.deleteLocationTypePropertyResponseSuccess["data"];
       error: og.deleteLocationTypePropertyResponseError["data"];
+    };
+    patch: {
+      path: { "namespace": string; "property_namespace": string; "id": string; "property": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.patchLocationTypeProperty>[4]>;
+      bodyRequired: true;
+      data: og.patchLocationTypePropertyResponseSuccess["data"];
+      error: og.patchLocationTypePropertyResponseError["data"];
     };
   };
   "/location-types/{namespace}/{id}:rename": {
@@ -2741,6 +2757,14 @@ export interface paths {
       data: og.deleteProductMetricResponseSuccess["data"];
       error: og.deleteProductMetricResponseError["data"];
     };
+    patch: {
+      path: { "namespace": string; "metric_namespace": string; "id": string; "metric": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.patchProductMetric>[4]>;
+      bodyRequired: true;
+      data: og.patchProductMetricResponseSuccess["data"];
+      error: og.patchProductMetricResponseError["data"];
+    };
   };
   "/products/{namespace}/{id}/properties": {
     get: {
@@ -2768,6 +2792,14 @@ export interface paths {
       bodyRequired: false;
       data: og.deleteProductPropertyResponseSuccess["data"];
       error: og.deleteProductPropertyResponseError["data"];
+    };
+    patch: {
+      path: { "namespace": string; "property_namespace": string; "id": string; "property": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.patchProductProperty>[4]>;
+      bodyRequired: true;
+      data: og.patchProductPropertyResponseSuccess["data"];
+      error: og.patchProductPropertyResponseError["data"];
     };
   };
   "/products/{namespace}/{id}:rename": {
@@ -3205,6 +3237,14 @@ export interface paths {
       data: og.deleteStandardMetricResponseSuccess["data"];
       error: og.deleteStandardMetricResponseError["data"];
     };
+    patch: {
+      path: { "namespace": string; "metric_namespace": string; "id": string; "metric": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.patchStandardMetric>[4]>;
+      bodyRequired: true;
+      data: og.patchStandardMetricResponseSuccess["data"];
+      error: og.patchStandardMetricResponseError["data"];
+    };
   };
   "/standards/{namespace}/{id}/properties": {
     get: {
@@ -3232,6 +3272,14 @@ export interface paths {
       bodyRequired: false;
       data: og.deleteStandardPropertyResponseSuccess["data"];
       error: og.deleteStandardPropertyResponseError["data"];
+    };
+    patch: {
+      path: { "namespace": string; "property_namespace": string; "id": string; "property": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.patchStandardProperty>[4]>;
+      bodyRequired: true;
+      data: og.patchStandardPropertyResponseSuccess["data"];
+      error: og.patchStandardPropertyResponseError["data"];
     };
   };
   "/standards/{namespace}/{id}/slots": {

@@ -427,6 +427,14 @@ export function setRead<S extends ReadSource>(source: S, args: ArgsOf<S>, value:
   flush();
 }
 
+// updateRead is setRead for a write that knows one part of the answer: change
+// gets what the page holds now and returns what it holds next. With nothing
+// held there is nothing to change.
+export function updateRead<S extends ReadSource>(source: S, args: ArgsOf<S>, change: (had: ValueOf<S>) => ValueOf<S>): void {
+  const had = held<ValueOf<S>>((source.keyFor as (...a: ArgsOf<S>) => string)(...args));
+  if (had !== undefined) setRead(source, args, change(had));
+}
+
 // keyPrefix is the key every read of a source shares when its first arguments
 // are these, for revalidate: keyPrefix(telemetry, "projector-1") matches
 // telemetry("projector-1", "power") and telemetry("projector-1", "input"),

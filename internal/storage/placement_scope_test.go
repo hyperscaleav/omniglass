@@ -188,6 +188,7 @@ func TestASystemCreateBindsOnlyALocationItCanRead(t *testing.T) {
 func TestAMoveBindsOnlyADestinationItCanRead(t *testing.T) {
 	t.Parallel()
 	gw, ctx := seededGateway(t)
+	ctx = withRights(ctx, scope.Rights{}) // what a move gives its caller is not judged here
 	if _, err := gw.SetLabelRule(ctx, "", "component", "{{.LocationLabel}} {{.TypeName}}"); err != nil {
 		t.Fatalf("set the component rule: %v", err)
 	}

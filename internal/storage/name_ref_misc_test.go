@@ -135,10 +135,10 @@ func TestUserGroupAnswersToItsName(t *testing.T) {
 			t.Fatalf("get group %q = %+v (err %v)", ref, got, err)
 		}
 	}
-	if err := gw.AddGroupMember(ctx, "", "night-shift", "alice", all); err != nil {
+	if err := gw.AddGroupMember(ctx, "", "night-shift", "alice", all, coversAny); err != nil {
 		t.Fatalf("add alice by username: %v", err)
 	}
-	if err := gw.AddGroupMember(ctx, "", "night-shift", "ci-bot", all); err != nil {
+	if err := gw.AddGroupMember(ctx, "", "night-shift", "ci-bot", all, coversAny); err != nil {
 		t.Fatalf("add ci-bot by service name: %v", err)
 	}
 	members, err := gw.ListGroupMembers(ctx, "night-shift", all)

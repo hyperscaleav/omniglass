@@ -1030,6 +1030,7 @@ func (p *PG) updateComponentOnce(ctx context.Context, actorID, name string, patc
 // read any, as a variable write does (ownersMoved, #3255); that can cross a
 // batch's locks, so the move is retried whole on a deadlock abort.
 func (p *PG) MoveComponent(ctx context.Context, actorID, name string, move ComponentMove, read, action, locationRead scope.Set) (*Component, error) {
+	ctx = placeRightsGiven(ctx, read, action, locationRead)
 	return retryDeadlock(ctx, func() (*Component, error) {
 		return p.moveComponentOnce(ctx, actorID, name, move, read, action, locationRead)
 	})
@@ -1198,6 +1199,10 @@ func (p *PG) moveComponentOnce(ctx context.Context, actorID, name string, move C
 	if err != nil {
 		return nil, err
 	}
+	watch, err := watchPlaces(ctx, tx, componentTable, before.ID)
+	if err != nil {
+		return nil, err
+	}
 	after, err := scanComponent(tx.QueryRow(ctx, `
 		update component set
 			name        = coalesce($4, name),
@@ -1241,6 +1246,9 @@ func (p *PG) moveComponentOnce(ctx context.Context, actorID, name string, move C
 	if err := guardMatchedMove(ctx, tx, matchedBefore, matchedAfter, func() ([]string, []string, error) {
 		return moved, nil, nil
 	}, move.Match); err != nil {
+		return nil, err
+	}
+	if err := watch.gained(ctx, tx); err != nil {
 		return nil, err
 	}
 	// A move re-mints the ordinal, which a rule reads, so a platform-owned

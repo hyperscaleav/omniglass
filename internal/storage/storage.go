@@ -147,7 +147,7 @@ type Gateway interface {
 	// system; the API gates it on user_group:rename.
 	RenameGroup(ctx context.Context, actorID, ref, newName string, action scope.Set, validateOnly bool) (*Group, error)
 	DeleteGroup(ctx context.Context, actorID, ref string, action scope.Set) error
-	AddGroupMember(ctx context.Context, actorID, groupRef, userRef string, action scope.Set) error
+	AddGroupMember(ctx context.Context, actorID, groupRef, userRef string, action scope.Set, covers RoleCover) error
 	RemoveGroupMember(ctx context.Context, actorID, groupRef, userRef string, action scope.Set) error
 	ListGroupMembers(ctx context.Context, groupRef string, read scope.Set) ([]GroupMember, error)
 	ListGroupsForUser(ctx context.Context, userID string, read scope.Set) ([]Group, error)
@@ -158,7 +158,7 @@ type Gateway interface {
 	// claim value from an issuer maps to a group; an empty issuer is the
 	// configured provider's.
 	ListGroupIdPMappings(ctx context.Context, groupRef string, read scope.Set) ([]GroupIdPMapping, error)
-	CreateGroupIdPMapping(ctx context.Context, actorID, groupRef, issuer, claimValue string, action scope.Set) (*GroupIdPMapping, error)
+	CreateGroupIdPMapping(ctx context.Context, actorID, groupRef, issuer, claimValue string, action scope.Set, covers RoleCover) (*GroupIdPMapping, error)
 	DeleteGroupIdPMapping(ctx context.Context, actorID, groupRef, mappingID string, action scope.Set) error
 	// SetUserActive enables or disables a user (soft), audited. Requires
 	// an all-scope grant. Disabling the last active owner is ErrLastOwner; a

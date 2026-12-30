@@ -102,6 +102,16 @@ func TestATableReadLandsOneInstancePerRowThroughTheConsumer(t *testing.T) {
 	}
 	f.tick(t, g)
 
+	// Each row keeps the outpost's time of the read beside its arrival, what a
+	// settled command shows for a value the read found unchanged (#4242).
+	var rowsAt int
+	if err := f.conn.QueryRow(f.ctx, `select count(*) from table_instance where function_name = 'rooms' and last_outpost_read_at = $1`, at).Scan(&rowsAt); err != nil {
+		t.Fatal(err)
+	}
+	if rowsAt != len(rooms) {
+		t.Fatalf("rows holding the outpost's read time %s: %d, want %d", at, rowsAt, len(rooms))
+	}
+
 	// One series per room on the managing component itself, each at its room's
 	// instance, observed by the endpoint; nothing fans out.
 	var got []string

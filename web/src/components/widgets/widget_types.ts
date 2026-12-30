@@ -3,10 +3,14 @@
 // options. Static and in this repo: nothing is loaded at run time.
 import type { Component } from "solid-js";
 import { metricCardOptions, noOptions } from "../../lib/widget_options";
+import EventList from "./EventList";
+import LogList from "./LogList";
 import MetricCard from "./MetricCard";
 import MetricChart from "./MetricChart";
-import type { WidgetProps } from "./MetricWidget";
+import PropertyDistribution from "./PropertyDistribution";
+import PropertyTimeline from "./PropertyTimeline";
 import SparklineRow from "./SparklineRow";
+import type { WidgetProps } from "./ViewWidget";
 
 export type WidgetEntry<O> = {
   component: Component<WidgetProps<O>>;
@@ -19,6 +23,10 @@ export const widgets = {
   "metric-chart": entry(MetricChart, noOptions),
   "sparkline-row": entry(SparklineRow, noOptions),
   "metric-card": entry(MetricCard, metricCardOptions),
+  "property-distribution": entry(PropertyDistribution, noOptions),
+  "property-timeline": entry(PropertyTimeline, noOptions),
+  "event-list": entry(EventList, noOptions),
+  "log-list": entry(LogList, noOptions),
 };
 
 export type WidgetType = keyof typeof widgets;

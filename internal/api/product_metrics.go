@@ -60,6 +60,12 @@ type setProductMetricInput struct {
 	}
 }
 
+type patchProductMetricInput struct {
+	ID     string `path:"id" doc:"The product, by name or uuid" example:"boreal-edge-55"`
+	Metric string `path:"metric" doc:"The metric name"`
+	Body   contractPatchBody
+}
+
 // registerProductMetricRoutes wires the product's declared-metric contract, a
 // sub-collection of the product catalog and gated with it: the read rides the
 // product:read viewer floor, the writes sit at product:update / product:delete.
@@ -105,6 +111,29 @@ func registerProductMetricRoutes(api huma.API, a *authenticator, gw storage.Gate
 			return nil, mapProductMetricErr(err)
 		}
 		return &productMetricOutput{Body: toProductMetricBody(pm)}, nil
+	})
+
+	huma.Register(api, a.gated(huma.Operation{
+		OperationID: "patch-product-metric",
+		Method:      http.MethodPatch,
+		Path:        "/products/{namespace}/{id}/metrics/{metric_namespace}/{metric}",
+		Summary:     "Change part of a declared metric on a product",
+		Description: "Changes only the fields the body carries (or that update_mask names) on a line a custom product already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official products are read-only (422). Gated by product:update.",
+	}, "product", "update"), func(ctx context.Context, in *patchProductMetricInput) (*productMetricOutput, error) {
+		patch, def, required, err := contractPatch(in.Body)
+		if err != nil {
+			return nil, err
+		}
+		line, err := gw.SetProductMetric(ctx, actorID(ctx), in.ID, storage.ProductMetricSpec{
+			MetricTypeName: in.Metric,
+			DefaultValue:   def,
+			Required:       required,
+			Patch:          patch,
+		})
+		if err != nil {
+			return nil, mapProductMetricErr(err)
+		}
+		return &productMetricOutput{Body: toProductMetricBody(line)}, nil
 	})
 
 	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
