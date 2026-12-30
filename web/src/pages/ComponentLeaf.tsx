@@ -73,7 +73,9 @@ export default function ComponentLeaf() {
       .map((x) => ({ ...x, location: view.data ? pathText(componentPath(view.data, x, undefined)) : undefined })),
   );
   const missing = () => !!(view.data && components.data) && !component() && !ambiguous();
-  const failure = () => view.error ?? components.error;
+  // With the component on screen, its own body reports a failed components
+  // read, so the page does not say it twice (#4398).
+  const failure = () => view.error ?? (component() ? undefined : components.error);
 
   return (
     <BladesContext value={blades}>

@@ -72,6 +72,16 @@ describe("Groups page", () => {
     expect(screen.getByText("Support crew")).toBeTruthy();
   });
 
+  it("leaves out the member count, not a dash, when the members could not load (#4398)", async () => {
+    const { server } = await mount();
+    server.set("/user-groups/{group}/members", () => reply({ title: "Internal Server Error", status: 500, detail: "the database is down" }, 500));
+    fireEvent.click(screen.getByText("Help Desk"));
+    await server.settle();
+    const blade = asides()[0] as HTMLElement;
+    expect(blade.textContent).toContain("the database is down");
+    expect(blade.textContent).not.toContain("\u2014");
+  });
+
   it("shows a group's name once when it carries no label", async () => {
     await mount({ rows: [{ id: uuidFor("g-bare"), name: "night-ops" } as Group] });
     // The label IS the name, so rendering it twice would be noise.

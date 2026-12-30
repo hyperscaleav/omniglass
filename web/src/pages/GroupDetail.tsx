@@ -196,7 +196,10 @@ export function GroupDetail(props: { id: string }) {
 
       <div class="grid grid-cols-2 gap-3">
         <KVStacked bind="name" value={<span class="font-data">{group.data?.name}</span>} />
-        <KVStacked label="Members" value={<span class="tnum text-sm">{members.error && !members.data ? "—" : memberItems().length}</span>} />
+        {/* No count of members that never loaded; the list below says why. */}
+        <Show when={!(members.error && !members.data)}>
+          <KVStacked label="Members" value={<span class="tnum text-sm">{memberItems().length}</span>} />
+        </Show>
       </div>
 
       <Show
