@@ -60,7 +60,6 @@ func TestLargeWholeNumberRefused(t *testing.T) {
 	}
 
 	refused(http.MethodPost, "/variables", variable("big", "int", "9007199254740993"), "body.value")
-	refused(http.MethodPost, "/variables", variable("big", "int", "9007199254740992"), "body.value")
 	refused(http.MethodPost, "/variables", variable("big", "int", "-9007199254740993"), "body.value")
 	refused(http.MethodPost, "/variables", variable("big", "float", "9007199254740993"), "body.value")
 	refused(http.MethodPost, "/variables", variable("big", "json", "123456789012345678901234567890"), "body.value")
@@ -94,6 +93,30 @@ func TestLargeWholeNumberRefused(t *testing.T) {
 	} {
 		if got[name] != want {
 			t.Errorf("variable %s reads %s, want %s", name, got[name], want)
+		}
+	}
+
+	// What the server serves, it takes back: a large decimal reads back written
+	// as a whole number, and that spelling is stored digit for digit (#4420).
+	for name, sent := range map[string]string{
+		"back-1e20": "1e20", "back-1e21": "-1e21", "back-point": "9007199254740993.0",
+		"back-list": `[1.5e20]`, "back-power": "9007199254740992",
+	} {
+		var made struct {
+			ID    string          `json:"id"`
+			Value json.RawMessage `json:"value"`
+		}
+		if err := json.Unmarshal(c.do(tok, http.MethodPost, "/variables", json.RawMessage(variable(name, "json", sent)), http.StatusCreated), &made); err != nil {
+			t.Fatal(err)
+		}
+		var again struct {
+			Value json.RawMessage `json:"value"`
+		}
+		if err := json.Unmarshal(c.do(tok, http.MethodPatch, "/variables/"+made.ID, json.RawMessage(`{"value":`+string(made.Value)+`}`), http.StatusOK), &again); err != nil {
+			t.Fatal(err)
+		}
+		if string(again.Value) != string(made.Value) {
+			t.Errorf("sent %s, served %s, sent back it reads %s", sent, made.Value, again.Value)
 		}
 	}
 

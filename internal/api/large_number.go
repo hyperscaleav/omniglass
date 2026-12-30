@@ -78,7 +78,7 @@ func largeNumberFields(body []byte, t reflect.Type) []string {
 		}
 		switch v := tok.(type) {
 		case json.Number:
-			if t == nil && len(found) < maxLargeNumberFields && wholenumber.TooLarge(v.String()) {
+			if t == nil && len(found) < maxLargeNumberFields && wholenumber.Changes(v.String()) {
 				found = append(found, "body"+strings.Join(path, ""))
 			}
 		case json.Delim:

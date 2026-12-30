@@ -41,6 +41,17 @@ func TooLarge(n string) bool {
 	return err != nil || v > Limit
 }
 
+// Changes reports a whole number that reading into a float64 and writing out in
+// full would change. One past Limit that keeps its digits (100000000000000000000,
+// what the server writes for 1e20) is not changed, so it can be sent back.
+func Changes(n string) bool {
+	if !TooLarge(n) {
+		return false
+	}
+	f, err := strconv.ParseFloat(n, 64)
+	return err != nil || strconv.FormatFloat(f, 'f', -1, 64) != n
+}
+
 // Decode is json.Unmarshal into an any, except that a number stays a
 // json.Number, which marshals as it was written, when a float64 would not do: a
 // whole number past Limit, or a decimal (1e20) that would be written back as a

@@ -2,6 +2,7 @@ package wholenumber
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -60,5 +61,19 @@ func TestDecodeWhole(t *testing.T) {
 	const want = `[-9007199254740993,100000000000000000000,9007199254740992,1.5]`
 	if out, err := json.Marshal(v); err != nil || string(out) != want {
 		t.Errorf("marshals %s (%v), want %s", out, err, want)
+	}
+}
+
+func TestChanges(t *testing.T) {
+	t.Parallel()
+	for n, want := range map[string]bool{
+		"9007199254740991": false, "9007199254740992": false, "9007199254740993": true,
+		"100000000000000000000": false, "-1000000000000000000000": false, "1152921504606847000": false,
+		"1152921504606846976": true, "123456789012345678901234567890": true,
+		"1" + strings.Repeat("0", 400): true, "1.5": false, "1e20": false,
+	} {
+		if got := Changes(n); got != want {
+			t.Errorf("Changes(%q) = %v, want %v", n, got, want)
+		}
 	}
 }

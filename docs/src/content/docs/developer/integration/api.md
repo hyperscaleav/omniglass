@@ -53,8 +53,8 @@ the scope your grants reach, so a token sees exactly what its user does.
 - **Errors** are one `problem+json` envelope, with the field a 422 refused named.
 - **Very large whole numbers.** Where a field takes any value (a variable or property value, a
   default, a schema, a settings patch), a whole number must be
-  from -9007199254740991 to 9007199254740991. A larger one is a 422 naming the field; send an ID that
-  large as text. **BREAKING (#4420):** the server used to store it as a slightly different number. A telemetry push is not refused: it keeps the number as sent.
+  from -9007199254740991 to 9007199254740991. A larger one the server would have to change is a 422 naming the field; send
+  an ID that large as text. **BREAKING (#4420):** the server used to store it as a slightly different number. A telemetry push is not refused: it keeps the number as sent.
 - **Writes that add load are checked first.** Adding a system, binding a standard, attaching a driver
   or setting a product's driver answers with `capacity_warnings` when it takes a queue to its scale
   threshold (its measured target, or with none 80 percent of its forecast), and lands anyway. Only a configured
