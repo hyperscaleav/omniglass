@@ -1,7 +1,8 @@
+import { saveWait } from "../lib/leave_guard";
 import { ownerPropertiesKeys } from "../lib/component_properties";
 import { revalidated } from "../lib/read";
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, fireEvent, within, flush } from "../testing/render";
+import { render, fireEvent, within, flush, waitFor } from "../testing/render";
 import type { JSX } from "@solidjs/web";
 import PropertiesPanel, { propertyResolutionBlade, propertyBladeId } from "./PropertiesPanel";
 import { type EffectiveProperty } from "../lib/component_properties";
@@ -580,4 +581,57 @@ describe("a typed back value whose save is refused (#4404)", () => {
       expect(writes(server, "PUT").map((c) => c.body)).toEqual([{ value: "old" }, { value: "old" }]);
     });
   }
+});
+
+// A save sends what it was pressed with, even when the person leaves the edit
+// while it is still asking the server something (#4404).
+describe("leaving the edit while a property save reads first (#4404)", () => {
+  it("still writes what was changed", async () => {
+    const note = (name: string): EffectiveProperty => ({ property_type_name: name, property_type_id: `${name}-id`, label: name, data_type: "string", required: false, is_set: true, from_contract: true, value: "old", set_value: "old" });
+    const rows = [note("room.note"), note("desk.note")];
+    let answer!: () => void;
+    let held = false;
+    // Built inside the render, so its slow-save timer has an owner.
+    let edit!: BladeEdit;
+    const server = serve({
+      "/auth/me": owner,
+      "/components/{name}/properties": () => {
+        const body = { component: "disp-1", properties: rows };
+        if (!held) return body;
+        return new Promise<Response>((r) => (answer = () => r(new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } }))));
+      },
+      "PUT /components/{name}/properties/{property}": {},
+    });
+    const r = render(() => {
+      edit = createEditSlot();
+      return <PropertiesPanel component="disp-1" edit={edit} />;
+    });
+    await server.settle();
+    edit.begin();
+    flush();
+    const input = (label: string) => within(r.getByText(label).closest("[data-property]") as HTMLElement).getByRole("textbox");
+    fireEvent.input(input("room.note"), { target: { value: "new" } });
+    // Typed and put back, so the save asks whether the server still has it.
+    fireEvent.input(input("desk.note"), { target: { value: "other" } });
+    fireEvent.input(input("desk.note"), { target: { value: "old" } });
+    held = true;
+    saveWait.ms = 20;
+    try {
+      const saving = edit.save();
+      await waitFor(() => expect(answer).toBeTruthy());
+      // Cancel is refused until the save is slow.
+      await waitFor(() => {
+        edit.cancel();
+        flush();
+        expect(edit.editing()).toBe(false);
+      });
+      held = false;
+      answer();
+      await saving;
+      await server.settle();
+    } finally {
+      saveWait.ms = 10_000;
+    }
+    expect(writes(server, "PUT").map((c) => c.body)).toEqual([{ value: "new" }]);
+  });
 });

@@ -322,6 +322,9 @@ export default function PropertiesPanel(
     // A row changed back to what it was opened on sends nothing, unless the
     // server has since lost that value. Only the server knows, so it is asked
     // where the answer would matter.
+    // What the save was pressed with, taken before anything is awaited: leaving
+    // the edit meanwhile empties the rows' own state.
+    const pressed = rows().map((p) => ({ p, sent: current(p), changed: notStored(p) }));
     const putBack = rows().filter((p) => {
       const was = base.get(p.property_type_name);
       const now = current(p);
@@ -330,9 +333,8 @@ export default function PropertiesPanel(
     const held = putBack.length ? new Set((await ownerProperties(kind, name)).filter((p) => p.is_set).map((p) => p.property_type_name)) : new Set<string>();
     for (const p of putBack) if (!held.has(p.property_type_name)) over.add(p.property_type_name);
     const lost = new Set(putBack.map((p) => p.property_type_name).filter((n) => !held.has(n)));
-    for (const p of rows()) {
-      if (!notStored(p, lost.has(p.property_type_name) ? false : p.is_set)) continue;
-      const sent = current(p);
+    for (const { p, sent, changed } of pressed) {
+      if (!changed && !lost.has(p.property_type_name)) continue;
       try {
         if (!sent.on || sent.draft.trim() === "") {
           // Inherit: clear a declared value. An unset property is a no-op.
@@ -340,8 +342,11 @@ export default function PropertiesPanel(
         } else {
           await step(setOwnerProperty(kind, name, p.property_type_name, parseInput(p.data_type as ValueType, sent.draft, p.property_type_name)));
         }
-        base.set(p.property_type_name, sent);
-        seen.set(p.property_type_name, { ...seen.get(p.property_type_name)!, is_set: sent.on && sent.draft.trim() !== "" });
+        // Gone when the edit was left: there is no row state to move on.
+        if (base.has(p.property_type_name)) {
+          base.set(p.property_type_name, sent);
+          seen.set(p.property_type_name, { ...seen.get(p.property_type_name)!, is_set: sent.on && sent.draft.trim() !== "" });
+        }
         unsaved.delete(p.property_type_name);
         over.delete(p.property_type_name);
       } catch (e) {
