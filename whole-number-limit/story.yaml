@@ -1,0 +1,35 @@
+title: A number too large to keep is refused
+description: The console no longer saves a different number than the one typed.
+steps:
+  - goto: /variables
+    caption: Start on the Variables page
+  - click: { role: button, name: New variable }
+    caption: Make a new variable
+  - type: { target: 'input[placeholder="Poll Interval"]', text: Frame count }
+    caption: Give it a name
+  - select: { target: 'form:has(input[placeholder="Poll Interval"]) select >> nth=0', value: int }
+    caption: It holds a whole number
+  - type: { target: 'form:has(input[placeholder="Poll Interval"]) input[type=number]', text: "9007199254740993" }
+    caption: Type a number that is one step too far
+  - click: { role: button, name: Create variable }
+    caption: Try to save it
+  - wait: { text: Too large to hold exactly }
+    caption: Nothing was sent, and the limit is named
+  - select: { target: 'form:has(input[placeholder="Poll Interval"]) select >> nth=0', value: json }
+    caption: The same goes inside JSON
+  - type: { target: 'form:has(input[placeholder="Poll Interval"]) textarea', text: '{"id": 9007199254740993}' }
+    caption: This number would change too
+  - click: { role: button, name: Create variable }
+    caption: Try again
+  - wait: { text: Too large to hold exactly }
+    caption: It is refused the same way
+  - select: { target: 'form:has(input[placeholder="Poll Interval"]) select >> nth=0', value: string }
+    caption: Clear the box
+  - select: { target: 'form:has(input[placeholder="Poll Interval"]) select >> nth=0', value: json }
+    caption: Back to JSON
+  - type: { target: 'form:has(input[placeholder="Poll Interval"]) textarea', text: '{"id": "9007199254740993"}' }
+    caption: Put it in quotes to keep it as text
+  - click: { role: button, name: Create variable }
+    caption: Save it
+  - wait: { text: '{"id":"9007199254740993"}' }
+    caption: Saved exactly as typed
