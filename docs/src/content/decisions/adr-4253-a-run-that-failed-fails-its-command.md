@@ -27,18 +27,17 @@ refs: [4253, 2877, 1630]
   says the request was not carried out. An older outpost's real refusal is left to the reading until
   it is updated.
 - **Late answers:** before this decision a late error line was only noted. Now it decides an outcome,
-  so a line connection (tcp, telnet, udp, websocket) remembers an answer owed by each line that heard
-  nothing, for twice the timeout. The next line that could be it is held, and the exchange waits one
-  more timeout for a second. With none, a held success is taken and a held refusal is unanswered, with
-  the component's words; after that quiet nothing is owed, so one lost answer costs one exchange. A
-  line that hears nothing twice running leaves nothing owed, so a poll the component ignores does not
-  cast doubt on every command after it. A held line the driver declares terminal refuses the session
-  whichever line drew it, and the command is left unanswered. A fresh connection per timeout was not used: it costs the
-  sign-in and the pushes a held session carries, and a udp endpoint with a fixed listen port gets the
-  late datagram on the new socket anyway.
-- **Late answer limits:** an answer more than twice the timeout late is taken for a later line's. A
-  late success is taken when the next line's own answer does not come within its two timeouts. A
-  component that ignores a poll leaves the first refusal after it unanswered, and so does one that
-  ignores it now and then, each time. On udp, the second answer to a re-sent command does not show
-  that the first was a late poll's, so that poll, late again before it is next answered, can have its
-  answer taken for the line behind it.
+  so a line connection (tcp, telnet, udp, websocket) remembers that an answer is owed, for twice the
+  timeout, after any request that ends with none. A refusal that arrives meanwhile is still a refusal,
+  but the command is left unanswered, with the component's words. Nothing is held, waited for or sent
+  again, and what is owed ends only with time or a new connection. The outpost starts its fast reads
+  for an unanswered command as for one that ran. Holding the doubtful line and waiting for a second
+  one was built and dropped: each rule it needed (which line pays which debt, when to stop waiting,
+  which silent request to forget) failed a command that ran. A fresh connection per timeout was not
+  used: it costs the sign-in and the pushes a held session carries, and a udp endpoint with a fixed
+  listen port gets the same address back.
+- **Late answer limits:** an answer more than twice the timeout late is taken for a later
+  request's, and a late success that reaches the next request is taken as its answer, as before. A
+  component that leaves a request unanswered more often than every two timeouts (a poll it ignores)
+  always has one owed, so on that connection no refusal is certain: a refused command whose value
+  already matches then settles ([#4253](https://github.com/hyperscaleav/omniglass/issues/4253)).

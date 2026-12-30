@@ -79,7 +79,7 @@ func newCommandState() *commandState {
 // finds its outcome remembered. Each command waits for its endpoint's lane on
 // pool, ahead of the scheduled tasks queued there (#1634), so it never talks
 // to a device a poll is talking to; a nil pool runs it at once.
-// A delivered command's settle watch (#2891) is armed after it runs, on the
+// A delivered command's settle watch (#2891) is armed after it may have run, on the
 // dispatcher (watch, nil for none), so the poll that emits its target reads
 // fast while it is unsettled; the outpost learns nothing of settlement, so
 // each watch reads for the window it carries, counted on this outpost's clock.
@@ -145,7 +145,8 @@ func runCommands(ctx context.Context, nc *nats.Conn, name, release string, runne
 				slog.Warn("command failed", "facility", "command", "command", d.ID, "type", d.CommandType, "error", outcome)
 			}
 		}
-		if watch != nil && outcome == "" {
+		// Fast reads start whenever the command may have run (#4253).
+		if watch != nil && (outcome == "" || unanswered) {
 			for _, w := range d.Watch {
 				watch(w)
 			}

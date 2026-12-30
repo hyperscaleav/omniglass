@@ -117,9 +117,12 @@ func TestAFailureOnARedeliveryIsUnanswered(t *testing.T) {
 	}
 	runner := &collection.Runner{Line: collection.NewLineExchanger()}
 	target := nettest.RefusedAddr(t)
+	var watched int
+	watch := func(collection.SettleWatch) { watched++ }
 	run := func(st *commandState, id int64, again bool) bool {
-		deliver = collection.CommandDelivery{ID: id, CommandType: "set-input", Transport: "tcp", Target: target, Line: "ON", Redelivery: again}
-		runCommands(t.Context(), nc, "edge-9", "test", runner, nil, nil, st, nil, nil)
+		deliver = collection.CommandDelivery{ID: id, CommandType: "set-input", Transport: "tcp", Target: target, Line: "ON", Redelivery: again,
+			Watch: []collection.SettleWatch{{}}}
+		runCommands(t.Context(), nc, "edge-9", "test", runner, nil, nil, st, nil, watch)
 		select {
 		case r := <-reports:
 			if r.Error == "" || r.Unanswered == nil {
@@ -138,8 +141,15 @@ func TestAFailureOnARedeliveryIsUnanswered(t *testing.T) {
 	if run(state, 1, true) {
 		t.Error("a remembered outcome sent again: unanswered, want what it was")
 	}
+	if watched != 0 {
+		t.Errorf("a command that did not run was watched %d times", watched)
+	}
 	if !run(newCommandState(), 2, true) {
 		t.Error("a redelivery this process never saw: failed, want unanswered")
+	}
+	// It may have run, so its reading is watched fast.
+	if watched != 1 {
+		t.Errorf("an unanswered command was watched %d times, want once", watched)
 	}
 	state.held[3] = time.Now()
 	if run(state, 3, true) {

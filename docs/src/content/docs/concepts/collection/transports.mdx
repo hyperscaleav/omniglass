@@ -268,8 +268,7 @@ polls:
   `refused` (heard through the socket's error queue). Each answered probe lands `udp-response-time`.
 - **Every request declares its reply shape**, so a push arriving mid-exchange still reaches its
   listener. A lost datagram is re-sent (`request.retries`, default 2 for a poll and the rung), the
-  attempts sharing one timeout; one holding a line that may be [an earlier request's late
-  answer](/concepts/collection/) waits one more. A **command is sent once** unless its binding declares retries, since a
+  attempts sharing one timeout. A **command is sent once** unless its binding declares retries, since a
   relative command (a volume step) must not be sent twice.
 - **Listeners ride the socket**: their `arm` is sent once when the socket opens and again when the rung
   recovers, since a rebooted device forgot its subscriber.

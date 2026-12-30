@@ -70,8 +70,8 @@ func thenHangUp(t *testing.T, transport string, says ...string) (string, collect
 	return l.Addr().String(), collection.NewLineSessionDialer()
 }
 
-// A held line is read even when the component hangs up behind it (#4253).
-func TestAHeldLineSurvivesAHangUp(t *testing.T) {
+// A line is read even when the component hangs up behind it (#4253).
+func TestALineSurvivesAHangUp(t *testing.T) {
 	t.Parallel()
 	for _, transport := range []string{"tcp", "websocket"} {
 		t.Run(transport+"/success", func(t *testing.T) {
@@ -104,7 +104,7 @@ func TestAHeldLineSurvivesAHangUp(t *testing.T) {
 
 // A terminal line followed by the exchange's own answer still refuses the
 // session (#4253).
-func TestAHeldTerminalLineBeforeAnAnswerRejects(t *testing.T) {
+func TestATerminalLineBeforeAnAnswerRejects(t *testing.T) {
 	t.Parallel()
 	t.Run("tcp", func(t *testing.T) {
 		t.Parallel()

@@ -520,26 +520,11 @@ func (s *Session) Exchange(ctx context.Context, line string, reply *driver.Reply
 		}
 		s.mu.Unlock()
 		if conn != nil {
-			var answer string
-			var held []string
-			var err error
-			if h, ok := conn.(holdingConn); ok {
-				answer, held, err = h.exchange(ctx, line, reply, timeout)
-			} else {
-				answer, err = conn.Exchange(ctx, line, reply, timeout)
-			}
+			answer, err := conn.Exchange(ctx, line, reply, timeout)
 			terr := s.terminalReply(answer, err, refusedCh)
-			lost := AnswerLost(err)
-			// A held line refuses the session whichever line drew it, and then
-			// nothing says whether this one ran.
-			for _, l := range held {
-				if t := s.terminalReply(l, nil, refusedCh); t != nil {
-					terr, lost = t, true
-				}
-			}
 			inflight.Done()
 			if terr != nil {
-				return "", lostIf(lost, fmt.Errorf("collection: session to %s: %w", s.cfg.Target, terr))
+				return "", lostIf(AnswerLost(err), fmt.Errorf("collection: session to %s: %w", s.cfg.Target, terr))
 			}
 			if err == nil {
 				select {
@@ -572,12 +557,6 @@ func (s *Session) Exchange(ctx context.Context, line string, reply *driver.Reply
 	}
 }
 
-// holdingConn is a held connection that can hold a line while it waits for
-// another (owedAnswers), and says which it held.
-type holdingConn interface {
-	exchange(ctx context.Context, line string, reply *driver.Reply, timeout time.Duration) (string, []string, error)
-}
-
 // terminalReply classifies an exchange's answer, or the device's refusal, by
 // the driver's terminal rules. A match is handed to the machine, which
 // rejects the session, and becomes the exchange's error.
@@ -585,16 +564,10 @@ func (s *Session) terminalReply(answer string, err error, refusedCh chan *Termin
 	line := answer
 	if err != nil {
 		var refused *RefusedError
-		var unsure *unsureAnswer
-		switch {
-		case errors.As(err, &refused):
-			line = refused.Line
-		case errors.As(err, &unsure):
-			// Whichever line drew it, the session is refused.
-			line = unsure.line
-		default:
+		if !errors.As(err, &refused) {
 			return nil
 		}
+		line = refused.Line
 	}
 	terr := s.cfg.Terminal.classify(line)
 	if terr == nil {
