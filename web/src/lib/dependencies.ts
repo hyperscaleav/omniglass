@@ -1,13 +1,12 @@
 import { api } from "../api/client";
-import type { AcceptDependencyProposalOutputBody, ComponentDependencyBody, DependencyProposalBody, ListComponentDependenciesOutputBody, ProposalEvidenceBody, ReachGateReasonBody } from "../api/api.gen";
+import type { ComponentDependencyBody, ListComponentDependenciesOutputBody, ReachGateReasonBody } from "../api/api.gen";
 import { entityLabel } from "./entities";
 import type { Component } from "./components";
 import type { Reachability } from "./reachability";
 import { query } from "@solidjs/router";
 
-// The host links a component has, what holds it, and the connections discovery
-// proposes: thin typed wrappers over the generated client plus the pure
-// derivations over them. What a component is connected to by a cable is a
+// The host links a component has, and what holds it: thin typed wrappers over the
+// generated client plus the pure derivations over them. What a component is connected to by a cable is a
 // relationship (lib/relationships, #4165). A host link, which says a component
 // runs on another, keeps a read of its own until #3635 moves it; the console
 // lists the two together (lib/joined, #4036).
@@ -112,51 +111,4 @@ export function distantHolders(holds: Holder[], direct: { id: string; name: stri
 // way an outlet switched off does.
 export function portDown(r: { upstream_port?: string; port_state?: string }): boolean {
   return !!r.upstream_port && r.port_state === "down";
-}
-
-// Proposals (#2875): a connection a discovery source found evidence for
-// (today, a switch's LLDP neighbor and forwarding tables naming the component
-// plugged into a port), waiting for an operator to accept or dismiss it.
-export type Proposal = DependencyProposalBody;
-export type Evidence = ProposalEvidenceBody;
-
-export async function listProposals(component: string): Promise<Proposal[]> {
-  const { data, error } = await api.GET("/dependency-proposals", { params: { query: { component, state: "open" } } });
-  if (error) throw error;
-  return (data?.proposals ?? []) as Proposal[];
-}
-
-export const proposalsQuery = query(listProposals, "dependency-proposals");
-
-export async function acceptProposal(id: string): Promise<AcceptDependencyProposalOutputBody> {
-  const { data, error } = await api.POST("/dependency-proposals/{id}:accept", { params: { path: { id } } });
-  if (error) throw error;
-  return data as AcceptDependencyProposalOutputBody;
-}
-
-export async function dismissProposal(id: string): Promise<Proposal> {
-  const { data, error } = await api.POST("/dependency-proposals/{id}:dismiss", { params: { path: { id } } });
-  if (error) throw error;
-  return data as Proposal;
-}
-
-// evidenceWords says what one table entry behind a proposal shows, in an
-// operator's words, with the table it came from: an LLDP neighbor naming
-// itself, its chassis ID, or an address the forwarding table learned. A
-// table this console does not know reads as its raw entry.
-export function evidenceWords(e: Evidence): { source: string; words: string } {
-  const on = e.port ? ` on ${e.port}` : "";
-  if (e.table === "lldpRemTable") {
-    if (e.field === "lldpRemSysName") return { source: "LLDP neighbor", words: `the neighbor${on} names itself ${e.value}` };
-    if (e.field === "lldpRemChassisId") return { source: "LLDP neighbor", words: `the neighbor${on} has the chassis ID ${e.value}, this component's MAC address` };
-  }
-  if (e.table === "dot1qTpFdbTable") return { source: "Forwarding table", words: `learned this component's MAC address ${e.value}${on}` };
-  return { source: e.table, words: `${e.field} ${e.row} is ${e.value}` };
-}
-
-// disagreeing are the entries that put the component on another port than
-// the one proposed: LLDP, the neighbor's own word, names the proposed port,
-// and a forwarding entry elsewhere is shown, not hidden.
-export function disagreeing(p: Proposal): Evidence[] {
-  return (p.evidence ?? []).filter((e) => !!e.port && !!p.upstream_port && e.port !== p.upstream_port);
 }

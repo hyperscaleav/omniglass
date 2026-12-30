@@ -90,7 +90,7 @@ type Store interface {
 	// those of tables no longer read, as of now (#2887).
 	EndTableInstances(ctx context.Context, now time.Time) (storage.TableInstanceEnds, error)
 	// DiscoverSwitchPorts reconciles every switch's LLDP neighbor and
-	// forwarding tables into its open dependency proposals (#2875).
+	// forwarding tables into the connections it proposes (#2875).
 	DiscoverSwitchPorts(ctx context.Context, now time.Time) (storage.DependencyDiscovery, error)
 	// CalcTick is one pass of the evaluation pipeline's calc tick (#996,
 	// #3249): it serves the pending calc rule marks in set-based batches,

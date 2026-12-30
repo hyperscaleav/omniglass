@@ -26,7 +26,7 @@ func TestAnLLDPNeighborNamedByItsSystemNameIsProposedOnItsPort(t *testing.T) {
 	tables, known := rack()
 	tables.Neighbors = []LLDPRow{{Row: "0.2.1", Port: "ge2", ChassisID: "02:00:00:00:00:09", PortID: "eth0", SystemName: "BOI-17C-300-CAM"}}
 	got := MatchSwitchPorts(tables, known)
-	want := []PortProposal{{Component: "cam", Port: "ge2", Evidence: []Evidence{
+	want := []PortProposal{{Component: "cam", Port: "ge2", Neighbors: 1, Evidence: []Evidence{
 		{Table: TableLLDP, Row: "0.2.1", Field: FieldSystemName, Value: "BOI-17C-300-CAM", Port: "ge2"},
 	}}}
 	if !reflect.DeepEqual(got, want) {
@@ -48,13 +48,37 @@ func TestTheChassisMACAndTheForwardingTableAgreeAsEvidence(t *testing.T) {
 	tables.Neighbors = []LLDPRow{{Row: "0.1.1", Port: "ge1", ChassisID: "02:00:00:00:00:01", SystemName: "boi-17c-300-bar"}}
 	tables.Forwarding = []FDBRow{{Row: "1.2.0.0.0.0.1", Port: "ge1"}}
 	got := MatchSwitchPorts(tables, known)
-	want := []PortProposal{{Component: "bar", Port: "ge1", Evidence: []Evidence{
+	want := []PortProposal{{Component: "bar", Port: "ge1", Neighbors: 1, Evidence: []Evidence{
 		{Table: TableLLDP, Row: "0.1.1", Field: FieldChassisID, Value: "02:00:00:00:00:01", Port: "ge1"},
 		{Table: TableLLDP, Row: "0.1.1", Field: FieldSystemName, Value: "boi-17c-300-bar", Port: "ge1"},
 		{Table: TableFDB, Row: "1.2.0.0.0.0.1", Field: FieldFDBAddress, Value: "02:00:00:00:00:01", Port: "ge1"},
 	}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v\nwant %+v", got, want)
+	}
+}
+
+// A device may announce itself in two rows of the neighbor table, under two
+// names. It is one device by its chassis ID, and two chassis IDs are two.
+func TestAProposalSaysHowManyDevicesTheSwitchSeesOnThePort(t *testing.T) {
+	for name, tc := range map[string]struct {
+		neighbors []LLDPRow
+		want      int
+	}{
+		"one device under two names": {[]LLDPRow{{Row: "0.2.1", Port: "ge2", ChassisID: "02:00:00:00:00:09", SystemName: "boi-17c-300-cam"}, {Row: "0.2.2", Port: "ge2", ChassisID: "02:00:00:00:00:09", SystemName: "other"}}, 1},
+		"two devices":                {[]LLDPRow{{Row: "0.2.1", Port: "ge2", ChassisID: "02:00:00:00:00:09", SystemName: "boi-17c-300-cam"}, {Row: "0.2.2", Port: "ge2", ChassisID: "02:00:00:00:00:0a", SystemName: "other"}}, 2},
+	} {
+		tables, known := rack()
+		tables.Neighbors = tc.neighbors
+		got := MatchSwitchPorts(tables, known)
+		if len(got) != 1 || got[0].Neighbors != tc.want {
+			t.Errorf("%s: want the camera and %d on the port, got %+v", name, tc.want, got)
+		}
+	}
+	tables, known := rack()
+	tables.Forwarding = []FDBRow{{Row: "1.2.0.0.0.0.3", Port: "ge4"}}
+	if got := MatchSwitchPorts(tables, known); len(got) != 1 || got[0].Neighbors != 0 {
+		t.Errorf("no neighbor named: want 0 on the port, got %+v", got)
 	}
 }
 

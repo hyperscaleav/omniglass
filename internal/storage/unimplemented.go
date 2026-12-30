@@ -1160,15 +1160,6 @@ func (UnimplementedGateway) SeedConnectionCatalog(context.Context, []connection.
 func (UnimplementedGateway) ReconcilePortTypes(context.Context, []connection.PortType) error {
 	return nil
 }
-func (UnimplementedGateway) ListDependencyProposals(context.Context, DependencyProposalFilter, scope.Set) ([]DependencyProposal, error) {
-	return nil, nil
-}
-func (UnimplementedGateway) AcceptDependencyProposal(context.Context, string, string, RelationshipScopes) (*DependencyProposal, *Relationship, error) {
-	return &DependencyProposal{}, &Relationship{}, nil
-}
-func (UnimplementedGateway) DismissDependencyProposal(context.Context, string, string, scope.Set, scope.Set) (*DependencyProposal, error) {
-	return &DependencyProposal{}, nil
-}
 func (UnimplementedGateway) DiscoverSwitchPorts(context.Context, time.Time) (DependencyDiscovery, error) {
 	return DependencyDiscovery{}, nil
 }
