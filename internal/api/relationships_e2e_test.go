@@ -186,7 +186,7 @@ func TestRelationshipRoundTripsOverHTTP(t *testing.T) {
 	for _, ty := range types.RelationshipTypes {
 		typeVerbs = append(typeVerbs, ty.Name+"/"+ty.UpstreamVerb+"/"+ty.DownstreamVerb)
 	}
-	if !slices.Equal(typeVerbs, []string{"manages/manages/managed by", "membership/member of/has member", "schedules/schedules/scheduled by"}) {
+	if !slices.Equal(typeVerbs, []string{"connection/connected to/connected to", "manages/manages/managed by", "membership/member of/has member", "schedules/schedules/scheduled by"}) {
 		t.Fatalf("relationship types = %v", typeVerbs)
 	}
 }
@@ -528,8 +528,8 @@ func TestManagesAComponentOverHTTP(t *testing.T) {
 		t.Errorf("managing a component outside read = %d %s, want a 404 on the downstream", st, raw)
 	}
 	reader := f.user("panel-editor-reads-all", grant{role: "component-editor", scopeKind: "component", scopeID: f.ids["panel-1"]}, grant{role: "viewer", scopeKind: "all"})
-	if st, raw := f.c.send(reader, http.MethodPost, "/relationships", manageBody("ucc-cloud", "D-9", "panel-1")); st != http.StatusForbidden || !strings.Contains(string(raw), "upstream") {
-		t.Errorf("managed by a readable, unwritable component = %d %s, want a 403 naming the upstream", st, raw)
+	if st, raw := f.c.send(reader, http.MethodPost, "/relationships", manageBody("ucc-cloud", "D-9", "panel-1")); st != http.StatusForbidden || !strings.Contains(string(raw), "you need component:update and command:issue on ucc-cloud, and command:issue on panel-1. ") {
+		t.Errorf("managed by a readable, unwritable component = %d %s, want a 403 naming what is missing on each", st, raw)
 	}
 	for _, who := range []string{downOnly, upOnly} {
 		var other relationshipWire

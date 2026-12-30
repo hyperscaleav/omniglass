@@ -1,7 +1,7 @@
-# A disruptive command's hold set follows the component's dependency edges
+# A disruptive command's hold set follows what a component is connected to and what hosts it
 #
-# A component now declares what it depends on: power (on a named outlet), host and path, each edge
-# refused if it would close a loop. A disruptive command reads those edges for its hold set: a
+# A component declares what it relies on: its connections (such as a power cord from a named outlet) and
+# its host, each refused if it would close a loop. A disruptive command reads them for its hold set: a
 # restart of a video bar closes the gates of the bar's in-band endpoints and of the touch panel it
 # hosts, while an out-of-band endpoint stays open and the PDU upstream of it is not held, since a
 # restart takes down what it hosts, not what feeds it (#1648).
@@ -12,26 +12,26 @@ Wait
 Type `b='hq-divisible-conference-1-video-bar-1'; p='hq-divisible-conference-1-touch-control-1'; pdu='hq-divisible-conference-1-power-1'`
 Enter
 Wait
-Type "# The bar hosts the panel: declare that edge"
+Type "# The bar hosts the panel: record it"
 Enter
 Wait
 Type `omniglass component dependency create "$p" --upstream "$b" --kind host | jq -c '{component, upstream, kind}'`
 Enter
 Wait
-Type `omniglass component dependency list "$b" | jq -c '{upstreams: [.upstreams[] | {upstream, kind, outlet}], dependents: [.dependents[] | {component, kind}]}'`
+Type `omniglass component dependency list "$b" | jq -c '{upstreams: [.upstreams[] | {upstream, kind}], dependents: [.dependents[] | {component, kind}]}'`
 Enter
 Wait
 
-Type "# An edge that would close a loop is refused: the panel cannot host the bar that hosts it"
+Type "# A link that would close a loop is refused: the panel cannot host the bar that hosts it"
 Enter
 Wait
 Type `omniglass component dependency create "$b" --upstream "$p" --kind host 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r '"\(.status) \(.detail)"' || true`
 Enter
 Wait
-Type "# A power edge names the outlet it hangs off"
+Type "# A power cord names the outlet it comes from"
 Enter
 Wait
-Type `omniglass component dependency create "$p" --upstream "$pdu" --kind power 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r '"\(.status) \(.detail)"' || true`
+Type `omniglass relationship create --type connection --kind power-cord --upstream "$pdu" --downstream-kind component --downstream "$p" 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r '"\(.status) \(.detail)"' || true`
 Enter
 Wait
 

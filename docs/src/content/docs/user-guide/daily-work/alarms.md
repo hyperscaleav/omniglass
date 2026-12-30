@@ -204,11 +204,11 @@ Deal with the cause first. When the switch's alarm clears, a caused alarm whose 
 closes quietly. One still failing once its rule's own sustain has run since the switch came back is
 **promoted**: it becomes an alarm of its own, notifies then, and its timeline shows the notification it sends. A switch port works
 the same way: pull the cable under a codec and the switch raises one **Port link down** alarm about that
-port (a shipped rule, only for ports a dependency names), and that alarm caused the codec's.
+port (a shipped rule, only for ports something is connected to), and that alarm caused the codec's.
 The console, the API and the docs all call such an alarm a **caused alarm**.
 
 **What counts as a cause.** Omniglass says one alarm caused another only when it knows how. There are
-three ways, and each follows the [dependencies](/user-guide/basics/fleet/) recorded on the components:
+three ways, and each follows what the components are [connected to](/user-guide/basics/fleet/) or run on:
 
 - A component stops answering, so what depends on it for its network, its power or its host stops answering.
 - A switch port goes dark, so what is plugged into that port stops answering.

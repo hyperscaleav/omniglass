@@ -134,7 +134,7 @@ Write each test before the code it needs; watch it fail for the right reason.
   `spec.Identity.BootDelay` (a `spec.Model`'s own overrides it); none answers at once. A family that
   powers others declares `Spec.Outlets`, its outlets by id with when each last switched on and off,
   stamped by the switch itself (`sim/component/ferritepdu`). Which outlet feeds what is the platform's
-  power dependency, never the family's.
+  power cord, never the family's.
 - **Ports and power** (#3831): a product with ports that feed or reach others (a PDU's outlets, a
   switch's ports) declares them as `spec.Ports` (on a model when its port count differs): each port's
   type and protocols in the platform's words, its far end's state path, its inputs, and its `link` and

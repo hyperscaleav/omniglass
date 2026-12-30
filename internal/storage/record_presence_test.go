@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
@@ -643,10 +644,10 @@ func TestARecordNotListedAlarmCausesNothingAndIsCausedByNothing(t *testing.T) {
 		select $1, 'high', 'down', 'rule:' || id || ':tcp', id from component_event_rule where name = 'reachability-lost'`, r.ids["switch-1"]); err != nil || tag.RowsAffected() != 1 {
 		t.Fatalf("raise the switch's outage: %v, %v", tag, err)
 	}
-	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "codec-1", storage.ComponentDependencySpec{Upstream: "switch-1", Kind: "path"}, all, all); err != nil {
+	if _, err := storagetest.Connect(r.ctx, r.gw, "", "codec-1", storagetest.Link{Upstream: "switch-1", Kind: connection.KindNetworkLink}, all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "codec-2", storage.ComponentDependencySpec{Upstream: "codec-1", Kind: "path"}, all, all); err != nil {
+	if _, err := storagetest.Connect(r.ctx, r.gw, "", "codec-2", storagetest.Link{Upstream: "codec-1", Kind: connection.KindNetworkLink}, all); err != nil {
 		t.Fatal(err)
 	}
 	storagetest.StopClock(t, r.dsn, r.last)

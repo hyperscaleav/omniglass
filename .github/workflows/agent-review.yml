@@ -813,7 +813,7 @@ jobs:
       PART: ${{ matrix.part.name }}
       # The Claude Code CLI the one call runs on, pinned.
       CLAUDE_CODE_VERSION: 2.1.329
-      MODEL: claude-sonnet-5-5
+      MODEL: claude-sonnet-5-6
       ONESHOT_SCHEMA: '{"type":"object","properties":{"summary":{"type":"string","description":"One line on what was swept and what survived"},"findings":{"type":"array","items":{"type":"object","properties":{"severity":{"type":"string","enum":["blocking","advisory"]},"path":{"type":"string","description":"Repo-relative path of the file"},"line":{"type":"integer","minimum":0,"description":"A line of the PR version of the file that the diff adds or changes, or 0 when there is none"},"rule":{"type":"string","description":"The catalog id or the invariant"},"title":{"type":"string","maxLength":80,"description":"The finding in a few words, 80 characters at most"},"failure":{"type":"string","description":"Inputs and state, then the wrong outcome, concretely, in two sentences at most"},"fix":{"type":"string","description":"The pattern, with an exemplar path, in two sentences at most"},"verify":{"type":"boolean","description":"True only for a blocking finding that running code would settle and the code shown could not"}},"required":["severity","path","line","rule","title","failure","fix","verify"]}},"rechecks":{"type":"array","description":"One per open finding from earlier reviews","items":{"type":"object","properties":{"comment_id":{"type":"integer"},"status":{"type":"string","enum":["fixed","open"]},"note":{"type":"string","maxLength":300,"description":"What you saw, in one sentence"}},"required":["comment_id","status","note"]}}},"required":["summary","findings","rechecks"]}'
     steps:
       # The PR's head, with its history, for the prompt and for verify.
@@ -945,7 +945,7 @@ jobs:
           bot_name: ${{ needs.plan.outputs.bot_name }}
           allowed_bots: ${{ steps.app.outputs.app-slug }}
           claude_args: >-
-            --model claude-sonnet-5-5
+            --model claude-sonnet-5-6
             --max-turns 15
             --allowedTools "Read,Glob,Grep,StructuredOutput,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(go build:*),Bash(go vet:*),Bash(go test:*)"
             --json-schema '{"type":"object","properties":{"summary":{"type":"string"},"results":{"type":"array","items":{"type":"object","properties":{"index":{"type":"integer"},"status":{"type":"string","enum":["confirmed","refuted"]},"note":{"type":"string","maxLength":300}},"required":["index","status","note"]}}},"required":["summary","results"]}'

@@ -7,12 +7,11 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/relationship"
 )
 
-// The shipped catalog parses and holds two types, manages and schedules
-// (#3633, ADR-3624).
-func TestTheShippedCatalogHoldsManagesAndSchedules(t *testing.T) {
+// The shipped catalog parses and holds each type built.
+func TestTheShippedCatalogHoldsEveryTypeBuilt(t *testing.T) {
 	t.Parallel()
-	if got := relationship.Names(); strings.Join(got, ",") != "manages,membership,schedules" {
-		t.Fatalf("catalog types = %v, want [manages schedules]", got)
+	if got := relationship.Names(); strings.Join(got, ",") != "connection,manages,membership,schedules" {
+		t.Fatalf("catalog types = %v, want connection, manages, membership and schedules", got)
 	}
 }
 

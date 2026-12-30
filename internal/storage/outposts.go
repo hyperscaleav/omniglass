@@ -127,7 +127,7 @@ type WorklistTask struct {
 	Ladder *driver.EffectiveLadder
 	// ComponentID is the component the endpoint hangs off (#1652).
 	ComponentID string
-	// PathUpstreams is every path dependency of the endpoint's component
+	// PathUpstreams is every network link of the endpoint's component
 	// (#1652): the upstream and its in-band endpoints on the same outpost. None
 	// for an out-of-band endpoint, and none for an upstream with no in-band
 	// endpoint on this outpost (a cross-outpost path is #1655).
@@ -857,7 +857,7 @@ func collectedEndpointIDs(ctx context.Context, q querier, name string) ([]string
 }
 
 // pathUpstreams is every in-band endpoint's path upstreams on the collector
-// (#1652), in one statement whatever the outpost carries: for each path edge
+// (#1652), in one statement whatever the outpost carries: for each network link
 // from the endpoint's component, the upstream and its in-band endpoints
 // placed on the same outpost. An out-of-band endpoint carries none, and an
 // upstream with no in-band endpoint on the outpost is left out.

@@ -67,7 +67,7 @@ func (p Ports) AnswersExpr() string {
 // Port is one port of a component.
 type Port struct {
 	// Name is the port as the component names it (ge2), or an outlet by the
-	// id a power dependency names it by ("1").
+	// id a power cord names it by ("1").
 	Name string
 	// Type is the port type: rj45, sfp or iec-outlet.
 	Type string
@@ -75,7 +75,7 @@ type Port struct {
 	Protocols []string
 	// Peer is the state path holding the hostname of what is plugged into the
 	// port, its far end. Empty for an outlet, whose loads are the platform's
-	// power dependencies.
+	// power cords.
 	Peer string
 	// Inputs are the port's inputs by name, each read from a state path: what
 	// a fault sets. A cable input reads "in" or "pulled"; the far end reads

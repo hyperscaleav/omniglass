@@ -7,8 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
 // The ports read (#3808): GET /components/{name}/ports lists each row of a
@@ -101,7 +103,7 @@ func TestTheAPIListsAComponentsPortsScopedAsTheComponent(t *testing.T) {
 	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "cam-p", Label: "Camera", SystemName: &sys}, all, all, all, all, all); err != nil {
 		t.Fatalf("create camera: %v", err)
 	}
-	if _, err := f.gw.CreateComponentDependency(f.ctx, "", "cam-p", storage.ComponentDependencySpec{Upstream: f.comp, Kind: "path", Port: "ge2"}, all, all); err != nil {
+	if _, err := storagetest.Connect(f.ctx, f.gw, "", "cam-p", storagetest.Link{Upstream: f.comp, Kind: connection.KindNetworkLink, Port: "ge2"}, all); err != nil {
 		t.Fatalf("plug the camera into ge2: %v", err)
 	}
 
@@ -118,7 +120,7 @@ func TestTheAPIListsAComponentsPortsScopedAsTheComponent(t *testing.T) {
 		t.Fatalf("ge2 values = %+v, want its link and its fan speed", ge2.Values)
 	}
 	if ge2.Rows == nil || len(ge2.PluggedIn) != 1 || ge2.PluggedIn[0].Name != "cam-p" || ge2.PluggedIn[0].Label != "Camera" ||
-		ge2.PluggedIn[0].SystemLabel != "Room P" || ge2.PluggedIn[0].Kind != "path" || ge2.PluggedIn[0].ID == "" {
+		ge2.PluggedIn[0].SystemLabel != "Room P" || ge2.PluggedIn[0].Kind != connection.KindNetworkLink || ge2.PluggedIn[0].ID == "" {
 		t.Fatalf("ge2 rows %v, plugged in %+v; want an empty rows list and the camera in Room P", ge2.Rows, ge2.PluggedIn)
 	}
 

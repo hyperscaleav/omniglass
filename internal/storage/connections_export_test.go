@@ -15,7 +15,7 @@ type ExportConnection struct {
 	Kind             string
 	From, FromPort   string
 	To, ToPort       string
-	Source           string
+	By               string
 	Carries          []connection.Carried
 	BeforeCommitting func()
 }
@@ -28,7 +28,7 @@ func (p *PG) ExportWriteConnection(ctx context.Context, actorID string, c Export
 		return "", nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	ended, made, err := writeConnection(ctx, tx, actorID, connectionSpec{Kind: c.Kind, FromID: c.From, FromPort: c.FromPort, ToID: c.To, ToPort: c.ToPort, Source: c.Source, Carries: c.Carries})
+	ended, made, err := writeConnection(ctx, tx, actorID, connectionSpec{Kind: c.Kind, FromID: c.From, FromPort: c.FromPort, ToID: c.To, ToPort: c.ToPort, By: c.By, Carries: c.Carries})
 	if err != nil {
 		return "", nil, err
 	}
@@ -64,7 +64,7 @@ func (p *PG) ExportEdgeScans(ctx context.Context, component, port, endpoint, col
 			return err
 		},
 		"the ports others hang off": func(tx pgx.Tx) error {
-			_, err := collectStrings(ctx, tx, `select unnest(`+dependentPortsSQL("$1::uuid")+`)`, component)
+			_, err := collectStrings(ctx, tx, `select unnest(`+networkPortsSQL("$1::uuid")+`)`, component)
 			return err
 		},
 		"the hold set of a command": func(tx pgx.Tx) error {
@@ -86,10 +86,7 @@ func (p *PG) ExportEdgeScans(ctx context.Context, component, port, endpoint, col
 			return simPowerFeeds(ctx, tx, []SimDevice{{ComponentID: component}})
 		},
 		"the look for a loop": func(tx pgx.Tx) error {
-			err := refuseLoop(ctx, tx, component, component, connection.ProtocolNetwork)
-			if err == ErrDependencyCycle {
-				return nil
-			}
+			_, err := loops(ctx, tx, component, component, connection.ProtocolNetwork)
 			return err
 		},
 	} {

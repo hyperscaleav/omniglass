@@ -9,9 +9,11 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/devseed"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
 // Every lab system, component and location keeps its health and cause when an
@@ -199,7 +201,7 @@ func (r *rootRig) listedChanges(t *testing.T) []listedCase {
 	}
 	upstream := func(comp, up string) {
 		t.Helper()
-		_, err := r.gw.CreateComponentDependency(r.ctx, "", comp, storage.ComponentDependencySpec{Upstream: up, Kind: "path"}, all, all)
+		_, err := storagetest.Connect(r.ctx, r.gw, "", comp, storagetest.Link{Upstream: up, Kind: connection.KindNetworkLink}, all)
 		must(err)
 	}
 	var out []listedCase

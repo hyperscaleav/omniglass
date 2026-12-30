@@ -200,7 +200,7 @@ var IdentityShapes = map[string]TableIdentity{
 	"assistant_message": {Shape: ShapeIDOnly, Reason: "one message of a conversation (#2113), keyed by its conversation and place in it; read as the transcript, never named"},
 	"audit_log":         {Shape: ShapeIDOnly}, "command": {Shape: ShapeIDOnly},
 	"component_dependency":             {Shape: ShapeIDOnly, Reason: "a host link (#1648), keyed by its dependent and upstream; addressed through its dependent by kind and upstream, never named"},
-	"connection_relationship":          {Shape: ShapeIDOnly, Reason: "a connection between two components (#3752), addressed through its ends, never named"},
+	"connection_relationship":          {Shape: ShapeIDOnly, Reason: "a connection between two components (#3752); a relationship has no name, so it is addressed by its uuid"},
 	"connection_relationship_protocol": {Shape: ShapeIDOnly, Reason: "one protocol a connection carries, keyed by the two"},
 	"connection_claim":                 {Shape: ShapeIDOnly, Reason: "one source that relies on a connection, keyed by the two"},
 	"connection_edge":                  {Shape: ShapeIDOnly, Reason: "one component depending on another for one protocol, worked out from the connections and the host links"},
