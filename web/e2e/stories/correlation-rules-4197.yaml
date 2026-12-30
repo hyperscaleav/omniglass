@@ -1,0 +1,43 @@
+title: Write your own rule for what caused what
+description: Copy a shipped correlation rule, narrow it, preview it, switch it on, and watch the next outage follow it.
+setup:
+  # An outage that has already come and gone, for the preview to look back on.
+  - put: /components/hq-divisible-conference-1-power-1/impairment
+    body: { faults: [{ name: mains-lost }] }
+  - until: { get: /components/hq-divisible-conference-1-amplifier-1/alarms, contains: raised_at, timeout: 180000 }
+  - pause: 20
+  - put: /components/hq-divisible-conference-1-power-1/impairment
+    body: {}
+  - until: { get: '/components/hq-divisible-conference-1-amplifier-1/alarms?include_cleared=true', contains: '"cleared_at"', timeout: 240000 }
+  - pause: 20
+steps:
+  - goto: /alarms
+    caption: When a power unit dies, a shipped rule puts all it feeds under one alarm. This team wants to hear about amplifiers on their own.
+  - cli: { run: "omniglass correlation-rule update builtin/upstream-down --enabled=false | grep -E '\"(name|enabled)\"'", shows: 'false', lines: 3 }
+    caption: A shipped rule can only be switched off. So switch it off, and write a copy.
+  - cli:
+      run: >-
+        omniglass correlation-rule create --name power-lost --event '{"sample_key":"endpoint-reachable"}'
+        --related-event '{"sample_key":"endpoint-reachable","alarm_effect":"outage"}'
+        --relationship '{"side":"upstream","protocols":["ac_power"]}' --time-limit 10m --type caused_by
+        --when 'event.type != "amplifier"' | grep -E '"(name|type|when|enabled)"'
+      shows: power-lost
+      lines: 7
+    caption: The copy covers power, for all but amplifiers. It starts off.
+  - cli:
+      run: >-
+        omniglass correlation-rule preview --name power-lost --enabled |
+        grep '^        "component":' | sort -u
+      shows: hq-divisible-conference-1-dsp-1
+      lines: 12
+    caption: A preview changes nothing. These are the alarms the rule would have grouped in the last outage. The amplifier is not one.
+  - cli:
+      run: >-
+        omniglass correlation-rule update power-lost --enabled | grep '"enabled"' &&
+        omniglass component impairment set hq-divisible-conference-1-power-1 --faults '[{"name":"mains-lost"}]' | grep name
+      shows: mains-lost
+      lines: 4
+    caption: Switch it on, for new alarms. Then cut the power to that unit again.
+  - wait: { selector: '[data-testid="alarm-row"]:has-text("hq-divisible-conference-1-amplifier-1")', timeout: 60000 }
+    caption: The power unit's alarm holds the rest. The amplifier has a line of its own, so people hear about it.
+    poster: true
