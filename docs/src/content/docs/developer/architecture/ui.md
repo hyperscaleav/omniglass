@@ -58,7 +58,8 @@ the server wrote a reply:
   not read as a wrong password or a sign-out. The server's unknown route and wrong method answers are
   problem answers too.
 - **A success in JSON** carries `$schema`, pointing under `/api/v1/schemas/`. The server puts it on
-  every JSON answer.
+  every JSON answer the console reads. The one exception is what a webhook sender reads back at
+  `/webhooks/{token}`, which the console never calls.
 - **A success with no body** is a 204.
 - **A live stream** counts only for a request that asked for one.
 - **A redirected write** never counts. The server does not redirect one, so what comes back answers a
