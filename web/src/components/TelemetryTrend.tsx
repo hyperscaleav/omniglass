@@ -33,7 +33,7 @@ import { createSizeWatch } from "../lib/size_watch";
 // the catalog's declared values).
 export type ColorOf = (key: string, value: string, seen: readonly string[]) => number;
 
-function useWidth(): [() => number, (el: HTMLElement) => void] {
+export function useWidth(): [() => number, (el: HTMLElement) => void] {
   const [w, setW] = createSignal(0);
   const ref = createSizeWatch((e) => setW(Math.round(e.contentRect.width)));
   // jsdom lays nothing out: the narrowest a trend draws.

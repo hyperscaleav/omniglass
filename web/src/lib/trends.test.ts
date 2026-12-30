@@ -152,6 +152,16 @@ describe("stackBands", () => {
     }
   });
 
+  it("never goes below nothing or past the bar with more values than it is units tall", () => {
+    const bands = stackBands([19, ...Array(29).fill(1)], 48, 12);
+    for (const b of bands) {
+      expect(b.h).toBeGreaterThan(0);
+      expect(b.y).toBeGreaterThanOrEqual(0);
+      expect(b.y + b.h).toBeLessThanOrEqual(12 + 0.05);
+    }
+    expect(bands[0].h).toBeGreaterThan(bands[1].h);
+  });
+
   it("parts two tall bands with a gap, and takes it from the taller of a tall and a sliver", () => {
     expect(stackBands([1, 1], 2, 10)).toEqual([{ y: 0, h: 5 }, { y: 6, h: 4 }]);
     expect(stackBands([47, 1], 48, 10)).toEqual([{ y: 0, h: 8 }, { y: 9, h: 1 }]);

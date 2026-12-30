@@ -5,6 +5,7 @@
 // its own, and then only its part is missing.
 import { query } from "@solidjs/router";
 import { componentInstances } from "./component_instances";
+import { probeRows } from "./component_leaf";
 import { effectiveProperties } from "./component_properties";
 import { liveRead } from "./live";
 import { ownerProperties } from "./owner_properties";
@@ -20,7 +21,8 @@ async function valueFacts(kind: "component" | "system", id: string): Promise<Val
     kind === "component" ? or(componentInstances(id), []) : [],
     kind === "component" ? or(getReachability(id), undefined) : undefined,
   ]);
-  return { items: telemetryItems({ properties, metrics: [], instances, probes: [], intervals: new Map() }), endpoints: reach?.endpoints ?? [] };
+  const endpoints = reach?.endpoints ?? [];
+  return { items: telemetryItems({ properties, metrics: [], instances, probes: probeRows(endpoints), intervals: new Map() }), endpoints };
 }
 
 export const valueFactsLive = liveRead("value-facts", valueFacts, (kind, id) => [`${kind}:${id}`]);
@@ -36,7 +38,8 @@ export const FACTS_LIVE_DEVICES = 8;
 // is one endpoint's.
 export function factsFor(f: ValueFacts | undefined, key: string, instance: string): { item?: TelemetryItem; seen?: string; origin?: TelemetryItem["origin"] } {
   if (!f) return {};
-  const item = f.items.find((x) => x.key === key && x.instance === instance);
+  // A probe's result is an item of its endpoint, not of an instance.
+  const item = f.items.find((x) => x.key === key && (x.probe ? x.endpoint === instance : x.instance === instance));
   const endpoint = instance ? f.endpoints.find((e) => e.endpoint === instance) : undefined;
   return {
     item,

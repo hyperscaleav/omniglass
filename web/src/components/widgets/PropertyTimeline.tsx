@@ -8,14 +8,18 @@ import StateStrip from "../StateStrip";
 import { fmtTime } from "../../lib/format";
 import type { NoOptions } from "../../lib/widget_options";
 import type { PropertyRow, PropertyViewModel } from "../../lib/property_series";
-import { stateTone } from "../../lib/state_palette";
+import { BUSY_TONE, stateTone } from "../../lib/state_palette";
 import { valueSpanTip } from "../../lib/timeline_lanes";
+import { busyLimit } from "../../lib/trends";
+import { useWidth } from "../TelemetryTrend";
 import PropertyRows, { type RowExtras } from "./PropertyRows";
 import PropertyWidget, { type PropertyWords } from "./PropertyWidget";
 import type { WidgetProps } from "./ViewWidget";
 
 // One template for every row and for the axis labels under the bars.
 const COLUMNS = "@lg:grid-cols-[minmax(6rem,1fr)_minmax(0,3fr)_6.5rem_3.5rem_1.5rem]";
+
+const BUSY = "\u0000busy";
 
 export default function PropertyTimeline(props: WidgetProps<NoOptions>): JSX.Element {
   return (
@@ -45,6 +49,10 @@ export default function PropertyTimeline(props: WidgetProps<NoOptions>): JSX.Ele
 
 function Row(props: { row: PropertyRow; view: PropertyViewModel; words: PropertyWords; extras: RowExtras }): JSX.Element {
   const from = () => props.view.now - props.view.windowMs;
+  const [width, ref] = useWidth();
+  // More changes than the bar can show would be all hairline: one band says how
+  // many, as the Telemetry list's strip does.
+  const changes = () => Math.max(props.row.spans.length - 1, 0);
   const segments = () => {
     const spans = props.row.spans;
     // The stretches before the first known value, and after now in a range
@@ -53,22 +61,24 @@ function Row(props: { row: PropertyRow; view: PropertyViewModel; words: Property
     const ahead = spans.length ? props.view.now - spans.at(-1)!.to : 0;
     return [
       ...gap,
-      ...spans.map((s) => ({
-        value: s.value,
-        weight: (s.to - s.from) / props.view.windowMs,
-        tip: valueSpanTip(s, (iso) => fmtTime(iso), props.view.until),
-      })),
+      ...(changes() > busyLimit(width())
+        ? [{ value: BUSY, weight: (spans.at(-1)!.to - spans[0].from) / props.view.windowMs, tip: `${changes()} changes in range` }]
+        : spans.map((s) => ({
+            value: s.value,
+            weight: (s.to - s.from) / props.view.windowMs,
+            tip: valueSpanTip(s, (iso) => fmtTime(iso), props.view.until),
+          }))),
       ...(ahead > 1000 ? [{ value: "", weight: ahead / props.view.windowMs }] : []),
     ];
   };
   return (
     <li data-testid="property-row" class={`grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 py-1.5 text-sm ${COLUMNS}`}>
       {props.extras.name}
-      <div class="order-last col-span-3 min-w-0 @lg:order-none @lg:col-span-1">
+      <div ref={ref} class="order-last col-span-3 min-w-0 @lg:order-none @lg:col-span-1">
         <Show when={props.row.spans.length} fallback={<span class="text-xs text-faint">No values</span>}>
           <StateStrip
             segments={segments()}
-            tone={(v) => (v === "" ? "bg-transparent" : stateTone(props.words.color(props.row.key, v)))}
+            tone={(v) => (v === "" ? "bg-transparent" : v === BUSY ? BUSY_TONE : stateTone(props.words.color(props.row.key, v)))}
             track="gap-px rounded-sm bg-base-content/10"
             height="h-3"
           />

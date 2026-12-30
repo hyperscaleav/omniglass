@@ -380,3 +380,27 @@ it("keeps a key with no instance outside another key's rows", async () => {
   expect(groups).toHaveLength(1);
   expect(within(groups[0]).getAllByTestId("property-name").map((n) => n.textContent)).toEqual(["tcp"]);
 });
+
+it("offers History on a probe's result, with its own observed time", async () => {
+  const probed = () => result({ metric: undefined, entities: [{ id: AMP, name: "amp", kind: "component" }], property: [{ entity: AMP, key: "icmp-reachable", instance: "snmp", carried_in: "up", points: [] }] });
+  const own = (url: string) =>
+    url.includes("/reachability")
+      ? { endpoints: [{ endpoint: "snmp", transport: "snmp", last_seen: at(-600), layers: [{ check: "icmp-reachable", observed: true, value: true, ts: at(-600), observed_at: at(-60) }], history: [] }] }
+      : facts(url);
+  const s = widgetServer(probed, own);
+  const r = render(() => <PropertyTimeline binding={{ ...binding, refs: ["amp"], keys: ["icmp-reachable"] }} options={{}} hub={s.hub} />);
+  await waitFor(() => expect(r.getByTestId("property-row").textContent).toContain("seen 1m ago"));
+  fireEvent.keyDown(within(r.getByTestId("property-row")).getByRole("button", { name: /Actions for amp/ }), { key: "Enter" });
+  expect(await screen.findByTestId("menu-history")).toBeTruthy();
+});
+
+it("folds more changes than a bar can show into one band that says how many", async () => {
+  const points = Array.from({ length: 500 }, (_, i) => ({ ts: at(-500 + i), value: i % 2 ? "hdmi1" : "usbc" }));
+  const flapping = () => result({ metric: undefined, entities: [{ id: AMP, name: "amp", kind: "component" }], property: [{ entity: AMP, key: "input", instance: "", carried_in: "usbc", points }] });
+  const s = widgetServer(flapping, facts);
+  const r = render(() => <PropertyTimeline binding={{ ...binding, refs: ["amp"] }} options={{}} hub={s.hub} />);
+  await waitFor(() => expect(r.getByTestId("property-row")).toBeTruthy());
+  const segments = [...r.getByTestId("property-row").querySelectorAll("[data-segment]")];
+  expect(segments).toHaveLength(1);
+  expect(segments[0].getAttribute("data-segment")).toMatch(/^\d+ changes in range$/);
+});

@@ -222,7 +222,7 @@ carried into it, so a binding's `step_seconds` is left off.
 
 | Type | What it draws | Options |
 |---|---|---|
-| `property-timeline` | A row per entity, key and instance: its value bands over the window and its latest value. All rows share one time axis | none |
+| `property-timeline` | A row per entity, key and instance: its value bands over the window and its latest value. All rows share one time axis. More changes than a bar can show draw as one band that says how many | none |
 | `property-distribution` | For each row, one bar stacked by each value's share of the time, and under it each value with a dot and its share. How many times it took that value and when it last held are on the value's hover. A value held under 1% of the time is not listed: its slice stays wide enough to see, and the bar names every value on hover, keyboard focus or tap. Time before the first known value is not counted | none |
 
 Rows are grouped under their device, so a key read once per endpoint names just the endpoint on each row. With several keys, a key read per endpoint is a group named once above its rows, and a key with no endpoint is a row of its own beside it.
@@ -343,7 +343,8 @@ lacks), never a dash.
 - **No page draws the widgets.** They are built and tested, and nothing in the console places one. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833).
 - **`event-list` names an event's rule but does not link it.** The view's row carries the rule's name and no id. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).
 - **`event-list` has no alarm timeline on a system.** The view's row does not say which component the alarm is on. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).
-- **A property widget keeps only its first 8 devices current.** Each of those reads its ages and menu on opening and follows one live topic. Any other device reads them once, when you point at it or tab to it. Tracked in [#4421](https://github.com/hyperscaleav/omniglass/issues/4421).
+- **A property widget keeps only its first 8 devices current.** Each of those reads its ages and menu on opening, follows one live topic. Any other device reads them once, when you point at it or tab to it, and its ages then count on from that read. Tracked in [#4421](https://github.com/hyperscaleav/omniglass/issues/4421).
+- **A value's age on a property widget can read older than it is.** A value that has not changed names no live topic, so the widget keeps the time it first read, even while collection still checks it. Tracked in [#4433](https://github.com/hyperscaleav/omniglass/issues/4433).
 - **No timeline or health widget.** A page's Timeline draws one component or system, and no widget does. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).
 - **A new row in `event-list` is short for a moment.** The live stream carries no source, rule or alarm, so they appear when the list reads again. Tracked in [#4371](https://github.com/hyperscaleav/omniglass/issues/4371).
 - **The list widgets cannot filter by message text, and `event-list` cannot filter by severity or source.** A view binding does not read by them. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).
