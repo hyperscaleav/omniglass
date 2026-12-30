@@ -1342,3 +1342,20 @@ describe("a one-system location's smaller locations", () => {
     expect(screen.queryByText("Spare Display")).toBeNull();
   });
 });
+
+// #4398: a failed read of the system's own live data is said, with a Retry.
+describe("the system page when its health or slots could not be read", () => {
+  for (const [what, path] of [["health", "/systems/{name}/health"], ["slots", "/systems/{name}/slots"]] as const) {
+    it(`says ${what} did not load, and Retry reads it again`, async () => {
+      const down = () => reply({ status: 502, title: "Bad Gateway", detail: "upstream down" }, 502);
+      const { server } = await mount(undefined, undefined, undefined, undefined, undefined, undefined, { [path]: down });
+      expect(screen.getByRole("alert").textContent).toContain(`Could not load this system's ${what}: upstream down`);
+      expect(screen.queryByTestId("detail-pending")).toBeNull();
+      server.set(path, world()[path]);
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await server.settle();
+      expect(await screen.findByTestId("overview-tab")).toBeTruthy();
+      expect(screen.queryByText(/Could not load this system/)).toBeNull();
+    });
+  }
+});

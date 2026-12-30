@@ -139,6 +139,16 @@ async function ownSuccess(reply: Response, request: Request): Promise<boolean> {
   return type.startsWith("application/json") && (await marked(reply)) !== null;
 }
 
+// RedirectedAnswer is the loss of a write that was redirected. Sign-in and
+// sign-out read it, and ask who is signed in instead (lib/auth).
+export class RedirectedAnswer extends Error {
+  constructor() {
+    super("a write that was redirected");
+  }
+}
+// A 307 or 308 carries the write through, so these two still hear a refusal.
+const SIGNS_IN_OR_OUT = /\/auth\/(login|guest|logout)$/;
+
 // fromServer turns a reply that is not the server's own into a lost answer
 // (#4212, #4398). An error from 500 up, and a 408, is a refusal only with the
 // server's mark: a proxy's page says nothing about what the server did. So is a
@@ -146,7 +156,7 @@ async function ownSuccess(reply: Response, request: Request): Promise<boolean> {
 // (a GET the browser made in its place) is not its answer.
 async function fromServer(reply: Response, request: Request): Promise<Response> {
   if (reply.redirected && request.method !== "GET" && request.method !== "HEAD") {
-    throw new Error("a write that was redirected");
+    if (reply.ok || !SIGNS_IN_OR_OUT.test(new URL(request.url).pathname)) throw new RedirectedAnswer();
   }
   if (reply.status === 408 || reply.status >= 500) {
     if (await ownRefusal(reply)) return reply;

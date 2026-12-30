@@ -765,3 +765,56 @@ describe("staged access and a tab switch", () => {
     expect(document.querySelector("aside[data-blade] [inert]")).toBeNull();
   });
 });
+
+// #4398: nothing is said about a person's access before its read has answered.
+describe("a person's blade, while its reads are out or lost", () => {
+  const never = () => new Promise<never>(() => {});
+  const down = () => reply({ status: 500, title: "Internal Server Error", detail: "the database is down" }, 500);
+  const open = async (over: Table) => {
+    window.history.pushState({}, "", `/?open=${uuidFor("u-alice")}`);
+    const view = await mount({ over });
+    await screen.findByRole("dialog");
+    return view;
+  };
+  const blade = () => screen.getByRole("dialog").textContent ?? "";
+
+  it("does not call the person gone while they are being read", async () => {
+    await open({ "/users/{id}": never });
+    expect(blade()).not.toContain("no longer available");
+    expect(blade()).toContain("Loading");
+  });
+
+  it("does not say they have no sessions, tokens or links before the answer", async () => {
+    await open({ "/users/{id}/sessions": never, "/users/{id}/identity-links": never });
+    await waitFor(() => expect(blade()).toContain("Single sign-on"));
+    expect(blade()).not.toContain("No active sessions");
+    expect(blade()).not.toContain("No API tokens");
+    expect(blade()).not.toContain("Not linked");
+  });
+
+  it("says why the person could not be read, and Retry reads them", async () => {
+    const { server } = await open({ "/users/{id}": down });
+    expect(blade()).toContain("Could not load this user: the database is down");
+    expect(blade()).not.toContain("no longer available");
+    server.set("/users/{id}", seed[0]);
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Retry" }));
+    await server.settle();
+    expect(blade()).toContain("Single sign-on");
+  });
+
+  it("still says a person the server does not have is not available", async () => {
+    await open({ "/users/{id}": () => reply({ status: 404, title: "Not Found" }, 404) });
+    expect(blade()).toContain("This user is no longer available.");
+  });
+
+  it("gives Retry for sessions and links that could not be read", async () => {
+    const { server } = await open({ "/users/{id}/sessions": down, "/users/{id}/identity-links": down });
+    server.set("/users/{id}/sessions", { sessions: [] });
+    server.set("/users/{id}/identity-links", { links: [] });
+    for (const b of within(screen.getByRole("dialog")).getAllByRole("button", { name: "Retry" })) fireEvent.click(b);
+    await server.settle();
+    expect(blade()).toContain("No active sessions.");
+    expect(blade()).toContain("Not linked");
+    expect(blade()).not.toContain("Could not load");
+  });
+});

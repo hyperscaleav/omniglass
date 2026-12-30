@@ -76,9 +76,9 @@ export default function SelfIdentityLinks() {
             <div role="alert" class="alert alert-error alert-soft text-sm"><span>{callbackError()}</span></div>
           </Show>
           <Show when={links.error}>
-            <LoadFailed what="your identity links" error={links.error} />
+            <LoadFailed what="your identity links" error={links.error} retrying={links.isFetching} onRetry={() => links.refetch()} />
           </Show>
-          <IdentityLinksList links={links.data ?? []} failed={links.error} onUnlink={(l) => ask(l)} emptyLabel="Not linked: you sign in with your password." />
+          <IdentityLinksList links={links.data ?? []} failed={links.error} loading={links.isPending} onUnlink={(l) => ask(l)} emptyLabel="Not linked: you sign in with your password." />
           <Show when={pending()}>
             <div class="flex flex-col gap-2 rounded-box border border-base-300 bg-base-100 p-3">
               <label class="eyebrow block" for="sso-confirm-pw">

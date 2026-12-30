@@ -1,5 +1,5 @@
 import { query } from "@solidjs/router";
-import { api, getToken, setToken, clearToken, throughGate, orMessage } from "../api/client";
+import { api, getToken, setToken, clearToken, throughGate, orMessage, NoAnswerError, RedirectedAnswer } from "../api/client";
 import { actingAs, dismissEnded, forgetImpersonation } from "./impersonation";
 import { noteReadOnly } from "./read_only";
 import { NOBODY, gateTurn, loadFresh, meet, onHold, pageHeld, pagePerson, reopen, share, sharedUser, signOut, signedOut, welcome } from "./session_gate";
@@ -157,13 +157,23 @@ async function comeBack(): Promise<void> {
   await settle(me, proven);
 }
 
+// A redirected answer to a sign-in or a sign-out says nothing sure about who is
+// signed in (#4398). redirected picks out that loss; unsure ones are asked.
+const redirected = (e: unknown) => e instanceof NoAnswerError && e.cause instanceof RedirectedAnswer;
+
 // useLogin posts a username and password to /auth/login. On success the server
 // sets the session cookie; arrive then settles who that is.
 export function useLogin() {
   return (username: string, password: string, next?: string): Promise<SignInResult> => signingIn(async () => {
     // Drop any stale bearer token so it cannot shadow the new session cookie.
     clearToken();
-    const { error, response } = await throughGate(() => api.POST("/auth/login", { body: { username, password } }));
+    const sent = await throughGate(() => api.POST("/auth/login", { body: { username, password } })).catch((e: unknown) => {
+      if (redirected(e)) return null;
+      throw e;
+    });
+    // arrive asks the server who is signed in, and names nobody it does not.
+    if (!sent) return arrive(next);
+    const { error, response } = sent;
     if (response.status === 403) {
       // The password was correct but the account is disabled (a distinct 403).
       return { ok: false, message: "This account is disabled. Contact your administrator.", refused: true };
@@ -184,7 +194,12 @@ export function useLogin() {
 export function useGuestLogin() {
   return (next?: string): Promise<SignInResult> => signingIn(async () => {
     clearToken();
-    const { error, response } = await throughGate(() => api.POST("/auth/guest", {}));
+    const sent = await throughGate(() => api.POST("/auth/guest", {})).catch((e: unknown) => {
+      if (redirected(e)) return null;
+      throw e;
+    });
+    if (!sent) return arrive(next);
+    const { error, response } = sent;
     if (response.status === 404) {
       return { ok: false, message: "Guest sign-in is off.", refused: true };
     }
@@ -237,8 +252,14 @@ export const SIGN_OUT_UNFINISHED = { title: "Sign-out did not finish", body: "Yo
 export function useLogout() {
   return async (): Promise<boolean> => {
     const over = await signOut(async () => {
-      const { response } = await throughGate(() => api.POST("/auth/logout"));
-      return response.status === 204 || response.status === 401;
+      const sent = await throughGate(() => api.POST("/auth/logout")).catch((e: unknown) => {
+        if (redirected(e)) return null;
+        throw e;
+      });
+      if (sent && !sent.response.redirected) return sent.response.status === 204 || sent.response.status === 401;
+      // Redirected: signed out only if the server says nobody is signed in.
+      const { response } = await throughGate(() => api.GET("/auth/me"));
+      return response.status === 401;
     });
     if (over) await leave();
     return over;

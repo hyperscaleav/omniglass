@@ -92,6 +92,19 @@ describe("Groups page", () => {
     expect(blade.textContent).not.toContain("No grants yet");
   });
 
+  it("says nothing about a group's members or provider groups before they are read (#4398)", async () => {
+    const { server } = await mount();
+    const never = () => new Promise<never>(() => {});
+    server.set("/user-groups/{group}/members", never);
+    server.set("/user-groups/{group}/idp-mappings", never);
+    fireEvent.click(screen.getByText("Help Desk"));
+    await waitFor(() => expect(asides()[0]?.textContent).toContain("Identity provider groups"));
+    const blade = asides()[0] as HTMLElement;
+    expect(blade.textContent).not.toContain("No members yet");
+    expect(blade.textContent).not.toContain("No identity provider group");
+    expect(blade.textContent).not.toContain("Members0");
+  });
+
   it("shows a group's name once when it carries no label", async () => {
     await mount({ rows: [{ id: uuidFor("g-bare"), name: "night-ops" } as Group] });
     // The label IS the name, so rendering it twice would be noise.

@@ -196,8 +196,8 @@ export function GroupDetail(props: { id: string }) {
 
       <div class="grid grid-cols-2 gap-3">
         <KVStacked bind="name" value={<span class="font-data">{group.data?.name}</span>} />
-        {/* No count of members that never loaded; the list below says why. */}
-        <Show when={!(members.error && !members.data)}>
+        {/* No count of members not read; the list below says where they are. */}
+        <Show when={members.data}>
           <KVStacked label="Members" value={<span class="tnum text-sm">{memberItems().length}</span>} />
         </Show>
       </div>
@@ -227,6 +227,7 @@ export function GroupDetail(props: { id: string }) {
         items={memberItems()}
         empty="No members yet."
         failed={members.data ? undefined : members.error}
+        loading={members.isPending}
         onOpen={!editing() && canDrillMembers() ? (item) => blades.push({ kind: "user", id: item.id }) : undefined}
         onRemove={editing() ? (item) => removeMember(item.id) : undefined}
         add={editing() ? { placeholder: "Add a member...", options: addable().map((p) => ({ id: p.id, label: userName(p) })), onAdd: addMember, canAdd: true } : undefined}
@@ -238,6 +239,7 @@ export function GroupDetail(props: { id: string }) {
           items={mappingItems()}
           empty="No identity provider group maps here."
           failed={mappings.data ? undefined : mappings.error}
+          loading={mappings.isPending}
           onRemove={editing() ? (item) => removeMapping(item) : undefined}
           add={editing() ? { placeholder: "A groups claim value, e.g. av-support", onAdd: addMapping, canAdd: true } : undefined}
         />

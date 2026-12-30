@@ -61,11 +61,17 @@ the server wrote a reply:
 - **A live stream** counts only for a request that asked for one.
 - **A redirected write** never counts. The server does not redirect one, so what comes back answers a
   different request, such as a list read in place of a save.
+  After a redirected sign-in or sign-out the console asks `/auth/me` who is signed in, and goes by that.
 
 Anything else reads as "the server could not be reached".
 
 A 204 has no body to carry a mark, and requiring a new header would refuse the answers of a server
 from before this rule. So a proxy that answers a write with an empty 204 reads as saved.
+
+## A read that did not answer
+
+"None" is a claim about what the server holds, so only an answer makes it. While a read is out, a list
+or a panel says it is loading. When it fails, it says why and offers to read again.
 
 ## When the session ends
 

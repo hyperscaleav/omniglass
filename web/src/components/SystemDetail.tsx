@@ -330,16 +330,22 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     invalidate: () => revalidate([systemsQuery.key, fleetViewQuery.key]),
   });
   const pending = () => view.isPending || health.isPending || declared.isPending;
+  // What did not load, by name, above what did (#4398). A blade has no page
+  // above it to say the fleet view failed.
+  const failure = () => {
+    if (health.error) return `Could not load this system's health: ${describeError(health.error)}`;
+    if (declared.error) return `Could not load this system's slots: ${describeError(declared.error)}`;
+    return view.error && view.data === undefined ? describeError(view.error) : null;
+  };
 
   return (
     <DetailGate
       noun="system"
       missing={!!view.data && !view.isFetching && !system()}
       pending={pending()}
-      // A blade has no page above it to say the fleet view failed (#4398).
-      error={health.error ? describeError(health.error) : view.error && view.data === undefined ? describeError(view.error) : null}
+      error={failure()}
       loaded={!!system()}
-      retrying={health.isFetching || view.isFetching}
+      retrying={health.isFetching || declared.isFetching || view.isFetching}
       onRetry={() => { void health.refetch(); void declared.refetch(); if (view.data === undefined) void view.refetch(); }}
     >
       <div data-testid="system-detail" data-host={props.host} class="@container flex flex-col gap-3">

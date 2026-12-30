@@ -26,6 +26,8 @@ export function RelatedList(props: {
   empty: string;
   // The read's error: with no rows loaded it shows in their place (#4398).
   failed?: unknown;
+  // Still on its way: the list does not say it is empty.
+  loading?: boolean;
   // Present -> the row is a button that drills (opens item.kind's blade).
   onOpen?: (item: RelatedItem) => void;
   // Present -> each row carries a remove (Trash) button.
@@ -66,7 +68,7 @@ export function RelatedList(props: {
     <div class="flex flex-col gap-1.5">
       <div class="eyebrow">{props.label}</div>
       <div class="flex flex-col gap-1.5">
-        <For each={props.items} fallback={<Show when={props.failed} fallback={<p class="text-sm text-faint">{props.empty}</p>}><LoadFailed what="the list" error={props.failed} /></Show>}>
+        <For each={props.items} fallback={<Show when={props.failed} fallback={<p class="text-sm text-faint">{props.loading ? "Loading…" : props.empty}</p>}><LoadFailed what="the list" error={props.failed} /></Show>}>
           {(item) => (
             <Show
               when={props.onOpen}

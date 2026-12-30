@@ -70,6 +70,53 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 const me = { user: { id: "p1", kind: "person" }, permissions: [], grants: [] };
 
+// A gateway may answer a sign-in or a sign-out with a redirect (#4398). A 307
+// carries the write through; a 303 asks something else in its place. Neither
+// says who is signed in, so the console asks.
+describe("a redirected sign-in or sign-out", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+  const sentOn = (body: unknown, status: number) => {
+    const r = jsonResponse(body, status);
+    Object.defineProperty(r, "redirected", { value: true });
+    return r;
+  };
+  const server = (path: string, answer: () => Response, signedIn: boolean) =>
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = (input as Request).url;
+      if (url.endsWith(path)) return Promise.resolve(answer());
+      if (url.endsWith("/auth/me")) return Promise.resolve(signedIn ? jsonResponse(me, 200) : jsonResponse({ status: 401 }, 401));
+      return Promise.resolve(jsonResponse({}, 404));
+    });
+
+  for (const [how, answer] of [["a 307 to the real 204", () => sentOn(null, 204)], ["a 303 to some other answer", () => sentOn({ ok: true }, 200)]] as const) {
+    it(`signs in after ${how} when the server says who`, async () => {
+      server("/auth/login", answer, true);
+      expect((await renderHook(useLogin).result("dev", "dev")).ok).toBe(true);
+    });
+
+    it(`does not sign in after ${how} when the server names nobody`, async () => {
+      server("/auth/login", answer, false);
+      expect((await renderHook(useLogin).result("dev", "dev")).ok).toBe(false);
+    });
+
+    it(`says signed out after ${how} only when the server does`, async () => {
+      server("/auth/logout", answer, false);
+      expect(await renderHook(useLogout).result()).toBe(true);
+      vi.restoreAllMocks();
+      server("/auth/logout", answer, true);
+      expect(await renderHook(useLogout).result()).toBe(false);
+    });
+  }
+
+  it("still hears a wrong password through a 307", async () => {
+    server("/auth/login", () => sentOn({ status: 401 }, 401), false);
+    expect(await renderHook(useLogin).result("dev", "no")).toMatchObject({ ok: false, message: "Invalid username or password." });
+  });
+});
+
 describe("auth hooks", () => {
   beforeEach(() => {
     vi.restoreAllMocks();

@@ -343,7 +343,7 @@ describe("one body in two hosts", () => {
 
   it("says a failed read failed, which is not the same as no alarms", async () => {
     await mountPage(undefined, { ...withAlarms(0), "/systems/{name}/health": () => reply({ title: "Bad Gateway", status: 502, detail: "upstream down" }, 502) });
-    expect(await screen.findByText("upstream down")).toBeTruthy();
+    expect(await screen.findByText("Could not load this system's health: upstream down")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
     expect(screen.queryByTestId("overview-tab")).toBeNull();
   });

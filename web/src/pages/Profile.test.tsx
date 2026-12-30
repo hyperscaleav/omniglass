@@ -340,3 +340,20 @@ describe("a Create token closed while it is out", () => {
     expect(screen.queryByText("secret-value")).toBeNull();
   });
 });
+
+describe("Profile, before its access reads answer (#4398)", () => {
+  const never = () => new Promise<never>(() => {});
+
+  it("does not say there are no sessions, tokens or links", async () => {
+    await mount(false, undefined, {
+      "/auth/me/sessions": never,
+      "/auth/me/identity-links": never,
+      "/auth/status": { owner_exists: true, sso_providers: ["corp"] },
+    });
+    const says = () => document.body.textContent ?? "";
+    await waitFor(() => expect(says()).toContain("Single sign-on"));
+    expect(says()).not.toContain("No active sessions");
+    expect(says()).not.toContain("No API tokens");
+    expect(says()).not.toContain("Not linked");
+  });
+});

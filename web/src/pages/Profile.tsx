@@ -13,6 +13,7 @@ import FieldRow from "../components/FieldRow";
 import { useFormActions } from "../lib/formactions";
 import SessionsList from "../components/SessionsList";
 import SelfIdentityLinks from "../components/SelfIdentityLinks";
+import LoadFailed from "../components/LoadFailed";
 import { passwordError, isPasswordPolicyMessage, tokenTtlError } from "../lib/validate";
 import { can, canFleet, useMe, useUpdateProfile, useChangePassword, setMyAvatar, removeMyAvatar, myAvatarQuery } from "../lib/auth";
 import { useSessions, useRevokeSession, useRevokeAllSelfSessions, createSelfToken, type Session } from "../lib/sessions";
@@ -520,9 +521,9 @@ export default function Profile() {
               The credential secret is never shown here, only its <span class="font-data text-base-content/70">ogp_</span> locator.
             </p>
             <Show when={sessions.error}>
-              <div role="alert" class="alert alert-error alert-soft text-sm"><span>Could not load your sessions.</span></div>
+              <LoadFailed what="your sessions" error={sessions.error} retrying={sessions.isFetching} onRetry={() => sessions.refetch()} />
             </Show>
-            <SessionsList sessions={sessionRows()} revoking={revoking()} onRevoke={revoke} failed={sessions.error} emptyLabel="No active sessions." />
+            <SessionsList sessions={sessionRows()} revoking={revoking()} onRevoke={revoke} failed={sessions.error} loading={sessions.isPending} emptyLabel="No active sessions." />
           </div>
         </div>
 
@@ -546,7 +547,7 @@ export default function Profile() {
             <Show when={sessions.error}>
               <div role="alert" class="alert alert-error alert-soft text-sm"><span>Could not load your tokens.</span></div>
             </Show>
-            <SessionsList sessions={tokenRows()} revoking={revoking()} onRevoke={revoke} failed={sessions.error} emptyLabel="No API tokens." />
+            <SessionsList sessions={tokenRows()} revoking={revoking()} onRevoke={revoke} failed={sessions.error} loading={sessions.isPending} emptyLabel="No API tokens." />
           </div>
         </div>
       </div>

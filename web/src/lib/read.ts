@@ -84,6 +84,13 @@ if (typeof document !== "undefined") {
   });
 }
 
+// A live read that failed has ended its stream, so revalidating its key asks
+// nothing: its readers start a new one (#4398).
+const onRestart = new Set<(wanted: (key: string) => boolean) => void>();
+const restart = (wanted: (key: string) => boolean) => {
+  for (const again of onRestart) again(wanted);
+};
+
 // The reads on screen, each taking the answer setRead gives its key.
 const onSet = new Set<(key: string, value: unknown) => void>();
 
@@ -202,6 +209,8 @@ function track(k: string, p: Promise<unknown>): () => void {
 // revalidate alone does not wait.
 export async function revalidated(keys?: string | string[]): Promise<void> {
   revalidate(keys);
+  const named = keys === undefined ? undefined : Array.isArray(keys) ? keys : [keys];
+  restart((k) => !named || named.some((w) => w && k.startsWith(w)));
   flush();
   await Promise.resolve();
   const want = keys === undefined ? undefined : Array.isArray(keys) ? keys : [keys];
@@ -276,11 +285,23 @@ export function useRead<S extends ReadSource, const P extends Readonly<ArgsOf<S>
     return reading(k);
   });
 
+  // Bumped to start a failed live read again.
+  const [again, setAgain] = createSignal(0);
+  let dead = false;
+  const restarted = (wanted: (key: string) => boolean) => {
+    const k = untrack(key);
+    if (dead && k !== undefined && wanted(k)) setAgain((n) => n + 1);
+  };
+  onRestart.add(restarted);
+  onCleanup(() => onRestart.delete(restarted));
+
   createEffect(
     () => {
+      again();
       const w = want();
       if (!w) return undefined;
       setFetching(true);
+      dead = false;
       const r = call(...w.args);
       live = Symbol.asyncIterator in (r as object);
       untracked?.();
@@ -304,6 +325,7 @@ export function useRead<S extends ReadSource, const P extends Readonly<ArgsOf<S>
         setFetching(false);
         return;
       }
+      dead = live;
       const known = retrying.get(k);
       const r = known && (known.spentAt === undefined || a.sent < known.spentAt) ? known : { failures: 0 };
       if (retries(o.retry ?? readDefaults.retry, r.failures, a.error)) {
@@ -313,6 +335,7 @@ export function useRead<S extends ReadSource, const P extends Readonly<ArgsOf<S>
             r.spentAt = undefined;
             r.failures++;
             revalidate(k);
+            restart((x) => x === k);
           }, retryDelay(r.failures));
           retrying.set(k, r);
         }
@@ -403,7 +426,9 @@ export function useRead<S extends ReadSource, const P extends Readonly<ArgsOf<S>
     },
     refetch: () => {
       const k = key();
-      if (k !== undefined) revalidate(k);
+      if (k === undefined) return;
+      revalidate(k);
+      restart((x) => x === k);
     },
   };
 }

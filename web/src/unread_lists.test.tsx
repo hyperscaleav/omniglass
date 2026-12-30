@@ -11,6 +11,7 @@ import Vendors from "./pages/Vendors";
 import Alarms from "./pages/Alarms";
 import Files from "./pages/Files";
 import Explore from "./pages/Explore";
+import { RoleDetail } from "./pages/RoleDetail";
 import SessionsList from "./components/SessionsList";
 import IdentityLinksList from "./components/IdentityLinksList";
 import { RelatedList } from "./components/DetailShell";
@@ -179,6 +180,24 @@ describe("a list still on its way", () => {
     expect(await screen.findByTestId("alarm-queue")).toBeInTheDocument();
     await screen.findAllByTestId("list-loading-row");
     expect(screen.queryByTestId("alarm-count")).toBeNull();
+  });
+});
+
+describe("a role's permissions", () => {
+  const never = () => new Promise<never>(() => {});
+
+  it("are not called unavailable while the roles are being read", async () => {
+    serve({ "/auth/me": me, "/roles": never });
+    render(() => <RoleDetail id="viewer" />);
+    expect(await screen.findByText("Loading…")).toBeInTheDocument();
+    expect(says()).not.toContain("no longer available");
+  });
+
+  it("say why they could not be read, with Retry", async () => {
+    await page(() => <RoleDetail id="viewer" />, { "/roles": down });
+    expect(says()).toContain("Could not load this role: the database is down");
+    expect(says()).not.toContain("no longer available");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
 });
 
