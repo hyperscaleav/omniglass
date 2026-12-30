@@ -347,7 +347,7 @@ function ConnectionMark(props: { row: ShownRow; tabbable: boolean }): JSX.Elemen
   const words = () => fullWords(props.row, props.row.label);
   const arrow = () => (pointsSomewhere(props.row.way) ? (props.row.relies ? "in" : "out") : undefined);
   return (
-    <Tooltip through as="span" role="img" aria-label={words()} tabIndex={props.tabbable ? 0 : -1} data-way={props.row.way} data-arrow={arrow()} class="flex min-w-0 items-center gap-1.5 text-muted" content={words()}>
+    <Tooltip through as="span" role="img" aria-label={words()} tabIndex={props.tabbable ? 0 : -1} data-way={props.row.way} data-arrow={arrow()} class="-mx-1 flex min-w-0 items-center gap-1.5 rounded-sm px-1 py-0.5 text-muted" content={words()}>
       <ConnectionIcon way={props.row.way} />
       <span class="grid w-3 flex-none place-items-center">
         <Show when={arrow()}>{(a) => <Show when={a() === "out"} fallback={<ArrowLeft size={12} />}><ArrowRight size={12} /></Show>}</Show>
