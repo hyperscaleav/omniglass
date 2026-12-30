@@ -1,0 +1,30 @@
+# #4242: an on sent to an outlet already on shows, as Observed, the time of the
+# read that found it still on, not the time it was first read on.
+title: When a command observed
+description: Send on to an outlet already on, and read when it was observed.
+setup:
+  - until: { get: /components/hq-divisible-conference-1-power-1/properties, contains: outlet-state, timeout: 120000 }
+  - pause: 210
+steps:
+  - goto: /components/hq-divisible-conference-1-power-1?tab=timeline
+    caption: A power strip. Outlet 1 has been on for minutes.
+    hold: 1000
+  - click: { role: button, name: Issue a command }
+    caption: Send it a command.
+  - select: { target: 'form select >> nth=0', value: set-outlet }
+    caption: Set an outlet.
+  - select: { target: 'form select >> nth=1', value: 'on' }
+    caption: Turn it on, though it already is.
+  - select: { target: 'form select >> nth=2', value: '1' }
+    caption: Outlet 1.
+  - click: { role: button, name: Issue, exact: true }
+    caption: Issue it.
+  - wait: { selector: '[data-testid=command-toast]:has-text("settled")', timeout: 60000 }
+    caption: It settles on the next read.
+    hold: 1000
+  - click: { role: button, name: Open }
+    caption: Open the command.
+  - wait: { selector: '[data-testid=command-detail]:has-text("Observed")' }
+    caption: Observed is the read after the command, not minutes ago.
+    hold: 3000
+    poster: true
