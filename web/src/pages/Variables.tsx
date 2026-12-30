@@ -39,9 +39,10 @@ import { confirmDelete } from "../lib/confirm";
 
 // Variables: the macro directory on the FlatList surface. A variable is a typed,
 // plaintext free value owned at one scope (platform, or a location / system /
-// component) and resolved down the cascade; this page lists them
-// (create, inspect, edit, delete), holding what the caller may read. A variable reaches a component by being sourced
-// into a field; this directory manages the cells themselves.
+// component) and resolved down the cascade; this page lists the
+// ones the caller may read, to create, inspect, edit and delete. A variable
+// reaches a component by being sourced into a field; this directory manages
+// the cells themselves.
 
 const OWNER_KINDS: OwnerKind[] = ["platform", "location", "system", "component"];
 
