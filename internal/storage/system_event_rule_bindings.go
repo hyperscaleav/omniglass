@@ -756,7 +756,11 @@ func (p *PG) evaluateHeldFirings(ctx context.Context, tx pgx.Tx, prior, r System
 	informational := r
 	informational.Severity = prior.Severity
 	held1 := evaluatedRule{informational, j}
-	for _, b := range fillsOf(j, slots, values, own[systemID]) {
+	lost, err := p.removedFrom(ctx, tx, []string{systemID}, map[string][]evaluatedRule{systemID: er}, map[string]map[string]*ruleSlot{systemID: slots})
+	if err != nil {
+		return err
+	}
+	for _, b := range fillsOf(j, slots, values, own[systemID], lost.on(systemID)) {
 		if b.gone || b.missing != "" {
 			continue
 		}

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { awaitsProbe, classifyPollFailure, silentDevice, pollNames, readSample, runEndpointPoll, testPollRefusal } from "./poll_test";
+import { marked, reply } from "../testing/server";
 
 // An operator's test of an endpoint's poll (#2427): the data layer holds what
 // the run answered and what each refusal means, so the component only draws.
@@ -11,7 +12,7 @@ const problem = (status: number, detail: string) => ({ status, detail, title: "x
 describe("runEndpointPoll", () => {
   it("posts to the poll's :run route and returns what it read", async () => {
     const body = { endpoint: "http", outpost: "edge-hq", stored: true, poll: "identity", samples: [{ name: "model-number", text: "PDU 4C", ts: "2026-11-23T14:00:00Z" }], took_ms: 2 };
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }));
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(marked(body)), { status: 200, headers: { "Content-Type": "application/json" } }));
     const run = await runEndpointPoll("ep-1", "identity");
     const req = fetchMock.mock.calls[0][0] as Request;
     expect(req.method).toBe("POST");
@@ -22,7 +23,7 @@ describe("runEndpointPoll", () => {
 
   it("throws the problem the server answered, status and detail intact", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify(problem(409, "the endpoint is gated")), { status: 409, headers: { "Content-Type": "application/problem+json" } }),
+      reply(problem(409, "the endpoint is gated"), 409),
     );
     await expect(runEndpointPoll("ep-1", "identity")).rejects.toMatchObject({ status: 409, detail: "the endpoint is gated" });
   });

@@ -44,9 +44,19 @@ func noteRules(ctx context.Context, tx pgx.Tx, record, kind, owner string) error
 	return nil
 }
 
-// noteServiceGone is noteRules for everything the live links of a service name,
+// noteServiceGone is noteLost and noteRules for everything the live links of a service name,
 // as it is about to be deleted with all it reported.
-func noteServiceGone(ctx context.Context, tx pgx.Tx, service string) error {
+func (p *PG) noteServiceGone(ctx context.Context, tx pgx.Tx, service string) error {
+	for _, kind := range []string{rules.OwnerComponent, rules.OwnerSystem} {
+		var owners []string
+		if err := tx.QueryRow(ctx, `select coalesce(array_agg(distinct r.downstream_`+kind+`_id::text), '{}') from `+recordRows+` r
+			where r.upstream_component_id = $1::uuid and r.ended_at is null and r.downstream_`+kind+`_id is not null`, service).Scan(&owners); err != nil {
+			return fmt.Errorf("storage: read what the service's records were about: %w", err)
+		}
+		if err := p.noteLost(ctx, tx, kind, owners, service, ""); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.Exec(ctx, `insert into record_value_move (lane, component_id, system_id)
 		select distinct 'rules', r.downstream_component_id, r.downstream_system_id from `+recordRows+` r
 		where r.upstream_component_id = $1::uuid and r.ended_at is null`, service); err != nil {
@@ -81,7 +91,9 @@ func (p *PG) linked(ctx context.Context, relationships ...string) {
 // they say now, whatever was evaluated before: what reported a value, or whether
 // anything does, has changed.
 func (p *PG) wakeOwners(ctx context.Context, tx pgx.Tx, comps, systems []string) error {
-	rows, err := tx.Query(ctx, `select distinct downstream_system_id::text from membership_relationship where upstream_component_id = any($1::uuid[])`, comps)
+	// The systems the components are in, and the systems the systems are in.
+	rows, err := tx.Query(ctx, `select distinct downstream_system_id::text from membership_relationship
+		where upstream_component_id = any($1::uuid[]) or upstream_system_id = any($2::uuid[])`, comps, systems)
 	if err != nil {
 		return fmt.Errorf("storage: read the systems of components whose values changed hands: %w", err)
 	}
@@ -118,14 +130,14 @@ func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps []string) erro
 		from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 		cross join lateral (`+metricNewestSQL("s.id", days)+`) n
 		where s.owner_id = any($1::uuid[]) and s.owner_kind = 'component' and s.provenance in ('observed', 'calculated') and `+read+`'metric')
-			and `+linkStandsSQL("s.upstream_component_id", "s.record_id", "n.ts", "'component'", "s.owner_id")+`
+			and `+seriesStandsSQL("s", "n.ts")+`
 		union all
 		select o.owner_id::text, 'property', t.name, o.instance, n.source, n.ts, 0, coalesce(n.value #>> '{}', '')
 		from property_observed o join property_type_in_effect() t on t.id = o.property_type_id
 		cross join lateral (select p.source, p.ts, p.value from property p
 			where p.component_id = o.owner_id and p.property_type_id = o.property_type_id and p.instance = o.instance
 				and p.provenance = o.provenance and `+observerStampSQL("p.source", "p.upstream_component_id")+` = o.observer
-				and `+linkStandsSQL("p.upstream_component_id", "p.record_id", "p.ts", "'component'", "p.component_id")+`
+				and `+rowStandsSQL("p", rules.OwnerComponent)+`
 			order by p.ts desc, p.id desc limit 1) n
 		where o.owner_id = any($1::uuid[]) and o.provenance in ('observed', 'calculated') and `+read+`'property')`, comps)
 	if err != nil {
@@ -236,6 +248,9 @@ func (p *PG) lookAgain(ctx context.Context, actorID, only string) (bool, error) 
 		if _, err := tx.Exec(ctx, `delete from record_value_move where id = any($1::bigint[])`, ids); err != nil {
 			return fmt.Errorf("storage: end a wait for values: %w", err)
 		}
+		if err := settleLost(ctx, tx, slices.Concat(comps, systems)); err != nil {
+			return err
+		}
 		return p.wakeOwners(ctx, tx, sortedUnique(comps), sortedUnique(systems))
 	})
 }
@@ -297,11 +312,12 @@ func (p *PG) heldByLeft(ctx context.Context, only string) (looked []lookedAgain,
 		}
 	}
 	// When a value was last seen from a service that says nothing here now goes
-	// with it.
-	rows, err = p.pool.Query(ctx, `with stamps as (delete from property_observed o where o.owner_id = any($2::uuid[]) and o.provenance = 'observed'
-				and o.observer ~ '^[0-9a-f-]{36}/' and not exists (select 1 from property p where (p.component_id = o.component_id or p.system_id = o.system_id)
-					and p.property_type_id = o.property_type_id and p.instance = o.instance
-					and p.upstream_component_id::text = split_part(o.observer, '/', 1)))
+	// with it. Each time held is one probe of its own series (saidBySQL).
+	rows, err = p.pool.Query(ctx, `with gone as materialized (select o.owner_id, o.property_type_id, o.instance, o.observer from property_observed o
+				where o.owner_id = any($2::uuid[]) and o.provenance = 'observed' and o.observer ~ '^[0-9a-f-]{36}/'
+					and `+saidBySQL(rules.OwnerComponent)+` is null and `+saidBySQL(rules.OwnerSystem)+` is null),
+			stamps as (delete from property_observed o using gone g where o.owner_id = g.owner_id and o.property_type_id = g.property_type_id
+				and o.instance = g.instance and o.provenance = 'observed' and o.observer = g.observer)
 		select distinct h.rule_id::text, h.component_id::text, h.instance from (select * from `+heldRulesSQL()+` f(rule_id, component_id, instance)
 			union select rule_id, component_id, instance from component_event_rule_state) h
 		where h.component_id = any($1::uuid[]) order by 1, 2, 3`, comps, left)
@@ -315,6 +331,15 @@ func (p *PG) heldByLeft(ctx context.Context, only string) (looked []lookedAgain,
 		return nil, nil, fmt.Errorf("storage: read what rules hold on a record that left: %w", err)
 	}
 	return looked, held, nil
+}
+
+// saidBySQL is one row that a last seen time o's service said of o's owner, of the
+// kind, in o's series, null when none is left. As a value of its own with a limit it
+// is always a probe of that series: as a "not exists" Postgres may read the whole
+// table, or all the owner ever said, once for each time a link or a value ends.
+func saidBySQL(kind string) string {
+	return `(select p.id from property p where p.` + kind + `_id = o.` + kind + `_id and p.property_type_id = o.property_type_id and p.instance = o.instance
+		and p.upstream_component_id::text = split_part(o.observer, '/', 1) order by p.ts desc limit 1)`
 }
 
 // evaluationWait is how long waitOutEvaluations waits before it leaves the look

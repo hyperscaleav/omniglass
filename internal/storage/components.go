@@ -306,6 +306,9 @@ func (p *PG) beforeComponentDelete(ctx context.Context, tx pgx.Tx, actorID strin
 	if _, err := tx.Exec(ctx, `select 1 from component where id = $1 for update`, before.ID); err != nil {
 		return fmt.Errorf("storage: lock component %s for delete: %w", before.ID, err)
 	}
+	if err := lockLostWithService(ctx, tx, before.ID); err != nil {
+		return err
+	}
 	if err := refuseHistoryOutside(ctx, tx, before.ID, edits); err != nil {
 		return err
 	}
@@ -323,7 +326,7 @@ func (p *PG) beforeComponentDelete(ctx context.Context, tx pgx.Tx, actorID strin
 	if err != nil {
 		return err
 	}
-	if err := noteServiceGone(ctx, tx, before.ID); err != nil {
+	if err := p.noteServiceGone(ctx, tx, before.ID); err != nil {
 		return err
 	}
 	return p.markSystemsChanged(ctx, tx, systems...)

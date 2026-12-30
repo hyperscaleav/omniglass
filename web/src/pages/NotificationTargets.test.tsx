@@ -243,3 +243,13 @@ describe("saving a target (#4182)", () => {
     expect(server.calls.filter((c) => c.method === "PATCH")).toEqual([]);
   });
 });
+
+describe("a target's senders, before the action rules are read (#4398)", () => {
+  it("does not say none sends there", async () => {
+    await mount(admin, { "/action-rules": () => new Promise<never>(() => {}) });
+    const blade = await openBlade("Ops chat");
+    const used = within(blade).getByRole("region", { name: "Used by" });
+    expect(used.textContent).not.toContain("No action rule sends here");
+    expect(used.textContent).toContain("Loading…");
+  });
+});

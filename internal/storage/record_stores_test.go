@@ -38,6 +38,7 @@ var valueStores = map[string]string{
 	"component_calc_rule_state":     "computed again from its mark",
 	"system_calc_rule_pending":      "marked by wakeOwners",
 	"system_calc_rule_state":        "computed again from its mark",
+	"value_lost":                    "what an owner lost with a link, written by noteLost and taken back by foundAgain",
 	"component_event_due":           "marked by wakeOwners",
 	"component_event_rule_state":    "evaluated again from its mark, or let go of by lookAgain",
 	"component_event_rule_firing":   "evaluated again from its mark, or let go of by lookAgain",
