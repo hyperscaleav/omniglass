@@ -4209,15 +4209,16 @@
             "minLength": 1,
             "type": "string"
           },
-          "token": {
-            "description": "The one-time enrollment token from outpost create, exchanged here for the outpost's NATS credential",
-            "minLength": 1,
+          "token_hash": {
+            "description": "The SHA-256, in hex, of the enrollment token's secret (the part before the dot). The secret itself is never sent here, since this call may not be encrypted",
+            "maxLength": 64,
+            "minLength": 64,
             "type": "string"
           }
         },
         "required": [
           "name",
-          "token"
+          "token_hash"
         ],
         "type": "object"
       },
@@ -4233,23 +4234,23 @@
             "readOnly": true,
             "type": "string"
           },
+          "ca_certificate": {
+            "description": "The certificate, in PEM, of the certificate authority the outpost checks the bus by. The outpost trusts it only if it matches the fingerprint in its enrollment token",
+            "type": "string"
+          },
           "nats_url": {
             "description": "The NATS URL the outpost dials",
             "type": "string"
           },
-          "password": {
-            "description": "The outpost's NATS password (its enrollment token)",
-            "type": "string"
-          },
           "username": {
-            "description": "The outpost's NATS username (its outpost name)",
+            "description": "The outpost's NATS username (its outpost name). Its password is the secret in its enrollment token, which this reply never repeats",
             "type": "string"
           }
         },
         "required": [
           "nats_url",
           "username",
-          "password"
+          "ca_certificate"
         ],
         "type": "object"
       },
@@ -10243,7 +10244,7 @@
             "type": "string"
           },
           "token": {
-            "description": "The enrollment token, shown once. Hand it to the outpost deployment; the outpost presents it to claim its NATS credential.",
+            "description": "The enrollment token, shown once. Start the outpost with it. It holds the outpost's secret and the fingerprint of the certificate authority the outpost is to trust.",
             "type": "string"
           }
         },
@@ -45296,7 +45297,7 @@
     },
     "/outposts:claim": {
       "post": {
-        "description": "The outpost-facing exchange: an outpost presents its enrollment token and receives its NATS credential (url, username, password). Public (the token is the authentication); an invalid token is a 401.",
+        "description": "The outpost-facing exchange: an outpost presents the hash of its enrollment token's secret and receives the bus's address and the certificate authority to check it by. Neither side sends a secret. Public (the hash is the authentication); one that matches no outpost is a 401.",
         "operationId": "claim-outpost",
         "requestBody": {
           "content": {

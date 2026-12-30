@@ -10,6 +10,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/hyperscaleav/omniglass/internal/auth"
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
@@ -172,22 +173,22 @@ type updateOutpostInput struct {
 type enrollOutput struct {
 	Body struct {
 		Name  string `json:"name"`
-		Token string `json:"token" doc:"The enrollment token, shown once. Hand it to the outpost deployment; the outpost presents it to claim its NATS credential."`
+		Token string `json:"token" doc:"The enrollment token, shown once. Start the outpost with it. It holds the outpost's secret and the fingerprint of the certificate authority the outpost is to trust."`
 	}
 }
 
 type claimOutpostInput struct {
 	Body struct {
-		Name  string `json:"name" minLength:"1" doc:"The outpost name the enrollment was minted for"`
-		Token string `json:"token" minLength:"1" doc:"The one-time enrollment token from outpost create, exchanged here for the outpost's NATS credential"`
+		Name      string `json:"name" minLength:"1" doc:"The outpost name the enrollment was minted for"`
+		TokenHash string `json:"token_hash" minLength:"64" maxLength:"64" doc:"The SHA-256, in hex, of the enrollment token's secret (the part before the dot). The secret itself is never sent here, since this call may not be encrypted"`
 	}
 }
 
 type claimOutput struct {
 	Body struct {
-		NatsURL  string `json:"nats_url" doc:"The NATS URL the outpost dials"`
-		Username string `json:"username" doc:"The outpost's NATS username (its outpost name)"`
-		Password string `json:"password" doc:"The outpost's NATS password (its enrollment token)"`
+		NatsURL       string `json:"nats_url" doc:"The NATS URL the outpost dials"`
+		Username      string `json:"username" doc:"The outpost's NATS username (its outpost name). Its password is the secret in its enrollment token, which this reply never repeats"`
+		CACertificate string `json:"ca_certificate" doc:"The certificate, in PEM, of the certificate authority the outpost checks the bus by. The outpost trusts it only if it matches the fingerprint in its enrollment token"`
 	}
 }
 
@@ -195,7 +196,7 @@ type claimOutput struct {
 // the :enroll custom method (mint a token) and the public :claim exchange (an outpost
 // presents its token, gets its NATS credential). natsURL is the address the claim
 // reply hands back so the outpost needs only the server URL.
-func registerOutpostRoutes(api huma.API, a *authenticator, gw storage.Gateway, natsURL, version string, hub SimHub) {
+func registerOutpostRoutes(api huma.API, a *authenticator, gw storage.Gateway, natsURL string, busCA []byte, version string, hub SimHub) {
 	huma.Register(api, a.gated(huma.Operation{
 		OperationID: "list-outposts",
 		Extensions:  mcpExposed(),
@@ -369,12 +370,16 @@ func registerOutpostRoutes(api huma.API, a *authenticator, gw storage.Gateway, n
 		if err != nil {
 			return nil, huma.Error500InternalServerError("mint enrollment token")
 		}
+		joined, err := busca.EnrollmentToken(token, busCA)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("mint enrollment token: this server has no bus CA")
+		}
 		if _, err := gw.SetEnrollmentToken(ctx, actorID(ctx), in.Name, hex.EncodeToString(hash), a.scopeFor(ctx, "outpost", "enroll")); err != nil {
 			return nil, mapOutpostErr(err)
 		}
 		out := &enrollOutput{}
 		out.Body.Name = in.Name
-		out.Body.Token = token
+		out.Body.Token = joined
 		return out, nil
 	})
 
@@ -384,17 +389,17 @@ func registerOutpostRoutes(api huma.API, a *authenticator, gw storage.Gateway, n
 		Method:      http.MethodPost,
 		Path:        "/outposts:claim",
 		Summary:     "Claim an outpost identity in exchange for its NATS credential",
-		Description: "The outpost-facing exchange: an outpost presents its enrollment token and receives its NATS credential (url, username, password). Public (the token is the authentication); an invalid token is a 401.",
+		Description: "The outpost-facing exchange: an outpost presents the hash of its enrollment token's secret and receives the bus's address and the certificate authority to check it by. Neither side sends a secret. Public (the hash is the authentication); one that matches no outpost is a 401.",
 		Errors:      []int{http.StatusUnauthorized},
 	}, func(ctx context.Context, in *claimOutpostInput) (*claimOutput, error) {
-		n, err := gw.ClaimOutpost(ctx, in.Body.Name, hex.EncodeToString(auth.HashToken(in.Body.Token)))
+		n, err := gw.ClaimOutpost(ctx, in.Body.Name, strings.ToLower(in.Body.TokenHash))
 		if err != nil {
 			return nil, mapOutpostErr(err)
 		}
 		out := &claimOutput{}
 		out.Body.NatsURL = natsURL
 		out.Body.Username = n.Name
-		out.Body.Password = in.Body.Token
+		out.Body.CACertificate = string(busCA)
 		return out, nil
 	})
 }

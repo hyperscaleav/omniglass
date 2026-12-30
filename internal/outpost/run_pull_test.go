@@ -119,13 +119,13 @@ func TestAOutpostWhoseFirstPullsFailRetriesAndRuns(t *testing.T) {
 		t.Fatalf("start bus: %v", err)
 	}
 	defer srv.Shutdown()
-	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL())))
+	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL()), api.WithBusCA(srv.CACert())))
 	defer apiSrv.Close()
 
 	runCtx, stop := context.WithCancel(ctx)
 	ran := make(chan error, 1)
 	go func() {
-		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-r", Token: token,
+		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-r", Token: enrollment(t, token, srv),
 			HeartbeatEvery: 200 * time.Millisecond, ProbeEvery: 200 * time.Millisecond, WorklistEvery: time.Hour})
 		ran <- err
 	}()
@@ -209,13 +209,13 @@ func TestATransientStorageErrorLeavesTheOutpostsSessionsUntouched(t *testing.T) 
 		t.Fatalf("start bus: %v", err)
 	}
 	defer srv.Shutdown()
-	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL())))
+	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL()), api.WithBusCA(srv.CACert())))
 	defer apiSrv.Close()
 
 	runCtx, stop := context.WithCancel(ctx)
 	ran := make(chan error, 1)
 	go func() {
-		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: outpostName, Token: token,
+		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: outpostName, Token: enrollment(t, token, srv),
 			HeartbeatEvery: 200 * time.Millisecond, ProbeEvery: 200 * time.Millisecond, WorklistEvery: 200 * time.Millisecond})
 		ran <- err
 	}()
@@ -321,13 +321,13 @@ func TestAOutpostRunningAStaleWorklistReportsItsPullLoss(t *testing.T) {
 		t.Fatalf("start bus: %v", err)
 	}
 	defer srv.Shutdown()
-	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL())))
+	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL()), api.WithBusCA(srv.CACert())))
 	defer apiSrv.Close()
 
 	runCtx, stop := context.WithCancel(ctx)
 	ran := make(chan error, 1)
 	go func() {
-		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-w", Token: token,
+		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-w", Token: enrollment(t, token, srv),
 			HeartbeatEvery: 100 * time.Millisecond, ProbeEvery: 200 * time.Millisecond,
 			WorklistEvery: 200 * time.Millisecond, ReportEvery: 500 * time.Millisecond})
 		ran <- err
@@ -396,13 +396,13 @@ func TestAOutpostRefusedItsFirstWorklistReportsItsPullLoss(t *testing.T) {
 		t.Fatalf("start bus: %v", err)
 	}
 	defer srv.Shutdown()
-	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL())))
+	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL()), api.WithBusCA(srv.CACert())))
 	defer apiSrv.Close()
 
 	runCtx, stop := context.WithCancel(ctx)
 	ran := make(chan error, 1)
 	go func() {
-		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-f", Token: token,
+		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-f", Token: enrollment(t, token, srv),
 			HeartbeatEvery: 100 * time.Millisecond, ProbeEvery: 200 * time.Millisecond,
 			WorklistEvery: 200 * time.Millisecond, ReportEvery: 500 * time.Millisecond})
 		ran <- err

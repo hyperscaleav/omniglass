@@ -47,7 +47,7 @@ anything that can fail, and the server removes its own at a graceful shutdown (S
 SIGTERM), so a file you find there names a live server's ports.
 
 ```json
-{"addr":"127.0.0.1:41234","nats_addr":"127.0.0.1:41236","nats_url":"nats://127.0.0.1:41236"}
+{"addr":"127.0.0.1:41234","nats_addr":"127.0.0.1:41236","nats_url":"tls://127.0.0.1:41236"}
 ```
 
 `nats_url` is the bus URL the outpost-claim exchange hands each outpost: `OMNIGLASS_NATS_URL` when

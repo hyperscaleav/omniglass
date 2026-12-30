@@ -11,6 +11,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/auth"
 	"github.com/hyperscaleav/omniglass/internal/bus"
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -105,12 +106,16 @@ func NewHARig(t *testing.T, servers, pool int) *HARig {
 	name := "og-ha-" + collection.NewBatchID() // a cluster of its own: parallel rigs never route to each other
 	r.srvs = make([]*bus.Server, servers)
 	errs := make([]error, servers)
+	ca, err := busca.New(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
 	var wg sync.WaitGroup
 	for i := range servers {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			cfg := bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: t.TempDir(), DBPoolSize: pool + 1}
+			cfg := bus.Config{Host: "127.0.0.1", Port: -1, CA: ca, StoreDir: t.TempDir(), DBPoolSize: pool + 1}
 			if servers > 1 {
 				cfg.NodeName = fmt.Sprintf("node-%d", i)
 				cfg.Cluster = bus.ClusterConfig{Name: name, Host: "127.0.0.1", Port: ports[i], Routes: routes, Secret: name}
@@ -163,7 +168,7 @@ func (r *HARig) waitDiscovered(t *testing.T, n int) {
 // any other server it learned from the cluster.
 func (r *HARig) connect(t *testing.T, i int) *nats.Conn {
 	t.Helper()
-	nc, err := nats.Connect(r.srvs[i].ClientURL(), nats.UserInfo("edge-1", "token-1"),
+	nc, err := nats.Connect(r.srvs[i].ClientURL(), busca.Trust(r.srvs[i].CACert()), nats.UserInfo("edge-1", "token-1"),
 		nats.CustomInboxPrefix(collection.InboxPrefix("edge-1")),
 		nats.MaxReconnects(-1), nats.ReconnectWait(20*time.Millisecond), nats.ReconnectBufSize(-1))
 	if err != nil {

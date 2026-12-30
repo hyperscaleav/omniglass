@@ -17,6 +17,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/auth"
 	"github.com/hyperscaleav/omniglass/internal/bus"
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/delivery"
 	"github.com/hyperscaleav/omniglass/internal/labfootprint"
@@ -354,7 +355,7 @@ func newLedgerRig(t *testing.T) ledgerRig {
 // connect is the outpost's own connection to srv.
 func (r ledgerRig) connect(t *testing.T, srv *bus.Server) *nats.Conn {
 	t.Helper()
-	nc, err := nats.Connect(srv.ClientURL(), nats.UserInfo(ledgerOutpost, r.token),
+	nc, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), nats.UserInfo(ledgerOutpost, r.token),
 		nats.CustomInboxPrefix(collection.InboxPrefix(ledgerOutpost)))
 	if err != nil {
 		t.Fatalf("outpost connect: %v", err)

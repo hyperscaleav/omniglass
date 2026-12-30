@@ -17,6 +17,7 @@ import (
 
 	"github.com/nats-io/nats.go"
 
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/outpost"
 	"github.com/hyperscaleav/omniglass/sim"
@@ -125,6 +126,7 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	// Reconnect for as long as it runs: a server restart must not end it.
 	nc, err := nats.Connect(creds.NatsURL,
+		busca.Trust(creds.CACert),
 		nats.UserInfo(creds.Username, creds.Password),
 		nats.CustomInboxPrefix(collection.InboxPrefix(cfg.Name)),
 		nats.Name("omniglass-sim-"+cfg.Name),

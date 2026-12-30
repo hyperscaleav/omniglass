@@ -197,6 +197,23 @@ Compose's `shm_size`.
 When the server runs behind a reverse proxy, name the proxy ranges in `OMNIGLASS_TRUSTED_PROXIES` (for
 example through `server.extraEnv`) so forwarded client addresses are honored. The default trusts loopback and private ranges.
 
+The connection between the server and its outposts is always encrypted, with nothing to set up
+([an encrypted connection](/concepts/collection/outposts/#an-encrypted-connection)). If outposts reach the bus
+port through a load balancer or a tunnel, have it pass TLS through instead of ending it.
+
+### Replacing the bus CA
+
+The bus has its own certificate authority (CA), sealed under the encryption key. A server that cannot open it
+does not start, and its error says so. First check that the server has the encryption key it had before.
+Replace the CA only when that key is lost, or when someone may have the CA's private key:
+
+```sh
+omniglass reset-bus-ca --yes
+```
+
+Then restart every server, enroll every outpost again, and start each one with its new token. Until then
+no outpost connects.
+
 ## Single sign-on
 
 People can sign in through your organization's identity provider over OpenID Connect (the

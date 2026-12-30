@@ -34,8 +34,8 @@ needs an upgrade show "outpost upgrade required" in place of their collection st
   fleet address) and mints its **enrollment token**. The form also takes an optional
   **label** and **location**. The token is a secret shown **once**, in a
   copy-to-clipboard field with a "shown once, cannot be retrieved again" warning. Copy it now
-  and hand it to the outpost deployment; the outpost presents it to claim its NATS credential. The
-  server stores only a hash of the token and never logs it.
+  and start the outpost with it. The outpost uses it to sign in, and to check that it is talking to your
+  server. The server stores only a hash of its secret and never logs it.
 - The detail is **read-edit-save**, like a component or location. With `outpost:update`, **Edit**
   changes the outpost's **label**, **description**, and **location** (a descriptive
   placement picked from the fleet's locations, not a scope); the **name is immutable** (it is

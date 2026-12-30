@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/delivery"
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
@@ -218,7 +219,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 			return collection.WorklistReply{}, err
 		}
 	}
-	nc, err := connectBus(creds.NatsURL, creds.Username, creds.Password, cfg.Name)
+	nc, err := connectBus(creds, cfg.Name)
 	if err != nil {
 		return collection.WorklistReply{}, fmt.Errorf("outpost: connect bus at %s: %w", creds.NatsURL, err)
 	}
@@ -722,10 +723,12 @@ var (
 )
 
 // connectBus opens the outpost's outbound connection to the bus under its own
-// credential and inbox, reconnecting without limit.
-func connectBus(url, user, password, name string) (*nats.Conn, error) {
-	return nats.Connect(url,
-		nats.UserInfo(user, password),
+// credential and inbox, over TLS that trusts the server's CA alone (#1250),
+// reconnecting without limit.
+func connectBus(creds Credentials, name string) (*nats.Conn, error) {
+	return nats.Connect(creds.NatsURL,
+		busca.Trust(creds.CACert),
+		nats.UserInfo(creds.Username, creds.Password),
 		nats.CustomInboxPrefix(collection.InboxPrefix(name)),
 		nats.Name("omniglass-outpost-"+name),
 		nats.ReconnectWait(reconnectWait),
