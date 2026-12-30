@@ -1,3 +1,4 @@
+import { bindingsQuery } from "../lib/rule_bindings";
 import RuleSeverity from "./RuleSeverity";
 import { hasChanges } from "../lib/changes";
 import { changedKeys, followServer, typedSince, type Units } from "../lib/follow_server";
@@ -141,6 +142,8 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
   const stateRef = () => ({ namespace: row()?.namespace ?? "local", name: row()?.name ?? systemAddressOf(p.address) });
   const counts = () => [row()?.firing ?? 0, row()?.open_alarms ?? 0, row()?.pending_streaks ?? 0, row()?.version ?? 0] as const;
   const state = useRead(systemRuleStateQuery, () => !!row() && ([stateRef().namespace, stateRef().name, ...counts()] as const), { keepPrevious: true });
+  // The preview's answer is about where the rule is bound, too (#4459).
+  const bound = useRead(bindingsQuery, () => !!row() && (["system-event", stateRef().namespace, stateRef().name] as const));
   const canUpdate = () => canFleet(me.data, "rule", "update");
   const canDelete = () => canFleet(me.data, "rule", "delete");
   // The lists hold only what the reader may read, so a number heads one only
@@ -318,7 +321,7 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
           <RulePreview
             tier="system"
             hint={SYSTEM_RULE_HINTS.preview}
-            resetOn={() => `${catalogAddress(r())}:${r().version}`}
+            resetOn={() => [catalogAddress(r()), r().version, bound.data?.bindings]}
             placeholder="Where it is bound, or pick a standard or system…"
             run={async (at) => fromSystemEventPreview(await previewSystemEventRule(r(), asSystemPoint(at)), { atPoint: !!at })}
           />

@@ -29,7 +29,7 @@ import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
 import { useMe, canFleet } from "../lib/auth";
 import { productsQuery } from "../lib/products";
-import { bindBody, effectiveQuery } from "../lib/rule_bindings";
+import { bindBody, bindingsQuery, effectiveQuery } from "../lib/rule_bindings";
 import { invalidateRuleReads } from "../components/RuleBindings";
 import SegmentedControl from "../components/ui/SegmentedControl";
 import { catalogLock } from "../lib/catalog";
@@ -601,6 +601,8 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
   const ruleName = () => row()?.name ?? p.name;
   const stateRef = () => ({ namespace: row()?.namespace ?? "local", name: ruleName() });
   const state = useRead(ruleStateQuery, () => row() && ([stateRef().namespace, stateRef().name] as const), { refetchInterval: DETAIL_POLL_MS });
+  // The preview's answer is about where the rule is bound, too (#4459).
+  const bound = useRead(bindingsQuery, () => !!row() && (["component-event", stateRef().namespace, stateRef().name] as const));
   const canUpdate = () => canFleet(me.data, "rule", "update");
   const canDelete = () => canFleet(me.data, "rule", "delete");
   // The lists hold only what the reader may read, so a number heads one only
@@ -850,7 +852,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
             tier="component"
             hint={RULE_HINTS.previewSaved}
             pointHint={RULE_HINTS.previewAt}
-            resetOn={() => `${catalogAddress(r())}:${r().version}`}
+            resetOn={() => [catalogAddress(r()), r().version, bound.data?.bindings]}
             placeholder="Where it is bound, or pick a product or component…"
             run={async (at) => fromEventPreview(await previewEventRule({ name: r().name, ...pointBody(at) }), {
               reads: r().sample_key, fireSustain: r().fire_sustain, clearSustain: r().clear_sustain,

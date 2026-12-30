@@ -533,4 +533,14 @@ describe("a change the panel must not drop (#4404)", () => {
     await expect(edit.save()).rejects.toBeTruthy();
     expect(writes(server, "PUT").filter((c) => c.path.includes(resolution))).toHaveLength(1);
   });
+
+  it("does not declare a calculated value nobody typed", async () => {
+    const calc: EffectiveProperty = { property_type_name: "net.zone", property_type_id: "net.zone-id", label: "Zone", data_type: "string", required: true, is_set: false, from_contract: true, value: "east", source_rule: "zone", source_rule_id: "r-1" };
+    const { getByDisplayValue, edit, server } = await editing([calc]);
+    const input = getByDisplayValue("east") as HTMLInputElement;
+    fireEvent.input(input, { target: { value: "eastx" } });
+    fireEvent.input(input, { target: { value: "east" } });
+    await edit.save();
+    expect(writes(server, "PUT")).toEqual([]);
+  });
 });

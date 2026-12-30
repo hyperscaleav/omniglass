@@ -1,3 +1,4 @@
+import { invalidateRuleReads } from "../components/RuleBindings";
 import { EVENT_RULES_KEY } from "../lib/event_rules";
 import { revalidated } from "../lib/read";
 import { describe, it, expect, afterEach, beforeAll } from "vitest";
@@ -1782,6 +1783,20 @@ describe("a rule's preview and what was typed (#4459)", () => {
     await reread({ ...hot, firing: 3 });
     expect(within(section).queryByTestId("preview-result")).toBeTruthy();
     await reread({ ...hot, version: (hot.version ?? 0) + 1 });
+    expect(within(section).queryByTestId("preview-result")).toBeNull();
+  });
+
+  it("drops the blade's answer when what the rule is bound to changes", async () => {
+    exprRoutes();
+    const { server } = await mount();
+    fireEvent.click(screen.getByText("Too hot"));
+    const section = within(await blade()).getByRole("region", { name: "Preview" });
+    await server.settle();
+    fireEvent.click(within(section).getByRole("button", { name: "Preview" }));
+    await within(section).findByTestId("preview-result");
+    server.set("/views/event-rules/{namespace}/{name}/bindings", { bind_points: [], bindings: [{ binding: { id: uuidFor("bind-hot"), address: "product:kestrel", point: "product", point_id: uuidFor("kestrel"), point_name: "kestrel", official: false, overrides: {} }, actions: [] }] });
+    await invalidateRuleReads();
+    await server.settle();
     expect(within(section).queryByTestId("preview-result")).toBeNull();
   });
 });

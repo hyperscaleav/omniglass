@@ -307,7 +307,8 @@ export default function PropertiesPanel(
     const asOpened = (p: EffectiveProperty, was: Field) => untouched(saved(p, was, was), saved(p, was, current(p)));
     const putBack = rows().filter((p) => {
       const was = base.get(p.property_type_name);
-      return !!was && unsaved.has(p.property_type_name) && was.on && current(p).on && current(p).draft.trim() !== "" && asOpened(p, was);
+      // Only a row the server held a value for can have lost it.
+      return !!was && unsaved.has(p.property_type_name) && seen.get(p.property_type_name)!.is_set && current(p).on && current(p).draft.trim() !== "" && asOpened(p, was);
     });
     const held = putBack.length ? new Set((await ownerProperties(kind, name)).filter((p) => p.is_set).map((p) => p.property_type_name)) : new Set<string>();
     const lost = new Set(putBack.map((p) => p.property_type_name).filter((n) => !held.has(n)));
@@ -324,6 +325,7 @@ export default function PropertiesPanel(
           await step(setOwnerProperty(kind, name, p.property_type_name, parseInput(p.data_type as ValueType, sent.draft, p.property_type_name)));
         }
         base.set(p.property_type_name, sent);
+        seen.set(p.property_type_name, { ...seen.get(p.property_type_name)!, is_set: sent.on && sent.draft.trim() !== "" });
         unsaved.delete(p.property_type_name);
       } catch (e) {
         const msg = describeError(e);

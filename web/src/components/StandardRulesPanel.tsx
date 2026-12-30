@@ -125,7 +125,10 @@ function RuleAddRow(p: { std: { namespace: string; id: string }; onWritten: () =
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [late, setLate] = createSignal<string | null>(null);
-  const reset = () => { setName(""); setDraft(draftOf()); setErr(null); setLate(null); };
+  // Cancel empties the row while an add is out: what it holds then is not
+  // text typed after Add.
+  let emptied = 0;
+  const reset = () => { emptied++; setName(""); setDraft(draftOf()); setErr(null); setLate(null); };
   async function add() {
     const n = name().trim();
     if (!n) return;
@@ -135,9 +138,12 @@ function RuleAddRow(p: { std: { namespace: string; id: string }; onWritten: () =
     setBusy(true);
     setErr(null);
     setLate(null);
+    const at = emptied;
     try {
       await createStandardRule(p.std, n, spec);
       await p.onWritten();
+      // Cancelled meanwhile: the row is already empty, or holds a new rule.
+      if (emptied !== at) return;
       // More was typed: the row keeps it rather than emptying (#4404).
       if (name().trim() !== n || typedSince(sent, sent, draft(), DRAFT_UNITS)) return setLate(madeBeforeTyping(n, "was added", "Add"));
       reset();

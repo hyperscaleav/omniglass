@@ -536,4 +536,18 @@ describe("typing around a standard rule's save (#4404)", () => {
       expect(!!screen.queryByText("quiet was added. What you typed after pressing Add was not saved.")).toBe(end === "accepted");
     });
   }
+
+  it("says nothing was lost when Cancel emptied the add row while it saved", async () => {
+    const h = heldEnd(() => ({ name: "quiet", namespace: "local" }));
+    const server = await mount({ editing: true });
+    server.set("POST /system-event-rules", h.route);
+    fireEvent.input(screen.getByLabelText("New rule name"), { target: { value: "quiet" } });
+    fireEvent.input(await screen.findByLabelText("Fire criteria for the new rule"), { target: { value: "a == 1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
+    await waitFor(() => expect(h.asked()).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+    h.end("accepted");
+    await server.settle();
+    expect(screen.queryByText(/was added\. What you typed/)).toBeNull();
+  });
 });
