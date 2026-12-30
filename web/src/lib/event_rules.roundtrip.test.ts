@@ -1,0 +1,134 @@
+import { describe, expect, it } from "vitest";
+import {
+  changedBody, createBody, draftFromRule, instancesApart, lowerShort, toBuilder, toExpression, updateBody, validateDraft,
+  type EventRule, type RuleCriteriaInput, type RuleDraft, type RuleLane,
+} from "./event_rules";
+
+// The stored text is the truth (#4449, #4450): reading a rule into the form and
+// writing it back without a change gives the same text on both sides, and a
+// change to one side leaves the other side's text alone.
+
+const rule = (lane: RuleLane, fire: string, clear?: string): EventRule => ({
+  id: "00000000-0000-0000-0000-000000000001", namespace: "local", name: "a-rule", official: false, enabled: true,
+  sample_key: "k", sample_lane: lane, fire_criteria: { expr: fire }, clear_criteria: clear === undefined ? undefined : { expr: clear },
+  fire_sustain: "0s", clear_sustain: "0s", sample_window: "0s", fire_event_type: "rule-fired",
+  version: 1, firing: 0, open_alarms: 0, pending_streaks: 0,
+} as unknown as EventRule);
+
+// The text the server stores for a criterion as sent.
+const stored = (c: RuleCriteriaInput | undefined, lane: RuleLane, dataType?: string) =>
+  c === undefined ? undefined : c.expr ?? lowerShort(c.op!, c.value as string | number, lane, dataType);
+
+const on = (n: string, inner: string) => `instance == "${n}" && (${inner})`;
+
+const shapes: [string, RuleLane, string, string | undefined, string?][] = [
+  ["no instance", "metric", "value > 90.0", "value < 60.0"],
+  ["the same instance on both sides", "metric", on("3", "value > 90.0"), on("3", "value < 60.0")],
+  ["different instances", "metric", on("3", "value > 90.0"), on("4", "value < 60.0")],
+  ["an instance on fire only", "metric", on("3", "value > 90.0"), "value < 60.0"],
+  ["an instance on clear only", "metric", "value > 90.0", on("4", "value < 60.0")],
+  ["a clear that names an instance its own way", "metric", on("3", "value > 90.0"), 'instance == "3" && value < 60.0'],
+  ["a clear on another instance, not wrappable", "metric", on("3", "value > 90.0"), 'instance != "3"'],
+  ["an instance with quotes and brackets", "metric", 'instance == "a \\"b\\" )(" && (value > 1.0)', 'instance == "a \\"b\\" )(" && (value < 1.0)'],
+  ["an instance written with an escape", "metric", 'instance == "\\u0033" && (value > 90.0)', "value < 60.0"],
+  ["a very small number", "metric", "value > 0.0000001", "value < 0.00000001"],
+  ["a very large number", "metric", "value > 9007199254740991.0", "value < 100000000000000000000.0"],
+  ["negative numbers", "metric", "value > -2.5", "value < -40.0"],
+  ["a small negative number", "metric", "value > -0.0000001", undefined],
+  ["a number by hand with no point", "metric", "value > 40", "value < 35"],
+  ["a number by hand with a trailing zero", "metric", "value > 40.50", undefined],
+  ["a number by hand past a float's digits", "metric", "value > 1.00000000000000000001", undefined],
+  ["a minus zero", "metric", "value > -0.0", undefined],
+  ["a number by hand with an exponent", "metric", "value > 1e-7", undefined],
+  ["empty text", "property", 'value == ""', 'value != ""'],
+  ["text with an end space", "property", 'value == "off "', 'value == " on"'],
+  ["text of spaces", "property", 'value == " "', undefined],
+  ["text with spaces, quotes and brackets", "property", 'value == "a \\"b\\" (c) )"', 'value != "x && (y)"'],
+  ["text with a slash and a line break", "property", 'value == "a\\\\b\\nc"', undefined],
+  ["text written with an escape", "property", 'value == "\\u0041"', undefined],
+  ["a yes value", "property", "value == true", "value == false", "bool"],
+  ["a no value", "property", "value != false", undefined, "bool"],
+  ["a constant", "property", "false", "true", "bool"],
+  ["empty text on one instance", "property", on("3", 'value == ""'), on("4", 'value == "off "')],
+  ["expressions by hand", "metric", 'value > 40 && instance != "aux"', "value <  35.0"],
+  ["expressions by hand on one instance", "metric", on("3", "value > 40 || value < 2"), on("3", "abs(value) < 1")],
+];
+
+describe("a stored rule written back unchanged keeps its text", () => {
+  it.each(shapes)("%s", (_, lane, fire, clear, dataType) => {
+    const r = rule(lane, fire, clear);
+    const d = draftFromRule(r);
+    // The form accepts what it shows.
+    expect(validateDraft(d, r.name)).toEqual({});
+    const body = createBody(d, dataType);
+    expect(stored(body.fire_criteria, lane, dataType)).toBe(fire);
+    expect(stored(body.clear_criteria, lane, dataType)).toBe(clear);
+    // A change of the label saves, and sends neither side.
+    expect(updateBody({ ...d, label: "New" }, r, dataType)).toEqual({ label: "New" });
+    // Looking at a side the other way and back changes nothing.
+    for (const side of ["fire", "clear"] as const) {
+      if (side === "clear" && clear === undefined) continue;
+      const expr = side === "fire" ? d.fireExpr : d.clearExpr;
+      const back = expr === null ? toBuilder(toExpression(d, side, dataType), side) : toExpression(toBuilder(d, side), side, dataType);
+      expect(updateBody(back, r, dataType)).toEqual({});
+    }
+  });
+});
+
+describe("changing one side leaves the other as stored (#4449)", () => {
+  const threshold = (d: RuleDraft): RuleDraft =>
+    d.fireExpr === null ? { ...d, fireValue: "95" } : { ...d, fireExpr: "value > 95.0" };
+
+  it.each([
+    ["different instances", on("3", "value > 90.0"), on("4", "value < 60.0")],
+    ["an instance on fire only", on("3", "value > 90.0"), "value < 60.0"],
+    ["an instance on clear only", "value > 90.0", on("4", "value < 60.0")],
+    ["a clear by hand", on("3", "value > 90.0"), 'instance == "3" && value < 60.0'],
+  ])("%s", (_, fire, clear) => {
+    const r = rule("metric", fire, clear);
+    // What Save sends: both criteria together.
+    const body = changedBody(threshold(draftFromRule(r)), draftFromRule(r), undefined, "save");
+    expect(stored(body.fire_criteria, "metric")).toBe(fire.replace("90.0", "95.0"));
+    expect(stored(body.clear_criteria, "metric")).toBe(clear);
+  });
+
+  it("changes both sides with the instance when they had the same one", () => {
+    const r = rule("metric", on("3", "value > 90.0"), on("3", "value < 60.0"));
+    const body = updateBody({ ...draftFromRule(r), instance: "5" }, r);
+    expect([body.fire_criteria, body.clear_criteria]).toEqual([{ expr: on("5", "value > 90.0") }, { expr: on("5", "value < 60.0") }]);
+  });
+
+  it("changes only the fire side's instance when they differed", () => {
+    const r = rule("metric", on("3", "value > 90.0"), on("4", "value < 60.0"));
+    const body = changedBody({ ...draftFromRule(r), instance: "5" }, draftFromRule(r), undefined, "save");
+    expect([body.fire_criteria, body.clear_criteria]).toEqual([{ expr: on("5", "value > 90.0") }, { expr: on("4", "value < 60.0") }]);
+  });
+
+  it("puts a comparison typed over an own side on the rule's instance, and keeps it there as an expression", () => {
+    const r = rule("metric", on("3", "value > 90.0"), on("4", "value < 60.0"));
+    const typed = { ...toBuilder(draftFromRule(r), "clear"), clearOp: "lt" as const, clearValue: "50" };
+    expect(updateBody(typed, r).clear_criteria).toEqual({ expr: on("3", "value < 50.0") });
+  });
+});
+
+describe("a number that is not one is still refused", () => {
+  it.each(["ten", "1e-7", "0x10", ""])("%j", (raw) => {
+    const d = { ...draftFromRule(rule("metric", "value > 1.0")), fireValue: raw };
+    expect(validateDraft(d, "a-rule").fireValue).toBeTruthy();
+  });
+});
+
+describe("the form says which instance each side is about when they differ (#4449)", () => {
+  const apart = (fire: string, clear: string) => instancesApart(draftFromRule(rule("metric", fire, clear)), "outlet");
+
+  it.each([
+    ["different instances", on("3", "value > 90.0"), on("4", "value < 60.0"), { fire: "About outlet 3", clear: "About outlet 4" }],
+    ["fire only", on("3", "value > 90.0"), "value < 60.0", { fire: "About outlet 3", clear: "About every outlet" }],
+    ["clear only", "value > 90.0", on("4", "value < 60.0"), { fire: "About every outlet", clear: "About outlet 4" }],
+    ["a clear naming instances its own way", on("3", "value > 90.0"), 'instance != "3"', { fire: "About outlet 3", clear: null }],
+    ["the same instance", on("3", "value > 90.0"), on("3", "value < 60.0"), null],
+    ["no instance", "value > 90.0", "value < 60.0", null],
+  ])("%s", (_, fire, clear, want) => {
+    expect(apart(fire, clear)).toEqual(want);
+  });
+});

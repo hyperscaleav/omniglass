@@ -77,6 +77,7 @@ import {
   defaultSeverity,
   deleteEventRule,
   draftFromRule,
+  instancesApart,
   emptyDraft,
   fireWords,
   judgedWords,
@@ -1037,8 +1038,12 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
     setExprOk((s) => { s[side] = undefined; });
     const next = expression ? toExpression(d, side, dataType()) : toBuilder(d, side);
     setD((s) => { Object.assign(s, { fireExpr: next.fireExpr, fireOp: next.fireOp, fireValue: next.fireValue, fireKept: next.fireKept,
-      clearExpr: next.clearExpr, clearOp: next.clearOp, clearValue: next.clearValue, clearKept: next.clearKept }); });
+      clearExpr: next.clearExpr, clearWhole: next.clearWhole, clearOp: next.clearOp, clearValue: next.clearValue, clearKept: next.clearKept }); });
   };
+  const apart = createMemo(() => instancesApart(d, instanceWords().one));
+  const About = (q: { side: "fire" | "clear" }) => (
+    <Show when={apart()?.[q.side]}>{(words) => <span data-testid={`${q.side}-about`} class="text-[11px] text-faint">{words()}</span>}</Show>
+  );
   const ModeToggle = (q: { side: "fire" | "clear" }) => (
     <label class="-mt-2 inline-flex w-fit cursor-pointer items-center gap-2 text-[12px] text-base-content/70">
       <input
@@ -1238,6 +1243,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
             </div>
             {err("fireValue")}
             <Lowered side="fire" />
+            <About side="fire" />
           </FieldRow>
         }
       >
@@ -1252,6 +1258,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
             onCheck={(ok) => setExprOk((s) => { s.fire = ok; })}
           />
           {err("fireExpr")}
+          <About side="fire" />
         </FieldRow>
       </Show>
       <ModeToggle side="fire" />
@@ -1309,6 +1316,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
               onCheck={(ok) => setExprOk((s) => { s.clear = ok; })}
             />
             {err("clearExpr")}
+            <About side="clear" />
           </FieldRow>
         </Show>
         <ModeToggle side="clear" />
