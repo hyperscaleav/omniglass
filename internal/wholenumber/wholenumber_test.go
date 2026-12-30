@@ -48,3 +48,17 @@ func TestDecode(t *testing.T) {
 		}
 	}
 }
+
+// DecodeWhole keeps a large whole number and nothing else: a decimal is stored
+// as it always was.
+func TestDecodeWhole(t *testing.T) {
+	t.Parallel()
+	v, err := DecodeWhole([]byte(`[-9007199254740993,1e20,9007199254740993.0,1.50]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `[-9007199254740993,100000000000000000000,9007199254740992,1.5]`
+	if out, err := json.Marshal(v); err != nil || string(out) != want {
+		t.Errorf("marshals %s (%v), want %s", out, err, want)
+	}
+}

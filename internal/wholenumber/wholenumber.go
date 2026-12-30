@@ -46,7 +46,13 @@ func TooLarge(n string) bool {
 // whole number past Limit, or a decimal (1e20) that would be written back as a
 // whole number past it. Every other number is a float64 as before, and what
 // Unmarshal refuses is refused.
-func Decode(doc []byte) (any, error) {
+func Decode(doc []byte) (any, error) { return decode(doc, true) }
+
+// DecodeWhole is Decode that keeps only a number written as a whole number past
+// Limit, so every decimal is stored as it always was.
+func DecodeWhole(doc []byte) (any, error) { return decode(doc, false) }
+
+func decode(doc []byte, keepSpelling bool) (any, error) {
 	var v any
 	if err := json.Unmarshal(doc, &v); err != nil {
 		return v, err
@@ -56,29 +62,29 @@ func Decode(doc []byte) (any, error) {
 	if err := d.Decode(&v); err != nil {
 		return nil, err
 	}
-	return narrow(v), nil
+	return narrow(v, keepSpelling), nil
 }
 
 // narrow makes every number that a float64 can stand for the float64 Unmarshal
 // gives.
-func narrow(v any) any {
+func narrow(v any, keepSpelling bool) any {
 	switch t := v.(type) {
 	case json.Number:
 		if TooLarge(t.String()) {
 			return t
 		}
 		f, _ := t.Float64() // Unmarshal already read it
-		if out, _ := json.Marshal(f); TooLarge(string(out)) {
+		if out, _ := json.Marshal(f); keepSpelling && TooLarge(string(out)) {
 			return t
 		}
 		return f
 	case map[string]any:
 		for k, e := range t {
-			t[k] = narrow(e)
+			t[k] = narrow(e, keepSpelling)
 		}
 	case []any:
 		for i, e := range t {
-			t[i] = narrow(e)
+			t[i] = narrow(e, keepSpelling)
 		}
 	}
 	return v

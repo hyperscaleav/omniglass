@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/api"
+	"github.com/hyperscaleav/omniglass/internal/bus"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -115,11 +116,70 @@ func TestLargeWholeNumberRefused(t *testing.T) {
 	refused(http.MethodPost, "/command-types",
 		`{"name":"big-command","params_schema":{"maximum":9007199254740993}}`, "body.params_schema.maximum")
 	refused(http.MethodPatch, "/settings/notification", `{"retention_days":9007199254740993}`, "body.retention_days")
-	// A push refuses the whole batch over a value, as it does over a schema one.
-	refused(http.MethodPost, "/telemetry:push",
-		`{"owner":{"kind":"component","ref":"big-cmp"},"records":[{"record_key":{"key":"serial-number","value":"1"},"events":[{"name":"x","payload":{"id":9007199254740993}}]}]}`,
-		"body.records[0].events[0].payload.id")
-
 	// A caller with no credential learns nothing about the body.
 	c.do("", http.MethodPost, "/variables", json.RawMessage(variable("big", "int", "9007199254740993")), http.StatusUnauthorized)
+}
+
+// A push is a machine's own post, and refusing it for one number would lose
+// every other reading in it, so a large whole number there is kept as sent.
+func TestPushKeepsLargeWholeNumbers(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres + nats-server")
+	}
+	ctx := context.Background()
+	dsn := seededDSN(t)
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	defer gw.Close()
+	tok := bootstrapOwnerTok(t, ctx, gw)
+	busSrv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, gw)
+	if err != nil {
+		t.Fatalf("start bus: %v", err)
+	}
+	defer busSrv.Shutdown()
+	srv := httptest.NewServer(api.NewHandler(gw, api.WithTelemetryPublisher(busSrv)))
+	defer srv.Close()
+	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
+
+	c.do(tok, http.MethodPost, "/components", map[string]any{"name": "big-push", "product": "generic-device"}, http.StatusCreated)
+	c.do(tok, http.MethodPost, "/property-types", map[string]any{"name": "big-counter", "data_type": "json"}, http.StatusCreated)
+	c.do(tok, http.MethodPost, "/event-types", map[string]any{"name": "big-occurrence"}, http.StatusCreated)
+
+	var got struct {
+		Accepted struct {
+			Metrics, Properties, Events int
+		} `json:"accepted"`
+		Rejected []any `json:"rejected"`
+	}
+	out := c.do(tok, http.MethodPost, "/telemetry:push", json.RawMessage(`{"owner":{"kind":"component","ref":"big-push"},
+		"metrics":[{"name":"room-temperature","value":21.5}],
+		"properties":[{"name":"big-counter","value":9007199254740993},{"name":"video-input","value":"hdmi2"}],
+		"events":[{"name":"big-occurrence","payload":{"id":-9007199254740993,"ratio":1.50}},
+			{"name":"big-occurrence","payload":{"id":123456789012345678901234567890,"note":"a\\u0000b"}}]}`), http.StatusAccepted)
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Accepted.Metrics != 1 || got.Accepted.Properties != 2 || got.Accepted.Events != 2 || len(got.Rejected) != 0 {
+		t.Fatalf("push answered %s", out)
+	}
+	for key, want := range map[string]string{"big-counter": "9007199254740993", "video-input": "hdmi2"} {
+		waitFor(t, "the property "+key, func() bool {
+			s, err := gw.LatestProperty(ctx, "big-push", key, "")
+			return err == nil && s != nil && s.Value == want
+		})
+	}
+	waitFor(t, "the metric", func() bool {
+		m, err := gw.LatestMetric(ctx, "big-push", "room-temperature")
+		return err == nil && m != nil && m.Value == 21.5
+	})
+	// Read back through the API, which hands the stored payload on as it is. The
+	// second one holds a zero byte, which storage rewrites the payload to drop.
+	waitFor(t, "the event payloads", func() bool {
+		out := c.do(tok, http.MethodGet, "/components/big-push/events", nil, http.StatusOK)
+		return strings.Contains(string(out), "-9007199254740993") &&
+			strings.Contains(string(out), "123456789012345678901234567890")
+	})
 }

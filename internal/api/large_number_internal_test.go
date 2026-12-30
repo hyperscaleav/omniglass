@@ -61,3 +61,12 @@ func TestInputScalarKeepsLargeNumbers(t *testing.T) {
 		}
 	}
 }
+
+// A push reads its own values, records included, so none of it is refused.
+func TestPushIsNotRefusedForLargeNumbers(t *testing.T) {
+	t.Parallel()
+	const body = `[{"properties":[{"value":9007199254740993}],"events":[{"payload":{"id":9007199254740993}}]}]`
+	if got := largeNumberFields([]byte(body), reflect.TypeFor[[]pushRecord]()); got != nil {
+		t.Errorf("a push record is refused at %v", got)
+	}
+}

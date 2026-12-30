@@ -180,13 +180,16 @@ base64-encoded. Device readings are kept instead: a `POST /telemetry:push` or a 
 post lands with each zero byte replaced.
 
 **A very large whole number** is a 422 naming the field, wherever a field takes any value: a
-variable or property value, a contract default, a schema, a settings patch, a pushed property or
-event payload. Such a field is read as a 64-bit float, and so are the rules and the console that
-read it later, so a whole number outside -9007199254740991 to 9007199254740991 would be stored as a
-different one. The check runs before the body is read, against the type it is read into, so a typed
-field (an integer, or a body field kept as raw JSON) is not touched, and neither is a number written
-with a point or an exponent. A driver input is stored as text, so a large number there keeps its
-digits. A push refuses the whole batch.
+variable or property value, a contract default, a schema or a settings patch. Such a field is read as
+a 64-bit float, and so are the rules and the console that read it later, so a whole number outside
+-9007199254740991 to 9007199254740991 would be stored as a different one. The check runs before the
+body is read, against the type it is read into, so a typed field (an integer, or a body field kept as
+raw JSON) is not touched, and neither is a number written with a point or an exponent. A driver input
+is stored as text, so a large number there keeps its digits.
+
+A telemetry push is never refused for one. A component sends it on its own, and refusing the batch
+would lose every other reading in it. A large whole number in a property value or an event payload
+is stored as sent. Rules and the console still read it as a float.
 
 ## Every route is stamped and scoped
 
