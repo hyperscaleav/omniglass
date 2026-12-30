@@ -23,6 +23,7 @@ import { useMe, can } from "../lib/auth";
 import { BladeEditContext } from "../lib/blades";
 import { describeError } from "../lib/format";
 import { confirmAction } from "../lib/confirm";
+import { TOO_LARGE, isWhole, tooLarge } from "../lib/whole_number";
 
 // SlotEditor is the standard detail-blade panel for curating the SLOTS a standard
 // declares: the slots every conforming system needs filled (a table microphone, a
@@ -130,12 +131,13 @@ export function buildSpec(draft: SlotDraft): SlotSpec | string {
   const systems = draft.holds === "systems";
   const text = draft.quorum.trim();
   const quorum = text === "" ? 1 : Number(text);
-  if (!Number.isInteger(quorum) || quorum < 0) return `"${text}" is not a whole number of ${draft.holds}.`;
+  if (tooLarge(text) || tooLarge(draft.capacity)) return TOO_LARGE;
+  if (!isWhole(text) || quorum < 0) return `"${text}" is not a whole number of ${draft.holds}.`;
   const capText = draft.capacity.trim();
   let capacity: number | undefined;
   if (capText !== "") {
     capacity = Number(capText);
-    if (!Number.isInteger(capacity) || capacity < 1) return `"${capText}" is not a whole number of ${draft.holds}.`;
+    if (!isWhole(capText) || capacity < 1) return `"${capText}" is not a whole number of ${draft.holds}.`;
   }
   return {
     update_mask: [...EDITOR_FIELDS],
