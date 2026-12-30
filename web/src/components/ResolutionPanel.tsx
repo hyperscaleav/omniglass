@@ -72,8 +72,11 @@ export default function ResolutionPanel(props: { component: string }): JSX.Eleme
   // The first of the value reads that failed: with no values, this cannot say
   // none reach the component (#4398).
   const failed = () => tags.error ?? variables.error ?? secrets.error ?? placement.error;
-  // Until all four have answered, it cannot say none reach it either.
-  const reading = () => tags.isPending || variables.isPending || secrets.isPending || placement.isPending;
+  // Until every read it sends has answered, it cannot say none reach it either.
+  // The secrets read is never sent without secret:read, so it stays pending.
+  const reading = () =>
+    tags.isPending || variables.isPending || placement.isPending ||
+    (secrets.isPending && (me.isPending || can(me.data, "secret", "read")));
   const groups = createMemo(() => (showPlatform() ? all() : all().filter((g) => !isPlatformSecret(g))));
   // The selector only governs the tag band, so it is offered only when a tag is
   // actually in play. Showing it above a list of variables would promise a

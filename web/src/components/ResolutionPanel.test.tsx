@@ -52,6 +52,13 @@ describe("ResolutionPanel", () => {
     expect(server.callsTo("GET", "/components/shared-bar/effective-secrets")).toEqual([]);
   });
 
+  // A read that is never sent never answers: the panel must not wait on it.
+  it("says no values reach the component to a reader who may not read secrets", async () => {
+    const { container } = await mount({ as: person(["*:read"]), members: solo, name: "solo-bar", rows: [] });
+    expect(container.textContent).toContain("No values reach this component.");
+    expect(container.textContent).not.toContain("Loading");
+  });
+
   it("asks for the secrets when the reader may read them", async () => {
     const { server } = await mount({ as: person(["*:read", "secret:read"]) });
     expect(server.callsTo("GET", "/components/shared-bar/effective-secrets")).toHaveLength(1);
@@ -178,6 +185,7 @@ describe("ResolutionPanel", () => {
 describe("ResolutionPanel, before the values are read (#4398)", () => {
   it("does not say none reach the component", async () => {
     const server = serve({
+      "/auth/me": person([">"]),
       "/components/{name}/memberships": { memberships: [] },
       "/components/{name}/effective-tags": { tags: [] },
       "/components/{name}/effective-variables": () => new Promise<never>(() => {}),
