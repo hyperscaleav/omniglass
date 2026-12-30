@@ -1,0 +1,110 @@
+{
+  "id": "a-role-on-one-floor",
+  "title": "A role on one floor",
+  "description": "Omar is an admin on one floor. They can work on everything there, and cannot move a device another system also uses.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "The owner sees the whole fleet.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "click",
+      "caption": "Omar has the Admin role on one floor and nowhere else.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "type",
+      "caption": "Omar signs in.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "type",
+      "caption": "Omar signs in.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "click",
+      "caption": "Omar signs in.",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "wait",
+      "caption": "Omar signs in.",
+      "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "goto",
+      "caption": "Omar sees that floor and nothing else.",
+      "still": "step-07.png"
+    },
+    {
+      "n": 8,
+      "kind": "goto",
+      "caption": "This device is on that floor, and has an alarm.",
+      "still": "step-08.png"
+    },
+    {
+      "n": 9,
+      "kind": "click",
+      "caption": "Omar acknowledges it. Before, this was refused.",
+      "still": "step-09.png"
+    },
+    {
+      "n": 10,
+      "kind": "goto",
+      "caption": "A system in another building uses this device too.",
+      "still": "step-10.png"
+    },
+    {
+      "n": 11,
+      "kind": "click",
+      "caption": "Omar can edit it.",
+      "still": "step-11.png"
+    },
+    {
+      "n": 12,
+      "kind": "click",
+      "caption": "Moving it would change the other system too.",
+      "still": "step-12.png"
+    },
+    {
+      "n": 13,
+      "kind": "type",
+      "caption": "Omar picks a new spot.",
+      "still": "step-13.png"
+    },
+    {
+      "n": 14,
+      "kind": "click",
+      "caption": "Omar picks a new spot.",
+      "still": "step-14.png"
+    },
+    {
+      "n": 15,
+      "kind": "click",
+      "caption": "Omar asks for the move.",
+      "still": "step-15.png"
+    },
+    {
+      "n": 16,
+      "kind": "wait",
+      "caption": "Refused. It takes the right on both systems.",
+      "still": "step-16.png"
+    }
+  ],
+  "poster": "step-16.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 73.5,
+    "bytes": 662117,
+    "previewBytes": 665200
+  }
+}

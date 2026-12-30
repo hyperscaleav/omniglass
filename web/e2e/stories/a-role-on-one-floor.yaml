@@ -1,0 +1,45 @@
+title: A role on one floor
+description: Omar is an admin on one floor. They can work on everything there, and cannot move a device another system also uses.
+setup:
+  - put: /systems/branch-01-huddle-room-1/members/hq-auditorium-1-dsp-1
+    body: {}
+  - post: /users
+    body: { username: omar, label: Omar Haddad, password: a-long-lab-password }
+  - post: /users/omar/grants
+    body: { role: admin, scope_kind: location, scope_id: hq-tower-1 }
+  - until: { get: /components/hq-auditorium-1-dsp-1/alarms, contains: raised_at, timeout: 180000 }
+steps:
+  - goto: /explore
+    caption: The owner sees the whole fleet.
+  - click: { role: button, name: Sign out }
+    caption: Omar has the Admin role on one floor and nowhere else.
+  - type: { target: '#login-username', text: omar }
+    caption: Omar signs in.
+  - type: { target: '#login-password', text: a-long-lab-password }
+    caption: Omar signs in.
+  - click: { role: button, name: Sign in, exact: true }
+    caption: Omar signs in.
+  - wait: { selector: '[data-testid="identity-role"]:has-text("Admin")' }
+    caption: Omar signs in.
+  - goto: /explore
+    caption: Omar sees that floor and nothing else.
+  - goto: /components/hq-auditorium-1-dsp-1
+    caption: This device is on that floor, and has an alarm.
+  - click: '[aria-label^="Acknowledge"] >> nth=0'
+    caption: Omar acknowledges it. Before, this was refused.
+  - goto: /components/hq-auditorium-1-dsp-1?tab=configure
+    caption: A system in another building uses this device too.
+  - click: '[data-testid="tab-rail"] >> role=button[name="Edit"]'
+    caption: Omar can edit it.
+  - click: { role: button, name: Move to... }
+    caption: Moving it would change the other system too.
+  - type: { target: 'role=combobox[name="Destination"]', text: Floor 1 }
+    caption: Omar picks a new spot.
+  - click: 'role=option >> nth=0'
+    caption: Omar picks a new spot.
+  - click: { role: button, name: Move, exact: true }
+    caption: Omar asks for the move.
+  - wait: { text: more than one system }
+    caption: Refused. It takes the right on both systems.
+    hold: 1500
+    poster: true
