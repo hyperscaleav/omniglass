@@ -79,7 +79,7 @@ function Group(props: {
     props.row(r, {
       // Indented by the name alone, so every bar keeps the same time axis.
       name: <span data-testid="property-name" class={["min-w-0 [overflow-wrap:anywhere]", grouped(r()) ? "pl-3 text-muted" : ""]}>{name(r())}</span>,
-      seen: <Seen facts={facts()} row={r()} now={props.now} askable={!props.live && !facts()} />,
+      seen: <Seen facts={facts()} row={r()} now={props.now} lazy={!props.live} />,
       menu: <RowMenu facts={facts()} row={r()} kind={props.kind} label={`${r().label}, ${props.words.label(r().key)}`} />,
     });
   return (
@@ -107,23 +107,19 @@ function Group(props: {
   );
 }
 
-function Seen(props: { facts?: ValueFacts; row: PropertyRow; now: number; askable: boolean }): JSX.Element {
+// A row's age. On a device read on demand one button stays mounted from the
+// ask to the answer, so the focus that asked is not dropped.
+function Seen(props: { facts?: ValueFacts; row: PropertyRow; now: number; lazy: boolean }): JSX.Element {
   const at = () => factsFor(props.facts, props.row.key, props.row.instance).seen;
   const now = () => Math.max(props.now, Date.parse(at()!));
-  const words = () => `seen ${rel(at()!, now())}`;
+  const words = () => (at() ? `seen ${rel(at()!, now())}` : props.facts ? "No age to show" : "Show age and history");
   return (
     <span data-testid="property-seen" class="whitespace-nowrap text-right text-[11px] tabular-nums text-faint">
-      {/* Where a keyboard or a finger asks for a device's facts. */}
-      <Show when={props.askable}>
-        <Tooltip class="inline-flex items-center" aria-label="Show age and history" content="Show age and history">
-          <Clock size={11} />
-        </Tooltip>
-      </Show>
-      <Show when={at()}>
-        <Tooltip as="span" tabIndex={0} class="inline-flex items-center gap-1" content={words()}>
+      <Show when={at() || (props.lazy && props.row.spans.length > 0)}>
+        <Tooltip tabIndex={0} class="inline-flex items-center gap-1" content={words()}>
           <span aria-hidden="true" class="inline-flex items-center gap-1">
             <Clock size={11} />
-            {ageShort(at()!, now())}
+            <Show when={at()}>{ageShort(at()!, now())}</Show>
           </span>
           <span class="sr-only">{words()}</span>
         </Tooltip>

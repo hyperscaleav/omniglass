@@ -43,7 +43,7 @@ export function widgetServer(answer: () => ViewResult | { status: number; detail
     runs.push(await req.json());
     const a = answer();
     if ("status" in a) return json({ status: a.status, detail: a.detail }, a.status);
-    return json({ cursor: a.cursor, now: a.to, results: [a] });
+    return json({ cursor: a.cursor, now: a.now ?? a.to, results: [a] });
   });
   const hub = new ViewHub({
     open: (path, signal) => {

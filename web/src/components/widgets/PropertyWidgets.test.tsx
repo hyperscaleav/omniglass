@@ -69,7 +69,7 @@ describe("PropertyDistribution", () => {
     const values = within(r.getAllByTestId("property-row")[0]).getAllByTestId("share-entry");
     expect(values.map(shown)).toEqual(["hdmi167%", "usbc33%"]);
     // One stacked bar for the row, not a bar for each value.
-    expect(r.getAllByTestId("property-row")[0].querySelectorAll("[data-segment]")).toHaveLength(2);
+    expect(r.getAllByTestId("property-row")[0].querySelectorAll(".og-statestrip > div > div > div")).toHaveLength(2);
     expect(r.getAllByTestId("property-row")[0].querySelectorAll(".og-statestrip")).toHaveLength(1);
     expect(r.getAllByTestId("property-row")[1].textContent).toContain("No values");
   });
@@ -100,7 +100,7 @@ describe("PropertyDistribution", () => {
     expect(document.activeElement).toBe(trigger);
   });
 
-  it("counts the values under 1% behind a short mark, their words on its hover", async () => {
+  it("leaves a value under 1% out of the list, and names it from the bar", async () => {
     const brief = () =>
       result({
         metric: undefined,
@@ -108,9 +108,27 @@ describe("PropertyDistribution", () => {
       });
     const s = widgetServer(brief);
     const r = render(() => <PropertyDistribution binding={binding} options={{}} hub={s.hub} />);
-    const small = await waitFor(() => r.getByTestId("share-small"));
-    expect(shown(small)).toBe("+1");
-    expect(small.textContent).toContain("1 more under 1%: usbc: 1 time, last 3m ago");
+    await waitFor(() => expect(r.getAllByTestId("property-row")).toHaveLength(2));
+    const row = r.getAllByTestId("property-row")[0];
+    expect(within(row).getAllByTestId("share-entry").map(shown)).toEqual(["hdmi1>99%"]);
+    expect(row.textContent).not.toContain("+1");
+    const bar = within(row).getByRole("img");
+    expect(bar.getAttribute("aria-label")).toBe("hdmi1 >99%, 2 times, now; usbc under 1%, 1 time, last 3m ago");
+    // Its slice is wide enough to see and to hit.
+    const slices = [...bar.querySelectorAll(".og-statestrip > div > div > div")];
+    expect(slices.filter((el) => el.classList.contains("min-w-2"))).toHaveLength(1);
+    bar.focus();
+    await waitFor(() => expect(screen.getByRole("tooltip").textContent).toContain("usbc under 1%, 1 time, last 3m ago"));
+  });
+
+  it("says now only for a range that reaches the present", async () => {
+    // The server answers for the range asked, and says what time it is.
+    const s = widgetServer(() => ({ ...history(), to: at(-100), now: at(0) }));
+    const r = render(() => <PropertyDistribution binding={{ ...binding, to: at(-100) }} options={{}} hub={s.hub} />);
+    await waitFor(() => expect(r.getAllByTestId("property-row")).toHaveLength(2));
+    const bar = within(r.getAllByTestId("property-row")[0]).getByRole("img");
+    expect(bar.getAttribute("aria-label")).not.toContain("now");
+    expect(bar.getAttribute("aria-label")).toMatch(/usbc \d+%, 1 time, last 2m ago/);
   });
 });
 
@@ -228,7 +246,13 @@ it("reads and follows a bounded number of devices, and any other when asked", as
       property: ids.map((entity) => ({ entity, key: "input", instance: "", carried_in: "hdmi1", points: [] })),
     });
   const reads: string[] = [];
+  // The facts follow the app's one hub, so its watch requests are read here.
+  const watched: string[] = [];
   const counted = (url: string) => {
+    if (url.includes("/views:watch")) {
+      watched.push(url);
+      return {};
+    }
     const own = facts(url);
     if (/\/components\/[^/]+\/(properties|instances|reachability)/.test(url)) reads.push(url);
     return own;
@@ -236,17 +260,39 @@ it("reads and follows a bounded number of devices, and any other when asked", as
   const s = widgetServer(many, counted);
   const r = render(() => <PropertyTimeline binding={{ ...binding, refs: ids.map((_, i) => `amp-${i}`) }} options={{}} hub={s.hub} />);
   await waitFor(() => expect(r.getAllByTestId("property-row")).toHaveLength(100));
-  await waitFor(() => expect(s.opened.length).toBeGreaterThan(0));
-  await new Promise((done) => setTimeout(done, 100));
-  const topics = () => new Set(s.opened.flatMap((o) => (new URL(o.path, "http://x").searchParams.get("topics") ?? "").split(",").filter(Boolean)));
-  expect(reads.length).toBeLessThanOrEqual(24);
-  expect(topics().size).toBeLessThanOrEqual(8);
+  const topics = () =>
+    new Set(watched.flatMap((u) => (new URL(u, "http://x").searchParams.get("topics") ?? "").split(",")).filter((t) => ids.some((id) => t === `component:${id}`)));
+  // Eight devices, three reads and one topic each, and no more.
+  await waitFor(() => expect(reads).toHaveLength(24));
+  await waitFor(() => expect(topics().size).toBe(8));
   const before = reads.length;
   const last = r.getAllByTestId("property-row")[99];
-  within(last).getByRole("button", { name: "Show age and history" }).focus();
+  const ask = within(last).getByRole("button", { name: "Show age and history" });
+  ask.focus();
   await waitFor(() => expect(last.textContent).toContain("seen "));
-  expect(reads.length - before).toBeLessThanOrEqual(3);
-  expect(topics().size).toBeLessThanOrEqual(8);
+  expect(document.activeElement).toBe(ask);
+  expect(reads.length - before).toBe(3);
+  expect(topics().size).toBe(8);
+});
+
+it("keeps the focus where it was when a device read on demand has no age", async () => {
+  const ids = Array.from({ length: 10 }, (_, i) => uuidFor(`amp-${i}`));
+  // The last device has never reported.
+  const many = () =>
+    result({
+      metric: undefined,
+      entities: ids.map((id, i) => ({ id, name: `amp-${i}`, kind: "component" })),
+      property: ids.slice(0, 9).map((entity) => ({ entity, key: "input", instance: "", carried_in: "hdmi1", points: [] })),
+    });
+  const none = (url: string) => (url.includes("/properties") && !url.includes("/property-types") ? { properties: [] } : facts(url));
+  const s = widgetServer(many, none);
+  const r = render(() => <PropertyTimeline binding={{ ...binding, refs: ids.map((_, i) => `amp-${i}`) }} options={{}} hub={s.hub} />);
+  await waitFor(() => expect(r.getAllByTestId("property-row")).toHaveLength(10));
+  expect(within(r.getAllByTestId("property-row")[9]).queryByRole("button", { name: "Show age and history" })).toBeNull();
+  const ask = within(r.getAllByTestId("property-row")[8]).getByRole("button", { name: "Show age and history" });
+  ask.focus();
+  await waitFor(() => expect(ask.textContent).toBe("No age to show"));
+  expect(document.activeElement).toBe(ask);
 });
 
 it("opens History by the device's id, so two devices of one name stay apart", async () => {
@@ -269,7 +315,7 @@ it("opens History by the device's id, so two devices of one name stay apart", as
 
 // The classes that fill each row's bar, by the row's name.
 const fills = (r: ReturnType<typeof render>) =>
-  r.getAllByTestId("property-row").map((row) => [...row.querySelectorAll("[data-segment]")].map((e) => e.className.match(/bg-\S+/)?.[0]));
+  r.getAllByTestId("property-row").map((row) => [...row.querySelectorAll(".og-statestrip > div > div > div")].map((e) => e.className.match(/bg-\S+/)?.[0]));
 
 it("gives a value held all window one colour in both widgets", async () => {
   const held = () =>

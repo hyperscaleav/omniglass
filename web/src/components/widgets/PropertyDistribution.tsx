@@ -1,14 +1,15 @@
 // The property distribution widget (#1832): for each entity (and key and
 // instance), one bar stacked by the share of the window each value held, and
 // under it each value and its share. How many times it was taken and when it
-// was last held are on the value's hover, and said to a screen reader. Values
-// under 1% are counted behind one short mark.
-import { Show } from "solid-js";
+// was last held are on the value's hover, and said to a screen reader. A value
+// held under 1% of the time is not listed: its slice is kept wide enough to
+// see, and the bar names every value on its hover, focus and tap.
+import { For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import KeyedFor from "../KeyedFor";
 import StateStrip from "../StateStrip";
 import Tooltip from "../ui/Tooltip";
-import { fmtTime, rel } from "../../lib/format";
+import { rel } from "../../lib/format";
 import { distribution, type PropertyRow, type PropertyViewModel, type Share } from "../../lib/property_series";
 import { stateTone } from "../../lib/state_palette";
 import type { NoOptions } from "../../lib/widget_options";
@@ -33,8 +34,9 @@ export default function PropertyDistribution(props: WidgetProps<NoOptions>): JSX
   );
 }
 
+const brief = (share: number) => share < 0.01;
 // Never 100% beside another value, nor 0% for one that was held.
-const percent = (share: number) => (share > 0 && share < 0.01 ? "<1%" : share < 1 && share >= 0.995 ? ">99%" : `${Math.round(share * 100)}%`);
+const percent = (share: number) => (brief(share) ? "under 1%" : share < 1 && share >= 0.995 ? ">99%" : `${Math.round(share * 100)}%`);
 // The words of a hover, kept in the text too for a screen reader, which hears
 // them without opening anything.
 function Hover(props: { words: string; children: JSX.Element }): JSX.Element {
@@ -49,10 +51,12 @@ const times = (n: number) => (n === 1 ? "1 time" : `${n} times`);
 
 function Row(props: { row: PropertyRow; view: PropertyViewModel; words: PropertyWords; extras: RowExtras }): JSX.Element {
   const shares = () => distribution(props.row.spans);
-  const small = () => shares().filter((s) => s.share < 0.01);
   const tone = (v: string) => stateTone(props.words.color(props.row.key, v));
+  // Held up to the present, not merely to the end of a range that is over.
   const last = (s: Share) =>
-    s.value === props.row.last ? "now" : `last ${rel(new Date(s.last).toISOString(), props.view.until)}`;
+    s.last >= props.view.until ? "now" : `last ${rel(new Date(s.last).toISOString(), props.view.until)}`;
+  const said = () => shares().map((s) => `${s.value} ${percent(s.share)}, ${times(s.times)}, ${last(s)}`);
+  const slice = (v: string) => (brief(shares().find((s) => s.value === v)?.share ?? 1) ? `${tone(v)} min-w-2` : tone(v));
   return (
     <li data-testid="property-row" class="flex min-w-0 flex-col gap-1 py-1.5 text-sm">
       <div class="flex items-center gap-x-3">
@@ -61,14 +65,11 @@ function Row(props: { row: PropertyRow; view: PropertyViewModel; words: Property
         {props.extras.menu}
       </div>
       <Show when={shares().length} fallback={<span class="text-xs text-faint">No values</span>}>
-        <StateStrip
-          segments={shares().map((s) => ({ value: s.value, weight: s.share, tip: `${s.value}: ${percent(s.share)}, ${times(s.times)}, until ${fmtTime(new Date(s.last).toISOString())}` }))}
-          tone={tone}
-          track="gap-px rounded-sm bg-base-content/10"
-          height="h-3"
-        />
+        <Tooltip as="div" tabIndex={0} role="img" aria-label={said().join("; ")} content={<For each={said()}>{(line) => <span class="block">{line}</span>}</For>}>
+          <StateStrip segments={shares().map((s) => ({ value: s.value, weight: s.share }))} tone={slice} track="gap-px rounded-sm bg-base-content/10" height="h-3" />
+        </Tooltip>
         <ul class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-0.5 text-xs">
-          <KeyedFor each={shares().filter((s) => s.share >= 0.01)} by={(s) => s.value}>
+          <KeyedFor each={shares().filter((s) => !brief(s.share))} by={(s) => s.value}>
             {(s) => (
               <li data-testid="share-entry" class="flex min-w-0">
                 <Hover words={`${times(s().times)}, ${last(s())}`}>
@@ -79,13 +80,6 @@ function Row(props: { row: PropertyRow; view: PropertyViewModel; words: Property
               </li>
             )}
           </KeyedFor>
-          <Show when={small().length}>
-            <li data-testid="share-small" class="flex text-faint">
-              <Hover words={`${small().length} more under 1%: ${small().map((s) => `${s.value}: ${times(s.times)}, ${last(s)}`).join("; ")}`}>
-                <span aria-hidden="true" class="tnum font-data">+{small().length}</span>
-              </Hover>
-            </li>
-          </Show>
         </ul>
       </Show>
     </li>
