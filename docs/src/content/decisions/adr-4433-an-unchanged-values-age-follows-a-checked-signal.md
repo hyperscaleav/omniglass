@@ -20,6 +20,10 @@ refs: [4433, 2731, 3091]
   row shows belongs to the series the read picked among several observers, and a value another component
   reported has its source hidden from a reader who may not see that component. The stream would have to
   repeat both rules. The read already has them, so authorization and redaction stay in one place.
-- **Cost:** A component or system page that shows ages reads up to three routes a followed owner each
-  30 seconds while its values are being checked. A batch that stores a time pays one publish on the
-  bus, whether or not anyone follows.
+- **Cost:** An open page reads what shows its ages again at most once each 30 seconds while values
+  there are being read: a system's At a glance is one read (about 14 KB for one lab meeting room), and
+  a property widget up to three reads a followed device. A batch that stores a time pays one publish on
+  the bus, whether or not anyone follows.
+- **Limits:** A system topic is told only of the system's own values. Its At a glance also shows member
+  components' values; those follow because the same read carries them. A system with no value of its
+  own hears nothing, and its members' ages still grow.
