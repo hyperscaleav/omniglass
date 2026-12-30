@@ -231,11 +231,11 @@ A rule runs where samples are written, on a durable pending set and a server tic
   (`window_due_at`) 25 minutes after it last ran, or 5 when it left an input out as stale. A value a service reported counts while
   its [relationship](/concepts/fleet/relationships/#who-reported-a-value-and-what-it-is-about) stands. A missing
   input (an empty list) is not guessed at: the rule writes nothing and its state names the missing inputs.
-- **Losing its inputs.** When a relationship ends, or its service is deleted, and no input has a value any
-  more, the last calculated value is over too. It stays in the history and still shows, but no rule reads it, and an alarm on it clears
-  with the reason `link_ended`. The next value the rule works out counts again. A system rule that also reads
-  who is there keeps its last value, as for any missing input: `len(members)`, a member's `name`, or how many
-  have no value (`!.has.power`).
+- **Losing its inputs.** When a relationship ends, or its service is deleted, an input may have no value any
+  more. The value is then worked out again on what is left, if it can be: `any(p, # == "off") || any(n, # > 50) ? 1.0 : 0.0`
+  is still 1 while `n` is over 50, though `p` is gone. If it needs the input that is gone, the last calculated value is over too. It stays in the history and still shows, but no rule reads it, and an alarm on it clears
+  with the reason `link_ended`. The next value the rule works out counts again. While another input is
+  missing for any other reason, nothing is written, as above.
 - **Writing.** The result is written on the aggregate instance through the same sample-write path, as a
   **calculated** sample naming the rule and its version (`source_rule`, `source_rule_version`), so event
   rules judge it and downstream calc rules are marked in turn. An unchanged result the rule wrote itself writes no row (one another rule left is written once under this rule's name), except
@@ -624,7 +624,7 @@ pins a rule version is a later additive widening.
     owner_id: 'The component or system that lost its last value of the type',
     type_id: 'The metric or property type',
     said_at: 'The time of the last value it had',
-    lost_at: 'When it was lost; infinity until the rules look again',
+    lost_at: 'When it was lost; infinity until the rules look again, and -infinity for a calculated value that has come back',
     ended_through: 'For a calculated value: up to when the values are over; one worked out later counts',
   }}
 />

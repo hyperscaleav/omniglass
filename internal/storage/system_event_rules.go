@@ -1290,7 +1290,11 @@ func (p *PG) previewOnSystem(ctx context.Context, r *SystemEventRule, sysID, sys
 	if err != nil {
 		return nil, err
 	}
-	for _, b := range fillsOf(j, slots, values, own[sysID]) {
+	lost, err := p.removedFrom(ctx, p.pool, []string{sysID}, map[string][]evaluatedRule{sysID: er}, map[string]map[string]*ruleSlot{sysID: slots})
+	if err != nil {
+		return nil, err
+	}
+	for _, b := range fillsOf(j, slots, values, own[sysID], lost.on(sysID)) {
 		pb := SystemEventRuleFill{Applies: b.missing == "", Missing: b.missing, Would: "hold"}
 		// A fill naming a member the caller may not read is never evaluated for
 		// this caller: its outcome, its reason and its error are all

@@ -896,13 +896,19 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 				}
 			}
 		}
+		lost, err := p.removedFrom(ctx, tx, []string{systemID}, map[string][]evaluatedRule{systemID: evaluated}, map[string]map[string]*ruleSlot{systemID: slots})
+		if err != nil {
+			return false, err
+		}
+		has := map[string]map[string]map[string]string{systemID: ownInstances(own[systemID])}
 		for _, r := range evaluated {
 			evaluating[r.ID] = true
 			values, err := p.memberValues(vctx, tx, componentIDsOf(r.evaluate, slots), childrenIn(slots), r.evaluate)
 			if err != nil {
 				return false, err
 			}
-			for _, b := range fillsOf(r.evaluate, slots, values, own[systemID]) {
+			addValues(has, values)
+			for _, b := range fillsOf(r.evaluate, slots, values, own[systemID], lost.on(systemID)) {
 				b.managers = sink.of(b, r.evaluate, systemID)
 				if b.gone {
 					offChoice[r.ID] = b.offChoice
@@ -912,22 +918,13 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 				key := standardRuleDedup(r.ID, identity)
 				seen[key] = true
 				evalRuleCounted(ctx, r.ID)
-				action := rules.Hold
-				if b.missing == "" {
-					a, _, err := r.evaluate.DecideFill(b.fill, vars)
-					if err != nil {
-						slog.Warn("system event rule could not evaluate a fill", "facility", "rules", "rule", r.Name, "system", systemID, "error", err.Error())
-					} else {
-						action = a
-					}
-				}
-				if err := p.stepStandardRule(ctx, tx, sys, r, b, identity, held[key], action, vars, now); err != nil {
-					return false, err
-				}
-				if err := p.endOnLostLink(ctx, tx, sys, r, b, identity, held[key]); err != nil {
+				if err := p.evaluateFill(ctx, tx, sys, r, b, identity, held[key], vars, now); err != nil {
 					return false, err
 				}
 			}
+		}
+		if err := takeBack(ctx, tx, lost, has); err != nil {
+			return false, err
 		}
 	}
 	for key, h := range held {
@@ -979,6 +976,9 @@ type heldFill struct {
 	slots []string
 	// managers are the managing components the firing names (#3633).
 	managers []string
+	// stoodAt is since when it is known to have stood: when it took hold, or later
+	// when it was seen to stand without a value that was removed (#4369).
+	stoodAt time.Time
 }
 
 // heldSlotsSQL is the open alarm a's slots, each "slot/component", for
@@ -990,13 +990,13 @@ const heldSlotsSQL = `coalesce((select array_agg(x.slot_name || '/' || coalesce(
 // holds alone).
 func heldOn(ctx context.Context, tx pgx.Tx, systemID string) (map[string]heldFill, error) {
 	rows, err := tx.Query(ctx, `
-		select f.rule_id::text, f.identity, coalesce(a.id::text, ''), true, `+heldSlotsSQL+`, f.upstream_component_ids::text[]
+		select f.rule_id::text, f.identity, coalesce(a.id::text, ''), true, `+heldSlotsSQL+`, f.upstream_component_ids::text[], greatest(f.since, f.kept_at)
 		from system_event_rule_firing f
 		left join alarm a on a.system_id = f.system_id and a.cleared_at is null
 			and a.dedup_key = 'standard-rule:' || f.rule_id::text || ':' || f.identity
 		where f.system_id = $1::uuid
 		union all
-		select a.system_event_rule_id::text, substr(a.dedup_key, length('standard-rule:' || a.system_event_rule_id::text || ':') + 1), a.id::text, false, `+heldSlotsSQL+`, '{}'::text[]
+		select a.system_event_rule_id::text, substr(a.dedup_key, length('standard-rule:' || a.system_event_rule_id::text || ':') + 1), a.id::text, false, `+heldSlotsSQL+`, '{}'::text[], a.raised_at
 		from alarm a
 		where a.system_id = $1::uuid and a.cleared_at is null and a.system_event_rule_id is not null
 		  and a.dedup_key like 'standard-rule:%'
@@ -1009,7 +1009,7 @@ func heldOn(ctx context.Context, tx pgx.Tx, systemID string) (map[string]heldFil
 	out := map[string]heldFill{}
 	for rows.Next() {
 		var h heldFill
-		if err := rows.Scan(&h.ruleID, &h.identity, &h.alarmID, &h.firing, &h.slots, &h.managers); err != nil {
+		if err := rows.Scan(&h.ruleID, &h.identity, &h.alarmID, &h.firing, &h.slots, &h.managers, &h.stoodAt); err != nil {
 			return nil, err
 		}
 		out[standardRuleDedup(h.ruleID, h.identity)] = h
@@ -1099,6 +1099,31 @@ func compileBound(ctx context.Context, tx pgx.Tx, systemID string, slotNames []s
 		out = append(out, evaluatedRule{e, j})
 	}
 	return out, nil
+}
+
+// evaluateFill decides one fill of a rule on a system and applies what takes effect.
+func (p *PG) evaluateFill(ctx context.Context, tx pgx.Tx, sys ownerRef, r evaluatedRule, b slotFill, identity string, h heldFill, vars map[string]float64, now time.Time) error {
+	action, needed := rules.Hold, false
+	if b.missing == "" {
+		a, n, _, err := r.evaluate.DecideLeft(b.fill, vars)
+		if err != nil {
+			slog.Warn("system event rule could not evaluate a fill", "facility", "rules", "rule", r.Name, "system", sys.ID, "error", err.Error())
+		} else {
+			action, needed = a, n
+		}
+	}
+	ends, err := p.standsOnWhatIsLeft(ctx, tx, sys, r, b, identity, h, action, needed)
+	if err != nil {
+		return err
+	}
+	if ends {
+		action = rules.Hold
+	}
+	if err := p.stepStandardRule(ctx, tx, sys, r, b, identity, h, action, vars, now); err != nil || !ends {
+		return err
+	}
+	return p.endSystemFiring(ctx, tx, "", &r.SystemEventRule, sys, identity, h.alarmID, h.firing, nil,
+		ClearReasonLinkEnded, "the record it stood on is not about this system any more")
 }
 
 // stepStandardRule advances one fill's streak by a decision and applies

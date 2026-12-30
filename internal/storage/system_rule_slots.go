@@ -542,6 +542,9 @@ type slotFill struct {
 	alarms bool
 	// missing is why the fill does not apply ("" when it does).
 	missing string
+	// lostAt is when the last of the values it reads that were removed was; zero
+	// when none was.
+	lostAt time.Time
 	// managers are the managing components behind the values the fill read
 	// (#3633), set by the evaluation that read them.
 	managers []string
@@ -638,7 +641,7 @@ func (b slotFill) alarmSlots(j *rules.StandardEvaluator, vars map[string]float64
 
 // listMembers is a slot's members as a list read sees them, each with its
 // current values of keys.
-func listMembers(s *ruleSlot, keys []string, values map[string]map[string]map[string]string) []rules.ListMember {
+func listMembers(s *ruleSlot, keys []string, values map[string]map[string]map[string]string, lost removedOn) []rules.ListMember {
 	out := make([]rules.ListMember, len(s.members))
 	for i, m := range s.members {
 		lm := rules.ListMember{ID: m.componentID, Member: m.name, Slot: s.name, Effect: m.effect, Kind: m.kind, Presence: m.presence}
@@ -650,6 +653,7 @@ func listMembers(s *ruleSlot, keys []string, values map[string]map[string]map[st
 				lm.Values[k] = v
 			}
 		}
+		lm.Lost = lost.of(m.componentID)
 		out[i] = lm
 	}
 	return out
@@ -677,13 +681,13 @@ func sortedSlots(slots map[string]*ruleSlot) []*ruleSlot {
 
 // wholeFill is what a rule reads besides the slots it reads one member at a
 // time: each slot it names whole, the lists over the system, and the system's
-// own values. why is set when a slot it names whole has no member or is not
+// own values, and which of those were removed. why is set when a slot it names whole has no member or is not
 // in use.
-func wholeFill(j *rules.StandardEvaluator, slots map[string]*ruleSlot, values map[string]map[string]map[string]string, system map[string]string) (f rules.Fill, listed []listedMember, why string) {
-	f = rules.Fill{Slots: map[string]rules.SlotState{}, System: system}
+func wholeFill(j *rules.StandardEvaluator, slots map[string]*ruleSlot, values map[string]map[string]map[string]string, system map[string]string, lost removedOn) (f rules.Fill, listed []listedMember, why string) {
+	f = rules.Fill{Slots: map[string]rules.SlotState{}, System: system, SystemLost: lost.of(lost.system)}
 	all := readKeys(j.MemberReads(), "")
 	add := func(s *ruleSlot) {
-		for i, m := range listMembers(s, append(readKeys(j.ListReads(), s.name), all...), values) {
+		for i, m := range listMembers(s, append(readKeys(j.ListReads(), s.name), all...), values, lost) {
 			listed = append(listed, listedMember{s.name, s.members[i], m.Values})
 		}
 	}
@@ -695,7 +699,7 @@ func wholeFill(j *rules.StandardEvaluator, slots map[string]*ruleSlot, values ma
 			}
 			continue
 		}
-		f.Slots[n] = rules.SlotState{Name: n, Quorum: s.quorum, Members: listMembers(s, readKeys(j.ListReads(), n), values)}
+		f.Slots[n] = rules.SlotState{Name: n, Quorum: s.quorum, Members: listMembers(s, readKeys(j.ListReads(), n), values, lost)}
 		if !j.ReadsLists() {
 			add(s)
 		}
@@ -704,7 +708,7 @@ func wholeFill(j *rules.StandardEvaluator, slots map[string]*ruleSlot, values ma
 		return f, listed, why
 	}
 	for _, s := range sortedSlots(slots) {
-		ms := listMembers(s, all, values)
+		ms := listMembers(s, all, values, lost)
 		f.All = append(f.All, ms...)
 		switch {
 		case s.name == noSlot:
@@ -733,8 +737,8 @@ func unusable(name string, s *ruleSlot, ok bool) string {
 // that way. A slot the rule names that is empty or not in use leaves one fill
 // with nothing to evaluate (gone). Each fill carries the slots and lists the
 // rule reads whole and the system's own values.
-func fillsOf(j *rules.StandardEvaluator, slots map[string]*ruleSlot, values map[string]map[string]map[string]string, system map[string]string) []slotFill {
-	base, listed, why := wholeFill(j, slots, values, system)
+func fillsOf(j *rules.StandardEvaluator, slots map[string]*ruleSlot, values map[string]map[string]map[string]string, system map[string]string, lost removedOn) []slotFill {
+	base, listed, why := wholeFill(j, slots, values, system, lost)
 	valued := len(j.ListReads())+len(j.MemberReads()) > 0
 	first := slotFill{members: map[string]ruleMember{}, missing: why, gone: why != ""}
 	for _, n := range append(j.SlotsRead(), j.ListSlots()...) {
@@ -772,7 +776,7 @@ func fillsOf(j *rules.StandardEvaluator, slots map[string]*ruleSlot, values map[
 		b.values = map[string]rules.SlotMember{}
 		for s, m := range b.members {
 			sm := rules.SlotMember{Member: m.name, ExpectedInput: slots[s].expected, RouteInstance: m.route,
-				Values: map[string]string{}, Instances: map[string]map[string]string{}}
+				Values: map[string]string{}, Instances: map[string]map[string]string{}, Lost: lost.of(m.componentID)}
 			for _, r := range j.Reads() {
 				if r.Slot != s {
 					continue
@@ -792,6 +796,9 @@ func fillsOf(j *rules.StandardEvaluator, slots map[string]*ruleSlot, values map[
 		b.fill.Members = b.values
 		if b.missing == "" {
 			b.missing = j.MissingFill(b.fill)
+		}
+		if b.missing == "" {
+			b.lostAt = lost.newest(*b, j)
 		}
 	}
 	return out

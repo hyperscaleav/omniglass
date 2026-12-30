@@ -43,14 +43,20 @@ refs: [3820, 3624, 3739, 3760, 3778, 3889, 3773, 3840, 3879, 3987, 1282, 2865]
      component are two sources, and one ending leaves the other's value standing.
      **Amended (#4369):** a calc rule and a system rule read by this too. Before, they went on with the ended
      record's value. The change that ends a link, or deletes a service, now writes down in `value_lost` each
-     type the owner has no value of any more. Point 6 then holds for a calculated value and a system rule: what
-     they held from before the loss is let go of once none of the values they read counts. Working the loss out
+     type the owner has no value of any more. Working the loss out
      later, from the rows of ended links, was turned down. A purge or a delete takes those rows away, and an old
      ended link would be blamed for a value that is missing for another reason. A calculated value stays stored,
-     and `ended_through` says up to when it is over. A rule that also reads what needs no value (a member's
-     alarm, a slot's counts, who is there) did not stand on the record alone, so what it holds is kept. A
-     setting it compares with, such as a quorum or a variable, does not count. The rest of the
-     expression is not worked out without the lost value, so the alarm waits for the value as any other does.
+     and `ended_through` says up to when it is over.
+     **Amended (#4369, architect ruling, 2026-12-29):** point 6 used to ask whether an alarm stood on the
+     record's value alone. Now a system rule or a calc rule that read the value is evaluated again on what is
+     left. If the rule still fires, the alarm stays open, and it closes when what is left recovers. If it does
+     not, its cause is gone and it clears. A part of the expression that needs the lost value is unknown: it is
+     never true, or false, for want of the value. `a || b` is true when `a` is, and `a && b` is not without `b`.
+     A clear criteria that needs the lost value does not hold the alarm open. An alarm closes as `link_ended`
+     when the loss closes it, and as `resolved` when what is left recovers later: the firing's `kept_at` says when
+     it was last seen to stand without the value. This is only for a value in `value_lost`. One that is missing
+     for any other reason holds the rule as before, and so does a mix of the two, since the rule can't tell what
+     the missing one would say. A row in `value_lost` goes once anything gives the value again.
   9. **Deleting a service deletes everything it reported,** and the console, the API and the CLI say first how
      many components and systems lose history. It is a count with no names, since some may be outside what the
      person may read. That a person learns how many there are outside their access is accepted: leaving them out

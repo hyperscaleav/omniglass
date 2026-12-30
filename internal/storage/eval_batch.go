@@ -1450,7 +1450,7 @@ func (p *PG) writeCalcOutputs(ctx context.Context, tx pgx.Tx, t calcTier, states
 	var lost []string
 	for _, s := range states {
 		out := s.out
-		if reached[s.owner] && out.lostInput() {
+		if reached[s.owner] && out.over {
 			rule, lost = s.e, append(lost, s.owner)
 		}
 		if !reached[s.owner] || out.value == nil || out.err != "" || len(out.missing) > 0 {
@@ -1558,6 +1558,7 @@ type calcInputKey struct {
 // each owner's input rows, which systemMembers and readCalcInput answer
 // from rather than reading again.
 type calcPrefetch struct {
+	removed removedValues // the members' inputs that were removed, by key id
 	// stated is the owners the rule has a state on: one without (its binding
 	// was taken away and given back) is computed whatever its fingerprint.
 	stated  map[string]bool
@@ -1621,6 +1622,9 @@ func (pf *calcPrefetch) print(t calcTier, owner string, e CalcRule) string {
 			continue
 		}
 		for _, c := range comps {
+			if pf.removed.lost(c, in.KeyID) {
+				fmt.Fprintf(&b, "%s/%s removed;", c, in.KeyID)
+			}
 			for _, row := range pf.inputs[calcInputKey{owner: c, keyID: in.KeyID, instance: in.Instance, one: in.Instance != ""}] {
 				fmt.Fprintf(&b, "%s/%s/%s=%s:%v:%v;", c, in.KeyID, row.instance, row.raw, row.seen.Before(cutoff), row.writer != "")
 			}
@@ -1678,6 +1682,9 @@ func (p *PG) prefetchCalc(ctx context.Context, tx pgx.Tx, t calcTier, owners []s
 		if err := rows.Err(); err != nil {
 			return nil, err
 		}
+	}
+	if pf.removed, err = removedInputs(ctx, tx, comps, plan.typed); err != nil {
+		return nil, err
 	}
 	for _, in := range plan.typed {
 		if in.Window > 0 {

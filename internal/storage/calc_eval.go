@@ -798,9 +798,9 @@ type calcOutcome struct {
 	missing []string
 	stale   []staleInstance
 	skipped []skippedMember
-	// held is whether any input still had a value, a stale one too, though
-	// another had none.
-	held bool
+	// over is whether the output can't be worked out without an input whose value
+	// was removed (#4369), so the last one worked out is over.
+	over bool
 	// noMembers is a system with no slot-bound member.
 	noMembers bool
 	err       string
@@ -910,7 +910,7 @@ func (p *PG) computeCalc(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcO
 	if err != nil || !reached {
 		return err
 	}
-	if out.lostInput() {
+	if out.over {
 		days, err := p.metricLane(ctx, tx)
 		if err != nil {
 			return err
@@ -1005,7 +1005,7 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 			return calcOutcome{}, err
 		}
 	}
-	out := calcOutcome{held: prog.ReadsBeyondValues()}
+	var out calcOutcome
 	if owner.kind == rules.OwnerSystem && len(members) == 0 && !allFolded(typed) {
 		// No member to read: nothing is written, so the system keeps its
 		// last calculated value, which the state names unsupported. A rule
@@ -1020,6 +1020,18 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 	read := make([]rules.CalcMember, len(members))
 	for j, m := range members {
 		read[j] = rules.CalcMember{ID: m.id, Name: m.name, Values: make([][]any, len(typed)), Record: make([]any, len(typed))}
+	}
+	removed, err := calcRemoved(ctx, tx, members, typed)
+	if err != nil {
+		return calcOutcome{}, err
+	}
+	lost := make([]bool, len(typed)) // the inputs with no value that lost it
+	waits := false                   // an input has none for another reason
+	back := map[string]map[string]map[string]string{}
+	none := func(i int, stale bool) {
+		out.missing = append(out.missing, typed[i].Name())
+		lost[i] = !stale && slices.ContainsFunc(members, func(m calcMember) bool { return removed.lost(m.id, typed[i].KeyID) })
+		waits = waits || !lost[i]
 	}
 	chained := false // an input is another calc rule's output
 	for i, in := range typed {
@@ -1055,10 +1067,10 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 				out.windowDue = fold.due
 			}
 			if !fold.ok {
-				out.missing = append(out.missing, in.Name())
+				out.missing, waits = append(out.missing, in.Name()), true
 				continue
 			}
-			values[i], own[i], out.held = []any{fold.value}, fold.value, true
+			values[i], own[i] = []any{fold.value}, fold.value
 			continue
 		}
 		if in.Window > 0 {
@@ -1077,11 +1089,11 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 			}
 			values[i] = vs
 			if len(vs) == 0 {
-				out.missing = append(out.missing, in.Name())
+				none(i, false)
 			}
-			out.held = out.held || len(vs) > 0
 			continue
 		}
+		stale := false
 		for j, m := range members {
 			got, err := readCalcInput(ctx, tx, calcOwner{kind: rules.OwnerComponent, id: m.id}, in, false, plan.days)
 			if err != nil {
@@ -1093,7 +1105,10 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 			}
 			chained = chained || got.writer != ""
 			out.stale = append(out.stale, got.stale...)
-			out.held = out.held || len(got.values)+len(got.stale) > 0
+			stale = stale || len(got.stale) > 0
+			if len(got.values)+len(got.stale) > 0 {
+				addValues(back, map[string]map[string]map[string]string{m.id: {in.KeyID: {"": ""}}})
+			}
 			if len(got.values) == 0 && owner.kind == rules.OwnerSystem {
 				out.skipped = append(out.skipped, skippedMember{Key: in.Name(), Component: m.id})
 			}
@@ -1101,7 +1116,12 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 			read[j].Values[i], read[j].Record[i] = got.values, got.own
 		}
 		if len(values[i]) == 0 {
-			out.missing = append(out.missing, in.Name())
+			none(i, stale)
+		}
+	}
+	if plan.keep {
+		if err := takeBack(ctx, tx, removed, back); err != nil {
+			return calcOutcome{}, err
 		}
 	}
 	if chained {
@@ -1110,7 +1130,7 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 			out.recheck = calcStaleRecheck
 		}
 	}
-	if len(out.missing) > 0 {
+	if waits {
 		return out, nil
 	}
 	// The owner's variables (#3256), resolved down its cascade, only for a
@@ -1124,6 +1144,19 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 		if vars, err = ownerVariables(ctx, tx, comp, sys); err != nil {
 			return calcOutcome{}, err
 		}
+	}
+	if len(out.missing) > 0 {
+		// Worked out again on what is left, when it can be.
+		v, known, err := prog.ReduceLeft(own, read, vars, lost)
+		switch {
+		case err != nil:
+			out.err = err.Error()
+		case known:
+			out.value, out.missing = v, nil
+		default:
+			out.over = true
+		}
+		return out, nil
 	}
 	var v any
 	if owner.kind == rules.OwnerSystem {

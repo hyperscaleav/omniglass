@@ -21,6 +21,8 @@ import (
 type endedRig struct {
 	*startRig
 	at time.Time
+	// one has the room's rules evaluated on their own, not in a batch.
+	one bool
 }
 
 func newEndedRig(t *testing.T) *endedRig {
@@ -80,6 +82,10 @@ func (r *endedRig) settled() {
 	r.t.Helper()
 	for range 3 {
 		r.looks()
+		if r.one {
+			r.must(r.gw.ExportEvaluateSystemRules(r.ctx, r.ids["room"], time.Now()))
+			continue
+		}
 		r.ticks()
 	}
 }
@@ -517,6 +523,26 @@ func (r *endedRig) down() {
 	}
 }
 
+// up has codec-2 say it is on, which closes its alarm.
+func (r *endedRig) up() {
+	r.t.Helper()
+	r.soon()
+	r.must(r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.ids["codec-2"],
+		Key: "power-state", Value: "on", Source: "feed", TS: r.at}}))
+	r.settled()
+}
+
+// closedAs fails unless the last alarm systemAlarm's rule had closed for a reason.
+func (r *endedRig) closedAs(want string) {
+	r.t.Helper()
+	var got string
+	r.must(r.conn.QueryRow(r.ctx, `select coalesce(a.cleared_reason, 'open') from alarm a join system_event_rule e on e.id = a.system_event_rule_id
+		where e.name = 'room-in-trouble' order by a.raised_at desc limit 1`).Scan(&got))
+	if got != want {
+		r.t.Errorf("the system's alarm closed as %s, want %s", got, want)
+	}
+}
+
 // onSystem fails unless systemAlarm's rule has an alarm open, or none.
 func (r *endedRig) onSystem(when string, open bool) {
 	r.t.Helper()
@@ -565,13 +591,19 @@ func TestAnAlarmAboutAMemberStillDownStaysWhenALinkEnds(t *testing.T) {
 					t.Fatal("the room lost nothing, so this proves nothing")
 				}
 				r.onSystem("codec-2 is still down", true)
+				r.up()
+				r.onSystem("codec-2 is up again, and the record's value is still gone", false)
+				r.closedAs("resolved")
+				if n := r.count(`select count(*) from value_lost where system_id = $1`, r.ids["room"]); n == 0 {
+					t.Error("the value is taken for being back")
+				}
 			})
 		}
 	}
 }
 
-// A calc rule that also counts the members, or those with no value, works out a
-// value that did not stand on the record alone.
+// A calc rule that reads who is there, or how many have no value, is worked out
+// again without the record's value. One that needs the value is over.
 func TestACalculatedValueThatCountsMembersStaysWhenALinkEnds(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -579,7 +611,8 @@ func TestACalculatedValueThatCountsMembersStaysWhenALinkEnds(t *testing.T) {
 		open bool
 	}{
 		"its value":              {`count(members, .has.n && .value.n == "off") + 0.0`, false},
-		"how many members":       {`any(n, # == "off") ? len(members) + 0.0 : 0.0`, true},
+		"how many when bad":      {`any(n, # == "off") ? len(members) + 0.0 : 0.0`, false},
+		"how many members":       {`len(members) + 0.0`, true},
 		"how many have no value": {`count(members, !.has.n) + 1.0`, true},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -699,5 +732,177 @@ func TestTheUpgradeKeepsAnAlarmADeletedEndpointRaised(t *testing.T) {
 			r.settled()
 			r.wantAlarm("upgraded", true)
 		})
+	}
+}
+
+// says gives the room a value of its own.
+func (r *endedRig) says(count float64) {
+	r.t.Helper()
+	r.soon()
+	r.must(r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "system", OwnerID: "room",
+		Key: "participant-count", Value: count, Source: "test", TS: r.at}}))
+	r.settled()
+}
+
+// A rule is evaluated again on what is left when a link ends: it closes, stays
+// open, or goes on as it would have, and never opens for want of the value.
+func TestASystemRuleIsEvaluatedOnWhatIsLeft(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		fire, clear string
+		count       float64
+		before      bool
+		after       bool
+		reason      string
+	}{
+		"both needed":                 {`system["participant-count"] > 50 && system["power-state"] == "off"`, "", 90, true, false, "link_ended"},
+		"the other one holds it":      {`system["participant-count"] > 50 || system["power-state"] == "off"`, "", 90, true, true, "open"},
+		"the other one does not":      {`system["participant-count"] > 50 || system["power-state"] == "off"`, "", 2, true, false, "link_ended"},
+		"a clear that needs it":       {`system["participant-count"] > 50 && system["power-state"] == "off"`, `system["power-state"] == "on"`, 90, true, false, "link_ended"},
+		"not good is not bad":         {`system["participant-count"] > 50 && system["power-state"] != "off"`, "", 90, false, false, ""},
+		"nothing is not not good":     {`system["participant-count"] > 50 && not (system["power-state"] == "off")`, "", 90, false, false, ""},
+		"nothing is not an empty one": {`system["participant-count"] > 50 && system["power-state"] == ""`, "", 90, false, false, ""},
+	} {
+		for _, one := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/one=%v", name, one), func(t *testing.T) {
+				t.Parallel()
+				r := newEndedRig(t)
+				r.one = one
+				fire := c.fire
+				spec := storage.SystemEventRuleSpec{Name: "room-in-trouble", FireCriteria: &fire, Severity: ptrStr("high"), FireEventType: ptrStr("rule-fired"),
+					Message: ptrStr("Trouble"), BindSystem: "room", ComponentRead: all, SystemRead: all, SystemUpdate: all, VariableRead: all}
+				if c.clear != "" {
+					spec.ClearCriteria = &c.clear
+				}
+				_, err := r.gw.CreateSystemEventRule(r.ctx, "", spec, all)
+				r.must(err)
+				r.link(true, sent{record: "a", state: "off"})
+				r.says(c.count)
+				r.onSystem("a is linked", c.before)
+				r.unlink("a")
+				r.onSystem("nothing is linked", c.after)
+				if c.reason != "" {
+					r.closedAs(c.reason)
+				}
+				if c.after {
+					r.says(2)
+					r.onSystem("the other one is well", false)
+					r.closedAs("resolved")
+					r.says(90)
+					r.onSystem("the other one is bad again", true)
+				}
+			})
+		}
+	}
+}
+
+// A value that no link took away holds a rule, as it always has, though another one
+// the rule reads was removed.
+func TestAValueMissingForAnotherReasonStillHoldsARule(t *testing.T) {
+	t.Parallel()
+	for name, removed := range map[string]bool{"nothing removed": false, "another one removed": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newEndedRig(t)
+			_, err := r.gw.CreateMetricType(r.ctx, "", storage.MetricTypeSpec{Name: "headroom", DataType: "float"})
+			r.must(err)
+			headroom := func() {
+				r.soon()
+				r.must(r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "system", OwnerID: "room",
+					Key: "headroom", Value: 2, Source: "test", TS: r.at}}))
+				r.settled()
+			}
+			r.down()
+			r.systemAlarm("room", `any(members, .alarm_effect == "outage") || system["power-state"] == "off" || system["headroom"] < 1`)
+			r.link(true, sent{record: "a", state: "off"})
+			headroom()
+			r.onSystem("codec-2 is down", true)
+			// Its own value goes, and no link had to do with it.
+			_, err = r.conn.Exec(r.ctx, `delete from metric_series where owner_id = $1::uuid and upstream_component_id is null`, r.ids["room"])
+			r.must(err)
+			if removed {
+				r.unlink("a")
+			}
+			r.up()
+			r.onSystem("its own value is missing", true)
+			headroom()
+			r.onSystem("its own value is back", !removed)
+		})
+	}
+}
+
+// A removed value that something else gave again is not removed any more. When that
+// goes missing in turn, no link took it.
+func TestAValueThatCameBackIsNotRemoved(t *testing.T) {
+	t.Parallel()
+	r := newEndedRig(t)
+	r.systemAlarm("room", `system["participant-count"] > 50`)
+	r.link(true, troubled("a"))
+	r.unlink("a")
+	r.closedAs("link_ended")
+	r.says(90)
+	r.onSystem("the room says so itself", true)
+	if n := r.count(`select count(*) from value_lost v join metric_type m on m.id = v.metric_type_id where m.name = 'participant-count'`); n != 0 {
+		t.Errorf("%d values are taken for removed, want none", n)
+	}
+	_, err := r.conn.Exec(r.ctx, `delete from metric_series where owner_id = $1::uuid and upstream_component_id is null`, r.ids["room"])
+	r.must(err)
+	_, err = r.conn.Exec(r.ctx, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict do nothing`, r.ids["room"])
+	r.must(err)
+	r.settled()
+	r.onSystem("it is missing, and no link took it", true)
+}
+
+// A calculated value goes on without an input that was removed when it can, and is
+// over when it can't.
+func TestACalculatedValueGoesOnWithoutARemovedInput(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		expr string
+		open bool
+	}{
+		"what is left decides":   {`any(n, # > 50) || any(s, # == "off") ? 1.0 : 0.0`, true},
+		"it needs the removed":   {`any(n, # > 50) && any(s, # == "off") ? 1.0 : 0.0`, false},
+		"left alone, it is well": {`any(n, # > 500) || any(s, # == "off") ? 1.0 : 0.0`, false},
+	} {
+		for _, text := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/text=%v", name, text), func(t *testing.T) {
+				t.Parallel()
+				r := newEndedRig(t)
+				// A number is worked out in a batch, and text one component at a time.
+				expr, fire := c.expr, `value > 0`
+				var err error
+				if text {
+					expr, fire = strings.Replace(expr, "1.0 : 0.0", `"bad" : "good"`, 1), `value == "bad"`
+					_, err = r.gw.CreatePropertyType(r.ctx, "", storage.PropertyTypeSpec{Name: "trouble", DataType: "string"})
+				} else {
+					_, err = r.gw.CreateMetricType(r.ctx, "", storage.MetricTypeSpec{Name: "trouble", DataType: "float"})
+				}
+				r.must(err)
+				_, err = r.gw.CreateCalcRule(r.ctx, "", storage.CalcRuleSpec{ComponentRead: all, Name: "trouble", OwnerKind: rules.OwnerComponent,
+					Inputs: []rules.CalcInput{{Alias: "n", Key: "participant-count"}, {Alias: "s", Key: "power-state"}}, Reduce: rules.CalcReduce{Expr: expr}, OutputKey: "trouble"}, all)
+				r.must(err)
+				_, err = r.gw.BindCalcRuleUnfit(r.ctx, "component", "trouble", storage.CalcRulePoint{Component: "codec-1"}, storage.CalcRuleOverrides{})
+				r.must(err)
+				_, err = r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "in-trouble", SampleKey: "trouble", Fire: exprCriteria(fire), Severity: "high", FireEventType: "rule-fired"}, all)
+				r.must(err)
+				bindComponents(t, r.gw, "in-trouble", "codec-1")
+				own := func(v float64) {
+					r.soon()
+					r.must(r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.ids["codec-1"],
+						Key: "participant-count", Value: v, Source: "test", TS: r.at}}))
+					r.settled()
+				}
+				r.link(false, sent{record: "a", state: "off"})
+				own(90)
+				r.wantAlarm("a is linked", true)
+				r.unlink("a")
+				r.wantAlarm("a's state is gone", c.open)
+				if c.open {
+					own(2)
+					r.wantAlarm("what is left is well", false)
+				}
+			})
+		}
 	}
 }

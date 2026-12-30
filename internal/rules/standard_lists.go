@@ -88,12 +88,13 @@ const (
 // none), its product's kind ("" for a system in the slot), what its service last
 // said of this system's record (PresenceLive or PresenceMissing, "" for a member
 // that is there through no link), and its current values (at the empty instance) of the keys the rule
-// reads on the list.
+// reads on the list. Lost is the keys whose value was removed (left.go).
 type ListMember struct {
 	ID, Member, Slot string
 	Effect           string
 	Kind, Presence   string
 	Values           map[string]string
+	Lost             map[string]bool
 }
 
 func (m ListMember) effect() string {
@@ -157,14 +158,16 @@ func (s SlotState) Healthy() int {
 // one member at a time (Members), each slot read whole by name (Slots; a
 // slot that is empty or on the choice not taken is absent), the lists over
 // the whole system (All, Unslotted and InUse, the slots in use, an empty one
-// among them), and the system's own values (System).
+// among them), and the system's own values (System), with the keys whose value
+// was removed (SystemLost).
 type Fill struct {
-	Members   map[string]SlotMember
-	Slots     map[string]SlotState
-	All       []ListMember
-	Unslotted []ListMember
-	InUse     []SlotState
-	System    map[string]string
+	Members    map[string]SlotMember
+	Slots      map[string]SlotState
+	All        []ListMember
+	Unslotted  []ListMember
+	InUse      []SlotState
+	System     map[string]string
+	SystemLost map[string]bool
 }
 
 // slotSource names a slot's members list as a source of member records;

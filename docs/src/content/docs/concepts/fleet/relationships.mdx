@@ -503,11 +503,15 @@ window or on a value's age, and a calc rule over a window. Half a history would 
 on the current value does not wait.
 
 **When you end a relationship**, the past stays where it is and new values have no subject again. An alarm
-that stood on the record's value alone clears, and says `link_ended` as its reason. That holds for an alarm on
+on the record's value clears, and says `link_ended` as its reason. That holds for an alarm on
 the component's own value, on a [value worked out](/concepts/rules/calculations/) from it, and on the system.
-An alarm that reads another value too, one that is still there, did not stand on the record alone. It stays.
-So does one whose rule also reads its members' alarms, how many of them work or who is there: a component may
-still be down.
+
+A rule may read more than the record's value. It is then evaluated again on what is left. Say a system's rule
+fires when a component is down or when the record says the system is off. The relationship ends while the
+component is down: the alarm stays open. The component comes back: the alarm closes, though the record's value
+is still gone. If the rule needs both, the alarm closes when the relationship ends. A value that is gone never
+makes a rule fire, so "the state is not good" is not true just because there is no state. If a value the
+rule reads is missing for another reason, such as an endpoint that went away, the rule waits for it.
 
 **When you purge an ended relationship**, you say it was never true. The values that came through it leave the
 component and go back to the record, with their history. Link the record to the right component, and that one

@@ -176,17 +176,11 @@ func foundAgain(ctx context.Context, tx pgx.Tx, owner, record string) error {
 	return nil
 }
 
-// lostInput is whether nothing the rule reads has a value or can do without one, so that what it last
-// worked out may stand on a link that ended.
-func (o calcOutcome) lostInput() bool {
-	return len(o.missing) > 0 && !o.held && !o.noMembers && o.err == ""
-}
-
-// endCalcValues ends the value a calc rule last worked out on each of the owners
-// that lost it: an input it read was lost with a link since it last changed, and
-// none has a value now. What a rule holds on it is then let go of as what stood on the
-// record's own value is (lookAgain), and what is worked out from it looks again.
-// The value stays stored, and shows as the last one there was.
+// endCalcValues ends the value a calc rule last worked out on each of the owners it
+// can't be worked out on any more, an input having been lost with a link. What a rule
+// holds on it is then let go of as what stood on the record's own value is
+// (lookAgain), and what is worked out from it looks again. The value stays stored,
+// and shows as the last one there was.
 func (p *PG) endCalcValues(ctx context.Context, tx pgx.Tx, r CalcRule, owners []string, days string) error {
 	var held []string
 	for _, id := range owners {
@@ -201,31 +195,19 @@ func (p *PG) endCalcValues(ctx context.Context, tx pgx.Tx, r CalcRule, owners []
 	if len(held) == 0 {
 		return nil
 	}
-	metrics, properties := inputTypeIDs(currentInputs(r))
-	member := `select o.id as owner, o.id as member from unnest($1::uuid[]) o(id)`
-	if r.OwnerKind == rules.OwnerSystem {
-		member = `select s.id as owner, m.upstream_component_id as member from system s join slot_fill f on f.system_id = s.id
-			join membership_relationship m on m.id = f.membership_relationship_id
-			join system_slot r on r.id = f.slot_id and ` + slotOfSystemSQL("r", "s") + `
-			where s.id = any($1::uuid[]) and m.upstream_component_id is not null`
-	}
-	newest := `select max(p.ts) from property p where p.` + r.OwnerKind + `_id = l.owner and p.property_type_id = $4::uuid and p.instance = '' and p.provenance = 'calculated'`
+	newest := `select max(p.ts) from property p where p.` + r.OwnerKind + `_id = l.owner and p.property_type_id = $2::uuid and p.instance = '' and p.provenance = 'calculated'`
 	typeCol := "property_type_id"
 	if r.OutputLane == rules.LaneMetric {
 		newest = `select max(n.ts) from metric_series s cross join lateral (` + metricNewestSQL("s.id", days) + `) n
-			where s.owner_id = l.owner and s.metric_type_id = $4::uuid and s.instance = '' and s.provenance = 'calculated'`
+			where s.owner_id = l.owner and s.metric_type_id = $2::uuid and s.instance = '' and s.provenance = 'calculated'`
 		typeCol = "metric_type_id"
 	}
-	rows, err := tx.Query(ctx, `with read as (`+member+`),
-		lost as (select distinct r.owner from read r join value_lost v on v.owner_id = r.member and v.type_id = any($2::uuid[] || $3::uuid[])
-			join `+r.OwnerKind+`_calc_rule_state st on st.rule_id = $5::uuid and st.`+r.OwnerKind+`_id = r.owner
-			where v.lost_at >= coalesce(st.inputs_changed_at, '-infinity'))
-		insert into value_lost as v (`+r.OwnerKind+`_id, `+typeCol+`, said_at, ended_through)
-		select l.owner, $4::uuid, n.ts, n.ts from lost l cross join lateral (`+newest+`) n(ts) where n.ts is not null
+	rows, err := tx.Query(ctx, `insert into value_lost as v (`+r.OwnerKind+`_id, `+typeCol+`, said_at, ended_through)
+		select l.owner, $2::uuid, n.ts, n.ts from unnest($1::uuid[]) l(owner) cross join lateral (`+newest+`) n(ts) where n.ts is not null
 		order by l.owner
 		on conflict (owner_id, type_id) do update set said_at = excluded.said_at, lost_at = 'infinity', ended_through = excluded.ended_through
 			where v.ended_through is null or v.ended_through < excluded.ended_through
-		returning owner_id::text`, held, metrics, properties, r.outputID, r.ID)
+		returning owner_id::text`, held, r.outputID)
 	if err != nil {
 		return fmt.Errorf("storage: end calculated values: %w", err)
 	}
@@ -243,72 +225,4 @@ func (p *PG) endCalcValues(ctx context.Context, tx pgx.Tx, r CalcRule, owners []
 	}
 	p.afterCommit(ctx, tx, p.settleRecordValues, false)
 	return nil
-}
-
-// currentInputs is a calc rule's inputs but those that fold the past, which a
-// link that ends does not take away.
-func currentInputs(r CalcRule) []rules.CalcInput {
-	var out []rules.CalcInput
-	for i, in := range typedInputs(r) {
-		if !in.Folded() {
-			out = append(out, r.Inputs[i])
-		}
-	}
-	return out
-}
-
-// endOnLostLink ends what a system rule holds on a fill when none of the values
-// it reads there still counts and one of them was lost with a link after the rule
-// took hold (ADR-3820 point 6). While any other value it reads stands, or it reads
-// something that needs no value (ReadsBeyondValues), it may not have stood on the
-// record alone, and is held as for any value that is missing.
-func (p *PG) endOnLostLink(ctx context.Context, tx pgx.Tx, sys ownerRef, r evaluatedRule, f slotFill, identity string, h heldFill) error {
-	if f.missing == "" || h.alarmID == "" && !h.firing {
-		return nil
-	}
-	owners, keys, held := f.reads(r.evaluate, sys.ID)
-	if held {
-		return nil
-	}
-	var lost bool
-	if err := tx.QueryRow(ctx, `select exists (select 1 from unnest($1::uuid[], $2::text[]) k(owner, key)
-			join value_lost v on v.owner_id = k.owner and v.type_id in ((select t.id from metric_type_in_effect() t where t.name = k.key),
-				(select t.id from property_type_in_effect() t where t.name = k.key))
-			where v.lost_at >= coalesce((select f.since from system_event_rule_firing f where f.rule_id = $3::uuid and f.system_id = $4::uuid and f.identity = $5),
-				(select a.raised_at from alarm a where a.id = nullif($6, '')::uuid)))`,
-		owners, keys, r.ID, sys.ID, identity, h.alarmID).Scan(&lost); err != nil {
-		return fmt.Errorf("storage: read whether a system rule's value was lost with a link: %w", err)
-	}
-	if !lost {
-		return nil
-	}
-	return p.endSystemFiring(ctx, tx, "", &r.SystemEventRule, sys, identity, h.alarmID, h.firing, nil,
-		ClearReasonLinkEnded, "the record it stood on is not about this system any more")
-}
-
-// reads is every key a fill reads and on what, in step, and whether the rule may
-// still stand: one of them has a value, or it reads more than values.
-func (b slotFill) reads(j *rules.StandardEvaluator, system string) (owners, keys []string, held bool) {
-	held = j.ReadsBeyondValues()
-	add := func(owner, key string, has bool) {
-		if owner != "" {
-			owners, keys = append(owners, owner), append(keys, key)
-		}
-		held = held || has
-	}
-	for _, r := range j.SystemReads() {
-		_, has := b.fill.System[r.Key]
-		add(system, r.Key, has)
-	}
-	for _, r := range j.Reads() {
-		_, has := b.values[r.Slot].Values[r.Key]
-		add(b.members[r.Slot].componentID, r.Key, has || len(b.values[r.Slot].Instances[r.Key]) > 0)
-	}
-	for _, m := range b.listed {
-		for _, k := range append(readKeys(j.ListReads(), m.slot), readKeys(j.MemberReads(), "")...) {
-			_, has := m.values[k]
-			add(m.componentID, k, has)
-		}
-	}
-	return owners, keys, held
 }

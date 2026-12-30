@@ -265,11 +265,12 @@ with the reason `endpoint_gone` ("endpoint snmp deleted"): before, no path ended
 observer went away, so a deleted endpoint's alarm stayed open. A series another observer still speaks
 for is judged by that observer instead, and an instance still missing on another endpoint keeps its
 hold. A static instance or a plain value is never missing, so only a table's rows are held.
-**Ending a record's relationship**, or deleting the service that reported the record, clears the alarms that stood
-on the record's value alone, with the reason `link_ended`: the record is not about the component any more
+**Ending a record's relationship**, or deleting the service that reported the record, clears the alarms on the
+record's value, with the reason `link_ended`: the record is not about the component any more
 ([who reported a value](/concepts/fleet/relationships/#who-reported-a-value-and-what-it-is-about)).
-So does an alarm on a value worked out from it, and one a system rule raised on it. A system rule that also
-reads its members' alarms, how many of them work or who is there keeps its alarm.
+So does an alarm on a value worked out from it, and one a system rule raised on it. A system rule
+that reads other things too is evaluated again on what is left. If it still fires, its alarm stays open, and
+closes as `resolved` once what is left recovers.
 On a component, an alarm whose time had already run out when the relationship ended opens first, and then clears.
 
 **A hand clear leaves the firing.** Firing is the firing row, not the alarm, so the next alarm opens only
@@ -995,6 +996,7 @@ catalog is `severity_level`.
   table="component_event_rule_firing"
   notes={{
     since: 'When the rule fired; one row while it is firing, for every rule',
+    kept_at: 'When it was last seen to stand without a value that was lost with a link; NULL when it never lost one',
     fire_event_id: 'The event it wrote then, which an alarm opened later on the same firing names; NULL on a firing from before #4196',
   }}
 />
@@ -1038,6 +1040,7 @@ sustain `system_event_rule_state` (with the time the sustain runs out), the firi
   notes={{
     identity: 'The fill it fired on: each read slot\'s member, by id',
     since: 'When the rule fired there',
+    kept_at: 'When it was last seen to stand without a value that was lost with a link; NULL when it never lost one',
     fire_event_id: 'The event it wrote then, which an alarm opened later on the same firing names; NULL on a firing from before #4196',
     from_alarm: 'Recorded by the upgrade from an alarm open before system rules wrote events: it ends with no clear event. False once the firing names a fire event',
   }}

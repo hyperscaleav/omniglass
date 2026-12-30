@@ -11305,6 +11305,11 @@
       "name": "fire_event_id",
       "type": "bigint",
       "nullable": true
+     },
+     {
+      "name": "kept_at",
+      "type": "timestamp with time zone",
+      "nullable": true
      }
     ]
    },

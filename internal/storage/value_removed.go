@@ -1,0 +1,267 @@
+package storage
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/internal/rules"
+)
+
+// What a rule needs to know of the values that were removed (value_lost, #4369): a
+// link ended, or a service was deleted, and nothing gives the value now. The rule is
+// evaluated on what is left (internal/rules/left.go). A value that is missing for any
+// other reason has no row here, and the rule waits for it.
+
+// removedValue is one value that was removed, and when.
+type removedValue struct {
+	at     time.Time
+	typeID string
+}
+
+// removedValues is what was removed, by owner (a component or a system) and key.
+type removedValues map[string]map[string]removedValue
+
+// removedOn is removedValues as one system's rules read them.
+type removedOn struct {
+	system string
+	values removedValues
+}
+
+func (r removedValues) on(system string) removedOn { return removedOn{system, r} }
+
+// of is the keys whose value an owner lost, nil when none.
+func (r removedOn) of(owner string) map[string]bool {
+	if len(r.values[owner]) == 0 {
+		return nil
+	}
+	out := map[string]bool{}
+	for k := range r.values[owner] {
+		out[k] = true
+	}
+	return out
+}
+
+// newest is when the last of the values a fill reads and does not have was removed,
+// zero when none was.
+func (r removedOn) newest(b slotFill, j *rules.StandardEvaluator) time.Time {
+	var at time.Time
+	if len(r.values) == 0 {
+		return at
+	}
+	add := func(owner, key string, has bool) {
+		if v, ok := r.values[owner][key]; ok && !has && v.at.After(at) {
+			at = v.at
+		}
+	}
+	for _, x := range j.SystemReads() {
+		_, has := b.fill.System[x.Key]
+		add(r.system, x.Key, has)
+	}
+	for _, x := range j.Reads() {
+		_, has := b.values[x.Slot].Values[x.Key]
+		add(b.members[x.Slot].componentID, x.Key, has || len(b.values[x.Slot].Instances[x.Key]) > 0)
+	}
+	for _, m := range b.listed {
+		for _, k := range append(readKeys(j.ListReads(), m.slot), readKeys(j.MemberReads(), "")...) {
+			_, has := m.values[k]
+			add(m.componentID, k, has)
+		}
+	}
+	return at
+}
+
+// notSettled is when a value was removed whose rules have not looked again yet: later
+// than anything a rule can have taken hold at.
+var notSettled = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// removedOf reads which of the types, by name or by id, each owner lost. Most
+// installs have few or none, and it starts from those rows.
+func removedOf(ctx context.Context, q querier, owners, keys, typeIDs []string) (removedValues, error) {
+	if len(owners) == 0 || len(keys)+len(typeIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := q.Query(ctx, `select v.owner_id::text, t.name, v.type_id::text, isfinite(v.lost_at), case when isfinite(v.lost_at) then v.lost_at else now() end
+		from value_lost v cross join lateral (select coalesce((select m.name from metric_type m where m.id = v.metric_type_id),
+			(select p.name from property_type p where p.id = v.property_type_id)) as name) t
+		where v.owner_id = any($1::uuid[]) and v.lost_at > '-infinity' and (t.name = any($2::text[]) or v.type_id = any($3::uuid[]))`, owners, keys, typeIDs)
+	if err != nil {
+		return nil, fmt.Errorf("storage: read which values were removed: %w", err)
+	}
+	defer rows.Close()
+	out := removedValues{}
+	for rows.Next() {
+		var owner, key string
+		var v removedValue
+		var settled bool
+		if err := rows.Scan(&owner, &key, &v.typeID, &settled, &v.at); err != nil {
+			return nil, err
+		}
+		if !settled {
+			v.at = notSettled
+		}
+		if out[owner] == nil {
+			out[owner] = map[string]removedValue{}
+		}
+		out[owner][key] = v
+	}
+	return out, rows.Err()
+}
+
+// removedFrom reads what was removed of all that the rules of some systems read, on
+// the systems and on their members.
+func (p *PG) removedFrom(ctx context.Context, q querier, systems []string, evaluated map[string][]evaluatedRule, slots map[string]map[string]*ruleSlot) (removedValues, error) {
+	owners, keys := map[string]bool{}, map[string]bool{}
+	for _, id := range systems {
+		owners[id] = true
+		for _, r := range evaluated[id] {
+			for _, rs := range [][]rules.SlotRead{r.evaluate.Reads(), r.evaluate.ListReads(), r.evaluate.MemberReads(), r.evaluate.SystemReads()} {
+				for _, x := range rs {
+					keys[x.Key] = true
+				}
+			}
+		}
+		for _, s := range slots[id] {
+			for _, m := range s.members {
+				owners[m.componentID] = true
+			}
+		}
+	}
+	return removedOf(ctx, q, sortedKeys(owners), sortedKeys(keys), nil)
+}
+
+// addValues adds the values one rule read to those others did.
+func addValues(to, from map[string]map[string]map[string]string) {
+	for owner, keys := range from {
+		if to[owner] == nil {
+			to[owner] = map[string]map[string]string{}
+		}
+		maps.Copy(to[owner], keys)
+	}
+}
+
+// ownInstances is a system's own values as its members' are held: by instance.
+func ownInstances(own map[string]string) map[string]map[string]string {
+	out := make(map[string]map[string]string, len(own))
+	for k, v := range own {
+		out[k] = map[string]string{"": v}
+	}
+	return out
+}
+
+// takeBack strikes what was removed and has a value again, from whatever gives it.
+// Else a value that goes missing later, for a reason that is no link's, would still
+// be taken for removed. has is the values read, by owner, key and instance.
+func takeBack(ctx context.Context, tx pgx.Tx, removed removedValues, has map[string]map[string]map[string]string) error {
+	var owners, types []string
+	var at []time.Time
+	for owner, keys := range removed {
+		for key, v := range keys {
+			// One not settled yet was lost after what was read here.
+			if len(has[owner][key]) > 0 && v.at != notSettled {
+				owners, types, at = append(owners, owner), append(types, v.typeID), append(at, v.at)
+			}
+		}
+	}
+	return takeBackTypes(ctx, tx, owners, types, at)
+}
+
+// takeBackTypes is takeBack by type id. A row another write changed since, or holds,
+// is left as it is: a link that ends now says so itself. A calculated value that is
+// over keeps its row, which says so of the old one.
+func takeBackTypes(ctx context.Context, tx pgx.Tx, owners, types []string, at []time.Time) error {
+	if len(owners) == 0 {
+		return nil
+	}
+	const back = `with back as (select v.owner_id, v.type_id from value_lost v
+			join unnest($1::uuid[], $2::uuid[], $3::timestamptz[]) k(o, t, at) on v.owner_id = k.o and v.type_id = k.t and v.lost_at = k.at
+			order by 1, 2 for update of v skip locked)`
+	for _, sql := range []string{
+		back + ` delete from value_lost v using back b where v.owner_id = b.owner_id and v.type_id = b.type_id and v.ended_through is null`,
+		back + ` update value_lost v set lost_at = '-infinity' from back b where v.owner_id = b.owner_id and v.type_id = b.type_id and v.ended_through is not null`,
+	} {
+		if _, err := tx.Exec(ctx, sql, owners, types, at); err != nil {
+			return fmt.Errorf("storage: take back a removed value: %w", err)
+		}
+	}
+	return nil
+}
+
+// standsOnWhatIsLeft settles what a value's removal means for what a rule holds on a
+// fill. Decided to fire on what is left, it is written down as standing without the
+// value, so it clears later as any other does. Decided to clear for want of a value
+// removed since it was last known to stand, it ends with the link (ends is true).
+func (p *PG) standsOnWhatIsLeft(ctx context.Context, tx pgx.Tx, sys ownerRef, r evaluatedRule, b slotFill, identity string, h heldFill, action rules.Action, needed bool) (ends bool, err error) {
+	if b.lostAt.IsZero() || h.alarmID == "" && !h.firing || b.lostAt.Before(h.stoodAt) {
+		return false, nil
+	}
+	if action != rules.Fire {
+		return action == rules.Clear && needed, nil
+	}
+	if !h.firing {
+		return false, nil
+	}
+	var after *time.Time // a value may be stamped a little ahead of the clock
+	if b.lostAt != notSettled {
+		after = &b.lostAt
+	}
+	if _, err := tx.Exec(ctx, `update system_event_rule_firing set kept_at = greatest(clock_timestamp(), $4) + interval '1 microsecond'
+		where rule_id = $1::uuid and system_id = $2::uuid and identity = $3`, r.ID, sys.ID, identity, after); err != nil {
+		return false, fmt.Errorf("storage: note what a rule still stands on: %w", err)
+	}
+	return false, nil
+}
+
+// calcRemoved is what was removed of the inputs a calc rule reads on its members, by
+// member and by key id, since that is what an input is told by. A batch read it for
+// all its owners at once.
+func calcRemoved(ctx context.Context, tx pgx.Tx, members []calcMember, typed []rules.TypedInput) (removedValues, error) {
+	if pf := calcPrefetchFrom(ctx); pf != nil {
+		return pf.removed.of(members), nil
+	}
+	ids := make([]string, len(members))
+	for i, m := range members {
+		ids[i] = m.id
+	}
+	return removedInputs(ctx, tx, ids, typed)
+}
+
+func removedInputs(ctx context.Context, tx pgx.Tx, members []string, typed []rules.TypedInput) (removedValues, error) {
+	var types []string
+	for _, in := range typed {
+		if !in.Folded() {
+			types = append(types, in.KeyID)
+		}
+	}
+	byName, err := removedOf(ctx, tx, members, nil, types)
+	if err != nil {
+		return nil, err
+	}
+	out := removedValues{}
+	for owner, keys := range byName {
+		out[owner] = map[string]removedValue{}
+		for _, v := range keys {
+			out[owner][v.typeID] = v
+		}
+	}
+	return out, nil
+}
+
+// of is what was removed of some members alone.
+func (r removedValues) of(members []calcMember) removedValues {
+	out := removedValues{}
+	for _, m := range members {
+		if v, ok := r[m.id]; ok {
+			out[m.id] = v
+		}
+	}
+	return out
+}
+
+func (r removedValues) lost(owner, key string) bool {
+	_, ok := r[owner][key]
+	return ok
+}

@@ -33,6 +33,11 @@ CREATE INDEX IF NOT EXISTS value_lost_system_idx ON public.value_lost (system_id
 CREATE INDEX IF NOT EXISTS value_lost_metric_type_idx ON public.value_lost (metric_type_id) WHERE metric_type_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS value_lost_property_type_idx ON public.value_lost (property_type_id) WHERE property_type_id IS NOT NULL;
 
+-- When a rule was last seen to stand on what is left without a value that was lost,
+-- so what it holds is not taken for having stood on that value (#4369).
+ALTER TABLE public.system_event_rule_firing ADD COLUMN IF NOT EXISTS kept_at timestamp with time zone;
+
 -- migrate:down
 
+ALTER TABLE public.system_event_rule_firing DROP COLUMN IF EXISTS kept_at;
 DROP TABLE IF EXISTS public.value_lost;

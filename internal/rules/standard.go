@@ -79,6 +79,9 @@ type StandardEvaluator struct {
 	indexes   map[SlotRead][]indexRef
 	fireProg  *expression.Program
 	clearProg *expression.Program
+	// The same two for a fill some of whose values were removed (left.go);
+	// clearLeft is nil with no clear criteria.
+	fireLeft, clearLeft leftOf
 	// vars are the variables the criteria read, sorted (#3255).
 	vars []string
 
@@ -89,7 +92,7 @@ type StandardEvaluator struct {
 	listSlots                           []string
 	lists                               map[string]bool
 	readsAlarms                         bool
-	beyond                              bool              // see ReadsBeyondValues
+	onList                              listLoss          // see lostOnList
 	aggField                            map[[2]string]int // (slot, aggregate) -> field index in its slot record
 	recField                            map[[2]string]int // (source, field) -> field index in its member record
 	recType                             map[string]reflect.Type
@@ -393,7 +396,6 @@ func CompileStandard(spec StandardEnvSpec, fire, clear string) (*StandardEvaluat
 		return "", false, false
 	}
 	for _, s := range srcs {
-		j.beyond = j.beyond || criteriaReadBeyond(s.src)
 		uses, src, bad := slotUses(s.src)
 		if bad != nil {
 			return nil, &CriteriaError{Field: s.field, Err: bad}
@@ -530,7 +532,9 @@ func CompileStandard(spec StandardEnvSpec, fire, clear string) (*StandardEvaluat
 	if j.fireProg, err = expression.Compile(fire, env); err != nil {
 		return nil, &CriteriaError{Field: "fire_criteria", Err: err}
 	}
+	j.fireLeft = newLeft(fire, env, criteriaRead)
 	if strings.TrimSpace(clear) != "" {
+		j.clearLeft = newLeft(clear, env, criteriaRead)
 		if j.clearProg, err = expression.Compile(clear, env); err != nil {
 			return nil, &CriteriaError{Field: "clear_criteria", Err: err}
 		}
@@ -645,11 +649,6 @@ func (j *StandardEvaluator) envType(slots []string) reflect.Type {
 // Variables are the variables the criteria read, sorted, each once (#3255).
 func (j *StandardEvaluator) Variables() []string { return slices.Clone(j.vars) }
 
-// ReadsBeyondValues reports whether the criteria read anything that can be known
-// with no value of any key (readBeyond): a member's alarm, a slot's counts, or
-// who is there.
-func (j *StandardEvaluator) ReadsBeyondValues() bool { return j.beyond }
-
 // Reads are the keys the rule reads, by slot: the dispatch index's rows.
 func (j *StandardEvaluator) Reads() []SlotRead { return slices.Clone(j.reads) }
 
@@ -667,13 +666,15 @@ func (j *StandardEvaluator) HasClear() bool { return j.clearProg != nil }
 
 // SlotMember is one slot's member as a evaluation binds it: who it is, the
 // declarations in force for it, and its current values of the keys the rule
-// reads: Values at the empty instance, Instances by instance.
+// reads: Values at the empty instance, Instances by instance. Lost is the keys
+// whose value was removed (left.go).
 type SlotMember struct {
 	Member        string
 	ExpectedInput string
 	RouteInstance string
 	Values        map[string]string
 	Instances     map[string]map[string]string
+	Lost          map[string]bool
 }
 
 // Missing names why a binding does not apply: a slot the rule reads with no
@@ -686,7 +687,8 @@ func (j *StandardEvaluator) Missing(b map[string]SlotMember) string {
 // MissingFill names why a fill does not apply: Missing for the members read
 // one at a time, a slot read whole that is empty or not active, a member of
 // a list that reports no value of a key the rule reads on it, and a system
-// key the system has no value of. Empty when the fill applies.
+// key the system has no value of. A value that was removed is not missing: the
+// rule is evaluated on what is left. Empty when the fill applies.
 func (j *StandardEvaluator) MissingFill(f Fill) string {
 	b := f.Members
 	for _, s := range j.slots {
@@ -709,6 +711,9 @@ func (j *StandardEvaluator) MissingFill(f Fill) string {
 	}
 	for _, r := range j.reads {
 		m := b[r.Slot]
+		if m.lost(r) {
+			continue
+		}
 		if r.Instanced {
 			if len(m.Instances[r.Key]) == 0 {
 				return fmt.Sprintf("slot %s's member reports no %s", r.Slot, r.Key)
@@ -734,6 +739,9 @@ func (j *StandardEvaluator) MissingFill(f Fill) string {
 				continue
 			}
 			for _, m := range st.Members {
+				if loss, lost := j.lostOnList(m, r.Key); lost && loss != listWaits {
+					continue
+				}
 				if _, ok := m.Values[r.Key]; !ok {
 					return fmt.Sprintf("slot %s's member %s reports no %s", st.Name, m.Member, r.Key)
 				}
@@ -751,7 +759,7 @@ func (j *StandardEvaluator) MissingFill(f Fill) string {
 		}
 	}
 	for _, r := range j.systemReads {
-		if _, ok := f.System[r.Key]; !ok {
+		if _, ok := f.System[r.Key]; !ok && !f.SystemLost[r.Key] {
 			return "the system reports no " + r.Key
 		}
 	}
@@ -771,11 +779,33 @@ func (j *StandardEvaluator) Decide(b map[string]SlotMember, vars map[string]floa
 
 // DecideFill is Decide over everything a fill reads (Fill). Pure.
 func (j *StandardEvaluator) DecideFill(f Fill, vars map[string]float64) (action Action, applies bool, err error) {
+	action, _, applies, err = j.DecideLeft(f, vars)
+	return action, applies, err
+}
+
+// DecideLeft is DecideFill, and whether a Clear is for want of a value that was
+// removed: the rule could not be shown to fire without it. Pure.
+func (j *StandardEvaluator) DecideLeft(f Fill, vars map[string]float64) (action Action, needed, applies bool, err error) {
 	if j.MissingFill(f) != "" {
-		return Hold, false, nil
+		return Hold, false, false, nil
 	}
+	in, err := j.input(f, vars)
+	if err != nil {
+		return Hold, false, true, err
+	}
+	if lost := j.lostReads(f); len(lost) > 0 {
+		action, needed, err = j.decideLeft(in, lost)
+		return action, needed, true, err
+	}
+	action, err = j.decide(in)
+	return action, false, true, err
+}
+
+// input is a fill as the criteria's environment. A value that was removed is left
+// at its type's zero, which nothing reads.
+func (j *StandardEvaluator) input(f Fill, vars map[string]float64) (any, error) {
 	if n := missingVariable(j.vars, vars); n != "" {
-		return Hold, true, fmt.Errorf("variable %q does not resolve to a number on this system", n)
+		return nil, fmt.Errorf("variable %q does not resolve to a number on this system", n)
 	}
 	in := reflect.New(j.top).Elem()
 	in.Field(topVar).Set(reflect.ValueOf(vars))
@@ -793,13 +823,16 @@ func (j *StandardEvaluator) DecideFill(f Fill, vars map[string]float64) (action 
 	}
 	for _, r := range j.reads {
 		m := b[r.Slot]
+		if m.lost(r) {
+			continue
+		}
 		fv := slots.Field(j.slotField[r.Slot]).Field(j.keyField[r])
 		if r.Instanced {
 			mv := reflect.MakeMapWithSize(fv.Type(), len(m.Instances[r.Key]))
 			for inst, v := range m.Instances[r.Key] {
 				ev, err := typed(j.types[r.Key], v)
 				if err != nil {
-					return Hold, true, fmt.Errorf("slot %s %s[%s]: %w", r.Slot, r.Key, inst, err)
+					return nil, fmt.Errorf("slot %s %s[%s]: %w", r.Slot, r.Key, inst, err)
 				}
 				mv.SetMapIndex(reflect.ValueOf(inst), ev)
 			}
@@ -808,7 +841,7 @@ func (j *StandardEvaluator) DecideFill(f Fill, vars map[string]float64) (action 
 		}
 		ev, err := typed(j.types[r.Key], m.Values[r.Key])
 		if err != nil {
-			return Hold, true, fmt.Errorf("slot %s %s: %w", r.Slot, r.Key, err)
+			return nil, fmt.Errorf("slot %s %s: %w", r.Slot, r.Key, err)
 		}
 		fv.Set(ev)
 	}
@@ -820,39 +853,46 @@ func (j *StandardEvaluator) DecideFill(f Fill, vars map[string]float64) (action 
 		st := f.Slots[s]
 		at := func(agg string) int { return j.aggField[[2]string{s, agg}] }
 		if err := j.setWhole(slots.Field(i), st, slotSource(s), j.listReads, s, false, at); err != nil {
-			return Hold, true, err
+			return nil, err
 		}
 	}
 	if err := j.setLists(in, f); err != nil {
-		return Hold, true, err
+		return nil, err
 	}
 	sys := in.Field(topSystem)
 	for _, r := range j.systemReads {
+		if _, ok := f.System[r.Key]; !ok {
+			continue
+		}
 		ev, err := typed(j.types[r.Key], f.System[r.Key])
 		if err != nil {
-			return Hold, true, fmt.Errorf("system %s: %w", r.Key, err)
+			return nil, fmt.Errorf("system %s: %w", r.Key, err)
 		}
 		sys.Field(j.systemField[r.Key]).Set(ev)
 	}
-	v := in.Interface()
-	fires, err := run(j.fireProg, v)
+	return in.Interface(), nil
+}
+
+// decide evaluates the criteria on a fill with every value it reads.
+func (j *StandardEvaluator) decide(in any) (Action, error) {
+	fires, err := run(j.fireProg, in)
 	if err != nil {
-		return Hold, true, err
+		return Hold, err
 	}
 	if fires {
-		return Fire, true, nil
+		return Fire, nil
 	}
 	if j.clearProg == nil {
-		return Clear, true, nil
+		return Clear, nil
 	}
-	clears, err := run(j.clearProg, v)
+	clears, err := run(j.clearProg, in)
 	if err != nil {
-		return Hold, true, err
+		return Hold, err
 	}
 	if clears {
-		return Clear, true, nil
+		return Clear, nil
 	}
-	return Hold, true, nil
+	return Hold, nil
 }
 
 // setLists sets the lists over the whole system the rule reads: members,
@@ -905,8 +945,12 @@ members:
 				continue
 			}
 			v, ok := m.Values[r.Key]
-			if !ok && skipQuiet {
+			loss, lost := j.lostOnList(m, r.Key)
+			if !ok && (skipQuiet || lost && loss == listLeavesOut) {
 				continue members
+			}
+			if lost {
+				continue
 			}
 			ev, err := typed(j.types[r.Key], v)
 			if err != nil {
