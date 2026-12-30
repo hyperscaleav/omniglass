@@ -27,12 +27,19 @@ type Phase = "in" | "leaving" | "asking" | "out";
 // a sign-out, or the start of a sign-in, until somebody has been read back.
 const USER_KEY = "og-user";
 export const NOBODY = "";
+// The sign-ins still out in any tab, with who was signed in before the first of
+// them, and the last one to end with nothing changed (startSignIn).
+const ATTEMPT_KEY = "og-attempt";
+const UNCHANGED_KEY = "og-unchanged";
+const STARTED_KEY = "og-started-as";
 
 let person: Person | null = null;
 let phase: Phase = "in";
 // How many times the session has changed under this page. A request carries the
 // turn it was sent on, so a refusal of an old session never shuts a new one out.
 let turn = 0;
+// Shut on another tab's word alone: the server has refused this page nothing.
+let onWord = false;
 let back = Promise.resolve();
 let release = () => {};
 let signingOut: Promise<boolean> | undefined;
@@ -70,8 +77,9 @@ function hold(held: boolean) {
   setSignInNeeded(held);
 }
 
-function shut() {
+function shut(word = false) {
   if (phase === "asking") return;
+  onWord = word;
   phase = "asking";
   place = depthNow();
   back = new Promise((r) => (release = r));
@@ -142,6 +150,7 @@ export async function refused(at: number): Promise<"again" | "over"> {
   if (signingOut) await signingOut;
   if (!person || phase === "out") return "over";
   if (at === turn) {
+    onWord = false;
     // They asked to sign out and were not told it worked. It had.
     if (phase === "leaving") {
       signedOut();
@@ -162,6 +171,8 @@ export function stillIn(at: number): void {
 export function signedOut(): void {
   phase = "out";
   turn++;
+  // A sign-in still out must not bring back who was here before.
+  localStorage.removeItem(ATTEMPT_KEY);
   share(NOBODY);
 }
 
@@ -196,6 +207,76 @@ export function share(id: string) {
   if (sharedUser() !== id) localStorage.setItem(USER_KEY, id);
 }
 
+// A View as or Act as, as the tab that starts it tells the others: who started
+// it, on whom, and which. It is stored before share, so a tab that hears the new
+// user can read it, whatever else is still on its way.
+export type Started = { by: string; as: string; mode: "view_as" | "act_as" };
+export const announce = (s: Started) => localStorage.setItem(STARTED_KEY, JSON.stringify(s));
+export const startedAs = () => JSON.parse(localStorage.getItem(STARTED_KEY) ?? "null") as Started | null;
+
+// startSignIn stops the other tabs before a sign-in goes out: its cookie would be
+// theirs before anybody had read whose it is. What it returns ends it. accepted:
+// the server took it, so nothing from before comes back. refused: it said no.
+// unanswered: nothing came back, so nothing changed. Once the last sign-in out
+// ends one of those two ways the tabs are put back: after a refusal they ask the
+// server who they are, after no answer they go on without it. The stored token is
+// put back as it was before the first of them, unless one none of them offered
+// has been stored since. A sign-in that never ends (its tab closed) leaves them
+// stopped.
+type Token = { read: () => string; write: (token: string) => void };
+export function startSignIn(token: Token, offered?: string): { accepted: () => void; refused: () => void; unanswered: () => void } {
+  const before = sharedUser();
+  const id = `${Date.now()}.${Math.random()}`;
+  const out = before ? { was: before, token: token.read(), tried: [], open: [] } : attempts();
+  // Whoever the tabs are next, it is not by an earlier View as or Act as.
+  localStorage.removeItem(STARTED_KEY);
+  if (out) keep({ ...out, tried: offered ? [...out.tried, offered] : out.tried, open: [...out.open, id] });
+  share(NOBODY);
+  // ended takes this one off the list, and answers what was there if it was the last.
+  const ended = () => {
+    const now = attempts();
+    if (!now?.open.includes(id)) return null;
+    const left = { ...now, open: now.open.filter((o) => o !== id) };
+    keep(left);
+    if (left.open.length || sharedUser() !== NOBODY) return null;
+    localStorage.removeItem(ATTEMPT_KEY);
+    return left;
+  };
+  // restore puts the earlier token back and the tabs' user with it. False means
+  // somebody else's token is there now, and it stays.
+  const restore = (last: Attempts) => {
+    const now = token.read();
+    // No token is what a refused one leaves; an offered one is one nobody took.
+    const ours = !now || last.tried.includes(now);
+    if (ours && now !== last.token) token.write(last.token);
+    share(last.was);
+    return ours || now === last.token;
+  };
+  return {
+    accepted: () => localStorage.removeItem(ATTEMPT_KEY),
+    refused: () => {
+      const last = ended();
+      if (last) restore(last);
+    },
+    unanswered: () => {
+      const last = ended();
+      // Over another token the tabs ask the server, and do not take our word.
+      if (last && restore(last)) localStorage.setItem(UNCHANGED_KEY, id);
+    },
+  };
+}
+type Attempts = { was: string; token: string; tried: string[]; open: string[] };
+const attempts = () => JSON.parse(localStorage.getItem(ATTEMPT_KEY) ?? "null") as Attempts | null;
+const keep = (a: Attempts) => localStorage.setItem(ATTEMPT_KEY, JSON.stringify(a));
+
+// leavingToSignIn stops the other tabs as the page leaves for single sign-on. A
+// sign-in still out must not bring them back: the cookie may be somebody else's.
+export function leavingToSignIn(): void {
+  localStorage.removeItem(ATTEMPT_KEY);
+  localStorage.removeItem(STARTED_KEY);
+  share(NOBODY);
+}
+
 // What the page does when another tab's news is that it is somebody else's
 // (fresh), or its own person's again (same). The app sets them (index.tsx).
 type Tabs = { fresh: () => void; same: () => void };
@@ -209,9 +290,9 @@ export function heed(): void {
   const id = sharedUser();
   if (!person || phase === "out" || id === null || id === person.id) return;
   if (id !== NOBODY) {
-    shut();
+    shut(true);
     tabs.fresh();
-  } else if (phase === "in") shut();
+  } else if (phase === "in") shut(true);
 }
 
 // loadFresh throws this page away. It never resolves, so nothing after it runs.
@@ -260,11 +341,15 @@ function goBackToPlace() {
 
 // watchOtherTabs follows who the other tabs say is signed in: the page stops when
 // somebody signs out in one of them, loads fresh for somebody else, and goes on for
-// the same person. A page that Back brings out of the browser's memory shut loads
+// the same person, or when a sign-in there got no answer. A page that Back brings out of the browser's memory shut loads
 // fresh. The app calls it once (index.tsx).
 export function watchOtherTabs(on: Partial<Tabs>): () => void {
   tabs = { ...alone, ...on };
   const onStorage = (e: StorageEvent) => {
+    if (e.key === UNCHANGED_KEY) {
+      if (onWord && pageHeld() && sharedUser() === person?.id) reopen();
+      return;
+    }
     if (e.key !== USER_KEY) return;
     if (pageHeld() && person && sharedUser() === person.id) tabs.same();
     else heed();

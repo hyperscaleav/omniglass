@@ -1084,6 +1084,26 @@ day, runs the primitive from the typed state the component holds with a twin of 
 path the primitive owns. The two cannot drift apart unseen: a tick that draws a different number of times fails the
 next comparison.
 
+#### Meetings started by hand
+
+A lesson often needs a meeting now, not at the calendar's next one. In a lab, a person can start a meeting in a simulated
+room, change how many people are in it, and end it, from the simulated component's drawer or with
+`omniglass component meeting` (#4301). The people counter, the video bar, the touch panel and the meeting platform
+all act it out, as they do the calendar's own. A **booked** meeting shows on the booking service too. A
+**walk-in** does not, which is how a room comes to be used with no booking.
+
+- A meeting ends by itself, after 60 minutes unless you say otherwise and 8 hours at most.
+- While it runs, the room holds no other meeting. One the calendar would have begun is not held.
+- Ending a meeting of the calendar's own works too. Only its people cannot be changed.
+- After it ends, the room takes the same few minutes to go idle as after any meeting.
+
+The server keeps these meetings in its database and hands them to every simulator on its next pull, about ten
+seconds later. A simulator lays them over the calendar it works out, so a restart of either loses nothing.
+The calendar route below lists them with the rest.
+
+Every component in the room acts a meeting out, so you need `simulation:update` for all of them, not just the one
+whose drawer you opened.
+
 #### Reading the calendar back
 
 The lab calendar is the ground truth a learner lays beside what Omniglass detected, so a lab server

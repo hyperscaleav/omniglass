@@ -924,6 +924,10 @@ collection: {
     shape: sql_table
     component_id: uuid {constraint: primary_key}
   }
+  sim_meeting: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+  }
   table_instance: {
     shape: sql_table
     endpoint_id: uuid {constraint: primary_key}

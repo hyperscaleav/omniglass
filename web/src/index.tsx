@@ -6,7 +6,8 @@ import "./app.css";
 import { setPageOverHandler, setUnauthorizedHandler } from "./api/client";
 import { dropUser, rejoin } from "./lib/auth";
 import { pageOver } from "./lib/impersonation";
-import { watchOtherTabs } from "./lib/session_gate";
+import { loadFresh, watchOtherTabs } from "./lib/session_gate";
+import { noteTyping, sayLostTyping, watchTyping } from "./lib/lost_typing";
 import App from "./App";
 import AppRoot from "./components/AppRoot";
 import { AuthGuard } from "./components/AuthGuard";
@@ -25,7 +26,15 @@ if (!root) throw new Error("missing #root element");
 setUnauthorizedHandler(dropUser);
 // A View as or Act as session that ended goes back to the person's own view.
 setPageOverHandler(pageOver);
-watchOtherTabs({ same: () => void rejoin() });
+watchTyping();
+// Somebody else's news: this page goes. It notes first what goes with it.
+watchOtherTabs({
+  fresh: () => {
+    noteTyping();
+    void loadFresh();
+  },
+  same: () => void rejoin(),
+});
 
 // ProtectedShell gates the console: AuthGuard intercepts /auth/me and redirects
 // unauthenticated callers to /login; App renders the rail + top bar around the
@@ -52,3 +61,4 @@ const Router = createRouter({
 });
 
 render(() => <Router>{(props) => <AppRoot>{props.children}</AppRoot>}</Router>, root);
+sayLostTyping();

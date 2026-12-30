@@ -43,6 +43,7 @@ export const modalSaving = () => [...holders].some((h) => h.modal && blocking(h)
 
 // Typed and not on its way to the server: what leaving would lose.
 export const losing = (u: Pick<Unsaved, "dirty" | "saving">) => u.dirty() && !u.saving?.();
+export const anyUnsaved = () => [...holders].some(losing);
 
 // How long a save may go unanswered before the person may leave it.
 export const saveWait = { ms: 10_000 };

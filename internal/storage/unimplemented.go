@@ -15,6 +15,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/settings"
 	"github.com/hyperscaleav/omniglass/internal/tail"
+	"github.com/hyperscaleav/omniglass/sim/calendar"
 	"github.com/hyperscaleav/omniglass/sim/impair"
 )
 
@@ -622,6 +623,21 @@ func (UnimplementedGateway) GetSimImpairment(context.Context, string) (impair.Im
 }
 func (UnimplementedGateway) SetSimImpairment(context.Context, string, string, impair.Impairment, ...SimAlso) (impair.Impairment, error) {
 	return impair.Impairment{}, nil
+}
+func (UnimplementedGateway) SimMeetings(context.Context, time.Duration) ([]SimMeeting, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) StartSimMeeting(context.Context, string, calendar.Room, calendar.HandMeeting) (SimMeeting, error) {
+	return SimMeeting{}, nil
+}
+func (UnimplementedGateway) SetSimMeetingAttendees(context.Context, string, calendar.Room, time.Time, int) (SimMeeting, error) {
+	return SimMeeting{}, nil
+}
+func (UnimplementedGateway) EndSimMeeting(context.Context, string, calendar.Room, time.Time) (SimMeeting, error) {
+	return SimMeeting{}, nil
+}
+func (UnimplementedGateway) ComponentsNamed(context.Context, []string) ([]string, error) {
+	return nil, nil
 }
 func (UnimplementedGateway) ComponentSimOutpost(context.Context, string) (string, error) {
 	return "", nil

@@ -835,6 +835,16 @@ func (s *Server) subscribeSim() error {
 			}
 			reply.Pushers[name] = simImpairment(imp)
 		}
+		// Every room's, not the outpost's alone: a meeting platform here reads
+		// rooms at other sites.
+		meetings, err := s.store.SimMeetings(ctx, collection.SimMeetingWindow)
+		if err != nil {
+			return // read failed; drop, the simulator re-pulls
+		}
+		for _, m := range meetings {
+			reply.Meetings = append(reply.Meetings, collection.SimMeeting{Site: m.Room.Site, Building: m.Room.Building, Room: m.Room.Room,
+				Origin: string(m.Origin), Attendees: m.Attendees, Start: m.Start, End: m.End})
+		}
 		b, err := json.Marshal(reply)
 		if err != nil {
 			return

@@ -7,6 +7,7 @@ import Drawer from "./Drawer";
 import OmnibotThought from "./OmnibotThought";
 import { StepArgs } from "./OmnibotStep";
 import CreateSecretForm from "./CreateSecretForm";
+import { holdTyped } from "../lib/lost_typing";
 import { Bot, Key, Plus, X } from "./icons";
 import {
   answer,
@@ -89,6 +90,7 @@ export default function OmnibotPanel(props: { open: boolean; onClose: () => void
   const blocks = createMemo(() => groupThoughts(state().items));
   const [conversation, setConversation] = createSignal<string>();
   const [draft, setDraft] = createSignal("");
+  onCleanup(holdTyped(() => !!draft().trim()));
   const [credential, setCredential] = createSignal(false);
   // The page the person left out of the next prompt; a new page, or a sent
   // prompt, brings the page back.
