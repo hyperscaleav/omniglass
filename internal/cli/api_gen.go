@@ -2197,6 +2197,23 @@ func generatedCommands() []*cobra.Command {
 			}())
 			parent.AddCommand(func() *cobra.Command {
 				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "correlation <name> <id>",
+						Short:   "Read why an alarm is grouped, or why it is not",
+						Long:    "For an alarm another caused: its direct cause, the correlation rule that linked the two and the relationship it went through. For an open alarm that stands alone: each correlation rule and the first thing about it that did not fit, evaluated now. A component the caller may not read is left out before the rules are asked, so a rule whose only fit is on one reads as finding no relationship. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass component alarm correlation <name> <id>",
+						Args:    pathArgs(2),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/components/%s/alarms/%s:correlation", pathSegment(args[0]), pathSegment(args[1]))
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
 					var fDedupKey string
 					var fMessage string
 					var fSeverity string
@@ -4412,6 +4429,208 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fLabel, "label", "", "A new operator-facing label")
 				cmd.Flags().StringVar(&fLabelRule, "label-rule", "", "A new label rule; an empty string clears it, so instances fall back to the nearest ancestor's rule and then the global component rule. Refused with 422 if it does not parse.")
 				cmd.Flags().StringVar(&fStem, "stem", "", "A new name prefix (lowercase letters, digits, and hyphens); an empty string CLEARS it, so this type inherits the nearest ancestor's again. A root type has no ancestor to inherit from and is refused (422).")
+				return cmd
+			}()
+			return cmd
+		}())
+		return parent
+	}())
+	roots = append(roots, func() *cobra.Command {
+		parent := &cobra.Command{
+			Use:   "correlation-rule",
+			Short: "Commands for the correlation-rule resource",
+		}
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var fCause bool
+				var fDescription string
+				var fEnabled bool
+				var fEvent string
+				var fLabel string
+				var fName string
+				var fNamespace string
+				var fRelatedEvent string
+				var fRelationship string
+				var fTimeLimit string
+				cmd := &cobra.Command{
+					Use:     "create",
+					Short:   "Create a correlation rule",
+					Long:    "Adds a rule that says one event, on a component another depends on, caused the other's. When both events opened alarms the two are grouped, and people are told about the root alone. It is off until enabled. An unknown value or protocol, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform. rule:create counts only from a grant over the whole install.",
+					Example: "  omniglass correlation-rule create --cause <bool> --event <json> --name name --related-event <json> --relationship <json> --time-limit time_limit",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/correlation-rules")
+						body := map[string]any{}
+						if cmd.Flags().Changed("cause") {
+							body["cause"] = fCause
+						}
+						if cmd.Flags().Changed("description") {
+							body["description"] = fDescription
+						}
+						if cmd.Flags().Changed("enabled") {
+							body["enabled"] = fEnabled
+						}
+						if cmd.Flags().Changed("event") {
+							body["event"] = jsonOrString(fEvent)
+						}
+						if cmd.Flags().Changed("label") {
+							body["label"] = fLabel
+						}
+						if cmd.Flags().Changed("name") {
+							body["name"] = fName
+						}
+						if cmd.Flags().Changed("namespace") {
+							body["namespace"] = fNamespace
+						}
+						if cmd.Flags().Changed("related-event") {
+							body["related_event"] = jsonOrString(fRelatedEvent)
+						}
+						if cmd.Flags().Changed("relationship") {
+							body["relationship"] = jsonOrString(fRelationship)
+						}
+						if cmd.Flags().Changed("time-limit") {
+							body["time_limit"] = fTimeLimit
+						}
+						return runAPICommand(cmd, "POST", path, body)
+					},
+				}
+				cmd.Flags().BoolVar(&fCause, "cause", false, "That the related event caused the event. Must be true")
+				_ = cmd.MarkFlagRequired("cause")
+				cmd.Flags().StringVar(&fDescription, "description", "", "What it says happened, and why")
+				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule is on (default false)")
+				cmd.Flags().StringVar(&fEvent, "event", "", "The event being explained")
+				_ = cmd.MarkFlagRequired("event")
+				cmd.Flags().StringVar(&fLabel, "label", "", "A human label")
+				cmd.Flags().StringVar(&fName, "name", "", "The rule's name (lowercase kebab)")
+				_ = cmd.MarkFlagRequired("name")
+				cmd.Flags().StringVar(&fNamespace, "namespace", "", "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows")
+				cmd.Flags().StringVar(&fRelatedEvent, "related-event", "", "The event that explains it")
+				_ = cmd.MarkFlagRequired("related-event")
+				cmd.Flags().StringVar(&fRelationship, "relationship", "", "What joins the two events' components")
+				_ = cmd.MarkFlagRequired("relationship")
+				cmd.Flags().StringVar(&fTimeLimit, "time-limit", "", "The longest time allowed between the two events, from 1m to 168h, such as 10m. An event may also be noticed up to five minutes before its cause, and never more than this")
+				_ = cmd.MarkFlagRequired("time-limit")
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
+					Use:     "delete <name>",
+					Short:   "Delete a correlation rule",
+					Long:    "Removes a rule. An alarm it linked keeps its cause and no longer names the rule. A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete on an all-scope grant. rule:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
+					Example: "  omniglass correlation-rule delete <name>",
+					Args:    pathArgs(1),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						ns0, key0, err := catalogAddress(cmd, "correlation-rules", args[0])
+						if err != nil {
+							return err
+						}
+						path := fmt.Sprintf("/api/v1/correlation-rules/%s/%s", ns0, key0)
+						return runAPICommand(cmd, "DELETE", path, nil)
+					},
+				}
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
+					Use:     "get <name>",
+					Short:   "Get a correlation rule",
+					Long:    "Returns one correlation rule by name or uuid. Gated by rule:read.",
+					Example: "  omniglass correlation-rule get <name>",
+					Args:    pathArgs(1),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						ns0, key0, err := catalogAddress(cmd, "correlation-rules", args[0])
+						if err != nil {
+							return err
+						}
+						path := fmt.Sprintf("/api/v1/correlation-rules/%s/%s", ns0, key0)
+						return runAPICommand(cmd, "GET", path, nil)
+					},
+				}
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
+					Use:     "list",
+					Short:   "List correlation rules",
+					Long:    "Lists every correlation rule, by name: which event can cause which, over what relationship, and within what time. Gated by rule:read.",
+					Example: "  omniglass correlation-rule list",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/correlation-rules")
+						return runAPICommand(cmd, "GET", path, nil)
+					},
+				}
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var fCause bool
+				var fDescription string
+				var fEnabled bool
+				var fEvent string
+				var fLabel string
+				var fRelatedEvent string
+				var fRelationship string
+				var fTimeLimit string
+				cmd := &cobra.Command{
+					Use:     "update <name>",
+					Short:   "Update a correlation rule",
+					Long:    "Patches a rule (an absent field is unchanged; event, related_event and relationship are replaced whole). It moves no open alarm at once: each is evaluated by the rules there are when it is next evaluated. A shipped (official) rule takes only enabled; anything else is a 409. Audited. Gated by rule:update on an all-scope grant. rule:update counts only from a grant over the whole install.",
+					Example: "  omniglass correlation-rule update <name>",
+					Args:    pathArgs(1),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						ns0, key0, err := catalogAddress(cmd, "correlation-rules", args[0])
+						if err != nil {
+							return err
+						}
+						path := fmt.Sprintf("/api/v1/correlation-rules/%s/%s", ns0, key0)
+						body := map[string]any{}
+						if cmd.Flags().Changed("cause") {
+							body["cause"] = fCause
+						}
+						if cmd.Flags().Changed("description") {
+							body["description"] = fDescription
+						}
+						if cmd.Flags().Changed("enabled") {
+							body["enabled"] = fEnabled
+						}
+						if cmd.Flags().Changed("event") {
+							body["event"] = jsonOrString(fEvent)
+						}
+						if cmd.Flags().Changed("label") {
+							body["label"] = fLabel
+						}
+						if cmd.Flags().Changed("related-event") {
+							body["related_event"] = jsonOrString(fRelatedEvent)
+						}
+						if cmd.Flags().Changed("relationship") {
+							body["relationship"] = jsonOrString(fRelationship)
+						}
+						if cmd.Flags().Changed("time-limit") {
+							body["time_limit"] = fTimeLimit
+						}
+						return runAPICommand(cmd, "PATCH", path, body)
+					},
+				}
+				cmd.Flags().BoolVar(&fCause, "cause", false, "That the related event caused the event. Must be true")
+				cmd.Flags().StringVar(&fDescription, "description", "", "What it says happened, and why")
+				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule is on. Switching it changes no open alarm at once")
+				cmd.Flags().StringVar(&fEvent, "event", "", "The event being explained (replaces it)")
+				cmd.Flags().StringVar(&fLabel, "label", "", "A human label (empty clears it)")
+				cmd.Flags().StringVar(&fRelatedEvent, "related-event", "", "The event that explains it (replaces it)")
+				cmd.Flags().StringVar(&fRelationship, "relationship", "", "What joins the two events' components (replaces it)")
+				cmd.Flags().StringVar(&fTimeLimit, "time-limit", "", "The longest time allowed between the two events, from 1m to 168h, such as 10m")
 				return cmd
 			}()
 			return cmd

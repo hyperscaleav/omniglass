@@ -7,7 +7,7 @@ sidebar:
 
 import SchemaTable from '../../../../components/SchemaTable.astro';
 import SeededSet from '../../../../components/SeededSet.astro';
-import AlarmCauses from '../../../../components/AlarmCauses.astro';
+import CorrelationRules from '../../../../components/CorrelationRules.astro';
 import NotificationFacts from '../../../../components/NotificationFacts.astro';
 import NotificationEnvelope from '../../../../components/NotificationEnvelope.astro';
 
@@ -780,29 +780,37 @@ When a component fails, what depends on it alarms too. Omniglass shows that as o
 (#2895, [ADR-2895](/developer/architecture/decisions/adr-2895/)): the first alarm is the **root alarm**,
 and each alarm it caused is a **caused alarm**, linked to it. People are told about the root alone.
 
-An alarm says another one caused it only where that cause is defined
-([ADR-3737](/developer/architecture/decisions/adr-3737/)). A cause names three things: the value the first
-alarm's rule reads, what the
+An alarm says another one caused it only where a **correlation rule** says it can
+([ADR-3737](/developer/architecture/decisions/adr-3737/),
+[ADR-4174](/developer/architecture/decisions/adr-4174/)). A rule names two events, the one being explained
+and the related event that explains it. Each is named by the value its alarm's rule reads. The rule also names the
 [connection or host link](/concepts/fleet/core-entities/#connections-and-hosts-what-a-component-needs)
-between them carries, and the value the second alarm's rule reads. These are the causes Omniglass knows:
+between their two components, by what it carries, and the longest time between the two
+events. These rules ship:
 
-<AlarmCauses />
+<CorrelationRules />
 
-Anything not in this table stands alone: it has a line of its own, and people are told. A worn lamp on a
+An admin can switch any of them off, and the choice survives an upgrade. An admin can also add rules
+([correlation rules](/admin-guide/automation/rules/#correlation-rules)). One list serves the whole
+platform: a rule is not bound to a product or a component.
+
+Anything no rule covers stands alone: it has a line of its own, and people are told. A worn lamp on a
 display behind a dead switch is still a worn lamp. An alarm raised by hand stands alone too, since no
 rule says what it is about.
 
-- **The root is the nearest upstream that stopped answering.** Its alarm must be at a
-  [severity level](#severity-a-catalog-of-named-levels) that takes its component out, and its rule must read
-  `endpoint-reachable`: a switch that runs hot explains nothing behind it, however severe its alarm.
-  Among several at one distance the earliest wins. An upstream whose alarm is itself caused passes its
+- **The root is the nearest upstream that a rule fits.** The shipped `upstream-down` and `source-down` ask for one
+  that stopped answering: its alarm must be at a [severity level](#severity-a-catalog-of-named-levels) that takes its
+  component out, and its rule must read `endpoint-reachable`. So with the shipped rules a switch that runs hot explains
+  nothing behind it, however severe its alarm. A rule of your own names its own related event and effect.
+  Among several at one distance, one that opened more than five minutes before the others wins. Closer than
+  that, a component that stopped answering wins over a port. An upstream whose alarm is itself caused passes its
   own root on, so when a PDU takes down a switch and the switch takes down a display, both alarms name
-  the PDU's. The keys are the shipped ones: a rule on a key of your own with the same name is not a
-  defined cause.
+  the PDU's. A shipped rule speaks of the shipped keys: an alarm on a key of your own with the same name is
+  not one it covers.
 - **A port speaks for what is plugged into it.** On a network link that names a port, an open alarm on
-  the switch about that port explains the component plugged into it, and no other. Only a rule on the
-  port's `link-state` speaks for a port
-  (a warning on a port's error counter roots nothing), and one ships: **`port-link-down`** fires when
+  the switch about that port explains the component plugged into it, and no other. The shipped
+  `switch-port-down` listens to a port's `link-state` alone
+  (a warning on a port's error counter roots nothing), and one event rule on it ships: **`port-link-down`** fires when
   a port a network link names reads `down` for 15 s, raising one `average` alarm on the switch
   about that port: a dark port is the switch's problem, so the switch reads degraded, not out. An
   alarm about a port explains that port's dependents alone, whatever its level, and the queue lists
@@ -817,17 +825,26 @@ rule says what it is about.
   match is exact: a connection's port must be spelled as the switch names it (`ge2`, its `ifName`), the
   spelling a discovery proposal carries.
 - **It is checked when the alarm opens, and when an outage opens above it.** When an alarm that can cause
-  others opens, every open alarm below it that it could have caused is checked again. A root already
-  named is kept, except that a chain flattens to its new root. The graph is read as
+  others opens, every open alarm below it that it could have caused is checked again. One already
+  under another root is checked too, as if the new outage had opened first, so the order they open in does not
+  change the answer. The graph is read as
   declared and accepted; two alarms being open at once is never enough.
 - **An alarm follows the one above it to a new root.** An outage skips an alarm that other work is busy
   with, and that alarm can get its root a moment later, as its message comes up to be sent. The open
   alarms still under it are then checked on the next rule sweep, a few seconds later, and name the same
   root. An alarm that is still being opened below it at that moment is found by a later sweep, too. Nobody is told again because an alarm moved from one root to another.
+- **An old outage explains nothing new.** An alarm that opens longer after an outage than the rule's
+  `time_limit` stands alone, and people are told. A display with two power supplies that fails a month after
+  one power strip died failed for another reason. In a chain the strictest limit on the way counts.
+- **A component with no alarm of its own passes the cause on.** A power strip nobody can monitor says nothing
+  when it loses power. The display behind it is still grouped under what fed the strip.
+- **When the rules cannot be asked, nothing is linked.** If the check fails or takes more than five
+  seconds, the alarm stands alone and people are told. The server logs a warning.
 - **An alarm that opened long before the outage is not caused by it.** A display can be noticed a minute
-  before the switch that took it down, so an alarm may open up to five minutes before its root. One
-  that opened earlier had already failed for another reason, and stands alone. The time is compared
-  with the root the alarm would name, not with a step on the way there, so no alarm is ever shown under
+  before the switch that took it down, so an alarm may open up to five minutes before its root. It may not open longer before its direct cause
+  than the rule's time limit, when that is shorter. One
+  that opened earlier had already failed for another reason, and stands alone. The five minutes are compared
+  with the root the alarm would name, not only with a step on the way there, so no alarm is ever shown under
   one that opened more than five minutes after it. If a switch's alarm moves under a PDU's that opened
   too late for a display under that switch, the display's alarm stands alone and people are told. A
   switch that comes back and fails again is a new outage: a display that never recovered from the first
@@ -839,8 +856,8 @@ rule says what it is about.
   failing members' alarms were all caused by an outside outage is caused by it, and one with a member that
   failed on its own, or under a root inside the system, names the earliest such root instead. It is
   rooted again whenever its failing members change. The alarm of a system rule that fires on what a service lists
-  is not: a member's alarm is never why the service dropped the system. Among the alarms one step offers,
-  the earliest opened is the root. Rules are evaluated in rounds, and a round roots the alarms it
+  is not: a member's alarm is never why the service dropped the system. Among the alarms offered to a
+  system alarm, the earliest opened is the root. How a component's root is picked is above. Rules are evaluated in rounds, and a round roots the alarms it
   raised together, in the order it raised them: when a PDU, the switch it powers and a display
   behind the switch all go down in one round, the switch's alarm and the display's both name the
   PDU's, as they would had they opened one after another. An alarm that clears in the same round
@@ -882,6 +899,15 @@ rule says what it is about.
   own alarm's component scope, so its reason is neutral ("caused by an upstream outage") and
   its `root_alarm` is resolved through the alarm when it is read, named in full only to a reader who may
   open the root's component.
+- **An alarm says how it was linked.** Every alarm read carries `cause`: the alarm that caused it
+  directly, the rule that linked the two, and the relationship from its own component (what the
+  connection carries and the port it comes from). A reader who may not open the cause's component sees its name
+  and label, and not the rule. `GET /components/{name}/alarms/{id}:correlation` answers
+  why an alarm is grouped. For one that stands alone it names each rule and the first thing that did not fit:
+  the rule is `off`, the alarm is about another `event`, no such `relationship` is there, no
+  `related_event` is open, its `alarm_effect` is too mild, it is not the `same_port`, the `time_limit` has
+  passed, or the link would be a `loop`. It is evaluated from what you may open: a component you may not open is left out
+  before the rules are asked.
 - **Alarm reads carry it.** Every alarm read (a component's, a system's, the fleet queue, the API, the
   CLI) carries `caused` and `root_alarm` (its id, component and label, message and times). A reader who
   cannot open the root's component sees that component's name and label (`component`,
@@ -895,6 +921,11 @@ rule says what it is about.
 A planned disruption (a reboot, an outlet cycle) raises no alarm while its hold stands, the
 `port-link-down` alarm of the switch port its device is plugged into included,
 so it never roots one: correlation is for the outages nobody planned.
+
+A rule says what can cause what. The rest is the same for every rule and is not one: walking from one
+component to the next, passing through a component with no alarm, never going in a loop, choosing
+between several causes, naming one root for a chain, moving to a new root when the old one clears,
+and holding alarms back during a planned reboot.
 
 ## Namespacing
 
@@ -1098,7 +1129,9 @@ with the targets it sends to and its opt-outs, and the `notification` delivery r
 
 ## Limits today
 
-- **You cannot add a cause of your own.** Only the [causes in the table](#a-parents-outage-explains-its-dependents-alarms) group alarms. Tracked in [#3736](https://github.com/hyperscaleav/omniglass/issues/3736).
-- **A second way up is not weighed.** A display with two power supplies is grouped under one failed PDU even when the other still feeds it, and a display is grouped under a failed core switch even when the switch between them still answers. Tracked in [#3638](https://github.com/hyperscaleav/omniglass/issues/3638).
+- **A correlation rule reads two alarms and a dependency.** It has no condition of its own ([#4197](https://github.com/hyperscaleav/omniglass/issues/4197)), it cannot name an event that no value stands behind or only show two alarms as related ([#4198](https://github.com/hyperscaleav/omniglass/issues/4198)), and it cannot look at what depends on a component ([#4166](https://github.com/hyperscaleav/omniglass/issues/4166)).
+- **A check that failed is not tried again for the alarms below.** When the rules cannot be asked as an outage opens, the alarms already open below it stay on their own. Tracked in [#4413](https://github.com/hyperscaleav/omniglass/issues/4413).
+- **Nothing shows what a correlation rule would do before you switch it on or off.** So a switch moves no open alarm. One already grouped by a rule you switch off or delete stays grouped, and people are not told about it, until its cause clears or something else has it checked. Tracked in [#4197](https://github.com/hyperscaleav/omniglass/issues/4197).
+- **A second way up is not weighed.** A display with two power supplies is grouped under a PDU that failed in the last ten minutes even when the other still feeds it, and a display is grouped under a failed core switch even when the switch between them still answers. Tracked in [#3638](https://github.com/hyperscaleav/omniglass/issues/3638).
 - **No flows or lineage guard.** An action rule runs one `notify` step. There are no multi-step flows (notify, wait, re-check, escalate), no action runs a command, and there is no lineage guard that would suppress an action whose own command caused the event it reacts to. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344).
 - **No action-level grouping.** Each alarm dispatches its own notification: alarms that share an owner, a tag or a correlation are not coalesced into one ticket (an alarm caused by an upstream outage is suppressed, not merged), and notifications are not rolled up by location. Tracked in [#1345](https://github.com/hyperscaleav/omniglass/issues/1345).

@@ -1694,6 +1694,19 @@ type Gateway interface {
 	ReleaseLinkRecheck(ctx context.Context, linkID string, claim time.Time) error
 	AcceptLinkRefresh(ctx context.Context, linkID string, claim time.Time, rotated string, grace time.Duration, groups *IdPGroups) error
 	RevokeLink(ctx context.Context, linkID string, claim time.Time, reason string) (int, error)
+	// The correlation rules (#4174): which alarm can cause which. Reads are open
+	// like a catalog's; a write needs an all-scope grant, and a shipped rule takes
+	// only its enabled switch. UpsertCorrelationRule is the boot seed's.
+	// ExplainAlarm reads one alarm of a component and, when it is open and
+	// nothing causes it, what each correlation rule says of it, evaluated from what
+	// read admits alone.
+	ExplainAlarm(ctx context.Context, componentID, alarmID string, read scope.Set) (*Alarm, []CorrelationVerdict, error)
+	ListCorrelationRules(ctx context.Context) ([]CorrelationRule, error)
+	GetCorrelationRule(ctx context.Context, ref string) (*CorrelationRule, error)
+	CreateCorrelationRule(ctx context.Context, actorID string, spec CorrelationRuleSpec, create scope.Set) (*CorrelationRule, error)
+	UpsertCorrelationRule(ctx context.Context, spec CorrelationRuleSpec) error
+	UpdateCorrelationRule(ctx context.Context, actorID, ref string, patch CorrelationRulePatch, action scope.Set) (*CorrelationRule, error)
+	DeleteCorrelationRule(ctx context.Context, actorID, ref string, action scope.Set) error
 	// The action rule (#618): reads catalog-shaped, writes all-scope.
 	ListActionRules(ctx context.Context) ([]ActionRule, error)
 	// UpsertNotificationTarget and UpsertActionRule install the shipped
@@ -1775,6 +1788,12 @@ type PG struct {
 	// slotOverrideRead, set only by a test, runs after a slot override write
 	// reads the row it will replace.
 	slotOverrideRead func()
+	// correlation is the correlation rules that are on, kept between rounds
+	// (ruleSet, #4174). correlationWait, set only by a test, takes the place of
+	// the correlationWait default while it is not zero.
+	correlation     atomic.Pointer[ruleSet]
+	correlationWait atomic.Int64
+
 	// evaluationWait, set only by a test, takes the place of the
 	// evaluationWait default while it is not zero. It is atomic since the
 	// filling in reads it from its own goroutine.
