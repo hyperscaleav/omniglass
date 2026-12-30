@@ -3,7 +3,8 @@
 // under it each value and its share. How many times it was taken and when it
 // was last held are on the value's hover, and said to a screen reader. A value
 // held under 1% of the time is not listed: its slice is kept wide enough to
-// see, and the bar names every value on its hover, focus and tap.
+// see, and the bar names every value on its hover, focus and tap. More than a
+// few such values share one hatched slice, so the others keep their room.
 import { For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import KeyedFor from "../KeyedFor";
@@ -11,7 +12,7 @@ import StateStrip from "../StateStrip";
 import Tooltip from "../ui/Tooltip";
 import { rel } from "../../lib/format";
 import { distribution, type PropertyRow, type PropertyViewModel, type Share } from "../../lib/property_series";
-import { stateTone } from "../../lib/state_palette";
+import { BUSY_TONE, stateTone } from "../../lib/state_palette";
 import type { NoOptions } from "../../lib/widget_options";
 import PropertyRows, { type RowExtras } from "./PropertyRows";
 import PropertyWidget, { type PropertyWords } from "./PropertyWidget";
@@ -35,6 +36,7 @@ export default function PropertyDistribution(props: WidgetProps<NoOptions>): JSX
 }
 
 const brief = (share: number) => share < 0.01;
+const BRIEF_SLICES = 8;
 // Never 100% beside another value, nor 0% for one that was held.
 const percent = (share: number) => (brief(share) ? "under 1%" : share < 1 && share >= 0.995 ? ">99%" : `${Math.round(share * 100)}%`);
 // The words of a hover, kept in the text too for a screen reader, which hears
@@ -56,7 +58,14 @@ function Row(props: { row: PropertyRow; view: PropertyViewModel; words: Property
   const last = (s: Share) =>
     s.last >= props.view.until ? "now" : `last ${rel(new Date(s.last).toISOString(), props.view.until)}`;
   const said = () => shares().map((s) => `${s.value} ${percent(s.share)}, ${times(s.times)}, ${last(s)}`);
-  const slice = (v: string) => (brief(shares().find((s) => s.value === v)?.share ?? 1) ? `${tone(v)} min-w-2` : tone(v));
+  const bar = () => {
+    const all = shares().map((s) => ({ value: s.value, weight: s.share, tone: brief(s.share) ? `${tone(s.value)} min-w-2` : tone(s.value) }));
+    const short = shares().filter((s) => brief(s.share));
+    if (short.length <= BRIEF_SLICES) return all;
+    const rest = { value: "", weight: short.reduce((n, s) => n + s.share, 0), tone: `${BUSY_TONE} min-w-2` };
+    return [...all.filter((_, i) => !brief(shares()[i].share)), rest];
+  };
+  const slice = (v: string) => bar().find((s) => s.value === v)?.tone ?? "";
   return (
     <li data-testid="property-row" class="flex min-w-0 flex-col gap-1 py-1.5 text-sm">
       <div class="flex items-center gap-x-3">
@@ -66,7 +75,7 @@ function Row(props: { row: PropertyRow; view: PropertyViewModel; words: Property
       </div>
       <Show when={shares().length} fallback={<span class="text-xs text-faint">No values</span>}>
         <Tooltip as="div" tabIndex={0} role="img" aria-label={said().join("; ")} content={<For each={said()}>{(line) => <span class="block">{line}</span>}</For>}>
-          <StateStrip segments={shares().map((s) => ({ value: s.value, weight: s.share }))} tone={slice} track="gap-px rounded-sm bg-base-content/10" height="h-3" />
+          <StateStrip segments={bar()} tone={slice} track="gap-px rounded-sm bg-base-content/10" height="h-3" />
         </Tooltip>
         <ul class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-0.5 text-xs">
           <KeyedFor each={shares().filter((s) => !brief(s.share))} by={(s) => s.value}>

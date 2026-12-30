@@ -121,6 +121,21 @@ describe("PropertyDistribution", () => {
     await waitFor(() => expect(screen.getByRole("tooltip").textContent).toContain("usbc under 1%, 1 time, last 3m ago"));
   });
 
+  // Each widened slice takes room from the rest, so many of them share one.
+  it("folds many values under 1% into one slice, so the long ones keep their room", async () => {
+    const points = Array.from({ length: 20 }, (_, i) => ({ ts: at(-200 + i / 20), value: `v${i}` }));
+    const s = widgetServer(() =>
+      result({ metric: undefined, property: [{ entity: AMP, key: "input", instance: "", carried_in: "hdmi1", points: [...points, { ts: at(-199), value: "hdmi1" }] }] }),
+    );
+    const r = render(() => <PropertyDistribution binding={binding} options={{}} hub={s.hub} />);
+    await waitFor(() => expect(r.getAllByTestId("property-row")).toHaveLength(2));
+    const bar = within(r.getAllByTestId("property-row")[0]).getByRole("img");
+    const slices = [...bar.querySelectorAll(".og-statestrip > div > div > div")];
+    expect(slices).toHaveLength(2);
+    expect(slices.filter((el) => el.classList.contains("min-w-2"))).toHaveLength(1);
+    expect(bar.getAttribute("aria-label")).toContain("v19 under 1%");
+  });
+
   it("says now only for a range that reaches the present", async () => {
     // The server answers for the range asked, and says what time it is.
     const s = widgetServer(() => ({ ...history(), to: at(-100), now: at(0) }));
