@@ -1,4 +1,4 @@
-import type { Endpoint } from "./endpoints";
+import { SECRET_STATE, type Endpoint } from "./endpoints";
 import { emitKey, type DriverSpec } from "./drivers";
 import type { EffectiveMetric } from "./component_metrics";
 import type { EffectiveProperty } from "./component_properties";
@@ -27,16 +27,21 @@ export type EndpointField = (typeof ENDPOINT_FIELDS)[number];
 
 export type Provenance = "set on this endpoint" | "driver default" | "derived from inputs" | "not set";
 
-export type InputRow = { name: string; value?: string; provenance: Provenance; secret: boolean; secretType?: string; required: boolean };
+export type InputRow = { name: string; value?: string; provenance: Provenance; secret: boolean; secretType?: string; secretState?: string; required: boolean };
 
 // inputRows is every input the driver declares, in its order, with where the
 // value came from: given on this endpoint, the driver's own default standing
 // in, or not set. An input the driver no longer declares but the endpoint still
-// holds is kept (it is still what the endpoint runs with).
+// holds is kept (it is still what the endpoint runs with). A secret the endpoint
+// holds but cannot use keeps its name, with secretState saying why.
 export function inputRows(ep: Endpoint, spec: DriverSpec | undefined): InputRow[] {
   if (!ep.driver) return [];
   const given = ep.inputs ?? {};
   const rows: InputRow[] = (spec?.inputs ?? []).map((d) => {
+    const held = ep.secrets?.find((s) => s.input === d.name);
+    if (held && held.state !== "ready") {
+      return { name: d.name, value: held.name, provenance: "set on this endpoint", secret: true, secretType: d.secret_type, secretState: SECRET_STATE[held.state], required: !!d.required };
+    }
     const v = given[d.name];
     const has = v !== undefined && v !== "";
     const isDefault = has && d.default !== undefined && d.default !== "" && v === d.default;
@@ -56,12 +61,12 @@ export function inputRows(ep: Endpoint, spec: DriverSpec | undefined): InputRow[
   return rows;
 }
 
-// boundSecrets are the secrets the endpoint authenticates with: the NAME of
-// each (the reference a secret input holds), never a value.
-export function boundSecrets(rows: InputRow[]): { input: string; secret: string; type?: string }[] {
+// boundSecrets are the secrets the endpoint holds: the NAME of each, never a
+// value, and the state of one it cannot use. A deleted secret has no name.
+export function boundSecrets(rows: InputRow[]): { input: string; secret: string; type?: string; state?: string }[] {
   return rows
-    .filter((r) => r.secret && r.value)
-    .map((r) => ({ input: r.name, secret: r.value!, ...(r.secretType ? { type: r.secretType } : {}) }));
+    .filter((r) => r.secret && (r.value || r.secretState))
+    .map((r) => ({ input: r.name, secret: r.value ?? "", ...(r.secretType ? { type: r.secretType } : {}), ...(r.secretState ? { state: r.secretState } : {}) }));
 }
 
 export type ParamRow = { name: string; value: string; provenance: Provenance };

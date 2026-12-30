@@ -55,6 +55,8 @@ const iso = (secondsAgo: number) => ago(secondsAgo * 1000);
 // What a test changes about the world: the viewer, the component row, the
 // reads under the page. Anything else is a route in `over`.
 type World = {
+  memberships?: unknown;
+  systems?: unknown[];
   actions?: string[];
   me?: Me;
   view?: FleetView;
@@ -89,7 +91,7 @@ function world(w: World = {}): Table {
     "/location-types": { location_types: [] },
     "/tags": { tags: [] },
     "/systems/{name}/slots": { slots: [{ name: "conf-bar", label: "Conferencing Bar", assigned_to: ["videobar-1"] }] },
-    "/components/{name}/memberships": { memberships: [{ component: "videobar-1", system: "boardroom", system_id: SID, primary: true, system_count: 1 }] },
+    "/components/{name}/memberships": w.memberships ?? { memberships: [{ component: "videobar-1", system: "boardroom", system_id: SID, primary: true, system_count: 1 }] },
     "/components/{name}/reachability": w.reach ?? { component: "videobar-1", endpoints: [] },
     "/components/{name}/alarms": {
       alarms: [{ id: "al-1", component: "videobar-1", component_id: CID, severity: "high", message: "No route to host", raised_at: iso(9600), active: true, acknowledged: false, raised_by_rule: "icmp-unreachable" }],
@@ -117,7 +119,7 @@ function world(w: World = {}): Table {
     "/standards": { standards: [] },
     "/component-types": { component_types: [] },
     "/transports": { transports: [] },
-    "/systems": { systems: [] },
+    "/systems": { systems: w.systems ?? [] },
     "/auth/status": { setup_complete: true },
     "/auth/me/notifications": { notifications: [], unread: 0 },
     "/views:watch": idleWatch,
@@ -362,6 +364,26 @@ describe("a failed read in a blade", () => {
     const blade = await screen.findByRole("dialog");
     expect(await within(blade).findByRole("button", { name: "Retry" })).toBeTruthy();
     expect(within(blade).queryByText(/can't open this component/)).toBeNull();
+  });
+});
+
+describe("a fleet view that could not load, in a blade (#4398)", () => {
+  const down = () => reply({ title: "Internal Server Error", status: 500, detail: "the database is down" }, 500);
+
+  it("shows why on a component, and says None for nothing it could not read", async () => {
+    await mountBlade("/web/explore", { over: { "/views/fleet": down } });
+    const blade = await screen.findByRole("dialog");
+    expect(await within(blade).findByText(/the database is down/)).toBeTruthy();
+    expect(within(blade).getByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(blade.textContent).not.toContain("None");
+  });
+
+  it("shows why on a system too", async () => {
+    const { controller, server } = await mountBlade("/web/explore", { over: { "/views/fleet": down, "/systems/{name}/slots": { slots: [] } } });
+    controller().push({ kind: "system", id: uuidFor("any-system") });
+    await server.settle();
+    const open = screen.getAllByRole("dialog");
+    expect(open[open.length - 1].textContent).toContain("the database is down");
   });
 });
 
@@ -1368,4 +1390,62 @@ describe("the Ports card", () => {
       vi.useRealTimers();
     }
   });
+});
+
+// #4398: only the server's refusal hides a component's systems.
+describe("a component whose systems could not be read", () => {
+  const fail = (status: number) => () => reply({ status, title: "x", detail: "the database is down" }, status);
+
+  it("does not call them hidden, says why, and Retry reads them", async () => {
+    const { server } = await mountPage(undefined, { component: { system_count: 1 }, memberships: fail(500) });
+    expect(document.body.textContent).not.toContain("Hidden from you");
+    expect(document.body.textContent).toContain("Could not load its systems: the database is down");
+    server.set("/components/{name}/memberships", world()["/components/{name}/memberships"]);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await server.settle();
+    expect(screen.getAllByTestId("strip-system")).toHaveLength(1);
+  });
+
+  it("calls them hidden when the server refuses", async () => {
+    await mountPage(undefined, { component: { system_count: 1 }, memberships: fail(403) });
+    expect(screen.getByTestId("strip-none").textContent).toBe("Hidden from you");
+  });
+
+  // The strip above says the same sentence, so these look at the field's own.
+  const field = () => screen.getByRole("dialog").textContent!.split("Memberships")[1] ?? "";
+  const writable = [{ id: SID, name: "boardroom", actions: ["update"] }];
+
+  it("does not offer to edit them, or say it is in none", async () => {
+    const r = await mountBlade("/web/explore?tab=configure", { memberships: fail(500), systems: writable });
+    const blade = within(screen.getByRole("dialog"));
+    fireEvent.click(blade.getByRole("tab", { name: "Configure" }));
+    fireEvent.click(await blade.findByRole("button", { name: "Edit" }));
+    await r.server.settle();
+    expect(field()).toContain("Could not load its systems");
+    expect(field()).not.toContain("In no system");
+  });
+
+  it.each([403, 404])("calls them hidden in the field too on a %i, with no Retry", async (status) => {
+    const r = await mountBlade("/web/explore?tab=configure", { component: { system_count: 1 }, memberships: fail(status), systems: writable });
+    const blade = within(screen.getByRole("dialog"));
+    fireEvent.click(blade.getByRole("tab", { name: "Configure" }));
+    await waitFor(() => expect(field()).toMatch(/^Hidden from you/));
+    fireEvent.click(await blade.findByRole("button", { name: "Edit" }));
+    await r.server.settle();
+    expect(field()).toMatch(/^Hidden from you/);
+    expect(screen.getByRole("dialog").textContent).not.toContain("Could not load its systems");
+  });
+
+  it("does not show a bare dash for them while they are being read", async () => {
+    await mountBlade("/web/explore?tab=configure", { memberships: () => new Promise<never>(() => {}) });
+    const blade = within(screen.getByRole("dialog"));
+    fireEvent.click(blade.getByRole("tab", { name: "Configure" }));
+    await waitFor(() => expect(field()).toMatch(/^Loading…/));
+  });
+
+  it("does not say it has no location when that would come from a system", async () => {
+    await mountPage(undefined, { component: { location_id: undefined, system_count: 1 }, memberships: fail(500) });
+    expect(screen.queryByTestId("location-card")).toBeNull();
+  });
+
 });

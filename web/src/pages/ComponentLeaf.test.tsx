@@ -10,6 +10,7 @@ import { type Me } from "../lib/auth";
 import { type Command } from "../lib/commands";
 import { uuidFor } from "../lib/testids";
 import { SEEDED_LEVELS } from "../lib/testseverity";
+import { componentsQuery } from "../lib/components";
 import { serve, reply, type Table, type Req } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 import { idleWatch } from "../testing/idle_watch";
@@ -170,6 +171,26 @@ afterEach(cleanup);
 describe("the component leaf", () => {
   // The Timeline view (#2425, #3096): the overlay alone, under the page's one
   // time range.
+  it("says once that the components could not load again, and keeps the page (#4398)", async () => {
+    const { server } = await mount();
+    server.set("/components", () => reply({ title: "Internal Server Error", status: 500, detail: "the database is down" }, 500));
+    await revalidated(componentsQuery.key);
+    await server.settle();
+    expect(screen.getAllByText(/the database is down/)).toHaveLength(1);
+    expect(screen.getByTestId("component-detail")).toBeTruthy();
+  });
+
+  it("says once that the server is down (#4398)", async () => {
+    const { server } = await mount();
+    const down = () => reply({ title: "Internal Server Error", status: 500, detail: "the database is down" }, 500);
+    server.set("/components", down);
+    server.set("/views/fleet", down);
+    await revalidated();
+    await server.settle();
+    expect(screen.getAllByText(/the database is down/)).toHaveLength(1);
+    expect(screen.getByTestId("component-detail")).toBeTruthy();
+  });
+
   it("offers a Timeline view with the time range and the overlay", async () => {
     await mount(`/web/components/${uuidFor("cf-c-bar")}?tab=timeline`);
     expect(screen.getByRole("tab", { name: "Timeline" })).toBeTruthy();

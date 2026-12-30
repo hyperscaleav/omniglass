@@ -1,3 +1,4 @@
+import { isRefusal } from "../api/client";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { useSearchParams } from "@solidjs/router";
 import { keyPrefix, revalidated, useRead, useReads } from "../lib/read";
@@ -35,6 +36,7 @@ import SessionPill from "./SessionPill";
 import SessionNotice from "./SessionNotice";
 import PollTest from "./PollTest";
 import TelemetryTab from "./TelemetryTab";
+import LoadFailed from "./LoadFailed";
 import EffectiveRules from "./EffectiveRules";
 import { COMPONENT_INSTANCES_PREFIX, removeInstance } from "../lib/component_instances";
 import { useBlades } from "../lib/blades";
@@ -348,18 +350,24 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   });
   // A blade has no gate of its own above it: the body says pending and miss.
   const pending = () => view.isPending || components.isPending;
-  // The memberships read names every system; when it is refused, the
-  // component's own count still says it is in some.
-  const stripRefused = () => (memberships.error ? (component()?.system_count ?? 0) : 0);
+  // The fleet view failed with nothing loaded. On a page the page says so and
+  // this body is not drawn; a blade has only this body to say it.
+  const viewLost = () => !!view.error && view.data === undefined;
+  // The memberships read names every system; when the server refuses it, the
+  // component's own count still says it is in some. Any other loss is said.
+  const refusal = () => isRefusal(memberships.error);
+  const stripRefused = () => (refusal() ? (component()?.system_count ?? 0) : 0);
+  const systemsLost = () => !!memberships.error && memberships.data === undefined && !refusal();
 
   return (
     <DetailGate
       noun="component"
       missing={!pending() && !component() && !components.isFetching && !components.error}
       pending={pending()}
-      error={components.error && !component() ? describeError(components.error) : null}
-      retrying={components.isFetching}
-      onRetry={() => { void components.refetch(); }}
+      error={components.error ? describeError(components.error) : viewLost() ? describeError(view.error) : null}
+      loaded={!!component()}
+      retrying={components.isFetching || view.isFetching}
+      onRetry={() => { void components.refetch(); if (viewLost()) void view.refetch(); }}
     >
       <div data-testid="component-detail" data-host={props.host} class="@container flex flex-col gap-3">
         {/* The systems it is part of, then where it is: both cards always show,
@@ -367,8 +375,16 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
             every time. A blade has no breadcrumb, so its location
             strip says where the location sits. A plain click on a system
             opens it over this view. */}
-        <SystemsStrip systems={stripSystems()} refused={stripRefused()} loading={view.isPending || memberships.isPending} onOpen={(id) => blades.push({ kind: "system", id })} />
-        <LocationCard steps={steps()} locationId={locationId() ?? undefined} provenance={provenance()} path={props.host === "blade"} />
+        {/* Both are read off the fleet view: unread is not None (#4398). */}
+        <Show when={!viewLost()}>
+          <Show when={!systemsLost()} fallback={<LoadFailed what="its systems" error={memberships.error} retrying={memberships.isFetching} onRetry={() => void memberships.refetch()} />}>
+            <SystemsStrip systems={stripSystems()} refused={stripRefused()} loading={view.isPending || memberships.isPending} onOpen={(id) => blades.push({ kind: "system", id })} />
+          </Show>
+          {/* With no location of its own it takes a system's: unread is not None. */}
+          <Show when={steps().length > 0 || !systemsLost()}>
+            <LocationCard steps={steps()} locationId={locationId() ?? undefined} provenance={provenance()} path={props.host === "blade"} />
+          </Show>
+        </Show>
           <section data-testid="component-card" class="card overflow-hidden border border-base-300 bg-base-200 p-0">
             {/* Health and facts, the header every detail view opens with. What
                 is wrong, since when and what caused it are the Alarms card's
@@ -430,6 +446,9 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 componentId={component()?.id ?? id()}
                 host={props.host}
                 probes={probes()}
+                probesPending={reach.isPending}
+                probesError={reach.data === undefined ? reach.error : undefined}
+                onRetryProbes={() => void reach.refetch()}
                 drivers={driverIds()}
                 reporter={component() ? entityLabel(component()!) : "the component"}
                 canRemove={canUpdate()}

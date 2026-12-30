@@ -73,7 +73,9 @@ export default function ComponentLeaf() {
       .map((x) => ({ ...x, location: view.data ? pathText(componentPath(view.data, x, undefined)) : undefined })),
   );
   const missing = () => !!(view.data && components.data) && !component() && !ambiguous();
-  const failure = () => view.error ?? components.error;
+  // With the component on screen, its own body reports a failed components
+  // read, so the page says nothing more: one banner for one outage (#4398).
+  const failure = () => (component() && components.error ? undefined : (view.error ?? components.error));
 
   return (
     <BladesContext value={blades}>
@@ -89,6 +91,7 @@ export default function ComponentLeaf() {
         }
         pending={view.isPending || components.isPending}
         error={failure() ? describeError(failure()) : null}
+        loaded={!!view.data && !!components.data}
         retrying={view.isFetching || components.isFetching}
         onRetry={() => { void view.refetch(); void components.refetch(); }}
       >

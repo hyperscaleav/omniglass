@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Show, createSignal, flush } from "solid-js";
 import { query, revalidate } from "@solidjs/router";
 import { render, screen, waitFor } from "../testing/render";
+import { liveRead } from "./live";
 import { keyPrefix, readDefaults, revalidated, retryDelay, setRead, useRead, useReads } from "./read";
 import { freezeClock } from "../testing/clock";
 
@@ -436,5 +437,46 @@ describe("setRead", () => {
   describe("on a clock that stands still", () => {
     freezeClock();
     it("shows the set answer at once, then the server's", () => written("sr2"));
+  });
+});
+
+// A failed live read ends its stream, so reading its key again has to start a
+// new one (#4398): without that the retry, and a Retry button, ask nothing.
+describe("useRead, a live read that failed", () => {
+  function liveSource(name: string, fail: number) {
+    const s = { calls: 0, fail };
+    const get = liveRead(name, async (id: string) => {
+      s.calls++;
+      if (s.fail > 0) {
+        s.fail--;
+        throw { status: 502, detail: "boom" };
+      }
+      return { id, n: s.calls };
+    }, () => []);
+    return { s, get };
+  }
+  const show = (get: ReturnType<typeof liveSource>["get"], out: { refetch?: () => void }) =>
+    render(() => {
+      const r = useRead(get, () => ["a"]);
+      const other = useRead(get, () => ["a"]);
+      out.refetch = () => r.refetch();
+      return <p data-testid="v">{[r, other].map((x) => (x.isError ? "error" : x.isPending ? "loading" : `ok ${x.data?.n}`)).join(" ")}</p>;
+    });
+
+  it("is tried again after the backoff", async () => {
+    readDefaults.retry = 2;
+    const { s, get } = liveSource("live-r1", 1);
+    show(get, {});
+    await waitFor(() => expect(text("v")).toBe("ok 2 ok 2"), { timeout: retryDelay(0) + 1000 });
+    expect(s.calls).toBe(2);
+  });
+
+  it("is asked again by refetch once its error shows", async () => {
+    const { get } = liveSource("live-r2", 1);
+    const out: { refetch?: () => void } = {};
+    show(get, out);
+    await waitFor(() => expect(text("v")).toBe("error error"));
+    out.refetch!();
+    await waitFor(() => expect(text("v")).toBe("ok 2 ok 2"));
   });
 });

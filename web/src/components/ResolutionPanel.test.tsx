@@ -174,3 +174,19 @@ describe("ResolutionPanel", () => {
     expect(getAllByText(/the server from platform/).length).toBe(1);
   });
 });
+
+describe("ResolutionPanel, before the values are read (#4398)", () => {
+  it("does not say none reach the component", async () => {
+    const server = serve({
+      "/components/{name}/memberships": { memberships: [] },
+      "/components/{name}/effective-tags": { tags: [] },
+      "/components/{name}/effective-variables": () => new Promise<never>(() => {}),
+      "/components/{name}/effective-secrets": { secrets: [] },
+      "/components/{name}/effective-placement": noPlacement,
+    });
+    const { container } = render(() => <ResolutionPanel component="bar" />);
+    await server.settle();
+    expect(container.textContent).not.toContain("No values reach");
+    expect(container.textContent).toContain("Loading…");
+  });
+});

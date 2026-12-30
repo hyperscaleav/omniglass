@@ -95,7 +95,7 @@ func TestADriverEndpointEditsItsConnectionInputsInPlace(t *testing.T) {
 	}
 	var params, inputs map[string]string
 	_ = json.Unmarshal(after.Params, &params)
-	_ = json.Unmarshal(after.Inputs, &inputs)
+	_ = json.Unmarshal(after.ShownInputs(), &inputs)
 	if params["target"] != "10.20.4.70:23" || inputs["port"] != "23" || inputs["login"] != "panel-login" {
 		t.Fatalf("after the port edit params %v inputs %v", params, inputs)
 	}

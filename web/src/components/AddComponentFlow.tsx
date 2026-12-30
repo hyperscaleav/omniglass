@@ -27,6 +27,7 @@ import {
   failureStep,
   inheritedLocation,
   productOption,
+  replanned,
   simChoice,
   withoutSimulated,
   simOutpostFor,
@@ -41,6 +42,7 @@ import {
   PartialSave,
   type Created,
   type FlowDraft,
+  type SimPlan,
   type FlowIO,
   type StepKey,
 } from "../lib/add_component_flow";
@@ -57,6 +59,7 @@ import { endpointsQuery, createEndpoint, deleteEndpoint, updateEndpoint } from "
 import { assignSlot, systemSlotsQuery } from "../lib/system_slots";
 import { fleetViewQuery } from "../lib/fleet";
 import { useShowcase } from "../lib/authStatus";
+import { secretsQuery } from "../lib/secrets";
 import { simulationQuery, planSimComponent, simComponentPlanQuery } from "../lib/simulation";
 import { bindableSystemNodes } from "../lib/members";
 import { locationTreeNodes } from "../lib/location_tree";
@@ -242,7 +245,10 @@ export default function AddComponentFlow(): JSX.Element {
   // The server cannot reach the simulated components, which answer only on an
   // outpost's network, so a server choice offers none and prefills none (#3513).
   const onServer = () => !collector();
-  const simPlanned = createMemo(() => (plan.data ? simChoice(plan.data) : null));
+  // A refused read of the secrets leaves the credential to pick.
+  const secrets = useRead(secretsQuery);
+  const chosen = (p: SimPlan) => simChoice(p, drivers.data, secrets.data ?? (secrets.error ? [] : undefined));
+  const simPlanned = createMemo(() => (plan.data ? chosen(plan.data) : null));
   const simulated = createMemo(() => (onServer() ? null : simPlanned()));
   const usingSim = () => !!simulated() && d.inputs.host === simulated()!.address && collector() === simulated()!.outpost;
   const collectorHint = () =>
@@ -301,10 +307,10 @@ export default function AddComponentFlow(): JSX.Element {
       // makes the server refuse the address (a 409 naming its holder); the
       // commit then plans again on its own (#2557).
       const replan = async (from: FlowDraft): Promise<FlowDraft> => {
-        const fresh = simChoice(await planSimComponent(simOutpost(), d.product));
+        const fresh = chosen(await planSimComponent(simOutpost(), d.product));
         if (!fresh) return from;
         const outpost = collectorOf(from.outpost, givenPlacement()) === fresh.outpost ? from.outpost : fresh.outpost;
-        const next = { ...from, outpost, driver: fresh.driver, inputs: { ...from.inputs, ...fresh.inputs } };
+        const next = { ...from, outpost, driver: fresh.driver, inputs: replanned(from, fresh, drivers.data) };
         setD((s) => { s.outpost = outpost; s.driver = fresh.driver; s.inputs = next.inputs; });
         return next;
       };
@@ -626,7 +632,7 @@ export default function AddComponentFlow(): JSX.Element {
             <div class="flex flex-col gap-4" data-step="credentials">
               <Show when={split().secrets.length} fallback={<p class="text-sm text-muted">This driver needs no credential. Create it and test it.</p>}>
                 <p class="flex items-center gap-1 text-xs text-muted">
-                  Pick the secret the device accepts. The endpoint keeps its name; the value stays sealed on the server.
+                  Pick the secret the device accepts. The endpoint keeps that exact secret; the value stays sealed on the server.
                   <InfoTip label="Credentials" text="A secret is named here, never copied: the outpost resolves it when it polls, so rotating the secret needs no edit to the endpoint." />
                 </p>
                 <DriverInputFields

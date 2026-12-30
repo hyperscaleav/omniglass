@@ -5,6 +5,7 @@ import { type BladeDef } from "../lib/blades";
 import Tabs from "../components/ui/Tabs";
 import { type Role, rolesQuery } from "../lib/users";
 import { useRead } from "../lib/read";
+import Unopened from "../components/Unopened";
 import Tooltip from "../components/ui/Tooltip";
 
 // RoleDetail is a role's blade body: read-only this slice (custom-role editing is a
@@ -97,7 +98,7 @@ export function RoleDetail(props: { id: string }) {
   const roles = useRead(rolesQuery);
   const r = createMemo(() => (roles.data ?? []).find((x) => x.id === props.id) ?? null);
   return (
-    <Show when={r()} fallback={<p class="py-8 text-center text-sm text-faint">This role is no longer available.</p>}>
+    <Show when={r()} fallback={<Unopened noun="role" pending={roles.isPending} error={roles.error} retrying={roles.isFetching} onRetry={() => roles.refetch()} />}>
       {(role) => (
         <div class="flex flex-col gap-4">
           <div class="flex flex-wrap items-center gap-2">

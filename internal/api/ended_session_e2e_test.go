@@ -130,6 +130,7 @@ func (s *endedStack) raw(bearer, cookie, method, path string, body any) endedAns
 	}
 	b, _ := io.ReadAll(resp.Body)
 	out.body = string(b)
+	assertMarkedProblem(s.t, resp, b)
 	var problem struct {
 		Type string `json:"type"`
 	}

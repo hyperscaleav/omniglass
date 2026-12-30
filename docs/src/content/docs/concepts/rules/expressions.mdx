@@ -49,7 +49,17 @@ the builtins it admits, and its run budget. The table below is generated from th
   `members`. A member has a `name`, a `slot` (empty when it fills none), an `alarm_effect` (`outage`,
   `degraded` or `none`, the strongest effect among its open alarms) and its own values by name inside a
   list function (`#["temperature"]`). A component that does not report a key is left out of a list read
-  by that key, and so is a service that fills a slot through its link: a rule reads its alarms, never its values. A member also has a `product_kind`
+  by that key, and so is a service that fills a slot through its link: a rule reads its alarms, never its values.
+
+  A component whose value went away because its relationship ended is left out too, and the rule works from the
+  rest. An average over three displays becomes the average of the two left. Leaving one out can also open an
+  alarm: with `count(slot.displays.members, #["power-state"] == "on") < 2`, unlink one of two displays that are
+  on, and one is left, so the rule fires. When every component in the list was unlinked, the list is empty:
+  `any` is false, `count` is 0 and `all` is true. To ask about the component's alarms whatever became of its
+  value, use `satisfying`, which counts every member of the slot
+  ([when a relationship ends](/concepts/fleet/relationships/#who-reported-a-value-and-what-it-is-about)).
+
+  A member also has a `product_kind`
   (`device`, `app` or `service`) and, for a service in a slot, a `presence` (`live`, `missing` once it no longer lists the system, or
   `unknown` while it is down). A slot also has a `name`, a `quorum`, `satisfying` (how many members work: no open alarm that means outage, and, for a
   service, still listing the system) and `healthy` (how many of those have no open alarm that means degraded). In a slot that holds

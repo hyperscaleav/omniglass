@@ -233,9 +233,11 @@ export default function EndpointDetail(props: {
                           <Show when={r.required}><Tooltip as="span" tabIndex={0} class="text-error" content="required"> *</Tooltip></Show>
                         </dt>
                         <dd class="font-data break-all">
-                          <Show when={r.value} fallback={<span class="text-faint">not set</span>}>
+                          <Show when={r.value || r.secretState} fallback={<span class="text-faint">not set</span>}>
                             {r.value}
-                            <Show when={r.secret}> <span class="badge badge-ghost badge-xs">secret name</span></Show>
+                            <Show when={r.secretState} fallback={<Show when={r.secret}> <span class="badge badge-ghost badge-xs">secret name</span></Show>}>
+                              {" "}<span class="badge badge-soft badge-warning badge-xs">{r.secretState}</span>
+                            </Show>
                           </Show>
                         </dd>
                         <dd class="text-[11px] text-faint">{r.provenance}</dd>
@@ -247,13 +249,14 @@ export default function EndpointDetail(props: {
             </Section>
 
             <section data-field="secrets" class="flex flex-col gap-1">
-              <Eyebrow label="Secrets bound" hint="The names of the secrets this endpoint authenticates with. A value is never shown here; a secret's page says where it is used." />
+              <Eyebrow label="Secrets bound" hint="The names of the secrets this endpoint keeps. A value is never shown here. A secret marked deleted, does not apply or pick again is not sent: edit the endpoint and pick one." />
               <Show when={secrets().length} fallback={none("no secret bound")}>
                 <ul class="flex flex-wrap gap-1.5">
                   <For each={secrets()}>
                     {(s) => (
                       <Tooltip as="li" tabIndex={0} class="badge badge-ghost gap-1 font-data" content={`input ${s.input}${s.type ? `, ${s.type}` : ""}`}>
                         {s.secret}
+                        <Show when={s.state}><span class="text-warning">{s.state}</span></Show>
                       </Tooltip>
                     )}
                   </For>

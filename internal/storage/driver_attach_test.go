@@ -185,8 +185,8 @@ func TestAttachDriverAuthorsTheEndpointAndDerivesTasks(t *testing.T) {
 	if err := json.Unmarshal(ep.Inputs, &inputs); err != nil {
 		t.Fatalf("inputs: %v", err)
 	}
-	if inputs["community"] != "lab-community" {
-		t.Fatalf("inputs = %v, want the secret reference kept by name", inputs)
+	if len(ep.Secrets) != 1 || ep.Secrets[0].Name != "lab-community" || inputs["community"] != ep.Secrets[0].ID {
+		t.Fatalf("inputs = %v, secrets = %+v, want the secret kept by its id", inputs, ep.Secrets)
 	}
 
 	// Task derivation: the reachability probe plus one poll task per poll
@@ -354,24 +354,6 @@ func TestAttachDriverRefusals(t *testing.T) {
 				t.Fatalf("refusal %q does not name %q", err, tc.want)
 			}
 		})
-	}
-
-	// A name two secrets share refuses rather than guessing: the reference is
-	// stored by name, and guessing could bind another tenant's credential.
-	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
-		Name: "dup-secret", SecretType: "snmp-community", OwnerKind: "platform",
-		Fields: map[string]string{"community": "one"},
-	}, all, true); err != nil {
-		t.Fatalf("create dup-secret 1: %v", err)
-	}
-	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
-		Name: "dup-secret", SecretType: "snmp-community", OwnerKind: "component", OwnerName: strPtr("amp-2"),
-		Fields: map[string]string{"community": "two"},
-	}, all, true); err != nil {
-		t.Fatalf("create dup-secret 2: %v", err)
-	}
-	if err := attach(map[string]string{"host": "h", "community": "dup-secret"}); !errors.Is(err, storage.ErrAttachInvalid) || !strings.Contains(err.Error(), "more than one secret you can use") {
-		t.Fatalf("ambiguous secret reference: err = %v, want ErrAttachInvalid naming the collision", err)
 	}
 
 	// An unknown driver reference is the catalog's not-found, mapped by the

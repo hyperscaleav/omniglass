@@ -4,6 +4,7 @@ import { vi } from "vitest";
 import { ViewHub, type ViewBinding, type ViewResult } from "../lib/binding";
 import { FakeStream } from "./view_stream";
 import { uuidFor } from "../lib/testids";
+import { marked } from "./server";
 
 export const T0 = Date.parse("2026-01-01T10:00:00Z");
 export const at = (seconds: number) => new Date(T0 + seconds * 1000).toISOString();
@@ -29,7 +30,7 @@ export const result = (over: Partial<ViewResult> = {}): ViewResult => ({
   ...over,
 });
 
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(status < 500 ? body : { $schema: "http://localhost/api/v1/schemas/ErrorModel.json", ...(body as object) }), { status, headers: { "content-type": status < 400 ? "application/json" : "application/problem+json" } });
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(marked(status < 500 ? body : { $schema: "http://localhost/api/v1/schemas/ErrorModel.json", ...(body as object) })), { status, headers: { "content-type": status < 400 ? "application/json" : "application/problem+json" } });
 
 // routes answers the other reads a widget makes; undefined passes on.
 export function widgetServer(answer: () => ViewResult | { status: number; detail: string }, routes?: (url: string) => unknown) {
