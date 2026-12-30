@@ -15,7 +15,7 @@ import PropertyWidget, { type PropertyWords } from "./PropertyWidget";
 import type { WidgetProps } from "./ViewWidget";
 
 // One template for every row and for the axis labels under the bars.
-const COLUMNS = "@lg:grid-cols-[minmax(0,1fr)_minmax(0,4fr)_7.5rem_6.5rem_1.5rem]";
+const COLUMNS = "@lg:grid-cols-[minmax(6rem,1fr)_minmax(0,3fr)_6.5rem_3.5rem_1.5rem]";
 
 export default function PropertyTimeline(props: WidgetProps<NoOptions>): JSX.Element {
   return (
