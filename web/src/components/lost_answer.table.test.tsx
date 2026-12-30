@@ -35,7 +35,8 @@ const called = (c: Cell) =>
 
 // The network: the next write is lost, stored or not, and reads fail while down.
 function network(cell: Cell) {
-  const net = { down: false, armed: false };
+  // skip: how many writes get through before the one that is lost.
+  const net = { down: false, armed: false, skip: 0, refuse: false };
   const lost = (): never => {
     throw new TypeError("network error");
   };
@@ -44,7 +45,8 @@ function network(cell: Cell) {
     read: <T,>(body: () => T) => () => (net.down ? lost() : body()),
     write: (apply: (req: Req) => unknown) => (req: Req) => {
       if (net.down) lost();
-      if (!net.armed) return apply(req) ?? reply(null, 204);
+      if (net.refuse) return reply({ detail: "Not allowed." }, 403);
+      if (!net.armed || net.skip-- > 0) return apply(req) ?? reply(null, 204);
       net.armed = false;
       net.down = !cell.reread;
       if (cell.arrived) apply(req);
@@ -58,10 +60,12 @@ type Thing = {
   open(cell: Cell): Promise<Run>;
   // What must be stored at the end.
   want(cell: Cell): unknown;
+  // Where one stored value is not one write.
+  steps?(from: unknown, to: unknown): number;
 };
 type Run = {
   server: Server;
-  net: { down: boolean; armed: boolean };
+  net: { down: boolean; armed: boolean; skip: number; refuse: boolean };
   ask(): void | Promise<void>;
   takeBack(): void | Promise<void>;
   pickOther(): void | Promise<void>;
@@ -354,6 +358,41 @@ const things: Record<string, Thing> = {
       };
     },
   },
+  "a system added and made main": {
+    want: (c) => {
+      const main = single(alpha, beta, gamma, delta)(c);
+      const also = c.action === "pick other" ? gamma : beta;
+      return { systems: [alpha, also, ...(c.other ? [delta] : [])].sort(), main };
+    },
+    steps: (from, to) => {
+      const [a, b] = [from, to] as { systems: string[]; main: string }[];
+      return steps(a.systems, b.systems) + steps(a.main, b.main);
+    },
+    async open(cell) {
+      const f = await face(cell, [{ id: alpha, primary: true }]);
+      const main = (id: string) => {
+        fireEvent.change(within(f.form).getByRole("combobox", { name: "Primary system" }), { target: { value: id } });
+        flush();
+      };
+      return {
+        ...f.run,
+        ask: async () => {
+          await f.also(beta);
+          flush();
+          main(beta);
+        },
+        takeBack: () => main(alpha),
+        pickOther: async () => {
+          f.drop(beta);
+          await f.also(gamma);
+          flush();
+          main(gamma);
+        },
+        someoneElse: () => void (f.state.held = [...f.state.held.map((h) => ({ ...h, primary: false })), { id: delta, primary: true }]),
+        stored: () => ({ systems: f.ids(), main: f.state.held.find((h) => h.primary)?.id }),
+      };
+    },
+  },
   "a label": {
     want: single("Before", "Mine", "Newer", "Theirs"),
     async open(cell) {
@@ -400,7 +439,7 @@ describe.each(Object.keys(things))("after a lost answer, %s (#4184)", (name) => 
       await r.save();
       const sent = r.server.calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`);
       expect({ stored: r.stored(), sent: sent.length, closed: r.closed() })
-        .toEqual({ stored: thing.want(cell), sent: steps(before, thing.want(cell)), closed: true });
+        .toEqual({ stored: thing.want(cell), sent: (thing.steps ?? steps)(before, thing.want(cell)), closed: true });
     });
   }
 });
@@ -420,4 +459,45 @@ describe("after a lost answer, a swap of one system for another (#4184)", () => 
       expect({ stored: f.ids(), closed: f.run.closed() }).toEqual({ stored: [beta], closed: true });
     });
   }
+});
+
+// Lost twice: the retry gets no answer either, on its first or second write.
+describe.each(Object.keys(things))("after two lost answers, %s (#4184)", (name) => {
+  const thing = things[name];
+  const twice = cells.filter((c) => c.reread && !c.other);
+  for (const cell of twice) {
+    for (const second of [{ skip: 0, arrived: true }, { skip: 0, arrived: false }, { skip: 1, arrived: true }, { skip: 1, arrived: false }]) {
+      it(`${called(cell)}, then write ${second.skip + 1} ${second.arrived ? "stored" : "never arrived"}`, async () => {
+        const net = { ...cell };
+        const r = await thing.open(net);
+        await r.ask();
+        flush();
+        r.net.armed = true;
+        await r.save();
+        net.arrived = second.arrived;
+        r.net.armed = true;
+        r.net.skip = second.skip;
+        await r.save();
+        r.net.armed = false;
+        if (!r.closed()) {
+          if (cell.action === "take back") await r.takeBack();
+          if (cell.action === "pick other") await r.pickOther();
+          flush();
+          await r.save();
+          expect({ stored: r.stored(), closed: r.closed() }).toEqual({ stored: thing.want(cell), closed: true });
+        }
+      });
+    }
+  }
+});
+
+it("keeps the chip of a system added and made main when the retry is refused (#4184)", async () => {
+  const r = await things["a system added and made main"].open({ arrived: false, reread: true, action: "nothing", other: false });
+  await r.ask();
+  flush();
+  r.net.armed = true;
+  await r.save();
+  r.net.refuse = true;
+  await r.save();
+  expect(screen.getByRole("button", { name: "Remove Beta Room" })).toBeTruthy();
 });

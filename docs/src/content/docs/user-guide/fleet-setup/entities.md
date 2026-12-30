@@ -315,9 +315,10 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   system) is not a field on the regular edit save: it is its own call, `<resource>:move` rather than
   `<resource>:update`. An operator holding update but not move can still edit the label, type, or
   product, but the placement fields stay read-only. Where the console offers a live picker, **Save**
-  patches the other fields first and sends the move second, so a refused move (a cycle, a
-  placement-type mismatch, or a taken name at the destination, naming both parties) leaves the rest of
-  the edit in place rather than undoing it.
+  sends the other fields first and the move second, so a refused move (a cycle, a placement-type
+  mismatch, or a taken name at the destination, naming both parties) leaves them saved. With a new
+  name too, it sends the type and the move, then the name, then the label, so a refused move saves
+  neither the name nor the label.
 - A **location**'s edit mode makes its **Parent** editable, the console's one live placement picker
   (with the move permission): the Placement section swaps its read-only fact for a picker
   narrowed to the location type's allowed parents (or, when unconstrained, every location), excluding

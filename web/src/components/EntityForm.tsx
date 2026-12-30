@@ -310,7 +310,7 @@ export default function EntityForm(props: {
   slot.bind({
     dirty: () => draftState() !== seeded,
     // Editing begins on the update verb alone; a rename-only grant reads. The
-    // rename call inside save keeps its own gate and still goes last.
+    // rename call inside save keeps its own gate.
     editable: () => canUpdate() && !!raw(),
     seed: () => {
       const r = raw();
@@ -380,7 +380,8 @@ export default function EntityForm(props: {
           { adds: ids([...added, ...(primary ? [primary] : [])]), removes: ids(removed) },
           got.marks.filter((m) => "list" in m), ids(held.map((m) => m.system_id ?? "")), (a, b) => a.id === b.id, (c) => c,
         );
-        added = new Set(next.adds.map((x) => x.id).filter((id) => id !== primary));
+        // A system asked for by name stays one, chosen as primary or not.
+        added = new Set(next.adds.map((x) => x.id).filter((id) => id !== primary || added.has(id)));
         removed = new Set(next.removes.map((x) => x.id));
         const main = fields.find((m) => m.field === "primary");
         // Nothing to send for the primary: it is stored, or it is someone else's.
