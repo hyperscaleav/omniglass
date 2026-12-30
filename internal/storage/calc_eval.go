@@ -1022,8 +1022,9 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 	own := make([]any, len(typed))
 	read := make([]rules.CalcMember, len(members))
 	for j, m := range members {
-		read[j] = rules.CalcMember{ID: m.id, Name: m.name, Values: make([][]any, len(typed)), Record: make([]any, len(typed)), Lost: make([]bool, len(typed))}
+		read[j] = rules.CalcMember{ID: m.id, Name: m.name, Values: make([][]any, len(typed)), Record: make([]any, len(typed)), Lost: make([]bool, len(typed)), Shorter: make([]bool, len(typed))}
 	}
+	var askGone goneAsk // what became of the rest, asked only when the reduce fails to run
 	removed, err := calcRemoved(ctx, tx, members, typed)
 	if err != nil {
 		return calcOutcome{}, err
@@ -1147,6 +1148,16 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 			_, has := got.instances[in.Instance]
 			_, gone := removed[m.id][in.KeyID][in.Instance]
 			read[j].Lost[i] = gone && !has
+			if len(removed) == 0 {
+				continue
+			}
+			went := removed.lost(m.id, in)
+			read[j].Shorter[i] = slices.ContainsFunc(went, func(inst string) bool { _, back := got.instances[inst]; return !back })
+			if in.Instance == "" {
+				askGone.any(m.id, in.KeyID, append(went, slices.Collect(maps.Keys(got.instances))...))
+			} else if !has && !gone {
+				askGone.one(m.id, in.KeyID, in.Instance)
+			}
 		}
 		if len(values[i]) == 0 {
 			none(i, stale)
@@ -1182,10 +1193,7 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 			return calcOutcome{}, err
 		}
 	}
-	var short []string
-	if owner.kind == rules.OwnerSystem {
-		short = partlyLost(typed, read)
-	}
+	short := partlyLost(typed, read)
 	if len(out.missing) > 0 || len(short) > 0 {
 		// Worked out again on what is left, when it can be.
 		if owner.kind == rules.OwnerComponent {
@@ -1193,18 +1201,10 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 		}
 		var askErr error
 		v, known, err := prog.ReduceLeft(own, read, vars, lost, func() (had bool) {
-			if owner.kind != rules.OwnerSystem {
-				return false // it has no list of members
+			if len(out.stale) > 0 {
+				return true
 			}
-			var ids, types, instances []string
-			for _, m := range read {
-				for i, in := range typed {
-					if !in.Folded() && m.Record[i] == nil && !m.Lost[i] {
-						ids, types, instances = append(ids, m.ID), append(types, in.KeyID), append(instances, in.Instance)
-					}
-				}
-			}
-			had, askErr = hadValues(ctx, tx, ids, types, instances)
+			had, askErr = hadValues(ctx, tx, askGone)
 			return had
 		})
 		if askErr != nil {
@@ -1237,11 +1237,11 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 	return out, nil
 }
 
-// partlyLost is the inputs some member lost its own value of with a link.
+// partlyLost is the inputs some member lost a value of with a link.
 func partlyLost(typed []rules.TypedInput, read []rules.CalcMember) []string {
 	var out []string
 	for i, in := range typed {
-		if slices.ContainsFunc(read, func(m rules.CalcMember) bool { return m.Lost[i] }) {
+		if slices.ContainsFunc(read, func(m rules.CalcMember) bool { return m.Lost[i] || m.Shorter[i] }) {
 			out = append(out, in.Name())
 		}
 	}

@@ -342,9 +342,11 @@ func (c *CalcProgram) ReduceLeft(own []any, members []CalcMember, vars map[strin
 	if err != nil {
 		return nil, false, err
 	}
-	// A member that lost a value is in no list of that input's values, and may be left
+	// What a member lost is in no list of that input's values, and the member may be left
 	// out of members too.
-	onFail := whyItFails(c.ownerKind == OwnerSystem && slices.ContainsFunc(members, func(m CalcMember) bool { return slices.Contains(m.Lost, true) }), missing)
+	onFail := whyItFails(slices.ContainsFunc(members, func(m CalcMember) bool {
+		return slices.Contains(m.Lost, true) || slices.Contains(m.Shorter, true)
+	}), missing)
 	v, known, err := c.left.run(in.Interface(), names, onFail)
 	if err != nil || !known {
 		return nil, false, err

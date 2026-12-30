@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -260,31 +261,57 @@ func hadValuesOf(ctx context.Context, q querier, quiet []rules.MemberKey) (bool,
 	if err != nil {
 		return false, fmt.Errorf("storage: read the types of values that are missing: %w", err)
 	}
-	var owners, types []string
+	var ask goneAsk
 	var id, typ string
 	if _, err := pgx.ForEachRow(rows, []any{&id, &typ}, func() error {
-		owners, types = append(owners, id), append(types, typ)
+		ask.one(id, typ, "")
 		return nil
 	}); err != nil {
 		return false, fmt.Errorf("storage: read the types of values that are missing: %w", err)
 	}
-	return hadValues(ctx, q, owners, types, make([]string, len(owners)))
+	return hadValues(ctx, q, ask)
 }
 
-// hadValues is whether any of some owners ever had a value of a type, given one by one.
-// They have none now, which no removal explains, so the value went missing. An owner
-// that never had one is missing nothing. Each is a probe or two of its own series.
-func hadValues(ctx context.Context, q querier, owners, types, instances []string) (had bool, err error) {
-	if len(owners) == 0 {
+// goneAsk is what hadValues is asked: of an owner and a type, one instance, or any but
+// those it has now or lost to a removal.
+type goneAsk struct {
+	owners, types, instances []string
+	whole                    []bool
+	but                      []string // each a JSON list
+}
+
+func (a *goneAsk) one(owner, typ, instance string) { a.add(owner, typ, instance, false, nil) }
+
+func (a *goneAsk) any(owner, typ string, but []string) { a.add(owner, typ, "", true, but) }
+
+func (a *goneAsk) add(owner, typ, instance string, whole bool, but []string) {
+	a.owners, a.types, a.instances, a.whole = append(a.owners, owner), append(a.types, typ), append(a.instances, instance), append(a.whole, whole)
+	list, _ := json.Marshal(append([]string{}, but...)) // strings always marshal
+	a.but = append(a.but, string(list))
+}
+
+// hadValues is whether any value asked of was ever there. None is now, which no removal
+// explains, so it went missing. An owner that never had one is missing nothing. Each is
+// a probe or two of its own series, and one more for each instance of the type.
+func hadValues(ctx context.Context, q querier, ask goneAsk) (had bool, err error) {
+	if len(ask.owners) == 0 {
 		return false, nil
 	}
-	err = q.QueryRow(ctx, `select exists (select 1 from unnest($1::uuid[], $2::uuid[], $3::text[]) k(owner, type, instance)
-		where (select s.id from metric_series s where s.owner_id = k.owner and s.metric_type_id = k.type and s.instance = k.instance
-				and s.provenance in ('observed', 'calculated') limit 1) is not null
-			or (select p.id from property p where p.component_id = k.owner and p.property_type_id = k.type and p.instance = k.instance
-				and p.provenance in ('observed', 'calculated') order by p.ts desc limit 1) is not null
-			or (select p.id from property p where p.system_id = k.owner and p.property_type_id = k.type and p.instance = k.instance
-				and p.provenance in ('observed', 'calculated') order by p.ts desc limit 1) is not null)`, owners, types, instances).Scan(&had)
+	walk := func(kind string) string {
+		of := `x.` + kind + `_id = k.owner and x.property_type_id = k.type`
+		return `exists (with recursive inst(instance) as (
+				(select x.instance from property x where ` + of + ` and (k.whole or x.instance = k.instance) order by x.instance limit 1)
+				union all
+				select (select x.instance from property x where ` + of + ` and x.instance > inst.instance order by x.instance limit 1)
+					from inst where inst.instance is not null and k.whole)
+			select 1 from inst i where i.instance is not null and not k.but ? i.instance and (select x.id from property x where ` + of + `
+				and x.instance = i.instance and x.provenance in ('observed', 'calculated') order by x.ts desc limit 1) is not null)`
+	}
+	err = q.QueryRow(ctx, `select exists (select 1 from (select owner, type, instance, whole, but::jsonb as but
+			from unnest($1::uuid[], $2::uuid[], $3::text[], $4::bool[], $5::text[]) u(owner, type, instance, whole, but)) k
+		where exists (select 1 from metric_series s where s.owner_id = k.owner and s.metric_type_id = k.type and (k.whole or s.instance = k.instance)
+				and not k.but ? s.instance and s.provenance in ('observed', 'calculated'))
+			or `+walk(rules.OwnerComponent)+` or `+walk(rules.OwnerSystem)+`)`, ask.owners, ask.types, ask.instances, ask.whole, ask.but).Scan(&had)
 	if err != nil {
 		return false, fmt.Errorf("storage: read whether a missing value was ever there: %w", err)
 	}

@@ -1019,6 +1019,54 @@ func TestAnEndedLinkSettlesNoOtherMissingValue(t *testing.T) {
 	}
 }
 
+// A calculated value that reads its input by place, over an outlet of its own and one a
+// link gave it. The list is shorter when that link ends, so the value is over. It is
+// kept while another outlet is gone for a reason of its own.
+func TestACalculatedValueOverInstancesEndsWithTheLinkedOne(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		key, calc string
+	}{{"power-state", `n[1] == "off" ? 1.0 : 0.0`}, {"participant-count", `n[1] > 50 ? 1.0 : 0.0`}} {
+		for _, other := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/another is gone=%v", c.key, other), func(t *testing.T) {
+				t.Parallel()
+				r := newEndedRig(t)
+				r.calcAlarmAt(endedCase{key: c.key, calc: c.calc}, "")
+				if other { // outlet 9, read by an endpoint that is deleted
+					_, err := r.conn.Exec(r.ctx, `insert into endpoint (name, transport, component, params) values ('snmp','snmp',$1::uuid,'{}'::jsonb)`, r.ids["codec-1"])
+					r.must(err)
+					r.soon()
+					_, err = r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: r.next(), Writer: storage.PushWriter(),
+						Properties: []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.ids["codec-1"], Key: "power-state", Value: "on", Source: "snmp", Instance: "9", TS: r.at.Add(-100 * time.Millisecond)}},
+						Metrics:    []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.ids["codec-1"], Key: "participant-count", Value: 2, Source: "snmp", Instance: "9", TS: r.at.Add(-100 * time.Millisecond)}}})
+					r.must(err)
+				}
+				r.soon()
+				r.own("codec-1", "1", "on", 2)
+				report := func(at time.Time) {
+					r.must(landRecordsAt(r.ctx, r.gw, r.ids["cloud"], "cloud", r.next(), "3", []sent{{"a", "off", 90, at}}))
+				}
+				report(r.hour(0))
+				r.hand("a", "codec-1")
+				r.soon()
+				report(r.at.Add(-100 * time.Millisecond))
+				r.settled()
+				r.wantAlarm("a is linked", true)
+				if other {
+					_, err := r.conn.Exec(r.ctx, `delete from endpoint where component = $1::uuid`, r.ids["codec-1"])
+					r.must(err)
+				}
+				r.unlink("a")
+				if other {
+					r.wantAlarm("outlet 9 is gone too", true)
+					return
+				}
+				r.wantEnded("1 is left")
+			})
+		}
+	}
+}
+
 // says gives the room a value of its own.
 func (r *endedRig) says(count float64) {
 	r.t.Helper()

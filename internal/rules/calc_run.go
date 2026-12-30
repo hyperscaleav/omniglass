@@ -76,12 +76,14 @@ type CalcSample struct {
 // it: its id and name, its values of each input in the rule's order (one per
 // instance, under the instance rules), and its own value of each input (its
 // aggregate instance's; nil when it has none), which its record carries. Lost,
-// when set, is whether that own value was removed (left.go).
+// when set, is whether that own value was removed (left.go). Shorter, when set, is
+// whether any of its values was, so that the input's list goes on without it.
 type CalcMember struct {
 	ID, Name string
 	Values   [][]any
 	Record   []any
 	Lost     []bool
+	Shorter  []bool
 }
 
 // ReduceSystem computes a system rule's output from its members: each input
