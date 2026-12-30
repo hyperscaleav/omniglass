@@ -124,13 +124,13 @@ func TestEnrollmentTokenCarriesTheFingerprint(t *testing.T) {
 	if e.Secret != "ogp_ab_c-d_e" {
 		t.Errorf("secret = %q", e.Secret)
 	}
-	if err := e.Check(ca.CertPEM()); err != nil {
+	if _, err := e.Verify(ca.CertPEM()); err != nil {
 		t.Errorf("its own CA: %v", err)
 	}
-	if err := e.Check(mustNew(t, t0).CertPEM()); err == nil {
+	if _, err := e.Verify(mustNew(t, t0).CertPEM()); err == nil {
 		t.Error("another CA passed the check")
 	}
-	if err := e.Check([]byte("nonsense")); err == nil {
+	if _, err := e.Verify([]byte("nonsense")); err == nil {
 		t.Error("no certificate at all passed the check")
 	}
 }

@@ -77,8 +77,8 @@ func Claim(ctx context.Context, serverURL, name, token string) (Credentials, err
 	if err := json.NewDecoder(resp.Body).Decode(&reply); err != nil {
 		return Credentials{}, fmt.Errorf("outpost: decode claim: %w", err)
 	}
-	ca := []byte(reply.CACertificate)
-	if err := enrollment.Check(ca); err != nil {
+	ca, err := enrollment.Verify([]byte(reply.CACertificate))
+	if err != nil {
 		return Credentials{}, fmt.Errorf("%w: %w", ErrClaimRejected, err)
 	}
 	return Credentials{NatsURL: reply.NatsURL, Username: reply.Username, Password: enrollment.Secret, CACert: ca}, nil

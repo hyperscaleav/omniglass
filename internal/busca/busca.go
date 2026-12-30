@@ -7,7 +7,6 @@
 package busca
 
 import (
-	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -231,8 +230,12 @@ func Fingerprint(caPEM []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return fingerprint(cert), nil
+}
+
+func fingerprint(cert *x509.Certificate) string {
 	sum := sha256.Sum256(cert.Raw)
-	return base64.RawURLEncoding.EncodeToString(sum[:]), nil
+	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
 // EnrollmentToken is what an outpost is started with: its secret and the
@@ -262,14 +265,16 @@ func ParseEnrollment(token string) (Enrollment, error) {
 	return Enrollment{Secret: secret, fingerprint: fp}, nil
 }
 
-// Check refuses a CA the token was not made for.
-func (e Enrollment) Check(caPEM []byte) error {
-	fp, err := Fingerprint(bytes.TrimSpace(caPEM))
+// Verify returns the CA certificate in caPEM if it is the one the token was
+// made for. Trust what it returns and never caPEM: whoever sent that may have
+// put another certificate beside the right one.
+func (e Enrollment) Verify(caPEM []byte) ([]byte, error) {
+	cert, err := parseCert(caPEM)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if subtle.ConstantTimeCompare([]byte(fp), []byte(e.fingerprint)) != 1 {
-		return errors.New("the server's CA is not the one this enrollment token was made for: if the CA was replaced, enroll the outpost again; if not, something between the outpost and the server may be answering for it")
+	if subtle.ConstantTimeCompare([]byte(fingerprint(cert)), []byte(e.fingerprint)) != 1 {
+		return nil, errors.New("the server's CA is not the one this enrollment token was made for: if the CA was replaced, enroll the outpost again; if not, something between the outpost and the server may be answering for it")
 	}
-	return nil
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw}), nil
 }

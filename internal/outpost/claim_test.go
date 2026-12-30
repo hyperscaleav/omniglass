@@ -2,6 +2,7 @@ package outpost_test
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
@@ -9,7 +10,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/nettest"
 	"github.com/hyperscaleav/omniglass/internal/outpost"
 )
@@ -116,5 +119,50 @@ func TestATokenFromBeforeTLSSendsNothing(t *testing.T) {
 	}
 	if *sent != "" {
 		t.Errorf("it still sent %s", *sent)
+	}
+}
+
+// TestAClaimTrustsOnlyTheCertificateItChecked: whoever answers a plain HTTP
+// claim can lay two certificates out so that one is checked and the other
+// trusted. However they are laid out, a bus under the other CA is refused.
+func TestAClaimTrustsOnlyTheCertificateItChecked(t *testing.T) {
+	t.Parallel()
+	named := testCA(t)
+	theirs, err := busca.New(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", theirs.ServerTLS(time.Now))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() { _ = c.(*tls.Conn).Handshake(); _ = c.Close() }()
+		}
+	}()
+	r, a := string(named), string(theirs.CertPEM())
+	for layout, sent := range map[string]string{
+		"a space, theirs last": " " + r + a, "a tab, theirs last": "\t" + r + a, "theirs last": r + a,
+		"theirs first": a + r, "a space, theirs first": " " + a + r, "text between": r + "x" + a,
+	} {
+		url, _ := claimServer(t, map[string]string{"nats_url": "tls://" + ln.Addr().String(), "username": "edge-hq", "ca_certificate": sent})
+		creds, err := outpost.Claim(context.Background(), url, "edge-hq", enrollmentUnder(t, "ogp_enroll", named))
+		if err != nil {
+			continue // refused is as good
+		}
+		cfg, err := busca.ClientTLS(creds.CACert)
+		if err != nil {
+			t.Fatalf("%s: %v", layout, err)
+		}
+		if c, err := tls.Dial("tcp", ln.Addr().String(), cfg); err == nil {
+			_ = c.Close()
+			t.Errorf("%s: the outpost trusts a bus under a CA its token does not name", layout)
+		}
 	}
 }

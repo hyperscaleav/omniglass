@@ -113,7 +113,7 @@ func TestOutpostAPI(t *testing.T) {
 	if strings.Contains(string(reply), enrolled.Secret) {
 		t.Error("the claim reply repeats the outpost's secret")
 	}
-	if claim.NatsURL != "tls://bus.example:4222" || claim.Username != "site-a" || enrolled.Check([]byte(claim.CA)) != nil {
+	if _, err := enrolled.Verify([]byte(claim.CA)); claim.NatsURL != "tls://bus.example:4222" || claim.Username != "site-a" || err != nil {
 		t.Fatalf("claim credential = %+v, want the advertised url, the name and the CA the token names", claim)
 	}
 

@@ -25,7 +25,7 @@ func TestALabsOutpostsTrustTheCAItsSeedStores(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if e.Secret != secret || e.Check(ca.CertPEM()) != nil {
+		if _, err := e.Verify(ca.CertPEM()); e.Secret != secret || err != nil {
 			t.Errorf("token for %s does not name the lab's CA", secret)
 		}
 	}
