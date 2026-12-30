@@ -35,6 +35,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/settings"
 	"github.com/hyperscaleav/omniglass/internal/sso"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/sim/simoutpost"
 	"github.com/spf13/cobra"
 )
 
@@ -294,7 +295,13 @@ func runServer(ctx context.Context, version string, lab bool, presentation strin
 	if lab {
 		// The lab calendar the simulators act out (#2770): the world files the
 		// lab's seed wrote into the data volume this server shares.
-		apiOpts = append(apiOpts, api.WithLabCalendar(api.WorldDirCalendar(filepath.Join(c.DataDir, filepath.Base(labpkg.WorldDir)))))
+		// The simulators' clock comes with it, so a meeting started by hand
+		// (#4301) starts at their now.
+		clockOffset, err := simoutpost.LoadClockOffset(config.Get(simoutpost.ClockOffsetEnv))
+		if err != nil {
+			return err
+		}
+		apiOpts = append(apiOpts, api.WithLabCalendar(api.WorldDirCalendar(filepath.Join(c.DataDir, filepath.Base(labpkg.WorldDir)))), api.WithLabClockOffset(clockOffset))
 	}
 	// A recorded model, when one is named, is the omnibot a run plays
 	// (#2121); a live provider is its own slice.

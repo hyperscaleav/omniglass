@@ -122,6 +122,7 @@ function stubFetch(answers: Record<string, unknown> = {}) {
     "/simulation/standards/{standard}:plan": notFound(),
     "/components/{name}:previewDelete": { components_losing_history: 0, systems_losing_history: 0 },
     "/components/{name}/simulation": componentSim,
+    "/components/{name}/simulation/meeting": { room: false },
     "/components/{name}/impairment": { unplugged: false, latency_ms: 0, jitter_ms: 0, loss_pct: 0, rate_kbit: 0 },
   };
   for (const [key, a] of Object.entries(answers)) table[key] = a instanceof Answer ? reply(a.body, a.status) : a;
@@ -472,6 +473,67 @@ describe("the simulated component drawer", () => {
     expect(answer.textContent).toContain("3 ms");
     const fired = calls.find((c) => c.path.endsWith("simulation:fire"));
     expect(fired?.body).toEqual({ surface: "web-admin", method: "GET", path: "/api/status" });
+  });
+
+  const meetingPath = `/components/${DISPLAY}/simulation/meeting`;
+  const meetingOf = (attendees: number, by_hand = true) => ({
+    room: true, actions: ["update"],
+    meeting: { origin: "booked", attendees, by_hand, start: "2026-11-03T20:00:00Z", end: "2026-11-03T21:00:00Z" },
+  });
+
+  it("starts a meeting in the component's room, changes its people and ends it", async () => {
+    stubFetch({ [meetingPath]: { room: true, actions: ["update"] }, [`POST ${meetingPath}`]: meetingOf(4), [`PATCH ${meetingPath}`]: meetingOf(9), [`DELETE ${meetingPath}`]: {} });
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
+    const box = within(await screen.findByTestId("sim-meeting"));
+    const start = box.getByRole("button", { name: "Start" }) as HTMLButtonElement;
+    fireEvent.input(box.getByLabelText("People"), { target: { value: "0" } });
+    await waitFor(() => expect(start.disabled).toBe(true));
+    fireEvent.input(box.getByLabelText("People"), { target: { value: "4" } });
+    fireEvent.input(box.getByLabelText("Minutes"), { target: { value: "30" } });
+    fireEvent.click(box.getByRole("radio", { name: "Walk-in" }));
+    await waitFor(() => expect(start.disabled).toBe(false));
+    fireEvent.click(start);
+    expect((await box.findByTestId("sim-meeting-people")).textContent).toBe("4");
+    expect(calls.find((c) => c.method === "POST")!.body).toEqual({ attendees: 4, minutes: 30, origin: "walk-in" });
+
+    fireEvent.input(box.getByLabelText("Change to"), { target: { value: "9" } });
+    const set = box.getByRole("button", { name: "Set people" }) as HTMLButtonElement;
+    await waitFor(() => expect(set.disabled).toBe(false));
+    fireEvent.click(set);
+    await waitFor(() => expect(box.getByTestId("sim-meeting-people").textContent).toBe("9"));
+    expect(calls.find((c) => c.method === "PATCH")!.body).toEqual({ attendees: 9 });
+
+    server.set(meetingPath, { room: true, actions: ["update"] });
+    fireEvent.click(box.getByRole("button", { name: "End meeting" }));
+    await box.findByRole("button", { name: "Start" });
+    expect(calls.some((c) => c.method === "DELETE" && c.path === meetingPath)).toBe(true);
+  });
+
+  it("offers only an end for a meeting of the calendar's own", async () => {
+    stubFetch({ [meetingPath]: meetingOf(5, false) });
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
+    const box = within(await screen.findByTestId("sim-meeting"));
+    expect(box.getByRole("button", { name: "End meeting" })).toBeTruthy();
+    expect(box.queryByRole("button", { name: "Set people" })).toBeNull();
+  });
+
+  it("shows a running meeting and no control to one who may not change the room", async () => {
+    stubFetch({ [meetingPath]: { ...meetingOf(5), actions: undefined } });
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
+    const box = within(await screen.findByTestId("sim-meeting"));
+    expect(box.getByTestId("sim-meeting-people").textContent).toBe("5");
+    expect(box.queryByRole("button", { name: "End meeting" })).toBeNull();
+    server.set(meetingPath, { room: true });
+    await reload();
+    expect(screen.queryByTestId("sim-meeting")).toBeNull();
+  });
+
+  it("says why a start was refused", async () => {
+    stubFetch({ [meetingPath]: { room: true, actions: ["update"] }, [`POST ${meetingPath}`]: new Answer(409, { title: "Conflict", status: 409, detail: "a meeting of 6 people is already running in this room until 21:00 UTC; end it first" }) });
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
+    const box = within(await screen.findByTestId("sim-meeting"));
+    fireEvent.click(box.getByRole("button", { name: "Start" }));
+    expect((await box.findByRole("alert")).textContent).toContain("already running");
   });
 
   it("saves the whole impairment, the fields left alone sent as zero", async () => {

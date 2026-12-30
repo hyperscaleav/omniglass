@@ -1,9 +1,12 @@
 package simoutpost
 
 import (
+	"slices"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/sim"
+	"github.com/hyperscaleav/omniglass/sim/calendar"
 	"github.com/hyperscaleav/omniglass/sim/world"
 )
 
@@ -38,4 +41,38 @@ func installWorld(e *sim.Engine, w *world.World) {
 	}
 	e.SetWorld(w)
 	e.SetCalendar(w.Calendar())
+}
+
+// handMeetings lays the meetings people started by hand (#4301) over the
+// world's calendar, for every engine beside the outpost. The server hands over
+// the whole list on each pull, so a simulator that restarts picks them up again.
+type handMeetings struct {
+	base *calendar.Calendar
+	held []collection.SimMeeting
+}
+
+// apply gives the engines the calendar with these meetings. The same list again
+// changes nothing, so what a room has already worked out stands.
+func (h *handMeetings) apply(meetings []collection.SimMeeting, engines ...*sim.Engine) {
+	if h.base == nil || slices.EqualFunc(h.held, meetings, sameMeeting) {
+		return
+	}
+	h.held = meetings
+	byRoom := map[calendar.Room][]calendar.HandMeeting{}
+	for _, m := range meetings {
+		room := calendar.Room{Site: m.Site, Building: m.Building, Room: m.Room}
+		byRoom[room] = append(byRoom[room], calendar.HandMeeting{Origin: calendar.Origin(m.Origin), Attendees: m.Attendees, Start: m.Start.UTC(), End: m.End.UTC()})
+	}
+	cal := h.base.WithHandMeetings(func(r calendar.Room) []calendar.HandMeeting { return byRoom[r] })
+	for _, e := range engines {
+		e.SetCalendar(cal)
+	}
+}
+
+func sameMeeting(a, b collection.SimMeeting) bool {
+	if !a.Start.Equal(b.Start) || !a.End.Equal(b.End) {
+		return false
+	}
+	a.Start, a.End, b.Start, b.End = time.Time{}, time.Time{}, time.Time{}, time.Time{}
+	return a == b
 }

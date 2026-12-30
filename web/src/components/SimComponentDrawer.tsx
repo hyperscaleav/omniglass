@@ -15,6 +15,7 @@ import SimStatusBadge from "./SimStatusBadge";
 import SimFaultChip from "./SimFaultChip";
 import Tabs from "./ui/Tabs";
 import SimFaultMenu from "./SimFaultMenu";
+import SimMeetingSection from "./SimMeetingSection";
 import { ArrowUpRight, ChevronRight, RotateCcw, Save, Zap } from "./icons";
 import { activeFaults, applyFaultSteps, stateFields, type HeldFault } from "../lib/simfaults";
 import { useFormActions } from "../lib/formactions";
@@ -40,6 +41,7 @@ import {
   parseImpairment,
   sameImpairment,
   setImpairment,
+  simMeetingQuery,
   toggleFault,
   surfaceKind,
   HEALTHY,
@@ -136,6 +138,8 @@ function ComponentBody(props: { id: string; onRemoved: () => void }): JSX.Elemen
   // Status refreshes on its own so hits climb while the drawer is open.
   const sim = useRead(componentSimQuery, () => [props.id] as const, { refetchInterval: 2_000, retry: false });
   const imp = useRead(impairmentQuery, () => [props.id] as const, { retry: false });
+  // A room that holds no meetings never starts to, so it is asked once.
+  const meeting = useRead(simMeetingQuery, () => [props.id] as const, { refetchInterval: (d) => (d?.room ? 5_000 : false), retry: false });
   const canImpair = () => mayChangeSim(sim.data?.activity);
 
   const [err, setErr] = createSignal<string | null>(null);
@@ -278,6 +282,7 @@ function ComponentBody(props: { id: string; onRemoved: () => void }): JSX.Elemen
               <KVStacked label="Served by" value={<SimAnsweredBy sim={s()} />} />
             }>
             <FaultSection sim={s()} id={props.id} />
+            <Show when={meeting.data}>{(m) => <SimMeetingSection id={props.id} meeting={m()} />}</Show>
             <Tabs tabs={DRAWER_TABS} value={tab()} onChange={chooseDrawerTab} label="Simulated component" variant="border" panelClass="flex flex-col gap-6 pt-4 focus:outline-none">
               {(t) => (
                 <>
