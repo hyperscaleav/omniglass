@@ -32,7 +32,7 @@ Sign in there and carry on where you were.
   browser asks first.
 - **Your other tabs stop too**, as soon as someone signs out in one of them. When you sign in again in
   one tab, the others carry on by themselves.
-- **A sign-in in another tab makes this one wait** until the server answers. If the password is wrong,
+- **A sign-in in another tab makes this one wait** until the server answers. If the password or token is wrong,
   or no answer comes back, or the server has an error, this tab carries on.
 - **Press Save again.** A save that the end of the session stopped is not sent by itself. The form
   says it was not saved.
