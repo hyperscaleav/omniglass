@@ -1315,7 +1315,7 @@ describe("an event rule's edit drawer while the rules are read again (#4239)", (
     fireEvent.input(screen.getByLabelText("Name"), { target: { value: "reachability-lost" } });
     fireEvent.click(screen.getByText("Save rule").closest("button")!);
     fireEvent.input(message(), { target: { value: "mine" } });
-    await new Promise((r) => setTimeout(r, 20));
+    await waitFor(() => expect(h.answer).toBeDefined());
     h.answer(reply({ title: "Conflict", status: 409, detail: "an event rule already has that name" }, 409));
     expect(await screen.findByText(/already has that name/)).toBeTruthy();
     await current.settle();

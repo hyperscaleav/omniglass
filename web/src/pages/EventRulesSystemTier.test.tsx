@@ -404,7 +404,7 @@ describe("a system event rule's edit drawer while the rules are read again (#423
     fireEvent.click(screen.getByText("Save rule").closest("button")!);
     const criteria = () => screen.getByPlaceholderText('slot.display["power-state"] == "on"') as HTMLTextAreaElement;
     fireEvent.input(criteria(), { target: { value: "typed while saving" } });
-    await new Promise((r) => setTimeout(r, 20));
+    await waitFor(() => expect(h.answer).toBeDefined());
     h.answer(reply({ title: "Conflict", status: 409, detail: "a rule already has that name" }, 409));
     expect(await screen.findByText(/already has that name/)).toBeTruthy();
     expect(criteria().value).toBe("typed while saving");

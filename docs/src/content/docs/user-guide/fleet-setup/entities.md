@@ -90,6 +90,8 @@ manages itself, such as old samples past their retention and expired sessions.
 
 A form you are filling in keeps what you typed while the page reads its data again, even when
 someone else changes the same record.
+On a standard, a rule form still closes if someone renames the rule, and fills again if the rule moves
+between the two lists ([#4441](https://github.com/hyperscaleav/omniglass/issues/4441)).
 
 A side panel (a new or edit form, say) that holds something you typed and have not saved asks
 **Discard what you typed?** before Escape, a click outside or its close button closes it.
