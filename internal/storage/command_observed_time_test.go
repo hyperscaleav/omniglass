@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -179,10 +180,9 @@ func (r *settleRig) times(t *testing.T, instance string) (row, read time.Time) {
 	return row, read
 }
 
-// A value no table confirms settles on a matching reading once its window
-// passes. When a later read found it unchanged, that read's time shows, and
-// so it does for a reading that matches nothing the command asked.
-func TestAnUnchangedValueWithNoTableShowsTheTimeOfTheLaterRead(t *testing.T) {
+// A value no table confirms has no arrival the server recorded, so it keeps the
+// time it was last changed, whatever a later read's clock says.
+func TestAnUnchangedValueWithNoTableKeepsItsTime(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct{ ask, status string }{
 		"the value asked for": {"hdmi1", "settled"},
@@ -197,16 +197,16 @@ func TestAnUnchangedValueWithNoTableShowsTheTimeOfTheLaterRead(t *testing.T) {
 			id := r.issueOwnerLevel(t, tc.ask)
 			r.push(t, "rx-1", "hdmi1")
 			r.expire(t, id)
-			_, read := r.times(t, "rx-1")
+			row, _ := r.times(t, "rx-1")
 
 			status, at := observedAt(t, r.gw, r.conn.Config().ConnString(), id)
-			wantObserved(t, status, tc.status, at, read)
+			wantObserved(t, status, tc.status, at, row)
 		})
 	}
 }
 
 // The endpoint's own value, on the series the command was queued for.
-func TestAnUnchangedEndpointValueShowsTheTimeOfTheLaterRead(t *testing.T) {
+func TestAnUnchangedEndpointValueKeepsItsTime(t *testing.T) {
 	t.Parallel()
 	r := newSettleRig(t, "")
 	r.poll(t, "hdmi1")
@@ -214,10 +214,10 @@ func TestAnUnchangedEndpointValueShowsTheTimeOfTheLaterRead(t *testing.T) {
 	id := r.issueQueued(t, "hdmi1")
 	r.poll(t, "hdmi1")
 	r.expire(t, id)
-	_, read := r.times(t, "")
+	row, _ := r.times(t, "")
 
 	status, at := observedAt(t, r.gw, r.conn.Config().ConnString(), id)
-	wantObserved(t, status, "settled", at, read)
+	wantObserved(t, status, "settled", at, row)
 }
 
 // A reply that settles a command records no observed value or time.
@@ -232,8 +232,9 @@ func TestACommandSettledByItsReplyShowsNoObservedTime(t *testing.T) {
 	wantObserved(t, status, "settled", at, time.Time{})
 }
 
-// A value that comes through a managing component reads the same way.
-func TestAnUnchangedManagedValueShowsTheTimeOfTheLaterRead(t *testing.T) {
+// A value that comes through a managing component is confirmed by no table
+// read of the component's own, so it keeps its time too.
+func TestAnUnchangedManagedValueKeepsItsTime(t *testing.T) {
 	t.Parallel()
 	r := newRouteRig(t, codecSpec)
 	mute := func() {
@@ -254,9 +255,9 @@ func TestAnUnchangedManagedValueShowsTheTimeOfTheLaterRead(t *testing.T) {
 	mute()
 	r.exec(t, `update command set ts = ts - interval '1 minute' where id = $1`, cmd.ID)
 	r.exec(t, `update property set ts = ts - interval '1 minute' where command_id = $1`, cmd.ID)
-	var read time.Time
-	if err := r.conn.QueryRow(r.ctx, `select observed_at from property_observed where component_id = $1::uuid and provenance = 'observed'
-		and property_type_id = (select id from property_type where name = 'mute')`, r.codec).Scan(&read); err != nil {
+	var row time.Time
+	if err := r.conn.QueryRow(r.ctx, `select ts from property where component_id = $1::uuid and provenance = 'observed' and source = 'ucc-cloud/feed'
+		order by id desc limit 1`, r.codec).Scan(&row); err != nil {
 		t.Fatal(err)
 	}
 
@@ -264,7 +265,7 @@ func TestAnUnchangedManagedValueShowsTheTimeOfTheLaterRead(t *testing.T) {
 		t.Fatalf("the unchanged value landed %d rows, want one", n)
 	}
 	status, at := observedAt(t, r.gw, r.conn.Config().ConnString(), cmd.ID)
-	wantObserved(t, status, "settled", at, read)
+	wantObserved(t, status, "settled", at, row)
 }
 
 // An outpost's clock may run behind the database's, dating a change before the
@@ -282,4 +283,168 @@ func TestAChangeFromASlowOutpostClockKeepsItsOwnTime(t *testing.T) {
 
 	status, at := observedAt(t, r.gw, r.dsn, id)
 	wantObserved(t, status, "settled", at, issued.Add(-8*time.Second))
+}
+
+// An outpost's clock may run ahead of the database's, dating a read taken
+// before the command as if after it. Whether a read came after the command is
+// the server's to say, never a comparison of the two clocks, and no time shown
+// is later than the server can vouch for.
+
+var aheadBy = []time.Duration{10 * time.Second, 2 * time.Minute}
+
+// settledAt reads when command id was settled.
+func settledAt(t *testing.T, dsn string, id int64) time.Time {
+	t.Helper()
+	var at time.Time
+	if err := connectDSN(t, dsn).QueryRow(context.Background(), `select settled_at from command where id = $1`, id).Scan(&at); err != nil {
+		t.Fatal(err)
+	}
+	return at
+}
+
+// aheadOutlet is outlet 2 read on, age before now, by an outpost d ahead, and
+// then not again until the test says so. The command is issued 20 s ago.
+func aheadOutlet(t *testing.T, ask string, age, d time.Duration) (r *gateRig, id int64, issued, arrived time.Time) {
+	t.Helper()
+	r = newGateRig(t)
+	arrived = time.Now().Add(-age).Truncate(time.Microsecond)
+	row := arrived.Add(d)
+	r.observe(t, "2", "on", row)
+	r.confirm(t, "2", arrived)
+	r.exec(t, `update table_instance set last_outpost_read_at = $1 where instance = '2'`, row)
+	id, issued = r.issue(t, "set-outlet", `{"outlet": 2, "state": "`+ask+`"}`, 20*time.Second)
+	return r, id, issued, arrived
+}
+
+func earlier(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
+}
+
+func TestAnOutpostAheadWithNoReadSinceShowsNoLaterTime(t *testing.T) {
+	t.Parallel()
+	for _, d := range aheadBy {
+		t.Run(d.String(), func(t *testing.T) {
+			t.Parallel()
+			r, id, _, arrived := aheadOutlet(t, "on", 117*time.Second, d)
+			r.exec(t, `update command set ts = ts - interval '80 seconds' where id = $1`, id)
+			r.exec(t, `update property set ts = ts - interval '80 seconds' where command_id = $1`, id)
+
+			status, at := observedAt(t, r.gw, r.dsn, id)
+			// The command was issued 100 s ago. A lead too small to date the
+			// old value after that leaves its own time, as before.
+			want := arrived
+			if own := arrived.Add(d); own.Before(time.Now().Add(-100 * time.Second)) {
+				want = own
+			}
+			wantObserved(t, status, "timed-out", at, want)
+		})
+	}
+}
+
+func TestAnOutpostAheadShowsAReadSinceIssueNoLaterThanItArrived(t *testing.T) {
+	t.Parallel()
+	for _, d := range aheadBy {
+		t.Run(d.String(), func(t *testing.T) {
+			t.Parallel()
+			r, id, issued, _ := aheadOutlet(t, "on", 37*time.Second, d)
+			arrived := issued.Add(5 * time.Second)
+			r.confirm(t, "2", arrived)
+			r.exec(t, `update table_instance set last_outpost_read_at = $1 where instance = '2'`, arrived.Add(d))
+
+			status, at := observedAt(t, r.gw, r.dsn, id)
+			wantObserved(t, status, "settled", at, arrived)
+		})
+	}
+}
+
+// A change the command made is dated by a clock ahead: it is shown no later
+// than the command settled.
+func TestAChangeFromAFastOutpostClockIsNotShownAfterTheSettle(t *testing.T) {
+	t.Parallel()
+	for _, d := range aheadBy {
+		t.Run(d.String(), func(t *testing.T) {
+			t.Parallel()
+			r := newGateRig(t)
+			before := longAgo()
+			r.confirm(t, "2", before)
+			r.observe(t, "2", "off", before)
+			id, issued := r.issue(t, "set-outlet", `{"outlet": 2, "state": "on"}`, 5*time.Second)
+			r.observe(t, "2", "on", issued.Add(2*time.Second+d))
+			read(t, r, "2", issued.Add(3*time.Second))
+
+			status, at := observedAt(t, r.gw, r.dsn, id)
+			wantObserved(t, status, "settled", at, earlier(issued.Add(2*time.Second+d), settledAt(t, r.dsn, id)))
+		})
+	}
+}
+
+// A plain value has no arrival the server recorded, so with a read since issue
+// or without one it keeps the old time, never later than the command's issue.
+func TestAPlainValueFromAFastOutpostClockKeepsTheOldTime(t *testing.T) {
+	t.Parallel()
+	for _, d := range aheadBy {
+		for _, since := range []bool{false, true} {
+			for ask, status := range map[string]string{"hdmi1": "settled", "hdmi3": "failed"} {
+				t.Run(fmt.Sprintf("%s/read-since=%v/%s", d, since, status), func(t *testing.T) {
+					t.Parallel()
+					r := newSettleRig(t, "")
+					r.ownerLevelDisplay(t)
+					r.push(t, "rx-1", "hdmi1")
+					move := fmt.Sprintf("%d seconds", int((d - 17*time.Second).Seconds()))
+					mustExec(t, r.conn, `update property set ts = ts + $1::interval where provenance = 'observed'`, move)
+					mustExec(t, r.conn, `update property_observed set observed_at = observed_at + $1::interval`, move)
+					id := r.issueOwnerLevel(t, ask)
+					if since {
+						mustExec(t, r.conn, `update property_observed set observed_at = observed_at + interval '20 seconds'`)
+					}
+					var issued time.Time
+					if err := r.conn.QueryRow(r.ctx, `select ts from command where id = $1`, id).Scan(&issued); err != nil {
+						t.Fatal(err)
+					}
+					r.expire(t, id)
+					row, _ := r.times(t, "rx-1")
+					// Only a row that looks newer than the command settles it at
+					// issue; any other is judged once expire has aged it a minute.
+					if status == "failed" || d < time.Minute {
+						issued = issued.Add(-time.Minute)
+					}
+
+					got, at := observedAt(t, r.gw, r.conn.Config().ConnString(), id)
+					wantObserved(t, got, status, at, earlier(row, issued))
+				})
+			}
+		}
+	}
+}
+
+// Two endpoints of one component read the same outlet and disagree: the time
+// shown is a read of the endpoint whose value is shown.
+func TestTheTimeComesFromTheEndpointThatSaidTheValue(t *testing.T) {
+	t.Parallel()
+	r := newGateRig(t)
+	before := longAgo()
+	r.exec(t, `update driver set spec = jsonb_set(spec, '{polls}', (select spec->'polls' from driver where name = 'ferrite-pdu-snmp'))
+		where name = 'ferrite-pdu-api'`)
+	var api string
+	if err := connectDSN(t, r.dsn).QueryRow(context.Background(),
+		`select id::text from endpoint where component = $1::uuid and id <> $2::uuid`, r.comp, r.endpoint).Scan(&api); err != nil {
+		t.Fatal(err)
+	}
+	r.confirm(t, "2", before)
+	r.observe(t, "2", "off", before)
+	id, issued := r.issue(t, "set-outlet", `{"outlet": 2, "state": "on"}`, 100*time.Second)
+	r.exec(t, `update command set dispatched_at = executed_at where id = $1`, id)
+	// The API endpoint, which once said on, reads the outlet after the issue.
+	r.exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source)
+		values ($1, 'component', $2::uuid, (select id from property_type where name = 'outlet-state'), '2', to_jsonb('on'::text), 'observed', 'http')`,
+		before.Add(-time.Minute), r.comp)
+	r.exec(t, `insert into table_read (endpoint_id, function_name, read_at) values ($1::uuid, 'outlets', $2)`, api, issued.Add(30*time.Second))
+	r.exec(t, `insert into table_instance (endpoint_id, function_name, instance, last_observed_at, last_outpost_read_at) values ($1::uuid, 'outlets', '2', $2, $2)`,
+		api, issued.Add(30*time.Second))
+
+	status, at := observedAt(t, r.gw, r.dsn, id)
+	wantObserved(t, status, "failed", at, before)
 }

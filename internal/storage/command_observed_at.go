@@ -4,59 +4,67 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 )
 
 // observedAsOf is the observation a settling command records (#4242): the one
-// it was judged on, at the time of the read it was judged on. A property is
-// stored only when it changes, so a value a read found unchanged still carries
-// the time it last changed, which may be before the command was sent. Such a
-// value takes the outpost's time of the later read instead. A value that
-// changed, and one no read has found since issue, keep their own time. Only the
-// time recorded changes, never the verdict.
-func observedAsOf(ctx context.Context, q querier, ct *CommandType, ownerKind, arc, series string, id int64, issued time.Time, observed *CurrentValue) (*CurrentValue, error) {
+// it was judged on, at a time the server can vouch for. A property is stored
+// only when it changes, so a value a read found unchanged still carries the time
+// it last changed, which may be before the command was sent. Where a table read
+// that arrived after issue saw it, it takes that read's time instead; with no
+// such read, a row dated after issue takes the last read's. Whether a
+// read came after the command is the server's to say (its row order and its
+// arrival times), never a comparison with an outpost's clock, which may run
+// ahead or behind. Only the time recorded changes, never the verdict.
+func observedAsOf(ctx context.Context, q querier, ct *CommandType, ownerKind, arc string, id int64, issued, now time.Time, observed *CurrentValue) (*CurrentValue, error) {
 	// A metric stores every reading, so its row's time is its read's time.
-	if ct.TargetPropertyType == "" || !observed.TS.Before(issued) {
-		return observed, nil
-	}
-	// An outpost's clock may date a change before the command that made it, so
-	// whether the value changed since is the database's order of the rows.
-	if changed, err := landedSince(ctx, q, ct, ownerKind, arc, id, observed); err != nil || changed {
-		return observed, err
+	if ct.TargetPropertyType == "" {
+		return noLaterThan(observed, now), nil
 	}
 	_, _, gate, err := commandGate(ctx, q, id)
 	if err != nil {
 		return nil, err
 	}
-	var at *time.Time
-	instance, source := observerSeries(series)
-	if gate.After != nil {
-		if at, err = tableReadAt(ctx, q, ownerKind, arc, instance, ct.TargetPropertyType, issued); err != nil {
-			return nil, err
-		}
-	}
-	if at == nil {
-		// The series' own stamp (#3091), which may stand up to observedEvery
-		// behind the latest read. It counts only when it is from after issue.
-		stamp := observed.ObservedAt
-		if stamp == nil && strings.HasPrefix(series, "@") {
-			if stamp, err = endpointStamp(ctx, q, arc, ct.TargetPropertyType, source); err != nil {
-				return nil, err
-			}
-		}
-		if stamp != nil && !stamp.Before(issued) {
-			at = stamp
-		}
-	}
-	if at == nil || !at.After(observed.TS) {
+	// Only a settle delay makes a command wait on a table read; for any other
+	// value the server records no arrival, so the row's time stands.
+	if gate.After == nil && !observed.TS.After(issued) {
 		return observed, nil
 	}
+	changed, err := landedSince(ctx, q, ct, ownerKind, arc, id, observed)
+	if err != nil {
+		return nil, err
+	}
+	if changed {
+		return noLaterThan(observed, now), nil
+	}
+	if gate.After != nil {
+		at, arrived, err := tableReadAt(ctx, q, ownerKind, arc, observed.Instance, ct.TargetPropertyType, observed.Source)
+		if err != nil {
+			return nil, err
+		}
+		if at != nil && (!arrived.Before(issued) || observed.TS.After(issued)) {
+			return atTime(observed, *at), nil
+		}
+	}
+	// Written before the command, so read before it, whatever its clock says.
+	return noLaterThan(observed, issued), nil
+}
+
+// noLaterThan is observed dated no later than limit. Pure.
+func noLaterThan(observed *CurrentValue, limit time.Time) *CurrentValue {
+	if !observed.TS.After(limit) {
+		return observed
+	}
+	return atTime(observed, limit)
+}
+
+// atTime is a copy of observed dated at, leaving the shared read as it was. Pure.
+func atTime(observed *CurrentValue, at time.Time) *CurrentValue {
 	seen := *observed
-	seen.TS = *at
-	return &seen, nil
+	seen.TS = at
+	return &seen
 }
 
 // landedSince is whether the observed row was written after the command's
@@ -78,32 +86,22 @@ func landedSince(ctx context.Context, q querier, ct *CommandType, ownerKind, arc
 	return since, nil
 }
 
-// tableReadAt is the outpost's time of the complete read that confirmedAt
-// answers with, when that read arrived at or after since; nil when none did, or
-// it was recorded without the outpost's time.
-func tableReadAt(ctx context.Context, q querier, ownerKind, arc, instance, key string, since time.Time) (*time.Time, error) {
+// tableReadAt is when the latest complete read of source's endpoint that saw
+// the instance was taken, and when it arrived; at is nil when there is none, or
+// it was recorded without the outpost's time. at is the outpost's time, but
+// never later than the arrival. source is the endpoint that reported the value,
+// so another endpoint's read never dates it.
+func tableReadAt(ctx context.Context, q querier, ownerKind, arc, instance, key, source string) (at *time.Time, arrived time.Time, err error) {
 	if ownerKind != "component" {
-		return nil, nil
+		return nil, arrived, nil
 	}
-	var at *time.Time
-	err := q.QueryRow(ctx, `select ti.last_outpost_read_at `+confirmingRowsSQL+` and ti.last_observed_at >= $4
-		order by ti.last_observed_at desc limit 1`, arc, instance, key, since).Scan(&at)
+	err = q.QueryRow(ctx, `select case when ti.last_outpost_read_at is not null then least(ti.last_outpost_read_at, ti.last_observed_at) end, ti.last_observed_at `+
+		confirmingRowsSQL+` and e.name = $4 order by ti.last_observed_at desc limit 1`, arc, instance, key, source).Scan(&at, &arrived)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
+		return nil, arrived, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("storage: read time of instance %s: %w", instance, err)
+		return nil, arrived, fmt.Errorf("storage: read time of instance %s: %w", instance, err)
 	}
-	return at, nil
-}
-
-// endpointStamp is when an endpoint last observed a component's own value of
-// key (the series `@<endpoint>` names), nil when no batch has stamped it.
-func endpointStamp(ctx context.Context, q querier, arc, key, source string) (*time.Time, error) {
-	var at *time.Time
-	if err := q.QueryRow(ctx, `select `+observedLookupSQL("$1::uuid", "(select k.id from property_type_in_effect() k where k.name = $2)",
-		"''", "'observed'", "$3::text", "null::uuid"), arc, key, source).Scan(&at); err != nil {
-		return nil, fmt.Errorf("storage: when %s last observed %s: %w", source, key, err)
-	}
-	return at, nil
+	return at, arrived, nil
 }
