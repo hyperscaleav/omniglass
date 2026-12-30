@@ -504,8 +504,7 @@ export const ruleUnits = (dataType?: string): Units<RuleDraft> => [
 // from their base (lib/follow_server); absent is unchanged on the server.
 // Restating an unchanged field is not harmless: the server evaluates what it is
 // sent. A save sends what the rule reads and its criteria together when one
-// differs; a preview sends only the side that does, since a criterion it sends
-// stands in place of each owner's override. Choosing "the opposite" says so
+// differs; a preview sends only the side that does. Choosing "the opposite" says so
 // with clear_negates, since an absent clear_criteria changes nothing.
 export function changedBody(d: RuleDraft, base: RuleDraft, dataType?: string, how: "save" | "preview" = "preview"): UpdateEventRule {
   const changed = new Set(changedKeys(base, d, ruleUnits(dataType)));
@@ -619,16 +618,15 @@ export function toBuilder(d: RuleDraft, side: Side): RuleDraft {
 // what it reads and its criteria. `saved` is the rule as the server has it now, and `base` what the
 // form is compared with when it saves.
 //
-// A side the person changed is sent. A side they left alone is not, so each
-// owner's override of it is used (#3333), except when a save would write it
+// A side the person changed is sent. A side they left alone is not, so the
+// server reads the saved one, except when a save would write it
 // over what the server has now: a save sends what the rule reads and both
 // criteria together, so another person's unread change to the other side is
 // replaced, and the preview says so by sending it too. A clear set back to the
 // opposite rides as clear_negates, as the save sends it.
 //
-// The answer can differ from a save for an owner who overrides a side: the
-// server puts a sent side in place of every override, and a save leaves
-// overrides in force.
+// The server reads a sent side as the rule's own, so an owner who overrides
+// that side keeps its override, as it does after a save (#4458).
 export function previewBody(d: RuleDraft, dataType?: string, saved?: EventRule, base?: RuleDraft): PreviewEventRule {
   const fire = fireOut(d, dataType);
   const clear = d.clearMode === "custom" ? clearOut(d, dataType) : undefined;
