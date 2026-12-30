@@ -479,7 +479,10 @@ describe.each(Object.keys(things))("after two lost answers, %s (#4184)", (name) 
         r.net.skip = second.skip;
         await r.save();
         r.net.armed = false;
-        if (!r.closed()) {
+        // Closed by the retry: there was nothing left to send, or it went through.
+        if (r.closed()) {
+          expect(r.stored()).toEqual(thing.want({ ...cell, action: "nothing" }));
+        } else {
           if (cell.action === "take back") await r.takeBack();
           if (cell.action === "pick other") await r.pickOther();
           flush();
