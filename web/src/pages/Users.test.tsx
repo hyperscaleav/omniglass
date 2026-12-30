@@ -819,3 +819,24 @@ describe("a person's blade, while its reads are out or lost", () => {
     expect(blade()).not.toContain("Could not load");
   });
 });
+
+// The server refuses to reset an owner's password, whoever asks (#4436).
+describe("Reset password on an owner", () => {
+  it.each([
+    ["an owner over everything", "all", false],
+    ["a person who owns nothing fleet-wide", "location", true],
+  ])("for %s", async (_, scope_kind, offered) => {
+    const target: User = { id: uuidFor("u-own"), kind: "person", active: true, person: { username: "founder", label: "Fay Ounder" }, grants: [{ id: "g0", role: "owner", scope_kind }], groups: [] };
+    await mount({ list: [...seed, target] });
+    fireEvent.click(screen.getByText("Fay Ounder"));
+    const blade = await waitFor(() => {
+      const el = document.querySelector("aside[data-blade]");
+      if (!el) throw new Error("no blade yet");
+      return el as HTMLElement;
+    });
+    await current.settle();
+    fireEvent.click(within(blade).getByLabelText("More actions"));
+    expect(within(blade).queryByText("Archive")).not.toBeNull();
+    expect(!!within(blade).queryByText("Reset password")).toBe(offered);
+  });
+});

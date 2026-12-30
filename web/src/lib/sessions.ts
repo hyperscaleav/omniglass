@@ -1,5 +1,5 @@
 import { query } from "@solidjs/router";
-import { api, throughGate, orMessage } from "../api/client";
+import { api, throughGate, orMessage, NoAnswerError } from "../api/client";
 import { leave } from "./auth";
 import { signOut } from "./session_gate";
 import { keyPrefix, revalidated, useRead } from "./read";
@@ -60,8 +60,16 @@ export function useRevokeSession() {
       const { error, response } = await api.POST("/auth/me/sessions/{id}:revoke", { params: { path: { id: s.id } } });
       return !error || response.status === 404 || (s.current && response.status === 401);
     };
-    const done = s.current ? await signOut(() => throughGate(revoke)) : await revoke();
-    if (!done) return { ok: false, message: "Could not revoke that session." };
+    // signOut reads a lost answer as "not signed out" and drops why, so it is
+    // kept here: the revoke may have worked (#4436).
+    let lost: NoAnswerError | undefined;
+    const ask = () =>
+      throughGate(revoke).catch((e: unknown) => {
+        if (e instanceof NoAnswerError) lost = e;
+        throw e;
+      });
+    const done = s.current ? await signOut(ask) : await revoke();
+    if (!done) return { ok: false, message: lost?.detail ?? "Could not revoke that session." };
     if (s.current) await leave();
     else await revalidated(sessionsQuery.key);
     return { ok: true };

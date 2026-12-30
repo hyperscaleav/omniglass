@@ -165,13 +165,9 @@ function VariableBladeBody(p: { id: string }): JSX.Element {
       if (bad) throw Object.assign(new Error(bad), { detail: bad });
       body.value = parseInput(v.value_type as ValueType, changed.value);
     }
-    try {
-      if (hasChanges(body)) await updateVariable(v.id, body);
-      await revalidated(variablesQuery.key);
-    } catch (e) {
-      setErr(describeError(e));
-      throw e; // keep the blade in edit mode on failure
-    }
+    // A failure is thrown on: the blade stays in edit, and its footer says why.
+    if (hasChanges(body)) await updateVariable(v.id, body);
+    await revalidated(variablesQuery.key);
   }
 
   // A variable at the platform tier is install-wide, so the server gates its write
