@@ -305,8 +305,9 @@ func executeDelivery(ctx context.Context, runner *collection.Runner, d collectio
 			var refused *collection.RefusedError
 			if errors.As(err, &refused) {
 				// The device answered with its refusal: the execution error
-				// carries its text, and the reply carries it too.
-				return refused.Line, err.Error(), false
+				// carries its text, and the reply carries it too. One that
+				// may answer an earlier line proves nothing (#4253).
+				return refused.Line, err.Error(), collection.AnswerLost(err)
 			}
 			if err != nil {
 				return "", err.Error(), collection.AnswerLost(err)

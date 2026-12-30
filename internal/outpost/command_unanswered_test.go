@@ -1,6 +1,8 @@
 package outpost
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
 	"net"
 	"strings"
@@ -185,4 +187,59 @@ func TestARefusedUDPResendIsUnanswered(t *testing.T) {
 			t.Errorf("%s refused: reply %q, outcome %q, unanswered %v", name, reply, out, lost)
 		}
 	}
+}
+
+// TestADoubtedRefusalOnAHeldSessionIsUnanswered (#4253): an earlier line got
+// no answer, so this refusal may be its late one, and this command may have
+// run.
+func TestADoubtedRefusalOnAHeldSessionIsUnanswered(t *testing.T) {
+	t.Parallel()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	go func() {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = c.Close() }()
+		sc := bufio.NewScanner(c)
+		for sc.Scan() {
+			// It ignores GET, and acknowledges the session's own lines.
+			switch line := sc.Text(); {
+			case strings.HasPrefix(line, "SET"):
+				_, _ = c.Write([]byte("-ERR busy\r\n"))
+			case line != "GET":
+				_, _ = c.Write([]byte("OK\r\n"))
+			}
+		}
+	}()
+	m := newSessionManager(map[string]collection.SessionDialer{"tcp": collection.NewLineSessionDialer()},
+		sessionHooks{transition: func(string, string, collection.SessionTransition) {}})
+	t.Cleanup(m.closeAll)
+	m.reconcile([]collection.TaskSpec{listenTask("l1", "ep-1", l.Addr().String())})
+	for deadline := time.Now().Add(5 * time.Second); m.lookup("ep-1") == nil || !m.isUp("ep-1"); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the session never came up")
+		}
+	}
+	d := collection.CommandDelivery{ID: 1, CommandType: "set-input", Transport: "tcp", EndpointID: "ep-1", Line: "SET INPUT hdmi2",
+		Reply: &driver.Reply{Prefix: "OK", Error: &driver.Match{Prefix: "-ERR"}}}
+	runner := &collection.Runner{}
+	send := func(name string, wantLost bool) {
+		t.Helper()
+		reply, out, lost := executeDelivery(t.Context(), runner, d, m)
+		if reply != "-ERR busy" || !strings.Contains(out, "-ERR busy") || lost != wantLost {
+			t.Errorf("%s: reply %q, outcome %q, unanswered %v", name, reply, out, lost)
+		}
+	}
+	send("nothing owed", false)
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	ignored := d
+	ignored.Line = "GET"
+	executeDelivery(ctx, runner, ignored, m)
+	send("an answer owed", true)
 }
