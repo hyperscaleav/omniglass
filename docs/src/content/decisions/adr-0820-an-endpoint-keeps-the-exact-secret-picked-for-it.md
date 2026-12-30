@@ -18,7 +18,7 @@ refs: [820]
      environment declares, which has no row. A new secret of the same name changes nothing.
   3. **Sent only while it applies.** A component can move, so each delivery checks that the secret still applies to it.
      When it does not, nothing is sent, and the endpoint says so. It is sent again if the component moves back.
-  4. **Shown by name.** Reads show the secret's current name and its state: ready, deleted, does not apply, or pick
+  4. **Shown by name.** Reads show the secret's name and its state: ready, deleted, does not apply, or pick
      again. Sending the shown name back keeps the secret held.
   5. **One rule for every write.** An attach, an edit, a plan, a system made with its components, and a change of
      collector all judge the same secret. A driver preview has no component, so it takes an id, or a name when the

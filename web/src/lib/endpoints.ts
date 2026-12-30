@@ -1,4 +1,5 @@
 import { api } from "../api/client";
+import type { EndpointSecretBody } from "../api/api.gen";
 import { entityLabel } from "./entities";
 import type { FilterKey } from "./predicate";
 import { query } from "@solidjs/router";
@@ -13,7 +14,7 @@ export type EndpointParams = { target?: string; port?: number | string } & Recor
 
 // EndpointSecret is one secret input with the secret the endpoint holds (#820).
 // Only a ready one is sent to the outpost.
-export type EndpointSecret = { input: string; name?: string; state: "ready" | "deleted" | "does_not_apply" | "pick_again" };
+export type EndpointSecret = EndpointSecretBody;
 
 // SECRET_STATE is what a held secret reads when the endpoint cannot use it.
 export const SECRET_STATE: Record<EndpointSecret["state"], string> = {

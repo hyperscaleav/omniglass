@@ -14,8 +14,8 @@ import { whenGone } from "../lib/leave_guard";
 // SecretPicker: choose the secret a driver input names (#2460, an instance of
 // the reference pickers of #2289), filtered to the secret type the input takes,
 // instead of typing a secret's name from memory. The value is the secret's id,
-// so the endpoint keeps the exact one picked when several share a name (#820);
-// a name shows as the platform's secret of that name. The secret's own value
+// so the endpoint keeps the exact one picked when several share a name (#820).
+// The secret's own value
 // never reaches the console. A missing secret is created in place: the picker's create row, or
 // the button under it, opens the shared secret form with the type preset, and
 // the new secret is chosen when it exists.

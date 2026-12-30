@@ -115,11 +115,10 @@ export function driverChoices(drivers: Driver[], products: Product[], productNam
   return out;
 }
 
-// secretChoice: the option a held reference shows as. The plan of a simulated
-// component names the platform's secret, so a name shows as that one.
-export function secretChoice(secrets: Pick<Secret, "id" | "name" | "owner_kind">[], ref: string): string | null {
-  if (!ref) return null;
-  return (secrets.find((s) => s.id === ref) ?? secrets.find((s) => s.name === ref && s.owner_kind === "platform"))?.id ?? null;
+// secretChoice: the option a held id shows as, none for a secret the caller
+// cannot read.
+export function secretChoice(secrets: Pick<Secret, "id">[], id: string): string | null {
+  return secrets.find((s) => s.id === id)?.id ?? null;
 }
 
 // splitInputs: a driver's inputs, the parameters on the endpoint step and the
@@ -176,13 +175,35 @@ export type SimChoice = { outpost: string; address: string; driver: string; inpu
 
 // simChoice: what "use a simulated component" fills in, read off the server's plan
 // for a new simulated component of the product: the outpost beside the simulator,
-// the address it would answer on, and the driver attach with its inputs (the
-// secret ones naming the platform secret the simulator answers to). A plan the
-// simulator can only probe offers nothing: this flow attaches a driver.
-export function simChoice(plan: SimPlan): SimChoice | null {
+// the address it would answer on, and the driver attach with its inputs. The plan
+// names the platform's secret, the one the simulator answers to; the choice holds
+// that secret's id, so what the page shows is what it sends. A name the caller
+// cannot read is left for them to pick. It is null until the drivers are read,
+// and the secrets when the plan names one. A plan the simulator can only probe
+// offers nothing: this flow attaches a driver.
+export function simChoice(plan: SimPlan, drivers: Driver[] | undefined, secrets: Pick<Secret, "id" | "name" | "owner_kind">[] | undefined): SimChoice | null {
   const ep = (plan.endpoints ?? []).find((e) => !!e.driver);
-  if (!ep) return null;
-  return { outpost: plan.outpost, address: plan.address, driver: ep.driver as string, inputs: { ...(ep.inputs ?? {}) } };
+  if (!ep || !drivers) return null;
+  const inputs = { ...(ep.inputs ?? {}) };
+  for (const { name } of splitInputs(drivers.find((x) => x.name === ep.driver)).secrets) {
+    if (!inputs[name]) continue;
+    if (!secrets) return null;
+    const id = secrets.find((s) => s.name === inputs[name] && s.owner_kind === "platform")?.id;
+    if (id) inputs[name] = id;
+    else delete inputs[name];
+  }
+  return { outpost: plan.outpost, address: plan.address, driver: ep.driver as string, inputs };
+}
+
+// replanned: a draft's inputs after its simulated component is planned again.
+// The fresh plan's address and settings win; a secret the draft holds stays.
+export function replanned(from: Pick<FlowDraft, "driver" | "inputs">, fresh: SimChoice, drivers: Driver[] | undefined): Record<string, string> {
+  const next = { ...from.inputs, ...fresh.inputs };
+  if (from.driver !== fresh.driver) return next;
+  for (const { name } of splitInputs(drivers?.find((x) => x.name === fresh.driver)).secrets) {
+    if (from.inputs[name]) next[name] = from.inputs[name];
+  }
+  return next;
 }
 
 // withoutSimulated: the driver inputs with the ones "use a simulated component"
