@@ -20,7 +20,7 @@
         "same_port": false
       },
       "time_limit": "10m",
-      "cause": true
+      "type": "caused_by"
     },
     {
       "name": "switch-port-down",
@@ -41,7 +41,7 @@
         "same_port": true
       },
       "time_limit": "10m",
-      "cause": true
+      "type": "caused_by"
     },
     {
       "name": "upstream-down",
@@ -64,7 +64,7 @@
         "same_port": false
       },
       "time_limit": "10m",
-      "cause": true
+      "type": "caused_by"
     },
     {
       "name": "connected-component-down",
@@ -86,7 +86,7 @@
         "same_port": true
       },
       "time_limit": "10m",
-      "cause": true
+      "type": "caused_by"
     }
   ],
   "notice_gap": "5m"

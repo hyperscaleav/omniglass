@@ -5661,10 +5661,6 @@
             "readOnly": true,
             "type": "string"
           },
-          "cause": {
-            "description": "Whether the related event caused the event: the alarms are grouped and people are told about the root alone",
-            "type": "boolean"
-          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -5710,6 +5706,10 @@
             "description": "The longest time allowed between the two events, such as 10m0s",
             "type": "string"
           },
+          "type": {
+            "description": "What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and people are told about the root alone",
+            "type": "string"
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -5726,7 +5726,7 @@
           "related_event",
           "relationship",
           "time_limit",
-          "cause",
+          "type",
           "enabled",
           "namespace",
           "official",
@@ -6291,10 +6291,6 @@
             "readOnly": true,
             "type": "string"
           },
-          "cause": {
-            "description": "That the related event caused the event. Must be true",
-            "type": "boolean"
-          },
           "description": {
             "description": "What it says happened, and why",
             "type": "string"
@@ -6334,6 +6330,11 @@
             "minLength": 1,
             "type": "string"
           },
+          "type": {
+            "description": "What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and people are told about the root alone. The one type there is",
+            "minLength": 1,
+            "type": "string"
+          },
           "when": {
             "description": "An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key] or value[key][instance], and has[key], whether it reported one) and relationship (protocol, event_port and related_event_port), for example event.value[\"battery-charge\"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits",
             "type": "string"
@@ -6345,7 +6346,7 @@
           "related_event",
           "relationship",
           "time_limit",
-          "cause"
+          "type"
         ],
         "type": "object"
       },
@@ -19148,10 +19149,6 @@
             "readOnly": true,
             "type": "string"
           },
-          "cause": {
-            "description": "That the related event caused the event. Must be true",
-            "type": "boolean"
-          },
           "delete": {
             "description": "Preview deleting the saved rule",
             "type": "boolean"
@@ -19186,6 +19183,10 @@
           },
           "time_limit": {
             "description": "The longest time allowed between the two events, from 1m to 168h, such as 10m",
+            "type": "string"
+          },
+          "type": {
+            "description": "What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and people are told about the root alone. The one type there is",
             "type": "string"
           },
           "when": {
@@ -28930,10 +28931,6 @@
             "readOnly": true,
             "type": "string"
           },
-          "cause": {
-            "description": "That the related event caused the event. Must be true",
-            "type": "boolean"
-          },
           "description": {
             "description": "What it says happened, and why",
             "type": "string"
@@ -28968,6 +28965,10 @@
           },
           "time_limit": {
             "description": "The longest time allowed between the two events, from 1m to 168h, such as 10m",
+            "type": "string"
+          },
+          "type": {
+            "description": "What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and people are told about the root alone. The one type there is",
             "type": "string"
           },
           "when": {

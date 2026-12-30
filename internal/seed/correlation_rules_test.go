@@ -51,7 +51,7 @@ func TestTheShippedCorrelationRules(t *testing.T) {
 		}
 		if r.Event != (storage.CorrelationEvent{SampleKey: w.Event}) || r.Related != (storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: w.Related}, AlarmEffect: w.Effect, Caused: caused}) ||
 			r.Relationship.Side != side || !slices.Equal(r.Relationship.Protocols, w.Protocols) || r.Relationship.SamePort != w.SamePort ||
-			r.TimeLimit != 10*time.Minute || !r.Cause || !r.Enabled || r.Label == "" || r.Description == "" {
+			r.TimeLimit != 10*time.Minute || r.Type != "caused_by" || !r.Enabled || r.Label == "" || r.Description == "" {
 			t.Errorf("%s = %+v, want %+v, on, within ten minutes", r.Name, r, w)
 		}
 	}

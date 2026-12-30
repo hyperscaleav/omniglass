@@ -69,7 +69,7 @@ func readRuleSet(ctx context.Context, q querier) (*ruleSet, error) {
 			coalesce(r.side = 'downstream', false), coalesce(r.related_caused, false), coalesce(r."when", ''), coalesce(r.since, 0), coalesce(r.until, 0)
 		from (select) one left join (
 			select r.id, r.name, r.official, r.event_sample_key, r.related_sample_key, r.related_alarm_effect, r.protocols, r.same_port, r.time_limit, r.side, r.related_caused, r."when", r.since, 0::bigint as until
-			from correlation_rule r where r.enabled and r.cause and r.event_event_type = '' and r.related_event_type = ''`+read+`
+			from correlation_rule r where r.enabled and r.type = 'caused_by' and r.event_event_type = '' and r.related_event_type = ''`+read+`
 			union all
 			select r.rule_id, r.name, r.official, r.event_sample_key, r.related_sample_key, r.related_alarm_effect, r.protocols, r.same_port, r.time_limit, r.side, r.related_caused, r."when", r.since, r.until
 			from correlation_rule_past r where true`+read+`

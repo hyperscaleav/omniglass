@@ -124,7 +124,7 @@ func registerCorrelationRulePreviewRoute(api huma.API, a *authenticator, gw stor
 				return nil, huma.Error422UnprocessableEntity("delete needs name, the saved rule to delete", &huma.ErrorDetail{Location: "body.name", Message: "required with delete"})
 			}
 			change.New = &storage.CorrelationRuleSpec{Event: deref(patch.Event), Related: deref(patch.Related), Relationship: deref(patch.Relationship),
-				TimeLimit: deref(patch.TimeLimit), When: deref(patch.When), Cause: deref(patch.Cause)}
+				TimeLimit: deref(patch.TimeLimit), When: deref(patch.When), Type: deref(patch.Type)}
 		}
 		var people *storage.RecipientView
 		if a.allows(ctx, "notification", "read") {

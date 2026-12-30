@@ -11,6 +11,13 @@
 ALTER TABLE public.correlation_rule ADD COLUMN IF NOT EXISTS "when" text NOT NULL DEFAULT '';
 ALTER TABLE public.correlation_rule ADD COLUMN IF NOT EXISTS since bigint NOT NULL DEFAULT 0;
 
+-- type is what a rule says of its two events. It replaces the cause switch, which
+-- every rule had on: nothing could save one with it off. caused_by is that same
+-- meaning, and the only type so far.
+ALTER TABLE public.correlation_rule ADD COLUMN IF NOT EXISTS type text NOT NULL DEFAULT 'caused_by'
+    CONSTRAINT correlation_rule_type_check CHECK (type IN ('caused_by'));
+ALTER TABLE public.correlation_rule DROP COLUMN IF EXISTS cause;
+
 -- The rules as they were, for the alarms that opened under them: a change to a
 -- rule that is on applies to new alarms, so the alarms already open go on being
 -- asked by the rule they opened under. A row is written when such a rule is
@@ -57,5 +64,8 @@ ALTER TABLE public.alarm
     DROP COLUMN IF EXISTS correlation_facts,
     DROP COLUMN IF EXISTS correlation_version;
 DROP TABLE IF EXISTS public.correlation_rule_past;
+ALTER TABLE public.correlation_rule ADD COLUMN IF NOT EXISTS cause boolean NOT NULL DEFAULT true;
+ALTER TABLE public.correlation_rule ALTER COLUMN cause SET DEFAULT false;
+ALTER TABLE public.correlation_rule DROP COLUMN IF EXISTS type;
 ALTER TABLE public.correlation_rule DROP COLUMN IF EXISTS since;
 ALTER TABLE public.correlation_rule DROP COLUMN IF EXISTS "when";

@@ -58,7 +58,7 @@ type correlationRuleBody struct {
 	Relationship correlationRelationshipBody `json:"relationship" doc:"What joins the two events' components"`
 	TimeLimit    string                      `json:"time_limit" doc:"The longest time allowed between the two events, such as 10m0s"`
 	When         string                      `json:"when,omitempty" doc:"An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key] or value[key][instance], and has[key], whether it reported one) and relationship (protocol, event_port and related_event_port), for example event.value[\"battery-charge\"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits"`
-	Cause        bool                        `json:"cause" doc:"Whether the related event caused the event: the alarms are grouped and people are told about the root alone"`
+	Type         string                      `json:"type" doc:"What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and people are told about the root alone"`
 	Enabled      bool                        `json:"enabled" doc:"Whether the rule is on. A change to it is for the alarms that open after it, unless its writer chose to include the open ones"`
 	Namespace    string                      `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
 	Official     bool                        `json:"official" doc:"Shipped with Omniglass by the boot seed: only its enabled switch is the operator's, and it cannot be deleted"`
@@ -71,7 +71,7 @@ func toCorrelationRuleBody(r *storage.CorrelationRule) correlationRuleBody {
 		Event:        correlationEventBody{SampleKey: r.Event.SampleKey},
 		RelatedEvent: correlationRelatedBody{SampleKey: r.Related.SampleKey, AlarmEffect: r.Related.AlarmEffect, Caused: r.Related.Caused},
 		Relationship: correlationRelationshipBody{Side: r.Relationship.Side, Protocols: r.Relationship.Protocols, SamePort: r.Relationship.SamePort},
-		TimeLimit:    r.TimeLimit.String(), When: r.When, Cause: r.Cause, Enabled: r.Enabled, Official: r.Official, Namespace: catalogNamespaceOf(r.Official),
+		TimeLimit:    r.TimeLimit.String(), When: r.When, Type: r.Type, Enabled: r.Enabled, Official: r.Official, Namespace: catalogNamespaceOf(r.Official),
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 }
 
@@ -97,7 +97,7 @@ type createCorrelationRuleInput struct {
 		RelatedEvent correlationRelatedBody      `json:"related_event" doc:"The event that explains it"`
 		Relationship correlationRelationshipBody `json:"relationship" doc:"What joins the two events' components"`
 		TimeLimit    string                      `json:"time_limit" minLength:"1" doc:"The longest time allowed between the two events, from 1m to 168h, such as 10m. An event may also be noticed up to five minutes before its cause, and never more than this"`
-		Cause        bool                        `json:"cause" doc:"That the related event caused the event. Must be true"`
+		Type         string                      `json:"type" minLength:"1" doc:"What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and people are told about the root alone. The one type there is"`
 		Enabled      bool                        `json:"enabled,omitempty" required:"false" doc:"Leave it out: a new rule starts off, and true is a 422. Preview it, then switch it on with an update"`
 		When         string                      `json:"when,omitempty" required:"false" doc:"An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key] or value[key][instance], and has[key], whether it reported one) and relationship (protocol, event_port and related_event_port), for example event.value[\"battery-charge\"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits"`
 	}
@@ -112,13 +112,13 @@ type CorrelationRuleChanges struct {
 	RelatedEvent *correlationRelatedBody      `json:"related_event,omitempty" required:"false" doc:"The event that explains it (replaces it)"`
 	Relationship *correlationRelationshipBody `json:"relationship,omitempty" required:"false" doc:"What joins the two events' components (replaces it)"`
 	TimeLimit    *string                      `json:"time_limit,omitempty" required:"false" doc:"The longest time allowed between the two events, from 1m to 168h, such as 10m"`
-	Cause        *bool                        `json:"cause,omitempty" required:"false" doc:"That the related event caused the event. Must be true"`
+	Type         *string                      `json:"type,omitempty" required:"false" doc:"What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and people are told about the root alone. The one type there is"`
 	Enabled      *bool                        `json:"enabled,omitempty" required:"false" doc:"Whether the rule is on"`
 	When         *string                      `json:"when,omitempty" required:"false" doc:"The expression that narrows what the other fields picked (empty clears it)"`
 }
 
 func (b CorrelationRuleChanges) patch() (storage.CorrelationRulePatch, error) {
-	patch := storage.CorrelationRulePatch{Label: b.Label, Description: b.Description, When: b.When, Cause: b.Cause, Enabled: b.Enabled}
+	patch := storage.CorrelationRulePatch{Label: b.Label, Description: b.Description, When: b.When, Type: b.Type, Enabled: b.Enabled}
 	if b.Event != nil {
 		patch.Event = new(b.Event.spec())
 	}
@@ -221,7 +221,7 @@ func registerCorrelationRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		r, err := gw.CreateCorrelationRule(ctx, actorID(ctx), storage.CorrelationRuleSpec{
 			Name: in.Body.Name, Label: in.Body.Label, Description: in.Body.Description,
 			Event: in.Body.Event.spec(), Related: in.Body.RelatedEvent.spec(), Relationship: in.Body.Relationship.spec(),
-			TimeLimit: limit, When: in.Body.When, Cause: in.Body.Cause, Enabled: in.Body.Enabled,
+			TimeLimit: limit, When: in.Body.When, Type: in.Body.Type, Enabled: in.Body.Enabled,
 		}, a.scopeFor(ctx, "rule", "create"))
 		if err != nil {
 			return nil, mapCorrelationRuleErr(err)

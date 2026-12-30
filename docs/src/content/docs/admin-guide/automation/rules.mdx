@@ -647,11 +647,12 @@ omniglass correlation-rule create --name network-lost --label "Network lost" \
   --event '{"sample_key":"signal-state"}' \
   --related-event '{"sample_key":"endpoint-reachable","alarm_effect":"outage"}' \
   --relationship '{"side":"upstream","protocols":["network"]}' \
-  --time-limit 10m --cause
+  --time-limit 10m --type caused_by
 omniglass correlation-rule update network-lost --enabled
 ```
 
-This one says a component with no signal lost it because what gives it its network stopped answering. A
+This one says a component with no signal lost it because what gives it its network stopped answering. The type
+`caused_by` says that: the alarm is grouped under its cause. It is the only type there is. A
 new rule starts off, so you can see what it would do before it does it. The time limit is from one minute to
 seven days. Writing one takes `rule:create` on a grant over the whole install. At most 20 rules of your own can be on at once.
 
@@ -671,7 +672,7 @@ omniglass correlation-rule create --name battery-ran-out --label "Battery ran ou
   --event '{"sample_key":"endpoint-reachable"}' \
   --related-event '{"sample_key":"endpoint-reachable","alarm_effect":"outage"}' \
   --relationship '{"side":"upstream","protocols":["ac_power"]}' \
-  --time-limit 24h --cause \
+  --time-limit 24h --type caused_by \
   --when 'event.value["battery-charge"] < 0.1'
 ```
 

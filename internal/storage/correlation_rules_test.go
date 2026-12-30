@@ -213,7 +213,7 @@ func ownRule() storage.CorrelationRuleSpec {
 	return storage.CorrelationRuleSpec{Name: "not-a-shipped-rule", Event: storage.CorrelationEvent{SampleKey: correlate.SignalKey},
 		Related:      storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: correlate.ReachableKey}, AlarmEffect: "outage"},
 		Relationship: storage.CorrelationRelationship{Side: "upstream", Protocols: []string{"network"}},
-		TimeLimit:    10 * time.Minute, Cause: true}
+		TimeLimit:    10 * time.Minute, Type: storage.CorrelationCausedBy}
 }
 
 // An operator's own rule links as a shipped one does. Deleted, it leaves the
@@ -266,7 +266,9 @@ func TestACorrelationRuleSaysOnlyWhatIsRead(t *testing.T) {
 		"an unknown side":         {func(s *storage.CorrelationRuleSpec) { s.Relationship.Side = "left" }, "is not upstream or downstream"},
 		"no protocol":             {func(s *storage.CorrelationRuleSpec) { s.Relationship.Protocols = nil }, "name at least one protocol"},
 		"an unknown protocol":     {func(s *storage.CorrelationRuleSpec) { s.Relationship.Protocols = []string{"path"} }, "is not one a connection carries"},
-		"no cause":                {func(s *storage.CorrelationRuleSpec) { s.Cause = false }, "cause: set it to true"},
+		"no type":                 {func(s *storage.CorrelationRuleSpec) { s.Type = "" }, "type: name one"},
+		"related to":              {func(s *storage.CorrelationRuleSpec) { s.Type = "related_to" }, `type: "related_to" is not read yet`},
+		"another type":            {func(s *storage.CorrelationRuleSpec) { s.Type = "prevents" }, `type: "prevents" is not a type`},
 		"no time limit":           {func(s *storage.CorrelationRuleSpec) { s.TimeLimit = 0 }, "time_limit: name one from"},
 		"too long a time limit":   {func(s *storage.CorrelationRuleSpec) { s.TimeLimit = 8 * 24 * time.Hour }, "time_limit: name one from"},
 		"an unknown key":          {func(s *storage.CorrelationRuleSpec) { s.Event.SampleKey = "no-such-key" }, "is not a registered property or metric"},

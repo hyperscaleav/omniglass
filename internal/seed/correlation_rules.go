@@ -39,7 +39,7 @@ type correlationRuleDoc struct {
 	} `yaml:"relationship" json:"relationship"`
 	TimeLimit string `yaml:"time_limit" json:"time_limit"`
 	When      string `yaml:"when" json:"when,omitempty"`
-	Cause     bool   `yaml:"cause" json:"cause"`
+	Type      string `yaml:"type" json:"type"`
 }
 
 // parseCorrelationRules reads the rules strictly: a field nothing reads is an
@@ -72,7 +72,7 @@ func CorrelationRules() ([]storage.CorrelationRuleSpec, error) {
 			Event:        storage.CorrelationEvent{SampleKey: r.Event.SampleKey},
 			Related:      storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: r.Related.SampleKey}, AlarmEffect: r.Related.AlarmEffect, Caused: r.Related.Caused},
 			Relationship: storage.CorrelationRelationship{Side: r.Relationship.Side, Protocols: r.Relationship.Protocols, SamePort: r.Relationship.SamePort},
-			TimeLimit:    limit, When: r.When, Cause: r.Cause, Enabled: true}
+			TimeLimit:    limit, When: r.When, Type: r.Type, Enabled: true}
 	}
 	return out, nil
 }

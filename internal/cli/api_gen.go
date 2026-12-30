@@ -4442,7 +4442,6 @@ func generatedCommands() []*cobra.Command {
 		}
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
-				var fCause bool
 				var fDescription string
 				var fEnabled bool
 				var fEvent string
@@ -4452,19 +4451,17 @@ func generatedCommands() []*cobra.Command {
 				var fRelatedEvent string
 				var fRelationship string
 				var fTimeLimit string
+				var fType string
 				var fWhen string
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create a correlation rule",
 					Long:    "Adds a rule that says one event caused another, on a component joined to its own by a connection. When both events opened alarms the two are grouped, and people are told about the root alone. It starts off: preview it, then switch it on. An unknown value or protocol, a when that does not compile or that reads a value reported by several parts without naming one, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform. rule:create counts only from a grant over the whole install.",
-					Example: "  omniglass correlation-rule create --cause <bool> --event <json> --name name --related-event <json> --relationship <json> --time-limit time_limit",
+					Example: "  omniglass correlation-rule create --event <json> --name name --related-event <json> --relationship <json> --time-limit time_limit --type type",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
 						path := fmt.Sprintf("/api/v1/correlation-rules")
 						body := map[string]any{}
-						if cmd.Flags().Changed("cause") {
-							body["cause"] = fCause
-						}
 						if cmd.Flags().Changed("description") {
 							body["description"] = fDescription
 						}
@@ -4492,14 +4489,15 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("time-limit") {
 							body["time_limit"] = fTimeLimit
 						}
+						if cmd.Flags().Changed("type") {
+							body["type"] = fType
+						}
 						if cmd.Flags().Changed("when") {
 							body["when"] = fWhen
 						}
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().BoolVar(&fCause, "cause", false, "That the related event caused the event. Must be true")
-				_ = cmd.MarkFlagRequired("cause")
 				cmd.Flags().StringVar(&fDescription, "description", "", "What it says happened, and why")
 				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Leave it out: a new rule starts off, and true is a 422. Preview it, then switch it on with an update")
 				cmd.Flags().StringVar(&fEvent, "event", "", "The event being explained")
@@ -4514,6 +4512,8 @@ func generatedCommands() []*cobra.Command {
 				_ = cmd.MarkFlagRequired("relationship")
 				cmd.Flags().StringVar(&fTimeLimit, "time-limit", "", "The longest time allowed between the two events, from 1m to 168h, such as 10m. An event may also be noticed up to five minutes before its cause, and never more than this")
 				_ = cmd.MarkFlagRequired("time-limit")
+				cmd.Flags().StringVar(&fType, "type", "", "What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and people are told about the root alone. The one type there is")
+				_ = cmd.MarkFlagRequired("type")
 				cmd.Flags().StringVar(&fWhen, "when", "", "An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key] or value[key][instance], and has[key], whether it reported one) and relationship (protocol, event_port and related_event_port), for example event.value[\"battery-charge\"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits")
 				return cmd
 			}()
@@ -4594,7 +4594,6 @@ func generatedCommands() []*cobra.Command {
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
-				var fCause bool
 				var fDelete bool
 				var fDescription string
 				var fEnabled bool
@@ -4604,6 +4603,7 @@ func generatedCommands() []*cobra.Command {
 				var fRelatedEvent string
 				var fRelationship string
 				var fTimeLimit string
+				var fType string
 				var fWhen string
 				cmd := &cobra.Command{
 					Use:     "preview",
@@ -4614,9 +4614,6 @@ func generatedCommands() []*cobra.Command {
 					RunE: func(cmd *cobra.Command, args []string) error {
 						path := fmt.Sprintf("/api/v1/correlation-rules:preview")
 						body := map[string]any{}
-						if cmd.Flags().Changed("cause") {
-							body["cause"] = fCause
-						}
 						if cmd.Flags().Changed("delete") {
 							body["delete"] = fDelete
 						}
@@ -4644,13 +4641,15 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("time-limit") {
 							body["time_limit"] = fTimeLimit
 						}
+						if cmd.Flags().Changed("type") {
+							body["type"] = fType
+						}
 						if cmd.Flags().Changed("when") {
 							body["when"] = fWhen
 						}
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().BoolVar(&fCause, "cause", false, "That the related event caused the event. Must be true")
 				cmd.Flags().BoolVar(&fDelete, "delete", false, "Preview deleting the saved rule")
 				cmd.Flags().StringVar(&fDescription, "description", "", "What it says happened, and why")
 				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule is on")
@@ -4660,6 +4659,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fRelatedEvent, "related-event", "", "The event that explains it (replaces it)")
 				cmd.Flags().StringVar(&fRelationship, "relationship", "", "What joins the two events' components (replaces it)")
 				cmd.Flags().StringVar(&fTimeLimit, "time-limit", "", "The longest time allowed between the two events, from 1m to 168h, such as 10m")
+				cmd.Flags().StringVar(&fType, "type", "", "What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and people are told about the root alone. The one type there is")
 				cmd.Flags().StringVar(&fWhen, "when", "", "The expression that narrows what the other fields picked (empty clears it)")
 				return cmd
 			}()
@@ -4667,7 +4667,6 @@ func generatedCommands() []*cobra.Command {
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
-				var fCause bool
 				var fDescription string
 				var fEnabled bool
 				var fEvent string
@@ -4677,6 +4676,7 @@ func generatedCommands() []*cobra.Command {
 				var fRelatedEvent string
 				var fRelationship string
 				var fTimeLimit string
+				var fType string
 				var fWhen string
 				cmd := &cobra.Command{
 					Use:     "update <name>",
@@ -4691,9 +4691,6 @@ func generatedCommands() []*cobra.Command {
 						}
 						path := fmt.Sprintf("/api/v1/correlation-rules/%s/%s", ns0, key0)
 						body := map[string]any{}
-						if cmd.Flags().Changed("cause") {
-							body["cause"] = fCause
-						}
 						if cmd.Flags().Changed("description") {
 							body["description"] = fDescription
 						}
@@ -4721,13 +4718,15 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("time-limit") {
 							body["time_limit"] = fTimeLimit
 						}
+						if cmd.Flags().Changed("type") {
+							body["type"] = fType
+						}
 						if cmd.Flags().Changed("when") {
 							body["when"] = fWhen
 						}
 						return runAPICommand(cmd, "PATCH", path, body)
 					},
 				}
-				cmd.Flags().BoolVar(&fCause, "cause", false, "That the related event caused the event. Must be true")
 				cmd.Flags().StringVar(&fDescription, "description", "", "What it says happened, and why")
 				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule is on")
 				cmd.Flags().StringVar(&fEvent, "event", "", "The event being explained (replaces it)")
@@ -4737,6 +4736,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fRelatedEvent, "related-event", "", "The event that explains it (replaces it)")
 				cmd.Flags().StringVar(&fRelationship, "relationship", "", "What joins the two events' components (replaces it)")
 				cmd.Flags().StringVar(&fTimeLimit, "time-limit", "", "The longest time allowed between the two events, from 1m to 168h, such as 10m")
+				cmd.Flags().StringVar(&fType, "type", "", "What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and people are told about the root alone. The one type there is")
 				cmd.Flags().StringVar(&fWhen, "when", "", "The expression that narrows what the other fields picked (empty clears it)")
 				return cmd
 			}()

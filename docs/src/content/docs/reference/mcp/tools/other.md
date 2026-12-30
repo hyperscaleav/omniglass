@@ -99,7 +99,6 @@ Shows what a change to a correlation rule would do, writing nothing: a saved rul
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `cause` | boolean | no | That the related event caused the event. Must be true |
 | `delete` | boolean | no | Preview deleting the saved rule |
 | `description` | string | no | What it says happened, and why |
 | `enabled` | boolean | no | Whether the rule is on |
@@ -109,6 +108,7 @@ Shows what a change to a correlation rule would do, writing nothing: a saved rul
 | `related_event` | object | no |  |
 | `relationship` | object | no |  |
 | `time_limit` | string | no | The longest time allowed between the two events, from 1m to 168h, such as 10m |
+| `type` | string | no | What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and people are told about the root alone. The one type there is |
 | `when` | string | no | The expression that narrows what the other fields picked (empty clears it) |
 
 ## `list-event-type`

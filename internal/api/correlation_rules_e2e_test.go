@@ -108,7 +108,7 @@ func TestCorrelationRulesOverHTTP(t *testing.T) {
 	body := func(change map[string]any) map[string]any {
 		b := map[string]any{"name": "not-a-shipped-rule", "event": map[string]any{"sample_key": "signal-state"},
 			"related_event": map[string]any{"sample_key": "endpoint-reachable", "alarm_effect": "outage"},
-			"relationship":  map[string]any{"side": "upstream", "protocols": []string{"network"}}, "time_limit": "10m", "cause": true}
+			"relationship":  map[string]any{"side": "upstream", "protocols": []string{"network"}}, "time_limit": "10m", "type": "caused_by"}
 		maps.Copy(b, change)
 		return b
 	}
@@ -123,7 +123,9 @@ func TestCorrelationRulesOverHTTP(t *testing.T) {
 		"event_type":      {map[string]any{"event": map[string]any{"event_type": "rule-fired"}}, "event_type is not read yet"},
 		"caused":          {map[string]any{"related_event": map[string]any{"sample_key": "endpoint-reachable", "caused": true}}, "caused is read with side downstream alone"},
 		"downstream":      {map[string]any{"relationship": map[string]any{"side": "downstream", "protocols": []string{"network"}, "same_port": true}}, "side downstream needs caused true"},
-		"not a cause":     {map[string]any{"cause": false}, "set it to true"},
+		"related to":      {map[string]any{"type": "related_to"}, `type: \"related_to\" is not read yet`},
+		"another type":    {map[string]any{"type": "prevents"}, `type: \"prevents\" is not a type`},
+		"the old cause":   {map[string]any{"cause": true}, `"location":"body.cause"`},
 		"an old protocol": {map[string]any{"relationship": map[string]any{"side": "upstream", "protocols": []string{"path"}}}, "is not one a connection carries"},
 		"a bad limit":     {map[string]any{"time_limit": "soon"}, "is not a duration"},
 		"an unknown key":  {map[string]any{"explains": []string{"x"}}, "unexpected property"},
@@ -240,7 +242,7 @@ func TestACorrelationRuleIsPreviewedAndThenApplied(t *testing.T) {
 	f.stopAnswering("pdu-1", "pdu unreachable")
 	child := f.stopAnswering("codec-1", "codec unreachable")
 	rule := map[string]any{"event": map[string]any{"sample_key": "endpoint-reachable"}, "related_event": map[string]any{"sample_key": "endpoint-reachable", "alarm_effect": "outage"},
-		"relationship": map[string]any{"side": "upstream", "protocols": []string{"ac_power"}}, "time_limit": "10m", "cause": true}
+		"relationship": map[string]any{"side": "upstream", "protocols": []string{"ac_power"}}, "time_limit": "10m", "type": "caused_by"}
 	if p, raw := preview(f.owner, rule); p.OpenAlarms.Grouped != 1 || p.OpenAlarms.Alarms[0].AlarmID != child || p.OpenAlarms.Alarms[0].To == nil || p.OpenAlarms.Alarms[0].To.Component != "pdu-1" || !p.Enabled || p.EnabledNow {
 		t.Errorf("a new rule's preview says %s, want the codec grouped under pdu-1", raw)
 	}

@@ -23,7 +23,7 @@
 #   time_limit     the longest time between the two events
 #   when           left out here: an expression that narrows what the fields above
 #                  picked (#4197)
-#   cause          the related event caused the event
+#   type           caused_by: the related event caused the event
 # host is not a connection's protocol until #3635 moves it.
 correlation_rules:
   - name: source-down
@@ -33,7 +33,7 @@ correlation_rules:
     related_event: { sample_key: endpoint-reachable, alarm_effect: outage }
     relationship: { side: upstream, protocols: [video, audio] }
     time_limit: 10m
-    cause: true
+    type: caused_by
 
   - name: switch-port-down
     label: Switch port down
@@ -42,7 +42,7 @@ correlation_rules:
     related_event: { sample_key: link-state }
     relationship: { side: upstream, protocols: [network], same_port: true }
     time_limit: 10m
-    cause: true
+    type: caused_by
 
   - name: upstream-down
     label: Upstream down
@@ -51,7 +51,7 @@ correlation_rules:
     related_event: { sample_key: endpoint-reachable, alarm_effect: outage }
     relationship: { side: upstream, protocols: [network, ac_power, host] }
     time_limit: 10m
-    cause: true
+    type: caused_by
 
   - name: connected-component-down
     label: Connected component down
@@ -60,4 +60,4 @@ correlation_rules:
     related_event: { sample_key: endpoint-reachable, alarm_effect: outage, caused: true }
     relationship: { side: downstream, protocols: [network], same_port: true }
     time_limit: 10m
-    cause: true
+    type: caused_by

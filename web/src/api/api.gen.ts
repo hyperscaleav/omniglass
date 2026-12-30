@@ -4096,8 +4096,6 @@ export type CorrelationRelationshipBody = {
 export type CorrelationRuleBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** Whether the related event caused the event: the alarms are grouped and people are told about the root alone */
-  cause: boolean;
   created_at: string;
   description?: string;
   /** Whether the rule is on. A change to it is for the alarms that open after it, unless its writer chose to include the open ones */
@@ -4118,6 +4116,8 @@ export type CorrelationRuleBody = {
   relationship: CorrelationRelationshipBody;
   /** The longest time allowed between the two events, such as 10m0s */
   time_limit: string;
+  /** What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and people are told about the root alone */
+  type: string;
   updated_at: string;
   /** An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key] or value[key][instance], and has[key], whether it reported one) and relationship (protocol, event_port and related_event_port), for example event.value["battery-charge"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits */
   when?: string;
@@ -4394,8 +4394,6 @@ export type CreateComponentTypeInputBody = {
 export type CreateCorrelationRuleInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** That the related event caused the event. Must be true */
-  cause: boolean;
   /** What it says happened, and why */
   description?: string;
   /** Leave it out: a new rule starts off, and true is a 422. Preview it, then switch it on with an update */
@@ -4423,6 +4421,11 @@ export type CreateCorrelationRuleInputBody = {
      * @minLength 1
      */
   time_limit: string;
+  /**
+     * What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and people are told about the root alone. The one type there is
+     * @minLength 1
+     */
+  type: string;
   /** An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key] or value[key][instance], and has[key], whether it reported one) and relationship (protocol, event_port and related_event_port), for example event.value["battery-charge"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits */
   when?: string;
 };
@@ -11371,8 +11374,6 @@ export type PollRunBody = {
 export type PreviewCorrelationRuleInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** That the related event caused the event. Must be true */
-  cause?: boolean;
   /** Preview deleting the saved rule */
   delete?: boolean;
   /** What it says happened, and why */
@@ -11391,6 +11392,8 @@ export type PreviewCorrelationRuleInputBody = {
   relationship?: CorrelationRelationshipBody;
   /** The longest time allowed between the two events, from 1m to 168h, such as 10m */
   time_limit?: string;
+  /** What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and people are told about the root alone. The one type there is */
+  type?: string;
   /** The expression that narrows what the other fields picked (empty clears it) */
   when?: string;
 };
@@ -14180,8 +14183,6 @@ export type UpdateComponentTypeInputBody = {
 export type UpdateCorrelationRuleInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** That the related event caused the event. Must be true */
-  cause?: boolean;
   /** What it says happened, and why */
   description?: string;
   /** Whether the rule is on */
@@ -14200,6 +14201,8 @@ export type UpdateCorrelationRuleInputBody = {
   relationship?: CorrelationRelationshipBody;
   /** The longest time allowed between the two events, from 1m to 168h, such as 10m */
   time_limit?: string;
+  /** What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and people are told about the root alone. The one type there is */
+  type?: string;
   /** The expression that narrows what the other fields picked (empty clears it) */
   when?: string;
 };

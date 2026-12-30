@@ -271,8 +271,8 @@ func TestQueryCostOfAnOutageAskingARuleOfYourOwn(t *testing.T) {
 				t.Fatal(err)
 			}
 			db.Exec(t, `update correlation_rule set enabled = false`)
-			db.Exec(t, `insert into correlation_rule (namespace, name, event_sample_key, related_sample_key, related_alarm_effect, side, protocols, same_port, time_limit, cause, enabled, "when")
-				values ('local', 'battery-ran-out', 'endpoint-reachable', 'endpoint-reachable', 'outage', 'upstream', '{ac_power}', false, interval '1 day', true, true, 'event.value["battery-charge"] < 0.1')`)
+			db.Exec(t, `insert into correlation_rule (namespace, name, event_sample_key, related_sample_key, related_alarm_effect, side, protocols, same_port, time_limit, type, enabled, "when")
+				values ('local', 'battery-ran-out', 'endpoint-reachable', 'endpoint-reachable', 'outage', 'upstream', '{ac_power}', false, interval '1 day', 'caused_by', true, 'event.value["battery-charge"] < 0.1')`)
 			db.Exec(t, `insert into component (name, product_id) values ('strip', (select id from product limit 1))`)
 			db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
 			db.Exec(t, strings.ReplaceAll(strings.ReplaceAll(networkLinksSQL(`from component c join component u on u.name = 'strip' where c.name like 'leaf-%'`),

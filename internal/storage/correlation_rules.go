@@ -64,7 +64,7 @@ type CorrelationRule struct {
 	TimeLimit    time.Duration           `json:"time_limit"`
 	// When narrows what the fields picked, "" for nothing more to ask (#4197).
 	When      string    `json:"when,omitempty"`
-	Cause     bool      `json:"cause"`
+	Type      string    `json:"type"`
 	Enabled   bool      `json:"enabled"`
 	Official  bool      `json:"official"`
 	CreatedAt time.Time `json:"created_at"`
@@ -84,7 +84,7 @@ type CorrelationRuleSpec struct {
 	Relationship CorrelationRelationship
 	TimeLimit    time.Duration
 	When         string
-	Cause        bool
+	Type         string
 	Enabled      bool
 }
 
@@ -97,7 +97,7 @@ type CorrelationRulePatch struct {
 	Relationship *CorrelationRelationship
 	TimeLimit    *time.Duration
 	When         *string
-	Cause        *bool
+	Type         *string
 	Enabled      *bool
 }
 
@@ -121,6 +121,14 @@ var (
 	ErrCorrelationRulePreview = errors.New("storage: the change to open alarms is not the one previewed")
 )
 
+// The types of rule: what a fit says of the two events. The type a rule may have is
+// that the related event caused the event, so the alarm is grouped under its cause.
+const (
+	CorrelationCausedBy = "caused_by"
+	// correlationRelatedTo only shows the two together. Nothing reads it yet (#4198).
+	correlationRelatedTo = "related_to"
+)
+
 // The time limits a rule may set. Below a minute two alarms of one outage are
 // not noticed together; past a week the limit limits nothing.
 const (
@@ -130,13 +138,13 @@ const (
 
 const correlationRuleCols = `r.id::text, r.name, coalesce(r.label, ''), r.description, r.event_sample_key, r.event_event_type,
 	r.related_sample_key, r.related_event_type, r.related_alarm_effect, r.related_caused, r.side, r.protocols, r.same_port,
-	r.time_limit, r."when", r.cause, r.enabled, r.official, r.created_at, r.updated_at, r.since`
+	r.time_limit, r."when", r.type, r.enabled, r.official, r.created_at, r.updated_at, r.since`
 
 func scanCorrelationRule(row pgx.Row) (*CorrelationRule, error) {
 	var r CorrelationRule
 	if err := row.Scan(&r.ID, &r.Name, &r.Label, &r.Description, &r.Event.SampleKey, &r.Event.EventType,
 		&r.Related.SampleKey, &r.Related.EventType, &r.Related.AlarmEffect, &r.Related.Caused, &r.Relationship.Side, &r.Relationship.Protocols, &r.Relationship.SamePort,
-		&r.TimeLimit, &r.When, &r.Cause, &r.Enabled, &r.Official, &r.CreatedAt, &r.UpdatedAt, &r.since); err != nil {
+		&r.TimeLimit, &r.When, &r.Type, &r.Enabled, &r.Official, &r.CreatedAt, &r.UpdatedAt, &r.since); err != nil {
 		return nil, err
 	}
 	return &r, nil
@@ -242,8 +250,12 @@ func checkCorrelationRule(ctx context.Context, q querier, r *CorrelationRule, in
 		return invalidCorrelation("relationship: side downstream needs same_port true")
 	case len(r.Relationship.Protocols) == 0:
 		return invalidCorrelation("relationship: name at least one protocol")
-	case !r.Cause:
-		return invalidCorrelation("cause: set it to true: a rule that only shows two alarms as related is not read yet")
+	case r.Type == "":
+		return invalidCorrelation("type: name one: %s", CorrelationCausedBy)
+	case r.Type == correlationRelatedTo:
+		return invalidCorrelation("type: %q is not read yet: a rule only groups an alarm under its cause, which is %s", r.Type, CorrelationCausedBy)
+	case r.Type != CorrelationCausedBy:
+		return invalidCorrelation("type: %q is not a type of rule: name %s", r.Type, CorrelationCausedBy)
 	case r.TimeLimit < MinCorrelationTimeLimit || r.TimeLimit > MaxCorrelationTimeLimit:
 		return invalidCorrelation("time_limit: name one from %s to %s", MinCorrelationTimeLimit, MaxCorrelationTimeLimit)
 	}
@@ -278,7 +290,7 @@ func checkCorrelationRule(ctx context.Context, q querier, r *CorrelationRule, in
 
 func correlationRuleArgs(r *CorrelationRule) []any {
 	return []any{r.Name, labelOrNull(r.Label), r.Description, r.Event.SampleKey, r.Related.SampleKey, r.Related.AlarmEffect,
-		r.Related.Caused, r.Relationship.Side, r.Relationship.Protocols, r.Relationship.SamePort, r.TimeLimit, r.Cause, r.When}
+		r.Related.Caused, r.Relationship.Side, r.Relationship.Protocols, r.Relationship.SamePort, r.TimeLimit, r.Type, r.When}
 }
 
 // CreateCorrelationRule adds a rule, audited; an all-scope write. It starts off,
@@ -300,7 +312,7 @@ func (p *PG) CreateCorrelationRule(ctx context.Context, actorID string, spec Cor
 		}
 		var id string
 		err := tx.QueryRow(ctx, `insert into correlation_rule (name, label, description, event_sample_key, related_sample_key, related_alarm_effect,
-				related_caused, side, protocols, same_port, time_limit, cause, "when")
+				related_caused, side, protocols, same_port, time_limit, type, "when")
 			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) returning id::text`, correlationRuleArgs(r)...).Scan(&id)
 		if isUniqueViolation(err) {
 			return nil, ErrCorrelationRuleExists
@@ -318,7 +330,7 @@ func (p *PG) CreateCorrelationRule(ctx context.Context, actorID string, spec Cor
 
 func ruleOfSpec(s CorrelationRuleSpec) *CorrelationRule {
 	return &CorrelationRule{Name: s.Name, Label: s.Label, Description: s.Description, Event: s.Event, Related: s.Related,
-		Relationship: s.Relationship, TimeLimit: s.TimeLimit, When: s.When, Cause: s.Cause, Enabled: s.Enabled}
+		Relationship: s.Relationship, TimeLimit: s.TimeLimit, When: s.When, Type: s.Type, Enabled: s.Enabled}
 }
 
 // inRuleTx runs one rule write in a transaction of its own.
@@ -387,12 +399,12 @@ func (p *PG) UpsertCorrelationRules(ctx context.Context, specs []CorrelationRule
 				r.since = version
 			}
 			if _, err := tx.Exec(ctx, `insert into correlation_rule as r (namespace, name, label, description, event_sample_key, related_sample_key, related_alarm_effect,
-					related_caused, side, protocols, same_port, time_limit, cause, "when", enabled, official, since)
+					related_caused, side, protocols, same_port, time_limit, type, "when", enabled, official, since)
 				values ('builtin', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, true, $15)
 				on conflict (namespace, name) do update set label = excluded.label, description = excluded.description,
 					event_sample_key = excluded.event_sample_key, event_event_type = '', related_sample_key = excluded.related_sample_key, related_event_type = '',
 					related_alarm_effect = excluded.related_alarm_effect, related_caused = excluded.related_caused, side = excluded.side, protocols = excluded.protocols,
-					same_port = excluded.same_port, time_limit = excluded.time_limit, cause = excluded.cause, "when" = excluded."when", official = true,
+					same_port = excluded.same_port, time_limit = excluded.time_limit, type = excluded.type, "when" = excluded."when", official = true,
 					since = excluded.since, updated_at = now()`, append(correlationRuleArgs(r), r.Enabled, r.since)...); err != nil {
 				return nil, fmt.Errorf("storage: upsert correlation rule %q: %w", r.Name, err)
 			}
@@ -428,7 +440,7 @@ func (r *CorrelationRule) sameForm(o *CorrelationRule) bool {
 	caused := func(b *bool) bool { return b != nil && *b }
 	return r.Event == o.Event && r.Related.CorrelationEvent == o.Related.CorrelationEvent && r.Related.AlarmEffect == o.Related.AlarmEffect &&
 		caused(r.Related.Caused) == caused(o.Related.Caused) && r.Relationship.Side == o.Relationship.Side && r.Relationship.SamePort == o.Relationship.SamePort &&
-		slices.Equal(r.Relationship.Protocols, o.Relationship.Protocols) && r.TimeLimit == o.TimeLimit && r.When == o.When && r.Cause == o.Cause
+		slices.Equal(r.Relationship.Protocols, o.Relationship.Protocols) && r.TimeLimit == o.TimeLimit && r.When == o.When && r.Type == o.Type
 }
 
 // nextCorrelationVersion begins a write to the rules: it takes the next version,
@@ -558,10 +570,10 @@ func (patch CorrelationRulePatch) patched(before *CorrelationRule) (*Correlation
 	setIf(&now.Relationship, patch.Relationship)
 	setIf(&now.TimeLimit, patch.TimeLimit)
 	setIf(&now.When, patch.When)
-	setIf(&now.Cause, patch.Cause)
+	setIf(&now.Type, patch.Type)
 	setIf(&now.Enabled, patch.Enabled)
 	return &now, patch.Label != nil || patch.Description != nil || patch.Event != nil || patch.Related != nil ||
-		patch.Relationship != nil || patch.TimeLimit != nil || patch.When != nil || patch.Cause != nil
+		patch.Relationship != nil || patch.TimeLimit != nil || patch.When != nil || patch.Type != nil
 }
 
 // UpdateCorrelationRule patches a rule, audited; an all-scope write. A shipped
@@ -610,7 +622,7 @@ func (p *PG) UpdateCorrelationRule(ctx context.Context, actorID, ref string, pat
 			}
 		}
 		if _, err := tx.Exec(ctx, `update correlation_rule set label = $1, description = $2, event_sample_key = $3, related_sample_key = $4,
-				related_alarm_effect = $5, related_caused = $6, side = $7, protocols = $8, same_port = $9, time_limit = $10, cause = $11, "when" = $12,
+				related_alarm_effect = $5, related_caused = $6, side = $7, protocols = $8, same_port = $9, time_limit = $10, type = $11, "when" = $12,
 				enabled = $13, since = $14, updated_at = now()
 			where id = $15::uuid`, append(correlationRuleArgs(now)[1:], now.Enabled, now.since, before.ID)...); err != nil {
 			return nil, fmt.Errorf("storage: update correlation rule %q: %w", ref, err)

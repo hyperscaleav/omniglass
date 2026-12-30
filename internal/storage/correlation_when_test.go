@@ -29,7 +29,7 @@ func powerRule(when string) storage.CorrelationRuleSpec {
 	return storage.CorrelationRuleSpec{Name: "camera-lost-power", Event: storage.CorrelationEvent{SampleKey: correlate.ReachableKey},
 		Related:      storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: correlate.ReachableKey}, AlarmEffect: "outage"},
 		Relationship: storage.CorrelationRelationship{Side: "upstream", Protocols: []string{"ac_power"}},
-		TimeLimit:    10 * time.Minute, When: when, Cause: true}
+		TimeLimit:    10 * time.Minute, When: when, Type: storage.CorrelationCausedBy}
 }
 
 // cameras adds a power strip and cameras on it, each with the battery charge given,
@@ -585,7 +585,7 @@ func TestSoManyEarlierFormsAreKept(t *testing.T) {
 	}
 	if err := r.gw.UpsertCorrelationRules(r.ctx, []storage.CorrelationRuleSpec{{Name: "source-down", Event: storage.CorrelationEvent{SampleKey: "signal-state"},
 		Related:      storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: "endpoint-reachable"}},
-		Relationship: storage.CorrelationRelationship{Side: "upstream", Protocols: []string{"network"}}, TimeLimit: time.Hour, Cause: true, Enabled: true}}); err != nil {
+		Relationship: storage.CorrelationRelationship{Side: "upstream", Protocols: []string{"network"}}, TimeLimit: time.Hour, Type: storage.CorrelationCausedBy, Enabled: true}}); err != nil {
 		t.Errorf("a release that changes a shipped rule = %v, want the server to start", err)
 	}
 	mark := r.preview(t, switched("camera-lost-power", true), r.all).Mark
