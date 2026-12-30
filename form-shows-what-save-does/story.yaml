@@ -1,0 +1,38 @@
+title: A component's form shows what Save will do
+description: An edit link can be left without a question, and a move keeps the changes still waiting.
+setup:
+  - post: /components
+    body: { name: story-dsp, label: Shared DSP, product: generic-device }
+  - put: /systems/hq-huddle-room-1/members/story-dsp
+    body: {}
+  - put: /systems/hq-classroom-1/members/story-dsp
+    body: {}
+steps:
+  - goto: /components/story-dsp?edit=1
+    caption: Open an edit link and change nothing
+  - click: { role: link, name: Users, exact: true }
+    caption: Leave. It no longer asks to discard
+  - wait: { selector: 'text=viewer-hq' }
+    caption: No question, straight to Users
+  - goto: /components/story-dsp?edit=1
+    caption: This component serves two systems
+  - click: { role: button, name: Remove Classroom }
+    caption: Take Classroom off
+  - select: { target: { role: combobox, name: "Also serves..." }, value: Classroom }
+    caption: Put it back. It shows once, unchanged
+  - click: { role: button, name: Remove Classroom }
+    caption: Take it off again
+  - select: { target: { role: combobox, name: "Also serves..." }, value: Training Room }
+    caption: And add Training Room, unsaved
+  - click: { role: button, name: "Move to..." }
+    caption: Now move the component
+  - click: { role: radio, name: Another system }
+    caption: To another system
+  - select: { target: { role: combobox, name: Destination }, value: Classroom }
+    caption: Into Classroom, the one being removed
+  - click: { role: button, name: Move, exact: true }
+    caption: Move it
+  - wait: { selector: '[data-testid="move-dropped"]' }
+    caption: Training Room waits. The removal is named
+    poster: true
+    hold: 2000
