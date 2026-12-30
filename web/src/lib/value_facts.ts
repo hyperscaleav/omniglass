@@ -14,8 +14,14 @@ import { probeOrigin, telemetryItems, type TelemetryItem } from "./telemetry";
 
 export type ValueFacts = { items: TelemetryItem[]; endpoints: ReachEndpoint[] };
 
-async function valueFacts(kind: "component" | "system", id: string): Promise<ValueFacts> {
-  const or = <T>(read: Promise<T>, none: T) => read.catch(() => none);
+export async function valueFacts(kind: "component" | "system", id: string): Promise<ValueFacts> {
+  // A refusal is an empty part. Any other failure fails the read, so it is
+  // tried again and the last answer stays.
+  const or = <T>(read: Promise<T>, none: T) =>
+    read.catch((err: { status?: number } | null) => {
+      if (err?.status === 403 || err?.status === 404) return none;
+      throw err;
+    });
   const [properties, instances, reach] = await Promise.all([
     or(kind === "system" ? ownerProperties("system", id) : effectiveProperties(id), []),
     kind === "component" ? or(componentInstances(id), []) : [],

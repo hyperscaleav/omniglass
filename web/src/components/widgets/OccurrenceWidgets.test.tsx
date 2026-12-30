@@ -144,6 +144,23 @@ describe("a live event row", () => {
     expect(read).toBe(2);
   });
 
+  // The re-read waiting for the old filter must not stand in for the new one's.
+  it("is read again under a filter picked while a re-read was waiting", async () => {
+    const s = widgetServer(eventHistory);
+    const r = render(() => <EventList binding={events} options={{}} hub={s.hub} />);
+    await waitFor(() => expect(s.opened).toHaveLength(1));
+    s.push({ events: [event(2, -5)] });
+    // Landed, so its re-read is waiting.
+    await waitFor(() => expect(r.getAllByTestId("occurrence-row")).toHaveLength(2));
+    fireEvent.change(r.getByLabelText("Key"), { target: { value: "call-started" } });
+    await waitFor(() => expect(s.opened).toHaveLength(2));
+    await waitFor(() => expect(sent(s).keys).toEqual(["call-started"]));
+    const before = s.runs.length;
+    s.push({ events: [event(3, -1)] });
+    await waitFor(() => expect(s.runs.length).toBe(before + 1), { timeout: 4000 });
+    expect(sent(s).keys).toEqual(["call-started"]);
+  });
+
   it("says the key filter is empty", async () => {
     const s = widgetServer(() => result({ metric: undefined, events: [] }));
     const r = render(() => <EventList binding={events} options={{}} hub={s.hub} />);

@@ -235,7 +235,7 @@ every view, and a word such as on, off or yes is never read as good or bad. Our 
 green, down (or closed) in red, and a session's rejected in amber and establishing or recovering in blue. On the light theme
 bars and lanes use brighter fills than the text colors.
 
-Two list rows, newest first. Each row is the console's one occurrence row: time, kind, owner when the
+Two widgets list rows, newest first. Each row is the console's one occurrence row: time, kind, owner when the
 binding spans several entities, and a message on one line that opens into the full detail.
 
 | Type | What it draws | Filters |

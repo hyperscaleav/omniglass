@@ -25,15 +25,20 @@ export default function OccurrenceWidget(props: { primitive: "event" | "log"; bi
   });
   // The stream carries no source, rule or alarm for an event, so the list
   // reads again soon after one lands: once for however many land meanwhile.
-  let reread: ReturnType<typeof setTimeout> | undefined;
-  onCleanup(() => clearTimeout(reread));
+  let reread: { of: ViewBinding; timer: ReturnType<typeof setTimeout> } | undefined;
+  onCleanup(() => clearTimeout(reread?.timer));
   const landed = (t: ViewTail) => {
-    if (props.primitive !== "event" || !t.events?.length || reread) return;
     const read = binding();
-    reread = setTimeout(() => {
-      reread = undefined;
-      void revalidate(viewRunQuery.keyFor(read));
-    }, REREAD_MS);
+    // One waiting for another filter's read does not stand in for this one's.
+    if (props.primitive !== "event" || !t.events?.length || reread?.of === read) return;
+    clearTimeout(reread?.timer);
+    reread = {
+      of: read,
+      timer: setTimeout(() => {
+        reread = undefined;
+        void revalidate(viewRunQuery.keyFor(read));
+      }, REREAD_MS),
+    };
   };
   // Only the levels at or above the binding's own.
   const levels = () => {
