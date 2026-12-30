@@ -72,7 +72,10 @@ func (a announcement) value() map[string]any {
 // calendarTick reads each room the world places off the lab calendar into
 // status.rooms and tells the server when a meeting begins or ends: one post a tick,
 // an ended before a started when a meeting follows another, in room-id order when
-// several fall due together. Before the account is subscribed, and for a room it has
+// several fall due together. A room left out of the lists posts nothing and keeps the
+// meeting last told of, as announceIssues does for issues, so a start or an end it
+// missed is posted once it is back (#4179), and it holds no other room's post up.
+// Before the account is subscribed, and for a room it has
 // just learned, it posts nothing and takes the room's state as it stands, so a lab
 // does not announce every meeting already running; the batched report tells the whole
 // state. status.sim is the simulator's: told is the meeting each room was last told of
@@ -117,9 +120,10 @@ func calendarTick() spec.Tick {
 			told, _ := d.Read(pathTold).(map[string]any)
 			subscribed := spec.String(d, pathTarget) != ""
 
+			left := roomsLeftOut(d)
 			var out announcement
 			for _, id := range ids {
-				if _, placed := world.Place(id); !placed || out.kind != "" {
+				if _, placed := world.Place(id); !placed || left[id] || out.kind != "" {
 					continue
 				}
 				r := rooms[id].(map[string]any)
@@ -139,6 +143,10 @@ func calendarTick() spec.Tick {
 				r := rooms[id].(map[string]any)
 				v, _ := told[id].(string)
 				switch {
+				case subscribed && left[id]:
+					if v != "" {
+						newTold[id] = v
+					}
 				case subscribed && v != "":
 					newTold[id] = v
 					if out.room == id {
@@ -158,9 +166,7 @@ func calendarTick() spec.Tick {
 				if r, _ := rooms[out.room].(map[string]any); out.kind == "started" && r != nil {
 					m.topic, m.start = orText(r["topic"], ""), spec.Whole(r["start"])
 				}
-				if !roomsLeftOut(d)[out.room] {
-					post(d, "room.meeting."+out.kind, meetingBody("room.meeting."+out.kind, m, c.Now))
-				}
+				post(d, "room.meeting."+out.kind, meetingBody("room.meeting."+out.kind, m, c.Now))
 			}
 			issues := announceIssues(d, rooms, subscribed, c.Now)
 			return []surface.Change{{Path: pathRooms, Value: rooms}, {Path: pathAnnounce, Value: out.value()}, {Path: pathTold, Value: newTold}, {Path: pathIssues, Value: issues}}
