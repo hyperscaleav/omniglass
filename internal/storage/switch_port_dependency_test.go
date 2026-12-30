@@ -3,8 +3,7 @@ package storage_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,8 +19,8 @@ import (
 // A switch port is a network link (#2875): a network link names the port of
 // the switch the component hangs off, the port's link as the switch reports
 // it explains the component, and the switch's LLDP neighbor and forwarding
-// tables propose such edges for an operator to accept or dismiss, never
-// applying one on their own.
+// tables propose such connections, each pending in Approvals until someone
+// decides it (approval_connections_test.go).
 
 // switchRig is a Gantry PoE switch read by the shipped gantry-poe-snmp
 // driver, its port, neighbor and forwarding tables complete reads the test
@@ -157,22 +156,61 @@ func (r *switchRig) discover(t *testing.T) storage.DependencyDiscovery {
 	return n
 }
 
-func (r *switchRig) proposals(t *testing.T, state string, read scope.Set) []storage.DependencyProposal {
+// pending is every proposed connection the caller sees in Approvals.
+func (r *switchRig) pending(t *testing.T, sc storage.ApprovalScopes) []storage.Approval {
 	t.Helper()
-	got, err := r.gw.ListDependencyProposals(context.Background(), storage.DependencyProposalFilter{State: state}, read)
+	got, err := r.gw.ListApprovals(context.Background(), storage.ApprovalFilter{Kind: storage.ApprovalProposedConnection}, sc)
 	if err != nil {
-		t.Fatalf("list proposals: %v", err)
+		t.Fatalf("list what is pending: %v", err)
 	}
 	return got
 }
 
-// proposed is each proposal as component@port, in the list's order.
-func proposed(ps []storage.DependencyProposal) string {
-	var out []string
-	for _, p := range ps {
-		out = append(out, p.ComponentName+"@"+p.Port)
+// proposed is each item as component@port, by name.
+func proposed(items []storage.Approval) []string {
+	out := []string{}
+	for _, a := range items {
+		out = append(out, a.Choices[0].Name+"@"+a.Subject.Name)
 	}
-	return strings.Join(out, ",")
+	slices.Sort(out)
+	return out
+}
+
+// itemOf is the pending item that proposes comp.
+func (r *switchRig) itemOf(t *testing.T, comp string) storage.Approval {
+	t.Helper()
+	items := r.pending(t, allApprovalScopes())
+	i := slices.IndexFunc(items, func(a storage.Approval) bool { return a.Choices[0].Name == comp })
+	if i < 0 {
+		t.Fatalf("%s is not pending: %v", comp, proposed(items))
+	}
+	return items[i]
+}
+
+// decide approves or rejects items in one request.
+func (r *switchRig) decide(t *testing.T, approve bool, sc storage.ApprovalScopes, items ...storage.Approval) []storage.ApprovalResult {
+	t.Helper()
+	ds, ids := make([]storage.ApprovalDecision, len(items)), make([]string, len(items))
+	for i, a := range items {
+		ds[i].ID, ids[i] = a.ID, a.ID
+	}
+	var res []storage.ApprovalResult
+	var err error
+	if approve {
+		res, err = r.gw.ApproveApprovals(context.Background(), r.actor, ds, sc)
+	} else {
+		res, err = r.gw.RejectApprovals(context.Background(), r.actor, ids, sc)
+	}
+	if err != nil {
+		t.Fatalf("decide: %v", err)
+	}
+	return res
+}
+
+// audits is each audit row of a decision or a connection, in order.
+func (r *switchRig) audits(t *testing.T) []string {
+	t.Helper()
+	return textRows(t, connectDSN(t, r.dsn), `select resource || ':' || verb from audit_log where resource in ('relationship', 'approval') order by ts, id`)
 }
 
 // feeds is each connection that feeds comp.
@@ -225,284 +263,5 @@ func TestANetworkLinkNamesItsPortAndThePortsLinkExplainsIt(t *testing.T) {
 	}
 	if ups := r.feeds(t, "tp-r"); len(ups) != 1 || ups[0].PortState != storage.PortUnknown {
 		t.Fatalf("an unreported port = %+v, want unknown", ups)
-	}
-}
-
-func TestTheSwitchTablesProposeEachPluggedComponentWithItsEvidence(t *testing.T) {
-	t.Parallel()
-	r := newSwitchRig(t)
-	all := scope.Set{All: true}
-	r.neighbors(t, map[string]string{"1": "bar-r@02:00:00:00:00:01", "2": "CAM-R", "4": "printer-9"})
-	r.forwarding(t, map[string]string{"1.2.0.0.0.0.1": "1", "1.2.0.0.0.0.77": "4"})
-
-	n := r.discover(t)
-	if n.Switches != 1 || n.Opened != 2 {
-		t.Fatalf("pass = %+v, want one switch read and two proposals opened", n)
-	}
-	open := r.proposals(t, storage.ProposalOpen, all)
-	if got := proposed(open); got != "bar-r@ge1,cam-r@ge2" {
-		t.Fatalf("open proposals = %s, want bar-r@ge1,cam-r@ge2", got)
-	}
-	bar := open[0]
-	if bar.UpstreamName != "sw-r" || bar.Kind != connection.KindNetworkLink || bar.Source != storage.SourceSwitchTables {
-		t.Fatalf("the bar's proposal = %+v, want a network link from sw-r from the switch tables", bar)
-	}
-	var ev []storage.ProposalEvidence
-	if err := json.Unmarshal(bar.Evidence, &ev); err != nil {
-		t.Fatalf("evidence %s: %v", bar.Evidence, err)
-	}
-	var tables []string
-	for _, e := range ev {
-		tables = append(tables, e.Table+"/"+e.Field+"="+e.Value+"@"+e.Port)
-	}
-	want := "lldpRemTable/lldpRemChassisId=02:00:00:00:00:01@ge1,lldpRemTable/lldpRemSysName=bar-r@ge1,dot1qTpFdbTable/dot1qTpFdbAddress=02:00:00:00:00:01@ge1"
-	if strings.Join(tables, ",") != want {
-		t.Fatalf("the bar's evidence = %v, want %s", tables, want)
-	}
-
-	// Proposed is not applied: nothing depends on the switch yet.
-	if ups := r.feeds(t, "bar-r"); len(ups) != 0 {
-		t.Fatalf("an open proposal recorded an edge: %+v", ups)
-	}
-	// A second pass over the same tables opens nothing new.
-	if n := r.discover(t); n.Opened != 0 {
-		t.Fatalf("a second pass = %+v, want nothing opened", n)
-	}
-	if got := proposed(r.proposals(t, storage.ProposalOpen, all)); got != "bar-r@ge1,cam-r@ge2" {
-		t.Fatalf("after a second pass = %s", got)
-	}
-}
-
-func TestAcceptingAProposalDeclaresTheEdgeAndAMoveReproposesNeverRewrites(t *testing.T) {
-	t.Parallel()
-	r := newSwitchRig(t)
-	ctx := context.Background()
-	all := scope.Set{All: true}
-	r.neighbors(t, map[string]string{"1": "bar-r"})
-	r.discover(t)
-	open := r.proposals(t, storage.ProposalOpen, all)
-	if len(open) != 1 {
-		t.Fatalf("open = %+v, want the bar", open)
-	}
-
-	p, d, err := r.gw.AcceptDependencyProposal(ctx, r.actor, open[0].ID, storagetest.LinkScopes(all))
-	if err != nil {
-		t.Fatalf("accept: %v", err)
-	}
-	if p.State != storage.ProposalAccepted || p.DecidedAt == nil || d.UpstreamInstance != "ge1" || d.Kind != connection.KindNetworkLink {
-		t.Fatalf("accepted = %+v, edge %+v; want accepted, a network link on ge1", p, d)
-	}
-	if ups := r.feeds(t, "bar-r"); len(ups) != 1 || ups[0].UpstreamName != "sw-r" || ups[0].UpstreamInstance != "ge1" {
-		t.Fatalf("after accept the bar's upstreams = %+v, want sw-r on ge1", ups)
-	}
-	if _, _, err := r.gw.AcceptDependencyProposal(ctx, r.actor, open[0].ID, storagetest.LinkScopes(all)); !errors.Is(err, storage.ErrProposalDecided) {
-		t.Fatalf("a second accept = %v, want ErrProposalDecided", err)
-	}
-	// The declared edge is what the tables say: nothing is proposed again.
-	r.discover(t)
-	if open := r.proposals(t, storage.ProposalOpen, all); len(open) != 0 {
-		t.Fatalf("after accepting, open = %s, want none", proposed(open))
-	}
-
-	// The bar moves to ge3: the tables propose the move, and the declared
-	// edge stays on ge1 until an operator accepts it.
-	r.neighbors(t, map[string]string{"3": "bar-r"})
-	r.discover(t)
-	open = r.proposals(t, storage.ProposalOpen, all)
-	if proposed(open) != "bar-r@ge3" {
-		t.Fatalf("after the move, open = %s, want bar-r@ge3", proposed(open))
-	}
-	if ups := r.feeds(t, "bar-r"); len(ups) != 1 || ups[0].UpstreamInstance != "ge1" {
-		t.Fatalf("a re-proposal rewrote the edge: %+v", ups)
-	}
-	if _, d, err = r.gw.AcceptDependencyProposal(ctx, r.actor, open[0].ID, storagetest.LinkScopes(all)); err != nil || d.UpstreamInstance != "ge3" {
-		t.Fatalf("accept the move = %+v %v, want the edge on ge3", d, err)
-	}
-	if ups := r.feeds(t, "bar-r"); len(ups) != 1 || ups[0].UpstreamInstance != "ge3" {
-		t.Fatalf("after accepting the move = %+v, want one edge on ge3", ups)
-	}
-	var verbs []string
-	rows, err := connectDSN(t, r.dsn).Query(ctx, `select resource || ':' || verb from audit_log
-		where resource in ('relationship', 'dependency_proposal') order by ts, id`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for rows.Next() {
-		var v string
-		if err := rows.Scan(&v); err != nil {
-			t.Fatal(err)
-		}
-		verbs = append(verbs, v)
-	}
-	if got := strings.Join(verbs, ","); got != "relationship:create,dependency_proposal:accept,relationship:update,dependency_proposal:accept" {
-		t.Fatalf("audit = %s", got)
-	}
-}
-
-func TestADismissedProposalStaysDismissedAndAVanishedOneIsWithdrawn(t *testing.T) {
-	t.Parallel()
-	r := newSwitchRig(t)
-	ctx := context.Background()
-	all := scope.Set{All: true}
-	r.neighbors(t, map[string]string{"1": "bar-r", "2": "cam-r"})
-	r.discover(t)
-	open := r.proposals(t, storage.ProposalOpen, all)
-	if proposed(open) != "bar-r@ge1,cam-r@ge2" {
-		t.Fatalf("open = %s", proposed(open))
-	}
-	p, err := r.gw.DismissDependencyProposal(ctx, r.actor, open[1].ID, all, all)
-	if err != nil || p.State != storage.ProposalDismissed {
-		t.Fatalf("dismiss = %+v %v", p, err)
-	}
-	r.discover(t)
-	if got := proposed(r.proposals(t, storage.ProposalOpen, all)); got != "bar-r@ge1" {
-		t.Fatalf("after dismissing the camera, open = %s, want the bar alone", got)
-	}
-	if got := proposed(r.proposals(t, storage.ProposalDismissed, all)); got != "cam-r@ge2" {
-		t.Fatalf("dismissed = %s, want the camera", got)
-	}
-	if ups := r.feeds(t, "cam-r"); len(ups) != 0 {
-		t.Fatalf("a dismissed proposal recorded an edge: %+v", ups)
-	}
-
-	// The bar leaves the table: its open proposal goes; the camera moves to
-	// ge4, which nobody dismissed, so it is proposed there.
-	r.neighbors(t, map[string]string{"4": "cam-r"})
-	r.discover(t)
-	if got := proposed(r.proposals(t, storage.ProposalOpen, all)); got != "cam-r@ge4" {
-		t.Fatalf("after the change, open = %s, want cam-r@ge4", got)
-	}
-	if _, err := r.gw.DismissDependencyProposal(ctx, r.actor, open[1].ID, all, all); !errors.Is(err, storage.ErrProposalDecided) {
-		t.Fatalf("dismissing a dismissed proposal = %v, want ErrProposalDecided", err)
-	}
-	if _, err := r.gw.DismissDependencyProposal(ctx, r.actor, open[0].ID, all, all); !errors.Is(err, storage.ErrProposalNotFound) {
-		t.Fatalf("dismissing a withdrawn proposal = %v, want ErrProposalNotFound", err)
-	}
-}
-
-func TestAProposalIsVisibleAndDecidableOnlyWithinScope(t *testing.T) {
-	t.Parallel()
-	r := newSwitchRig(t)
-	ctx := context.Background()
-	all := scope.Set{All: true}
-	r.neighbors(t, map[string]string{"1": "bar-r", "2": "cam-r"})
-	r.discover(t)
-	open := r.proposals(t, storage.ProposalOpen, all)
-
-	// A viewer of the bar and the switch sees the bar's proposal alone; one
-	// who reads the camera but not the switch sees neither end's.
-	barAndSwitch := scope.Set{IDs: []string{r.ids["bar-r"], r.ids["sw-r"]}}
-	if got := proposed(r.proposals(t, storage.ProposalOpen, barAndSwitch)); got != "bar-r@ge1" {
-		t.Fatalf("scoped to the bar and the switch = %s, want the bar alone", got)
-	}
-	camOnly := scope.Set{IDs: []string{r.ids["cam-r"]}}
-	if got := proposed(r.proposals(t, storage.ProposalOpen, camOnly)); got != "" {
-		t.Fatalf("scoped to the camera without the switch = %s, want none", got)
-	}
-	if _, _, err := r.gw.AcceptDependencyProposal(ctx, r.actor, open[1].ID, storagetest.LinkScopes(camOnly)); !errors.Is(err, storage.ErrProposalNotFound) {
-		t.Fatalf("accept outside read = %v, want the non-disclosing ErrProposalNotFound", err)
-	}
-	if _, err := r.gw.DismissDependencyProposal(ctx, r.actor, open[0].ID, barAndSwitch, scope.Set{}); !errors.Is(err, storage.ErrComponentForbidden) {
-		t.Fatalf("dismiss without update on the bar = %v, want ErrComponentForbidden", err)
-	}
-	if got := proposed(r.proposals(t, storage.ProposalOpen, all)); got != "bar-r@ge1,cam-r@ge2" {
-		t.Fatalf("a refused decision changed the proposals: %s", got)
-	}
-}
-
-// A switch whose tables no longer name anyone keeps no open proposal: with
-// nothing left to keep, the withdraw still runs (an empty finding is not a
-// NULL list), and an edge declared by hand as proposed is not reopened.
-func TestAnOpenProposalIsWithdrawnWhenNothingIsLeftToPropose(t *testing.T) {
-	t.Parallel()
-	r := newSwitchRig(t)
-	ctx := context.Background()
-	all := scope.Set{All: true}
-	r.neighbors(t, map[string]string{"1": "bar-r"})
-	r.discover(t)
-	if got := proposed(r.proposals(t, storage.ProposalOpen, all)); got != "bar-r@ge1" {
-		t.Fatalf("open = %s", got)
-	}
-	r.neighbors(t, map[string]string{})
-	if n := r.discover(t); n.Withdrawn != 1 {
-		t.Fatalf("an emptied table = %+v, want the bar's proposal withdrawn", n)
-	}
-	if got := r.proposals(t, storage.ProposalOpen, all); len(got) != 0 {
-		t.Fatalf("after the table emptied, open = %s", proposed(got))
-	}
-
-	r.neighbors(t, map[string]string{"1": "bar-r"})
-	r.discover(t)
-	if _, err := storagetest.Connect(ctx, r.gw, r.actor, "bar-r", storagetest.Link{Upstream: "sw-r", Kind: connection.KindNetworkLink, Port: "ge1"}, all); err != nil {
-		t.Fatal(err)
-	}
-	// The declare withdrew it at once (TestDeclaringAnEdgeWithdrawsItsOpenProposalAtOnce),
-	// and the next pass does not open it again.
-	if n := r.discover(t); n.Opened != 0 {
-		t.Fatalf("the pass after the edge declared by hand = %+v, want nothing opened", n)
-	}
-	if got := r.proposals(t, storage.ProposalOpen, all); len(got) != 0 {
-		t.Fatalf("after declaring it by hand, open = %s", proposed(got))
-	}
-}
-
-// Declaring an edge by hand withdraws the open proposal of exactly that edge
-// in the same transaction, not on the next pass; a proposal of another shape
-// (the same component on another port) stays.
-func TestDeclaringAnEdgeWithdrawsItsOpenProposalAtOnce(t *testing.T) {
-	t.Parallel()
-	r := newSwitchRig(t)
-	ctx := context.Background()
-	all := scope.Set{All: true}
-	r.neighbors(t, map[string]string{"1": "bar-r", "2": "cam-r"})
-	r.discover(t)
-	conn := connectDSN(t, r.dsn)
-	if _, err := conn.Exec(ctx, `insert into dependency_proposal (component_id, upstream_id, kind, port, source)
-		values ($1::uuid, $2::uuid, 'path', 'ge9', 'switch-tables')`, r.ids["cam-r"], r.ids["sw-r"]); err != nil {
-		t.Fatal(err)
-	}
-	if got := proposed(r.proposals(t, storage.ProposalOpen, all)); got != "bar-r@ge1,cam-r@ge2,cam-r@ge9" {
-		t.Fatalf("open = %s", got)
-	}
-	if _, err := storagetest.Connect(ctx, r.gw, r.actor, "cam-r", storagetest.Link{Upstream: "sw-r", Kind: connection.KindNetworkLink, Port: "ge2"}, all); err != nil {
-		t.Fatal(err)
-	}
-	if got := proposed(r.proposals(t, storage.ProposalOpen, all)); got != "bar-r@ge1,cam-r@ge9" {
-		t.Fatalf("after declaring the camera on ge2, open = %s, want its ge2 proposal gone and ge9 kept", got)
-	}
-}
-
-// An accept and a create of the same edge, racing, never deadlock: one
-// records the edge and the other is told it exists (or the proposal is
-// already decided), never a database deadlock.
-func TestARacingAcceptAndCreateOfOneEdgeNeverDeadlock(t *testing.T) {
-	t.Parallel()
-	r := newSwitchRig(t)
-	ctx := context.Background()
-	all := scope.Set{All: true}
-	for i := range 15 {
-		r.neighbors(t, map[string]string{"2": "cam-r"})
-		r.discover(t)
-		open := r.proposals(t, storage.ProposalOpen, all)
-		if len(open) != 1 {
-			t.Fatalf("round %d: open = %s", i, proposed(open))
-		}
-		errs := make(chan error, 2)
-		go func() {
-			_, _, err := r.gw.AcceptDependencyProposal(ctx, r.actor, open[0].ID, storagetest.LinkScopes(all))
-			errs <- err
-		}()
-		go func() {
-			_, err := storagetest.Connect(ctx, r.gw, r.actor, "cam-r", storagetest.Link{Upstream: "sw-r", Kind: connection.KindNetworkLink, Port: "ge2"}, all)
-			errs <- err
-		}()
-		for range 2 {
-			if err := <-errs; err != nil && !errors.Is(err, storage.ErrConnectionExists) && !errors.Is(err, storage.ErrProposalNotFound) && !errors.Is(err, storage.ErrProposalDecided) {
-				t.Fatalf("round %d: %v", i, err)
-			}
-		}
-		if err := storagetest.Disconnect(ctx, r.gw, r.actor, "cam-r", connection.KindNetworkLink, "sw-r", all); err != nil {
-			t.Fatalf("round %d: reset: %v", i, err)
-		}
 	}
 }

@@ -524,17 +524,13 @@ func (r *rootRig) connection(t *testing.T, comp, upstream, kind string) storage.
 	return storage.Relationship{}
 }
 
-// move accepts a proposal that puts comp on another port of its switch.
+// move approves a proposal that puts comp on another port of its switch.
 func (r *rootRig) move(t *testing.T, comp, sw, port string) {
 	t.Helper()
-	var id string
-	if err := r.conn.QueryRow(r.ctx, `insert into dependency_proposal (component_id, upstream_id, kind, outlet, port, source, evidence, proposed_at, observed_at)
-		values ($1, $2, 'path', '', $3, 'switch-tables', '[]', now(), now())
-		on conflict on constraint dependency_proposal_edge_key do update set state = 'open', decided_at = null, decided_by = null
-		returning id::text`, r.ids[comp], r.ids[sw], port).Scan(&id); err != nil {
+	if err := storagetest.ProposeNetworkLink(r.ctx, r.conn, r.ids[sw], port, r.ids[comp]); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := r.gw.AcceptDependencyProposal(r.ctx, "", id, storagetest.LinkScopes(r.all)); err != nil {
+	if _, err := storagetest.ApproveNetworkLink(r.ctx, r.gw, "", port, r.ids[comp]); err != nil {
 		t.Fatalf("move %s to %s: %v", comp, port, err)
 	}
 }

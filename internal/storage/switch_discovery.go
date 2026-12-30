@@ -19,8 +19,8 @@ import (
 // switch whose driver reads its LLDP neighbor table or its forwarding table.
 // It reads each switch's live rows of those tables and of its port table,
 // pairs them with the components they name (discovery.MatchSwitchPorts) and
-// reconciles the switch's open proposals with what it found. It writes
-// proposals only, never an edge.
+// reconciles the switch's pending proposals with what it found. It writes
+// proposals only, never a connection.
 
 // The keys a switch's tables are read into (internal/seed/drivers.yaml,
 // gantry-poe-snmp): the port table's ifIndex, the LLDP neighbor's system
@@ -61,7 +61,7 @@ func (p *PG) DiscoverSwitchPorts(ctx context.Context, now time.Time) (Dependency
 		return out, fmt.Errorf("storage: begin switch discovery: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := lockAdvisory(ctx, tx, "dependency_proposal:"+SourceSwitchTables); err != nil {
+	if err := lockProposals(ctx, tx, SourceSwitchTables); err != nil {
 		return out, err
 	}
 	for _, sw := range switches {
@@ -73,13 +73,13 @@ func (p *PG) DiscoverSwitchPorts(ctx context.Context, now time.Time) (Dependency
 		if err != nil {
 			return out, err
 		}
-		var found []ProposedEdge
+		var found []foundConnection
 		for _, m := range discovery.MatchSwitchPorts(tables, known) {
-			e := ProposedEdge{ComponentID: m.Component, UpstreamID: sw, Kind: connection.KindNetworkLink, Port: m.Port}
+			f := foundConnection{linkShape: linkShape{FromID: sw, FromPort: m.Port, ToID: m.Component, Kind: connection.KindNetworkLink}, PortNeighbors: m.Neighbors}
 			for _, ev := range m.Evidence {
-				e.Evidence = append(e.Evidence, ProposalEvidence(ev))
+				f.Evidence = append(f.Evidence, ProposalEvidence(ev))
 			}
-			found = append(found, e)
+			found = append(found, f)
 		}
 		opened, withdrawn, err := reconcileProposals(ctx, tx, SourceSwitchTables, sw, found, now)
 		if err != nil {
@@ -90,9 +90,9 @@ func (p *PG) DiscoverSwitchPorts(ctx context.Context, now time.Time) (Dependency
 		out.Withdrawn += withdrawn
 	}
 	// A switch no longer read (its driver detached, its tables gone) keeps
-	// no open proposal.
-	tag, err := tx.Exec(ctx, `delete from dependency_proposal
-		where source = $1 and state = 'open' and not (upstream_id = any($2::uuid[]))`, SourceSwitchTables, switches)
+	// no pending proposal.
+	tag, err := tx.Exec(ctx, `delete from connection_proposal
+		where source = $1 and state = 'pending' and not (from_component_id = any($2::uuid[]))`, SourceSwitchTables, switches)
 	if err != nil {
 		return out, fmt.Errorf("storage: withdraw proposals of switches no longer read: %w", err)
 	}

@@ -8,13 +8,13 @@ import { portsQuery } from "../lib/ports";
 import { approvalsOnQuery, countText } from "../lib/approvals";
 import { RELATIONSHIPS_TAB, relationshipsPollMs, subjectRelationshipsQuery } from "../lib/relationships";
 import { RELATED_PARAM } from "../lib/open_panel";
-import { dependenciesQuery, proposalsQuery } from "../lib/dependencies";
+import { dependenciesQuery } from "../lib/dependencies";
 import { createLooseRecords } from "../lib/loose_records";
 import { unmatchedRecordsQuery } from "../lib/service_records";
 import RelationshipsPanel from "./RelationshipsPanel";
 import RelationshipCounts from "./RelationshipCounts";
 import { CHIPS_PARAM, createRelationshipFilter } from "../lib/relationship_filter";
-import { countRows, gridRows, pendingCount } from "../lib/relationship_tree";
+import { countRows, gridRows } from "../lib/relationship_tree";
 import Button from "./Button";
 import { Plus, RefreshCw } from "./icons";
 import SystemsStrip, { type StripSystem } from "./SystemsStrip";
@@ -228,8 +228,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   // The Relationships tab polls the two itself while it is open.
   const pendingPoll = { refetchInterval: () => (leafTab() === RELATIONSHIPS_TAB ? false : LEAF_POLL_MS) as number | false };
   const pendingQ = useRead(approvalsOnQuery, () => !!component() && canDecide() && (["component", component()!.id] as const), pendingPoll);
-  const proposalsQ = useRead(proposalsQuery, () => !!component() && ([component()!.id] as const), pendingPoll);
-  createEffect(() => pendingCount(pendingQ.data, proposalsQ.data), (n) => { setPendingLinks(n); });
+  createEffect(() => (pendingQ.data ?? []).length, (n) => { setPendingLinks(n); });
   // Its unmatched records, less the ones pending: a record is in one state.
   const loose = createLooseRecords(() => unmatchedQ.data && (unmatchedQ.data.records ?? []), () => (canDecide() && pendingQ.isPending ? undefined : (pendingQ.data ?? [])));
   // The Overview's counts (#4036) are of the tab's own rows: read there alone, and
@@ -241,7 +240,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
     countRows(
       !counting() || relsQ.isPending || depsQ.isPending
         ? []
-        : gridRows({ kind: "component", id: component()?.id ?? id(), relationships: relsQ.data?.relationships, dependencies: depsQ.data, approvals: pendingQ.data, proposals: proposalsQ.data, unmatched: loose() }),
+        : gridRows({ kind: "component", id: component()?.id ?? id(), relationships: relsQ.data?.relationships, dependencies: depsQ.data, approvals: pendingQ.data, unmatched: loose() }),
     ),
   );
   // An operator's remove (the audited soft DELETE): the instance leaves the table, and
