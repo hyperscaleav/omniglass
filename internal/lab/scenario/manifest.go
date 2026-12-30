@@ -37,7 +37,8 @@ type Manifest struct {
 	// the manifest declares (the calendar's hours, a timetable's periods and
 	// term dates, a problem's at) is read on that zone's clock, daylight saving
 	// included, so a lab shows its day when its place is awake. Empty is UTC,
-	// the clock a lab ran on before. An archetype may override it.
+	// the clock a lab ran on before. An archetype may override it, and a run may
+	// put every site on one zone (InZone).
 	TimeZone   Ref         `yaml:"time_zone"`
 	Sites      SiteBounds  `yaml:"sites"`
 	Standards  []Standard  `yaml:"standards"`
@@ -62,6 +63,21 @@ type Manifest struct {
 	// Lifecycle is the fleet's refresh wave (#3052): where every room sits
 	// in its equipment's life; nil when the scenario declares none.
 	Lifecycle *Lifecycle `yaml:"lifecycle"`
+}
+
+// InZone is the manifest with every site on the IANA zone named, the ones that
+// declare their own too, or m itself for the empty name (#4301).
+func (m *Manifest) InZone(zone string) *Manifest {
+	if m == nil || zone == "" {
+		return m
+	}
+	placed := *m
+	placed.TimeZone.Name = zone
+	placed.Archetypes = slices.Clone(m.Archetypes)
+	for i := range placed.Archetypes {
+		placed.Archetypes[i].TimeZone = Ref{}
+	}
+	return &placed
 }
 
 // ZoneOf is the IANA zone a site of the archetype keeps: the archetype's own

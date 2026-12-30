@@ -32,6 +32,11 @@ label reads as its name exactly.
   owner) sits behind a confirm. On a **Platform** row both also need the matching `platform:<action>`,
   from a grant over the whole install; otherwise the blade is read-only with a note naming what is missing.
 
+The browser holds whole numbers exactly only from -9007199254740991 to 9007199254740991. The console
+will not send a larger one, in an `int` value or anywhere inside a `json` value, and says so. Digits
+inside quotes are text, so keep a long ID as `"99999999999999999999"`. The same limit holds in the
+other console fields that take a whole number, such as a property value or a contract default.
+
 A rule's criteria may read a number variable (`int` or `float`) by name, `var["max-temperature"]`
 ([reading a variable](/concepts/rules/expressions/#reading-a-variable)), `int` and `float` only (tracked
 in [#3294](https://github.com/hyperscaleav/omniglass/issues/3294)). Saving a variable a rule reads evaluates

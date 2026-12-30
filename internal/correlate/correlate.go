@@ -2,18 +2,21 @@
 // what explains an alarm, it names the root alarm the alarm is caused
 // by. Pure: storage reads the inputs once a round and records the answer.
 //
-// One component's alarm causes another's only where Causes (causes.go) says
-// it can (ADR-3737). Being nearby, or open at the same time, is not enough.
+// One component's alarm causes another's only where a correlation rule (Rule,
+// ADR-4174) says it can. Being nearby, or open at the same time, is not enough.
+// What the rules do not hold is here: walking from one component to the next,
+// past one with no alarm of its own, never going in a loop, choosing between
+// several causes, and naming one root for a chain.
 //
-// The precedence, stated once (Choose): a relationship root first (today the
-// dependency edges, walked up from the alarm's component along the defined
-// causes), then rule-to-rule explains. Among the alarms a step offers, the earliest opened is the root
-// (then the smaller id), and its own root is passed on, so a chain names one
-// root. A component's alarm is rooted by its relationships only; a system's
-// alarm by its failing members' roots, then explains (ChooseSystem, #3656).
+// A component's alarm is rooted by its relationships only (graph.root): the
+// nearest alarms the rules offer, and among them pick, whose answer does not
+// hang on which was noticed first. A system's alarm is rooted by its failing
+// members' roots, then by the rules that explain its rule (ChooseSystem,
+// Choose, #3656), the earliest opened first.
 package correlate
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -27,29 +30,49 @@ type Edge struct {
 	Dependent, Upstream, Protocol, Port string
 }
 
+// Cause is how an alarm was linked to the one that caused it: Alarm is its
+// direct cause, Rule the correlation rule (by id) that fits it, and Via,
+// Protocol and Port the relationship its component is on: the component at the
+// other end, what the relationship carries and the port there. Via is the
+// cause's own component, or one with no alarm the walk passed on its way to it.
+// The zero value is an alarm that stands alone.
+type Cause struct {
+	Alarm, Rule, Via, Protocol, Port string
+}
+
+// Rooting is where an alarm stands: the root it names, "" for none, and its
+// cause.
+type Rooting struct {
+	Root string
+	Cause
+}
+
 // Alarm is an open alarm: one that may explain others, or one that looks for
 // its root. Key is the value its rule reads, "" for an alarm raised by hand or
-// by a rule on any value no cause names: such an alarm causes nothing and
-// nothing causes it. Outage is whether its severity takes its component out;
-// Instance is the port a switch port's alarm is about.
+// by a rule on any value no correlation rule names: such an alarm causes
+// nothing and nothing causes it. Since is when its event happened. Effect is
+// what its severity does to its component (outage, degraded or none); Instance
+// is the port it is about, "" for an alarm about no port, or about one that is
+// not known. EventRule is the event rule it opened by, "" for one raised by
+// hand: it only tells two alarms about one value apart.
 // Root is the alarm's own root while it is caused (and not promoted)
 // and that root is open, "" when it is a root. Named is the root it names
-// as stored, open or not ("" for none; Root when unset), NamedOn that root's
-// component and NamedSince when it opened: adoption reads them. NamedOn and
-// NamedSince are required whenever Named is set and that root is not among the
-// round's alarms (storage reads them with the root it names), since a root a
-// chain passes on keeps its component and its time.
+// as stored, open or not ("" for none; Root when unset), and NamedSince when
+// that root's event happened: it is required whenever Named is set and that
+// root is not among the round's alarms, since a root a chain passes on keeps
+// its time. Cause is its cause as stored.
 type Alarm struct {
 	ID         string
 	Component  string
 	Key        string
 	Instance   string
 	Since      time.Time
-	Outage     bool
+	Effect     string
+	EventRule  string
 	Root       string
 	Named      string
-	NamedOn    string
 	NamedSince time.Time
+	Cause      Cause
 }
 
 // rootID is the root an explaining alarm passes on: its own root when it is
@@ -61,15 +84,6 @@ func (a Alarm) rootID() string {
 	return a.ID
 }
 
-// rootOn is the component of the root a passes on: its own root's, carried
-// with it (a root on a component the round did not read), else its own.
-func (a Alarm) rootOn() string {
-	if a.Root != "" {
-		return a.NamedOn
-	}
-	return a.Component
-}
-
 // rootSince is when the root a passes on opened.
 func (a Alarm) rootSince() time.Time {
 	if a.Root != "" {
@@ -78,25 +92,18 @@ func (a Alarm) rootSince() time.Time {
 	return a.Since
 }
 
-// explains reports whether a, open on e's upstream, is cause c at work along
-// e: its rule reads the value c names, and c travels along e's protocol. A
-// cause on a port holds on the edge on that port alone, whatever the alarm's
-// level (a port alarm at an outage level says nothing of another port); any
-// other holds on every such edge, when the alarm takes the upstream out.
-func explains(a Alarm, c Cause, e Edge) bool {
-	if a.Component != e.Upstream || a.Key != c.Key || !slices.Contains(c.Protocols, e.Protocol) {
-		return false
-	}
-	if c.OnPort {
-		return a.Instance != "" && a.Instance == e.Port
-	}
-	return a.Outage
+// explains reports whether a, open on e's upstream, is the related event of
+// rule r along e: its rule reads the value r names, at a level that does what
+// r asks, r travels along e's protocol, and, where r says the same port, a is
+// about the port e comes from.
+func explains(a Alarm, r Rule, e Edge) bool {
+	return a.Component == e.Upstream && r.along(e) && r.misses(a, e) == ""
 }
 
-// openedFirst reports whether x opened too long before since to be caused by
-// what opened then: more than NoticeGap earlier. It is asked of the root x
-// would name, not of the alarm that offers it, so one thing always holds: no
-// alarm is shown under one that opened more than NoticeGap after it. In a
+// openedFirst reports whether x happened too long before since to be caused by
+// what happened then: more than NoticeGap earlier. It is asked of the root x
+// would name as well as of the alarm that offers it, so one thing always holds:
+// no alarm is shown under one that opened more than NoticeGap after it. In a
 // chain where each step is noticed a few minutes before the one above it, the
 // first can fall outside the gap. It then stands alone and people are told,
 // which is the safe way to be wrong.
@@ -134,17 +141,20 @@ func earliest(found []Alarm) Alarm {
 	})
 }
 
-// Root names the root alarm x is caused by, and whether there is one: Choose
-// over the alarms its component's relationships offer.
-func Root(x Alarm, edges []Edge, alarms []Alarm) (string, bool) {
-	r, ok := newGraph(edges, alarms).root(x)
-	return r.id, ok
+// Root names the root alarm x is caused by and its cause, and whether there is
+// one: over the alarms its component's relationships offer.
+func Root(x Alarm, rules []Rule, edges []Edge, alarms []Alarm) (Rooting, bool) {
+	r, ok := newGraph(rules, edges, alarms).root(x)
+	return Rooting{r.id, r.cause}, ok
 }
 
-// graph indexes a round's edges and alarms once, so each component's root
-// is a walk, not a rebuild. An alarm hidden is not open yet: a round's
-// raises are judged in the order they were raised.
+// graph indexes a round's rules, edges and alarms once, so each component's
+// root is a walk, not a rebuild. An alarm hidden is not open yet: a round's
+// raises are evaluated in the order they were raised. The rules and the edges are
+// put in one order, so a walk gives one answer however they were read.
 type graph struct {
+	rules    []Rule
+	byEvent  map[string][]int // indexes into rules, by the event's value
 	up, down map[string][]Edge
 	alarms   []Alarm
 	at       map[string]int   // index into alarms, by id
@@ -152,12 +162,21 @@ type graph struct {
 	hidden   map[string]bool
 }
 
-func newGraph(edges []Edge, alarms []Alarm) *graph {
-	g := &graph{up: map[string][]Edge{}, down: map[string][]Edge{}, alarms: alarms, at: map[string]int{},
-		byComp: map[string][]int{}, hidden: map[string]bool{}}
+func newGraph(rules []Rule, edges []Edge, alarms []Alarm) *graph {
+	g := &graph{rules: slices.Clone(rules), byEvent: map[string][]int{}, up: map[string][]Edge{}, down: map[string][]Edge{},
+		alarms: alarms, at: map[string]int{}, byComp: map[string][]int{}, hidden: map[string]bool{}}
+	slices.SortFunc(g.rules, func(a, b Rule) int { return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID)) })
+	for i, r := range g.rules {
+		g.byEvent[r.Event] = append(g.byEvent[r.Event], i)
+	}
 	for _, e := range edges {
 		g.up[e.Dependent] = append(g.up[e.Dependent], e)
 		g.down[e.Upstream] = append(g.down[e.Upstream], e)
+	}
+	for _, es := range g.up {
+		slices.SortFunc(es, func(a, b Edge) int {
+			return cmp.Or(cmp.Compare(a.Upstream, b.Upstream), cmp.Compare(a.Protocol, b.Protocol), cmp.Compare(a.Port, b.Port))
+		})
 	}
 	for i, a := range alarms {
 		g.at[a.ID] = i
@@ -166,69 +185,139 @@ func newGraph(edges []Edge, alarms []Alarm) *graph {
 	return g
 }
 
-// named is a root as an alarm names it: its id, its component and when it
-// opened, the zero value for none.
+// named is a root as an alarm names it: its id, when its event happened, and
+// the cause the alarm names it by. The zero value is none.
 type named struct {
-	id, on string
-	since  time.Time
+	id    string
+	since time.Time
+	cause Cause
 }
 
 // root is x's root, carried from the alarm that offered it (never looked up:
 // the root may be outside the round).
 func (g *graph) root(x Alarm) (named, bool) {
-	a, ok := choose(g.offered(x), nil)
-	if !ok {
+	found := g.offered(x, "", nil)
+	if len(found) == 0 {
 		return named{}, false
 	}
-	return named{a.rootID(), a.rootOn(), a.rootSince()}, true
+	o := pick(found)
+	return named{o.alarm.rootID(), o.alarm.rootSince(), Cause{o.alarm.ID, o.first.rule, o.first.edge.Upstream, o.first.edge.Protocol, o.first.edge.Port}}, true
 }
 
-// state is a component as a walk along the causes passes it: what it would
+// state is a component as a walk along the rules passes it: what it would
 // show there, as the value a rule reads. A display fed by a decoder behind a
 // switch is walked as no signal on the display, not answering on the decoder,
 // not answering on the switch.
 type state struct{ component, key string }
 
-// offered is the alarms x's component's relationships offer as its root. The
-// walk goes up a level at a time from x, each step a defined cause (Causes):
-// along a protocol the cause travels, from what it causes to what it reads, each
-// state visited once (a cycle terminates). The first level holding an
-// explaining alarm is the one offered. A component in between needs no alarm
-// of its own: its upstream's outage explains what is below both. An alarm
-// whose root opened too long after x is not offered (openedFirst), and the
-// walk goes on past it. Nothing on x's own component ever roots it: an
-// upstream reached back through a cycle is skipped, and so is an alarm
-// whose chain of roots, followed to its end, passes an alarm of the
-// component's own (a cycle across kinds would otherwise root two alarms at
-// each other).
-func (g *graph) offered(x Alarm) []Alarm {
+// hop is one step of a walk: the rule (by id) and the edge it went along.
+type hop struct {
+	rule string
+	edge Edge
+}
+
+// offer is an alarm that may be x's cause: the first hop from x on the way to
+// it, and whether it is about a port alone.
+type offer struct {
+	alarm  Alarm
+	first  hop
+	onPort bool
+}
+
+// visit is a state a walk stands on: how it left x, and the shortest time
+// limit of the rules it came by, which is the one the way to it allows.
+type visit struct {
+	state
+	first hop
+	limit time.Duration
+}
+
+// seen tells a caller asking why what a walk met on its way: at each edge a
+// rule travels, how far the alarms on the other end came. Nil asks nothing.
+type seen func(miss Miss, alarm string, e Edge)
+
+// offered is the alarms x's component's relationships offer as its cause. The
+// walk goes up a level at a time from x, each step a rule: along a protocol the
+// rule travels, from its event to its related event, each state stood on once
+// (a cycle terminates), or again by a way that allows more time. The first level
+// holding an explaining alarm is the one offered. A component in between needs no alarm of its own: its
+// upstream's outage explains what is below both.
+//
+// An alarm is offered only in time. One that happened longer before x than the
+// limit allows is not x's cause, and the walk stops there: what it is about was
+// already down, so nothing above it reached x this way. One that opened
+// too long after x (openedFirst), or whose root did, is passed over, and the
+// walk goes on past it. A step on a port ends there too: a port with no alarm
+// says nothing about what is above its component.
+//
+// Nothing on x's own component ever roots it: an upstream reached back through
+// a cycle is skipped, and so is an alarm whose chain of roots, followed to its
+// end, passes an alarm of the component's own (a cycle across protocols would
+// otherwise root two alarms at each other).
+//
+// only, when set, is the one rule (by id) the first step may take, for asking
+// why, and tell what it met.
+func (g *graph) offered(x Alarm, only string, tell seen) []offer {
+	if x.Key == "" || len(g.byEvent[x.Key]) == 0 {
+		return nil
+	}
 	own := map[string]bool{}
 	for _, i := range g.byComp[x.Component] {
 		own[g.alarms[i].ID] = true
 	}
-	start := state{x.Component, x.Key}
-	visited := map[state]bool{start: true}
-	level := []state{start}
-	for len(level) > 0 {
-		var found []Alarm
-		var next []state
-		for _, s := range level {
-			for _, c := range Causes {
-				if c.Causes != s.key {
+	allowed := map[state]time.Duration{{x.Component, x.Key}: -1}
+	level := []visit{{state: state{x.Component, x.Key}}}
+	for depth := 0; len(level) > 0; depth++ {
+		var found []offer
+		var next []visit
+		for _, v := range level {
+			for _, ri := range g.byEvent[v.key] {
+				r := g.rules[ri]
+				if depth == 0 && only != "" && r.ID != only {
 					continue
 				}
-				for _, e := range g.up[s.component] {
-					if e.Upstream == x.Component || !slices.Contains(c.Protocols, e.Protocol) {
+				limit := r.TimeLimit
+				if depth > 0 {
+					limit = min(limit, v.limit)
+				}
+				for _, e := range g.up[v.component] {
+					if e.Upstream == x.Component || !r.along(e) {
 						continue
 					}
+					first := v.first
+					if depth == 0 {
+						first = hop{r.ID, e}
+					}
+					over := r.SamePort
+					if tell != nil {
+						tell(MissRelated, "", e)
+					}
 					for _, i := range g.byComp[e.Upstream] {
-						if a := g.alarms[i]; !g.hidden[a.ID] && explains(a, c, e) && !openedFirst(x, a.rootSince()) && !g.reachesOwn(a, own) {
-							found = append(found, a)
+						a := g.alarms[i]
+						if g.hidden[a.ID] {
+							continue
+						}
+						miss := r.misses(a, e)
+						if miss == "" {
+							switch gap := min(NoticeGap, limit); {
+							case a.Since.Add(limit).Before(x.Since):
+								miss, over = MissTime, true
+							case x.Since.Add(gap).Before(a.Since) || openedFirst(x, a.rootSince()):
+								miss = MissTime
+							case g.reachesOwn(a, own):
+								miss = MissLoop
+							default:
+								found = append(found, offer{a, first, r.SamePort})
+							}
+						}
+						if tell != nil {
+							tell(miss, a.ID, e)
 						}
 					}
-					if up := (state{e.Upstream, c.Key}); !visited[up] {
-						visited[up] = true
-						next = append(next, up)
+					up := state{e.Upstream, r.Related}
+					if had, stood := allowed[up]; !over && (!stood || had >= 0 && had < limit) {
+						allowed[up] = limit
+						next = append(next, visit{up, first, limit})
 					}
 				}
 			}
@@ -239,6 +328,41 @@ func (g *graph) offered(x Alarm) []Alarm {
 		level = next
 	}
 	return nil
+}
+
+// pick is the one of several alarms at one distance that x is put under. An
+// outage that began more than NoticeGap before the others is the one. Among
+// those that began together nobody can say which came first, since each is
+// noticed when it is next asked, so the time does not decide: a component that
+// is out comes before a port, which goes dark whenever what is plugged into it
+// does, then the component's own id. So one outage gives one answer whichever of
+// its alarms opens first.
+func pick(found []offer) offer {
+	first := found[0].alarm.Since
+	for _, o := range found {
+		if o.alarm.Since.Before(first) {
+			first = o.alarm.Since
+		}
+	}
+	late := func(o offer) int {
+		if first.Add(NoticeGap).Before(o.alarm.Since) {
+			return 1
+		}
+		return 0
+	}
+	port := func(o offer) int {
+		if o.onPort {
+			return 1
+		}
+		return 0
+	}
+	return slices.MinFunc(found, func(a, b offer) int {
+		return cmp.Or(cmp.Compare(late(a), late(b)), cmp.Compare(port(a), port(b)),
+			cmp.Compare(a.alarm.Component, b.alarm.Component), cmp.Compare(a.alarm.Key, b.alarm.Key),
+			cmp.Compare(a.alarm.Instance, b.alarm.Instance), cmp.Compare(a.alarm.EventRule, b.alarm.EventRule), cmp.Compare(a.alarm.ID, b.alarm.ID),
+			cmp.Compare(a.first.rule, b.first.rule), cmp.Compare(a.first.edge.Upstream, b.first.edge.Upstream),
+			cmp.Compare(a.first.edge.Protocol, b.first.edge.Protocol), cmp.Compare(a.first.edge.Port, b.first.edge.Port))
+	})
 }
 
 // reachesOwn reports whether a, or any alarm its chain of roots passes, is
@@ -260,28 +384,26 @@ func (g *graph) reachesOwn(a Alarm, own map[string]bool) bool {
 }
 
 // below is every state x can cause, at its least depth (x's own at 0), to 64
-// levels, and the components it passes: along the defined causes, its first
-// step along x's port alone when x is about a port, and no step at all when x
-// causes nothing (its level does not take its component out).
-func (g *graph) below(x Alarm) (map[state]int, map[string]bool) {
+// levels: along the rules, its first step a rule x is the related event of, and
+// none at all when there is no such rule. A later step on a port needs an alarm
+// about that port: it passes x on as its own root.
+func (g *graph) below(x Alarm) map[state]int {
 	start := state{x.Component, x.Key}
 	depth := map[state]int{start: 0}
-	passed := map[string]bool{x.Component: true}
 	level := []state{start}
 	for d := 1; len(level) > 0 && d <= 64; d++ {
 		var next []state
 		for _, s := range level {
-			for _, c := range Causes {
-				if c.Key != s.key {
+			for _, r := range g.rules {
+				if r.Related != s.key {
 					continue
 				}
 				for _, e := range g.down[s.component] {
-					if d == 1 && !explains(x, c, e) || !slices.Contains(c.Protocols, e.Protocol) {
+					if d == 1 && !explains(x, r, e) || !r.along(e) || d > 1 && r.SamePort && !g.explained(r, e) {
 						continue
 					}
-					if to := (state{e.Dependent, c.Causes}); !visitedAt(depth, to) {
+					if to := (state{e.Dependent, r.Event}); !visitedAt(depth, to) {
 						depth[to] = d
-						passed[e.Dependent] = true
 						next = append(next, to)
 					}
 				}
@@ -289,7 +411,14 @@ func (g *graph) below(x Alarm) (map[state]int, map[string]bool) {
 		}
 		level = next
 	}
-	return depth, passed
+	return depth
+}
+
+// explained reports whether an open alarm is the related event of r along e.
+func (g *graph) explained(r Rule, e Edge) bool {
+	return slices.ContainsFunc(g.byComp[e.Upstream], func(i int) bool {
+		return !g.hidden[g.alarms[i].ID] && explains(g.alarms[i], r, e)
+	})
 }
 
 func visitedAt(depth map[state]int, s state) bool {
@@ -298,13 +427,13 @@ func visitedAt(depth map[state]int, s state) bool {
 }
 
 // Round is what one evaluation round reads to root its component alarms: the
-// dependency edges above every component it judges (and so between each raise
-// and what it may adopt), every open alarm on the components those edges
-// name that a defined cause can read or be read by, the alarms the round raised
-// in the order it raised them, and, when it is Adopting, the open alarms
-// already standing it may adopt (below a raise along the defined causes, with
-// no root or a root at or below that raise).
+// correlation rules that are on, the dependency edges above every component it
+// evaluates (and so between each raise and what it may adopt), every open alarm on
+// the components those edges name that a rule can read, the alarms the round
+// raised in the order it raised them, and, when it is Adopting, the open alarms
+// already standing it may adopt (below a raise along the rules).
 type Round struct {
+	Rules    []Rule
 	Edges    []Edge
 	Alarms   []Alarm
 	Raised   []string
@@ -312,11 +441,12 @@ type Round struct {
 	Adopting bool
 }
 
-// Decision is a round's roots: each raised alarm's root (absent for none),
-// and each adoptable alarm whose root moves, to its new root.
+// Decision is a round's roots: each raised alarm that has one (absent for
+// none), and each adoptable alarm whose root or cause moves, to where it stands
+// now.
 type Decision struct {
-	Raised  map[string]string
-	Adopted map[string]string
+	Raised  map[string]Rooting
+	Adopted map[string]Rooting
 }
 
 // at is the state a shows.
@@ -324,53 +454,49 @@ func (a Alarm) at() state { return state{a.Component, a.Key} }
 
 // name points a at its root, the zero value for none.
 func (a *Alarm) name(r named) {
-	a.Root, a.Named, a.NamedOn, a.NamedSince = r.id, r.id, r.on, r.since
+	a.Root, a.Named, a.NamedSince, a.Cause = r.id, r.id, r.since, r.cause
 }
 
-// caused reports whether the alarm with this id is in the round and names an
-// open root of its own.
-func (g *graph) caused(id string) bool {
-	i, ok := g.at[id]
+// stale reports whether the root a names has a root of its own by now, or a's
+// direct cause names another: a names what it was given before that moved.
+func (g *graph) stale(a Alarm) bool {
+	if i, ok := g.at[a.Root]; ok && g.alarms[i].Root != "" {
+		return true
+	}
+	i, ok := g.at[a.Cause.Alarm]
+	return ok && a.Root != "" && g.alarms[i].rootID() != a.Root
+}
+
+// moved reports whether the root an alarm names has itself moved under another,
+// so the alarm cannot keep it.
+func (g *graph) moved(root string) bool {
+	i, ok := g.at[root]
 	return ok && g.alarms[i].Root != ""
 }
 
 // Decide roots a round's alarms as if they opened one after another, in the
 // order the round raised them: each raise is rooted from what is open before
 // it, and then, when it explains others and the round is Adopting, the open
-// alarms it can cause with no root or a root at or below it are judged again,
-// nearest first (then by id). A raise earlier in the round counts among them,
-// so roots raised in the same round flatten nearest first: a display under a
-// switch under a PDU, all three raised at once, names the PDU's alarm whatever
-// the order. An alarm keeps its root unless the judging names another, or its
-// root has itself moved under one that opened too long after the alarm: it can
-// name neither, so it is left with no root ("" in Adopted) and stands alone.
+// alarms it can cause are evaluated again, nearest first (then by id). A raise
+// earlier in the round counts among them, so roots raised in the same round
+// flatten nearest first: a display under a switch under a PDU, all three raised
+// at once, names the PDU's alarm whatever the order. One already under another
+// root is evaluated again too: had this outage opened first, it might stand here.
+// An alarm keeps its root unless the evaluation names another, or its root has
+// itself moved under one that opened too long after the alarm: it can name
+// neither, so it is left with no root ("" in Adopted) and stands alone.
 // Each raise is judged once, with its adoption.
 func Decide(r Round) Decision {
 	alarms := slices.Clone(r.Alarms)
-	g := newGraph(r.Edges, alarms)
+	g := newGraph(r.Rules, r.Edges, alarms)
 	judged := make(map[string]bool, len(r.Raised))
 	for _, id := range r.Raised {
 		judged[id] = true
 	}
-	for i := range alarms {
-		a := &alarms[i]
-		if judged[a.ID] {
-			// A raise is judged afresh: the root it names today is not kept.
-			a.Named, a.NamedOn, a.NamedSince = "", "", time.Time{}
-			continue
-		}
-		if a.Named == "" {
-			a.Named = a.Root
-		}
-		if a.NamedOn == "" && a.Named != "" {
-			if j, ok := g.at[a.Named]; ok {
-				a.NamedOn, a.NamedSince = alarms[j].Component, alarms[j].Since
-			}
-		}
-	}
-	initial := map[string]string{}
+	g.settle(judged)
+	initial := make(map[string]Rooting, len(alarms))
 	for _, a := range alarms {
-		initial[a.ID] = a.Named
+		initial[a.ID] = Rooting{a.Named, a.Cause}
 	}
 	var order []string
 	raised := map[string]bool{}
@@ -394,62 +520,85 @@ func Decide(r Round) Decision {
 		if !r.Adopting {
 			continue
 		}
-		depth, passed := g.below(*x)
+		depth := g.below(*x)
+		if len(depth) == 1 {
+			continue
+		}
 		var cands []int
 		for i, b := range alarms {
-			if !visitedAt(depth, b.at()) || b.Component == x.Component || g.hidden[b.ID] ||
-				!(raised[b.ID] || adoptable[b.ID]) || (b.Named != "" && !passed[b.NamedOn]) {
+			if !visitedAt(depth, b.at()) || b.Component == x.Component || g.hidden[b.ID] || !(raised[b.ID] || adoptable[b.ID]) {
 				continue
 			}
 			cands = append(cands, i)
 		}
 		slices.SortFunc(cands, func(i, j int) int {
-			if c := depth[alarms[i].at()] - depth[alarms[j].at()]; c != 0 {
-				return c
-			}
-			return strings.Compare(alarms[i].ID, alarms[j].ID)
+			return cmp.Or(cmp.Compare(depth[alarms[i].at()], depth[alarms[j].at()]), cmp.Compare(alarms[i].ID, alarms[j].ID))
 		})
-		// Once over them all, then again over those whose root has itself
-		// moved since (a component with two ways up can be nearer than the
-		// one that roots it), until none has.
+		// Once over them all, then again over those whose root or cause has
+		// itself moved since (a component with two ways up can be nearer than
+		// the one that roots it), until none has.
 		for pass, again := 0, true; again && pass < 64; pass++ {
 			again = false
 			for _, i := range cands {
 				b := &alarms[i]
-				if pass > 0 && !g.caused(b.Root) {
+				if pass > 0 && !g.stale(*b) {
 					continue
 				}
 				root, ok := g.root(*b)
-				if !ok && !g.caused(b.Root) || ok && (root.id == b.Named || root.id == b.ID) {
-					continue
+				switch {
+				case root.id == b.ID, !ok && !g.moved(b.Root):
+				case ok && root.id == b.Named:
+					b.name(root) // the same root, by a nearer cause
+				default:
+					b.name(root)
+					again = true
 				}
-				b.name(root)
-				again = true
 			}
 		}
 	}
-	d := Decision{Raised: map[string]string{}, Adopted: map[string]string{}}
+	d := Decision{Raised: map[string]Rooting{}, Adopted: map[string]Rooting{}}
 	for _, a := range alarms {
+		now := Rooting{a.Named, a.Cause}
 		switch {
 		case raised[a.ID] && a.Named != "":
-			d.Raised[a.ID] = a.Named
-		case !raised[a.ID] && a.Named != initial[a.ID]:
-			d.Adopted[a.ID] = a.Named
+			d.Raised[a.ID] = now
+		case !raised[a.ID] && now != initial[a.ID]:
+			d.Adopted[a.ID] = now
 		}
 	}
 	return d
 }
 
+// settle fills in what a round's alarms leave out: the root each names as
+// stored and when that root's event happened. An alarm in afresh is asked anew,
+// so what it names today is not kept.
+func (g *graph) settle(afresh map[string]bool) {
+	for i := range g.alarms {
+		a := &g.alarms[i]
+		if afresh[a.ID] {
+			a.Named, a.NamedSince, a.Cause = "", time.Time{}, Cause{}
+			continue
+		}
+		if a.Named == "" {
+			a.Named = a.Root
+		}
+		if j, ok := g.at[a.Named]; ok && a.Named != "" {
+			a.NamedSince = g.alarms[j].Since
+		}
+	}
+}
+
 // Recheck asks again what roots each of r's raised alarms that names an open
 // root, after a relationship was removed or changed. Nothing is hidden: every
-// alarm in the round is open and counts. It returns each alarm whose root
-// moved, to its new root, "" for none. One alarm's move can change the answer
-// for an alarm below it, so it goes over them until nothing moves, to 64
-// times, the depth a walk goes to.
-func Recheck(r Round) map[string]string {
+// alarm in the round is open and counts. It returns each alarm whose root or
+// cause moved, to where it stands now, a Root of "" for none. One alarm's move
+// can change the answer for an alarm below it, so it goes over them until
+// nothing moves, to 64 times, the depth a walk goes to.
+func Recheck(r Round) map[string]Rooting {
 	alarms := slices.Clone(r.Alarms)
-	g := newGraph(r.Edges, alarms)
-	moved := map[string]string{}
+	g := newGraph(r.Rules, r.Edges, alarms)
+	g.settle(nil)
+	moved := map[string]Rooting{}
 	for range 64 {
 		changed := false
 		for _, id := range r.Raised {
@@ -459,12 +608,12 @@ func Recheck(r Round) map[string]string {
 			}
 			x := &alarms[i]
 			root, _ := g.root(*x)
-			if root.id == x.Root {
+			if root.id == x.Root && root.cause == x.Cause {
 				continue
 			}
+			changed = changed || root.id != x.Root
 			x.name(root)
-			moved[id] = root.id
-			changed = true
+			moved[id] = Rooting{root.id, root.cause}
 		}
 		if !changed {
 			break

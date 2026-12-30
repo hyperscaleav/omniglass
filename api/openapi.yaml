@@ -559,8 +559,11 @@ components:
           type: string
         active:
           type: boolean
+        cause:
+          $ref: "#/components/schemas/AlarmCauseBody"
+          description: "What a component's alarm was put down to directly: the alarm that caused it, the correlation rule that linked the two and the relationship it went through. root_alarm names the start of the chain, which may be further up. Kept once the alarm stands on its own (promoted_at), as root_alarm is. Absent for an alarm nothing caused and for a system's own"
         caused:
-          description: "Whether another alarm caused this one. A component's alarm is caused only where the cause is defined: a component it depends on stopped answering, so it stopped answering too or has no signal, or the switch port it is plugged into went dark. A system's is caused by the alarms of its members, or by a rule that explains it. A caused alarm is grouped under root_alarm, and its notifications are written suppressed as caused by an upstream outage while it is one (its clear too, unless its raise was told). False for a root"
+          description: Whether another alarm caused this one. A component's alarm is caused only where a correlation rule that is on links it to an alarm on something it depends on (cause names the two). A system's is caused by the alarms of its members, or by a rule that explains it. A caused alarm is grouped under root_alarm, and its notifications are written suppressed as caused by an upstream outage while it is one (its clear too, unless its raise was told). False for a root
           type: boolean
         cleared_at:
           description: Null while the alarm is active
@@ -686,6 +689,72 @@ components:
         - active
         - acknowledged
       type: object
+    AlarmCauseBody:
+      additionalProperties: false
+      properties:
+        alarm_id:
+          description: The alarm that caused this one; absent when the caller may not read its component, and once that alarm is gone
+          type: string
+        component:
+          description: The component whose alarm caused this one, by name
+          type: string
+        component_id:
+          description: That component's uuid; absent when the caller may not read it (component:read), who then sees its name and label alone (ADR-3869)
+          type: string
+        component_label:
+          description: That component's current label; absent when it has none
+          type: string
+        relationship:
+          $ref: "#/components/schemas/AlarmRelationshipBody"
+          description: "The relationship it went through, from this alarm's component to the one it depends on there: the cause's own component, or one on the way to it that has no alarm. Absent when the caller may not read that component (component:read)"
+        rule:
+          description: The correlation rule that linked the two alarms, by name; absent once that rule is deleted
+          type: string
+        rule_id:
+          description: That rule's uuid
+          type: string
+        rule_label:
+          description: That rule's label
+          type: string
+      required:
+        - component
+      type: object
+    AlarmCorrelationOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/AlarmCorrelationOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        alarm_id:
+          type: string
+        cause:
+          $ref: "#/components/schemas/AlarmCauseBody"
+          description: "Why it is grouped: its direct cause, the rule that linked it and the relationship. On an alarm that stands on its own again, what once caused it"
+        caused:
+          description: Whether another alarm caused this one now
+          type: boolean
+        component:
+          type: string
+        root_alarm:
+          $ref: "#/components/schemas/AlarmRootBody"
+          description: The root it is grouped under, as the alarm's own read names it
+        rules:
+          description: "Why it is not grouped: each correlation rule, by name, and the first thing that did not fit. Judged now, from the components the caller may read alone. Empty for a caused alarm and for a cleared one"
+          items:
+            $ref: "#/components/schemas/CorrelationVerdictBody"
+          type:
+            - array
+            - "null"
+      required:
+        - component
+        - alarm_id
+        - caused
+        - rules
+      type: object
     AlarmFactBody:
       additionalProperties: false
       properties:
@@ -697,6 +766,29 @@ components:
       required:
         - name
         - value
+      type: object
+    AlarmRelationshipBody:
+      additionalProperties: false
+      properties:
+        id:
+          description: The upstream component's uuid
+          type: string
+        label:
+          description: What an operator reads for it; absent when it has no label, and the name stands in
+          type: string
+        name:
+          description: Its current name
+          type: string
+        port:
+          description: The port of the upstream component the connection comes from; absent when it is not known
+          type: string
+        protocol:
+          description: What the connection between them carries, a protocol of the connection catalog
+          type: string
+      required:
+        - id
+        - protocol
+        - name
       type: object
     AlarmRootBody:
       additionalProperties: false
@@ -3933,6 +4025,141 @@ components:
         - official
         - forked
       type: object
+    CorrelationEventBody:
+      additionalProperties: false
+      properties:
+        sample_key:
+          description: The property or metric the event's rule reads
+          type: string
+      type: object
+    CorrelationRelatedBody:
+      additionalProperties: false
+      properties:
+        alarm_effect:
+          description: "What the related event's alarm does to its component: outage or degraded, as its severity level says; absent for either"
+          type: string
+        sample_key:
+          description: The property or metric the related event's rule reads
+          type: string
+      type: object
+    CorrelationRelationshipBody:
+      additionalProperties: false
+      properties:
+        protocols:
+          description: "What the connection between the two carries: one or more protocols of the connection catalog, any of which will do"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        same_port:
+          description: Whether the related event must be about the very port the connection comes from. Never true when either port is not known
+          type: boolean
+        side:
+          description: "Where the related event's component is from the event's: upstream, the component the event's depends on"
+          type: string
+      required:
+        - side
+        - protocols
+      type: object
+    CorrelationRuleBody:
+      additionalProperties: false
+      description: A rule that says one event caused another, by what the two events are, the relationship between their components and the longest time between them.
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/CorrelationRuleBody.json
+          format: uri
+          readOnly: true
+          type: string
+        cause:
+          description: "Whether the related event caused the event: the alarms are grouped and people are told about the root alone"
+          type: boolean
+        created_at:
+          format: date-time
+          type: string
+        description:
+          type: string
+        enabled:
+          description: "Whether the rule is on. Switching it changes no open alarm at once: each is evaluated by the rules there are when it is next evaluated"
+          type: boolean
+        event:
+          $ref: "#/components/schemas/CorrelationEventBody"
+          description: The event being explained
+        id:
+          description: The rule's uuid, the stable form of name
+          type: string
+        label:
+          type: string
+        name:
+          type: string
+        namespace:
+          description: "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"
+          type: string
+        official:
+          description: "Shipped with Omniglass by the boot seed: only its enabled switch is the operator's, and it cannot be deleted"
+          type: boolean
+        related_event:
+          $ref: "#/components/schemas/CorrelationRelatedBody"
+          description: The event that explains it
+        relationship:
+          $ref: "#/components/schemas/CorrelationRelationshipBody"
+          description: What joins the two events' components
+        time_limit:
+          description: The longest time allowed between the two events, such as 10m0s
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+      required:
+        - id
+        - name
+        - event
+        - related_event
+        - relationship
+        - time_limit
+        - cause
+        - enabled
+        - namespace
+        - official
+        - created_at
+        - updated_at
+      type: object
+    CorrelationVerdictBody:
+      additionalProperties: false
+      properties:
+        alarm_id:
+          description: The related alarm the rule found there; absent when it found none
+          type: string
+        failed:
+          description: "The first thing that did not fit, checked in this order. off: the rule is switched off. event: the alarm is about another event. relationship: nothing its component depends on is joined by such a connection. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is evaluated again"
+          enum:
+            - "off"
+            - event
+            - relationship
+            - related_event
+            - alarm_effect
+            - same_port
+            - time_limit
+            - loop
+          type: string
+        relationship:
+          $ref: "#/components/schemas/AlarmRelationshipBody"
+          description: The relationship the rule came closest along; absent when it found none
+        rule:
+          description: The correlation rule, by name
+          type: string
+        rule_id:
+          description: The rule's uuid
+          type: string
+        rule_label:
+          description: The rule's label
+          type: string
+      required:
+        - rule
+        - rule_id
+      type: object
     CreateActionRuleInputBody:
       additionalProperties: false
       properties:
@@ -4287,6 +4514,57 @@ components:
       required:
         - name
         - label
+      type: object
+    CreateCorrelationRuleInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/CreateCorrelationRuleInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        cause:
+          description: That the related event caused the event. Must be true
+          type: boolean
+        description:
+          description: What it says happened, and why
+          type: string
+        enabled:
+          description: Whether the rule is on (default false)
+          type: boolean
+        event:
+          $ref: "#/components/schemas/CorrelationEventBody"
+          description: The event being explained
+        label:
+          description: A human label
+          type: string
+        name:
+          description: The rule's name (lowercase kebab)
+          minLength: 1
+          type: string
+        namespace:
+          description: The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
+          pattern: ^[a-z0-9][a-z0-9-]*$
+          type: string
+        related_event:
+          $ref: "#/components/schemas/CorrelationRelatedBody"
+          description: The event that explains it
+        relationship:
+          $ref: "#/components/schemas/CorrelationRelationshipBody"
+          description: What joins the two events' components
+        time_limit:
+          description: The longest time allowed between the two events, from 1m to 168h, such as 10m. An event may also be noticed up to five minutes before its cause, and never more than this
+          minLength: 1
+          type: string
+      required:
+        - name
+        - event
+        - related_event
+        - relationship
+        - time_limit
+        - cause
       type: object
     CreateDriverInputBody:
       additionalProperties: false
@@ -9870,6 +10148,25 @@ components:
       required:
         - components
         - total
+      type: object
+    ListCorrelationRulesOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/ListCorrelationRulesOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        correlation_rules:
+          items:
+            $ref: "#/components/schemas/CorrelationRuleBody"
+          type:
+            - array
+            - "null"
+      required:
+        - correlation_rules
       type: object
     ListDashboardsOutputBody:
       additionalProperties: false
@@ -20887,6 +21184,41 @@ components:
           pattern: ^([a-z0-9][a-z0-9-]*)?$
           type: string
       type: object
+    UpdateCorrelationRuleInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/UpdateCorrelationRuleInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        cause:
+          description: That the related event caused the event. Must be true
+          type: boolean
+        description:
+          description: What it says happened, and why
+          type: string
+        enabled:
+          description: Whether the rule is on. Switching it changes no open alarm at once
+          type: boolean
+        event:
+          $ref: "#/components/schemas/CorrelationEventBody"
+          description: The event being explained (replaces it)
+        label:
+          description: A human label (empty clears it)
+          type: string
+        related_event:
+          $ref: "#/components/schemas/CorrelationRelatedBody"
+          description: The event that explains it (replaces it)
+        relationship:
+          $ref: "#/components/schemas/CorrelationRelationshipBody"
+          description: What joins the two events' components (replaces it)
+        time_limit:
+          description: The longest time allowed between the two events, from 1m to 168h, such as 10m
+          type: string
+      type: object
     UpdateDashboardInputBody:
       additionalProperties: false
       properties:
@@ -25511,6 +25843,41 @@ paths:
       summary: Acknowledge an alarm
       x-omniglass-mcp: {}
       x-omniglass-permission: alarm:acknowledge
+  /components/{name}/alarms/{id}:correlation:
+    get:
+      description: "For an alarm another caused: its direct cause, the correlation rule that linked the two and the relationship it went through. For an open alarm that stands alone: each correlation rule and the first thing about it that did not fit, evaluated now. A component the caller may not read is left out before the rules are asked, so a rule whose only fit is on one reads as finding no relationship. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404."
+      operationId: get-component-alarm-correlation
+      parameters:
+        - description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+            type: string
+        - description: The alarm id
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The alarm id
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlarmCorrelationOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Read why an alarm is grouped, or why it is not
+      x-omniglass-mcp: {}
+      x-omniglass-permission: alarm:read
   /components/{name}/alarms/{id}:snooze:
     post:
       description: "Snoozes the alarm, by its component and dedup_key, for a duration from now (1m to 7d), so every notification any alarm of that dedup key would send, a raise or a clear, on any channel, is written suppressed with the reason instead, and a message already waiting to be retried is suppressed when its turn comes. Snoozing a snoozed alarm replaces the deadline. It changes nothing else: it does not acknowledge, does not recompute health, a snoozed alarm stays in the unacknowledged queue, and a clear does not end it. It notifies nothing itself. When the snooze ends, at its deadline or by :unsnooze, with an alarm of that dedup key still raised, that alarm is announced again as raised to whoever the action rules reach then. Audited on this alarm. Gated by alarm:snooze, whose scope is resolved on the component tier from that permission; a component outside the caller's component:read is a non-disclosing 404, and one it can read but not snooze on is a 403."
@@ -27585,6 +27952,152 @@ paths:
       summary: Draft the name and label a component create would store
       x-omniglass-conditional-permission: system:update
       x-omniglass-permission: component:create
+  /correlation-rules:
+    get:
+      description: "Lists every correlation rule, by name: which event can cause which, over what relationship, and within what time. Gated by rule:read."
+      operationId: list-correlation-rule
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListCorrelationRulesOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List correlation rules
+      x-omniglass-permission: rule:read
+    post:
+      description: "Adds a rule that says one event, on a component another depends on, caused the other's. When both events opened alarms the two are grouped, and people are told about the root alone. It is off until enabled. An unknown value or protocol, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform. rule:create counts only from a grant over the whole install."
+      operationId: create-correlation-rule
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCorrelationRuleInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CorrelationRuleBody"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a correlation rule
+      x-omniglass-permission: rule:create
+  /correlation-rules/{namespace}/{name}:
+    delete:
+      description: "Removes a rule. An alarm it linked keeps its cause and no longer names the rule. A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete on an all-scope grant. rule:delete counts only from a grant over the whole install. Hard delete: the row is removed."
+      operationId: delete-correlation-rule
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The rule's name or uuid
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The rule's name or uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete a correlation rule
+      x-omniglass-permission: rule:delete
+      x-removal: hard
+    get:
+      description: Returns one correlation rule by name or uuid. Gated by rule:read.
+      operationId: get-correlation-rule
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The rule's name or uuid
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The rule's name or uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CorrelationRuleBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get a correlation rule
+      x-omniglass-permission: rule:read
+    patch:
+      description: "Patches a rule (an absent field is unchanged; event, related_event and relationship are replaced whole). It moves no open alarm at once: each is evaluated by the rules there are when it is next evaluated. A shipped (official) rule takes only enabled; anything else is a 409. Audited. Gated by rule:update on an all-scope grant. rule:update counts only from a grant over the whole install."
+      operationId: update-correlation-rule
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The rule's name or uuid
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The rule's name or uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCorrelationRuleInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CorrelationRuleBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Update a correlation rule
+      x-omniglass-permission: rule:update
   /dashboards:
     get:
       description: "Lists every dashboard, by name, without its variables and widgets: read one to get its whole document. Dashboards are shared by the whole install, so every reader gets the same list. Gated by dashboard:read."

@@ -3,7 +3,7 @@ title: "The lab calendar is derived, not stored, and a scripted source feeds it 
 date: 2026-11-26
 status: Accepted
 summary: "A lab's meetings are one calendar every simulated room acts out, a pure function of the scenario's calendar block, a seed and a window, so every simulator and the server compute the same one with nothing stored or shipped; services that span rooms read it by room key; a scripted problem source joins it on the same clock as a second entry kind."
-refs: [2757, 2764, 2769, 2773, 2797, 2798]
+refs: [2757, 2764, 2769, 2773, 2797, 2798, 4301]
 ---
 
 - **Date:** 2026-11-26 | **Status:** Accepted | **Pages:** [simulation](/concepts/collection/simulation/)
@@ -116,3 +116,12 @@ refs: [2757, 2764, 2769, 2773, 2797, 2798]
   `call_active` and `sharing` still follow the meetings, because a problem is something done to a device, not
   a reason for the room to stop meeting. The sharing stretch is whole numbers (parts of a meeting), not
   fractions, so it is exact at every second.
+- **Amended (#4301): every site keeps the time of its own location.** The corporate scenario met 08:00 to
+  18:00 UTC at every site, which left its rooms empty for much of a working day elsewhere. Each kind of
+  corporate site now declares a zone: the headquarters New York, a regional office Chicago, a branch Los
+  Angeles. The zone of the computer that starts the lab plays no part. A run may put every site on one zone
+  (`--time-zone`, else `OMNIGLASS_LAB_TIME_ZONE`), and `local` names that computer's. The seed writes the zone
+  into each site's world, the file that site's outpost and the server both read, so the calendar is still
+  derived and every process still computes the same one: the zone is an input, like the seed. A run's zone
+  travels to the seed in a variable rather than a flag, so an older image still starts. The speed tests always
+  ask for UTC, so their baselines hold. A real location's zone is a separate setting (#3676).

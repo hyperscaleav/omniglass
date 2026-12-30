@@ -422,6 +422,34 @@ to name an image with `--image`, which runs it with the usual warning.
 of those into `omniglass:dev-<build id>` and `bin/omniglass`, so the lab starts with no build. An older
 `main` image whose version label is not its commit needs the `--image` flag the fetch prints. See [fetch or build](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/release-ci.md#fetch-cis-build-or-build-your-own).
 
+## The clock its rooms keep
+
+The rooms hold meetings, so a site has people in it only during its working day. Each site keeps the time zone
+of its own location, and so does its outpost:
+
+| Scenario | Site | Booked meetings | Time zone |
+| --- | --- | --- | --- |
+| `corporate` | Headquarters | 08:00 to 18:00, every day | `America/New_York` |
+| `corporate` | Regional office | 08:00 to 18:00, every day | `America/Chicago` |
+| `corporate` | Branch office | 08:00 to 18:00, every day | `America/Los_Angeles` |
+| `university` | Every site | the class timetable, on days classes run | `America/Denver` |
+
+The time zone of your computer does not matter. If the people watching are somewhere else, put every site on
+their time zone, or say `local` for this computer's:
+
+```bash
+omniglass lab run --time-zone Europe/London
+omniglass lab run --scenario university --time-zone local
+```
+
+`OMNIGLASS_LAB_TIME_ZONE` does the same for every lab you start from a shell. The lab says which clock it
+keeps when it is ready. Daylight saving is followed.
+
+A kept lab may start in another zone than last time: its meetings move from then on, and its history stays
+as it was. With `local`, some computers, Windows ones among them, do not say which zone they keep. The lab
+then keeps the computer's hour today, or UTC when that is not a whole number of hours from UTC. It says which
+when it starts, and it will not follow a clock change, so name a zone there.
+
 ## Giving the owner a password
 
 Everyone knows the lab's login, so a lab that other people can reach needs a password only you know.

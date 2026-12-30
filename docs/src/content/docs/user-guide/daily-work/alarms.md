@@ -208,7 +208,8 @@ port (a shipped rule, only for ports something is connected to), and that alarm 
 The console, the API and the docs all call such an alarm a **caused alarm**.
 
 **What counts as a cause.** Omniglass says one alarm caused another only when it knows how. There are
-three ways, and each follows what the components are [connected to](/user-guide/basics/fleet/) or run on:
+three ways, each a [correlation rule](/admin-guide/automation/rules/#correlation-rules) an admin can switch off or add to, and each
+follows what the components are [connected to](/user-guide/basics/fleet/) or run on:
 
 - A component stops answering, so what depends on it for its network, its power or its host stops answering.
 - A switch port goes dark, so what is plugged into that port stops answering.
@@ -216,7 +217,7 @@ three ways, and each follows what the components are [connected to](/user-guide/
 
 Every other alarm keeps its own line and is sent as usual. A worn lamp on a display behind a dead switch is
 still a worn lamp, and you are told. So is an alarm that opened more than five minutes before the outage: it was
-already wrong. The full list, with the values each cause reads, is in
+already wrong. So is one that opened more than ten minutes after it: something else happened. The full list, with the values each rule reads, is in
 [alarms and actions](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms).
 
 ### A system's own alarm
@@ -354,7 +355,6 @@ with the switch are alarms it caused, grouped under it and written suppressed
 
 ## Limits today
 
-- **You cannot add a cause of your own.** Omniglass groups alarms only by the three causes above. Tracked in [#3736](https://github.com/hyperscaleav/omniglass/issues/3736).
-- **A second way up is not weighed.** A display with two power supplies is grouped under one failed PDU even when the other still feeds it. Tracked in [#3638](https://github.com/hyperscaleav/omniglass/issues/3638).
+- **A second way up is not weighed.** A display with two power supplies is grouped under a PDU that failed in the last ten minutes even when the other still feeds it. Tracked in [#3638](https://github.com/hyperscaleav/omniglass/issues/3638).
 - **A half-built system reads healthy.** A system with empty slots reads healthy while its Warning is open, and the Warning can notify anyone who asked to hear about Warnings. A "not in service" state will stop that. Tracked in [#3648](https://github.com/hyperscaleav/omniglass/issues/3648).
 - **No remediation flow or rollup.** An alarm notifies through its action rules but does not run a flow (remediate, wait, check again, escalate), and alarms sharing an owner, a tag or a correlation are not rolled up by location into one dispatch (an alarm an upstream outage caused has its notification held back, not merged). Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344) and [#1345](https://github.com/hyperscaleav/omniglass/issues/1345).

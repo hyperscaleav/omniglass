@@ -26,7 +26,7 @@ func LoadZone(name string) (*time.Location, error) {
 		return v.(*time.Location), nil
 	}
 	loc, err := time.LoadLocation(name)
-	if err != nil {
+	if err != nil || loc == time.Local { // "Local" is whoever asks, never one place
 		return nil, fmt.Errorf("%q is not an IANA time zone like America/Denver", name)
 	}
 	zones.Store(name, loc)
