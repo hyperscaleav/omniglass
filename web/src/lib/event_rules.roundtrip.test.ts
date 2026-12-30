@@ -141,6 +141,18 @@ describe("changing one side leaves the other as stored (#4449)", () => {
     expect(updateBody({ ...d, instance: "5" }, r).clear_criteria).toEqual({ expr: "value < 55.0" });
   });
 
+  it.each([
+    ["the boxes held it first", "value < 60.0"],
+    ["the boxes never held it", "value < 60.0 && value > 10.0"],
+  ])("leaves a clear on every instance there when a kept expression sits behind the boxes: %s", (_, clear) => {
+    const r = rule("metric", on("3", "value > 90.0"), clear);
+    const loaded = draftFromRule(r);
+    const typed = { ...toExpression(toBuilder(loaded, "clear"), "clear"), clearExpr: "value < 50.0 && value > 20.0" };
+    const d = { ...toBuilder(typed, "clear"), clearOp: "lt" as const, clearValue: "55" };
+    expect(updateBody(d, r).clear_criteria).toEqual({ expr: "value < 55.0" });
+    expect(instancesApart(d, "outlet")).toEqual({ fire: "About outlet 3", clear: "About every outlet" });
+  });
+
   it("moves a broken clear with the instance when both sides had the same one", () => {
     const r = { ...rule("metric", on("3", "value > 90.0"), on("3", "value < true")), criteria_error: { field: "clear_criteria", line: 1, column: 1, message: "no" } } as EventRule;
     const d = draftFromRule(r);

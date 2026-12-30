@@ -278,6 +278,9 @@ export type RuleDraft = {
   // clearInside marks a clear shown without its instance wrapper that names
   // instance in the inner text too: the wrapper stays around what is typed.
   clearInside: boolean;
+  // clearElsewhere marks a stored clear that named instances of its own, other
+  // than fire's.
+  clearElsewhere: boolean;
   // The stored text of a comparison the boxes hold but would spell another
   // way, sent in their place while they are unchanged.
   fireStored: Stored | null;
@@ -328,7 +331,7 @@ export const GENERIC_CLEAR_EVENT_TYPE = "rule-cleared";
 export function emptyDraft(severity = ""): RuleDraft {
   return {
     name: "", label: "", description: "", sampleKey: "", lane: "property",
-    fireOp: "eq", fireValue: "", fireExpr: null, clearMode: "opposite", clearOp: "eq", clearValue: "", clearExpr: null, clearWhole: false, clearInside: false, fireStored: null, clearStored: null, loadedKey: "",
+    fireOp: "eq", fireValue: "", fireExpr: null, clearMode: "opposite", clearOp: "eq", clearValue: "", clearExpr: null, clearWhole: false, clearInside: false, clearElsewhere: false, fireStored: null, clearStored: null, loadedKey: "",
     fireBroken: false, clearBroken: false, fireKept: null, clearKept: null,
     fireSustain: "", clearSustain: "", severity, fireEventType: GENERIC_FIRE_EVENT_TYPE,
     clearEventType: GENERIC_CLEAR_EVENT_TYPE, message: "", enabled: true,
@@ -413,6 +416,7 @@ export function draftFromRule(r: EventRule): RuleDraft {
     clearExpr: r.clear_criteria && !clear ? clearInner || null : null,
     clearWhole,
     clearInside: !clearWhole && !!clearSplit && namesInstance(clearSplit.inner),
+    clearElsewhere: clearWhole && (!!clearSplit || namesInstance(r.clear_criteria!.expr)),
     fireStored: fire ? storedAs(fireInner, r.sample_lane) : null,
     // Also for a clear that opens as an expression: the switch can show it.
     clearStored: r.clear_criteria && !clearBroken ? storedAs(clearInner, r.sample_lane) : null,
@@ -530,14 +534,14 @@ const fireOut = (d: RuleDraft, dataType?: string) => sideOut(d, d.fireExpr, d.fi
 // wholeClear is the text of a clear sent unwrapped: an expression that names
 // instance itself (not one shown inside its wrapper), or a clear that keeps its own instances, as its expression
 // or what the builder's boxes are saved as. Null for a clear on fire's
-// instance, and for a comparison in the boxes about another key, or typed in
-// place of an expression they could not hold: those are about the rule's
-// instance.
-const wholeClear = (d: Pick<RuleDraft, "clearWhole" | "clearInside" | "clearExpr" | "clearKept" | "clearStored" | "clearOp" | "clearValue" | "fireStored" | "fireOp" | "fireValue" | "lane" | "sampleKey" | "loadedKey">, dataType?: string): string | null => {
+// instance, for a comparison in the boxes about another key, and for one typed
+// where the boxes could not hold a clear naming other instances: those are
+// about the rule's instance.
+const wholeClear = (d: Pick<RuleDraft, "clearWhole" | "clearInside" | "clearElsewhere" | "clearExpr" | "clearKept" | "clearStored" | "clearOp" | "clearValue" | "fireStored" | "fireOp" | "fireValue" | "lane" | "sampleKey" | "loadedKey">, dataType?: string): string | null => {
   // Another key's clear keeps no instances of its own, in either mode.
   const whole = d.clearWhole && d.sampleKey === d.loadedKey;
   if (d.clearExpr !== null) return whole || (!d.clearInside && namesInstance(d.clearExpr)) ? d.clearExpr : null;
-  return whole && d.clearKept === null ? writtenAs(d, "clear", dataType) : null;
+  return whole && (!d.clearElsewhere || d.clearKept === null) ? writtenAs(d, "clear", dataType) : null;
 };
 const clearOut = (d: RuleDraft, dataType?: string): RuleCriteriaInput => {
   const whole = wholeClear(d, dataType);
@@ -574,7 +578,7 @@ const sustainSent = (s: string) => sustainWords(sustainOut(s));
 const CRITERIA_FIELDS: (keyof RuleDraft)[] = [
   "sampleKey", "loadedKey", "lane", "instance",
   "fireOp", "fireValue", "fireExpr", "fireStored", "fireKept", "fireBroken",
-  "clearMode", "clearOp", "clearValue", "clearExpr", "clearWhole", "clearInside", "clearStored", "clearKept", "clearBroken",
+  "clearMode", "clearOp", "clearValue", "clearExpr", "clearWhole", "clearInside", "clearElsewhere", "clearStored", "clearKept", "clearBroken",
 ];
 const judged = (d: RuleDraft, dataType?: string) => ({
   sample_key: d.sampleKey,
@@ -721,7 +725,7 @@ export function toBuilder(d: RuleDraft, side: Side): RuleDraft {
 // two differ (#4449), and null when they do not. A side that names instances
 // its own way is null: its text is all there is to say.
 export function instancesApart(
-  d: Pick<RuleDraft, "instance" | "fireExpr" | "fireStored" | "fireOp" | "fireValue" | "clearMode" | "clearExpr" | "clearWhole" | "clearInside" | "clearKept" | "clearStored" | "clearOp" | "clearValue" | "lane" | "sampleKey" | "loadedKey">,
+  d: Pick<RuleDraft, "instance" | "fireExpr" | "fireStored" | "fireOp" | "fireValue" | "clearMode" | "clearExpr" | "clearWhole" | "clearInside" | "clearElsewhere" | "clearKept" | "clearStored" | "clearOp" | "clearValue" | "lane" | "sampleKey" | "loadedKey">,
   noun = "instance",
 ): { fire: string | null; clear: string | null } | null {
   if (d.clearMode !== "custom") return null;
