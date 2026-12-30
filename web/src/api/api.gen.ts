@@ -37061,7 +37061,7 @@ export const getCreateGroupIdpMappingUrl = (group: string,) => {
 }
 
 /**
- * Maps a value of the identity provider's groups claim to this group, so a person whose token carries it becomes an idp member at their next sign-in and inherits the group's grants. The issuer defaults to the configured provider's; with none configured and none given it is a 422. Refused (409) when the group carries an owner grant at any scope, since no provider group may reach an owner, and when the group already maps the value. Gated by user_group:update (all-scope). Under an agent token or the agent ceiling, refused (403) when the group's grants exceed the caller's bounded permissions, as adding a member is.
+ * Maps a value of the identity provider's groups claim to this group, so a person whose token carries it becomes an idp member at their next sign-in and inherits the group's grants. The issuer defaults to the configured provider's; with none configured and none given it is a 422. Refused (409) when the group carries an owner grant at any scope, since no provider group may reach an owner, and when the group already maps the value. Gated by user_group:update (all-scope). Refused (403) when any of the group's grants gives rights you do not hold from grants over everything, as adding a member is; this is checked before the 409.
  * @summary Map an identity provider group to a group
  */
 export const createGroupIdpMapping = async (group: string,
@@ -37194,7 +37194,7 @@ export const getAddGroupMemberUrl = (group: string,) => {
 }
 
 /**
- * Adds a user to a group; its members inherit the group's grants. The membership is local: a member an identity provider's groups brought (idp) becomes local, so it no longer follows the provider. Gated by user_group:update (all-scope). Idempotent. Under an agent token or the agent ceiling, refused (403) when the group's grants exceed the caller's bounded permissions, since membership is a grant by another route.
+ * Adds a user to a group; its members inherit the group's grants. The membership is local: a member an identity provider's groups brought (idp) becomes local, so it no longer follows the provider. Gated by user_group:update (all-scope). Idempotent. Refused (403) when any of the group's grants gives rights you do not hold from grants over everything, exactly as for granting its roles directly.
  * @summary Add a member to a group
  */
 export const addGroupMember = async (group: string,

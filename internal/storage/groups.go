@@ -24,6 +24,10 @@ import (
 // ErrGroupNotFound is returned when no group has the given id.
 var ErrGroupNotFound = errors.New("storage: group not found")
 
+// ErrGroupGrantsExceed is returned when the group carries a grant whose rights the
+// caller does not hold (admitToGroup).
+var ErrGroupGrantsExceed = errors.New("storage: the group's grants exceed the caller's")
+
 // ErrGroupExists is returned when a group name is already taken.
 var ErrGroupExists = errors.New("storage: group name already exists")
 
@@ -300,8 +304,9 @@ func (p *PG) DeleteGroup(ctx context.Context, actorID, groupRef string, action s
 // AddGroupMember adds a user to a group, audited and idempotent (re-adding
 // an existing member is a no-op). Requires an all-scope grant, checked before
 // either reference resolves: the group by uuid or name, the user by uuid,
-// username, or a machine user's name (#1133).
-func (p *PG) AddGroupMember(ctx context.Context, actorID, groupRef, userRef string, action scope.Set) error {
+// username, or a machine user's name (#1133). covers judges the group's grants
+// (admitToGroup); a group it refuses is ErrGroupGrantsExceed.
+func (p *PG) AddGroupMember(ctx context.Context, actorID, groupRef, userRef string, action scope.Set, covers RoleCover) error {
 	if !action.All {
 		return ErrUserForbidden
 	}
@@ -312,6 +317,9 @@ func (p *PG) AddGroupMember(ctx context.Context, actorID, groupRef, userRef stri
 	defer func() { _ = tx.Rollback(ctx) }()
 	groupID, userID, err := p.memberRefs(ctx, tx, groupRef, userRef)
 	if err != nil {
+		return err
+	}
+	if err := admitToGroup(ctx, tx, groupID, covers); err != nil {
 		return err
 	}
 
@@ -637,6 +645,34 @@ func mapMemberWriteErr(err error) error {
 		return ErrGroupNotFound
 	}
 	return fmt.Errorf("storage: add member: %w", err)
+}
+
+// RoleCover reports whether the caller holds the rights of every role named, each
+// by its uuid. The API answers it (the caller's permissions are its to know); the
+// gateway asks it inside the write it guards.
+type RoleCover func(roleIDs []string) bool
+
+// admitToGroup is the one check on who may put anyone in a group, by adding a
+// member or by mapping a provider group: whoever does hands on every grant the
+// group carries, so covers must hold for all their roles. It holds the group's
+// row for the rest of the transaction, as a grant to the group does, so no grant
+// lands between the check and the write.
+func admitToGroup(ctx context.Context, tx pgx.Tx, groupID string, covers RoleCover) error {
+	if _, err := lockGroup(ctx, tx, groupID); err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx, `select distinct role_id::text from user_grant where group_id = $1`, groupID)
+	if err != nil {
+		return fmt.Errorf("storage: read group grants: %w", err)
+	}
+	roleIDs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("storage: scan group grants: %w", err)
+	}
+	if !covers(roleIDs) {
+		return ErrGroupGrantsExceed
+	}
+	return nil
 }
 
 // memberRefs resolves a membership write's two references: the group by uuid or
