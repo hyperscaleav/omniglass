@@ -586,6 +586,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                                       "port-closed": "port closed (the host answered with an ICMP port-unreachable: nothing is listening on it)",
                                       rejected: "polls stopped",
                                       "session-down": "polls failing",
+                                      stale: "stale sample",
                                       unknown: "no sample yet",
                                       listening: "listening",
                                     }[state().kind]

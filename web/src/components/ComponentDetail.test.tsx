@@ -981,6 +981,13 @@ describe("the component's outpost", () => {
     expect(server.callsTo("GET", "/outposts/edge-1").length).toBeGreaterThan(0);
   });
 
+  it("says a sample is stale, not that no outpost collects it, when the reader may not read outposts", async () => {
+    const stale = { ...collected, endpoints: [{ ...collected.endpoints[0], last_seen: iso(3600), reachability: { value: "up", ts: iso(3600) } }] };
+    await mountPage(undefined, { me: hqViewer, reach: stale });
+    const chip = await screen.findByTestId("collection-https");
+    expect(chip.textContent).toBe("stale sample");
+  });
+
   const campus = { "/locations": { locations: [{ id: uuidFor("cd-campus"), name: "campus-a", label: "Campus A", location_type: "site", actions: ["update"] }] } };
 
   it("has no Collection header line: each endpoint row says who collects, and where it was set is a tooltip", async () => {

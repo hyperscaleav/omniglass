@@ -59,6 +59,12 @@ describe("ResolutionPanel", () => {
     expect(container.textContent).not.toContain("Loading");
   });
 
+  it("lists what reaches a reader who may not read secrets, with nothing left loading", async () => {
+    const { container } = await mount({ as: person(["*:read"]), members: solo, name: "solo-bar" });
+    expect(container.textContent).toContain(tags[0]!.key);
+    expect(container.textContent).not.toContain("Loading");
+  });
+
   it("asks for the secrets when the reader may read them", async () => {
     const { server } = await mount({ as: person(["*:read", "secret:read"]) });
     expect(server.callsTo("GET", "/components/shared-bar/effective-secrets")).toHaveLength(1);
@@ -190,6 +196,21 @@ describe("ResolutionPanel, before the values are read (#4398)", () => {
       "/components/{name}/effective-tags": { tags: [] },
       "/components/{name}/effective-variables": () => new Promise<never>(() => {}),
       "/components/{name}/effective-secrets": { secrets: [] },
+      "/components/{name}/effective-placement": noPlacement,
+    });
+    const { container } = render(() => <ResolutionPanel component="bar" />);
+    await server.settle();
+    expect(container.textContent).not.toContain("No values reach");
+    expect(container.textContent).toContain("Loading…");
+  });
+
+  // Until it is known whether the secrets are asked for, none is not an answer.
+  it("does not say none reach it before the person is known", async () => {
+    const server = serve({
+      "/auth/me": () => new Promise<never>(() => {}),
+      "/components/{name}/memberships": { memberships: [] },
+      "/components/{name}/effective-tags": { tags: [] },
+      "/components/{name}/effective-variables": { variables: [] },
       "/components/{name}/effective-placement": noPlacement,
     });
     const { container } = render(() => <ResolutionPanel component="bar" />);
