@@ -332,10 +332,9 @@ where its line crosses it, and only the row under the pointer, or the focused tr
 readout, a house `Tooltip` anchored at the instant. The Value column stays current. A trend is a tab
 stop: arrows, Home and End move the instant, Escape clears it. A property's values draw in
 `lib/state_palette`: a value's colour is its position in the catalog's declared values (never the order
-it was seen in, so it holds across rows, views and ranges, and when it never changed). The three plain hues
-carry no health meaning, and no word (on, off, yes) is read as good or bad. Green, red, amber and blue are
-only for our connection properties, picked by key and value in one table there. Bars, dots and lanes draw
-with a fill token per meaning (`--og-fill-*`), brighter than the text ink on light.
+it was seen in, so it holds across rows, views and ranges), the three hues carry no health meaning
+(no green, amber or red) and were validated with every pair in play on the dark surface, and a value
+held the whole range is quiet grey.
 
 **A row opens its value's drawer** (#3095). A Telemetry row passes `onRowClick` to `FlatTable`,
 which hands it the click, so a click on the row's own controls (its **⋯**, its chips, its expand)
@@ -348,7 +347,7 @@ closing closes the dialog first and clears the address after. Every chart in it 
 property) or swimlanes (a property's instances under an **All** share row), over a time axis and,
 for a metric, a value axis on nice steps (`lib/axis.ts`). Its cursor snaps to samples and to
 transitions and names the transition (`lib/plot_cursor.ts`); a drawer passes one cursor to every
-chart in it. The Timeline's Properties lane draws every band in the same palette, so a value is one colour in the list, the drawer and the Timeline.
+chart in it. The drawer draws a steady value in its own colour: only the list draws it grey. The Timeline's Properties lane draws every band in the same palette, so a value is one colour in the list, the drawer and the Timeline.
 Spacing in the drawer: 20px from the actions to the chart, 12px from the axis to the legend, 16px to
 the next section.
 
@@ -455,8 +454,8 @@ from a high. The chip shows the level's label; whether it takes a component out 
 `outage` flag, never a comparison against a level name.
 
 A held **session** wears `SessionPill` (#1059), on `HealthBadge`'s recipe of glyph, word and hue:
-establishing `badge-info` with a dashed ring (not yet, not broken), up `badge-healthy` (the standard
-green: its word tells it from healthy), recovering `badge-info` (the outpost is working on it), down `badge-error`, and rejected
+establishing a dashed ring (not yet, not broken), up `badge-success`,
+recovering `badge-info` (the outpost is working on it), down `badge-error`, and rejected
 `badge-warning` with a refusal glyph, because it is the one state that waits on an operator and must
 not read as down. Beside it sits its age, and a state whose endpoint has delivered nothing for the
 staleness window takes the grey `badge-ghost` chip, its tooltip saying what it last read. The
@@ -526,9 +525,8 @@ values. The rules for each are under [Rows with actions](#rows-with-actions); th
 | `FlatTable` | `components/FlatTable.tsx` | aligned columns under one header, sortable headers, heading rows for a grouping, a fixed 40px trailing actions cell, `rowKey` with `cellAt` / `trailingAt` for a polled list, `onRowClick` for a row that opens something, a column's own `head`. `FlatList` draws it; a tab with a toolbar of its own consumes it directly |
 | `Menu` | `components/ui/Menu.tsx` | a row's **⋯** actions, grouped under eyebrow headings, with a detail swapped into the same panel (Back); the one wrapper over Kobalte's dropdown |
 | `TelemetryTrend` | `components/TelemetryTrend.tsx` | the Trend cell: a sparkline, a state strip, an envelope or a share over time in one 16px box, all on one shared cursor with a readout tooltip |
-| `lib/state_palette` | `lib/state_palette.ts` | a property value's colour: its position in the catalog's declared values (three plain hues, then the same at a quieter step), except our connection properties, keyed by property and value: up or open green (`UP`, which the session pill wears), down or closed red, rejected amber, establishing and recovering blue. Fills are `--og-fill-*` |
-| Metric widgets | `components/widgets/` (`widget_types.ts`) | `metric-chart`, `sparkline-row` and `metric-card`: a view binding in, one series per entity out, filling its box. Loading, no access, a failed read and no entities are one shared face (`ViewWidget`) |
-| Property and list widgets | `components/widgets/` | `property-timeline`, `property-distribution`, `event-list` and `log-list`, on the same shell as the metric ones (`ViewWidget`). The lists are `OccurrenceRow` and `OccurrenceFilters`, never a second row or filter bar |
+| `lib/state_palette` | `lib/state_palette.ts` | a property value's colour: its position in the catalog's declared values (blue, copper, berry, then the same hues at a quieter step), a steady value grey in the list, the same colour in the drawer and the Timeline's Properties lane. No green, amber or red |
+| Metric widgets | `components/widgets/` (`widget_types.ts`) | `metric-chart`, `sparkline-row` and `metric-card`: a view binding in, one series per entity out, filling its box. Loading, no access, a failed read and no entities are one shared face (`MetricWidget`) |
 | `DrawerPlot` | `components/DrawerPlot.tsx` | the one chart of the value drawer: lines, a strip or swimlanes on a time axis (and a nice-step value axis for a metric), with a cursor that snaps to samples and named transitions |
 | `ValueDrawer` | `components/ValueDrawer.tsx` | a value's chart, its instances and its paged history over its own range, addressed in the page's URL (`?value=`) and opened by a row click or the menu's **History** |
 
