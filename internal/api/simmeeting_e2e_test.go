@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -41,7 +42,19 @@ type meetingStack struct {
 	notLab              *apiClient
 }
 
-func newMeetingStack(t *testing.T) *meetingStack {
+// meetingCalendar is the calendar of the stack's rooms.
+func meetingCalendar() api.LabCalendarSource {
+	busy := calendar.Knobs{BookingRate: 1, SlotMix: map[int]float64{60: 1}, Attendance: calendar.Range{Min: 4, Max: 4}}
+	return api.WorldsCalendar(&world.World{Version: world.Version, Scenario: "t", Outpost: "o", CalendarSeed: 77,
+		Meetings: map[string]calendar.Knobs{"quiet": {}, "busy": busy},
+		Sites: []world.Site{{Name: "hq", Rooms: []world.Room{
+			{Name: "r1", Building: "tower", Standard: "quiet", System: "sys-quiet", Components: []world.Component{{Name: "quiet-bar"}, {Name: "quiet-display"}}},
+			{Name: "r2", Building: "tower", Standard: "busy", System: "sys-busy", Components: []world.Component{{Name: "busy-bar"}}},
+			{Name: "r3", Building: "tower", Standard: "signage", System: "sys-sign", Components: []world.Component{{Name: "sign"}}},
+		}}}})
+}
+
+func newMeetingStack(t *testing.T, opts ...api.Option) *meetingStack {
 	t.Helper()
 	dsn, ctx := labSeededDSN(t), context.Background()
 	gw, err := storage.NewPG(ctx, dsn)
@@ -54,16 +67,8 @@ func newMeetingStack(t *testing.T) *meetingStack {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close(context.Background()) })
-	busy := calendar.Knobs{BookingRate: 1, SlotMix: map[int]float64{60: 1}, Attendance: calendar.Range{Min: 4, Max: 4}}
-	w := &world.World{Version: world.Version, Scenario: "t", Outpost: "o", CalendarSeed: 77,
-		Meetings: map[string]calendar.Knobs{"quiet": {}, "busy": busy},
-		Sites: []world.Site{{Name: "hq", Rooms: []world.Room{
-			{Name: "r1", Building: "tower", Standard: "quiet", System: "sys-quiet", Components: []world.Component{{Name: "quiet-bar"}, {Name: "quiet-display"}}},
-			{Name: "r2", Building: "tower", Standard: "busy", System: "sys-busy", Components: []world.Component{{Name: "busy-bar"}}},
-			{Name: "r3", Building: "tower", Standard: "signage", System: "sys-sign", Components: []world.Component{{Name: "sign"}}},
-		}}}}
-	src := api.WorldsCalendar(w)
-	srv := httptest.NewServer(api.NewHandler(gw, api.WithLab(true), api.WithLabCalendar(src)))
+	opts = append([]api.Option{api.WithLab(true), api.WithLabCalendar(meetingCalendar())}, opts...)
+	srv := httptest.NewServer(api.NewHandler(gw, opts...))
 	t.Cleanup(srv.Close)
 	bare := httptest.NewServer(api.NewHandler(gw))
 	t.Cleanup(bare.Close)
@@ -164,22 +169,28 @@ func TestSimMeetingStartedByHand(t *testing.T) {
 // person may end it but not change who is in it.
 func TestSimMeetingOfTheCalendarsOwn(t *testing.T) {
 	t.Parallel()
-	s := newMeetingStack(t)
-	// Booked meetings start and end a few minutes off the hour, so wait out a gap.
-	var v simMeetingView
-	for range 60 {
-		if v = s.view(s.owner, "busy-bar"); v.Meeting != nil {
-			break
-		}
-		time.Sleep(10 * time.Second)
+	// Stand the lab's clock in the middle of a long meeting people came to, so the
+	// time the test runs at never matters.
+	src, now := meetingCalendar(), time.Now()
+	room := slices.IndexFunc(src.Rooms(), func(r api.LabCalendarRoom) bool { return r.System == "sys-busy" })
+	entries := src.Entries(src.Rooms()[room].Room, now, now.Add(24*time.Hour), calendar.MeetingKinds)
+	held := slices.IndexFunc(entries, func(e calendar.Entry) bool {
+		m, ok := e.AsMeeting()
+		return ok && m.Actual > 0 && e.End.Sub(e.Start) >= 40*time.Minute
+	})
+	if held < 0 {
+		t.Fatalf("no long meeting in a day of %d", len(entries))
 	}
+	middle := entries[held].Start.Add(entries[held].End.Sub(entries[held].Start) / 2)
+	s := newMeetingStack(t, api.WithLabClockOffset(middle.Sub(now)))
+	v := s.view(s.owner, "busy-bar")
 	if v.Meeting == nil || v.Meeting.ByHand || v.Meeting.Attendees < 1 {
 		t.Fatalf("the busy room reads %+v", v.Meeting)
 	}
 	s.refused(s.owner, http.MethodPost, "busy-bar", map[string]any{"attendees": 2}, http.StatusConflict, "already running")
 	s.refused(s.owner, http.MethodPatch, "busy-bar", map[string]any{"attendees": 2}, http.StatusConflict, "calendar's own")
 	s.do(s.owner, http.MethodDelete, meetingPath("busy-bar"), nil, http.StatusNoContent)
-	if v := s.view(s.owner, "busy-bar"); v.Meeting != nil && v.Meeting.Start.Before(time.Now().Add(-time.Minute)) {
+	if v := s.view(s.owner, "busy-bar"); v.Meeting != nil {
 		t.Fatalf("the ended meeting still runs: %+v", v.Meeting)
 	}
 }
