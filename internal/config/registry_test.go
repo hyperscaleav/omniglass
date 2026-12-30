@@ -25,7 +25,8 @@ func TestRegistryShape(t *testing.T) {
 		seen[v.Key] = true
 		// DOCKER_* are the docker CLI's own names, which omniglass lab run
 		// reads to find the daemon the way the docker CLI does (#1194).
-		if !strings.HasPrefix(v.Key, "OMNIGLASS_") && v.Key != "DATABASE_URL" && !dockerCLIVars[v.Key] {
+		// TZ is the standard name for a computer's time zone (#4301).
+		if !strings.HasPrefix(v.Key, "OMNIGLASS_") && v.Key != "DATABASE_URL" && v.Key != "TZ" && !dockerCLIVars[v.Key] {
 			t.Errorf("registry entry %s: unexpected key shape", v.Key)
 		}
 	}

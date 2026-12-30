@@ -10,15 +10,13 @@
 # profile serves.
 name: corporate
 label: Corporate
-# The clock the calendar below is read on (#3219). Corporate stays on UTC: the
-# perf gate pins the lab's simulated clock to 10:05 UTC (#2874) inside the
-# 08:00 to 18:00 office hours, and the committed baselines (internal/labfootprint/
-# baseline) measured rooms awake at that instant. On America/New_York 10:05 UTC
-# is before dawn and every room would be asleep, so the baselines would mean
-# something else. Moving corporate to its place's clock takes a re-measure of
-# the baselines and a pin on that clock; until then the demo's corporate day is
-# the UTC one.
-time_zone: UTC
+# The clock the calendar below is read on (#3219). Each kind of site stands
+# somewhere else and names its own zone under archetypes (#4301), so its 08:00 to
+# 18:00 office hours fall in the working day there; this one, the headquarters',
+# is for a kind that names none. `lab run --time-zone` puts every site on one
+# zone. The speed tests ask for UTC, the clock their baselines
+# (internal/labfootprint/baseline) were measured on at 10:05 (#2874).
+time_zone: America/New_York
 description: >-
   A corporate headquarters with regional and branch offices: huddle rooms,
   meeting rooms sized by display, divisible conference rooms and lobby
@@ -170,6 +168,7 @@ standards:
 archetypes:
   - name: hq
     label: Headquarters
+    time_zone: America/New_York
     headquarters: true
     typical_systems: 250
     room_names: [scientists]
@@ -189,6 +188,7 @@ archetypes:
       ds55: 8
   - name: regional
     label: Regional Office
+    time_zone: America/Chicago
     weight: 1
     typical_systems: 80
     room_names: [peaks, rivers, parks]
@@ -202,6 +202,7 @@ archetypes:
       ds55: 6
   - name: branch
     label: Branch Office
+    time_zone: America/Los_Angeles
     weight: 2
     typical_systems: 25
     room_names: [lakes, bridges, parks, rivers]
@@ -299,7 +300,7 @@ health_history:
 # knobs per standard. The lab calendar is derived from these and a seed, never
 # stored, so every node computes the same one. A huddle room is booked less
 # and for shorter than a boardroom; a conference room fills most of its day.
-# Times are UTC; hours bounds the day meetings fall in. The signage has none.
+# Times are on each site's own clock (time_zone, above); hours bounds the day meetings fall in. The signage has none.
 calendar:
   meetings:
     huddle-room:
@@ -395,7 +396,7 @@ calendar:
       recording_rate: 0.1
 
   # What goes wrong on a schedule (#2769): recurring problems, scripted and not
-  # drawn. Each says when (a cadence, a UTC time and a duration; spread starts
+  # drawn. Each says when (a cadence, a time on the site's clock and a duration; spread starts
   # each room's occurrence a seeded few minutes later, so a fleet does not break
   # at one instant), where (a scope: standards, a site or its kind, or named
   # rooms, and the role the problem lands on, a slot and never a product) and

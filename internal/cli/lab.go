@@ -34,6 +34,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/settings"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/sim/calendar"
 	"github.com/hyperscaleav/omniglass/sim/world"
 )
 
@@ -66,6 +67,7 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 		keyEnv       string
 		replay       string
 		public       bool
+		timeZone     string
 		script       labScript
 		scale        labScale
 	)
@@ -90,7 +92,7 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 			return runLab(ctx, cmd.OutOrStdout(), version, labFlags{
 				imageDigest: imageDigest, port: port, listen: listen, fresh: fresh, keep: keep, scenario: scenario, image: image, project: project,
 				systems: systems, plan: plan, scene: scene, presentation: namedPresentation(cmd, presentation), script: script, scale: scale, omnibotKeyEnv: keyEnv, omnibotReplay: replay,
-				public: public,
+				public: public, timeZone: timeZone,
 			})
 		},
 	}
@@ -107,6 +109,7 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 	// The one world's scene (#2932, ADR-2863): a learner's lab carries it, a
 	// lab that measures does not.
 	cmd.Flags().StringVar(&scene, "scene", "", "layer this scene onto the scenario's world ("+strings.Join(labscenario.SceneNames(), ", ")+"); the learner's lab (no --systems) carries its scenario's own ("+lab.SceneDefaults()+"): the people, rules, faults to find and, on the default world, every collection method and worked telemetry")
+	cmd.Flags().StringVar(&timeZone, "time-zone", "", "put every site on this time zone, by IANA name (America/New_York), or local for this computer's (env "+lab.TimeZoneEnv+"). Booked meetings fall in the working day there. With none, each site keeps its own location's time zone")
 	cmd.Flags().StringVar(&presentation, "presentation", lab.PresentationLab, "how the lab's console renders: "+lab.PresentationLab+" (the lab banner and the simulator's surfaces show) or "+lab.PresentationShowcase+" (the same world with them hidden, to read as a real install)")
 	cmd.Flags().BoolVar(&plan, "plan", false, "print the scale lab scenario's resolved plan (sites, systems per standard, components per product) and exit, starting nothing")
 	cmd.Flags().StringVar(&image, "image", "", "run this omniglass image instead of the one this binary was built with (env OMNIGLASS_LAB_IMAGE); one that is not this binary's own build is warned about")
@@ -203,6 +206,11 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 			f.scene = lab.SceneFor(m.Name)
 		}
 	}
+	zone, zoneNote, err := labTimeZone(f.timeZone, config.Get(lab.TimeZoneEnv), lab.ThisHost(config.Get("TZ")))
+	if err != nil {
+		return err
+	}
+	m = m.InZone(zone)
 	cat, err := labscenario.ShippedCatalog()
 	if err != nil {
 		return err
@@ -335,6 +343,9 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 	if names := labServerEnvNames(settingsEnv); len(names) > 0 {
 		fmt.Fprintf(out, "Your server takes %d setting and secret variable(s) from this shell: %s.\n", len(names), strings.Join(names, ", "))
 	}
+	if zoneNote != "" {
+		fmt.Fprintf(out, "Note: %s.\n", zoneNote)
+	}
 	fmt.Fprintln(out)
 	start := f.start
 	if start == nil {
@@ -352,7 +363,7 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 			Project: project, Listen: f.listen, Port: f.port, Image: choice.Ref, Scenario: m.Name,
 			Systems: plan.Totals.Systems, SiteOutposts: outposts, Pushers: pushers,
 			Owner: lab.CurrentOwner(host), WorkDir: wd,
-			Ephemeral: ephemeral, Learner: learner, Cadence: cadence, InduceUnregistered: f.scale.induce, SimClockOffset: f.scale.simClockOffset, HealthHistory: f.scale.healthHistory,
+			Ephemeral: ephemeral, Learner: learner, Cadence: cadence, InduceUnregistered: f.scale.induce, SimClockOffset: f.scale.simClockOffset, TimeZone: zone, TimeZoneNamed: f.timeZone != "", HealthHistory: f.scale.healthHistory,
 			NoOutpost: f.script.noOutpost, PlatformHistory: f.script.platformHistory, SSO: f.script.sso, Scene: f.scene, Presentation: f.presentation,
 			ServerEnv: settingsEnv, OmnibotKey: omnibotKey, OmnibotReplay: f.omnibotReplay, Public: f.public, PublicKeep: f.public && f.keep, OwnerPassword: f.ownerPassword, OwnerPasswordHash: f.ownerPasswordHash,
 			OneOutpost: f.sandbox, SharedBuffersMiB: buffers,
@@ -361,6 +372,41 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 		Image:   choice, Fresh: f.fresh, Hold: true, ReadyFile: f.script.readyFile, WhilePID: f.script.whilePID,
 		ScaleRun: scale, PlantedFaults: planted, Faulted: faulted,
 	})
+}
+
+// labTimeZone is the one zone a run puts every site on (#4301): the one the flag
+// names, else the variable's, else none, and each site keeps its own. The note
+// says when this computer's, asked for as local, could only be guessed at.
+func labTimeZone(flag, env string, host lab.ZoneHost) (zone, note string, err error) {
+	named, from := flag, "--time-zone"
+	if named == "" {
+		named, from = env, lab.TimeZoneEnv
+	}
+	switch named {
+	case "":
+		return "", "", nil
+	case lab.LocalZone:
+		zone, note = host.Zone()
+		return zone, note, nil
+	}
+	if _, err := calendar.LoadZone(named); err != nil {
+		return "", "", fmt.Errorf("%s: %w, or %s for this computer's", from, err, lab.LocalZone)
+	}
+	return named, "", nil
+}
+
+// seededScenario is a shipped scenario, every site on the zone lab run handed its
+// seed when it named one.
+func seededScenario(name string) (*labscenario.Manifest, error) {
+	m, err := labscenario.Shipped(name)
+	if err != nil {
+		return nil, err
+	}
+	zone := config.Get(lab.TimeZoneEnv)
+	if _, err := calendar.LoadZone(zone); err != nil {
+		return nil, fmt.Errorf("lab seed: %s: %w", lab.TimeZoneEnv, err)
+	}
+	return m.InZone(zone), nil
 }
 
 // storylineAt says which of the scenario's health storyline a lab of the plan's
@@ -535,6 +581,8 @@ type labFlags struct {
 	// readHost, when set, stands in for this machine's Docker host in a
 	// plan's preflight.
 	readHost hostReader
+	// timeZone is the zone --time-zone names, "local" for this computer's.
+	timeZone string
 	// start, when set, stands in for bringing a scale lab's config up on
 	// Docker.
 	start func(ctx context.Context, out io.Writer, cfg lab.Config) error
@@ -592,6 +640,9 @@ func runLab(ctx context.Context, out io.Writer, version string, f labFlags) erro
 	}
 	if f.scale.simClockOffset != 0 {
 		return fmt.Errorf("--sim-clock-offset moves a scale lab's calendar (%s); %q is an empty install", strings.Join(labscenario.Names(), ", "), f.scenario)
+	}
+	if f.timeZone != "" {
+		return fmt.Errorf("--time-zone sets the clock a scale lab's rooms keep (%s); %q is an empty install, which has no rooms", strings.Join(labscenario.Names(), ", "), f.scenario)
 	}
 	if f.scale.healthHistory {
 		return fmt.Errorf("--health-history seeds a scale scenario's storyline (%s); %q is an empty install", strings.Join(labscenario.Names(), ", "), f.scenario)
@@ -805,7 +856,7 @@ func newLabSeedCmd() *cobra.Command {
 // oneOutpost it writes one file, the whole fleet's, for the outpost that serves
 // every site (#3945).
 func writeLabWorlds(scenario string, systems int, oneOutpost bool, dir string) error {
-	m, err := labscenario.Shipped(scenario)
+	m, err := seededScenario(scenario)
 	if err != nil {
 		return err
 	}
@@ -1385,7 +1436,7 @@ func servingOutposts(plan *labscenario.Plan, one bool) []string {
 // claimed, with no process behind it (seedSilentOutpost); with scene the
 // scenario's scene is seeded beside the plan.
 func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, systems int, user, password, tokenHashes string, pushers map[string]lab.PusherToken, f scaleSeedFlags) error {
-	m, err := labscenario.Shipped(scenario)
+	m, err := seededScenario(scenario)
 	if err != nil {
 		return err
 	}

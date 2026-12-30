@@ -230,6 +230,43 @@ describe("Variables page, emptying a value and pressing Save", () => {
   });
 });
 
+// #4386: a number the browser cannot hold exactly is refused before it is
+// sent, and one already stored is not written back by a save of something else.
+describe("Variables page, a number too large to hold exactly", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const words = /Too large to hold exactly\..*9007199254740991/;
+  const id = uuidFor("v-big");
+  const big = (value_type: string, value: unknown): Variable => ({ id, name: "big-one", value_type, owner_kind: "platform", value });
+
+  async function save(variable: Variable, field: string, text: string) {
+    const { server } = await mount(owner, { variables: [variable] });
+    server.set(`PATCH /variables/${id}`, variable);
+    const blade = await openBlade("big-one");
+    fireEvent.click(await within(blade).findByRole("button", { name: "Edit" }));
+    fireEvent.input(await within(blade).findByLabelText(field), { target: { value: text } });
+    fireEvent.click(within(blade).getByRole("button", { name: "Save" }));
+    await server.settle();
+    return { server, blade };
+  }
+
+  it.each([
+    ["int", 60, "9007199254740993"],
+    ["int", 60, "99999999999999999999"],
+    ["json", { a: 1 }, '{"a":9007199254740993}'],
+  ])("refuses a large %s value on edit and sends nothing", async (type, value, text) => {
+    const { server, blade } = await save(big(type, value), "Value", text);
+    expect(within(blade).getAllByRole("alert").some((a) => words.test(a.textContent ?? ""))).toBe(true);
+    expect(server.callsTo("PATCH", `/variables/${id}`)).toHaveLength(0);
+  });
+
+  it("saves a new label over a stored large number without sending the value", async () => {
+    // As the server's answer reads in a browser: already rounded.
+    const { server } = await save(big("json", JSON.parse('{"a":9007199254740993}')), "Label", "Renamed");
+    expect(server.callsTo("PATCH", `/variables/${id}`).map((c) => c.body)).toEqual([{ label: "Renamed" }]);
+  });
+});
+
 describe("Variables page row names", () => {
   it("names each open button by the variable's label or name, not its id", async () => {
     await mount(owner, { variables: [{ ...seed[0], label: "Poll Interval" }, seed[1]] });
