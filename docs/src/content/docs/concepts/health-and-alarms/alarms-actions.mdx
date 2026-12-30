@@ -809,12 +809,15 @@ rule says what it is about.
   the PDU's. A shipped rule speaks of the shipped keys: an alarm on a key of your own with the same name is
   not one it covers.
 - **A port speaks for what is plugged into it.** On a network link that names a port, an open alarm on
-  the switch about that port explains the component plugged into it, and no other. The shipped
+  the switch about that port explains the component plugged into it, and not what is on the other ports. There is
+  one exception: what is plugged into it may be why the others went dark. A power strip on port 9 that feeds the
+  displays on ports 1 and 2 is one, so when port 9 has no other cause its alarm is the root of theirs
+  ([ADR-4166](/developer/architecture/decisions/adr-4166/)). The shipped
   `switch-port-down` listens to a port's `link-state` alone
   (a warning on a port's error counter roots nothing), and one event rule on it ships: **`port-link-down`** fires when
   a port a network link names reads `down` for 15 s, raising one `average` alarm on the switch
   about that port: a dark port is the switch's problem, so the switch reads degraded, not out. An
-  alarm about a port explains that port's dependents alone, whatever its level, and the queue lists
+  alarm about a port explains no more than that, whatever its level, and the queue lists
   it above its caused alarms by correlation, not by severity. That the root's severity can sit below
   its caused alarms' (an Average port under two High reachability alarms) is a known gap: the severity
   of a cause against the severity of its impact is designed next: a root alarm ranks by the impact
@@ -903,7 +906,8 @@ rule says what it is about.
   A component's alarm can lose its root the same way: the root's component is deleted, or a
   connection between them is ended or changed so the root no longer explains it. When a connection
   is ended or changed, the open caused alarms below its component are checked again on the next rule
-  sweep. When a component is deleted, so are the alarms on the switch whose port it was plugged into. One that another open alarm still explains moves under that alarm and nobody is told. If
+  sweep. When a component is deleted, the open alarms on the switch it was plugged into are checked again
+  too. One that another open alarm still explains moves under that alarm and nobody is told. If
   nothing explains it, it is promoted and told once, with no wait for a clear, so long as its rule is
   still firing and not holding a clear. An alarm that is closing when it loses its root tells nobody,
   and an alarm that never had a root is never promoted by this.

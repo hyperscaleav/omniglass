@@ -181,16 +181,19 @@ func anyOfSQL(col string, keys []string) string {
 	return col + " in (" + literalsSQL(keys) + ")"
 }
 
-// openPortAlarmSQL is the open alarm of event rule k about port p.at of component
-// p.id. It is fenced (offset 0), as what gives p is, so a component's own
-// connections are read first and one alarm looked up for each: Postgres would
-// otherwise read every open alarm for each component while few have a connection.
+// openPortAlarmSQL finds the open alarm about one port. The query around it gives
+// the port (p.id is the component that has it, p.at its name) and the event rule
+// that raises such alarms (k). The "offset 0" here, and in the query that gives p,
+// makes Postgres read a component's connections first and then look up one alarm
+// for each. Without it, Postgres reads every open alarm for each component when
+// few components have a connection.
 const openPortAlarmSQL = `lateral (select a.id from alarm a
 				where a.component_id = p.id and a.dedup_key = 'rule:' || k.id || ':' || p.at and a.cleared_at is null offset 0) a`
 
-// fewRowsSQL is query's rows, its columns named, by way of arrays. Postgres takes
-// a walk to be far longer than it is, and would then read whole tables in every
-// step after it. It takes what comes out of an array to be ten rows.
+// fewRowsSQL returns the same rows as query, with the columns named. It packs them
+// into arrays and unpacks them again, which changes only what Postgres expects.
+// Postgres expects a walk to find far more rows than it does, and then reads whole
+// tables in every later step. It expects ten rows from an array.
 func fewRowsSQL(columns, query string) string {
 	names := strings.Split(columns, ", ")
 	arrays := make([]string, len(names))
@@ -220,10 +223,12 @@ func fewRowsSQL(columns, query string) string {
 // A rule that looks down (#4166) adds the ports: those a raised or adoptable
 // component is plugged into (facing) that have an open, unpromoted alarm, which
 // are the round's to adopt too, and what is plugged into each such port, or into
-// a port raised, to be read as the rest is. dark holds a component's open port
-// alarms as one row, by port, so a switch with thousands of them is read once
-// and each port looked up in it. The walk stops at the ports: an alarm under one
-// that moves is marked for the sweep (markBelowMoved).
+// a port raised, to be read as the rest is. The open alarm of each port the walk
+// meets is looked up by its own key in the index (openPortAlarmSQL), so a
+// switch's other port alarms are not read to find it. The last step does read
+// them: it takes every open alarm a rule can read on each component above. The
+// walk stops at the ports: an alarm under one that moves is marked for the sweep
+// (markBelowMoved).
 //
 // Then the edges above the raised and adoptable alarms' components (the union
 // keeps a cycle finite; the causes of one value are merged first, so each
@@ -278,21 +283,23 @@ func roundInputsSQL(rules []correlate.Rule) string {
 	)`
 	}
 	walk, metPort := along("down"), "false"
-	// movable is whether an alarm a the walk met, with the root r, is the round's
-	// to move.
+	// movable says whether this round may move an alarm the walk found. In the SQL,
+	// a is that alarm, r is the alarm it has as its root now, and x is the step of
+	// the walk that found it.
 	movable := func() string {
 		return `
 			and a.cleared_at is null and a.promoted_at is null and a.id <> all($1::uuid[])
 			and (coalesce(a.event_at, a.raised_at) >= (select at from earliest) or ` + metPort + `
 				or (r.id is not null and r.cleared_at is null and (x.src, x.src_key, x.port, r.component_id) in (select src, src_key, port, id from down)))`
 	}
-	// The two reads in adoptPort are kept as they stand (offset 0), one index
-	// look-up for each port the walk met. Postgres takes the walk to be long, and
-	// would read every open alarm for a round that met no port.
+	// adoptPort looks up two alarms for each port the walk found: the port's own,
+	// and that one's root. The "offset 0" keeps each a single index look-up. Without
+	// it, Postgres expects a long walk and reads every open alarm, even for a round
+	// that found no port.
 	adoptPort, abovePort, onPort := "", "", ""
 	if len(back) > 0 {
 		const step, state = "id, key, at, alarm", "src, src_key, port, id, key, at, alarm"
-		// facing is the open alarm about a port that component x is plugged into.
+		// facing finds the open alarms about the ports that component x is plugged into.
 		facing := func(x string) string {
 			return `
 			select p.id, p.key, p.at, a.id as alarm from (
