@@ -164,7 +164,7 @@ func TestEvaluatorHashCoversWhatAnEvaluationRuns(t *testing.T) {
 	}
 	for _, f := range []string{
 		"system_event_rule_batch.go", "system_event_rule_bindings.go", "system_rule_slots.go",
-		"alarms.go", "system_alarms.go", "alarm_correlation.go",
+		"alarms.go", "system_alarms.go", "alarm_correlation.go", "correlation_when.go",
 		"health.go", "health_batch.go",
 		"event_due.go", "rule_judge.go", "rule_window.go",
 	} {

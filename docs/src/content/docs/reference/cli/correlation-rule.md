@@ -33,7 +33,7 @@ Adds a rule that says one event caused another, on a component joined to its own
 | `--related-event` | string | (none) | The event that explains it |
 | `--relationship` | string | (none) | What joins the two events' components |
 | `--time-limit` | string | (none) | The longest time allowed between the two events, from 1m to 168h, such as 10m. An event may also be noticed up to five minutes before its cause, and never more than this |
-| `--when` | string | (none) | An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key], value[key][instance] and has(key)) and relationship (protocol, event_port and related_port), for example event.value["battery-charge"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits |
+| `--when` | string | (none) | An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key] or value[key][instance], and has[key], whether it reported one) and relationship (protocol, event_port and related_event_port), for example event.value["battery-charge"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits |
 
 Example:
 

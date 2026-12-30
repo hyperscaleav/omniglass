@@ -4514,7 +4514,7 @@ func generatedCommands() []*cobra.Command {
 				_ = cmd.MarkFlagRequired("relationship")
 				cmd.Flags().StringVar(&fTimeLimit, "time-limit", "", "The longest time allowed between the two events, from 1m to 168h, such as 10m. An event may also be noticed up to five minutes before its cause, and never more than this")
 				_ = cmd.MarkFlagRequired("time-limit")
-				cmd.Flags().StringVar(&fWhen, "when", "", "An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key], value[key][instance] and has(key)) and relationship (protocol, event_port and related_port), for example event.value[\"battery-charge\"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits")
+				cmd.Flags().StringVar(&fWhen, "when", "", "An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key] or value[key][instance], and has[key], whether it reported one) and relationship (protocol, event_port and related_event_port), for example event.value[\"battery-charge\"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits")
 				return cmd
 			}()
 			return cmd
