@@ -1,0 +1,134 @@
+{
+  "id": "grant-list-nesting",
+  "title": "See what a grant will cover",
+  "description": "The list of what a role covers shows each thing under the one it is inside.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "Start with a person.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "click",
+      "caption": "Open them.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "click",
+      "caption": "Edit their grants.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "type",
+      "caption": "Pick a role.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "press",
+      "caption": "Next, what it covers.",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "type",
+      "caption": "Choose systems.",
+      "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "press",
+      "caption": "Each system sits under its parent.",
+      "still": "step-07.png"
+    },
+    {
+      "n": 8,
+      "kind": "type",
+      "caption": "Search finds inner ones too.",
+      "still": "step-08.png"
+    },
+    {
+      "n": 9,
+      "kind": "wait",
+      "caption": "Same label, told apart.",
+      "still": "step-09.png"
+    },
+    {
+      "n": 10,
+      "kind": "press",
+      "caption": "Take the first one.",
+      "still": "step-10.png"
+    },
+    {
+      "n": 11,
+      "kind": "press",
+      "caption": "It and what is inside.",
+      "still": "step-11.png"
+    },
+    {
+      "n": 12,
+      "kind": "wait",
+      "caption": "The grant says which one it is.",
+      "still": "step-12.png"
+    },
+    {
+      "n": 13,
+      "kind": "goto",
+      "caption": "User groups work the same way.",
+      "still": "step-13.png"
+    },
+    {
+      "n": 14,
+      "kind": "click",
+      "caption": "Open a group.",
+      "still": "step-14.png"
+    },
+    {
+      "n": 15,
+      "kind": "click",
+      "caption": "Edit its grants.",
+      "still": "step-15.png"
+    },
+    {
+      "n": 16,
+      "kind": "type",
+      "caption": "Pick a role.",
+      "still": "step-16.png"
+    },
+    {
+      "n": 17,
+      "kind": "press",
+      "caption": "Next, what it covers.",
+      "still": "step-17.png"
+    },
+    {
+      "n": 18,
+      "kind": "type",
+      "caption": "Choose locations.",
+      "still": "step-18.png"
+    },
+    {
+      "n": 19,
+      "kind": "press",
+      "caption": "Buildings, floors and spaces, nested.",
+      "still": "step-19.png"
+    },
+    {
+      "n": 20,
+      "kind": "wait",
+      "caption": "You see what a grant takes in.",
+      "still": "step-20.png"
+    }
+  ],
+  "poster": "step-09.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 78,
+    "bytes": 951998,
+    "previewBytes": 721116
+  }
+}

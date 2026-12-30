@@ -1,0 +1,56 @@
+title: See what a grant will cover
+description: The list of what a role covers shows each thing under the one it is inside.
+setup:
+  - post: /systems
+    body: { name: hq-aud-north, label: North Half, parent: hq-divisible-conference-1, location: hq-tower-12-01 }
+  - post: /systems
+    body: { name: hq-aud-overflow, label: Overflow, parent: hq-divisible-conference-1, location: hq-tower-12-01 }
+  - post: /systems
+    body: { name: hq-hall-overflow, label: Overflow, parent: hq-auditorium-1, location: hq-tower-1-01 }
+  - post: /user-groups
+    body: { name: field-crew, label: Field Crew }
+steps:
+  - goto: /users
+    caption: Start with a person.
+  - click: { role: button, name: Open Operator }
+    caption: Open them.
+  - click: { role: button, name: Edit }
+    caption: Edit their grants.
+  - type: { target: '[aria-label="Add a grant"]', text: viewer }
+    caption: Pick a role.
+  - press: Enter
+    caption: Next, what it covers.
+  - type: { target: '[aria-label="Add a grant"]', text: system }
+    caption: Choose systems.
+  - press: Enter
+    caption: Each system sits under its parent.
+  - type: { target: '[aria-label="Add a grant"]', text: overflow }
+    caption: Search finds inner ones too.
+  - wait: { selector: '[role=option]:has-text("Hall")' }
+    caption: Same label, told apart.
+    poster: true
+    hold: 1500
+  - press: Enter
+    caption: Take the first one.
+  - press: Enter
+    caption: It and what is inside.
+  - wait: { text: 'system:Auditorium / Overflow' }
+    caption: The grant says which one it is.
+    hold: 1500
+  - goto: /user-groups
+    caption: User groups work the same way.
+  - click: 'text=Field Crew'
+    caption: Open a group.
+  - click: { role: button, name: Edit }
+    caption: Edit its grants.
+  - type: { target: '[aria-label="Add a grant"]', text: viewer }
+    caption: Pick a role.
+  - press: Enter
+    caption: Next, what it covers.
+  - type: { target: '[aria-label="Add a grant"]', text: location }
+    caption: Choose locations.
+  - press: Enter
+    caption: Buildings, floors and spaces, nested.
+  - wait: { selector: '[role=option]:has-text("Floor 1")' }
+    caption: You see what a grant takes in.
+    hold: 1500
