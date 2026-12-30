@@ -137,6 +137,12 @@ describe("auth hooks", () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({}, 401));
     const bad = await renderHook(useTokenLogin).result("ogp_bad_token");
     expect(bad.ok).toBe(false);
+    // Somebody is signed in by the first token: a refusal leaves it where it was.
+    expect(getToken()).toBe("ogp_good_token");
+
+    localStorage.clear();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({}, 401));
+    await renderHook(useTokenLogin).result("ogp_bad_token");
     expect(getToken()).toBe(""); // a rejected token is not left behind
   });
 

@@ -13,6 +13,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/cli/apiclient"
 	"github.com/hyperscaleav/omniglass/internal/config"
+	"github.com/hyperscaleav/omniglass/internal/wholenumber"
 	"github.com/spf13/cobra"
 )
 
@@ -27,7 +28,8 @@ import (
 // `--value true` the boolean, and `--fields '{"k":"v"}'` the object. A string
 // that is not valid JSON (a bare `HDMI1`) falls back to itself, so the common
 // case needs no quoting; a string that looks like JSON (`30`, `true`) is quoted
-// to force a string (`--value '"30"'`).
+// to force a string (`--value '"30"'`). A whole number too large for a float64
+// keeps the digits typed (wholenumber.Decode), for the server to judge.
 //
 // Its reach narrowed with #711. A scalar the schema names now takes a flag of
 // that type (an integer flag refuses `soon` at the shell), so this is emitted
@@ -35,8 +37,7 @@ import (
 // untyped `any`, and a nullable number or boolean, whose `null` a typed flag
 // could not send. See flagShape in cmd/cligen for the whole rule.
 func jsonOrString(s string) any {
-	var v any
-	if json.Unmarshal([]byte(s), &v) == nil {
+	if v, err := wholenumber.Decode([]byte(s)); err == nil {
 		return v
 	}
 	return s

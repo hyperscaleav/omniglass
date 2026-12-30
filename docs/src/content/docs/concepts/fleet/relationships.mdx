@@ -723,6 +723,7 @@ that fails for any other reason shows an error with **Retry**, never "Nothing re
 **A pending row** shows what would be linked, what the match compared, and since when, with **Approve** and
 **Reject** at the foot. When the link would also fill a slot of the system, **Slot** says which
 ([how a service fills a slot](#how-a-service-fills-a-slot)). A link move also shows **Linked now**: what the record is linked to today.
+A proposed connection shows what the switch's tables say, and which connection approving it ends.
 
 **A connection** says how the two are joined in one line, such as **Powered by pdu-1, outlet 3**, then what it is, what
 it carries and how the other one is. The (i) beside **Relationship** says what happens when one of them goes
@@ -1004,8 +1005,6 @@ generated from them.
 - **A host link is not a relationship yet.** What a component runs on is read and written with
   `omniglass component dependency`, and only the console lists it with the rest. It moves in
   [#3635](https://github.com/hyperscaleav/omniglass/issues/3635).
-- **A connection found by discovery is still called a dependency proposal in the API and the CLI.** It joins the other
-  links in Approvals in [#4167](https://github.com/hyperscaleav/omniglass/issues/4167).
 - **Which systems are inside a system still follows system parents.** A system that fills a slot but
   is not a child counts as outside it when an alarm is read for `own` or `impacted`. System parents come
   out in [#3780](https://github.com/hyperscaleav/omniglass/issues/3780).

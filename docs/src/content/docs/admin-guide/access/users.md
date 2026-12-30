@@ -69,7 +69,8 @@ page, whatever else they hold.
   [see or act through another user](/concepts/access/identity-access/#impersonation). Both take
   `user:impersonate` from one grant over the whole fleet. They are not offered on your own account or
   on an **owner**. While you view as someone, you see the buttons they see, and the ones that would
-  change something are grey. **Stop**, at the top of every page, ends it.
+  change something are grey. **Stop**, at the top of every page, ends it. Starting either one loads your
+  other tabs again as that user. A tab where you had typed something says it was not saved.
 - With `user:set-avatar` (an all-scope capability), a user's **Edit** blade gains an **Upload /
   Remove** picture panel: **Upload** sets that user's profile picture from an image file (JPEG, PNG, or
   WebP, normalized server-side to a small square), **Remove** clears it, and the change is audited with

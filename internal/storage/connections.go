@@ -136,7 +136,7 @@ type connectionSpec struct {
 // One is already there when it holds the same input port, or joins the same
 // two components with a protocol in common and either names no input port. An
 // input takes one cable. So a person's write is refused (ErrConnectionExists),
-// and an accepted proposal moves it: the old connection ends and a new one is
+// and an approved proposal moves it: the old connection ends and a new one is
 // made. A loop is refused however it is made (ErrConnectionLoop).
 //
 // It returns the connections that ended, and the one made.
@@ -228,15 +228,23 @@ const connectionEdgesSQL = `insert into connection_edge
 	from connection_relationship c join connection_relationship_protocol p on p.connection_id = c.id
 	where c.id = $1::uuid and c.ended_at is null and p.provider <> 'none'`
 
+// inTheWaySQL is whether the connection c is live and a new one from from to
+// to, at the input port toPort (empty when none is named), that carries one of
+// protocols cannot stand beside it. It is the one place that says so: the write
+// rule and what a proposal says it moves both read it.
+func inTheWaySQL(from, to, toPort, protocols string) string {
+	return `c.to_component_id = ` + to + ` and c.ended_at is null
+		  and (c.to_port = nullif(` + toPort + `, '')
+			or (c.from_component_id = ` + from + ` and (c.to_port is null or ` + toPort + ` = '')
+				and exists (select 1 from connection_relationship_protocol cp where cp.connection_id = c.id and cp.protocol = any(` + protocols + `))))`
+}
+
 // connectionsInTheWay is the live connections spec cannot stand beside, each
 // row locked: the one on its input port, and any between its two components
 // that carries one of protocols while either of the two names no input port.
 func connectionsInTheWay(ctx context.Context, tx pgx.Tx, spec connectionSpec, protocols []string) ([]Relationship, error) {
 	ids, err := collectStrings(ctx, tx, `select c.id::text from connection_relationship c
-		where c.to_component_id = $2::uuid and c.ended_at is null
-		  and (c.to_port = nullif($3, '')
-			or (c.from_component_id = $1::uuid and (c.to_port is null or $3 = '')
-				and exists (select 1 from connection_relationship_protocol p where p.connection_id = c.id and p.protocol = any($4))))
+		where `+inTheWaySQL("$1::uuid", "$2::uuid", "$3::text", "$4::text[]")+`
 		order by c.id for update of c`, spec.FromID, spec.ToID, spec.ToPort, protocols)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read what is already connected: %w", err)
@@ -360,13 +368,12 @@ func (spec *RelationshipSpec) validConnection() error {
 }
 
 // createConnection makes the connection spec asks for between two components
-// already resolved, and withdraws any open proposal of the same one.
+// already resolved, and withdraws any pending proposal of the same one.
 func createConnection(ctx context.Context, tx pgx.Tx, actorID, upID, downID string, spec RelationshipSpec) (*Relationship, error) {
-	// The proposal source's lock first, as an accept (decideProposal) and a
-	// discovery pass take it: a create then withdraws a proposal an accept
-	// may hold, and without one order the two deadlock. It also keeps a pass
-	// from proposing what a create is making.
-	if err := lockAdvisory(ctx, tx, "dependency_proposal:"+SourceSwitchTables); err != nil {
+	// The proposal source's lock first, as an approval and a discovery pass take
+	// it: a create then withdraws a proposal an approval may hold, and without
+	// one order the two deadlock.
+	if err := lockProposals(ctx, tx, SourceSwitchTables); err != nil {
 		return nil, err
 	}
 	_, made, err := writeConnection(ctx, tx, actorID, connectionSpec{Kind: spec.Kind, FromID: upID, FromPort: spec.UpstreamInstance, ToID: downID, By: spec.By})

@@ -1,6 +1,6 @@
 // Package discovery finds dependency edges in what the fleet already reports
-// and says which it found, with the evidence, for an operator to accept or
-// dismiss (#2875, ADR-2875). It decides nothing on its own: every function here
+// and says which it found, with the evidence, for an operator to approve or
+// reject (#2875, ADR-2875). It decides nothing on its own: every function here
 // is pure, and what it returns is a proposal, never an edge.
 package discovery
 
@@ -77,11 +77,13 @@ type Evidence struct {
 }
 
 // PortProposal is "Component depends on the switch, at Port", with the entries
-// that say so.
+// that say so, and how many devices the switch's LLDP table has on Port, whether
+// or not they are known components.
 type PortProposal struct {
 	Component string
 	Port      string
 	Evidence  []Evidence
+	Neighbors int
 }
 
 // finding is what the tables say of one component: the ports each table
@@ -114,11 +116,16 @@ func MatchSwitchPorts(t SwitchTables, known []Known) []PortProposal {
 	// LLDP: the neighbor names itself. A row naming two components (its name
 	// one's, its chassis another's) is ambiguous and proposes neither.
 	neighbor := map[string]map[string]bool{} // the known components a port's neighbors are
+	devices := map[string]map[string]bool{}  // the devices a port's neighbors are, by chassis
 	for _, r := range t.Neighbors {
 		port := r.Port
 		if port == "" {
 			continue
 		}
+		if devices[port] == nil {
+			devices[port] = map[string]bool{}
+		}
+		devices[port][cmp.Or(NormalizeMAC(r.ChassisID), r.ChassisID, r.SystemName)] = true
 		var ev []Evidence
 		ids := map[string]bool{}
 		if mac := NormalizeMAC(r.ChassisID); mac != "" {
@@ -193,7 +200,7 @@ func MatchSwitchPorts(t SwitchTables, known []Known) []PortProposal {
 		default:
 			continue // on several ports: a LAG or a loop, not this cut's to guess
 		}
-		out = append(out, PortProposal{Component: id, Port: port, Evidence: f.evidence})
+		out = append(out, PortProposal{Component: id, Port: port, Evidence: f.evidence, Neighbors: len(devices[port])})
 	}
 	slices.SortFunc(out, func(a, b PortProposal) int {
 		oa, aok := portOrder[a.Port]

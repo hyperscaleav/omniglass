@@ -19,7 +19,7 @@ import { systemsQuery } from "../lib/systems";
 import { locationsQuery } from "../lib/locations";
 import { createDecisions } from "../lib/decisions";
 import { createSizeWatch } from "../lib/size_watch";
-import { APPROVALS_PREFIX, KIND_HINTS, choiceOf, decideApprovals, kindWord, mayApprove, countText, type Approval } from "../lib/approvals";
+import { APPROVALS_PREFIX, KIND_HINTS, choiceOf, decideApprovals, disagreeing, evidenceWords, kindWord, mayApprove, countText, type Approval } from "../lib/approvals";
 
 // ApprovalList is what is pending, to pick and approve or reject
 // together (#3761, #3889), on the Approvals page. An item with several choices is
@@ -36,6 +36,7 @@ const KIND_PILL: Record<string, string> = {
   ambiguous_match: "badge badge-sm badge-soft badge-warning",
   link_move: "badge badge-sm badge-soft badge-info",
   re_point: "badge badge-sm badge-soft badge-accent",
+  proposed_connection: "badge badge-sm badge-soft badge-primary",
 };
 
 // The table needs about this much width: below it, each item is stacked so that what
@@ -85,14 +86,20 @@ export default function ApprovalList(props: { rows: Approval[] }): JSX.Element {
     </InfoTip>
   );
   const matchedCell = (a: Approval) => (
-    <MatchedOn on={a.matched_on}>
-      <Show when={(a.matched_on.components ?? []).length > 0}>
-        <span class="text-muted">
-          on <For each={a.matched_on.components ?? []}>{(c, i) => <>{i() > 0 ? ", " : ""}<ThingLink {...c} /></>}</For>
-        </span>
-      </Show>
-    </MatchedOn>
+    <Show when={a.matched_on} fallback={<Evidence item={a} />}>
+      {(on) => (
+        <MatchedOn on={on()}>
+          <Show when={(on().components ?? []).length > 0}>
+            <span class="text-muted">
+              on <For each={on().components ?? []}>{(c, i) => <>{i() > 0 ? ", " : ""}<ThingLink {...c} /></>}</For>
+            </span>
+          </Show>
+        </MatchedOn>
+      )}
+    </Show>
   );
+  // What an item is about, for its checkbox: many switches have a port of one name.
+  const about = (a: Approval) => (a.connection ? `${a.subject.name} on ${entityLabel(a.upstream!)}` : a.subject.name);
   const subjectCell = (a: Approval, nameClass: string) => (
     <div class="flex min-w-0 flex-col">
       <Tooltip as="span" tabIndex={0} content={a.subject.name} class={`block truncate whitespace-nowrap font-data text-sm ${nameClass}`}>
@@ -119,7 +126,7 @@ export default function ApprovalList(props: { rows: Approval[] }): JSX.Element {
     <input
       type="checkbox"
       class="checkbox checkbox-sm"
-      aria-label={`Pick ${a.subject.name}`}
+      aria-label={`Pick ${about(a)}`}
       checked={d.picked(a)}
       disabled={!a.can_approve}
       onChange={() => d.toggle(a)}
@@ -146,7 +153,7 @@ export default function ApprovalList(props: { rows: Approval[] }): JSX.Element {
     },
     {
       key: "subject",
-      label: "Record",
+      label: "Record or port",
       headClass: "min-w-36",
       cell: (a) => subjectCell(a, "max-w-52"),
     },
@@ -244,6 +251,23 @@ export default function ApprovalList(props: { rows: Approval[] }): JSX.Element {
         </section>
       </Show>
     </>
+  );
+}
+
+// Evidence is what the switch's tables say of a proposed connection, a line for each
+// table, with the port of an entry that names another one.
+function Evidence(props: { item: Approval }): JSX.Element {
+  const c = () => props.item.connection;
+  return (
+    <div class="flex min-w-0 flex-col" data-testid="approval-evidence">
+      <For each={c()?.evidence ?? []} keyed={(e) => `${e.table}:${e.row}:${e.field}`}>
+        {(e) => (
+          <MatchedOn on={{ field: evidenceWords(e()).source, value: e().value }}>
+            <Show when={disagreeing(c()!).some((x) => x.port === e().port)}><span class="text-warning">on port {e().port}</span></Show>
+          </MatchedOn>
+        )}
+      </For>
+    </div>
   );
 }
 

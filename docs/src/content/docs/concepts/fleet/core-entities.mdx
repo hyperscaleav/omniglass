@@ -384,7 +384,7 @@ protocol on a connection says two things: which way it flows, and which end prov
 the one that provides it. A protocol that neither end provides joins nothing
 ([ADR-3752](/developer/architecture/decisions/adr-3752/)).
 
-An input port takes one connection at a time. When you accept a proposal that puts a component on another port of
+An input port takes one connection at a time. When you approve a proposal that puts a component on another port of
 the same switch, the old connection ends and a new one is made. The ended one keeps its row, so what was plugged in
 before is not lost.
 
@@ -416,21 +416,24 @@ neighbor, if it names a known component, is that component. Where LLDP and the f
 the port and the other entry stays in the evidence with its own port, for the operator to see. A
 component found on two ports, or a neighbor that names two components, is not proposed.
 
-A proposal is never applied on its own. Accepting one makes the connection, or moves the one already there between the
-same two components onto the proposed port. Dismissing one turns it down, and that same connection is not proposed
-again. When the tables change (the camera moved to another port), the change is a new proposal, never a silent rewrite.
-An open proposal the tables no longer support is withdrawn. Making a connection by hand withdraws the open proposal of
-that same connection at once. A proposal is listed only to a caller who reads both its ends (`component:read`).
-Accepting it takes what making the connection takes: `component:update` and `command:issue` on both components.
-Dismissing it takes `component:update` on the downstream.
+A proposal is never applied on its own. Each one is pending in [Approvals](/admin-guide/approvals/) and on the
+**Relationships** tab of the switch and of the component, until someone decides it
+([ADR-4167](/developer/architecture/decisions/adr-4167/)). Approving one makes the connection, or moves the one already
+there between the same two components onto the proposed port. Rejecting one turns it down, and that same connection is not
+proposed again. When the tables change (the camera moved to another port), the change is a new proposal, never a silent
+rewrite. A pending proposal the tables no longer support is withdrawn. Making a connection by hand withdraws the pending
+proposal of that same connection at once.
+
+A proposal shows only to someone who reads both its ends and may update one of them. Approving or rejecting it takes what
+making the connection takes: `component:update` and `command:issue` on both components.
 
 ```bash
-omniglass dependency-proposal list --state open
-omniglass dependency-proposal accept <id>
-omniglass dependency-proposal dismiss <id>
+omniglass approval list --kind proposed_connection --upstream <switch>
+omniglass approval approve --items '[{"id": "<id>"}]'
+omniglass approval reject --ids '["<id>"]'
 ```
 
-<SchemaTable table="dependency_proposal" notes={{ component_id: 'The component that is plugged in', upstream_id: 'The switch it is plugged into', source: 'What proposed it: switch-tables', evidence: 'The table entries behind it, each with the port it names', state: 'open, accepted or dismissed' }} />
+<SchemaTable table="connection_proposal" notes={{ from_component_id: 'The switch it is plugged into', from_port: "The switch's port", to_component_id: 'The component that is plugged in', source: 'What proposed it: switch-tables', evidence: 'The table entries behind it, each with the port it names', port_neighbors: 'How many devices the switch\'s LLDP table names on the port, 0 when it names none; empty until a pass has counted them', state: 'pending, approved or rejected' }} />
 
 ## Ownership: the exclusive-arc
 

@@ -535,7 +535,7 @@ describe("a location's loose components (#4099)", () => {
   const gone = reply({ title: "Not Found", status: 404 }, 404);
   const panelReads: Table = Object.fromEntries(
     [
-      "/property-types", "/auth/status", "/approvals", "/dependency-proposals", "/event-rules", "/calc-rules",
+      "/property-types", "/auth/status", "/approvals", "/event-rules", "/calc-rules",
       ...["memberships", "reachability", "alarms", "properties", "metrics", "ports", "unmatched", "simulation", "dependencies", "relationships"].map((r) => `/components/{id}/${r}`),
       ...["glance", "event-rules", "calc-rules"].map((r) => `/views/components/{id}/${r}`),
     ].map((path) => [path, gone]),

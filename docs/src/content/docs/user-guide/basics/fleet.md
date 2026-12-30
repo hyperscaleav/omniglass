@@ -749,11 +749,12 @@ it learned on each port). Its row names the component or the switch and the port
 evidence in words (*LLDP neighbor: the neighbor on ge1 names itself boi-17c-300-bar*, *Forwarding
 table: learned this component's MAC address on ge1*); when the tables put it on different ports, the
 panel says so. **Approve** makes it a relationship (or moves the existing one to the proposed port), and it reads
-**connected to** on both pages. It takes the same rights as adding it by hand. **Reject** turns it
-down, and the same one is not proposed again. Adding by hand what is already proposed
-takes it off the list at once. Nothing is recorded until someone accepts it. A switch's
-page lists every proposal on its ports; a component's page lists its own. The CLI does the same with
-`omniglass dependency-proposal` (`list`, `accept`, `dismiss`).
+**connected to** on both pages. Either one takes the same rights as adding it by hand, and a row you may not decide says what
+you are missing. **Reject** turns it down, and the same one is not proposed again. Adding by hand what is already proposed
+takes it off the list at once. Nothing is recorded until someone approves it. A switch's
+page lists every proposal on its ports; a component's page lists its own. You see one when you can read both ends and may
+update one of them. They are in [Approvals](/admin-guide/approvals/) too, with every other link that is pending. The CLI
+does the same with `omniglass approval` (`list`, `approve`, `reject`).
 
 ### Its rules
 

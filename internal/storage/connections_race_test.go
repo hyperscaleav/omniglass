@@ -69,18 +69,19 @@ func TestTwoWritersCannotCloseALoopBetweenThem(t *testing.T) {
 	same(t, "connections", r.live(t), "a>b network-link > hand")
 }
 
-// Accepting a move and deleting the component it moves take the same rows from
+// Approving a move and deleting the component it moves take the same rows from
 // opposite ends, and Postgres stops one of them. That one runs again, so
 // neither person gets an error for the other's work.
-func TestAcceptingAMoveWhileItsComponentIsDeletedRunsAgain(t *testing.T) {
+func TestApprovingAMoveWhileItsComponentIsDeletedRunsAgain(t *testing.T) {
 	t.Parallel()
 	r := newConnRig(t, "sw", "cam")
 	if err := r.create("cam", storagetest.Link{Upstream: "sw", Kind: connection.KindNetworkLink, Port: "ge1"}); err != nil {
 		t.Fatal(err)
 	}
-	proposal := scalar(t, r.conn, `insert into dependency_proposal (component_id, upstream_id, kind, outlet, port, source, evidence, proposed_at, observed_at)
-		values ('`+r.ids["cam"]+`', '`+r.ids["sw"]+`', 'path', '', 'ge3', 'switch-tables', '[]', now(), now()) returning id::text`)
-	// Another writer holds the lock on network links, so the accept stops
+	if err := storagetest.ProposeNetworkLink(r.ctx, r.conn, r.ids["sw"], "ge3", r.ids["cam"]); err != nil {
+		t.Fatal(err)
+	}
+	// Another writer holds the lock on network links, so the approval stops
 	// halfway, with the proposal's row in hand.
 	held, err := connectDSN(t, r.dsn).Begin(r.ctx)
 	if err != nil {
@@ -89,12 +90,12 @@ func TestAcceptingAMoveWhileItsComponentIsDeletedRunsAgain(t *testing.T) {
 	if _, err := held.Exec(r.ctx, `select pg_advisory_xact_lock(hashtextextended('connection:network', 0))`); err != nil {
 		t.Fatal(err)
 	}
-	accepted, deleted := make(chan error, 1), make(chan error, 1)
+	approved, deleted := make(chan error, 1), make(chan error, 1)
 	go func() {
-		_, _, err := r.gw.AcceptDependencyProposal(r.ctx, r.actor, proposal, storagetest.LinkScopes(r.all))
-		accepted <- err
+		_, err := storagetest.ApproveNetworkLink(r.ctx, r.gw, r.actor, "ge3", r.ids["cam"])
+		approved <- err
 	}()
-	waitForLock(t, r.conn, 1, accepted)
+	waitForLock(t, r.conn, 1, approved)
 	if t.Failed() {
 		return
 	}
@@ -106,15 +107,15 @@ func TestAcceptingAMoveWhileItsComponentIsDeletedRunsAgain(t *testing.T) {
 		return
 	}
 	// Postgres looks for a deadlock once, a second after a wait starts. Past
-	// that, the accept is the one that finds it, unless the host is slow.
+	// that, the approval is the one that finds it, unless the host is slow.
 	time.Sleep(1200 * time.Millisecond)
 	if err := held.Rollback(r.ctx); err != nil {
 		t.Fatal(err)
 	}
-	// Whichever one Postgres stops runs again: the accept then finds its
-	// component gone, or the delete then removes what the accept moved.
-	if err := <-accepted; err != nil && !errors.Is(err, storage.ErrProposalNotFound) {
-		t.Errorf("the accept = %v, want done, or ErrProposalNotFound when its component went first", err)
+	// Whichever one Postgres stops runs again: the approval then finds its
+	// component gone, or the delete then removes what the approval moved.
+	if err := <-approved; err != nil && !errors.Is(err, storage.ErrApprovalNotFound) {
+		t.Errorf("the approval = %v, want done, or ErrApprovalNotFound when its component went first", err)
 	}
 	if err := <-deleted; err != nil {
 		t.Errorf("the delete = %v, want done", err)

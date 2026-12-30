@@ -22,11 +22,14 @@ var Subsystems = []Cluster{
 		// The hours a place is in service (#4172): the catalog and where each
 		// entry is assigned.
 		"schedule", "service_hours",
-		"component", "component_dependency", "dependency_proposal",
+		"component", "component_dependency",
 		// Connections (#3752): one cable or link between two components, what it
 		// carries, who relies on it, and the derived table the alarm and polling
 		// reads walk.
 		"connection_relationship", "connection_relationship_protocol", "connection_claim", "connection_edge",
+		// A connection a switch says is there, until someone decides it in
+		// Approvals, and what they decided (#4167).
+		"connection_proposal",
 		"endpoint", "endpoint_live",
 		// A component that only pushes its values (#3633): when it last
 		// pushed, and since when the server has waited to hear from it.

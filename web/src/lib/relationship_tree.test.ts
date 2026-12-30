@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Approval } from "./approvals";
-import type { Proposal } from "./dependencies";
 import { buildPredicate, type Chip } from "./predicate";
-import { COUNTS, FILTER_KEYS, childLineKey, countRows, gridRows, orderShown, pendingCount, relationshipTree, type GridSource, type ShownRow, type TreeSystem } from "./relationship_tree";
+import { COUNTS, FILTER_KEYS, childLineKey, countRows, gridRows, orderShown, relationshipTree, type GridSource, type ShownRow, type TreeSystem } from "./relationship_tree";
 import type { Relationship } from "./relationships";
 import type { UnmatchedRecord } from "./service_records";
 
@@ -17,8 +16,11 @@ const approval = (over: Partial<Approval>): Approval =>
     matched_on: { field: "Serial number", value: "SN2", components: [] }, choices: [thing("C2")], found: 1, more: false, current_hidden: false, can_approve: true,
     permissions: [{ end: "downstream", permission: "component:update" }], missing: [], locations: [], proposed_at: "2026-12-20T10:00:00Z", ...over,
   }) as Approval;
-const proposal = (over: Partial<Proposal>): Proposal =>
-  ({ id: "p1", kind: "network-link", component: "codec-1", component_id: "C1", upstream: "sw-1", upstream_id: "SW", upstream_port: "gi1/0/3", evidence: [], proposed_at: "2026-12-20T09:00:00Z", ...over }) as Proposal;
+const proposed = (id: string, component: string, port: string, sw = "SW"): Approval =>
+  approval({
+    id, kind: "proposed_connection", subject: { kind: "port", name: port }, matched_on: undefined, upstream: { ...thing(sw), name: "sw-1" }, choices: [{ ...thing(component), name: component.toLowerCase() }],
+    connection: { kind: "network-link", upstream_port: port, evidence: [], ends: [], also_proposed: [] },
+  });
 const record = (over: Partial<UnmatchedRecord>): UnmatchedRecord =>
   ({ key: "ucc-device-id", value: "D9", relationship_type: "manages", downstream_kind: "component", count: 3, says: [], keys_carried: [], values: [], first_heard_at: "", last_heard_at: "", ...over }) as UnmatchedRecord;
 
@@ -28,7 +30,7 @@ const brief = (s: GridSource) => gridRows(s).map((r) => [r.state, r.kind ?? "", 
 describe("gridRows", () => {
   it("is every link, every pending thing and every record linked to nothing, in one list", () => {
     expect(
-      brief(from({ relationships: [rel({})], dependencies: { component: "ucc", upstreams: [], dependents: [] }, approvals: [approval({})], proposals: [], unmatched: [record({})] })),
+      brief(from({ relationships: [rel({})], dependencies: { component: "ucc", upstreams: [], dependents: [] }, approvals: [approval({})], unmatched: [record({})] })),
     ).toEqual(["linked|component|codec-1|manages||D1", "pending|component|c2|manages||D2", "unmatched|component||||D9"]);
   });
 
@@ -53,8 +55,8 @@ describe("gridRows", () => {
   });
 
   it("reads a proposed connection from either end, with its port", () => {
-    expect(brief(from({ id: "C1", proposals: [proposal({})] }))).toEqual(["pending|component|sw-1|connected to|port gi1/0/3|"]);
-    expect(brief(from({ id: "SW", proposals: [proposal({})] }))).toEqual(["pending|component|codec-1|connected to|on port gi1/0/3|"]);
+    expect(brief(from({ id: "CODEC-1", approvals: [proposed("p1", "CODEC-1", "gi1/0/3")] }))).toEqual(["pending|component|sw-1|connected to|port gi1/0/3|"]);
+    expect(brief(from({ id: "SW", approvals: [proposed("p1", "CODEC-1", "gi1/0/3")] }))).toEqual(["pending|component|codec-1|connected to|on port gi1/0/3|"]);
   });
 
   it("gives an unmatched record the kind its driver says, and none when it does not say", () => {
@@ -115,8 +117,7 @@ describe("orderShown", () => {
   });
 
   it("runs what discovery found on its ports in port order too, after what else is pending", () => {
-    const found = (name: string, port: string) => proposal({ id: name, component: name, component_id: name, upstream_id: "P", upstream_port: port });
-    expect(order({ approvals: [approval({})], proposals: [found("a", "ge10"), found("b", "ge2")] })).toEqual(["c2", "b on port ge2", "a on port ge10"]);
+    expect(order({ approvals: [proposed("a", "A", "ge10", "P"), approval({}), proposed("b", "B", "ge2", "P")] })).toEqual(["c2", "b on port ge2", "a on port ge10"]);
   });
 });
 
@@ -275,10 +276,5 @@ describe("the Overview's counts", () => {
     const n = countRows(rows());
     expect(n).toEqual({ systems: 1, components: 1, pending: 1, unmatched: 2 });
     for (const c of COUNTS) expect(keep([...c.chips])).toHaveLength(n[c.place]);
-  });
-
-  it("count what is pending from the two reads, for the tab", () => {
-    expect(pendingCount([approval({})], [proposal({})])).toBe(2);
-    expect(pendingCount(undefined, undefined)).toBe(0);
   });
 });

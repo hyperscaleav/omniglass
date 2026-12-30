@@ -18,13 +18,13 @@ import { componentRef, componentsQuery } from "../lib/components";
 
 // Approvals (#3761): the approvals inbox, every change that is pending an
 // approver in one list (ApprovalList). Each row says what kind it is, what it is
-// about (a record a service reports, and the service), what it matched on, and
+// about (a record and its service, or a port and its switch), what it matched on, and
 // what approving it links to. The filters are the address (?kind=&upstream=&location=),
 // as the alarm queue's are.
 
 const HINTS = {
-  page: "Links a driver's match proposes for a service's records. Nothing links until someone approves it. Where a slot of the system asks for the service, the link fills it too. Approving or rejecting takes edit and command rights on both the service and the component, or edit rights on both the service and the system. A rejected one stays gone until the match finds something else.",
-  empty: "Links a driver's match proposes for a service's records are pending here until someone decides them.",
+  page: "Links a driver's match proposes for a service's records, and connections a switch proposes for its ports. Nothing links until someone approves it. Where a slot of the system asks for the service, the link fills it too. Approving or rejecting takes edit and command rights on both ends, or edit rights on both when one is a system. A rejected one stays gone until something else is found.",
+  empty: "Links a driver's match proposes, and connections a switch proposes, are pending here until someone decides them.",
 };
 
 // The list reads again this often, as the rule lists do.
@@ -36,6 +36,7 @@ const KIND_OPTIONS = [
   { value: "ambiguous_match", label: "Ambiguous matches" },
   { value: "link_move", label: "Link moves" },
   { value: "re_point", label: "Re-points" },
+  { value: "proposed_connection", label: "Connections" },
 ];
 
 export default function Approvals(): JSX.Element {
@@ -49,7 +50,7 @@ export default function Approvals(): JSX.Element {
   const rows = () => items.data ?? [];
   const filtered = () => !!(kind() || location() || upstream());
 
-  // The services to filter by: those with something pending, as the lists read
+  // The services and switches to filter by: those with something pending, as the lists read
   // so far named them, so picking one does not take the others away.
   const [services, setServices] = createSignal<ReadonlyMap<string, string>>(new Map());
   createEffect(rows, (list) => {
@@ -90,11 +91,11 @@ export default function Approvals(): JSX.Element {
             <Show when={services().size > 1 || upstream()}>
               <select
                 class="select select-bordered select-sm w-56"
-                aria-label="Service"
+                aria-label="Service or switch"
                 value={picked()?.ref ?? upstream()}
                 onChange={(e) => setParams({ upstream: e.currentTarget.value || undefined }, { replace: true })}
               >
-                <option value="">Every service</option>
+                <option value="">Every service and switch</option>
                 <Show when={upstream() && !picked()}>
                   <option value={upstream()} selected>{upstream()}</option>
                 </Show>
