@@ -1,5 +1,5 @@
 import { entityLabel } from "../lib/entities";
-import { hasChanges, changedFields, createUnsure } from "../lib/changes";
+import { hasChanges, changedFields, createUnsure, fieldMarks, rebase, type FieldMark } from "../lib/changes";
 import { createEffect, createMemo, createSignal, Show } from "solid-js";
 import { query, useSearchParams } from "@solidjs/router";
 import { revalidated, useRead } from "../lib/read";
@@ -84,7 +84,7 @@ export function GroupDetail(props: { id: string }) {
   let opened = { label: "", description: "" };
   // A field, or a staged change, whose write got no answer (#4184).
   type Unknown =
-    | string
+    | FieldMark
     | ({ list: "member" } & Mark<NewMember, MemberRow>)
     | ({ list: "mapping" } & Mark<NewMapping, GroupMapping>);
   const unsure = createUnsure<Unknown>();
@@ -157,9 +157,9 @@ export function GroupDetail(props: { id: string }) {
         }));
         let [people, maps] = [memberMerge(), mappingMerge()];
         if (got) {
-          for (const k of ["label", "description"] as const) if (got.marks.includes(k)) opened[k] = got.now.group[k] ?? "";
+          rebase(opened, wire({ label: label(), description: description() }), got.marks.filter((m) => "field" in m), wire({ label: got.now.group.label ?? "", description: got.now.group.description ?? "" }));
           const rows = got.now.members.map((m) => ({ ...m, id: m.user_id }));
-          const marks = got.marks.filter((m) => typeof m !== "string");
+          const marks = got.marks.filter((m) => "list" in m);
           const m = resettle(stagedMembers(), marks.filter((x) => x.list === "member"), rows, sameMember, (row) => ({ id: row.id }));
           const p = resettle(stagedMappings(), marks.filter((x) => x.list === "mapping"), got.now.mappings, sameMapping, (row) => ({ claim_value: row.claim_value, issuer: row.issuer }));
           setStagedMembers(m);
@@ -167,7 +167,7 @@ export function GroupDetail(props: { id: string }) {
           [people, maps] = [mergeStaged(rows, m, sameMember), mergeStaged(got.now.mappings, p, sameMapping)];
         }
         const changed = changedFields(wire(opened), wire({ label: label(), description: description() }));
-        if (hasChanges(changed)) await step(unsure.sent(Object.keys(changed), updateGroup(props.id, changed)), Object.keys(changed).map((k) => `the ${k}`));
+        if (hasChanges(changed)) await step(unsure.sent(fieldMarks(opened, changed), updateGroup(props.id, changed)), Object.keys(changed).map((k) => `the ${k}`));
         // What landed is what a retry compares with, should a later step fail.
         Object.assign(opened, changed);
         const member = async (write: Promise<unknown>, m: NewMember) => {

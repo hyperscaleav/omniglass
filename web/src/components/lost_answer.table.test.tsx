@@ -1,0 +1,423 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, flush, render, screen, waitFor, within } from "../testing/render";
+import { Show } from "solid-js";
+import EntityForm from "./EntityForm";
+import Groups from "../pages/Groups";
+import { pickInPicker } from "./ui/Picker.testkit";
+import { BladesContext, createBladeController, createEditSlot, type BladeEdit } from "../lib/blades";
+import { useMe, type Me } from "../lib/auth";
+import { uuidFor } from "../lib/testids";
+import { reply, serve, type Req, type Server } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
+import { SCHEDULE_ROUTES } from "../testing/schedule";
+
+// The rule after a lost answer (lib/changes), as a table (#4184). One Save is
+// lost, then: the request was stored or never arrived, the page read again or
+// not, the person changed nothing, took it back or picked something else, and
+// someone else changed the same thing or did not. A second Save must leave what
+// the person asks for, send only the steps to it, and close.
+
+afterEach(() => {
+  cleanup();
+  window.history.pushState({}, "", "/");
+});
+
+const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+
+type Cell = { arrived: boolean; reread: boolean; action: Action; other: boolean };
+type Action = "nothing" | "take back" | "pick other";
+const cells: Cell[] = [true, false].flatMap((arrived) =>
+  [true, false].flatMap((reread) =>
+    (["nothing", "take back", "pick other"] as const).flatMap((action) =>
+      [false, true].map((other) => ({ arrived, reread, action, other })))));
+const called = (c: Cell) =>
+  `${c.arrived ? "stored" : "never arrived"}, ${c.reread ? "page read again" : "page not read"}, ${c.action}, ${c.other ? "someone else changed it" : "nobody else"}`;
+
+// The network: the next write is lost, stored or not, and reads fail while down.
+function network(cell: Cell) {
+  const net = { down: false, armed: false };
+  const lost = (): never => {
+    throw new TypeError("network error");
+  };
+  return {
+    net,
+    read: <T,>(body: () => T) => () => (net.down ? lost() : body()),
+    write: (apply: (req: Req) => unknown) => (req: Req) => {
+      if (net.down) lost();
+      if (!net.armed) return apply(req) ?? reply(null, 204);
+      net.armed = false;
+      net.down = !cell.reread;
+      if (cell.arrived) apply(req);
+      return lost();
+    },
+  };
+}
+
+type Thing = {
+  // Opens the form, with what is stored before the person does anything.
+  open(cell: Cell): Promise<Run>;
+  // What must be stored at the end.
+  want(cell: Cell): unknown;
+};
+type Run = {
+  server: Server;
+  net: { down: boolean; armed: boolean };
+  ask(): void | Promise<void>;
+  takeBack(): void | Promise<void>;
+  pickOther(): void | Promise<void>;
+  someoneElse(): void;
+  stored(): unknown;
+  save(): Promise<void>;
+  closed(): boolean;
+};
+
+// How many writes separate two stored states: one per item added or removed,
+// one for a value that differs.
+const steps = (from: unknown, to: unknown) =>
+  Array.isArray(from) && Array.isArray(to)
+    ? from.filter((x) => !to.includes(x)).length + to.filter((x) => !from.includes(x)).length
+    : from === to ? 0 : 1;
+
+// ---- a component's face: its label, its systems ----------------------------
+
+const comp = uuidFor("mf-comp");
+const [alpha, beta, gamma, delta] = ["mf-sys-a", "mf-sys-b", "mf-sys-g", "mf-sys-d"].map(uuidFor);
+const rooms = new Map([[alpha, "Alpha Room"], [beta, "Beta Room"], [gamma, "Gamma Room"], [delta, "Delta Room"]]);
+
+type Held = { id: string; primary: boolean };
+
+async function face(cell: Cell, first: Held[]) {
+  const n = network(cell);
+  const state = { label: "Before", held: first };
+  const rows = () => state.held.map((h) => ({ component: "mic", component_id: comp, component_health: "healthy", system: h.id, system_id: h.id, primary: h.primary, system_count: state.held.length }));
+  const row = () => ({ id: comp, name: "mic", label: state.label, product: "generic-device", system_count: state.held.length, actions: ["create", "update", "delete"] });
+  const has = (id: string) => state.held.some((h) => h.id === id);
+  const server = serve({
+    "/auth/me": me,
+    "/components": n.read(() => ({ components: [row()] })),
+    "PATCH /components/{name}": n.write((req) => {
+      state.label = (req.body as { label: string }).label;
+      return row();
+    }),
+    "/components/{name}/memberships": n.read(() => ({ memberships: rows() })),
+    "PUT /systems/{name}/members/{component}": n.write((req) => {
+      if (!has(req.params.name)) state.held = [...state.held, { id: req.params.name, primary: false }];
+    }),
+    "POST /systems/{name}/members/{component}:setPrimary": n.write((req) => {
+      state.held = state.held.map((h) => ({ ...h, primary: h.id === req.params.name }));
+    }),
+    "DELETE /systems/{name}/members/{component}": n.write((req) => {
+      state.held = state.held.filter((h) => h.id !== req.params.name);
+    }),
+    "/systems": { systems: [...rooms].map(([id, label]) => ({ id, name: label, label, actions: ["update"] })) },
+    "/locations": { locations: [] },
+    "/products": { products: [] },
+    "/tags": { tags: [] },
+    "/endpoints": { endpoints: [] },
+    "/outposts": { outposts: [] },
+    ...SCHEDULE_ROUTES,
+    "/severity-levels": { severity_levels: [] },
+    "/components/{name}:listTags": { tags: [] },
+    "/components/{name}/alarms": { alarms: [] },
+    "/components/{name}/effective-placement": { placement: { source: "default" }, candidates: [] },
+    "/components/{name}/effective-secrets": { secrets: [] },
+    "/components/{name}/effective-tags": { tags: [] },
+    "/components/{name}/effective-variables": { variables: [] },
+    "/components/{name}/properties": { properties: [] },
+    "/components/{name}/reachability": { component: "mic", endpoints: [] },
+  });
+  window.history.pushState({}, "", "/x");
+  let slot!: BladeEdit;
+  render(() => {
+    slot = createEditSlot();
+    return <BladesContext value={createBladeController()}><SignedIn><EntityForm kind="component" id={comp} slot={slot} host="blade" /></SignedIn></BladesContext>;
+  });
+  await server.settle();
+  slot.begin();
+  flush();
+  const form = await screen.findByTestId("entity-form");
+  const also = async (id: string) => pickInPicker(await within(form).findByRole("combobox", { name: "Also serves..." }), rooms.get(id)!);
+  return {
+    state,
+    form,
+    also,
+    drop: (id: string) => {
+      fireEvent.click(within(form).getByRole("button", { name: `Remove ${rooms.get(id)}` }));
+    },
+    // Another person toggles a membership.
+    toggle: (id: string) => {
+      state.held = has(id) ? state.held.filter((h) => h.id !== id) : [...state.held, { id, primary: false }];
+    },
+    ids: () => state.held.map((h) => h.id).sort(),
+    run: {
+      server,
+      net: n.net,
+      save: async () => {
+        await slot.save().catch(() => {});
+        await server.settle();
+      },
+      closed: () => !slot.editing(),
+    },
+  };
+}
+
+// ---- a user group's blade: its grants, members and provider groups ---------
+
+const G = uuidFor("g-hd");
+const roles = ["viewer", "operator"].map((r) => ({ id: uuidFor(`r-${r}`), name: r, label: r, permissions: [] }));
+const people = ["ann", "bob"].map((u) => ({ id: uuidFor(`u-${u}`), kind: "person", active: true, person: { username: u }, grants: [], groups: [] }));
+
+function Page() {
+  const who = useMe();
+  return <Show when={who.data}><Groups /></Show>;
+}
+
+// A group holding `first` in one of its three lists.
+async function group(cell: Cell, list: "grants" | "members" | "mappings", first: string[]) {
+  const n = network(cell);
+  let next = 0;
+  // A name (a role, a user, a claim value) with the id the server gave it.
+  const state = { rows: first.map((name) => ({ name, id: uuidFor(`row-${next++}`) })) };
+  const of = (l: string) => (l === list ? state.rows : []);
+  const put = (name: string) => {
+    if (!state.rows.some((r) => r.name === name)) state.rows = [...state.rows, { name, id: uuidFor(`row-${next++}`) }];
+  };
+  const cut = (match: (r: { name: string; id: string }) => boolean) => {
+    state.rows = state.rows.filter((r) => !match(r));
+  };
+  const userName = (id: string) => people.find((p) => p.id === id)!.person.username;
+  const summary = { id: G, name: "help-desk", label: "Help Desk", member_count: 0, grant_count: 0 };
+  const server = serve({
+    "/auth/me": me,
+    "/user-groups": n.read(() => ({ groups: [summary] })),
+    "/user-groups/{group}": n.read(() => summary),
+    "/user-groups/{group}/members": n.read(() => ({ members: of("members").map((r) => ({ user_id: people.find((p) => p.person.username === r.name)!.id, name: r.name, kind: "person", source: "manual" })) })),
+    "POST /user-groups/{group}/members": n.write((req) => put(userName((req.body as { user_id: string }).user_id))),
+    "DELETE /user-groups/{group}/members/{user}": n.write((req) => cut((r) => r.name === userName(req.params.user))),
+    "/user-groups/{group}/idp-mappings": n.read(() => ({ mappings: of("mappings").map((r) => ({ id: r.id, claim_value: r.name, issuer: "https://idp.example.com" })) })),
+    "POST /user-groups/{group}/idp-mappings": n.write((req) => {
+      put((req.body as { claim_value: string }).claim_value);
+      return reply({}, 201);
+    }),
+    "DELETE /user-groups/{group}/idp-mappings/{mapping}": n.write((req) => cut((r) => r.id === req.params.mapping)),
+    "/user-groups/{group}/grants": n.read(() => ({ grants: of("grants").map((r) => ({ id: r.id, role: r.name, scope_kind: "all" })) })),
+    "POST /user-groups/{group}/grants": n.write((req) => {
+      put(roles.find((r) => r.id === (req.body as { role: string }).role)!.name);
+      return reply({}, 201);
+    }),
+    "DELETE /user-groups/{group}/grants/{grant}": n.write((req) => cut((r) => r.id === req.params.grant)),
+    "/users": { users: people },
+    "/roles": { roles, permission_universe: [] },
+    "/locations": { locations: [] },
+    "/systems": { systems: [] },
+    "/components": { components: [] },
+  });
+  window.history.pushState({}, "", `/?open=${G}&edit=1`);
+  render(() => <Page />);
+  await server.settle();
+  await waitFor(() => expect(screen.getByText("Save")).toBeTruthy());
+  const blade = () => document.querySelector<HTMLElement>("aside[data-blade]")!;
+  return {
+    state,
+    blade,
+    names: () => state.rows.map((r) => r.name).sort(),
+    toggle: (name: string) => (state.rows.some((r) => r.name === name) ? cut((r) => r.name === name) : put(name)),
+    run: {
+      server,
+      net: n.net,
+      save: async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Save" }));
+        await server.settle();
+      },
+      closed: () => screen.queryByRole("button", { name: "Save" }) === null,
+    },
+  };
+}
+
+// ---- the things ------------------------------------------------------------
+
+// A list item the person adds: x, or y instead.
+const adding = <T,>(x: T, y: T) => (c: Cell) => (c.action === "nothing" ? [x] : c.action === "take back" ? [] : [y]);
+// A list item the person removes from [x, y]: x, or y instead.
+const removing = <T,>(x: T, y: T) => (c: Cell) => (c.action === "nothing" ? [y] : c.action === "take back" ? [x, y].sort() : [x]);
+// One value: O as opened, M as asked, N picked after, T someone else's.
+const single = <T,>(O: T, M: T, N: T, T_: T) => (c: Cell) => {
+  if (c.action === "pick other") return N;
+  if (c.other) return T_;
+  return c.action === "take back" ? O : M;
+};
+
+const staged = (name: string) => screen.queryByRole("button", { name: new RegExp(`^Remove (staged )?${name} @ all$`) });
+function stageGrant(role: string) {
+  const restore = screen.queryByRole("button", { name: `Restore ${role} @ all` });
+  if (restore) return void fireEvent.click(restore);
+  const box = screen.getByRole("combobox", { name: "Add a grant" });
+  for (const v of [role, "all"]) {
+    fireEvent.input(box, { target: { value: v } });
+    fireEvent.keyDown(box, { key: "Enter" });
+  }
+}
+const unstageGrant = (role: string) => {
+  fireEvent.click(staged(role)!);
+  flush();
+};
+function addMember(blade: HTMLElement, name: string) {
+  const select = [...blade.querySelectorAll("select")].find((s) => s.options[0]?.textContent === "Add a member...")!;
+  fireEvent.change(select, { target: { value: people.find((p) => p.person.username === name)!.id } });
+  flush();
+  fireEvent.click(within(select.parentElement!).getByRole("button", { name: "Add" }));
+}
+const removeRow = (blade: HTMLElement, name: string) => {
+  let row = within(blade).getByText(name, { selector: ".font-data" }).parentElement!;
+  while (!within(row).queryByRole("button", { name: "Remove" })) row = row.parentElement!;
+  fireEvent.click(within(row).getByRole("button", { name: "Remove" }));
+  flush();
+};
+function addMapping(value: string) {
+  const box = screen.getByPlaceholderText(/groups claim value/);
+  fireEvent.input(box, { target: { value } });
+  fireEvent.keyDown(box, { key: "Enter" });
+}
+
+const listThing = (
+  list: "grants" | "members" | "mappings", op: "add" | "remove", x: string, y: string,
+  add: (blade: HTMLElement, name: string) => void, remove: (blade: HTMLElement, name: string) => void,
+): Thing => ({
+  want: op === "add" ? adding(x, y) : removing(x, y),
+  async open(cell) {
+    const g = await group(cell, list, op === "add" ? [] : [x, y].sort());
+    const [ask, undo] = op === "add" ? [add, remove] : [remove, add];
+    return {
+      ...g.run,
+      ask: () => ask(g.blade(), x),
+      takeBack: () => undo(g.blade(), x),
+      pickOther: () => {
+        undo(g.blade(), x);
+        ask(g.blade(), y);
+      },
+      someoneElse: () => void g.toggle(x),
+      stored: g.names,
+    };
+  },
+});
+
+const things: Record<string, Thing> = {
+  "a system added": {
+    want: (c) => [alpha, ...adding(beta, gamma)(c)].sort(),
+    async open(cell) {
+      const f = await face(cell, [{ id: alpha, primary: true }]);
+      return {
+        ...f.run,
+        ask: () => f.also(beta),
+        takeBack: () => f.drop(beta),
+        pickOther: async () => {
+          f.drop(beta);
+          await f.also(gamma);
+        },
+        someoneElse: () => f.toggle(beta),
+        stored: f.ids,
+      };
+    },
+  },
+  "a system removed": {
+    want: (c) => [alpha, ...removing(beta, gamma)(c)].sort(),
+    async open(cell) {
+      const f = await face(cell, [{ id: alpha, primary: true }, { id: beta, primary: false }, { id: gamma, primary: false }]);
+      return {
+        ...f.run,
+        ask: () => f.drop(beta),
+        takeBack: () => f.also(beta),
+        pickOther: async () => {
+          await f.also(beta);
+          f.drop(gamma);
+        },
+        someoneElse: () => f.toggle(beta),
+        stored: f.ids,
+      };
+    },
+  },
+  "the main system": {
+    want: single(alpha, beta, gamma, delta),
+    async open(cell) {
+      const f = await face(cell, [{ id: alpha, primary: true }, { id: beta, primary: false }, { id: gamma, primary: false }, { id: delta, primary: false }]);
+      const pick = (id: string) => {
+        fireEvent.change(within(f.form).getByRole("combobox", { name: "Primary system" }), { target: { value: id } });
+        flush();
+      };
+      return {
+        ...f.run,
+        ask: () => pick(beta),
+        takeBack: () => pick(alpha),
+        pickOther: () => pick(gamma),
+        someoneElse: () => void (f.state.held = f.state.held.map((h) => ({ ...h, primary: h.id === delta }))),
+        stored: () => f.state.held.find((h) => h.primary)?.id,
+      };
+    },
+  },
+  "a label": {
+    want: single("Before", "Mine", "Newer", "Theirs"),
+    async open(cell) {
+      const f = await face(cell, []);
+      const type = (value: string) => {
+        fireEvent.input(within(f.form).getByLabelText("Label"), { target: { value } });
+        flush();
+      };
+      return {
+        ...f.run,
+        ask: () => type("Mine"),
+        takeBack: () => type("Before"),
+        pickOther: () => type("Newer"),
+        someoneElse: () => void (f.state.label = "Theirs"),
+        stored: () => f.state.label,
+      };
+    },
+  },
+  "a grant added": listThing("grants", "add", "viewer", "operator", (_, r) => stageGrant(r), (_, r) => unstageGrant(r)),
+  "a grant removed": listThing("grants", "remove", "viewer", "operator", (_, r) => stageGrant(r), (_, r) => unstageGrant(r)),
+  "a member added": listThing("members", "add", "ann", "bob", addMember, removeRow),
+  "a member removed": listThing("members", "remove", "ann", "bob", addMember, removeRow),
+  "a provider group added": listThing("mappings", "add", "av-one", "av-two", (_, v) => addMapping(v), removeRow),
+  "a provider group removed": listThing("mappings", "remove", "av-one", "av-two", (_, v) => addMapping(v), removeRow),
+};
+
+describe.each(Object.keys(things))("after a lost answer, %s (#4184)", (name) => {
+  const thing = things[name];
+  for (const cell of cells) {
+    it(called(cell), async () => {
+      const r = await thing.open(cell);
+      await r.ask();
+      flush();
+      r.net.armed = true;
+      await r.save();
+      expect(r.closed()).toBe(false);
+      r.net.down = false;
+      if (cell.other) r.someoneElse();
+      const before = r.stored();
+      if (cell.action === "take back") await r.takeBack();
+      if (cell.action === "pick other") await r.pickOther();
+      flush();
+      r.server.calls.length = 0;
+      await r.save();
+      const sent = r.server.calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`);
+      expect({ stored: r.stored(), sent: sent.length, closed: r.closed() })
+        .toEqual({ stored: thing.want(cell), sent: steps(before, thing.want(cell)), closed: true });
+    });
+  }
+});
+
+// A swap in one Save, the worst of it: the answer to the add is lost, and the
+// remove has not been sent yet.
+describe("after a lost answer, a swap of one system for another (#4184)", () => {
+  for (const cell of cells.filter((c) => c.action === "nothing" && !c.other)) {
+    it(called(cell), async () => {
+      const f = await face(cell, [{ id: alpha, primary: true }]);
+      await f.also(beta);
+      f.drop(alpha);
+      f.run.net.armed = true;
+      await f.run.save();
+      f.run.net.down = false;
+      await f.run.save();
+      expect({ stored: f.ids(), closed: f.run.closed() }).toEqual({ stored: [beta], closed: true });
+    });
+  }
+});

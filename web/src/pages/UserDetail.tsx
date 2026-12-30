@@ -1,6 +1,6 @@
 import { changing } from "../lib/read_only";
 import { entityLabel } from "../lib/entities";
-import { changedFields, hasChanges, createUnsure } from "../lib/changes";
+import { changedFields, hasChanges, createUnsure, fieldMarks, rebase, type FieldMark } from "../lib/changes";
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { query, useSearchParams } from "@solidjs/router";
@@ -128,7 +128,7 @@ export function UserDetail(props: { id: string }) {
   // Seed the profile inputs from the user when edit mode opens.
   // The fields as the form opened, which a save compares with (#4182).
   let opened = { username: "", label: "", email: "" };
-  const unsure = createUnsure();
+  const unsure = createUnsure<FieldMark>();
   createEffect(() => edit.editing(), (isEditing) => {
     if (isEditing) {
       const h = p()?.person;
@@ -196,9 +196,12 @@ export function UserDetail(props: { id: string }) {
       try {
         // What got no answer is read again first; a read that fails stops here.
         const got = unsure.any() ? await unsure.settle(() => getUser(props.id)) : undefined;
-        if (got) for (const k of got.marks as (keyof typeof opened)[]) opened[k] = got.now.person?.[k] ?? "";
+        if (got) {
+          const h = got.now.person;
+          rebase(opened, wire({ username: username(), label: label(), email: email() }), got.marks, { username: h?.username ?? "", label: h?.label ?? "", email: h?.email ?? "" });
+        }
         if (p()?.person) patch = changedFields(wire(opened), wire({ username: username(), label: label(), email: email() }));
-        if (hasChanges(patch)) await step(unsure.sent(Object.keys(patch), updateUser(props.id, patch)), Object.keys(patch).map((k) => said[k]));
+        if (hasChanges(patch)) await step(unsure.sent(fieldMarks(opened, patch), updateUser(props.id, patch)), Object.keys(patch).map((k) => said[k]));
         // What landed is what a retry compares with, should the grants fail.
         Object.assign(opened, patch);
         await grantCommit(step);

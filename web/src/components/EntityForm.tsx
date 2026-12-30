@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, flush } from "solid-js";
-import { changedFields, hasChanges, createUnsure } from "../lib/changes";
+import { baseline, changedFields, hasChanges, createUnsure, fieldMarks, rebase, type FieldMark } from "../lib/changes";
 import { resettle, type Mark } from "../lib/staged";
 import type { JSX } from "@solidjs/web";
 import { revalidate } from "@solidjs/router";
@@ -218,13 +218,6 @@ export default function EntityForm(props: {
   const [addedMembers, setAddedMembers] = createSignal<ReadonlySet<string>>(new Set());
   const memberList = () => memberships.data ?? [];
   const serverPrimary = () => memberList().find((m) => m.primary)?.system_id ?? "";
-  // A staged add that is stored now is no longer staged (#4184).
-  createEffect(memberList, (list) => {
-    setAddedMembers((prev) => {
-      const next = [...prev].filter((id) => !list.some((m) => m.system_id === id));
-      return next.length === prev.size ? prev : new Set(next);
-    });
-  });
   // Membership is its own verb (system:update on the system AND component:update
   // on the component, the same pair the create form's System field needs), and
   // the picker offers only systems the caller's update scope reaches.
@@ -260,7 +253,7 @@ export default function EntityForm(props: {
   let opened = fieldsOf({});
   // A field, or a staged system change, whose write got no answer (#4184).
   type Sys = { id: string };
-  type Unknown = string | (Mark<Sys, Sys> & { clear?: boolean });
+  type Unknown = FieldMark | ({ list: "system" } & Mark<Sys, Sys>);
   const unsure = createUnsure<Unknown>();
   // What the server has taken of a staged membership change is unstaged.
   const forget = (s: MembershipStep) => {
@@ -369,24 +362,29 @@ export default function EntityForm(props: {
           members: props.kind === "component" ? await componentSystems(r.id) : [],
         }));
         if (!got) return;
+        const fields = got.marks.filter((m) => "field" in m);
         if (got.now.row) {
-          const now = fieldsOf(got.now.row) as Record<string, string>;
-          for (const m of got.marks) if (typeof m === "string" && m in now) (opened as Record<string, string>)[m] = now[m];
-          if (got.marks.includes("parent")) setInitialParent(now.parent);
+          const before = { ...opened, parent: initialParent() };
+          const now = fieldsOf(got.now.row);
+          rebase(before, { name: wanted, label: pen.value(), standard_id: standard(), system_type_id: systemType(), location_type: locationType(), parent }, fields, now);
+          opened = before;
+          setInitialParent(before.parent);
+          flush();
         }
         if (props.kind !== "component") return;
         held = got.now.members;
-        const marks = got.marks.filter((m) => typeof m !== "string");
+        const stored = held.find((m) => m.primary)?.system_id ?? "";
         const ids = (list: Iterable<string>): Sys[] => [...list].map((id) => ({ id }));
-        // A primary cleared is a remove the chips do not list.
-        const cleared = primary === "" ? marks.filter((m) => m.clear).map((m) => m.item.id) : [];
+        // The primary asked for is one of the systems asked for.
         const next = resettle(
-          { adds: ids([...added, ...(primary ? [primary] : [])]), removes: ids([...removed, ...cleared]) },
-          marks, ids(held.map((m) => m.system_id ?? "")), (a, b) => a.id === b.id, (c) => c,
+          { adds: ids([...added, ...(primary ? [primary] : [])]), removes: ids(removed) },
+          got.marks.filter((m) => "list" in m), ids(held.map((m) => m.system_id ?? "")), (a, b) => a.id === b.id, (c) => c,
         );
         added = new Set(next.adds.map((x) => x.id).filter((id) => id !== primary));
-        removed = new Set(next.removes.map((x) => x.id).filter((id) => !cleared.includes(id)));
-        if (cleared.length && !next.removes.some((x) => cleared.includes(x.id))) primary = undefined;
+        removed = new Set(next.removes.map((x) => x.id));
+        const main = fields.find((m) => m.field === "primary");
+        // Nothing to send for the primary: it is stored, or it is someone else's.
+        if (main && primary !== undefined && baseline(main, stored, primary) === primary) primary = undefined;
         setAddedMembers(added);
         setRemovedMembers(removed);
         setPrimaryDraft(primary);
@@ -400,13 +398,13 @@ export default function EntityForm(props: {
       const patch = async (from: Partial<typeof opened>, to: Partial<typeof opened>) => {
         const changed = changedFields(from, to);
         if (!hasChanges(changed)) return;
-        await step(unsure.sent(Object.keys(changed), update(r.id, changed)), Object.keys(changed).map((k) => said[k]));
+        await step(unsure.sent(fieldMarks(opened, changed), update(r.id, changed)), Object.keys(changed).map((k) => said[k]));
         // What landed is what a retry compares with, should a later step fail.
         Object.assign(opened, changed);
       };
       const rename = async () => {
         if (!renamed) return;
-        await step(unsure.sent("name", rewrite(r.id, wanted)), "the new name");
+        await step(unsure.sent({ field: "name", sent: wanted, was: opened.name }, rewrite(r.id, wanted)), "the new name");
         opened.name = wanted;
       };
       try {
@@ -432,7 +430,7 @@ export default function EntityForm(props: {
           // The move posts the parent's uuid (#627): the API dual-accepts, and
           // a name would 409 on the legal duplicate.
           if (moved) {
-            await step(unsure.sent("parent", moveLocation(r.id, parent)), "the new parent");
+            await step(unsure.sent({ field: "parent", sent: parent, was: initialParent() }, moveLocation(r.id, parent)), "the new parent");
             setInitialParent(parent);
           }
           await rename();
@@ -442,10 +440,16 @@ export default function EntityForm(props: {
           await patch({ label: opened.label }, { label: pen.value() });
           // Membership is its own verb, not a field on the patch.
           if (mayWriteMembership()) {
-            const markOf = (s: MembershipStep): Unknown =>
-              s.op === "add" ? { op: "add", item: { id: s.system } }
-                : s.op === "remove" ? { op: "remove", item: { id: s.system }, clear: !removed.has(s.system) }
-                  : "primary";
+            // A step for the primary chosen is unknown as the primary too; the
+            // remove that clears it is only that, not a chip taken out.
+            const was = held.find((m) => m.primary)?.system_id ?? "";
+            const markOf = (s: MembershipStep): Unknown[] => {
+              const main: Unknown = { field: "primary", sent: primary ?? "", was };
+              if (s.op === "setPrimary") return [main];
+              const item: Unknown = { list: "system", op: s.op === "remove" ? "remove" : "add", item: { id: s.system } };
+              if (s.op === "remove" && !removed.has(s.system)) return [main];
+              return primary === s.system ? [item, main] : [item];
+            };
             for (const s of planMembershipChanges(held, primary, removed, added)) {
               await applyMembershipSteps(r.id, [s], (write) => step(unsure.sent(markOf(s), write), "the systems"));
               done.push(() => forget(s));
@@ -704,6 +708,8 @@ export default function EntityForm(props: {
               removed={removedMembers}
               onRemove={(id) => {
                 setRemovedMembers((prev) => new Set(prev).add(id));
+                // Taking out a stored system takes back any add of it.
+                setAddedMembers((prev) => { const next = new Set(prev); next.delete(id); return next; });
                 // A removed chip cannot stay the staged primary.
                 if (primaryDraft() === id) setPrimaryDraft(undefined);
               }}

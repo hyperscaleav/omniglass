@@ -31,10 +31,21 @@ function sameValue(a: unknown, b: unknown): boolean {
   return keys.length === Object.keys(y).length && keys.every((k) => k in y && sameValue(x[k], y[k]));
 }
 
-// createUnsure remembers the writes that got no answer (#4184). What they
-// touched is unknown until a read made after them works, and the row the page
-// holds, or a read that failed, settles nothing. So a Save calls settle first:
-// it reads again, and a read that fails stops the Save with its own error.
+// AFTER A LOST ANSWER (#4184): the one rule every Save follows.
+//
+// 1. What the person asked for is theirs. Only their clicks and typing change
+//    it. A page read never adds to it, drops from it or counts as an undo.
+// 2. The next Save first reads what is stored, and stops if it cannot.
+// 3. Then it sends only the steps from what is stored to what is asked for, for
+//    what this form touched. It removes from a list only what the person took
+//    out, or took back, themselves.
+// 4. A single value: if what is stored is neither what was sent nor what the
+//    form had before sending, someone else changed it, and a Save that asks for
+//    nothing new leaves it. An old value put back is sent only when the read
+//    shows the lost value stored.
+//
+// createUnsure remembers the writes that got no answer and does the read (2),
+// baseline and rebase are (4), and lib/staged's resettle is (3) for lists.
 export function createUnsure<M = string>() {
   let marks: M[] = [];
   return {
@@ -57,4 +68,30 @@ export function createUnsure<M = string>() {
     },
     clear: () => void (marks = []),
   };
+}
+
+// A single value whose write got no answer: what was sent, and what the form
+// compared with when it sent it.
+export type FieldMark = { field: string; sent: unknown; was: unknown };
+
+export const fieldMarks = (opened: object, changed: object): FieldMark[] =>
+  Object.entries(changed).map(([field, sent]) => ({ field, sent, was: (opened as Record<string, unknown>)[field] }));
+
+// baseline is what to compare the value now asked for with, once the read shows
+// what is stored. A Save sends it only when the two differ.
+export function baseline<T>(mark: { sent: unknown; was: unknown }, stored: T, asked: T): T {
+  if (sameValue(stored, mark.sent)) return stored;
+  // The old value put back: it never landed, or someone has changed it since.
+  if (sameValue(asked, mark.was)) return asked;
+  // Nothing new asked for, over someone else's change.
+  if (sameValue(asked, mark.sent) && !sameValue(stored, mark.was)) return asked;
+  return stored;
+}
+
+// rebase sets what each unknown field is compared with from here on.
+export function rebase<T extends object>(opened: T, asked: object, marks: FieldMark[], stored: object): void {
+  const to = opened as Record<string, unknown>;
+  const want = asked as Record<string, unknown>;
+  const now = stored as Record<string, unknown>;
+  for (const m of marks) to[m.field] = baseline(m, now[m.field], want[m.field]);
 }

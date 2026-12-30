@@ -67,9 +67,11 @@ export function unstage<A extends object, C extends { id: string }>(staged: Stag
 // Mark is a staged change whose write got no answer (#4184).
 export type Mark<A, C> = { op: "add"; item: A } | { op: "remove"; item: C };
 
-// resettle lines what is staged up with the list, read again after writes that
-// got no answer. A change the person has since taken back may have landed, so
-// taking it back is staged like any other change; one already so is dropped.
+// resettle is step 3 of the rule after a lost answer (lib/changes), for lists:
+// it lines what is staged up with the list as a Save has just read it. A change
+// the person has since taken back may have landed, so taking it back is staged
+// like any other change; one already stored is done. Only a Save calls it, and
+// it relies on nothing but the person ever taking something out of `staged`.
 export function resettle<A extends object, C extends { id: string }>(
   staged: Staged<A, C>, marks: Mark<A, C>[], current: C[], same: Same<A, C>, asAdd: (row: C) => A,
 ): Staged<A, C> {
