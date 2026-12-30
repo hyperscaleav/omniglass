@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
@@ -22,9 +23,9 @@ type outpostRig struct {
 	epAID, epBID string
 }
 
-func newOutpostRig(t *testing.T) *outpostRig {
+func newOutpostRig(t *testing.T, opts ...api.Option) *outpostRig {
 	t.Helper()
-	f := newViewsFixture(t)
+	f := newViewsFixture(t, opts...)
 	all := scope.Set{All: true}
 	conn, err := pgx.Connect(f.ctx, f.dsn)
 	if err != nil {

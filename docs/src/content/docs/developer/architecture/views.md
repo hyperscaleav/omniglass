@@ -68,6 +68,15 @@ caller's scope, which the stream cannot tell apart) does not refuse the watch: t
 names it in one `gone` event after the opening `mark`, and keeps every other topic and binding live.
 The reader refetches what shows the topic once, its route answers why, and stops following it.
 
+A value that is read again and has not changed stores nothing and moves no topic, only the time it was
+last observed. A watch that shows that time names the topic in `observed` too (`component:<ref>` or
+`system:<ref>`, each also in `topics`, so it takes no topic of its own)
+([ADR-4433](/developer/architecture/decisions/adr-4433/)). The server then says `observed`, naming the
+topic, when one of its values is read again, at most once each 30 seconds a topic. It carries no value
+and no time; the reader reads again the route it already reads. An `observed` event has no id and does
+not resume: one that is missed only leaves an age older than it is until the next read of the value.
+The word reaches every server over the bus, and each keeps only what its own open streams follow.
+
 The tail holds the newest 4,096 commits or 64 MiB of rows, and nothing older than two minutes, whichever
 is least, so a burst cannot grow it without bound and a quiet hour does not fill it. The two minutes are the
 resume window:

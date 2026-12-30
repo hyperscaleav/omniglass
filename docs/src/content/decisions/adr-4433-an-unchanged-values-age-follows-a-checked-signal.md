@@ -1,0 +1,25 @@
+---
+title: "An unchanged value's age follows a signal that it was read again"
+date: 2026-12-30
+status: Accepted
+summary: "A watch may name topics in observed. The server then says, at most once each 30 s a topic, that a value there was read again, with no value and no time, and the page reads its route again. The signal crosses servers on the bus. Chosen over carrying the times, which would need the stream to repeat the read's series choice and redaction."
+refs: [4433, 2731, 3091]
+---
+
+- **Date:** 2026-12-30 | **Status:** Accepted | **Pages:** [views](/developer/architecture/views/), [API](/developer/architecture/api/), [UI](/developer/architecture/ui/)
+- **Decision:** `/views:watch` takes `observed`, a subset of its component and system topics. It sends
+  `observed` events: a topic, no value and no time. The page reads again what shows the age. At most
+  one event each 30 seconds a topic, whatever was read in between. The event has no id and is not
+  replayed. The server that lands a reading publishes its owners on the bus, and every server keeps only
+  those one of its open streams follows.
+- **Context:** A property that does not change stores no sample and moves no topic. Its last observed
+  time still moves ([ADR-3091](/developer/architecture/decisions/adr-3091/)), so an open page showed an
+  age that grew while collection was checking the value. The console may not read on a timer
+  ([ADR-2731](/developer/architecture/decisions/adr-2731/)).
+- **Alternative: carry the times in the event.** It would save the read. It was not taken. The time a
+  row shows belongs to the series the read picked among several observers, and a value another component
+  reported has its source hidden from a reader who may not see that component. The stream would have to
+  repeat both rules. The read already has them, so authorization and redaction stay in one place.
+- **Cost:** A component or system page that shows ages reads up to three routes a followed owner each
+  30 seconds while its values are being checked. A batch that stores a time pays one publish on the
+  bus, whether or not anyone follows.

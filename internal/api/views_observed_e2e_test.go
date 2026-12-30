@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"testing"
 	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/api"
 )
 
 // checksQuery is a watch query following topics, and the check times of some.
@@ -79,4 +81,28 @@ func TestViewsWatchRefusesACheckTimeOfNoTopic(t *testing.T) {
 	if w.status != http.StatusUnprocessableEntity {
 		t.Fatalf("observed naming no topic answered %d, want 422", w.status)
 	}
+}
+
+// A person whose location grant moves while the page is open stops hearing of
+// what they no longer see: the stream ends at its next heartbeat, and the
+// reconnect drops the topic.
+func TestViewsWatchStopsCheckTimesWhenTheGrantMoves(t *testing.T) {
+	t.Parallel()
+	r := newOutpostRig(t, api.WithViewWatchLimits(0, 0, 200*time.Millisecond))
+	var locA, locB string
+	if err := r.conn.QueryRow(r.ctx, `select (select id::text from location where name = 'loc-a'), (select id::text from location where name = 'loc-b')`).Scan(&locA, &locB); err != nil {
+		t.Fatal(err)
+	}
+	one := setupScopedViewer(t, r.ctx, r.dsn, "moving", "viewer", "location", locA)
+	q := checksQuery("component:codec-a", "component:codec-a")
+	w := r.openWatchQuery(t, one, q, "")
+	w.until(t, "the opening mark", func(ev sseEvent) bool { return ev.Event == "mark" })
+	if _, err := r.conn.Exec(r.ctx, `update user_grant set scope_id = $1 where scope_id = $2`, locB, locA); err != nil {
+		t.Fatalf("move the grant: %v", err)
+	}
+	w.ends(t, "its grants changed", 5*time.Second)
+	again := r.openWatchQuery(t, one, q, "")
+	again.until(t, "the topic named gone", func(ev sseEvent) bool { return ev.Event == "gone" })
+	r.verdict(t, r.codecA, r.epA, "up")
+	again.quiet(t, "a check of a component now outside the location", time.Second, func(ev sseEvent) bool { return ev.Event == "observed" })
 }
