@@ -165,6 +165,35 @@ tabs, the last one chosen being remembered for the session.
   the tab shows what the simulator does count, its hits and last hit. Terminal sessions on a line protocol
   are also not built yet ([#2525](https://github.com/hyperscaleav/omniglass/issues/2525)).
 
+## Start a meeting
+
+In a lab, rooms hold meetings on their own during their working day. To have one now, open the drawer of any
+simulated component in the room. Under **Meeting**, type how many **People** and **Minutes**, choose **Booked** or
+**Walk-in**, and press **Start**. Within a minute the simulated room fills: its people counter counts, its
+video bar joins the call and the meeting platform shows the room in use. The console follows as each value is next
+collected, in a minute or two.
+
+While it runs, the section shows its people, its type and when it ends. Type a number under **Change to** and press **Set people** to
+change how many are in the room, or press **End meeting** to empty it. The room's devices then take a few minutes to go
+idle, as after any meeting.
+
+A **Booked** meeting is on the booking service. A **Walk-in** is not, so use one to show a room in use that nobody
+booked.
+
+You may also end a meeting the lab holds on its own, but not change its people. The section shows only for a
+component in a room that holds meetings. You need `simulation:update` for every simulated component in the room, since
+they all act the meeting out; with less, you see the meeting and no controls.
+
+```sh
+omniglass component meeting start hq-mr86-1-video-bar-1 --attendees 6 --minutes 30
+omniglass component meeting set hq-mr86-1-video-bar-1 --attendees 2
+omniglass component meeting get hq-mr86-1-video-bar-1
+omniglass component meeting end hq-mr86-1-video-bar-1
+```
+
+How the calendar and these meetings fit together is under
+[the lab calendar](/concepts/collection/simulation/#meetings-started-by-hand).
+
 ## Who can break it
 
 An operator breaks the simulated components their role covers: all of them for an operator of the whole fleet,

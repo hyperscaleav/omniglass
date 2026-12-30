@@ -237,6 +237,7 @@ var IdentityShapes = map[string]TableIdentity{
 	"lab_mark": {Shape: ShapeIDOnly},
 	// One row per impaired simulated component, keyed by that component's uuid.
 	"sim_impairment":                    {Shape: ShapeIDOnly},
+	"sim_meeting":                       {Shape: ShapeIDOnly, Reason: "a meeting started by hand in a simulated room, reached through a component in the room; nothing addresses it by name"},
 	"component_event_rule_state":        {Shape: ShapeIDOnly, Reason: "a rule's pending streak, keyed by rule, component and instance; nothing addresses it by name"},
 	"component_event_rule_live":         {Shape: ShapeIDOnly, Reason: "when a rule last judged a sample, keyed by the rule's uuid; nothing addresses it by name"},
 	"evaluation_partition_pass":         {Shape: ShapeIDOnly, Reason: "when a holder last passed a partition, keyed by the partition number; nothing addresses it by name"},

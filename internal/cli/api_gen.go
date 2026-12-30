@@ -3254,6 +3254,105 @@ func generatedCommands() []*cobra.Command {
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			parent := &cobra.Command{
+				Use:   "meeting",
+				Short: "Commands for the meeting resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "end <name>",
+						Short:   "End the meeting in a simulated component's room",
+						Long:    "Ends the meeting running now in the simulated room the component is in, one a person started or one of the lab's own calendar: everyone leaves, and every simulated component goes idle as it does after any meeting. The meeting stays on the lab calendar as one that ended now. Audited. No meeting running is a 409. Gated by simulation:update, which must reach every simulated component in the room, since they all act the meeting out: a component outside the caller's component:read is a non-disclosing 404, and a room with one they may not change is a 403. A component in no simulated room that holds meetings is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.\n\nArguments:\n  <name>  The simulated component's name, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass component meeting end <name>",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/components/%s/simulation/meeting", pathSegment(args[0]))
+							return runAPICommand(cmd, "DELETE", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "get <name>",
+						Short:   "Get the meeting in a simulated component's room",
+						Long:    "The meeting running now in the simulated room the component is in, whether the lab's own calendar holds it or a person started it (by_hand). room is false for a component in no room that holds meetings, and on a server that is not a lab. Gated by simulation:read, which must reach the component: one outside the caller's component:read is a non-disclosing 404, and one it can open without simulation:read covering it is a 403.\n\nArguments:\n  <name>  The simulated component's name, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass component meeting get <name>",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/components/%s/simulation/meeting", pathSegment(args[0]))
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fAttendees int
+					cmd := &cobra.Command{
+						Use:     "set <name>",
+						Short:   "Set how many people are in a simulated room's meeting",
+						Long:    "Sets how many people are in the meeting a person started in the simulated room the component is in, while it runs. Audited. No such meeting is a 409, a meeting of the lab's own calendar included: end that one and start another. Gated by simulation:update, which must reach every simulated component in the room, since they all act the meeting out: a component outside the caller's component:read is a non-disclosing 404, and a room with one they may not change is a 403. A component in no simulated room that holds meetings is a 409.\n\nArguments:\n  <name>  A simulated component in the room: its name, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass component meeting set <name> --attendees <int>",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/components/%s/simulation/meeting", pathSegment(args[0]))
+							body := map[string]any{}
+							if cmd.Flags().Changed("attendees") {
+								body["attendees"] = fAttendees
+							}
+							return runAPICommand(cmd, "PATCH", path, body)
+						},
+					}
+					cmd.Flags().IntVar(&fAttendees, "attendees", 0, "How many people are in the room")
+					_ = cmd.MarkFlagRequired("attendees")
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fAttendees int
+					var fMinutes int
+					var fOrigin string
+					cmd := &cobra.Command{
+						Use:     "start <name>",
+						Short:   "Start a meeting in a simulated component's room",
+						Long:    "Starts a meeting now in the simulated room the component is in: people come in, and every simulated component in the room, the meeting platform and, for a booked one, the booking service act it out from their simulator's next pull. It ends by itself after minutes, or when it is ended. Meetings the lab's calendar would begin while it runs are not held. Audited. A meeting with people in it already running is a 409 that says so: end it first. Gated by simulation:update, which must reach every simulated component in the room, since they all act the meeting out: a component outside the caller's component:read is a non-disclosing 404, and a room with one they may not change is a 403. A component in no simulated room that holds meetings is a 409.\n\nArguments:\n  <name>  A simulated component in the room: its name, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass component meeting start <name> --attendees <int>",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/components/%s/simulation/meeting", pathSegment(args[0]))
+							body := map[string]any{}
+							if cmd.Flags().Changed("attendees") {
+								body["attendees"] = fAttendees
+							}
+							if cmd.Flags().Changed("minutes") {
+								body["minutes"] = fMinutes
+							}
+							if cmd.Flags().Changed("origin") {
+								body["origin"] = fOrigin
+							}
+							return runAPICommand(cmd, "POST", path, body)
+						},
+					}
+					cmd.Flags().IntVar(&fAttendees, "attendees", 0, "How many people are in the room")
+					_ = cmd.MarkFlagRequired("attendees")
+					cmd.Flags().IntVar(&fMinutes, "minutes", 0, "How long it runs unless it is ended first")
+					cmd.Flags().StringVar(&fOrigin, "origin", "", "booked shows on the booking service too; walk-in is people using the room with no booking")
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
 				Use:   "membership",
 				Short: "Commands for the membership resource",
 			}
@@ -6059,7 +6158,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list",
 						Short:   "What the lab's simulator intends in a window",
-						Long:    "The lab calendar (#2757) for a window: the meetings and scripted problems every simulated room acts out, the ground truth to lay beside what Omniglass detected. Derived from the lab's scenario and seed (the same calendar the simulator computes), never stored or learned from collected data. Lab only: a server that is not a lab answers 404. Gated by simulation:read; entries are limited to rooms whose system is in the caller's system read scope. The window is at most 31 days; a wider one is a 422. site, building, room and system narrow it further.",
+						Long:    "The lab calendar (#2757) for a window: the meetings and scripted problems every simulated room acts out, the ground truth to lay beside what Omniglass detected. Derived from the lab's scenario and seed (the same calendar the simulator computes), with the meetings people started by hand laid over it, never learned from collected data. Lab only: a server that is not a lab answers 404. Gated by simulation:read; entries are limited to rooms whose system is in the caller's system read scope. The window is at most 31 days; a wider one is a 422. site, building, room and system narrow it further.",
 						Example: "  omniglass lab calendar list",
 						Args:    pathArgs(0),
 						RunE: func(cmd *cobra.Command, args []string) error {

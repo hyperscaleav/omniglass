@@ -97,6 +97,8 @@ type options struct {
 	guestBurst, guestSessions int
 	// labCalendar is what GET /lab/calendar reads (#2770); nil is an empty one.
 	labCalendar LabCalendarSource
+	// labClockOffset is how far ahead of real time the simulated world runs.
+	labClockOffset time.Duration
 	// reportEvery is the server's own collection report window (#1369),
 	// overriding the platform's: a test's. Zero reads the platform's.
 	reportEvery time.Duration
@@ -539,6 +541,7 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	registerSimSystemRoutes(api, a, gw, o.simHub, adm)
 	registerImpairmentRoutes(api, a, gw)
 	registerLabCalendarRoutes(api, a, gw, o.labCalendar)
+	registerSimMeetingRoutes(api, a, gw, o.labCalendar, o.labClockOffset)
 	registerEventTypeRoutes(api, a, gw)
 	registerSeverityLevelRoutes(api, a, gw)
 	registerScheduleRoutes(api, a, gw)

@@ -2,7 +2,7 @@
 title: "The lab calendar is derived, not stored, and a scripted source feeds it problems"
 date: 2026-11-26
 status: Accepted
-summary: "A lab's meetings are one calendar every simulated room acts out, a pure function of the scenario's calendar block, a seed and a window, so every simulator and the server compute the same one with nothing stored or shipped; services that span rooms read it by room key; a scripted problem source joins it on the same clock as a second entry kind."
+summary: "A lab's meetings are one calendar every simulated room acts out, a pure function of the scenario's calendar block, a seed and a window, so every simulator and the server compute the same one; only the meetings people start by hand are stored; services that span rooms read it by room key; a scripted problem source joins it on the same clock as a second entry kind."
 refs: [2757, 2764, 2769, 2773, 2797, 2798, 4301]
 ---
 
@@ -125,3 +125,12 @@ refs: [2757, 2764, 2769, 2773, 2797, 2798, 4301]
   derived and every process still computes the same one: the zone is an input, like the seed. A run's zone
   travels to the seed in a variable rather than a flag, so an older image still starts. The speed tests always
   ask for UTC, so their baselines hold. A real location's zone is a separate setting (#3676).
+- **Amended (#4301): a meeting started by hand is stored, and laid over the calendar.** A teacher needs a meeting
+  now, and nothing derived can know that. So the calendar stays derived, and the few meetings people start are rows
+  (`sim_meeting`: a room as the world names it, an origin, a head count, a start and an end) that the server hands
+  each simulator with its device list. Both lay them over the same calendar with one function
+  (`Calendar.WithHandMeetings`), so a room, a service and `GET /lab/calendar` still agree. They are stored, not
+  held in memory, so a restart of the server or a simulator does not empty a room mid-lesson, and every one has an
+  end, so a forgotten one cannot run for days. A generated meeting running at the start of one is cut there, and one
+  that would begin during it is dropped whole, so nothing resumes afterwards. A row of no length ends the calendar's own meeting.
+  Changing a room's meeting needs `simulation:update` for every component in the room, since all of them act it out.
