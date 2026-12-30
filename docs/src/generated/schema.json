@@ -8025,6 +8025,11 @@
       "name": "inputs_print",
       "type": "text",
       "nullable": true
+     },
+     {
+      "name": "removed",
+      "type": "jsonb",
+      "nullable": true
      }
     ],
     "checks": [
@@ -11306,6 +11311,11 @@
       "name": "inputs_print",
       "type": "text",
       "nullable": true
+     },
+     {
+      "name": "removed",
+      "type": "jsonb",
+      "nullable": true
      }
     ],
     "checks": [
@@ -11706,6 +11716,11 @@
       "name": "fire_event_id",
       "type": "bigint",
       "nullable": true
+     },
+     {
+      "name": "kept_at",
+      "type": "timestamp with time zone",
+      "nullable": true
      }
     ]
    },
@@ -11942,6 +11957,83 @@
       "name": "outpost_loss",
       "type": "jsonb",
       "nullable": true
+     }
+    ]
+   },
+   "value_lost": {
+    "columns": [
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "owner_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "metric_type_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "metric_type.id"
+     },
+     {
+      "name": "property_type_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "property_type.id"
+     },
+     {
+      "name": "type_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "instance",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text",
+      "pk": true
+     },
+     {
+      "name": "said_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+     },
+     {
+      "name": "lost_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "'infinity'::timestamp with time zone"
+     },
+     {
+      "name": "ended_through",
+      "type": "timestamp with time zone",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "value_lost_owner_arc_check",
+      "expr": "CHECK ((num_nonnulls(component_id, system_id) = 1))"
+     },
+     {
+      "name": "value_lost_type_arc_check",
+      "expr": "CHECK ((num_nonnulls(metric_type_id, property_type_id) = 1))"
      }
     ]
    }

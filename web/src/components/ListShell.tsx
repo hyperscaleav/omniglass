@@ -2,7 +2,9 @@ import { type Accessor, Show, createEffect, createMemo, createSignal } from "sol
 import type { JSX } from "@solidjs/web";
 import FilterBar from "./FilterBar";
 import Button from "./Button";
+import { unread } from "../lib/unread";
 import { buildPredicate, type Chip, type FilterKey } from "../lib/predicate";
+import { revalidated } from "../lib/read";
 import { describeError, fmtCount } from "../lib/format";
 
 // ListShell is the chrome every list surface shares, body-agnostic: the FilterBar
@@ -64,12 +66,14 @@ export default function ListShell<T>(props: {
   // A new filter starts the list from its first page again.
   createEffect(() => [chips(), draft()] as const, () => { setShown(props.pageSize ?? Infinity); }, { defer: true });
   const filtered = createMemo(() => (props.pageSize ? matched().slice(0, shown()) : matched()));
-  const count = () => (props.counted && chips().length > 0 ? { shown: matched().length, total: props.rows.length } : undefined);
+  const count = () => (props.counted && chips().length > 0 && !unread(props.error, props.rows.length) ? { shown: matched().length, total: props.rows.length } : undefined);
   return (
     <div class={["og-stack flex flex-col", { "h-full min-h-0": props.fill }]}>
       <Show when={props.error}>
         <div role="alert" class="alert alert-error alert-soft text-sm">
-          <span>{props.errorLabel ? `${props.errorLabel}: ` : ""}{describeError(props.error)}</span>
+          <span class="flex-1">{props.errorLabel ? `${props.errorLabel}: ` : ""}{describeError(props.error)}</span>
+          {/* Every read again: the shell is not told which one this was. */}
+          <Button reads size="xs" onClick={() => void revalidated()}>Retry</Button>
         </div>
       </Show>
       <Show when={props.missing}>

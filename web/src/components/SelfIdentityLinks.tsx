@@ -5,6 +5,7 @@ import Button from "./Button";
 import IdentityLinksList from "./IdentityLinksList";
 import { useMyIdentityLinks, useUnlinkSelf, startSelfLink, type IdentityLink } from "../lib/identityLinks";
 import { ssoErrorMessage } from "../lib/ssoErrors";
+import LoadFailed from "./LoadFailed";
 
 // SelfIdentityLinks is the profile's single sign-on card (#2362): the
 // identities at the identity provider you sign in through, linking your own
@@ -74,7 +75,10 @@ export default function SelfIdentityLinks() {
           <Show when={callbackError()}>
             <div role="alert" class="alert alert-error alert-soft text-sm"><span>{callbackError()}</span></div>
           </Show>
-          <IdentityLinksList links={links.data ?? []} onUnlink={(l) => ask(l)} emptyLabel="Not linked: you sign in with your password." />
+          <Show when={links.error}>
+            <LoadFailed what="your identity links" error={links.error} retrying={links.isFetching} onRetry={() => links.refetch()} />
+          </Show>
+          <IdentityLinksList links={links.data ?? []} failed={links.error} loading={links.isPending} onUnlink={(l) => ask(l)} emptyLabel="Not linked: you sign in with your password." />
           <Show when={pending()}>
             <div class="flex flex-col gap-2 rounded-box border border-base-300 bg-base-100 p-3">
               <label class="eyebrow block" for="sso-confirm-pw">

@@ -2043,6 +2043,7 @@ func approveCostPath(name, kind string) querycost.Path {
 			"from property_observed o join service_record r":    own,
 			"delete from unmatched_record where":                own,
 			"delete from service_record_field":                  own,
+			"delete from value_lost":                            own,
 			"insert into audit_log":                             own,
 			"begin":                                             own,
 			"commit":                                            own,
@@ -3574,6 +3575,247 @@ func TestQueryCostOfReadingAComponentsCalculatedValues(t *testing.T) {
 			}
 		},
 	})
+}
+
+// twoRecordsEach is items components, or systems, that two records of one
+// service are each about. Both records have said twenty states and counts, and
+// the second is the newest. bind gives them their rules before the last ones land.
+func twoRecordsEach(t testing.TB, db *querycost.DB, kind string, items int, bind func(*storage.PG)) (*storage.PG, []string) {
+	t.Helper()
+	ctx := context.Background()
+	gw := db.Gateway(t)
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	db.Exec(t, `insert into component (name, product_id) values ('ucc', (select id from product where name = 'generic-service'))`)
+	if kind == rules.OwnerComponent {
+		db.Exec(t, `insert into component (name, product_id) select 'thing-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+	} else {
+		db.Exec(t, `insert into system (name) select 'thing-' || n from generate_series(1, $1::int) n`, items)
+	}
+	db.Exec(t, `insert into manages_relationship (upstream_component_id, key_id, value, upstream_instance, downstream_`+kind+`_id, by, created_at)
+		select u.id, (select id from property_type where name = 'ucc-room-id'), x.name || '-' || r, x.name || '-' || r, x.id, 'seed', now() - interval '1 day'
+		from `+kind+` x cross join (select id from component where name = 'ucc') u cross join generate_series(1, 2) r where x.name like 'thing-%'`)
+	var service string
+	if err := db.Conn.QueryRow(ctx, `select id::text from component where name = 'ucc'`).Scan(&service); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().UTC().Add(-time.Minute)
+	land := func(round int) {
+		keys := make([]storage.IdentityKey, 0, 2*items)
+		for n := range items {
+			for r := range 2 {
+				keys = append(keys, storage.IdentityKey{Key: "ucc-room-id", Value: fmt.Sprintf("thing-%d-%d", n+1, r+1)})
+			}
+		}
+		res, err := gw.ResolveRecordOwners(ctx, map[string][]storage.IdentityKey{service: keys})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := &storage.FannedRows{Writer: storage.FanoutWriter(service)}
+		for i, k := range keys {
+			o, ref := res[service].Owners[k], recordOf(res[service], k)
+			ts := at.Add(time.Duration(2*round+i%2) * time.Second)
+			f.Relationships = append(f.Relationships, o.RelationshipID)
+			f.Metrics = append(f.Metrics, storage.MetricSampleWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "participant-count", Value: float64(round), TS: ts, Source: "ucc/push", Record: ref})
+			f.Properties = append(f.Properties, storage.PropertySampleWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "call-state", Value: fmt.Sprintf("s%d", round), TS: ts, Source: "ucc/push", Record: ref})
+		}
+		if _, err := gw.LandBatch(ctx, storage.IngestBatch{BatchID: fmt.Sprintf("two-records-%d", round), Writer: storage.PushWriter(), Fanned: f, PushedBy: service}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for round := range 19 {
+		land(round)
+	}
+	bind(gw)
+	land(19)
+	db.Exec(t, `analyze`)
+	rows, err := db.Conn.Query(ctx, `select id::text from `+kind+` where name like 'thing-%' order by id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return gw, ids
+}
+
+// Calculated values are worked out from what a service's records say: one from
+// a property and one from a metric, on each component. Each read asks whether
+// the link a value came through still stands (#4369).
+func TestQueryCostOfWorkingOutValuesFromRecords(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name:         "work out two values from a service's records on each of many components",
+		Items:        200, // one round: the evaluator serves more in rounds of this size
+		LogEveryPlan: true,
+		LocksPerItem: "a round holds the state of each component it works out until it commits",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			all := scope.Set{All: true}
+			gw, _ := twoRecordsEach(t, db, rules.OwnerComponent, items, func(gw *storage.PG) {
+				for _, r := range []struct{ name, in, reduce string }{{"in-call", "call-state", `any(x, # == "s19") ? 1.0 : 0.0`}, {"most", "participant-count", "max(x)"}} {
+					if _, err := gw.CreateMetricType(ctx, "", storage.MetricTypeSpec{Name: r.name, DataType: "float"}); err != nil {
+						t.Fatal(err)
+					}
+					if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: all, Name: r.name, OwnerKind: rules.OwnerComponent,
+						Inputs: []rules.CalcInput{{Alias: "x", Key: r.in}}, Reduce: rules.CalcReduce{Expr: r.reduce}, OutputKey: r.name}, all); err != nil {
+						t.Fatal(err)
+					}
+					if err := gw.BindCalcRuleEverywhere(ctx, rules.OwnerComponent, r.name); err != nil {
+						t.Fatal(err)
+					}
+				}
+			})
+			ev, err := gw.Evaluator("production")
+			if err != nil {
+				t.Fatal(err)
+			}
+			// A pass stops at its time budget, so a slow machine needs more than one.
+			return func() error {
+				for {
+					d, err := ev.CalcTick(ctx)
+					if err != nil || d.Served == 0 {
+						return err
+					}
+				}
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var n int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from component_calc_rule_state where value in ('1', '19')`).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n != 2*items {
+				t.Errorf("%d values worked out, want %d", n, 2*items)
+			}
+		},
+	})
+}
+
+// Once the links end, each component lost what the rules read. What each has left is
+// read for a round in one statement an input, however many lost one (#4369). A value
+// that is over has the rules look again behind the round, so many owners at a time
+// (lookAgain). That is not counted here: how much of it falls among the rounds is
+// down to how fast the machine is.
+func TestQueryCostOfWorkingOutValuesBehindEndedLinks(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name:         "work out two values on each of many components whose links ended",
+		Items:        200,
+		LogEveryPlan: true,
+		LocksPerItem: "a round holds the state of each component it works out until it commits",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			all := scope.Set{All: true}
+			gw, _ := twoRecordsEach(t, db, rules.OwnerComponent, items, func(gw *storage.PG) {
+				for _, r := range []struct{ name, in, reduce string }{{"in-call", "call-state", `any(x, # == "s19") ? 1.0 : 0.0`}, {"most", "participant-count", "max(x)"}} {
+					if _, err := gw.CreateMetricType(ctx, "", storage.MetricTypeSpec{Name: r.name, DataType: "float"}); err != nil {
+						t.Fatal(err)
+					}
+					if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: all, Name: r.name, OwnerKind: rules.OwnerComponent,
+						Inputs: []rules.CalcInput{{Alias: "x", Key: r.in}}, Reduce: rules.CalcReduce{Expr: r.reduce}, OutputKey: r.name}, all); err != nil {
+						t.Fatal(err)
+					}
+					if err := gw.BindCalcRuleEverywhere(ctx, rules.OwnerComponent, r.name); err != nil {
+						t.Fatal(err)
+					}
+				}
+			})
+			ev, err := gw.Evaluator("production")
+			if err != nil {
+				t.Fatal(err)
+			}
+			tick := func() error {
+				for {
+					d, err := ev.CalcTick(ctx)
+					if err != nil || d.Served == 0 {
+						return err
+					}
+				}
+			}
+			if err := tick(); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into value_lost (component_id, metric_type_id, property_type_id, said_at, lost_at)
+				select c.id, m.id, p.id, now(), now() from component c cross join (values ('participant-count', null), (null, 'call-state')) k (m, p)
+				left join metric_type m on m.name = k.m left join property_type p on p.name = k.p
+				where exists (select 1 from manages_relationship r where r.downstream_component_id = c.id)`)
+			db.Exec(t, `update manages_relationship set ended_at = now()`)
+			db.Exec(t, `insert into component_calc_rule_pending (rule_id, component_id, eval_key) select rule_id, component_id, '' from component_calc_rule_state on conflict do nothing`)
+			db.Exec(t, `analyze`)
+			storage.ExportHoldRecordValues(gw)
+			return tick
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var n int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from component_calc_rule_state where value is null`).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n != 2*items {
+				t.Errorf("%d values are over, want %d", n, 2*items)
+			}
+		},
+	})
+}
+
+// A system rule reads a property and a metric that a service's records say of
+// each system, and asks whether the link each came through still stands (#4369).
+func TestQueryCostOfEvaluatingSystemRulesOnRecords(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name:         "evaluate a system rule on what a service's records say of each of many systems",
+		Items:        500,
+		LogEveryPlan: true,
+		LocksPerItem: "an evaluation holds the lock of each system it evaluates until it commits",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			all := scope.Set{All: true}
+			gw, ids := twoRecordsEach(t, db, rules.OwnerSystem, items, func(gw *storage.PG) {
+				if _, err := gw.CreateSystemEventRule(ctx, "", storage.SystemEventRuleSpec{Name: "busy", FireCriteria: ptrStr(`system["call-state"] == "none" && system["participant-count"] > 50`),
+					Severity: ptrStr("warning"), FireEventType: ptrStr("rule-fired"), BindPlatform: true,
+					ComponentRead: all, SystemRead: all, SystemUpdate: all, VariableRead: all}, all); err != nil {
+					t.Fatal(err)
+				}
+			})
+			return func() error { return gw.ExportEvaluateSystemBatch(ctx, ids, time.Now()) }
+		},
+	})
+}
+
+// A record left a long history behind on a system when its link ended, and
+// nothing else says what it did (#4369). Each evaluation looks past all of it,
+// and must check no link for a row of it.
+func TestQueryCostOfASystemRuleBehindAnEndedLink(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name:         "evaluate a system rule on a system whose only record left a long history",
+		Items:        2000,
+		LogEveryPlan: true,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			all := scope.Set{All: true}
+			gw, ids := twoRecordsEach(t, db, rules.OwnerSystem, 1, func(gw *storage.PG) {
+				if _, err := gw.CreateSystemEventRule(ctx, "", storage.SystemEventRuleSpec{Name: "busy", FireCriteria: ptrStr(`system["call-state"] == "none"`),
+					Severity: ptrStr("warning"), FireEventType: ptrStr("rule-fired"), BindPlatform: true,
+					ComponentRead: all, SystemRead: all, SystemUpdate: all, VariableRead: all}, all); err != nil {
+					t.Fatal(err)
+				}
+			})
+			db.Exec(t, `insert into property (ts, owner_kind, system_id, record_id, property_type_id, instance, value, provenance, source, upstream_component_id)
+				select p.ts - n * interval '1 minute', p.owner_kind, p.system_id, p.record_id, p.property_type_id, p.instance, to_jsonb('old-' || n), p.provenance, p.source, p.upstream_component_id
+				from (select * from property where system_id = $2::uuid and value = '"s19"' order by ts desc limit 1) p, generate_series(1, $1::int) n`, items, ids[0])
+			db.Exec(t, `update manages_relationship set ended_at = now()`)
+			db.Exec(t, `analyze`)
+			return func() error { return gw.ExportEvaluateSystemBatch(ctx, ids, time.Now()) }
+		},
+	})
+	for _, c := range r.Large.Costs {
+		if strings.Contains(c.SQL, "property_type_in_effect()") && strings.Contains(c.SQL, "n.upstream_component_id") {
+			t.Logf("reads %d rows at %d of history and %d at %d\n%s", r.Small.Costs[c.SQL].Read, r.Small.Items, c.Read, r.Large.Items, c.Plan)
+		}
+	}
 }
 
 // Many inner systems raise an alarm in one tick, each inside a system at another

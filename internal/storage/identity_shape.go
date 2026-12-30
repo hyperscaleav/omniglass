@@ -262,6 +262,7 @@ var IdentityShapes = map[string]TableIdentity{
 	"system_calc_rule_input":            {Shape: ShapeIDOnly, Reason: "one input of a system calc rule, keyed by rule and position; its alias is an expression's binding, not an address"},
 	"system_calc_rule_binding":          {Shape: ShapeIDOnly, Reason: "where a system calc rule computes, with its overrides (#3256); keyed by rule and point"},
 	"system_calc_rule_variable_read":    {Shape: ShapeIDOnly, Reason: "a variable a system calc rule or an overriding binding reads (#3256), derived from the reduce at save; what a variable write marks again, never named"},
+	"value_lost":                        {Shape: ShapeIDOnly, Reason: "a type an owner lost its last value of with a link (#4369), keyed by owner and type; the evaluators' record, never named"},
 	"calc_fold_dirty":                   {Shape: ShapeIDOnly, Reason: "a closed hour of an owner's key that changed after a fold kept it (#3103), keyed by owner, type and hour; the folds' invalidation, never named"},
 	"endpoint_live":                     {Shape: ShapeIDOnly, Reason: "when an endpoint last delivered a batch, keyed by the endpoint's uuid; nothing addresses it by name"},
 	"component_push_live":               {Shape: ShapeIDOnly, Reason: "when a component last pushed a batch that landed (#3633), keyed by the component's uuid; nothing addresses it by name"},

@@ -340,3 +340,36 @@ describe("a Create token closed while it is out", () => {
     expect(screen.queryByText("secret-value")).toBeNull();
   });
 });
+
+describe("Profile, before its access reads answer (#4398)", () => {
+  const never = () => new Promise<never>(() => {});
+
+  it("does not say there are no sessions, tokens or links", async () => {
+    await mount(false, undefined, {
+      "/auth/me/sessions": never,
+      "/auth/me/identity-links": never,
+      "/auth/status": { owner_exists: true, sso_providers: ["corp"] },
+    });
+    const says = () => document.body.textContent ?? "";
+    await waitFor(() => expect(says()).toContain("Single sign-on"));
+    expect(says()).not.toContain("No active sessions");
+    expect(says()).not.toContain("No API tokens");
+    expect(says()).not.toContain("Not linked");
+  });
+});
+
+describe("Profile, when the sessions read fails (#4398)", () => {
+  it("says why on the tokens card too, and Retry reads it again", async () => {
+    const down = () => reply({ status: 500, title: "Internal Server Error", detail: "the database is down" }, 500);
+    const { server } = await mount(false, undefined, { "/auth/me/sessions": down });
+    const says = () => document.body.textContent ?? "";
+    expect(says()).toContain("Could not load your tokens: the database is down");
+    server.set("/auth/me/sessions", { sessions: [] });
+    const retries = screen.getAllByRole("button", { name: "Retry" });
+    expect(retries).toHaveLength(2);
+    fireEvent.click(retries[1]);
+    await server.settle();
+    expect(says()).toContain("No API tokens.");
+    expect(says()).not.toContain("Could not load");
+  });
+});

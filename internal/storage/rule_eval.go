@@ -793,10 +793,10 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 			select distinct on (%[6]s, s.upstream_component_id) s.source, n.value, %[6]s as observer, s.upstream_component_id
 			from metric_series s cross join lateral (%[4]s) n
 			where s.owner_id = %[1]s and s.owner_kind = 'component' and s.metric_type_id = %[2]s and s.instance = %[3]s
-			  and (s.provenance <> 'observed' or %[7]s = any(%[8]s) or %[5]s)
+			  and (s.provenance <> 'observed' or %[7]s = any(%[8]s) or %[5]s) and %[9]s
 			order by %[6]s, s.upstream_component_id, n.ts desc, n.id desc) o`, component, typeID, instance, metricNewestSQL("s.id", days),
 			observerLiveSQL("s.instance", "s.source", "s.upstream_component_id", "s.record_id", "n.ts", "'component'", component, transports, key, native),
-			sourceKeySQL("s.source", "s.upstream_component_id"), key, native)
+			sourceKeySQL("s.source", "s.upstream_component_id"), key, native, notOverSQL("s.upstream_component_id", "s.owner_id", "s.metric_type_id", "n.ts"))
 	}
 	key := `(select k.name from property_type k where k.id = ` + typeID + `)`
 	return observerWalkSQL(component, typeID, instance) + fmt.Sprintf(`
@@ -830,10 +830,10 @@ func observerWalkSQL(component, typeID, instance string) string {
 // unobservedNewestSQL is a property series' newest row when that is not an
 // observed one.
 func unobservedNewestSQL(component, typeID, instance string) string {
-	return fmt.Sprintf(`select t.source, t.value, t.source as observer, null::uuid as upstream_component_id from (select x.source, x.value #>> '{}' as value, x.provenance from property x
+	return fmt.Sprintf(`select t.source, t.value, t.source as observer, null::uuid as upstream_component_id from (select x.source, x.value #>> '{}' as value, x.provenance, x.ts from property x
 				where x.component_id = %[1]s and x.property_type_id = %[2]s and x.instance = %[3]s
 				order by x.ts desc, x.id desc limit 1) t
-			where t.provenance <> 'observed'`, component, typeID, instance)
+			where t.provenance <> 'observed' and %[4]s`, component, typeID, instance, notOverSQL("null::uuid", component, typeID, "t.ts"))
 }
 
 // propertyNewestSQL is seriesNewestSQL on the property lane for one series
@@ -939,13 +939,14 @@ func newestSamplesOn(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, compo
 	q := fmt.Sprintf(`select distinct on (x.component_id, x.instance, x.observer, x.upstream_component_id)
 			x.component_id, x.instance, x.source, x.observer, x.value, coalesce(x.upstream_component_id::text, '') from (
 			select distinct on (s.component_id, s.instance, %[5]s, s.upstream_component_id, s.record_id) s.component_id::text as component_id, s.instance, s.source,
-				%[5]s as observer, %[1]s as value, s.provenance, s.upstream_component_id, s.record_id, s.ts, s.id
+				%[5]s as observer, %[1]s as value, s.provenance, s.upstream_component_id, s.record_id, s.ts, s.id, s.%[4]s_id as type_id
 			from %[2]s s join `+catalogRows(typeTable, "")+` t on t.id = s.%[4]s_id
 			where t.name = $1 and s.component_id is not null and ($2::uuid is null or s.component_id = $2::uuid)
 			order by s.component_id, s.instance, %[5]s, s.upstream_component_id, s.record_id, s.ts desc, s.id desc) x
-		where (x.provenance <> 'observed' or $1 = any(%[6]s) or %[7]s)
+		where (x.provenance <> 'observed' or $1 = any(%[6]s) or %[7]s) and %[8]s
 		order by x.component_id, x.instance, x.observer, x.upstream_component_id, x.ts desc, x.id desc`, value, table, typeTable, typeTable, observer, native,
-		observerLiveSQL("x.instance", "x.source", "x.upstream_component_id", "x.record_id", "x.ts", "'component'", "x.component_id::uuid", transports, "$1", native))
+		observerLiveSQL("x.instance", "x.source", "x.upstream_component_id", "x.record_id", "x.ts", "'component'", "x.component_id::uuid", transports, "$1", native),
+		notOverSQL("x.upstream_component_id", "x.component_id::uuid", "x.type_id", "x.ts"))
 	if lane == rules.LaneMetric {
 		// Each component series' newest sample, one probe a series rather
 		// than a read of the key's history.
@@ -953,6 +954,7 @@ func newestSamplesOn(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, compo
 			from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 			cross join lateral (` + metricNewestSQL("s.id", days) + `) n
 			where t.name = $1 and s.owner_kind = 'component' and ($2::uuid is null or s.owner_id = $2::uuid) and ` + live("s.owner_id") + `
+				and ` + notOverSQL("s.upstream_component_id", "s.owner_id", "s.metric_type_id", "n.ts") + `
 			order by s.owner_id, s.instance, ` + observer + `, s.upstream_component_id, n.ts desc, n.id desc`
 	}
 	args := []any{key, nullIfEmpty(componentID)}

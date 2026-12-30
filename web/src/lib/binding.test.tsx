@@ -3,6 +3,7 @@ import { renderHook } from "../testing/render";
 import { ViewHub, bindingKey, createViewBinding, foldMetricBuckets, laterCursor, sseParser, type ViewBinding, type ViewTail } from "./binding";
 import type { ChartBucket } from "./chart";
 import { FakeStream } from "../testing/view_stream";
+import { marked } from "../testing/server";
 
 const metric = (keys: string[]): ViewBinding => ({ primitive: "metric", kind: "component", refs: ["server"], keys, window_seconds: 3600, step_seconds: 60 });
 
@@ -218,7 +219,7 @@ describe("createViewBinding", () => {
       runs.push(await req.json());
       const cursor = cursors[runs.length - 1];
       const result = { cursor, covered_from: "", from: "", to: "", entities: [], metric: [] };
-      return new Response(JSON.stringify({ cursor, now: "", results: [result] }), { status: 200, headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify(marked({ cursor, now: "", results: [result] })), { status: 200, headers: { "content-type": "application/json" } });
     });
     const opened: FakeStream[] = [];
     const hub = new ViewHub({

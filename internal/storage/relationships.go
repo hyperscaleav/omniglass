@@ -629,6 +629,9 @@ func insertRecordRelationship(ctx context.Context, tx pgx.Tx, t relationship.Typ
 			return "", ErrRelationshipCycle
 		}
 	}
+	if err := lockLostValues(ctx, tx, downID); err != nil {
+		return "", err
+	}
 	start := spec.start
 	if start.IsZero() {
 		if start, err = linkStart(ctx, tx, t.Name, upID, keyID, spec.Value, downID); err != nil {
@@ -674,6 +677,9 @@ func insertRecordRelationship(ctx context.Context, tx pgx.Tx, t relationship.Typ
 	}
 	// What it sent since the link starts is about its subject now.
 	if err := giveSubject(ctx, tx, subjectWindow{record: record, kind: spec.DownstreamKind, id: downID, start: start, until: endOfTime}); err != nil {
+		return "", err
+	}
+	if err := foundAgain(ctx, tx, downID, record); err != nil {
 		return "", err
 	}
 	return id, nil
@@ -798,6 +804,9 @@ func (p *PG) endLockedRelationship(ctx context.Context, tx pgx.Tx, actorID strin
 	if before.EndedAt != nil {
 		return ErrRelationshipEnded
 	}
+	if err := lockLostValues(ctx, tx, before.DownstreamID); err != nil {
+		return err
+	}
 	if err := p.payDueStreaks(ctx, tx, before); err != nil {
 		return err
 	}
@@ -816,6 +825,9 @@ func (p *PG) endLockedRelationship(ctx context.Context, tx pgx.Tx, actorID strin
 		return err
 	}
 	if err := endMoves(ctx, tx, record, *after.EndedAt); err != nil {
+		return err
+	}
+	if err := p.noteLost(ctx, tx, before.DownstreamKind, []string{before.DownstreamID}, before.UpstreamID, record); err != nil {
 		return err
 	}
 	if err := noteRules(ctx, tx, record, before.DownstreamKind, before.DownstreamID); err != nil {
