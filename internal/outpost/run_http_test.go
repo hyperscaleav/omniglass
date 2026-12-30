@@ -114,9 +114,9 @@ func newHTTPStack(t *testing.T, outpostName string, shape func(*fleetShape), pic
 		t.Fatal(err)
 	}
 	t.Cleanup(srv.Shutdown)
-	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL()), api.WithOutpostRunner(srv)))
+	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL()), api.WithBusCA(srv.CACert()), api.WithOutpostRunner(srv)))
 	t.Cleanup(apiSrv.Close)
-	s := &httpStack{gateStack: &gateStack{t: t, ctx: ctx, gw: gw, all: all, apiURL: apiSrv.URL, token: token, panels: map[string]*sim.Component{}},
+	s := &httpStack{gateStack: &gateStack{t: t, ctx: ctx, gw: gw, all: all, apiURL: apiSrv.URL, token: enrollment(t, token, srv), panels: map[string]*sim.Component{}},
 		dsn: dsn, devices: map[string]*sim.Component{}, ips: ips, engine: engine, snaps: snaps}
 	for _, d := range engine.Components() {
 		s.devices[d.ComponentID] = d

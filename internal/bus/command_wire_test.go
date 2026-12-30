@@ -11,6 +11,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/auth"
 	"github.com/hyperscaleav/omniglass/internal/bus"
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
@@ -158,7 +159,7 @@ func TestCommandWireActuates(t *testing.T) {
 
 	// Outpost A pulls its queue, actuates the device, reports the outcome:
 	// exactly what the run loop does, hand-rolled so each stage asserts.
-	ncA, err := nats.Connect(url,
+	ncA, err := nats.Connect(url, busca.Trust(srv.CACert()),
 		nats.UserInfo("outpost-a", tokenA),
 		nats.CustomInboxPrefix(collection.InboxPrefix("outpost-a")),
 	)
@@ -263,7 +264,7 @@ func TestCommandWireActuates(t *testing.T) {
 
 	// Isolation: outpost B cannot pull outpost A's queue; the request dies inside
 	// the denied publish, never reaching the responder.
-	ncB, err := nats.Connect(url,
+	ncB, err := nats.Connect(url, busca.Trust(srv.CACert()),
 		nats.UserInfo("outpost-b", tokenB),
 		nats.CustomInboxPrefix(collection.InboxPrefix("outpost-b")),
 	)

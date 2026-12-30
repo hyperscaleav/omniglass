@@ -104,11 +104,11 @@ func TestDriverFixReachesTheNextPoll(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer srv.Shutdown()
-	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL())))
+	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL()), api.WithBusCA(srv.CACert())))
 	defer apiSrv.Close()
 	runOnce := func() {
 		t.Helper()
-		if _, err := outpost.Run(ctx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-f", Token: token, Once: true}); err != nil {
+		if _, err := outpost.Run(ctx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-f", Token: enrollment(t, token, srv), Once: true}); err != nil {
 			t.Fatalf("outpost run: %v", err)
 		}
 	}
@@ -223,14 +223,14 @@ func TestOutpostHonorsThePollSchedule(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer srv.Shutdown()
-	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL())))
+	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL()), api.WithBusCA(srv.CACert())))
 	defer apiSrv.Close()
 
 	line := &countingLine{}
 	runCtx, stop := context.WithCancel(ctx)
 	ran := make(chan error, 1)
 	go func() {
-		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-s2", Token: token,
+		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-s2", Token: enrollment(t, token, srv),
 			HeartbeatEvery: 50 * time.Millisecond, ProbeEvery: 50 * time.Millisecond, Line: line})
 		ran <- err
 	}()

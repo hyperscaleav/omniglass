@@ -41,7 +41,7 @@ func TestAnOutpostOnAnotherReleaseIsRefused(t *testing.T) {
 		t.Fatalf("start bus: %v", err)
 	}
 	defer srv.Shutdown()
-	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL())))
+	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL()), api.WithBusCA(srv.CACert())))
 	defer apiSrv.Close()
 
 	says := func(name, version string) func() bool {
@@ -54,13 +54,13 @@ func TestAnOutpostOnAnotherReleaseIsRefused(t *testing.T) {
 		}
 	}
 
-	if _, err := outpost.Run(ctx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-same", Token: sameToken,
+	if _, err := outpost.Run(ctx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-same", Token: enrollment(t, sameToken, srv),
 		Version: "v0.2.0", Once: true}); err != nil {
 		t.Fatalf("the same release: %v", err)
 	}
 	pollUntil(t, 10*time.Second, "the outpost's release", says("edge-same", "v0.2.0"))
 
-	_, err = outpost.Run(ctx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-other", Token: otherToken,
+	_, err = outpost.Run(ctx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-other", Token: enrollment(t, otherToken, srv),
 		Version: "v0.1.0", Once: true})
 	if !errors.Is(err, collection.ErrWorklistRefused) || !strings.Contains(err.Error(), "update the outpost to v0.2.0") {
 		t.Fatalf("another release = %v, want a refusal saying what to upgrade to", err)
@@ -69,7 +69,7 @@ func TestAnOutpostOnAnotherReleaseIsRefused(t *testing.T) {
 	runCtx, stop := context.WithCancel(ctx)
 	ran := make(chan error, 1)
 	go func() {
-		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-other", Token: otherToken,
+		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-other", Token: enrollment(t, otherToken, srv),
 			Version: "v0.1.0", HeartbeatEvery: 100 * time.Millisecond})
 		ran <- err
 	}()

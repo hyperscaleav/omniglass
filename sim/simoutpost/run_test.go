@@ -142,13 +142,13 @@ func TestRunServesTheOutpostsComponentsAndFollowsChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer busSrv.Shutdown()
-	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(busSrv.ClientURL())))
+	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(busSrv.ClientURL()), api.WithBusCA(busSrv.CACert())))
 	defer apiSrv.Close()
 
 	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() {
-		done <- Run(runCtx, Config{ServerURL: apiSrv.URL, Name: "edge-s", Token: "sim-secret",
+		done <- Run(runCtx, Config{ServerURL: apiSrv.URL, Name: "edge-s", Token: enrollment(t, "sim-secret", busSrv),
 			PortOffset: runPortShift, Poll: 200 * time.Millisecond, FlushEvery: 100 * time.Millisecond})
 	}()
 	defer func() {
