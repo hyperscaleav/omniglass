@@ -174,14 +174,17 @@ instance is judged on that instance, whichever endpoint observes it, so one swit
 endpoint settles on the instance another endpoint reads. Only a live instance counts: a command
 on a table row a complete read no longer sees is issued, but the row's last reading settles
 nothing, so past its window it times out saying which instance is missing and since when (or
-when it ended). A command given no
+when it ended), or fails at once, saying the same, when the component refuses it. A command given no
 instance is judged on what the endpoint that carries it (the one it went out over, or the one it is
 queued for) observes of the component's own value, and one no endpoint can carry on every live
 observation of its target, settling when any of them agrees
 ([which observation](/concepts/telemetry/commands/#settlement-the-settlement-is-computed-the-outcome-is-recorded)). The command row also
-records a terminal **status**, `issued` until it is stamped `settled`, `failed` (the device
-reported a different value, or its reply said no), or `timed-out` (the window expired with
-nothing observed), with `settled_at` as the terminal moment. A fire-and-forget command has no
+records a terminal **status**, `issued` until it is stamped `settled`, `failed` (the run failed, the
+device reported a different value, or its reply said no), or `timed-out` (the window expired with
+nothing observed), with `settled_at` as the terminal moment. A run that failed (a refused
+connection, say) fails the command at once, even when the value already matches. A command whose
+answer was lost may have run, so what is observed still decides it, unless it settles from its reply
+or sets nothing. A fire-and-forget command has no
 value to observe, so its outpost's execution report decides it: `settled` when the outpost carried it
 out, `failed` when the execution failed (or its binding could not render), and `timed-out` when
 no report arrives within its ten minute delivery window, the reason saying where it stopped. Which evidence settles a command is

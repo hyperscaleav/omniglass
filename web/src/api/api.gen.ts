@@ -551,13 +551,13 @@ export type FleetAboveBody = {
 };
 
 export type AlarmRelationshipBody = {
-  /** The upstream component's uuid */
+  /** The uuid of the component at the other end */
   id: string;
   /** What an operator reads for it; absent when it has no label, and the name stands in */
   label?: string;
   /** Its current name */
   name: string;
-  /** The port of the upstream component the connection comes from; absent when it is not known */
+  /** The port the connection comes from, on the component depended on; absent when it is not known */
   port?: string;
   /** What the connection between them carries, a protocol of the connection catalog */
   protocol: string;
@@ -572,7 +572,7 @@ export type AlarmCauseBody = {
   component_id?: string;
   /** That component's current label; absent when it has none */
   component_label?: string;
-  /** The relationship it went through, from this alarm's component to the one it depends on there: the cause's own component, or one on the way to it that has no alarm. Absent when the caller may not read that component (component:read) */
+  /** The relationship it went through, from this alarm's component to the one at its other end: the cause's own component, or one on the way to it that has no alarm. For a rule on side downstream, that is the component plugged into this alarm's port. Absent when the caller may not read that component (component:read) */
   relationship?: AlarmRelationshipBody;
   /** The correlation rule that linked the two alarms, by name; absent once that rule is deleted */
   rule?: string;
@@ -718,7 +718,7 @@ export type AlarmBody = {
 };
 
 /**
- * The first thing that did not fit, checked in this order. off: the rule is switched off. event: the alarm is about another event. relationship: nothing its component depends on is joined by such a connection. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is evaluated again
+ * The first thing that did not fit, checked in this order. off: the rule is switched off. event: the alarm is about another event. relationship: no such connection joins its component to another on the side the rule names. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. caused: the alarm there has no cause of its own, or its cause is a power feed that failed while another feed of its component shows no outage. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is evaluated again
  */
 export type CorrelationVerdictBodyFailed = typeof CorrelationVerdictBodyFailed[keyof typeof CorrelationVerdictBodyFailed];
 
@@ -729,6 +729,7 @@ export const CorrelationVerdictBodyFailed = {
   relationship: 'relationship',
   related_event: 'related_event',
   alarm_effect: 'alarm_effect',
+  caused: 'caused',
   same_port: 'same_port',
   time_limit: 'time_limit',
   loop: 'loop',
@@ -737,7 +738,7 @@ export const CorrelationVerdictBodyFailed = {
 export type CorrelationVerdictBody = {
   /** The related alarm the rule found there; absent when it found none */
   alarm_id?: string;
-  /** The first thing that did not fit, checked in this order. off: the rule is switched off. event: the alarm is about another event. relationship: nothing its component depends on is joined by such a connection. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is evaluated again */
+  /** The first thing that did not fit, checked in this order. off: the rule is switched off. event: the alarm is about another event. relationship: no such connection joins its component to another on the side the rule names. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. caused: the alarm there has no cause of its own, or its cause is a power feed that failed while another feed of its component shows no outage. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is evaluated again */
   failed?: CorrelationVerdictBodyFailed;
   /** The relationship the rule came closest along; absent when it found none */
   relationship?: AlarmRelationshipBody;
@@ -761,7 +762,7 @@ export type AlarmCorrelationOutputBody = {
   /** The root it is grouped under, as the alarm's own read names it */
   root_alarm?: AlarmRootBody;
   /**
-     * Why it is not grouped: each correlation rule, by name, and the first thing that did not fit. Judged now, from the components the caller may read alone. Empty for a caused alarm and for a cleared one
+     * Why it is not grouped: each correlation rule, by name, and the first thing that did not fit. Evaluated now, from the components the caller may read alone. Empty for a caused alarm and for a cleared one
      * @nullable
      */
   rules: CorrelationVerdictBody[] | null;
@@ -3967,6 +3968,8 @@ export type CorrelationEventBody = {
 export type CorrelationRelatedBody = {
   /** What the related event's alarm does to its component: outage or degraded, as its severity level says; absent for either */
   alarm_effect?: string;
+  /** That the related event's alarm must itself have a cause, and one that is not the alarm being explained. Side downstream needs it and side upstream refuses it */
+  caused?: boolean;
   /** The property or metric the related event's rule reads */
   sample_key?: string;
 };
@@ -3977,9 +3980,9 @@ export type CorrelationRelationshipBody = {
      * @nullable
      */
   protocols: string[] | null;
-  /** Whether the related event must be about the very port the connection comes from. Never true when either port is not known */
+  /** Whether the alarm on the component depended on must be about the very port the connection comes from: the related event's on side upstream, the event's on side downstream. It never fits when either port is not known */
   same_port?: boolean;
-  /** Where the related event's component is from the event's: upstream, the component the event's depends on */
+  /** Where the related event's component is from the event's: upstream, a component the event's depends on, or downstream, a component that depends on it. Downstream needs related_event.caused and same_port */
   side: string;
 };
 
@@ -22907,7 +22910,7 @@ export const getCreateCorrelationRuleUrl = () => {
 }
 
 /**
- * Adds a rule that says one event, on a component another depends on, caused the other's. When both events opened alarms the two are grouped, and people are told about the root alone. It is off until enabled. An unknown value or protocol, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform. rule:create counts only from a grant over the whole install.
+ * Adds a rule that says one event caused another, on a component joined to its own by a connection. When both events opened alarms the two are grouped, and people are told about the root alone. It is off until enabled. An unknown value or protocol, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform. rule:create counts only from a grant over the whole install.
  * @summary Create a correlation rule
  */
 export const createCorrelationRule = async (createCorrelationRuleInputBody: NonReadonly<CreateCorrelationRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createCorrelationRuleResponse> => {
@@ -38617,8 +38620,8 @@ export const getListVariablesUrl = () => {
 }
 
 /**
- * Lists every variable. Requires an all-scope read. Gated by variable:read.
- * @summary List variables (admin directory)
+ * Lists the variables whose owner is in the caller's variable read scope, the way the secrets list does: a location, system or component grant reaches the variables set on that tier at and below it, and a platform variable shows only to a read over everything. A row never names an owner the caller may not read (its tier's read scope). Gated by variable:read.
+ * @summary List variables
  */
 export const listVariables = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listVariablesResponse> => {
 

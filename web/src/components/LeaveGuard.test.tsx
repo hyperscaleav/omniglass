@@ -320,15 +320,15 @@ describe("a Configure save left before its end", () => {
   it("says part was saved when a later request is refused", async () => {
     let answer!: (r: Response) => void;
     const wait = new Promise<Response>((r) => (answer = r));
-    await mount({ "PATCH /systems/{name}": () => ({ id }), "POST /systems/{name}:rename": () => wait });
+    await mount({ "POST /systems/{name}:rename": () => ({ id }), "PATCH /systems/{name}": () => wait });
     await edit();
     typeLabel();
-    type(document.querySelector<HTMLInputElement>("input.font-data")!, "taken-name");
+    type(document.querySelector<HTMLInputElement>("input.font-data")!, "new-name");
     fireEvent.click(button("Save"));
     await waitFor(() => expect(button("Cancel")).toBeDisabled());
     toElsewhere();
     await waitFor(() => expect(screen.getByTestId("elsewhere")).toBeTruthy());
-    answer(reply({ status: 409, detail: "name taken" }, 409));
+    answer(reply({ status: 409, detail: "label taken" }, 409));
     await waitFor(() => expect(titles()).toEqual([PARTLY]));
   });
 

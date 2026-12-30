@@ -161,7 +161,7 @@ func TestExecuteDeliveryFailsFastOnAGatedEndpoint(t *testing.T) {
 	m.reconcile([]collection.TaskSpec{withFingerprint(collection.TaskSpec{ID: "r1", Transport: "tcp", EndpointID: "ep-1", EndpointName: "tcp",
 		EndpointParams: json.RawMessage(`{"target":"10.0.0.5:23"}`), Spec: json.RawMessage(`{}`)}, "fp-1", "responsive host-key fp-1")})
 	throwaway := &lineRecorder{}
-	_, out := executeDelivery(t.Context(), &collection.Runner{Line: throwaway}, collection.CommandDelivery{
+	_, out, _ := executeDelivery(t.Context(), &collection.Runner{Line: throwaway}, collection.CommandDelivery{
 		ID: 1, Transport: "tcp", Target: "10.0.0.5:23", EndpointID: "ep-1", Line: "SET INPUT hdmi2"}, m)
 	if !strings.Contains(out, "host-key") || len(throwaway.sent) != 0 {
 		t.Fatalf("outcome %q, sent %v: want the gate's refusal and no dial", out, throwaway.sent)

@@ -63,7 +63,7 @@ func (p *PG) ExportEdgeScans(ctx context.Context, component, port, endpoint, col
 			if err != nil {
 				return err
 			}
-			return markMovedRoots(ctx, tx, set, []string{alarmID})
+			return markMovedRoots(ctx, tx, set, []string{alarmID}, true)
 		},
 		"the hold on a port's link": func(tx pgx.Tx) error {
 			_, err := portHeld(ctx, tx, EventRule{Name: "scan"}, component, port, time.Now())

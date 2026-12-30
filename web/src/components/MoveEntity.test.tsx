@@ -26,7 +26,7 @@ const member = (system_id: string, primary: boolean): Member => ({ component: "d
 function mount(extra: Partial<Parameters<typeof MoveEntity>[0]> = {}) {
   const onMoved = vi.fn();
   serve({ "/systems/{name}/slots": async (req) => ({ slots: await systemSlots(req.params.name) }) });
-  render(() => <MoveEntity kind="component" id="c1" places={places} parents={[{ value: "p1", label: "Rack 1" }]} onMoved={onMoved} {...extra} />);
+  render(() => <MoveEntity kind="component" id="c1" places={places} parents={[{ value: "p1", label: "Rack 1" }]} onMoved={onMoved} onPartial={onMoved} {...extra} />);
   return { onMoved };
 }
 const openPanel = () => fireEvent.click(screen.getByRole("button", { name: "Move to..." }));
@@ -95,7 +95,7 @@ describe("MoveEntity", () => {
       { op: "setPrimary", system: "sys-b" },
       { op: "unassign", system: "sys-a", slot: "dsp" },
       { op: "remove", system: "sys-a" },
-    ]);
+    ], expect.any(Function));
     expect(moveComponent).not.toHaveBeenCalled();
   });
 
