@@ -80,6 +80,17 @@ const passOver = () => {
   for (const el of document.querySelectorAll<HTMLElement>("select, input, [role=combobox], [data-field-target]")) fireEvent.focusIn(el);
 };
 
+// Every other request has been sent and answered: the calls have stopped
+// growing. Those answers are immediate, unlike the held one.
+const restAnswered = async (server: ReturnType<typeof serve>) => {
+  for (let quiet = 0, seen = -1; quiet < 5; ) {
+    await new Promise((r) => setTimeout(r, 0));
+    flush();
+    quiet = server.calls.length === seen && seen > 0 ? quiet + 1 : 0;
+    seen = server.calls.length;
+  }
+};
+
 const lists: Record<ConfigureKind, string[]> = {
   component: ["/components", "/systems", "/locations", "/components/{name}/memberships", "/products"],
   system: ["/systems", "/locations", "/standards", "/system-types"],
@@ -91,9 +102,10 @@ describe("a page opened from an edit link (#4377)", () => {
     for (const list of lists[kind]) {
       it(`${kind}: ${list} arrives late, and leaving asks nothing`, async () => {
         const { server, release } = open(kind, list);
-        // Everything else has answered: the row's own list is what edit waits for.
-        await new Promise((r) => setTimeout(r, 20));
-        flush();
+        // The form opens without any list but its own, so wait for it: the held
+        // one must arrive after. Without its own, wait for all the others.
+        if (list === lists[kind][0]) await restAnswered(server);
+        else await editing();
         expect(anyUnsaved()).toBe(false);
         passOver();
         release();
