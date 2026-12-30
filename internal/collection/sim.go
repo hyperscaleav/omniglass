@@ -159,6 +159,27 @@ type SimlistReply struct {
 	// Pushers is what an operator has broken on the services the request
 	// named, by component name; a healthy one is left out.
 	Pushers map[string]SimImpairment `json:"pushers,omitempty"`
+	// Meetings is the meetings people started by hand (#4301), in every
+	// simulated room, within SimMeetingWindow.
+	Meetings []SimMeeting `json:"meetings,omitempty"`
+}
+
+// SimMeetingWindow is how far back a simulator is handed the meetings people
+// started: past the furthest a simulated component reads its room's calendar (the
+// last meeting, 8 days), so none it has cut comes back in what they read.
+const SimMeetingWindow = 9 * 24 * time.Hour
+
+// SimMeeting is a meeting a person started in a simulated room, on the
+// simulated world's clock: the room as the world names it, how the meeting came
+// to be (booked or walk-in), who is in it and when it runs.
+type SimMeeting struct {
+	Site      string    `json:"site"`
+	Building  string    `json:"building"`
+	Room      string    `json:"room"`
+	Origin    string    `json:"origin"`
+	Attendees int       `json:"attendees"`
+	Start     time.Time `json:"start"`
+	End       time.Time `json:"end"`
 }
 
 // simProtocols are the protocols a simulated device reports a hit by: the

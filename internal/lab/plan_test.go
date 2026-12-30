@@ -1380,8 +1380,8 @@ func TestPlanScaleLabGivesEachSiteOutpostItsWorldFile(t *testing.T) {
 	}
 }
 
-// A lab told to offset the simulator's clock (#2800) hands each site outpost
-// the offset, and a lab not told hands it none, so the simulated world runs on
+// A lab told to offset the simulator's clock (#2800) hands each site outpost and
+// the server, which starts meetings on that clock (#4301), the offset, and a lab not told hands it none, so the simulated world runs on
 // real time as it did.
 func TestPlanScaleLabGivesEachSiteOutpostTheClockOffset(t *testing.T) {
 	o := scaleOptions()
@@ -1391,19 +1391,19 @@ func TestPlanScaleLabGivesEachSiteOutpostTheClockOffset(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := simoutpost.ClockOffsetEnv + "=36h5m0s"
-	for _, n := range s.Outposts {
+	for _, n := range append(slices.Clone(s.Outposts), s.Server) {
 		if !slices.Contains(n.Env, want) {
-			t.Errorf("outpost %s env %v lacks %s", n.Name, n.Env, want)
+			t.Errorf("%s env %v lacks %s", n.Name, n.Env, want)
 		}
 	}
 	plain, err := Plan(scaleOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, n := range plain.Outposts {
+	for _, n := range append(slices.Clone(plain.Outposts), plain.Server) {
 		for _, e := range n.Env {
 			if strings.HasPrefix(e, simoutpost.ClockOffsetEnv+"=") {
-				t.Errorf("outpost %s is told an offset it was not asked for: %s", n.Name, e)
+				t.Errorf("%s is told an offset it was not asked for: %s", n.Name, e)
 			}
 		}
 	}

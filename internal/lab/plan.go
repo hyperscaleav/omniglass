@@ -917,6 +917,10 @@ func Plan(o Options) (Spec, error) {
 	if o.Presentation != "" {
 		spec.Server.Cmd = append(spec.Server.Cmd, "--presentation", o.Presentation)
 	}
+	// The server starts and ends meetings on the clock the simulators keep (#4301).
+	if o.SimClockOffset != 0 {
+		spec.Server.Env = append(spec.Server.Env, simoutpost.ClockOffsetEnv+"="+o.SimClockOffset.String())
+	}
 	// The seed writes the lab's omnibot recording (#2121), a scale lab's
 	// too (#2298), and the server plays it when no live model is configured.
 	spec.Server.Env = append(spec.Server.Env, "OMNIGLASS_OMNIBOT_REPLAY="+OmnibotReplayPath)

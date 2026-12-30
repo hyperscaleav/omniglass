@@ -763,6 +763,12 @@
       "labelled": false
     },
     {
+      "table": "sim_meeting",
+      "shape": "id only",
+      "reason": "a meeting started by hand in a simulated room, reached through a component in the room; nothing addresses it by name",
+      "labelled": false
+    },
+    {
       "table": "slot_choice",
       "shape": "key-bearing",
       "proved_elsewhere": "seeded only, no create path on the gateway",
