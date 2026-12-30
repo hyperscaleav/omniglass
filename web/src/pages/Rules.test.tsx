@@ -1825,7 +1825,7 @@ describe("a rule's preview and what was typed (#4459)", () => {
       await server.settle();
       const section = within(box).getByRole("region", { name: "Preview" });
       const press = () => fireEvent.click(within(section).getByRole("button", { name: "Preview" }));
-      const answer = () => h.answer(new Response(JSON.stringify(answered()), { status: 200, headers: { "Content-Type": "application/json" } }));
+      const answer = () => h.answer(reply(answered()));
       return { server, section, press, answer };
     }
 
@@ -1893,7 +1893,7 @@ describe("a rule's preview and what was typed (#4459)", () => {
     fireEvent.click(within(section).getByRole("button", { name: "Preview" }));
     fireEvent.input(screen.getByDisplayValue("40"), { target: { value: "41" } });
     flush();
-    read.answer(new Response(JSON.stringify({ event_rules: [reach, hot] }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    read.answer(reply({ event_rules: [reach, hot] }));
     await server.settle();
     expect(within(section).queryByTestId("preview-result")).toBeNull();
     expect(within(section).queryByText("The rule changed while the preview ran. Press Preview again.")).toBeNull();
@@ -1926,7 +1926,7 @@ describe("a rule's preview and what was typed (#4459)", () => {
     const section = within(await blade()).getByRole("region", { name: "Preview" });
     const button = () => within(section).getByRole("button", { name: "Preview" }) as HTMLButtonElement;
     expect(button().disabled).toBe(true);
-    h.answer(new Response(JSON.stringify({ bind_points: [], bindings: [] }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    h.answer(reply({ bind_points: [], bindings: [] }));
     await waitFor(() => expect(button().disabled).toBe(false));
     fireEvent.click(button());
     await within(section).findByTestId("preview-result");

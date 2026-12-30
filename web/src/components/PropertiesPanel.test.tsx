@@ -558,7 +558,7 @@ describe("a typed back value whose save is refused (#4404)", () => {
       const server = serve({
         "/auth/me": owner,
         "/components/{name}/properties": () => ({ component: "disp-1", properties: rows }),
-        "PUT /components/{name}/properties/{property}": () => (refuse ? new Response(JSON.stringify({ status: 422, detail: "refused" }), { status: 422, headers: { "Content-Type": "application/json" } }) : {}),
+        "PUT /components/{name}/properties/{property}": () => (refuse ? reply({ detail: "refused" }, 422) : {}),
       });
       const r = render(() => <PropertiesPanel component="disp-1" edit={edit} />);
       await server.settle();
@@ -598,7 +598,7 @@ describe("leaving the edit while a property save reads first (#4404)", () => {
       "/components/{name}/properties": () => {
         const body = { component: "disp-1", properties: rows };
         if (!held) return body;
-        return new Promise<Response>((r) => (answer = () => r(new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } }))));
+        return new Promise<Response>((r) => (answer = () => r(reply(body))));
       },
       "PUT /components/{name}/properties/{property}": {},
     });

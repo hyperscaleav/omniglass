@@ -194,7 +194,7 @@ describe("Event rules page, system tier", () => {
     const section = within(await blade()).getByRole("region", { name: "Preview" });
     const button = () => within(section).getByRole("button", { name: "Preview" }) as HTMLButtonElement;
     expect(button().disabled).toBe(true);
-    h.answer(new Response(JSON.stringify({ bind_points: [], bindings: [] }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    h.answer(reply({ bind_points: [], bindings: [] }));
     await waitFor(() => expect(button().disabled).toBe(false));
   });
 

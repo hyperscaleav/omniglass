@@ -1,3 +1,4 @@
+import { reply } from "./server";
 import { afterEach, beforeEach } from "vitest";
 import { saveWait } from "../lib/leave_guard";
 import { clearToasts, toasts } from "../lib/toast";
@@ -38,8 +39,8 @@ export function heldEnd(accepted: () => unknown) {
       asked = true;
       const how = await wait;
       if (how === "lost") throw new TypeError("Failed to fetch");
-      if (how === "refused") return new Response(JSON.stringify({ title: "Unprocessable", status: 422, detail: "refused" }), { status: 422, headers: { "Content-Type": "application/json" } });
-      return new Response(JSON.stringify(accepted()), { status: 200, headers: { "Content-Type": "application/json" } });
+      if (how === "refused") return reply({ title: "Unprocessable", detail: "refused" }, 422);
+      return reply(accepted());
     },
   };
 }
