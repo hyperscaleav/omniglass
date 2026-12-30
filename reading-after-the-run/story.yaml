@@ -1,0 +1,34 @@
+title: An old reading no longer marks a command done
+description: A switch port already has its power on. Told to turn on again, the command is done only after a reading taken once it ran. With the switch unplugged, the old reading still says on, and the command does not read as done.
+setup:
+  - until: { get: '/components/hq-divisible-conference-1-network-switch-1/ports', contains: '"ge2"', timeout: 280000 }
+steps:
+  - goto: /components/hq-divisible-conference-1-network-switch-1
+    caption: A network switch. Port ge2 already has its power on.
+  - cli:
+      run: >-
+        omniglass component command issue hq-divisible-conference-1-network-switch-1 --command-type set-port-poe --params '{"port":"ge2","state":"on"}' --wait | grep -E '"(status|reason|executed_at|settled_at)"'
+      shows: '"settled"'
+    caption: Tell it to turn on again. It ran first, then a new reading marked it done.
+  - cli:
+      run: >-
+        omniglass component impairment set hq-divisible-conference-1-network-switch-1 --unplugged | grep unplugged
+      shows: 'true'
+    caption: Now unplug the switch.
+  - cli:
+      run: >-
+        omniglass component port list hq-divisible-conference-1-network-switch-1 | grep -A60 '"ge2"' | grep -m1 -A4 '"poe-state"' | grep -E 'key|value'
+      shows: '"on"'
+    caption: The last reading of port ge2 still says on.
+  - cli:
+      run: >-
+        omniglass component command issue hq-divisible-conference-1-network-switch-1 --command-type set-port-poe --params '{"port":"ge2","state":"on"}' --wait | grep -E '"(status|reason|settled_by)"'
+      shows: '"failed"'
+    caption: Send the same command. The old reading matches, but it does not count.
+  - cli:
+      run: >-
+        omniglass component command list hq-divisible-conference-1-network-switch-1 | grep -E '"(command_type|status)"'
+      shows: '"settled"'
+    caption: One done, one failed. A match alone is not proof.
+    poster: true
+    hold: 2000
