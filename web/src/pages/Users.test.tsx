@@ -49,6 +49,7 @@ async function mount(opts: { list?: User[]; archived?: User[]; me?: Me; over?: T
   const state: State = { list, archived, known: [...list, ...archived], purged: false };
   const server = (current = serve({
     "/auth/me": opts.me ?? me,
+    "/auth/status": { bootstrapped: true, lab: false, guest_enabled: false, sso_providers: ["default"] },
     "/users": (req: Req) => ({ users: req.query.get("include_archived") === "true" ? state.archived : state.list }),
     "/users/{id}": (req: Req) => state.known.find((u) => u.id === req.params.id) ?? reply({ title: "not found" }, 404),
     "/users/{id}/identity-links": (req: Req) => ({ links: req.params.id === uuidFor("u-alice") ? aliceLinks : [] }),

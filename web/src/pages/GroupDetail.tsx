@@ -24,6 +24,7 @@ import { useGrantScopes } from "../lib/grant_scope";
 import { firstParam } from "../lib/drawer_address";
 import { type ScopeKind, usersQuery, rolesQuery, userName, kindLabel } from "../lib/users";
 import { useMe, can } from "../lib/auth";
+import { useAuthStatus } from "../lib/authStatus";
 import { describeError } from "../lib/format";
 import LoadFailed from "../components/LoadFailed";
 import { confirmDelete } from "../lib/confirm";
@@ -59,6 +60,11 @@ export function GroupDetail(props: { id: string }) {
   const users = useRead(usersQuery, () => canManage() && ([] as const));
   const mappings = useRead(groupMappingsQuery, () => [props.id]);
 
+  // A new mapping takes the configured provider, so with none the server
+  // refuses it (#4477). A status not read says nothing, and the add stays.
+  const authStatus = useAuthStatus();
+  const noSSO = () => authStatus.data?.sso_providers?.length === 0;
+
   const editing = () => edit.editing();
   const canDrillMembers = () => blades.stack()[0]?.kind === "group";
 
@@ -88,6 +94,8 @@ export function GroupDetail(props: { id: string }) {
   const unsure = createUnsure<Unknown>();
   createEffect(() => edit.editing(), (isEditing) => {
     if (isEditing) {
+      // Sign-on may have been set up since the console read it.
+      authStatus.refetch();
       unsure.clear();
       opened = { label: group.data?.label ?? "", description: group.data?.description ?? "" };
       setLabel(opened.label);
@@ -331,7 +339,8 @@ export function GroupDetail(props: { id: string }) {
           failed={mappings.data ? undefined : mappings.error}
           loading={mappings.isPending}
           onRemove={editing() ? (item) => removeMapping(item) : undefined}
-          add={editing() ? { placeholder: "A groups claim value, e.g. av-support", onAdd: addMapping, canAdd: true } : undefined}
+          add={editing() ? { placeholder: "A groups claim value, e.g. av-support", onAdd: addMapping, canAdd: !noSSO() } : undefined}
+          hint={editing() && noSSO() ? "Single sign-on is not set up, so no provider group can be added." : undefined}
         />
         <p class="text-xs text-faint">
           A person who signs in with single sign-on joins this group when their provider's groups claim carries one of these
