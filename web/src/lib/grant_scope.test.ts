@@ -31,8 +31,8 @@ describe("scopeNodes", () => {
 
   it("orders locations by their type, as the location picker does", () => {
     const types = [
-      { id: "t1", name: "site", allowed_parent_types: [] },
-      { id: "t2", name: "annex", allowed_parent_types: ["site"] },
+      { id: uuidFor("site"), name: "site", allowed_parent_types: [] },
+      { id: uuidFor("annex"), name: "annex", allowed_parent_types: ["site"] },
     ];
     const locations = [row("alpha", { location_type: "annex" }), row("zulu", { location_type: "site" })];
     expect(shape(scopeNodes("location", rows({ locations, types })))).toEqual(["zulu", "alpha"]);
