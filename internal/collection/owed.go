@@ -1,6 +1,7 @@
 package collection
 
 import (
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -42,6 +43,9 @@ type heldAnswer struct {
 func (o *owedAnswers) add(reply *driver.Reply, until time.Time) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	// A silent component sends no line for take to prune on.
+	now := time.Now()
+	o.owed = slices.DeleteFunc(o.owed, func(a owedAnswer) bool { return now.After(a.until) })
 	o.owed = append(o.owed, owedAnswer{reply: reply, until: until})
 }
 

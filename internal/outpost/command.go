@@ -282,7 +282,7 @@ func executeDelivery(ctx context.Context, runner *collection.Runner, d collectio
 		}
 		var refused *collection.RefusedError
 		if errors.As(err, &refused) {
-			return refused.Line, err.Error(), false
+			return refused.Line, err.Error(), collection.AnswerLost(err)
 		}
 		if err != nil {
 			return "", err.Error(), collection.AnswerLost(err)

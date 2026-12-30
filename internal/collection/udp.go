@@ -540,7 +540,12 @@ func (c *DatagramConn) settle(line string, a lineAnswer, ans DatagramAnswer) (Da
 	if a.refused {
 		// The component's refusal is still its answer: its round trip
 		// comes back beside the refusal.
-		return ans, &RefusedError{Request: line, Line: a.line}
+		var err error = &RefusedError{Request: line, Line: a.line}
+		if ans.Attempts > 1 {
+			// An earlier send may have run with its reply lost (#4253).
+			err = lostAnswer{err}
+		}
+		return ans, err
 	}
 	return ans, nil
 }
