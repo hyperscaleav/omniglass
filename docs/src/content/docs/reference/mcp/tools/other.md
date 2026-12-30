@@ -9,13 +9,14 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-14 tools.
+15 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
 | [`list-alarms`](#list-alarms) | List the fleet's alarms | `component:read` | read-only, idempotent |
 | [`list-audit-log`](#list-audit-log) | List audit-trail events | `audit:read:admin` | read-only, idempotent |
 | [`list-component-types`](#list-component-types) | List component types | `component_type:read` | read-only, idempotent |
+| [`preview-correlation-rule`](#preview-correlation-rule) | Preview a change to a correlation rule | `rule:read` | read-only, idempotent |
 | [`list-event-type`](#list-event-type) | List event types | `event_type:read` | read-only, idempotent |
 | [`validate-expression`](#validate-expression) | Validate an expression | `rule:read` | read-only, idempotent |
 | [`preview-notification-type`](#preview-notification-type) | Preview a notification type against an alarm | `notification_type:read` | read-only, idempotent |
@@ -84,6 +85,31 @@ Lists the component_type catalog (the taxonomy a product is classified under: mi
 - Assume: read-only, idempotent
 - Agent class: read
 - Arguments: none
+
+## `preview-correlation-rule`
+
+Preview a change to a correlation rule
+
+Shows what a change to a correlation rule would do, writing nothing: a saved rule (name) with the fields the body gives standing in for its own (enabled to switch it on or off), or deleted (delete), or a new one, as switched on. For the alarms open now it says which would be grouped, come apart or move, under which root, and who their raise goes to while they stand alone: what an update or delete with include_open_alarms and this answer's preview field then does, or refuses to. For those that cleared in the last seven days it says what would have happened, by the connections there were then. A rule's when reads the values saved as each alarm opened, never those of now. Everything the caller may not read is left out before the rule is asked, so no name and no count tells of it. A change that a write would refuse is refused the same way. Gated by rule:read, and by alarm:read since it lists alarms (a 403).
+
+- Route: `POST /api/v1/correlation-rules:preview`
+- Gate: `rule:read`
+- Assume: read-only, idempotent
+- Agent class: read
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `cause` | boolean | no | That the related event caused the event. Must be true |
+| `delete` | boolean | no | Preview deleting the saved rule |
+| `description` | string | no | What it says happened, and why |
+| `enabled` | boolean | no | Whether the rule is on |
+| `event` | object | no |  |
+| `label` | string | no | A human label (empty clears it) |
+| `name` | string | no | The saved rule to preview a change to, by name or uuid: its own fields stand in for any the body leaves out, enabled among them. Absent for a new rule, which is previewed as switched on |
+| `related_event` | object | no |  |
+| `relationship` | object | no |  |
+| `time_limit` | string | no | The longest time allowed between the two events, from 1m to 168h, such as 10m |
+| `when` | string | no | The expression that narrows what the other fields picked (empty clears it) |
 
 ## `list-event-type`
 

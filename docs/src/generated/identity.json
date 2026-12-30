@@ -274,6 +274,12 @@
       "labelled": true
     },
     {
+      "table": "correlation_rule_past",
+      "shape": "id only",
+      "reason": "a correlation rule as it was before a change, kept while an alarm that opened under it is open (#4197); it carries the rule's name for the log alone and nothing addresses it",
+      "labelled": false
+    },
+    {
       "table": "correlation_rule_version",
       "shape": "id only",
       "reason": "one row, a number that goes up with every write to the correlation rules (#4174), so a server knows when the rules it keeps in memory are old; never named",

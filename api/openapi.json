@@ -4253,6 +4253,77 @@
         ],
         "type": "object"
       },
+      "ClosedAlarmsStruct": {
+        "additionalProperties": false,
+        "properties": {
+          "alarms": {
+            "description": "Those alarms, newest first, at most 200 of them",
+            "items": {
+              "$ref": "#/components/schemas/CorrelationMoveBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "apart": {
+            "description": "How many are under a root and come to stand alone",
+            "format": "int64",
+            "type": "integer"
+          },
+          "evaluated": {
+            "description": "How many alarms were asked",
+            "format": "int64",
+            "type": "integer"
+          },
+          "from": {
+            "description": "The alarms that cleared since then were asked",
+            "format": "date-time",
+            "type": "string"
+          },
+          "grouped": {
+            "description": "How many stand alone and go under a root",
+            "format": "int64",
+            "type": "integer"
+          },
+          "host_links_partial": {
+            "description": "The rule goes along host links, which keep no history: one removed since is missing here, so an alarm it would have explained reads as standing alone",
+            "type": "boolean"
+          },
+          "moved": {
+            "description": "How many go under another root",
+            "format": "int64",
+            "type": "integer"
+          },
+          "not_saved": {
+            "description": "How many of them the rule could not be asked about, since they opened before any rule read a value it reads. Each is taken not to fit",
+            "format": "int64",
+            "type": "integer"
+          },
+          "relinked": {
+            "description": "How many stay under their root, by another cause",
+            "format": "int64",
+            "type": "integer"
+          },
+          "truncated": {
+            "description": "There were more than one preview asks, so only the newest were, or what they reach is more than it follows",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "from",
+          "truncated",
+          "host_links_partial",
+          "evaluated",
+          "not_saved",
+          "grouped",
+          "apart",
+          "moved",
+          "relinked",
+          "alarms"
+        ],
+        "type": "object"
+      },
       "CollectionSettings": {
         "additionalProperties": false,
         "properties": {
@@ -5377,6 +5448,27 @@
         },
         "type": "object"
       },
+      "CorrelationEndBody": {
+        "additionalProperties": false,
+        "properties": {
+          "alarm_id": {
+            "type": "string"
+          },
+          "component": {
+            "description": "The component the alarm is on, by name",
+            "type": "string"
+          },
+          "component_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "alarm_id",
+          "component",
+          "component_id"
+        ],
+        "type": "object"
+      },
       "CorrelationEventBody": {
         "additionalProperties": false,
         "properties": {
@@ -5385,6 +5477,129 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "CorrelationMoveBody": {
+        "additionalProperties": false,
+        "properties": {
+          "alarm_id": {
+            "type": "string"
+          },
+          "already_told": {
+            "description": "Whether somebody has been told of it already",
+            "type": "boolean"
+          },
+          "change": {
+            "description": "What happens to it. grouped: it stands alone and goes under a root. apart: it is under a root and stands alone. moved: it goes under another root. relinked: it stays under its root, by another cause",
+            "enum": [
+              "grouped",
+              "apart",
+              "moved",
+              "relinked"
+            ],
+            "type": "string"
+          },
+          "component": {
+            "description": "The component the alarm is on, by name",
+            "type": "string"
+          },
+          "component_id": {
+            "type": "string"
+          },
+          "from": {
+            "$ref": "#/components/schemas/CorrelationEndBody",
+            "description": "The root it is under now; absent when it stands alone"
+          },
+          "message": {
+            "type": "string"
+          },
+          "raised_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "to": {
+            "$ref": "#/components/schemas/CorrelationEndBody",
+            "description": "The root it goes under; absent when it comes to stand alone"
+          },
+          "told": {
+            "description": "Of an open alarm that is grouped or comes apart, who its raise goes to while it stands alone, by the notification rules there are now: grouped, they are not told, and apart, they are",
+            "items": {
+              "$ref": "#/components/schemas/CorrelationToldBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "alarm_id",
+          "component",
+          "component_id",
+          "severity",
+          "message",
+          "raised_at",
+          "change",
+          "already_told"
+        ],
+        "type": "object"
+      },
+      "CorrelationOutcomeBody": {
+        "additionalProperties": false,
+        "properties": {
+          "alarms": {
+            "description": "Those alarms, newest first, at most 200 of them",
+            "items": {
+              "$ref": "#/components/schemas/CorrelationMoveBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "apart": {
+            "description": "How many are under a root and come to stand alone",
+            "format": "int64",
+            "type": "integer"
+          },
+          "evaluated": {
+            "description": "How many alarms were asked",
+            "format": "int64",
+            "type": "integer"
+          },
+          "grouped": {
+            "description": "How many stand alone and go under a root",
+            "format": "int64",
+            "type": "integer"
+          },
+          "moved": {
+            "description": "How many go under another root",
+            "format": "int64",
+            "type": "integer"
+          },
+          "not_saved": {
+            "description": "How many of them the rule could not be asked about, since they opened before any rule read a value it reads. Each is taken not to fit",
+            "format": "int64",
+            "type": "integer"
+          },
+          "relinked": {
+            "description": "How many stay under their root, by another cause",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "evaluated",
+          "not_saved",
+          "grouped",
+          "apart",
+          "moved",
+          "relinked",
+          "alarms"
+        ],
         "type": "object"
       },
       "CorrelationRelatedBody": {
@@ -5458,7 +5673,7 @@
             "type": "string"
           },
           "enabled": {
-            "description": "Whether the rule is on. Switching it changes no open alarm at once: each is evaluated by the rules there are when it is next evaluated",
+            "description": "Whether the rule is on. A change to it is for the alarms that open after it, unless its writer chose to include the open ones",
             "type": "boolean"
           },
           "event": {
@@ -5498,6 +5713,10 @@
           "updated_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "when": {
+            "description": "An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key], value[key][instance] and has(key)) and relationship (protocol, event_port and related_port), for example event.value[\"battery-charge\"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits",
+            "type": "string"
           }
         },
         "required": [
@@ -5516,6 +5735,35 @@
         ],
         "type": "object"
       },
+      "CorrelationToldBody": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "description": "How it is sent",
+            "type": "string"
+          },
+          "personal": {
+            "description": "Whether it goes to one person",
+            "type": "boolean"
+          },
+          "recipient": {
+            "description": "That person; absent when the caller may not see who",
+            "type": "string"
+          },
+          "recipient_id": {
+            "type": "string"
+          },
+          "target": {
+            "description": "The notification target, by name; absent for a person's own rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel",
+          "personal"
+        ],
+        "type": "object"
+      },
       "CorrelationVerdictBody": {
         "additionalProperties": false,
         "properties": {
@@ -5524,9 +5772,10 @@
             "type": "string"
           },
           "failed": {
-            "description": "The first thing that did not fit, checked in this order. off: the rule is switched off. event: the alarm is about another event. relationship: no such connection joins its component to another on the side the rule names. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. caused: the alarm there has no cause of its own, or its cause is a power feed that failed while another feed of its component shows no outage. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is evaluated again",
+            "description": "The first thing that did not fit, checked in this order. off: the rule is switched off. newer: the rule was switched on, or changed, after the alarm opened. event: the alarm is about another event. relationship: no such connection joins its component to another on the side the rule names. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. caused: the alarm there has no cause of its own, or its cause is a power feed that failed while another feed of its component shows no outage. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. when: the rule's expression is not true, reads a value that was not saved, or failed. group_limit: the rules of your own already put as many alarms under that root as they may. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is evaluated again",
             "enum": [
               "off",
+              "newer",
               "event",
               "relationship",
               "related_event",
@@ -5534,7 +5783,9 @@
               "caused",
               "same_port",
               "time_limit",
-              "loop"
+              "loop",
+              "when",
+              "group_limit"
             ],
             "type": "string"
           },
@@ -6049,7 +6300,7 @@
             "type": "string"
           },
           "enabled": {
-            "description": "Whether the rule is on (default false)",
+            "description": "Leave it out: a new rule starts off, and true is a 422. Preview it, then switch it on with an update",
             "type": "boolean"
           },
           "event": {
@@ -6081,6 +6332,10 @@
           "time_limit": {
             "description": "The longest time allowed between the two events, from 1m to 168h, such as 10m. An event may also be noticed up to five minutes before its cause, and never more than this",
             "minLength": 1,
+            "type": "string"
+          },
+          "when": {
+            "description": "An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key], value[key][instance] and has(key)) and relationship (protocol, event_port and related_port), for example event.value[\"battery-charge\"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits",
             "type": "string"
           }
         },
@@ -18881,6 +19136,119 @@
         ],
         "type": "object"
       },
+      "PreviewCorrelationRuleInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/PreviewCorrelationRuleInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "cause": {
+            "description": "That the related event caused the event. Must be true",
+            "type": "boolean"
+          },
+          "delete": {
+            "description": "Preview deleting the saved rule",
+            "type": "boolean"
+          },
+          "description": {
+            "description": "What it says happened, and why",
+            "type": "string"
+          },
+          "enabled": {
+            "description": "Whether the rule is on",
+            "type": "boolean"
+          },
+          "event": {
+            "$ref": "#/components/schemas/CorrelationEventBody",
+            "description": "The event being explained (replaces it)"
+          },
+          "label": {
+            "description": "A human label (empty clears it)",
+            "type": "string"
+          },
+          "name": {
+            "description": "The saved rule to preview a change to, by name or uuid: its own fields stand in for any the body leaves out, enabled among them. Absent for a new rule, which is previewed as switched on",
+            "type": "string"
+          },
+          "related_event": {
+            "$ref": "#/components/schemas/CorrelationRelatedBody",
+            "description": "The event that explains it (replaces it)"
+          },
+          "relationship": {
+            "$ref": "#/components/schemas/CorrelationRelationshipBody",
+            "description": "What joins the two events' components (replaces it)"
+          },
+          "time_limit": {
+            "description": "The longest time allowed between the two events, from 1m to 168h, such as 10m",
+            "type": "string"
+          },
+          "when": {
+            "description": "The expression that narrows what the other fields picked (empty clears it)",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PreviewCorrelationRuleOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/PreviewCorrelationRuleOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "closed_alarms": {
+            "$ref": "#/components/schemas/ClosedAlarmsStruct",
+            "description": "What the change would have done to the alarms that cleared in the last seven days, each asked by the connections and the alarms there were when it happened"
+          },
+          "enabled": {
+            "description": "Whether it is on after the change. A rule that is off before and after does nothing",
+            "type": "boolean"
+          },
+          "enabled_now": {
+            "description": "Whether the rule is on today",
+            "type": "boolean"
+          },
+          "failed": {
+            "description": "Why the rule's when could not be run on some alarm, when it failed. Each such alarm is taken not to fit",
+            "type": "string"
+          },
+          "open_alarms": {
+            "$ref": "#/components/schemas/CorrelationOutcomeBody",
+            "description": "What the change does to the alarms open now, if they are included"
+          },
+          "preview": {
+            "description": "What an update or a delete with include_open_alarms sends to say that this is the change it means. Absent for a caller who may not read every component, who cannot include the open alarms",
+            "type": "string"
+          },
+          "rule": {
+            "description": "The saved rule previewed, by name; absent for a new rule",
+            "type": "string"
+          },
+          "tells_people": {
+            "description": "Whether told is given: the caller may read notifications",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled_now",
+          "enabled",
+          "open_alarms",
+          "closed_alarms",
+          "tells_people"
+        ],
+        "type": "object"
+      },
       "PreviewDriverInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -28571,15 +28939,23 @@
             "type": "string"
           },
           "enabled": {
-            "description": "Whether the rule is on. Switching it changes no open alarm at once",
+            "description": "Whether the rule is on",
             "type": "boolean"
           },
           "event": {
             "$ref": "#/components/schemas/CorrelationEventBody",
             "description": "The event being explained (replaces it)"
           },
+          "include_open_alarms": {
+            "description": "Apply the change to the alarms already open too, as the preview listed. Left out, they stay exactly as they are, also when they are evaluated again. It needs preview, and the right to read every component",
+            "type": "boolean"
+          },
           "label": {
             "description": "A human label (empty clears it)",
+            "type": "string"
+          },
+          "preview": {
+            "description": "With include_open_alarms, the preview field of the answer to :preview for this very change. When the open alarms have changed since, the change is refused with a 409: preview it again",
             "type": "string"
           },
           "related_event": {
@@ -28592,6 +28968,10 @@
           },
           "time_limit": {
             "description": "The longest time allowed between the two events, from 1m to 168h, such as 10m",
+            "type": "string"
+          },
+          "when": {
+            "description": "The expression that narrows what the other fields picked (empty clears it)",
             "type": "string"
           }
         },
@@ -38752,7 +39132,7 @@
         "x-omniglass-permission": "rule:read"
       },
       "post": {
-        "description": "Adds a rule that says one event caused another, on a component joined to its own by a connection. When both events opened alarms the two are grouped, and people are told about the root alone. It is off until enabled. An unknown value or protocol, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform. rule:create counts only from a grant over the whole install.",
+        "description": "Adds a rule that says one event caused another, on a component joined to its own by a connection. When both events opened alarms the two are grouped, and people are told about the root alone. It starts off: preview it, then switch it on. An unknown value or protocol, a when that does not compile or that reads a value reported by several parts without naming one, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform. rule:create counts only from a grant over the whole install.",
         "operationId": "create-correlation-rule",
         "requestBody": {
           "content": {
@@ -38792,7 +39172,7 @@
     },
     "/correlation-rules/{namespace}/{name}": {
       "delete": {
-        "description": "Removes a rule. An alarm it linked keeps its cause and no longer names the rule. A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete on an all-scope grant. rule:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
+        "description": "Removes a rule. An alarm it linked keeps its cause and root, also when it is evaluated again, and no longer names the rule. With include_open_alarms and the preview field of a preview of this delete, the open alarms are evaluated without the rule, exactly as previewed or not at all (a 409 when they have changed since); that needs component:read on every component (a 403). A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete on an all-scope grant. rule:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
         "operationId": "delete-correlation-rule",
         "parameters": [
           {
@@ -38812,6 +39192,26 @@
             "required": true,
             "schema": {
               "description": "The rule's name or uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Apply the delete to the alarms already open too, as the preview listed. Left out, those the rule grouped stay grouped. It needs preview, and the right to read every component",
+            "explode": false,
+            "in": "query",
+            "name": "include_open_alarms",
+            "schema": {
+              "description": "Apply the delete to the alarms already open too, as the preview listed. Left out, those the rule grouped stay grouped. It needs preview, and the right to read every component",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "With include_open_alarms, the preview field of the answer to :preview for this delete",
+            "explode": false,
+            "in": "query",
+            "name": "preview",
+            "schema": {
+              "description": "With include_open_alarms, the preview field of the answer to :preview for this delete",
               "type": "string"
             }
           }
@@ -38886,7 +39286,7 @@
         "x-omniglass-permission": "rule:read"
       },
       "patch": {
-        "description": "Patches a rule (an absent field is unchanged; event, related_event and relationship are replaced whole). It moves no open alarm at once: each is evaluated by the rules there are when it is next evaluated. A shipped (official) rule takes only enabled; anything else is a 409. Audited. Gated by rule:update on an all-scope grant. rule:update counts only from a grant over the whole install.",
+        "description": "Patches a rule (an absent field is unchanged; event, related_event and relationship are replaced whole). Every change is for the alarms that open after it: those already open stay as they are, also when they are evaluated again. With include_open_alarms and the preview field of a preview of the same change, it is applied to them too, exactly as previewed or not at all (a 409 when they have changed since); that needs component:read on every component (a 403). Past the number of rules of your own that may be on at once, switching one on is a 409. A shipped (official) rule takes only enabled; anything else is a 409. Audited. Gated by rule:update on an all-scope grant. rule:update counts only from a grant over the whole install.",
         "operationId": "update-correlation-rule",
         "parameters": [
           {
@@ -38944,6 +39344,47 @@
         },
         "summary": "Update a correlation rule",
         "x-omniglass-permission": "rule:update"
+      }
+    },
+    "/correlation-rules:preview": {
+      "post": {
+        "description": "Shows what a change to a correlation rule would do, writing nothing: a saved rule (name) with the fields the body gives standing in for its own (enabled to switch it on or off), or deleted (delete), or a new one, as switched on. For the alarms open now it says which would be grouped, come apart or move, under which root, and who their raise goes to while they stand alone: what an update or delete with include_open_alarms and this answer's preview field then does, or refuses to. For those that cleared in the last seven days it says what would have happened, by the connections there were then. A rule's when reads the values saved as each alarm opened, never those of now. Everything the caller may not read is left out before the rule is asked, so no name and no count tells of it. A change that a write would refuse is refused the same way. Gated by rule:read, and by alarm:read since it lists alarms (a 403).",
+        "operationId": "preview-correlation-rule",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewCorrelationRuleInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewCorrelationRuleOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Preview a change to a correlation rule",
+        "x-omniglass-mcp": {},
+        "x-omniglass-permission": "rule:read"
       }
     },
     "/dashboards": {

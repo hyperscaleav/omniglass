@@ -478,6 +478,10 @@ telemetry: {
     shape: sql_table
     id: uuid {constraint: primary_key}
   }
+  correlation_rule_past: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+  }
   correlation_rule_version: {
     shape: sql_table
     only_row: boolean {constraint: primary_key}

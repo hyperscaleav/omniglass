@@ -4452,10 +4452,11 @@ func generatedCommands() []*cobra.Command {
 				var fRelatedEvent string
 				var fRelationship string
 				var fTimeLimit string
+				var fWhen string
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create a correlation rule",
-					Long:    "Adds a rule that says one event caused another, on a component joined to its own by a connection. When both events opened alarms the two are grouped, and people are told about the root alone. It is off until enabled. An unknown value or protocol, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform. rule:create counts only from a grant over the whole install.",
+					Long:    "Adds a rule that says one event caused another, on a component joined to its own by a connection. When both events opened alarms the two are grouped, and people are told about the root alone. It starts off: preview it, then switch it on. An unknown value or protocol, a when that does not compile or that reads a value reported by several parts without naming one, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform. rule:create counts only from a grant over the whole install.",
 					Example: "  omniglass correlation-rule create --cause <bool> --event <json> --name name --related-event <json> --relationship <json> --time-limit time_limit",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -4491,13 +4492,16 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("time-limit") {
 							body["time_limit"] = fTimeLimit
 						}
+						if cmd.Flags().Changed("when") {
+							body["when"] = fWhen
+						}
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
 				cmd.Flags().BoolVar(&fCause, "cause", false, "That the related event caused the event. Must be true")
 				_ = cmd.MarkFlagRequired("cause")
 				cmd.Flags().StringVar(&fDescription, "description", "", "What it says happened, and why")
-				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule is on (default false)")
+				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Leave it out: a new rule starts off, and true is a 422. Preview it, then switch it on with an update")
 				cmd.Flags().StringVar(&fEvent, "event", "", "The event being explained")
 				_ = cmd.MarkFlagRequired("event")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label")
@@ -4510,16 +4514,19 @@ func generatedCommands() []*cobra.Command {
 				_ = cmd.MarkFlagRequired("relationship")
 				cmd.Flags().StringVar(&fTimeLimit, "time-limit", "", "The longest time allowed between the two events, from 1m to 168h, such as 10m. An event may also be noticed up to five minutes before its cause, and never more than this")
 				_ = cmd.MarkFlagRequired("time-limit")
+				cmd.Flags().StringVar(&fWhen, "when", "", "An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key], value[key][instance] and has(key)) and relationship (protocol, event_port and related_port), for example event.value[\"battery-charge\"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits")
 				return cmd
 			}()
 			return cmd
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
+				var qIncludeOpenAlarms bool
+				var qPreview string
 				cmd := &cobra.Command{
 					Use:     "delete <name>",
 					Short:   "Delete a correlation rule",
-					Long:    "Removes a rule. An alarm it linked keeps its cause and no longer names the rule. A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete on an all-scope grant. rule:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
+					Long:    "Removes a rule. An alarm it linked keeps its cause and root, also when it is evaluated again, and no longer names the rule. With include_open_alarms and the preview field of a preview of this delete, the open alarms are evaluated without the rule, exactly as previewed or not at all (a 409 when they have changed since); that needs component:read on every component (a 403). A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete on an all-scope grant. rule:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
 					Example: "  omniglass correlation-rule delete <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -4528,9 +4535,21 @@ func generatedCommands() []*cobra.Command {
 							return err
 						}
 						path := fmt.Sprintf("/api/v1/correlation-rules/%s/%s", ns0, key0)
+						q := url.Values{}
+						if cmd.Flags().Changed("include-open-alarms") {
+							q.Set("include_open_alarms", fmt.Sprintf("%v", qIncludeOpenAlarms))
+						}
+						if cmd.Flags().Changed("preview") {
+							q.Set("preview", fmt.Sprintf("%v", qPreview))
+						}
+						if enc := q.Encode(); enc != "" {
+							path += "?" + enc
+						}
 						return runAPICommand(cmd, "DELETE", path, nil)
 					},
 				}
+				cmd.Flags().BoolVar(&qIncludeOpenAlarms, "include-open-alarms", false, "Apply the delete to the alarms already open too, as the preview listed. Left out, those the rule grouped stay grouped. It needs preview, and the right to read every component")
+				cmd.Flags().StringVar(&qPreview, "preview", "", "With include_open_alarms, the preview field of the answer to :preview for this delete")
 				return cmd
 			}()
 			return cmd
@@ -4576,17 +4595,93 @@ func generatedCommands() []*cobra.Command {
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
 				var fCause bool
+				var fDelete bool
 				var fDescription string
 				var fEnabled bool
 				var fEvent string
 				var fLabel string
+				var fName string
 				var fRelatedEvent string
 				var fRelationship string
 				var fTimeLimit string
+				var fWhen string
+				cmd := &cobra.Command{
+					Use:     "preview",
+					Short:   "Preview a change to a correlation rule",
+					Long:    "Shows what a change to a correlation rule would do, writing nothing: a saved rule (name) with the fields the body gives standing in for its own (enabled to switch it on or off), or deleted (delete), or a new one, as switched on. For the alarms open now it says which would be grouped, come apart or move, under which root, and who their raise goes to while they stand alone: what an update or delete with include_open_alarms and this answer's preview field then does, or refuses to. For those that cleared in the last seven days it says what would have happened, by the connections there were then. A rule's when reads the values saved as each alarm opened, never those of now. Everything the caller may not read is left out before the rule is asked, so no name and no count tells of it. A change that a write would refuse is refused the same way. Gated by rule:read, and by alarm:read since it lists alarms (a 403).",
+					Example: "  omniglass correlation-rule preview",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/correlation-rules:preview")
+						body := map[string]any{}
+						if cmd.Flags().Changed("cause") {
+							body["cause"] = fCause
+						}
+						if cmd.Flags().Changed("delete") {
+							body["delete"] = fDelete
+						}
+						if cmd.Flags().Changed("description") {
+							body["description"] = fDescription
+						}
+						if cmd.Flags().Changed("enabled") {
+							body["enabled"] = fEnabled
+						}
+						if cmd.Flags().Changed("event") {
+							body["event"] = jsonOrString(fEvent)
+						}
+						if cmd.Flags().Changed("label") {
+							body["label"] = fLabel
+						}
+						if cmd.Flags().Changed("name") {
+							body["name"] = fName
+						}
+						if cmd.Flags().Changed("related-event") {
+							body["related_event"] = jsonOrString(fRelatedEvent)
+						}
+						if cmd.Flags().Changed("relationship") {
+							body["relationship"] = jsonOrString(fRelationship)
+						}
+						if cmd.Flags().Changed("time-limit") {
+							body["time_limit"] = fTimeLimit
+						}
+						if cmd.Flags().Changed("when") {
+							body["when"] = fWhen
+						}
+						return runAPICommand(cmd, "POST", path, body)
+					},
+				}
+				cmd.Flags().BoolVar(&fCause, "cause", false, "That the related event caused the event. Must be true")
+				cmd.Flags().BoolVar(&fDelete, "delete", false, "Preview deleting the saved rule")
+				cmd.Flags().StringVar(&fDescription, "description", "", "What it says happened, and why")
+				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule is on")
+				cmd.Flags().StringVar(&fEvent, "event", "", "The event being explained (replaces it)")
+				cmd.Flags().StringVar(&fLabel, "label", "", "A human label (empty clears it)")
+				cmd.Flags().StringVar(&fName, "name", "", "The saved rule to preview a change to, by name or uuid: its own fields stand in for any the body leaves out, enabled among them. Absent for a new rule, which is previewed as switched on")
+				cmd.Flags().StringVar(&fRelatedEvent, "related-event", "", "The event that explains it (replaces it)")
+				cmd.Flags().StringVar(&fRelationship, "relationship", "", "What joins the two events' components (replaces it)")
+				cmd.Flags().StringVar(&fTimeLimit, "time-limit", "", "The longest time allowed between the two events, from 1m to 168h, such as 10m")
+				cmd.Flags().StringVar(&fWhen, "when", "", "The expression that narrows what the other fields picked (empty clears it)")
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var fCause bool
+				var fDescription string
+				var fEnabled bool
+				var fEvent string
+				var fIncludeOpenAlarms bool
+				var fLabel string
+				var fPreview string
+				var fRelatedEvent string
+				var fRelationship string
+				var fTimeLimit string
+				var fWhen string
 				cmd := &cobra.Command{
 					Use:     "update <name>",
 					Short:   "Update a correlation rule",
-					Long:    "Patches a rule (an absent field is unchanged; event, related_event and relationship are replaced whole). It moves no open alarm at once: each is evaluated by the rules there are when it is next evaluated. A shipped (official) rule takes only enabled; anything else is a 409. Audited. Gated by rule:update on an all-scope grant. rule:update counts only from a grant over the whole install.",
+					Long:    "Patches a rule (an absent field is unchanged; event, related_event and relationship are replaced whole). Every change is for the alarms that open after it: those already open stay as they are, also when they are evaluated again. With include_open_alarms and the preview field of a preview of the same change, it is applied to them too, exactly as previewed or not at all (a 409 when they have changed since); that needs component:read on every component (a 403). Past the number of rules of your own that may be on at once, switching one on is a 409. A shipped (official) rule takes only enabled; anything else is a 409. Audited. Gated by rule:update on an all-scope grant. rule:update counts only from a grant over the whole install.",
 					Example: "  omniglass correlation-rule update <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -4608,8 +4703,14 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("event") {
 							body["event"] = jsonOrString(fEvent)
 						}
+						if cmd.Flags().Changed("include-open-alarms") {
+							body["include_open_alarms"] = fIncludeOpenAlarms
+						}
 						if cmd.Flags().Changed("label") {
 							body["label"] = fLabel
+						}
+						if cmd.Flags().Changed("preview") {
+							body["preview"] = fPreview
 						}
 						if cmd.Flags().Changed("related-event") {
 							body["related_event"] = jsonOrString(fRelatedEvent)
@@ -4620,17 +4721,23 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("time-limit") {
 							body["time_limit"] = fTimeLimit
 						}
+						if cmd.Flags().Changed("when") {
+							body["when"] = fWhen
+						}
 						return runAPICommand(cmd, "PATCH", path, body)
 					},
 				}
 				cmd.Flags().BoolVar(&fCause, "cause", false, "That the related event caused the event. Must be true")
 				cmd.Flags().StringVar(&fDescription, "description", "", "What it says happened, and why")
-				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule is on. Switching it changes no open alarm at once")
+				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule is on")
 				cmd.Flags().StringVar(&fEvent, "event", "", "The event being explained (replaces it)")
+				cmd.Flags().BoolVar(&fIncludeOpenAlarms, "include-open-alarms", false, "Apply the change to the alarms already open too, as the preview listed. Left out, they stay exactly as they are, also when they are evaluated again. It needs preview, and the right to read every component")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label (empty clears it)")
+				cmd.Flags().StringVar(&fPreview, "preview", "", "With include_open_alarms, the preview field of the answer to :preview for this very change. When the open alarms have changed since, the change is refused with a 409: preview it again")
 				cmd.Flags().StringVar(&fRelatedEvent, "related-event", "", "The event that explains it (replaces it)")
 				cmd.Flags().StringVar(&fRelationship, "relationship", "", "What joins the two events' components (replaces it)")
 				cmd.Flags().StringVar(&fTimeLimit, "time-limit", "", "The longest time allowed between the two events, from 1m to 168h, such as 10m")
+				cmd.Flags().StringVar(&fWhen, "when", "", "The expression that narrows what the other fields picked (empty clears it)")
 				return cmd
 			}()
 			return cmd

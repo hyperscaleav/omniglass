@@ -6807,6 +6807,16 @@
       "name": "event_at",
       "type": "timestamp with time zone",
       "nullable": true
+     },
+     {
+      "name": "correlation_version",
+      "type": "bigint",
+      "nullable": true
+     },
+     {
+      "name": "correlation_facts",
+      "type": "jsonb",
+      "nullable": true
      }
     ],
     "checks": [
@@ -8640,6 +8650,18 @@
       "type": "timestamp with time zone",
       "nullable": false,
       "default": "now()"
+     },
+     {
+      "name": "when",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "since",
+      "type": "bigint",
+      "nullable": false,
+      "default": "0"
      }
     ],
     "checks": [
@@ -8680,6 +8702,99 @@
      {
       "name": "correlation_rule_namespace_name_key",
       "definition": "CREATE UNIQUE INDEX correlation_rule_namespace_name_key ON public.correlation_rule USING btree (namespace, name)"
+     }
+    ]
+   },
+   "correlation_rule_past": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "rule_id",
+      "type": "uuid",
+      "nullable": false
+     },
+     {
+      "name": "name",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "event_sample_key",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "related_sample_key",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "related_alarm_effect",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "related_caused",
+      "type": "boolean",
+      "nullable": true
+     },
+     {
+      "name": "side",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "protocols",
+      "type": "ARRAY",
+      "nullable": false
+     },
+     {
+      "name": "same_port",
+      "type": "boolean",
+      "nullable": false
+     },
+     {
+      "name": "time_limit",
+      "type": "interval",
+      "nullable": false
+     },
+     {
+      "name": "when",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "official",
+      "type": "boolean",
+      "nullable": false
+     },
+     {
+      "name": "since",
+      "type": "bigint",
+      "nullable": false
+     },
+     {
+      "name": "until",
+      "type": "bigint",
+      "nullable": false
+     },
+     {
+      "name": "replaced_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ],
+    "checks": [
+     {
+      "name": "correlation_rule_past_range_check",
+      "expr": "CHECK ((since \u003c until))"
      }
     ]
    },
