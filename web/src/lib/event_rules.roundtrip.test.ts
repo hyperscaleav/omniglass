@@ -408,6 +408,30 @@ describe("Reads away and back", () => {
     }
   });
 
+  // Every kind of edit by hand, on every kind of key, survives the way back.
+  it.each(
+    ([["cpu", "metric"], ["state", "property"]] as const).flatMap(([key, lane]) =>
+      (["fire", "clear"] as const).flatMap((side) =>
+        ([
+          ["a new value", { Value: "95" }],
+          ["a new comparison", { Op: "ne" }],
+          ["a new expression", { Expr: "value > 95.0 || value < 1.0" }],
+        ] as const).flatMap(([what, change]) =>
+          ["value > 40.0", "value > 40 || value < 2"].map((was) => [key, side, what, was, lane, change] as const),
+        ),
+      ),
+    ),
+  )("keeps on %s, %s side, %s over %s", (key, side, _, was, lane, change) => {
+    const r = rule("metric", was, was);
+    let away = withLane(draftFromRule(r), key, lane);
+    const [field, typed] = Object.entries(change)[0] as ["Value" | "Op" | "Expr", string];
+    // The boxes are typed in with the switch off.
+    if (field !== "Expr" && away[`${side}Expr`] !== null) away = toBuilder(away, side);
+    away = { ...away, [`${side}${field}`]: typed };
+    const back = withLane(away, "k", "metric");
+    expect(back[`${side}${field}`]).toBe(typed);
+  });
+
   it("brings the instance back with the key, and not to another one", () => {
     const d = draftFromRule(rule("metric", on("3", "value > 90.0"), on("3", "value < 60.0")));
     const away = withLane(d, "cpu", "metric");
