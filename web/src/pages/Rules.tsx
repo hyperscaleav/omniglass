@@ -1015,9 +1015,6 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
     if (d.instance && !out.some((o) => o.value === d.instance)) out.push({ value: d.instance, label: d.instance });
     return out;
   });
-  // What a preview asks, and the rule it asks about: a memo, so a read that
-  // changes neither keeps the answer.
-  const previewAsked = createMemo(() => `${p.rule?.version}:${JSON.stringify(previewBody({ ...d, previewAt: null }, dataType(), p.rule))}`);
   const pointValue = () => (d.previewAt ? `${d.previewAt.kind}:${d.previewAt.id}` : null);
   const setPoint = (v: string | null) => {
     if (!v) return setD((s) => { s.previewAt = null; });
@@ -1029,6 +1026,9 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   // A property's data type types its value (a bool property compares true or
   // false), which is how the builder's comparison lowers.
   const dataType = () => (d.lane === "property" ? properties.data?.find((x) => x.name === d.sampleKey)?.data_type : undefined);
+  // What a preview asks, and the rule it asks about: a memo, so a read that
+  // changes neither keeps the answer.
+  const previewAsked = createMemo(() => `${p.rule?.version}:${JSON.stringify(previewBody({ ...d, previewAt: null }, dataType(), p.rule))}`);
   const lowered = (side: "fire" | "clear") =>
     side === "fire"
       ? lowerShort(d.fireOp, readValue(d.fireValue, d.lane).value, d.lane, dataType())

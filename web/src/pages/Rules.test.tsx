@@ -1552,6 +1552,15 @@ describe("an event rule's edit drawer while the rules are read again (#4239)", (
     expect(within(section).queryByTestId("preview-result")).toBeTruthy();
   });
 
+  it("keeps a preview's answer through a read when nothing was typed first", async () => {
+    const { server, section } = await previewAfter(() => {}, {});
+    await within(section).findByTestId("preview-result");
+    server.set("/event-rules", { event_rules: [reach, { ...bands, firing: 3 }, stale] });
+    await revalidated(EVENT_RULES_KEY);
+    await server.settle();
+    expect(within(section).queryByTestId("preview-result")).toBeTruthy();
+  });
+
   it("drops a preview's answer when someone else changes the rule", async () => {
     const { server, section } = await previewAfter(() => {}, {});
     await within(section).findByTestId("preview-result");
