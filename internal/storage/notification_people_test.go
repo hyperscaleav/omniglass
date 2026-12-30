@@ -661,21 +661,21 @@ func TestAnInnerSystemsAlarmReachesWhoeverReadsTheOuterSystemsLocation(t *testin
 	t.Parallel()
 	f := newNestedFixture(t)
 	f.groupRule(t)
-	for _, u := range []string{"at-building-1", "at-building-2", "at-far-campus"} {
-		if err := f.gw.AddGroupMember(f.ctx, "", "on-call", u, f.all); err != nil {
-			t.Fatal(err)
-		}
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(f.ctx) }()
+	people := []string{f.ids["at-building-1"], f.ids["at-building-2"], f.ids["at-far-campus"]}
+	if _, err := conn.Exec(f.ctx, `insert into user_group_member (group_id, user_id)
+		select g.id, u from user_group g, unnest($1::uuid[]) u where g.name = 'on-call'`, people); err != nil {
+		t.Fatal(err)
 	}
 	a, _, err := f.gw.ExportRaiseSystemAlarm(f.ctx, f.systems["audio"], storage.SystemAlarmSpec{Severity: "high", Message: "no sound", DedupKey: "sound"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var got []string
-	conn, err := pgx.Connect(f.ctx, f.dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = conn.Close(f.ctx) }()
 	if err := conn.QueryRow(f.ctx, `select array_agg(recipient_name order by recipient_name) from notification where alarm_id = $1`, a.ID).Scan(&got); err != nil {
 		t.Fatal(err)
 	}
