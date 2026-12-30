@@ -154,6 +154,11 @@ locked out of administration.
 Hovering a role in the picker shows its description and the permissions it grants, so you can see what
 you are assigning before you stage it.
 
+When you pick what a role covers, each location, system or component shows under the one it is inside,
+so you can see how much the grant takes in. One whose parent you cannot see shows at the top. A search
+also matches the name, and each match says what it is inside. Where two share a label, the list and
+the grant say which is which.
+
 From the CLI a direct grant is `omniglass user grant create alice --role viewer --scope-kind location --scope-id boi.17c` (the user by username or machine user name, the scope root by name or dotted address) / `omniglass user grant delete alice <grantId>`; a grant has no name, so it alone is addressed by its uuid.
 
 ## Limits today
