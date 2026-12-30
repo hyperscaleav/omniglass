@@ -8,6 +8,7 @@ import (
 	"github.com/nats-io/nats.go"
 
 	"github.com/hyperscaleav/omniglass/internal/bus"
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 )
 
@@ -122,7 +123,7 @@ func TestAnOutpostAuthAgainstABlackHoledDatabaseIsRefusedInTheBoundAndAdmittedAf
 	r, relay, srv, _ := relayRig(t)
 	defer bus.SetCallbackDeadlines(500*time.Millisecond, 500*time.Millisecond)()
 	connect := func() (*nats.Conn, error) {
-		return nats.Connect(srv.ClientURL(), nats.UserInfo(ledgerOutpost, r.token), nats.Timeout(30*time.Second))
+		return nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), nats.UserInfo(ledgerOutpost, r.token), nats.Timeout(30*time.Second))
 	}
 
 	relay.Blackhole(true)

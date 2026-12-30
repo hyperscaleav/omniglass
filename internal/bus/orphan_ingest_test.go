@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/bus"
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
@@ -106,7 +107,7 @@ func TestAnOrphanedBatchIsWarnedOnceAndCounted(t *testing.T) {
 		t.Fatalf("start bus: %v", err)
 	}
 	defer srv.Shutdown()
-	ncA, err := nats.Connect(srv.ClientURL(), nats.UserInfo("outpost-a", tokenA),
+	ncA, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), nats.UserInfo("outpost-a", tokenA),
 		nats.CustomInboxPrefix(collection.InboxPrefix("outpost-a")))
 	if err != nil {
 		t.Fatalf("outpost-a connect: %v", err)

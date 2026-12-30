@@ -70,6 +70,7 @@ func TestImpairingASimulatedDeviceShowsInCollection(t *testing.T) {
 	if _, err := gw.SetEnrollmentToken(ctx, "", "edge-i", hex.EncodeToString(sum[:]), all); err != nil {
 		t.Fatal(err)
 	}
+	outpostTok = pinnedToken(t, dsn, outpostTok)
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "sim-dev"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}

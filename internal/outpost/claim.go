@@ -7,30 +7,42 @@ package outpost
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 
+	"github.com/hyperscaleav/omniglass/internal/auth"
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/redact"
 )
 
-// Credentials is the NATS credential an outpost receives from the claim exchange.
+// Credentials is what an outpost signs in to the bus with.
 type Credentials struct {
-	NatsURL  string `json:"nats_url"`
-	Username string `json:"username"`
-	Password string `json:"password"`
+	NatsURL  string
+	Username string
+	Password string
+	// CACert is the certificate, in PEM, of the CA the bus is checked by.
+	CACert []byte
 }
 
 // ErrClaimRejected is a claim the server answered and refused (a wrong name
 // or token), as opposed to one that could not reach it.
 var ErrClaimRejected = errors.New("outpost: claim rejected")
 
-// Claim posts the enrollment token to the server's public claim endpoint and
-// returns the outpost's NATS credential. A non-200 (e.g. a bad token) is an error.
+// Claim asks the server's public claim endpoint for the bus's address and CA,
+// and returns what the outpost signs in to the bus with. The call may run over
+// plain HTTP, so it sends the hash of the token's secret, never the secret, and
+// takes the CA only when it matches the fingerprint in the token (#1250). A
+// non-200 (e.g. a bad token) is an error.
 func Claim(ctx context.Context, serverURL, name, token string) (Credentials, error) {
-	body, err := json.Marshal(map[string]string{"name": name, "token": token})
+	enrollment, err := busca.ParseEnrollment(token)
+	if err != nil {
+		return Credentials{}, fmt.Errorf("%w: %w", ErrClaimRejected, err)
+	}
+	body, err := json.Marshal(map[string]string{"name": name, "token_hash": hex.EncodeToString(auth.HashToken(enrollment.Secret))})
 	if err != nil {
 		return Credentials{}, fmt.Errorf("outpost: encode claim: %w", err)
 	}
@@ -55,11 +67,19 @@ func Claim(ctx context.Context, serverURL, name, token string) (Credentials, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return Credentials{}, fmt.Errorf("%w (status %d): check the outpost name and enrollment token", ErrClaimRejected, resp.StatusCode)
+		return Credentials{}, fmt.Errorf("%w (status %d): check the outpost name, or enroll the outpost again and start it with the new token", ErrClaimRejected, resp.StatusCode)
 	}
-	var creds Credentials
-	if err := json.NewDecoder(resp.Body).Decode(&creds); err != nil {
+	var reply struct {
+		NatsURL       string `json:"nats_url"`
+		Username      string `json:"username"`
+		CACertificate string `json:"ca_certificate"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&reply); err != nil {
 		return Credentials{}, fmt.Errorf("outpost: decode claim: %w", err)
 	}
-	return creds, nil
+	ca, err := enrollment.Verify([]byte(reply.CACertificate))
+	if err != nil {
+		return Credentials{}, fmt.Errorf("%w: %w", ErrClaimRejected, err)
+	}
+	return Credentials{NatsURL: reply.NatsURL, Username: reply.Username, Password: enrollment.Secret, CACert: ca}, nil
 }

@@ -3359,6 +3359,39 @@
      }
     ]
    },
+   "bus_ca": {
+    "columns": [
+     {
+      "name": "singleton",
+      "type": "boolean",
+      "nullable": false,
+      "default": "true",
+      "pk": true
+     },
+     {
+      "name": "certificate",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "key_sealed",
+      "type": "jsonb",
+      "nullable": false
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ],
+    "checks": [
+     {
+      "name": "bus_ca_singleton_check",
+      "expr": "CHECK (singleton)"
+     }
+    ]
+   },
    "credential": {
     "columns": [
      {

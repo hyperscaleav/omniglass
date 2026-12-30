@@ -55,8 +55,8 @@ func TestServerHealthzEndToEnd(t *testing.T) {
 			t.Fatalf("ready file %s = %q (%v), want the port the kernel handed out", name, addr, err)
 		}
 	}
-	if srv.NatsURL != "nats://"+srv.NatsAddr {
-		t.Errorf("ready file nats_url = %q, want the bus it bound (nats://%s)", srv.NatsURL, srv.NatsAddr)
+	if srv.NatsURL != "tls://"+srv.NatsAddr {
+		t.Errorf("ready file nats_url = %q, want the bus it bound (tls://%s)", srv.NatsURL, srv.NatsAddr)
 	}
 	c, err := net.Dial("tcp", srv.NatsAddr)
 	if err != nil {

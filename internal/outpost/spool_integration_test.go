@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/bus"
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
@@ -166,7 +167,7 @@ func TestOutpostPublishMissingItsAckIsRetriedOnce(t *testing.T) {
 	t.Parallel()
 	f := newSpoolFixture(t)
 	ctx, conn, srv := f.ctx, f.conn, f.srv
-	nc, err := nats.Connect(srv.ClientURL(), nats.UserInfo("edge-1", "token-1"), nats.CustomInboxPrefix(collection.InboxPrefix("edge-1")))
+	nc, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), nats.UserInfo("edge-1", "token-1"), nats.CustomInboxPrefix(collection.InboxPrefix("edge-1")))
 	if err != nil {
 		t.Fatalf("connect as the outpost: %v", err)
 	}
@@ -274,7 +275,7 @@ func newBusRelay(t *testing.T, upstreamURL string) *busRelay {
 	if err != nil {
 		t.Fatalf("relay listen: %v", err)
 	}
-	r := &busRelay{ln: ln, upstream: strings.TrimPrefix(upstreamURL, "nats://")}
+	r := &busRelay{ln: ln, upstream: strings.TrimPrefix(upstreamURL, "tls://")}
 	t.Cleanup(func() {
 		_ = ln.Close()
 		r.setDown(true)
@@ -306,7 +307,7 @@ func newBusRelay(t *testing.T, upstreamURL string) *busRelay {
 	return r
 }
 
-func (r *busRelay) url() string { return "nats://" + r.ln.Addr().String() }
+func (r *busRelay) url() string { return "tls://" + r.ln.Addr().String() }
 
 func (r *busRelay) setDown(down bool) {
 	r.mu.Lock()
@@ -333,7 +334,7 @@ func TestOutpostConnectionOutlivesALongOutage(t *testing.T) {
 	defer func() { reconnectWait, reconnectJitter, reconnectJitterTLS = prior[0], prior[1], prior[2] }()
 
 	relay := newBusRelay(t, f.srv.ClientURL())
-	nc, err := connectBus(relay.url(), "edge-1", "token-1", "edge-1")
+	nc, err := connectBus(Credentials{NatsURL: relay.url(), Username: "edge-1", Password: "token-1", CACert: f.srv.CACert()}, "edge-1")
 	if err != nil {
 		t.Fatalf("connect through the relay: %v", err)
 	}
@@ -365,7 +366,7 @@ func TestOutpostConnectionOutlivesALongOutage(t *testing.T) {
 func TestSpoolDropsABatchTheBusCanNeverTake(t *testing.T) {
 	// Serial: it captures the slog default through captureLogs, which swaps it.
 	f := newSpoolFixture(t)
-	nc, err := connectBus(f.srv.ClientURL(), "edge-1", "token-1", "edge-1")
+	nc, err := connectBus(Credentials{NatsURL: f.srv.ClientURL(), Username: "edge-1", Password: "token-1", CACert: f.srv.CACert()}, "edge-1")
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}

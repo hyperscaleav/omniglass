@@ -24,6 +24,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/hyperscaleav/omniglass/internal/auth"
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/config"
 	"github.com/hyperscaleav/omniglass/internal/devseed"
 	"github.com/hyperscaleav/omniglass/internal/lab"
@@ -1336,6 +1337,19 @@ func dropStoredAssistantModel(ctx context.Context, gw *storage.PG) error {
 	return nil
 }
 
+// setLabBusCA stores the bus CA this start's outposts were given (#1250). A
+// seed run by hand carries none, and the server makes its own.
+func setLabBusCA(ctx context.Context, gw *storage.PG, encoded string) error {
+	if encoded == "" {
+		return nil
+	}
+	ca, err := busca.Decode(encoded)
+	if err != nil {
+		return fmt.Errorf("lab seed: %s: %w", lab.BusCAEnv, err)
+	}
+	return gw.SetBusCA(ctx, ca)
+}
+
 // openLabDB is the lab seed's way into its database: it refuses one that
 // holds data and no lab mark (before migrating it), migrates, opens the
 // Gateway, marks the database as a lab's and seeds the reference data. It
@@ -1367,6 +1381,9 @@ func openLabDB(ctx context.Context) (*storage.PG, storage.LabState, error) {
 	}
 	if err == nil {
 		err = seed.Run(ctx, gw)
+	}
+	if err == nil {
+		err = setLabBusCA(ctx, gw, config.Get(lab.BusCAEnv))
 	}
 	if err != nil {
 		gw.Close()

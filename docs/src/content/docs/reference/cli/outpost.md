@@ -19,17 +19,17 @@ Claim an outpost identity in exchange for its NATS credential
 omniglass outpost claim [flags]
 ```
 
-The outpost-facing exchange: an outpost presents its enrollment token and receives its NATS credential (url, username, password). Public (the token is the authentication); an invalid token is a 401.
+The outpost-facing exchange: an outpost presents the hash of its enrollment token's secret and receives the bus's address and the certificate authority to check it by. Neither side sends a secret. Public (the hash is the authentication); one that matches no outpost is a 401.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--name` | string | (none) | The outpost name the enrollment was minted for |
-| `--token` | string | (none) | The one-time enrollment token from outpost create, exchanged here for the outpost's NATS credential |
+| `--token-hash` | string | (none) | The SHA-256, in hex, of the enrollment token's secret (the part before the dot). The secret itself is never sent here, since this call may not be encrypted |
 
 Example:
 
 ```sh
-omniglass outpost claim --name name --token token
+omniglass outpost claim --name name --token-hash token_hash
 ```
 
 ### `omniglass outpost create`
