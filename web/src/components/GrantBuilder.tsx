@@ -275,7 +275,11 @@ export default function GrantBuilder(props: {
       changes = mergeStaged(got.now, next, same());
       if (unsureRole) {
         // The other unknown changes keep their places in what is staged.
-        await props.reread?.();
+        try {
+          await props.reread?.();
+        } catch {
+          // The refusal below is what is told.
+        }
         // In the shape of an API refusal, which is what the blades show.
         throw { detail: `Two roles are named ${unsureRole.item.role}, so this grant was not given back. Add it again from the list.` };
       }

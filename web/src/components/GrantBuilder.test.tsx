@@ -5,6 +5,7 @@ import { render, fireEvent, flush } from "../testing/render";
 import GrantBuilder, { type SentGrant } from "./GrantBuilder";
 import type { TreeNode } from "../lib/treeselect";
 import type { ExistingGrant } from "../lib/grantdraft";
+import { NoAnswerError } from "../api/client";
 
 // A component test of the staged grant builder: it drives the real role -> kind ->
 // entity keyboard pipeline and the mark-for-removal chips, and asserts the diff
@@ -279,6 +280,25 @@ describe("GrantBuilder when the page reads again", () => {
     reread([operator()]);
     fireEvent.click(getByText("Save grants"));
     expect(onSave.mock.calls[0][0].adds).toEqual([{ role: uuidFor("id-operator-local"), scope_kind: "all" }]);
+  });
+
+  // The re-read after the refusal must not take its place: the chip is gone, so
+  // the message is all that says the grant was not given back (#4184).
+  it("says a twin role was not given back when reading again fails too", async () => {
+    const twins = [...byId, { id: uuidFor("id-operator-local"), name: "operator", label: "Operator (ours)", title: "" }];
+    const held = [operator()];
+    const onSave = vi.fn(async (diff: { removes: ExistingGrant[] }, _step: unknown, mark: SentGrant) => {
+      await mark({ op: "remove", item: diff.removes[0] }, Promise.reject(new NoAnswerError("saved", "")));
+    });
+    // Bound to a parent's Save, as the user and group blades have it.
+    let parent!: { commit: () => Promise<void> };
+    const utils = render(() => (
+      <GrantBuilder emptyText="none" userId="p1" current={held} roles={twins} entities={entities} scopeName={scopeName} canGrant canRevoke onSave={onSave} read={async () => []} reread={() => Promise.reject(new Error("the network is down"))} bind={(h) => { parent = h; }} />
+    ));
+    fireEvent.click(utils.getByLabelText("Remove operator @ all"));
+    await parent.commit().catch(() => {});
+    fireEvent.click(utils.getByLabelText("Restore operator @ all"));
+    await expect(parent.commit()).rejects.toMatchObject({ detail: expect.stringContaining("was not given back") });
   });
 
   it("keeps a grant that is half picked", () => {
