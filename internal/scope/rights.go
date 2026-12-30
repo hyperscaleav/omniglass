@@ -15,6 +15,9 @@ import (
 // has none.
 type Rights struct {
 	Locations, Systems, Components []Set
+	// MoveComponents is where the person may move components, for a write that
+	// moves one along with a system or a location (ADR-4464).
+	MoveComponents Set
 }
 
 // RightsOf resolves every permission, each written resource:action or
@@ -37,7 +40,7 @@ func RightsOf(grants []Grant, idx rbac.RoleIndex, permissions []string) Rights {
 			roots[g.ScopeID] = true
 		}
 	}
-	var out Rights
+	out := Rights{MoveComponents: resolve(grants, permissionsOf, "component", "move")}
 	seen := map[string]bool{}
 	for _, permission := range permissions {
 		tokens := strings.Split(permission, ":")
@@ -55,7 +58,7 @@ func RightsOf(grants []Grant, idx rbac.RoleIndex, permissions []string) Rights {
 			if !Covers(tokens[0], tier.name) {
 				continue
 			}
-			on := set.onTier(rootsOf[tier.name])
+			on := set.onTier(tier.name, rootsOf[tier.name])
 			if on.Empty() {
 				continue
 			}
@@ -70,19 +73,26 @@ func RightsOf(grants []Grant, idx rbac.RoleIndex, permissions []string) Rights {
 }
 
 // onTier is the part of s that can admit a row of one tier: the roots that are
-// rows of it, and the cross-tier location roots. A secret's or a variable's
-// scope holds the roots of all three tiers at once.
-func (s Set) onTier(roots map[string]bool) Set {
+// rows of it, and the places whose contents reach it. A location sits in no
+// other tier's place, and a system in none but a location.
+func (s Set) onTier(tier string, roots map[string]bool) Set {
 	keep := func(ids []string) []string {
 		return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !roots[id] })
 	}
-	return Set{IDs: keep(s.IDs), ExcludeRootIDs: keep(s.ExcludeRootIDs), SelfIDs: keep(s.SelfIDs), LocationIDs: s.LocationIDs}
+	on := Set{IDs: keep(s.IDs), ExcludeRootIDs: keep(s.ExcludeRootIDs), SelfIDs: keep(s.SelfIDs)}
+	if tier != "location" {
+		on.LocationIDs = s.LocationIDs
+	}
+	if tier == "component" {
+		on.SystemIDs = s.SystemIDs
+	}
+	return on
 }
 
 // key is the same for two sets that admit the same rows by the same roots.
 func (s Set) key() string {
 	var b strings.Builder
-	for _, ids := range [][]string{s.IDs, s.ExcludeRootIDs, s.SelfIDs, s.LocationIDs} {
+	for _, ids := range [][]string{s.IDs, s.ExcludeRootIDs, s.SelfIDs, s.LocationIDs, s.SystemIDs} {
 		ids = slices.Clone(ids)
 		slices.Sort(ids)
 		b.WriteString(strings.Join(ids, ",") + ";")

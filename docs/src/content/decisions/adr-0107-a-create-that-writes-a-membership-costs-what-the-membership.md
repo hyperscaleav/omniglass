@@ -89,3 +89,6 @@ summary: "`POST /components` accepts a `system` and INSERTS that system's primar
   above: it is read and rendered, never written.
 - **Tracked under** [#707](https://github.com/hyperscaleav/omniglass/issues/707),
   [#713](https://github.com/hyperscaleav/omniglass/issues/713).
+- **Amended ([ADR-4464](/developer/architecture/decisions/adr-4464/)):** a role on a location now carries
+  `system:update` to the systems placed there, so a `deploy` role at a location is offered them. The bind still
+  costs `system:update`, and it is refused where joining would give the caller a right they do not hold.

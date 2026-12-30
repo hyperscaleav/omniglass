@@ -536,6 +536,17 @@ func (p *PG) setPrimaryMemberOnce(ctx context.Context, actorID, systemName, comp
 	if err != nil {
 		return err
 	}
+	// One with no location of its own sits where its primary system does, so
+	// this moves it.
+	var moves bool
+	if err := tx.QueryRow(ctx, `select component_chain_place($1::uuid) is null`, componentID).Scan(&moves); err != nil {
+		return fmt.Errorf("storage: read where the member sits: %w", err)
+	}
+	if moves {
+		if err := refuseShared(ctx, tx, componentID, nil, componentAction, ErrSharedMove); err != nil {
+			return err
+		}
+	}
 	// Clear first: the index permits at most one primary per component, so the old
 	// one has to go before the new one lands.
 	if _, err := tx.Exec(ctx, `

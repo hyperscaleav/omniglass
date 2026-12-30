@@ -284,7 +284,7 @@ var componentConfig = scopedConfig[Component]{
 // all-scope-only bucket, so the delete is refused instead of cascaded (#528 owns
 // cascade). Its systems' rules read it whether it fills a slot or not (#3696), so
 // each is marked due while its memberships still say which they are.
-func (p *PG) beforeComponentDelete(ctx context.Context, tx pgx.Tx, actorID string, before *Component, edits Edits) error {
+func (p *PG) beforeComponentDelete(ctx context.Context, tx pgx.Tx, actorID string, before *Component, action scope.Set, edits Edits) error {
 	if err := refusePlatformComponent(ctx, tx, before.ID); err != nil {
 		return err
 	}
@@ -305,6 +305,10 @@ func (p *PG) beforeComponentDelete(ctx context.Context, tx pgx.Tx, actorID strin
 	}
 	if _, err := tx.Exec(ctx, `select 1 from component where id = $1 for update`, before.ID); err != nil {
 		return fmt.Errorf("storage: lock component %s for delete: %w", before.ID, err)
+	}
+	// Under the member-write lock, so no system it is in is missed.
+	if err := refuseShared(ctx, tx, before.ID, nil, action, ErrSharedDelete); err != nil {
+		return err
 	}
 	if err := lockLostWithService(ctx, tx, before.ID); err != nil {
 		return err
@@ -424,7 +428,7 @@ func (p *PG) GetComponent(ctx context.Context, name string, read scope.Set) (*Co
 func (p *PG) DeleteComponent(ctx context.Context, actorID, name string, read, action scope.Set, edits Edits) error {
 	cfg := componentConfig
 	cfg.beforeDelete = func(ctx context.Context, p *PG, tx pgx.Tx, actorID string, before *Component) error {
-		return p.beforeComponentDelete(ctx, tx, actorID, before, edits)
+		return p.beforeComponentDelete(ctx, tx, actorID, before, action, edits)
 	}
 	// Its variables go with it, re-evaluating what they reached, which can
 	// cross a batch's locks: retried whole on a deadlock abort.
@@ -518,8 +522,13 @@ func (p *PG) CreateComponent(ctx context.Context, actorID string, spec Component
 		return nil, fmt.Errorf("storage: begin create component: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	c, err := p.createComponentTx(ctx, tx, actorID, spec, read, create, locationRead, systemRead, systemUpdate)
+	ctx = placeRightsGiven(ctx, read, create, locationRead, systemRead, systemUpdate)
+	joins := &newJoins{}
+	c, err := p.createComponentTx(ctx, tx, actorID, spec, read, create, locationRead, systemRead, systemUpdate, joins)
 	if err != nil {
+		return nil, err
+	}
+	if _, err := joins.refuseGains(ctx, tx); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -544,9 +553,22 @@ func resolveComponentParent(ctx context.Context, q querier, ref string, read, wr
 	return parent, err
 }
 
+// productToMake is the id of the product ref names, and whether it matches records.
+func productToMake(ctx context.Context, tx pgx.Tx, ref string) (id string, matches bool, err error) {
+	err = tx.QueryRow(ctx, `select id, `+productMatchesSQL+` from `+refRows("product", ref)+` product where `+catalogRefCol(ref)+` = $1`, ref).Scan(&id, &matches)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, ErrProductNotFound
+	} else if err != nil {
+		return "", false, fmt.Errorf("storage: resolve product %q: %w", ref, err)
+	}
+	return id, matches, nil
+}
+
 // createComponentTx is CreateComponent inside a transaction the caller owns, so a composite write (adding
-// a simulated system) can create it alongside the rest and commit once.
-func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, spec ComponentSpec, read, create, locationRead, systemRead, systemUpdate scope.Set) (*Component, error) {
+// a simulated system) can create it alongside the rest and commit once. joins
+// takes the system it is made in: the owner of the transaction calls refuseGains
+// before it commits.
+func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, spec ComponentSpec, read, create, locationRead, systemRead, systemUpdate scope.Set, joins *newJoins) (*Component, error) {
 
 	// An operator-typed name is validated now, before any other resolve, so a
 	// bad slug fails fast (the existing behavior). A generated name is
@@ -637,19 +659,23 @@ func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, s
 	matches := false
 	if spec.ProductName != nil {
 		var pid string
-		err := tx.QueryRow(ctx, `select id, `+productMatchesSQL+` from `+refRows("product", *spec.ProductName)+` product where `+catalogRefCol(*spec.ProductName)+` = $1`, *spec.ProductName).Scan(&pid, &matches)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, ErrProductNotFound
-		} else if err != nil {
-			return nil, fmt.Errorf("storage: resolve product %q: %w", *spec.ProductName, err)
+		var err error
+		if pid, matches, err = productToMake(ctx, tx, *spec.ProductName); err != nil {
+			return nil, err
 		}
 		productID = &pid
 	}
 
 	// A service that matches records has a scope from the moment it is made, so
-	// its placement is held still until the guard below has read it.
+	// its placement is held still until the guard below has read it. So is the
+	// place of the system it is made in, for a caller who could gain by it.
 	if matches {
 		if err := lockPlacementWrite(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
+	if spec.SystemName != nil {
+		if err := lockJoins(ctx, tx); err != nil {
 			return nil, err
 		}
 	}
@@ -718,6 +744,7 @@ func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, s
 	// above, c.ID from the insert just returned). Re-read so the returned
 	// component carries the primary it just gained.
 	if spec.SystemName != nil {
+		joins.joining(newJoin{parentID: parentID, locationID: locationID, systemID: sysID})
 		if _, err := addMemberTx(ctx, tx, sysID, c.ID); err != nil {
 			return nil, err
 		}
@@ -1202,6 +1229,15 @@ func (p *PG) moveComponentOnce(ctx context.Context, actorID, name string, move C
 	if err != nil {
 		return nil, err
 	}
+	if !action.All {
+		brings, err := componentBrings(ctx, tx, before.ID)
+		if err != nil {
+			return nil, err
+		}
+		if err := refuseShared(ctx, tx, before.ID, brings, action, ErrSharedMove); err != nil {
+			return nil, err
+		}
+	}
 	watch, err := watchPlaces(ctx, tx, componentTable, before.ID)
 	if err != nil {
 		return nil, err
@@ -1252,6 +1288,9 @@ func (p *PG) moveComponentOnce(ctx context.Context, actorID, name string, move C
 		return nil, err
 	}
 	if err := watch.gained(ctx, tx); err != nil {
+		return nil, err
+	}
+	if err := requireRightAtNewPlace(ctx, tx, componentTable, after.ID, locationPatch, action); err != nil {
 		return nil, err
 	}
 	// A move re-mints the ordinal, which a rule reads, so a platform-owned

@@ -31,3 +31,6 @@ refs: [4147, 3287, 3306, 10]
   one the right to change what exists, which is a larger question (#10). Dropping the scope check in the write
   and trusting the check before it: the write must refuse on its own. Asking for update held anywhere, with no
   reach: it would refuse a role that may only create, for a permission the create does not use.
+- **Amended ([ADR-4464](/developer/architecture/decisions/adr-4464/)):** a role on a location now does carry
+  `update` to what is placed there. The rest stands: a create still asks for no update over the rows it makes, so a
+  role that may only create can use it.

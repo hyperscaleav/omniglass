@@ -252,9 +252,9 @@ func ownedIDByRef(ctx context.Context, q querier, t ownedTable, ref string, read
 		from ` + t.table + ` s where s.name = $1 and (not ` + t.sensitive + ` or $2)`
 	args := []any{name, canAdmin}
 	if !read.All {
-		inclusive, excluded, selfIDs := arcScopeArgs(read)
-		sel = arcScopeCTEs(3, 4) + sel + ` and ` + arcScopePredicate("s", 5)
-		args = append(args, inclusive, excluded, selfIDs)
+		f := newArcFilter(read, 3)
+		sel = f.With() + sel + ` and ` + f.Pred("s")
+		args = append(args, f.Args()...)
 	}
 	rows, err := q.Query(ctx, sel+` order by s.id`, args...)
 	if err != nil {

@@ -53,8 +53,8 @@ seed). While iterating, keep the lab up and run `cd web && npm run dev` on :5173
 proxies `/api` to the lab; no rebuild per change), but **PR captures come from the embedded build**,
 per the PR template. Permission-variant states use the seeded users `operator`,
 `viewer` (fleet-wide read-only, the one who sees a component and may act on nothing),
-`viewer-hq`, `tech-east` (password `dev`; a location grant reaches no component, so the
-last two never open one), or a per-user token from signing in as them
+`viewer-hq`, `tech-east` (password `dev`; the last two hold a role on
+one location and see only what is there), or a per-user token from signing in as them
 (`./bin/omniglass auth login --server http://127.0.0.1:8080 --username viewer --password dev`).
 
 **Drive it with `/drive-console`:** its helper signs in, waits for a page to settle and chooses a segment, and its traps

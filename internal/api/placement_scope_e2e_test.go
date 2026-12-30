@@ -210,12 +210,8 @@ func TestASystemCreateRefusesALocationTheCallerCannotRead(t *testing.T) {
 // verb. A move restamps the label from the DESTINATION, so a relocate into an
 // unreadable wing hands its label back exactly as a create into it would.
 //
-// A location-scoped grant reaches a system or a component for read and create
-// only (#1498); the modify half of the cross-tier expansion is #10. So the move
-// is driven by a mover that holds the narrow user's location grant plus
-// deploy on the tier of each row it moves: the tier grants are what admit the
-// move, the location grant is still the only read scope over wing-a, and the
-// 422 is the placement bind refusing wing-b.
+// The narrow user's one grant is what admits the move inside wing-a (ADR-4464),
+// so the 422 is the placement bind refusing wing-b.
 func TestAMoveRefusesALocationTheCallerCannotRead(t *testing.T) {
 	t.Parallel()
 	f := newPlacementFixture(t)
@@ -227,18 +223,11 @@ func TestAMoveRefusesALocationTheCallerCannotRead(t *testing.T) {
 		"name": "sub-a", "system_type_id": "board", "parent": "av-a", "location": "wing-a",
 	}, http.StatusCreated)
 
-	// The location grant alone carries no move scope.
 	f.c.do(f.narrow, http.MethodPost, "/components/panel-a:move",
-		map[string]any{"location": "wing-a"}, http.StatusForbidden)
-
-	mover := userWithGrants(t, f.c.ctx, f.dsn, "wing-a-mover", []grant{
-		{role: "deploy", scopeKind: "location", scopeID: entityID(t, f.c, f.owner, "/locations", "wing-a")},
-		{role: "deploy", scopeKind: "component", scopeID: f.rackID},
-		{role: "deploy", scopeKind: "system", scopeID: f.sysAID},
-	})
-	f.c.do(mover, http.MethodPost, "/components/panel-a:move",
+		map[string]any{"location": "wing-a"}, http.StatusOK)
+	f.c.do(f.narrow, http.MethodPost, "/components/panel-a:move",
 		map[string]any{"location": "wing-b"}, http.StatusUnprocessableEntity)
-	f.c.do(mover, http.MethodPost, "/systems/sub-a:move",
+	f.c.do(f.narrow, http.MethodPost, "/systems/sub-a:move",
 		map[string]any{"location": "wing-b"}, http.StatusUnprocessableEntity)
 
 	moved := f.c.do(f.owner, http.MethodPost, "/components/panel-a:move",

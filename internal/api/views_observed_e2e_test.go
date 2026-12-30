@@ -118,8 +118,8 @@ func TestViewsWatchSaysAMembersValueWasCheckedAgain(t *testing.T) {
 	r := newOutpostRig(t)
 	all := scope.Set{All: true}
 	loc := "loc-a"
-	system := func(name string, members ...string) string {
-		sys, err := r.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: name, LocationName: &loc}, all, all, all)
+	system := func(name string, parent *string, members ...string) string {
+		sys, err := r.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: name, LocationName: &loc, ParentName: parent}, all, all, all)
 		if err != nil {
 			t.Fatalf("create %s: %v", name, err)
 		}
@@ -130,9 +130,11 @@ func TestViewsWatchSaysAMembersValueWasCheckedAgain(t *testing.T) {
 		}
 		return sys.ID
 	}
-	both := system("sys-both", "codec-a", "codec-b")
-	system("sys-join")
-	system("sys-leave", "codec-a")
+	outer := "sys-outer"
+	outerID := system(outer, nil, "codec-a")
+	both := system("sys-both", &outer, "codec-a", "codec-b")
+	system("sys-join", nil)
+	system("sys-leave", nil, "codec-a")
 	at := time.Now().UTC().Add(-10 * time.Minute)
 	checks := 0
 	check := func(comp, ep string) {
@@ -142,11 +144,11 @@ func TestViewsWatchSaysAMembersValueWasCheckedAgain(t *testing.T) {
 	check(r.codecA, r.epA)
 	check(r.codecB, r.epB)
 
-	var locA string
-	if err := r.conn.QueryRow(r.ctx, `select id::text from location where name = 'loc-a'`).Scan(&locA); err != nil {
-		t.Fatal(err)
-	}
-	one := setupScopedViewer(t, r.ctx, r.dsn, "one-location-of-a-system", "viewer", "location", locA)
+	// A role on a system reaches the systems inside it, but not their components
+	// (ADR-4464): this person may open sys-both and codec-a, and not codec-b.
+	one := setupScopedViewer(t, r.ctx, r.dsn, "the-outer-system", "viewer", "system", outerID)
+	r.c.do(one, http.MethodGet, "/systems/sys-both", nil, http.StatusOK)
+	r.c.do(one, http.MethodGet, "/components/codec-b", nil, http.StatusNotFound)
 	open := func(tok, name string) *watch {
 		w := r.openWatchQuery(t, tok, checksQuery("system:"+name, "system:"+name), "")
 		if w.status != http.StatusOK {
@@ -174,14 +176,14 @@ func TestViewsWatchSaysAMembersValueWasCheckedAgain(t *testing.T) {
 	}
 	changed := func(ev sseEvent) bool { return ev.Event == "changed" }
 
-	// codec-b is outside the person's location: its check says nothing to them.
+	// A check of a member they may not open says nothing to them.
 	scoped := open(one, "sys-both")
 	owner := open(r.ownerTok, "sys-both")
 	check(r.codecB, r.epB)
 	owner.until(t, "the check of a member", heard("system:sys-both", both))
-	scoped.quiet(t, "a check of a member outside the person's location", time.Second, isObserved)
+	scoped.quiet(t, "a check of a member the person may not open", time.Second, isObserved)
 	check(r.codecA, r.epA)
-	scoped.until(t, "the check of a member inside the location", heard("system:sys-both", both))
+	scoped.until(t, "the check of a member they may open", heard("system:sys-both", both))
 
 	join := open(r.ownerTok, "sys-join")
 	leave := open(r.ownerTok, "sys-leave")

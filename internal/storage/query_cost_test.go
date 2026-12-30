@@ -3777,8 +3777,9 @@ func TestQueryCostOfASystemRuleBehindAnEndedLink(t *testing.T) {
 }
 
 // Many inner systems raise an alarm in one tick, each inside a system at another
-// location, and a rule tells a person whose role covers the outer ones (#4442).
-// Who is told is worked out for all of them at once.
+// location, and a rule tells a person at each location (#4442). One with a
+// location of its own goes by that, one with none by the outer system's
+// (ADR-4464). Who is told is worked out for all of them at once.
 func TestQueryCostOfTellingPeopleAboutNestedSystems(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
@@ -3808,7 +3809,7 @@ func TestQueryCostOfTellingPeopleAboutNestedSystems(t *testing.T) {
 					from generate_series(1, $2::int) n join location b on b.name = $1 || '-building-' || n / 10`, c, items)
 			}
 			db.Exec(t, `insert into system (name, location_id) select 'outer-' || n, l.id from generate_series(1, $1::int) n join location l on l.name = 'outer-room-' || n`, items)
-			db.Exec(t, `insert into system (name, location_id, parent_id) select 'inner-' || n, l.id, o.id from generate_series(1, $1::int) n
+			db.Exec(t, `insert into system (name, location_id, parent_id) select 'inner-' || n, case when n % 2 = 0 then l.id end, o.id from generate_series(1, $1::int) n
 				join location l on l.name = 'inner-room-' || n join system o on o.name = 'outer-' || n`, items)
 			db.Exec(t, `insert into alarm (owner_kind, system_id, severity, message, dedup_key) select 'system', id, 'high', 'down', 'k' from system where name like 'inner-%'`)
 			for _, campus := range []string{"campus-1", "campus-2"} {
@@ -3840,8 +3841,8 @@ func TestQueryCostOfTellingPeopleAboutNestedSystems(t *testing.T) {
 				from notification`).Scan(&inner, &outer); err != nil {
 				t.Fatal(err)
 			}
-			if inner != items || outer != items {
-				t.Errorf("%d told over the systems' own location and %d over the outer systems', want %d of each", inner, outer, items)
+			if inner != items/2 || outer != items/2 {
+				t.Errorf("%d told over the systems' own location and %d over the outer systems', want %d of each", inner, outer, items/2)
 			}
 		},
 	})
@@ -3918,4 +3919,75 @@ func TestQueryCostOfReadingOneSystemsMembersToFollow(t *testing.T) {
 			}
 		},
 	})
+}
+
+// placedFleet is items components, half at a location and half elsewhere. Every
+// other one has no location of its own and sits where its system does. A last
+// system holds as many more, and none of them has a location.
+func placedFleet(t testing.TB, db *querycost.DB, items int) *storage.PG {
+	gw := db.Gateway(t)
+	if err := seed.Run(context.Background(), gw); err != nil {
+		t.Fatal(err)
+	}
+	db.Exec(t, `insert into location (name, location_type) select n, id from location_type, unnest(array['here', 'there']) n where name = 'campus'`)
+	db.Exec(t, `insert into location (name, location_type, parent_id) select 'b-' || n, t.id, l.id from generate_series(1, greatest($1::int / 50 * 2, 2)) n
+		join location l on l.name = case n % 2 when 0 then 'here' else 'there' end, location_type t where t.name = 'building'`, items)
+	db.Exec(t, `insert into system (name, location_id) select 'sys-' || name, id from location where name like 'b-%'`)
+	db.Exec(t, `insert into component (name, product_id, location_id) select 'comp-' || n, p.id, case n % 4 when 0 then s.location_id when 1 then s.location_id end
+		from generate_series(1, $1::int) n join system s on s.name = 'sys-b-' || (n % greatest($1::int / 50 * 2, 2) + 1), product p where p.name = 'generic-device'`, items)
+	db.Exec(t, `insert into membership_relationship (upstream_component_id, downstream_system_id, is_primary, by) select c.id, s.id, true, 'hand' from component c
+		join system s on s.name = 'sys-b-' || (substr(c.name, 6)::int % greatest($1::int / 50 * 2, 2) + 1) where c.name like 'comp-%'`, items)
+	db.Exec(t, `insert into system (name) values ('big')`)
+	db.Exec(t, `insert into component (name, product_id) select 'big-' || n, id from generate_series(1, $1::int) n, product where name = 'generic-device'`, items)
+	db.Exec(t, `insert into membership_relationship (upstream_component_id, downstream_system_id, is_primary, by) select c.id, s.id, true, 'hand' from component c, system s where c.name like 'big-%' and s.name = 'big'`)
+	db.Exec(t, `insert into endpoint (name, transport, component, params) select 'tcp', 'tcp', id, '{}'::jsonb from component where name like 'comp-%' or name like 'big-%'`)
+	db.Exec(t, `insert into variable (name, value_type, owner_kind, component_id, value) select 'v', 'int', 'component', id, '1' from component where name like 'comp-%' or name like 'big-%'`)
+	db.Exec(t, `analyze`)
+	return gw
+}
+
+// A role on a location lists what is there and a role on a system what is in it
+// (ADR-4464), in one statement each, however many that is.
+func TestQueryCostOfListingWhatARoleReaches(t *testing.T) {
+	t.Parallel()
+	for _, r := range []struct {
+		name, find string
+		set        func(id string) scope.Set
+		want       func(items int) int
+	}{
+		{"a role on a location", `select id::text from location where name = 'here'`,
+			func(id string) scope.Set { return scope.Set{LocationIDs: []string{id}} }, func(items int) int { return items / 2 }},
+		{"a role on a system", `select id::text from system where name = 'big'`,
+			func(id string) scope.Set { return scope.Set{SystemIDs: []string{id}} }, func(items int) int { return items }},
+	} {
+		querycost.Check(t, querycost.Path{
+			Name: "list the components, endpoints and variables " + r.name + " reaches",
+			Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+				ctx, gw := context.Background(), placedFleet(t, db, items)
+				var id string
+				if err := db.Conn.QueryRow(ctx, r.find).Scan(&id); err != nil {
+					t.Fatal(err)
+				}
+				set, want := r.set(id), r.want(items)
+				return func() error {
+					components, err := gw.ListComponents(ctx, set)
+					if err != nil {
+						return err
+					}
+					endpoints, err := gw.ListEndpoints(ctx, set)
+					if err != nil {
+						return err
+					}
+					variables, err := gw.ListVariables(ctx, set)
+					if err != nil {
+						return err
+					}
+					if len(components) != want || len(endpoints) != want || len(variables) != want {
+						return fmt.Errorf("%d components, %d endpoints and %d variables, want %d of each", len(components), len(endpoints), len(variables), want)
+					}
+					return nil
+				}
+			},
+		})
+	}
 }

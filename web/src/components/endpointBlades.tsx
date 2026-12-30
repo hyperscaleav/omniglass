@@ -27,7 +27,7 @@ import { outpostsQuery, SERVER_PIN, outpostPlacement } from "../lib/outposts";
 import { effectivePlacementQuery, inheritedLabel, type Placement } from "../lib/placement";
 import { bindSelectValue } from "../lib/selectvalue";
 import { entityLabel } from "../lib/entities";
-import { useMe, can } from "../lib/auth";
+import { useMe, can, canFleet } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { confirmDelete } from "../lib/confirm";
@@ -67,7 +67,9 @@ export function useInherited(component: () => string | undefined): () => Placeme
 }
 
 export function OutpostSelect(props: { value: string; onChange: (v: string) => void; disabled?: boolean; id?: string; allowNone?: boolean; inherits?: Placement }) {
-  const outposts = useRead(outpostsQuery);
+  // The list takes a fleet-wide outpost:read (#4376).
+  const me = useMe();
+  const outposts = useRead(outpostsQuery, () => canFleet(me.data, "outpost", "read") && ([] as const));
   // The enrolled-outpost list answers on its own schedule, and the edit face is
   // routinely on screen first, so the control takes its value through the shared
   // binder rather than a value= prop (lib/selectvalue.ts, #772).

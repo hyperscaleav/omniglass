@@ -469,7 +469,7 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodPost,
 		Path:        "/locations/{name}:move",
 		Summary:     "Move a location",
-		Description: "Re-parents a location (a tree move): parent is required (422 if omitted), cycle-guarded, and placement-validated against the resolved location_type. Moving to root is not supported: an empty parent resolves nothing, the 404 of a parent that does not exist, since MoveLocation gains no clear-to-root capability locations have never had. A separate act from update, and a separately grantable one (location:move), because a placement change is an authorization act, not a label edit. Recorded under its own audit verb, move, distinct from update. Recomputes health at both ends, for the locations above it now and the ones above it before. A taken name at the destination is a 409. A move can RENAME the location: a platform-generated name is scoped to its parent bucket, so a move that changes the parent re-mints the name and the ordinal under the new parent, from the same location_type name rule. A move that re-states the current parent leaves the name alone, and an operator-typed name is never touched. Gated by location:move; the read and move scopes drive the 404 versus 403 split, for the location moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist). A move is refused (403) if it would give you a right, over the location or anything in it, that you do not hold now. The refusal names no row.",
+		Description: "Re-parents a location (a tree move): parent is required (422 if omitted), cycle-guarded, and placement-validated against the resolved location_type. Moving to root is not supported: an empty parent resolves nothing, the 404 of a parent that does not exist, since MoveLocation gains no clear-to-root capability locations have never had. A separate act from update, and a separately grantable one (location:move), because a placement change is an authorization act, not a label edit. Recorded under its own audit verb, move, distinct from update. Recomputes health at both ends, for the locations above it now and the ones above it before. A taken name at the destination is a 409. A move can RENAME the location: a platform-generated name is scoped to its parent bucket, so a move that changes the parent re-mints the name and the ordinal under the new parent, from the same location_type name rule. A move that re-states the current parent leaves the name alone, and an operator-typed name is never touched. Gated by location:move; the read and move scopes drive the 404 versus 403 split, for the location moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist). A component that moves along and is in more than one system takes component:move on the components of every one of them (403, naming none). A move is refused (403) if it would give you a right, over the location or anything in it, that you do not hold now. The refusal names no row.",
 	}, "location", "move"), func(ctx context.Context, in *moveLocationInput) (*locationOutput, error) {
 		if in.Body.Parent == nil {
 			return nil, huma.Error422UnprocessableEntity("move requires parent")
@@ -594,8 +594,8 @@ func locationMoverName(ctx context.Context, gw storage.Gateway, a *authenticator
 // name-clash 409, and the request faults 422. A placement violation carries
 // the offending child and parent type names in its message.
 func mapLocationErr(err error) error {
-	if errors.Is(err, storage.ErrPlaceRights) {
-		return huma.Error403Forbidden(storage.ErrPlaceRights.Error())
+	if placeErr, ok := mapPlaceErr(err); ok {
+		return placeErr
 	}
 	// More for a service to match takes update over what is added (#3760).
 	if errors.Is(err, storage.ErrMatchScopeForbidden) {

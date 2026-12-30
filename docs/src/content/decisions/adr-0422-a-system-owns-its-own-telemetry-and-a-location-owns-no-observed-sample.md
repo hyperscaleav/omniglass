@@ -60,3 +60,5 @@ refs: [422, 1282, 1297, 752, 456, 430]
   the webhook token). The architect ruled the narrower cut: a system's own telemetry is mostly
   calculated from its members, a push covers the rest today, and the collected case belongs to the
   fan-out the collection page already designs; a place has no telemetry of its own to collect.
+- **Amended ([ADR-4464](/developer/architecture/decisions/adr-4464/)):** a role on a system or a location now
+  reaches the components there, so its `telemetry:push` pushes for each of them. No push names a system.
