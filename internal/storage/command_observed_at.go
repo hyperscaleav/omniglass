@@ -22,6 +22,11 @@ func observedAsOf(ctx context.Context, q querier, ct *CommandType, ownerKind, ar
 	if ct.TargetPropertyType == "" || !observed.TS.Before(issued) {
 		return observed, nil
 	}
+	// An outpost's clock may date a change before the command that made it, so
+	// whether the value changed since is the database's order of the rows.
+	if changed, err := landedSince(ctx, q, ct, ownerKind, arc, id, observed); err != nil || changed {
+		return observed, err
+	}
 	_, _, gate, err := commandGate(ctx, q, id)
 	if err != nil {
 		return nil, err
@@ -52,6 +57,25 @@ func observedAsOf(ctx context.Context, q querier, ct *CommandType, ownerKind, ar
 	seen := *observed
 	seen.TS = *at
 	return &seen, nil
+}
+
+// landedSince is whether the observed row was written after the command's
+// intended row, by id (throughSeen's one clock).
+func landedSince(ctx context.Context, q querier, ct *CommandType, ownerKind, arc string, id int64, observed *CurrentValue) (bool, error) {
+	col, err := ownerColumn(ownerKind)
+	if err != nil {
+		return false, err
+	}
+	var since bool
+	if err := q.QueryRow(ctx, fmt.Sprintf(`select exists (select 1 from property p
+		where p.owner_kind = $1 and p.%s = $2::uuid
+		  and p.property_type_id = (select k.id from property_type_in_effect() k where k.name = $3)
+		  and p.instance = $4 and p.provenance = 'observed' and p.ts = $5
+		  and p.id > (select min(i.id) from property i where i.command_id = $6))`, col),
+		ownerKind, arc, ct.TargetPropertyType, observed.Instance, observed.TS, id).Scan(&since); err != nil {
+		return false, fmt.Errorf("storage: did command %d's target change: %w", id, err)
+	}
+	return since, nil
 }
 
 // tableReadAt is the outpost's time of the complete read that confirmedAt

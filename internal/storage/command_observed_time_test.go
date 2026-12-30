@@ -266,3 +266,20 @@ func TestAnUnchangedManagedValueShowsTheTimeOfTheLaterRead(t *testing.T) {
 	status, at := observedAt(t, r.gw, r.conn.Config().ConnString(), cmd.ID)
 	wantObserved(t, status, "settled", at, read)
 }
+
+// An outpost's clock may run behind the database's, dating a change before the
+// command that made it. It changed all the same, so it keeps its own time: the
+// database's order of the rows says which side of the command it is on.
+func TestAChangeFromASlowOutpostClockKeepsItsOwnTime(t *testing.T) {
+	t.Parallel()
+	r := newGateRig(t)
+	before := longAgo()
+	r.confirm(t, "2", before)
+	r.observe(t, "2", "off", before)
+	id, issued := r.issue(t, "set-outlet", `{"outlet": 2, "state": "on"}`, 20*time.Second)
+	r.observe(t, "2", "on", issued.Add(-8*time.Second))
+	read(t, r, "2", issued.Add(8*time.Second))
+
+	status, at := observedAt(t, r.gw, r.dsn, id)
+	wantObserved(t, status, "settled", at, issued.Add(-8*time.Second))
+}
