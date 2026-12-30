@@ -12,6 +12,7 @@ import (
 // answer with the schema mark and the status (#4398, #4462). These are the
 // refusals made before an operation runs, the router's own included.
 func TestEveryRefusalIsAMarkedProblem(t *testing.T) {
+	t.Parallel()
 	h := NewHandler(nil)
 	for _, c := range []struct {
 		method, path, body string
