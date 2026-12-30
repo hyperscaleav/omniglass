@@ -1424,6 +1424,70 @@ describe("an event rule's edit drawer while the rules are read again (#4239)", (
     });
   }
 
+  // Save is refused while an expression is still being checked.
+  const saveRule = async () => {
+    const areas = screen.queryAllByLabelText(/^(Fires|Clears) when$/).length;
+    await waitFor(() => expect(screen.queryAllByTestId("expression-ok")).toHaveLength(areas), { timeout: 2000 });
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+  };
+  // Looking at a criterion as an expression is not an edit: the server stores a
+  // comparison and its expression as one text.
+  const clearAsText = () => screen.getByLabelText("Write the clear criteria as an expression");
+  const retype = async () => {
+    fireEvent.click(fire());
+    const area = await firesWhen();
+    const was = expressionText(area);
+    typeExpression(area, `${was}1`);
+    typeExpression(area, was);
+  };
+  const ninety: EventRule = { ...hot, fire_criteria: { expr: "value > 90.0" }, clear_criteria: undefined };
+  const banded: EventRule = { ...ninety, clear_criteria: { expr: "value < 35.0" } };
+  const looks: [string, EventRule, Partial<EventRule>, () => unknown][] = [
+    ["the threshold changed", ninety, { fire_criteria: { expr: "value > 50.0" } }, () => fireEvent.click(fire())],
+    ["a clear was added", ninety, { clear_criteria: { expr: "value < 10.0" } }, () => fireEvent.click(fire())],
+    ["the clear changed", banded, { clear_criteria: { expr: "value < 10.0" } }, () => fireEvent.click(clearAsText())],
+    ["the threshold changed after a character typed and deleted", ninety, { fire_criteria: { expr: "value > 50.0" } }, retype],
+    ["nothing else changed", banded, {}, async () => {
+      fireEvent.click(fire());
+      await firesWhen();
+      fireEvent.click(clearAsText());
+    }],
+  ];
+  for (const [name, rule, theirs, look] of looks) {
+    it(`sends no criteria for an expression view only looked at when ${name}`, async () => {
+      const writes: Write[] = [];
+      exprRoutes();
+      extra = { ...extra, "PATCH /event-rules/{namespace}/{name}": record(writes, () => rule) };
+      const { server } = await mount(admin, [reach, rule, stale]);
+      fireEvent.click(screen.getByText("Too hot"));
+      fireEvent.click(within(await blade()).getByText("Edit"));
+      await waitFor(() => screen.getByText("Save rule"));
+      await look();
+      server.set("/event-rules", { event_rules: [reach, { ...rule, ...theirs }, stale] });
+      await revalidated(EVENT_RULES_KEY);
+      await server.settle();
+      fireEvent.input(screen.getByLabelText("Label"), { target: { value: "Mine" } });
+      await saveRule();
+      await waitFor(() => expect(writes).toHaveLength(1));
+      expect(writes[0].body).toEqual({ label: "Mine" });
+    });
+  }
+
+  it("sends what the rule reads and both criteria for an expression really changed", async () => {
+    const writes: Write[] = [];
+    exprRoutes();
+    extra = { ...extra, "PATCH /event-rules/{namespace}/{name}": record(writes, () => banded) };
+    await mount(admin, [reach, banded, stale]);
+    fireEvent.click(screen.getByText("Too hot"));
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByText("Save rule"));
+    fireEvent.click(fire());
+    typeExpression(await firesWhen(), "value > 60.0");
+    await saveRule();
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0].body).toEqual({ sample_key: "temperature-c", fire_criteria: { expr: "value > 60.0" }, clear_criteria: { op: "lt", value: 35 } });
+  });
+
   it("says the rule was deleted when someone else deletes it while it is edited", async () => {
     const { server } = await openEdit();
     fireEvent.input(label(), { target: { value: "Still watching" } });

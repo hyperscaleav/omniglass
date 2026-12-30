@@ -472,9 +472,19 @@ const judged = (d: RuleDraft, dataType?: string) => ({
   clear: d.clearMode === "custom" ? clearOut(d, dataType) : null,
 });
 
+// A criterion as the server stores it, a comparison as its expression, so
+// looking at one as an expression is not a change. One with no value yet stays
+// as it is.
+const asStored = (c: RuleCriteriaInput | null, lane: RuleLane, dataType?: string) =>
+  c && (c.expr ?? lowerShort(c.op as RuleOp, c.value as string | number | undefined, lane, dataType) ?? c);
+const compared = (d: RuleDraft, dataType?: string) => {
+  const j = judged(d, dataType);
+  return { sample_key: j.sample_key, fire: asStored(j.fire, d.lane, dataType), clear: asStored(j.clear, d.lane, dataType) };
+};
+
 // ruleUnits is how a save makes the draft's fields (lib/follow_server).
 export const ruleUnits = (dataType?: string): Units<RuleDraft> => [
-  { keys: CRITERIA_FIELDS, sent: (d) => judged(d, dataType) },
+  { keys: CRITERIA_FIELDS, sent: (d) => compared(d, dataType) },
   { keys: ["name"], sent: (d) => d.name.trim() },
   { keys: ["label"], sent: (d) => d.label.trim() },
   { keys: ["description"], sent: (d) => d.description.trim() },
@@ -499,8 +509,9 @@ export function changedBody(d: RuleDraft, base: RuleDraft, dataType?: string, ho
   if (changed.has("description")) body.description = d.description.trim();
   if (changed.has("message")) body.message = d.message.trim();
   const now = judged(d, dataType);
-  const was = judged(base, dataType);
-  const rides = (k: keyof typeof now) => (how === "save" ? changed.has("sampleKey") : !untouched(was[k], now[k]));
+  const is = compared(d, dataType);
+  const was = compared(base, dataType);
+  const rides = (k: keyof typeof now) => (how === "save" ? changed.has("sampleKey") : !untouched(was[k], is[k]));
   if (rides("sample_key")) body.sample_key = now.sample_key;
   // A side whose stored criteria do not compile always rides.
   if (rides("fire") || d.fireBroken) body.fire_criteria = now.fire;
