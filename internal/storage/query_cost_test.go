@@ -257,6 +257,48 @@ func TestQueryCostOfAnOutageMovingTheAlarmsBelowIt(t *testing.T) {
 	})
 }
 
+// A power strip dies under everything it feeds, with a rule of an operator's own
+// on that reads each one's battery (#4197). Every open alarm below is asked, and
+// the rule groups no more than its limit.
+func TestQueryCostOfAnOutageAskingARuleOfYourOwn(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "an outage asks a rule of your own about the open alarms below it",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `update correlation_rule set enabled = false`)
+			db.Exec(t, `insert into correlation_rule (namespace, name, event_sample_key, related_sample_key, related_alarm_effect, side, protocols, same_port, time_limit, cause, enabled, "when")
+				values ('local', 'battery-ran-out', 'endpoint-reachable', 'endpoint-reachable', 'outage', 'upstream', '{ac_power}', false, interval '1 day', true, true, 'event.value["battery-charge"] < 0.1')`)
+			db.Exec(t, `insert into component (name, product_id) values ('strip', (select id from product limit 1))`)
+			db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+			db.Exec(t, strings.ReplaceAll(strings.ReplaceAll(networkLinksSQL(`from component c join component u on u.name = 'strip' where c.name like 'leaf-%'`),
+				"'network-link', 'cat6', true", "'power-cord', 'power-cord', false"), "'network'", "'ac_power'"))
+			db.Exec(t, unreachableSQL, `leaf-%`)
+			db.Exec(t, `update alarm set correlation_facts = '{"values": {"battery-charge": "0.04"}}'`)
+			db.Exec(t, unreachableSQL, `strip`)
+			db.Exec(t, `analyze`)
+			var strip string
+			if err := db.Conn.QueryRow(ctx, `select a.id::text from alarm a join component c on c.id = a.component_id where c.name = 'strip'`).Scan(&strip); err != nil {
+				t.Fatal(err)
+			}
+			return func() error { return gw.ExportRootRound(ctx, strip) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var under int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from alarm where root_alarm_id is not null`).Scan(&under); err != nil {
+				t.Fatal(err)
+			}
+			if want := min(items, storage.MaxCorrelationGroup); under != want {
+				t.Errorf("the strip took in %d alarms, want %d", under, want)
+			}
+		},
+	})
+}
+
 // The sweep after that outage checks what it marked: the smaller switch alone,
 // not the alarms behind it (#4132).
 func TestQueryCostOfTheSweepAfterAnOutageMovesAlarms(t *testing.T) {
