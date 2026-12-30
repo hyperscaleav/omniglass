@@ -70,7 +70,10 @@ type lackedRight struct {
 // which of the caller's rights do not reach everything that moves with them.
 // The write holds the placement lock (lockPlacementWrite) from before this read
 // to its commit, so no other move changes the answer. A caller whose rights
-// are all over everything costs no read.
+// are all over everything costs no read. Anyone else's reads go through all that
+// moves, once for each different scope, while the write holds the placement
+// lock: a move of a whole campus is one person's rare write, and
+// TestQueryCostOfMovingALocationFullOfComponents measures it.
 func watchPlaces(ctx context.Context, tx pgx.Tx, table scopeTable, ids ...string) (*placeWatch, error) {
 	resolve, ok := ctx.Value(placeRightsKey{}).(func() (scope.Rights, error))
 	if !ok {
@@ -84,6 +87,11 @@ func watchPlaces(ctx context.Context, tx pgx.Tx, table scopeTable, ids ...string
 	w := &placeWatch{}
 	if len(rights.Locations)+len(rights.Systems)+len(rights.Components) == 0 || len(ids) == 0 {
 		return w, nil
+	}
+	// The scope reads are recursive walks Postgres prices high in a large fleet:
+	// compiling each costs more than running it.
+	if err := noJIT(ctx, tx); err != nil {
+		return nil, err
 	}
 	moving, err := movesWith(ctx, tx, table, ids)
 	if err != nil {
