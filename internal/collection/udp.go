@@ -430,7 +430,7 @@ func (c *DatagramConn) answer(want *datagramAsk, ans lineAnswer) bool {
 // reply matching the error shape fails it with the component's text, and
 // one the driver declares terminal fails it with a refusal retrying cannot
 // fix; neither is retried, nor is the host's report of an unreachable port.
-func (c *DatagramConn) Exchange(ctx context.Context, line string, reply *driver.Reply, timeout time.Duration, retries int) (DatagramAnswer, error) {
+func (c *DatagramConn) Exchange(ctx context.Context, line string, reply *driver.Reply, timeout time.Duration, retries int) (answered DatagramAnswer, failed error) {
 	if timeout <= 0 {
 		timeout = defaultSessionTimeout
 	}
@@ -454,6 +454,13 @@ func (c *DatagramConn) Exchange(ctx context.Context, line string, reply *driver.
 			c.armed = nil
 		}
 		c.mu.Unlock()
+		// A held terminal line refuses the endpoint whichever line drew it,
+		// and then nothing says whether this one ran.
+		for _, l := range ask.held.Load().lines() {
+			if terr := c.cfg.Terminal.classify(l); terr != nil {
+				failed = lostAnswer{fmt.Errorf("collection: udp %s: %w", c.cfg.Target, terr)}
+			}
+		}
 	}()
 	share := timeout / time.Duration(retries+1)
 	payload := []byte(line + "\r\n")
@@ -501,9 +508,15 @@ func (c *DatagramConn) Exchange(ctx context.Context, line string, reply *driver.
 		case a := <-ask.answer:
 			return c.settle(line, a, DatagramAnswer{Line: a.line, RTT: time.Since(first), Attempts: retries + 1})
 		case <-c.done:
+			if got, err, ok := cutShort(&ask.held, "udp "+c.cfg.Target, line); ok {
+				return DatagramAnswer{Line: got}, err
+			}
 			return DatagramAnswer{}, lostAnswer{fmt.Errorf("collection: udp %s: %w", c.cfg.Target, c.cause())}
 		case <-ctx.Done():
 			c.owed.abandon(line, reply, retries+1, timeout)
+			if got, err, ok := cutShort(&ask.held, "udp "+c.cfg.Target, line); ok {
+				return DatagramAnswer{Line: got}, err
+			}
 			return DatagramAnswer{}, lostAnswer{fmt.Errorf("collection: udp %s: %w", c.cfg.Target, ctx.Err())}
 		case <-t.C:
 		}
@@ -512,12 +525,7 @@ func (c *DatagramConn) Exchange(ctx context.Context, line string, reply *driver.
 	case success:
 		return c.settle(line, lineAnswer{line: held}, DatagramAnswer{Line: held, RTT: ask.held.Load().at.Sub(first), Attempts: retries + 1})
 	case holding:
-		var err error = &unsureAnswer{target: "udp " + c.cfg.Target, request: line, line: held}
-		if terr := c.cfg.Terminal.classify(held); terr != nil {
-			// Refused whichever line drew it; whether this one ran is unknown.
-			err = lostAnswer{fmt.Errorf("%w: %w", err, terr)}
-		}
-		return DatagramAnswer{}, err
+		return DatagramAnswer{}, &unsureAnswer{target: "udp " + c.cfg.Target, request: line, line: held}
 	}
 	return DatagramAnswer{}, &datagramTimeout{target: c.cfg.Target, line: line, timeout: timeout, attempts: retries + 1}
 }

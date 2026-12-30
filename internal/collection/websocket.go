@@ -589,6 +589,12 @@ func (c *wsConn) Close() error {
 // can never be taken for another's; an unshaped one recycles the connection,
 // since its late answer would answer the next.
 func (c *wsConn) Exchange(ctx context.Context, frame string, reply *driver.Reply, timeout time.Duration) (string, error) {
+	answer, _, err := c.exchange(ctx, frame, reply, timeout)
+	return answer, err
+}
+
+// exchange is Exchange, also returning every line it held.
+func (c *wsConn) exchange(ctx context.Context, frame string, reply *driver.Reply, timeout time.Duration) (answer string, held []string, err error) {
 	if timeout <= 0 {
 		timeout = defaultSessionTimeout
 	}
@@ -596,14 +602,15 @@ func (c *wsConn) Exchange(ctx context.Context, frame string, reply *driver.Reply
 	defer c.xmu.Unlock()
 	select {
 	case <-c.done:
-		return "", fmt.Errorf("collection: websocket %s: %w", c.target, c.Err())
+		return "", nil, fmt.Errorf("collection: websocket %s: %w", c.target, c.Err())
 	default:
 	}
 	ask := lineAsk{line: frame, reply: reply, timeout: timeout, answer: make(chan lineAnswer, 1), gone: make(chan struct{}), wrote: &atomic.Bool{}, held: &atomic.Pointer[heldAnswer]{}}
+	defer func() { held = ask.held.Load().lines() }()
 	select {
 	case c.asks <- ask: // capacity 1, and xmu admits one ask at a time
 	case <-c.done:
-		return "", fmt.Errorf("collection: websocket %s: %w", c.target, c.Err())
+		return "", nil, fmt.Errorf("collection: websocket %s: %w", c.target, c.Err())
 	}
 	t := time.NewTimer(timeout)
 	defer t.Stop()
@@ -620,23 +627,31 @@ func (c *wsConn) Exchange(ctx context.Context, frame string, reply *driver.Reply
 wait:
 	select {
 	case a := <-ask.answer:
-		return settle(a)
+		answer, err = settle(a)
+		return answer, nil, err
 	case <-c.done:
 		// An answer routed before the connection died is the answer.
 		select {
 		case a := <-ask.answer:
-			return settle(a)
+			answer, err = settle(a)
+			return answer, nil, err
 		default:
 		}
-		return "", lostIf(ask.wrote.Load(), fmt.Errorf("collection: websocket %s: %w", c.target, c.Err()))
+		if got, cerr, ok := cutShort(ask.held, "websocket "+c.target, snippet([]byte(frame), nil)); ok {
+			return got, nil, cerr
+		}
+		return "", nil, lostIf(ask.wrote.Load(), fmt.Errorf("collection: websocket %s: %w", c.target, c.Err()))
 	case <-ctx.Done():
 		if reply != nil {
 			close(ask.gone)
 			c.owed.abandon(frame, reply, 1, timeout)
-			return "", lostAnswer{fmt.Errorf("collection: websocket %s: %w", c.target, ctx.Err())}
+			if got, cerr, ok := cutShort(ask.held, "websocket "+c.target, snippet([]byte(frame), nil)); ok {
+				return got, nil, cerr
+			}
+			return "", nil, lostAnswer{fmt.Errorf("collection: websocket %s: %w", c.target, ctx.Err())}
 		}
 		c.fail(fmt.Errorf("exchange abandoned (%v); connection recycled", ctx.Err()))
-		return "", lostAnswer{fmt.Errorf("collection: websocket %s: %w", c.target, ctx.Err())}
+		return "", nil, lostAnswer{fmt.Errorf("collection: websocket %s: %w", c.target, ctx.Err())}
 	case <-t.C:
 		if reply != nil {
 			// A held line may be an earlier one's: one more timeout for another.
@@ -648,13 +663,13 @@ wait:
 			close(ask.gone)
 			switch got, holding, success := c.owed.giveUp(frame, ask.held, reply, 1, timeout); {
 			case success:
-				return got, nil
+				return got, nil, nil
 			case holding:
-				return "", &unsureAnswer{target: "websocket " + c.target, request: snippet([]byte(frame), nil), line: got}
+				return "", nil, &unsureAnswer{target: "websocket " + c.target, request: snippet([]byte(frame), nil), line: got}
 			}
-			return "", lostAnswer{fmt.Errorf("collection: websocket %s: %s got no answer within %s: %w", c.target, snippet([]byte(frame), nil), timeout, ErrNoAnswer)}
+			return "", nil, lostAnswer{fmt.Errorf("collection: websocket %s: %s got no answer within %s: %w", c.target, snippet([]byte(frame), nil), timeout, ErrNoAnswer)}
 		}
 		c.fail(ErrExchangeTimeout)
-		return "", lostAnswer{fmt.Errorf("collection: websocket %s: no answer within %s: %w", c.target, timeout, ErrExchangeTimeout)}
+		return "", nil, lostAnswer{fmt.Errorf("collection: websocket %s: no answer within %s: %w", c.target, timeout, ErrExchangeTimeout)}
 	}
 }

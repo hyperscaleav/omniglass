@@ -433,6 +433,12 @@ func (c *lineConn) Close() error {
 // reply may still be on the way, and on a held connection it would answer
 // the next ask.
 func (c *lineConn) Exchange(ctx context.Context, line string, reply *driver.Reply, timeout time.Duration) (string, error) {
+	answer, _, err := c.exchange(ctx, line, reply, timeout)
+	return answer, err
+}
+
+// exchange is Exchange, also returning every line it held.
+func (c *lineConn) exchange(ctx context.Context, line string, reply *driver.Reply, timeout time.Duration) (answer string, held []string, err error) {
 	if timeout <= 0 {
 		timeout = defaultSessionTimeout
 	}
@@ -440,10 +446,11 @@ func (c *lineConn) Exchange(ctx context.Context, line string, reply *driver.Repl
 	defer c.xmu.Unlock()
 	select {
 	case <-c.done:
-		return "", fmt.Errorf("collection: line session %s: %w", c.target, c.Err())
+		return "", nil, fmt.Errorf("collection: line session %s: %w", c.target, c.Err())
 	default:
 	}
 	ask := lineAsk{line: line, reply: reply, timeout: timeout, answer: make(chan lineAnswer, 1), gone: make(chan struct{}), wrote: &atomic.Bool{}, held: &atomic.Pointer[heldAnswer]{}}
+	defer func() { held = ask.held.Load().lines() }()
 	c.asks <- ask // capacity 1, and xmu admits one ask at a time
 	// Interrupt the reader's blocked read so it takes the ask now.
 	_ = c.c.SetReadDeadline(time.Now())
@@ -454,25 +461,42 @@ wait:
 	select {
 	case a := <-ask.answer:
 		if a.err != nil {
-			return "", lostIf(ask.wrote.Load(), a.err)
+			return "", nil, lostIf(ask.wrote.Load(), a.err)
 		}
 		if a.refused {
-			return "", &RefusedError{Request: line, Line: a.line}
+			return "", nil, &RefusedError{Request: line, Line: a.line}
 		}
-		return a.line, nil
+		return a.line, nil, nil
 	case <-c.done:
-		return "", lostIf(ask.wrote.Load(), fmt.Errorf("collection: line session %s: %w", c.target, c.Err()))
+		// An answer routed before the connection died is the answer.
+		select {
+		case a := <-ask.answer:
+			if a.err == nil && !a.refused {
+				return a.line, nil, nil
+			}
+			if a.refused {
+				return "", nil, &RefusedError{Request: line, Line: a.line}
+			}
+		default:
+		}
+		if got, cerr, ok := cutShort(ask.held, "line session "+c.target, line); ok {
+			return got, nil, cerr
+		}
+		return "", nil, lostIf(ask.wrote.Load(), fmt.Errorf("collection: line session %s: %w", c.target, c.Err()))
 	case <-ctx.Done():
 		if reply != nil {
 			close(ask.gone) // shaped: the connection is kept, its answer owed
 			c.owed.abandon(line, reply, 1, timeout)
-			return "", lostAnswer{fmt.Errorf("collection: line session %s: %w", c.target, ctx.Err())}
+			if got, cerr, ok := cutShort(ask.held, "line session "+c.target, line); ok {
+				return got, nil, cerr
+			}
+			return "", nil, lostAnswer{fmt.Errorf("collection: line session %s: %w", c.target, ctx.Err())}
 		}
 		// The caller gave up (its deadline or a cancel), not the device:
 		// recycled, since the reply may still come, but never recorded as
 		// the device's timeout.
 		c.fail(fmt.Errorf("exchange abandoned (%v); connection recycled", ctx.Err()))
-		return "", lostAnswer{fmt.Errorf("collection: line session %s: %w", c.target, ctx.Err())}
+		return "", nil, lostAnswer{fmt.Errorf("collection: line session %s: %w", c.target, ctx.Err())}
 	case <-t.C:
 		if reply != nil {
 			// A held line may be an earlier one's: one more timeout for another.
@@ -484,13 +508,13 @@ wait:
 			close(ask.gone)
 			switch got, holding, success := c.owed.giveUp(line, ask.held, reply, 1, timeout); {
 			case success:
-				return got, nil
+				return got, nil, nil
 			case holding:
-				return "", &unsureAnswer{target: "line session " + c.target, request: line, line: got}
+				return "", nil, &unsureAnswer{target: "line session " + c.target, request: line, line: got}
 			}
-			return "", lostAnswer{fmt.Errorf("collection: line session %s: %q got no answer within %s: %w", c.target, line, timeout, ErrNoAnswer)}
+			return "", nil, lostAnswer{fmt.Errorf("collection: line session %s: %q got no answer within %s: %w", c.target, line, timeout, ErrNoAnswer)}
 		}
 		c.fail(ErrExchangeTimeout)
-		return "", lostAnswer{fmt.Errorf("collection: line session %s: no answer within %s: %w", c.target, timeout, ErrExchangeTimeout)}
+		return "", nil, lostAnswer{fmt.Errorf("collection: line session %s: no answer within %s: %w", c.target, timeout, ErrExchangeTimeout)}
 	}
 }

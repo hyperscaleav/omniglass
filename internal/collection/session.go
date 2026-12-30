@@ -520,12 +520,26 @@ func (s *Session) Exchange(ctx context.Context, line string, reply *driver.Reply
 		}
 		s.mu.Unlock()
 		if conn != nil {
-			answer, err := conn.Exchange(ctx, line, reply, timeout)
+			var answer string
+			var held []string
+			var err error
+			if h, ok := conn.(holdingConn); ok {
+				answer, held, err = h.exchange(ctx, line, reply, timeout)
+			} else {
+				answer, err = conn.Exchange(ctx, line, reply, timeout)
+			}
 			terr := s.terminalReply(answer, err, refusedCh)
+			lost := AnswerLost(err)
+			// A held line refuses the session whichever line drew it, and then
+			// nothing says whether this one ran.
+			for _, l := range held {
+				if t := s.terminalReply(l, nil, refusedCh); t != nil {
+					terr, lost = t, true
+				}
+			}
 			inflight.Done()
 			if terr != nil {
-				// An unsure line says nothing about whether this one ran.
-				return "", lostIf(AnswerLost(err), fmt.Errorf("collection: session to %s: %w", s.cfg.Target, terr))
+				return "", lostIf(lost, fmt.Errorf("collection: session to %s: %w", s.cfg.Target, terr))
 			}
 			if err == nil {
 				select {
@@ -556,6 +570,12 @@ func (s *Session) Exchange(ctx context.Context, line string, reply *driver.Reply
 			return "", fmt.Errorf("collection: session to %s: %w", s.cfg.Target, ctx.Err())
 		}
 	}
+}
+
+// holdingConn is a held connection that can hold a line while it waits for
+// another (owedAnswers), and says which it held.
+type holdingConn interface {
+	exchange(ctx context.Context, line string, reply *driver.Reply, timeout time.Duration) (string, []string, error)
 }
 
 // terminalReply classifies an exchange's answer, or the device's refusal, by

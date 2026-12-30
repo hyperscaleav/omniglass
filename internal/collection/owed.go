@@ -49,6 +49,29 @@ type heldAnswer struct {
 	refused bool
 	owedTo  string
 	at      time.Time
+	// earlier are the lines held before this one, each shown to be another's.
+	earlier []string
+}
+
+// lines is every line an exchange held.
+func (h *heldAnswer) lines() []string {
+	if h == nil {
+		return nil
+	}
+	return append(slices.Clip(h.earlier), h.line)
+}
+
+// cutShort is what an exchange makes of its held line when its connection or
+// its caller ends before the wait does. ok is false when it holds none.
+func cutShort(held *atomic.Pointer[heldAnswer], target, request string) (line string, err error, ok bool) {
+	h := held.Load()
+	switch {
+	case h == nil:
+		return "", nil, false
+	case h.refused:
+		return "", &unsureAnswer{target: target, request: request, line: h.line}, true
+	}
+	return h.line, nil, true
 }
 
 // add records answers owed to a line until the given time.
@@ -141,7 +164,7 @@ func (o *owedAnswers) hold(ask string, held *atomic.Pointer[heldAnswer], reply *
 		o.answered(ask)
 		return false
 	}
-	held.Store(&heldAnswer{line: line, refused: refused, owedTo: owedTo, at: time.Now()})
+	held.Store(&heldAnswer{line: line, refused: refused, owedTo: owedTo, at: time.Now(), earlier: held.Load().lines()})
 	return true
 }
 
