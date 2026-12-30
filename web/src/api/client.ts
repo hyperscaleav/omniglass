@@ -153,6 +153,12 @@ export function setUnauthorizedHandler(fn: () => void): void {
   onUnauthorized = fn;
 }
 
+// onSaved hears of each write the server took.
+let onSaved: (() => void) | null = null;
+export function setSavedHandler(fn: (() => void) | null): void {
+  onSaved = fn;
+}
+
 // pageOver closes a page whose View as or Act as session the server says has
 // ended (#4251). The refused request is not answered or sent again: the handler
 // (index.tsx) is told its token, and loads the page fresh.
@@ -270,14 +276,19 @@ async function send(url: string, init: RequestInit): Promise<{ request: Request;
     if (!passes && !again && unasked()) return { request, response: notDone() };
     const at = gateTurn();
     const token = getToken();
-    if (token) request.headers.set("Authorization", `Bearer ${token}`);
+    // A sign-in goes out with no token: a stored one stays for the other tabs
+    // until the server takes the sign-in (lib/auth).
+    if (token && !/^\/auth\/(login|guest)$/.test(url)) request.headers.set("Authorization", `Bearer ${token}`);
     const reply = globalThis.fetch(request).then(fromServer);
     if (!again) track(reply, deed, passes);
     const ask = answered(reply, url, init);
     if (passes) return { request, response: await ask };
     const response = await quietly(ask);
     if (response.status !== 401) {
-      if (response.ok) stillIn(at);
+      if (response.ok) {
+        stillIn(at);
+        if (!again) onSaved?.();
+      }
       return { request, response };
     }
     // Not the person's own sign-in: nobody needs to sign in again.
