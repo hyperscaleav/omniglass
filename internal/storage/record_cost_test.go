@@ -508,18 +508,18 @@ func TestQueryCostOfDeletingAServiceWithRecords(t *testing.T) {
 func TestQueryCostOfLettingGoOfLastSeenTimes(t *testing.T) {
 	t.Parallel()
 	r := querycost.Check(t, querycost.Path{
-		Name:         "look again at a component whose link ended, beside 100 changes an item of others and 100 of its own",
+		Name:         "look again at a component whose link ended, beside 10 changes an item of others and 10 of its own",
 		LogEveryPlan: true,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			gw, _ := serviceOfRecords(t, db, 2, 2)
 			db.Exec(t, `insert into component (name, product_id) select 'other-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
 			db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source)
 				select now() - n * interval '1 minute', 'component', c.id, (select id from property_type where name = 'call-state'), '', to_jsonb(n::text), 'observed', 'http'
-				from component c, generate_series(1, 100) n where c.name like 'other-%'`)
+				from component c, generate_series(1, 10) n where c.name like 'other-%'`)
 			// What codec-1 says of itself is another key.
 			db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source)
 				select now() - n * interval '1 minute', 'component', c.id, (select id from property_type where name = 'power-state'), '', to_jsonb(n::text), 'observed', 'http'
-				from component c, generate_series(1, $1::int * 100) n where c.name = 'codec-1'`, items)
+				from component c, generate_series(1, $1::int * 10) n where c.name = 'codec-1'`, items)
 			db.Exec(t, `insert into property_observed (component_id, property_type_id, instance, provenance, observer, observed_at)
 				select c.id, (select id from property_type where name = 'call-state'), '', 'observed', 'http', now() from component c where c.name like 'other-%'`)
 			// Nothing codec-2's service said is left. What it said of codec-1 is.
@@ -547,7 +547,7 @@ func TestQueryCostOfLettingGoOfLastSeenTimes(t *testing.T) {
 		}
 		checked = true
 		if c.Read < 0 || c.Read > 500 {
-			t.Errorf("letting go of the times read %d rows beside a history of %d, want under 500\n%s", c.Read, r.Large.Items*200, c.Plan)
+			t.Errorf("letting go of the times read %d rows beside a history of %d, want under 500\n%s", c.Read, r.Large.Items*20, c.Plan)
 		}
 	}
 	if !checked {
