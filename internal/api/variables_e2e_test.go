@@ -15,8 +15,8 @@ import (
 )
 
 // TestVariableAPI drives the variable surface over HTTP: an owner sets variables
-// at several scopes and lists the all-scope directory, a scoped operator may set
-// and edit but a viewer is forbidden create and the all-scope directory.
+// at several scopes and lists them all, a scoped operator may set and edit, and
+// a viewer may not write and lists only the variables in its scope.
 func TestVariableAPI(t *testing.T) {
 	t.Parallel()
 	dsn := seededDSN(t)
