@@ -297,6 +297,24 @@ describe("a clear that names instance itself is saved as typed", () => {
     }
   });
 
+  it("moves that wrapper with the instance, edited or not", () => {
+    const r = rule("metric", on("3", "value > 90.0"), on("3", 'value < 60.0 && instance != "aux"'));
+    const d = { ...draftFromRule(r), instance: "5" };
+    expect(updateBody(d, r).clear_criteria).toEqual({ expr: on("5", 'value < 60.0 && instance != "aux"') });
+    expect(updateBody({ ...d, clearExpr: 'value < 50.0 && instance != "aux"' }, r).clear_criteria).toEqual({ expr: on("5", 'value < 50.0 && instance != "aux"') });
+    expect(instancesApart(d, "outlet")).toBeNull();
+  });
+
+  it.each([
+    ["the clear in boxes", (d: RuleDraft) => toBuilder(d, "clear")],
+    ["the clear as an expression", (d: RuleDraft) => d],
+  ])("sends the same after Reads changes, with %s", (_, show) => {
+    const r = rule("metric", on("3", "value > 90.0"), "value < 60.0");
+    const moved = { ...withLane({ ...show(draftFromRule(r)), instance: "" }, "other", "metric"), instance: "5" };
+    const switched = moved.clearExpr === null ? toExpression(moved, "clear") : toBuilder(moved, "clear");
+    for (const d of [moved, switched]) expect(createBody(d).clear_criteria).toEqual({ expr: on("5", "value < 60.0") });
+  });
+
   it("keeps a stored wrapper around a clear that names instance inside it", () => {
     const clear = on("3", 'instance != "4"');
     const r = rule("metric", on("3", "value > 90.0"), clear);
