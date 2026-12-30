@@ -127,4 +127,14 @@ func TestVariablesListForOneLocation(t *testing.T) {
 	if strings.Contains(raw, "owner_id") || strings.Contains(raw, `"annex"`) {
 		t.Errorf("the list names an owner the caller may not read: %s", raw)
 	}
+
+	// A role on a system: that system, the systems inside it, and its own
+	// components, not those of an inner system.
+	c.do(owner, http.MethodPost, "/systems", map[string]any{"name": "av-inner", "parent": "av-here", "location": "annex"}, http.StatusCreated)
+	c.do(owner, http.MethodPost, "/components", map[string]any{"name": "codec-inner", "product": "generic-device", "location": "annex", "system": "av-inner"}, http.StatusCreated)
+	c.do(owner, http.MethodPost, "/variables", varReq("on-inner", "int", "system", "av-inner", 1), http.StatusCreated)
+	c.do(owner, http.MethodPost, "/variables", varReq("on-inner-codec", "int", "component", "codec-inner", 1), http.StatusCreated)
+	if got, _ := list(setupScopedViewer(t, ctx, dsn, "av-viewer", "viewer", "system", entityID(t, c, owner, "/systems", "av-here"))); !slices.Equal(got, []string{"on-away", "on-inner", "on-system"}) {
+		t.Errorf("a role on a system lists %v", got)
+	}
 }

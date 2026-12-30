@@ -95,12 +95,13 @@ func TestAMoveCannotWidenAServicesMatchPastTheCallersUpdate(t *testing.T) {
 	if n := proposed(); n != 0 {
 		t.Errorf("%d proposals after the refused moves", n)
 	}
-	// The owner may.
-	f.c.do(f.owner, http.MethodPost, "/locations/fl:move", map[string]any{"parent": "ba"}, http.StatusOK)
-	f.c.do(f.owner, http.MethodPost, "/systems/room-c:move", map[string]any{"location": "ba"}, http.StatusOK)
+	// The same role over the whole campus covers all the service would newly match.
+	campus := f.user("campus", at("deploy", "location", "c1", scope.OpSubtree))
+	f.c.do(campus, http.MethodPost, "/locations/fl:move", map[string]any{"parent": "ba"}, http.StatusOK)
+	f.c.do(campus, http.MethodPost, "/systems/room-c:move", map[string]any{"location": "ba"}, http.StatusOK)
 	_, err = f.gw.MatchRecords(f.ctx)
 	must(err)
 	if n := proposed(); n != 2 {
-		t.Errorf("%d proposals after the owner's moves, want two", n)
+		t.Errorf("%d proposals after the moves of someone with the role over both, want two", n)
 	}
 }

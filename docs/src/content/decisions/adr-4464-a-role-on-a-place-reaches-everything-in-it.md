@@ -14,7 +14,7 @@ refs: [4464, 10, 1498, 2687, 3873, 4076, 4446]
   1. **On a location**, a role does what it says to everything there and in the locations below: systems, components,
      and all they own.
   2. **On a system**, it does the same to the system and the components in it, wherever they are placed. It is one
-     step: not those components' other systems, and not a system inside that one, which goes by its own location.
+     step: not those components' other systems, and not the components of a system inside that one.
   3. **A component in more than one system** is deleted or moved only by someone who may do that on all of them.
      This holds when it moves along with a system or a location too. Any one of them is enough to edit it, command
      it, or take it out of your own system. The refusal names no system.

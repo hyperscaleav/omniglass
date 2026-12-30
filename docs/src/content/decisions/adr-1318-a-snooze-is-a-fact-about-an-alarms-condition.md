@@ -59,3 +59,5 @@ refs: [1318, 109, 618, 1341, 419, 1345]
   Announcing again at the end matches "leave me alone for an hour, then tell me again", needs no
   record of which raise was suppressed, and does not hide an outage that began during the snooze.
   Muting only your own delivery is a different record (a person and a condition), filed as #1384.
+- **Amended ([ADR-4464](/developer/architecture/decisions/adr-4464/)):** a role on a location or a system now
+  reaches the alarms of the components there, so its `alarm:snooze` works on them. `deploy` still does not carry it.
