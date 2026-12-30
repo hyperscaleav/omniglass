@@ -115,8 +115,8 @@ export const NOT_REACHED = "Could not reach the server.";
 // caller navigates, so the auth guard sees the user on the first attempt.
 async function arrive(next?: string): Promise<SignInResult> {
   const { data, response } = await throughGate(() => api.GET("/auth/me"));
+  // Whose token is stored by now is the caller's to say: it may be another tab's.
   if (response.status === 401 && getToken()) {
-    clearToken();
     return { ok: false, message: "That token is not valid.", refused: true };
   }
   if (!data) return { ok: false, message: NOT_REACHED };
@@ -138,8 +138,8 @@ async function settle(me: Me, proven: boolean, next?: string): Promise<void> {
 // who it was from arrive, and go on if it was refused or got no answer. Once the
 // server has set a new cookie (accepted) and who it is cannot be read, they stay
 // stopped.
-async function signingIn(attempt: (accepted: () => void) => Promise<SignInResult>): Promise<SignInResult> {
-  const others = startSignIn({ read: getToken, write: (t) => (t ? setToken(t) : clearToken()) });
+async function signingIn(attempt: (accepted: () => void) => Promise<SignInResult>, offered?: string): Promise<SignInResult> {
+  const others = startSignIn({ read: getToken, write: (t) => (t ? setToken(t) : clearToken()) }, offered);
   dismissEnded();
   let cookie = false;
   const accepted = () => {
@@ -231,17 +231,24 @@ export function useGuestLogin() {
 // useTokenLogin stores a pasted bearer token (the optional token path) and
 // validates it by reading /auth/me; a token that did not get in is not left behind.
 export function useTokenLogin() {
-  return (token: string, next?: string): Promise<SignInResult> => signingIn(async () => {
-    setToken(token.trim());
-    try {
-      const r = await arrive(next);
-      if (!r.ok) clearToken();
-      return r;
-    } catch (e) {
-      clearToken();
-      throw e;
-    }
-  });
+  return (pasted: string, next?: string): Promise<SignInResult> => {
+    const token = pasted.trim();
+    // Only its own: one stored since is another tab's.
+    const drop = () => {
+      if (getToken() === token) clearToken();
+    };
+    return signingIn(async () => {
+      setToken(token);
+      try {
+        const r = await arrive(next);
+        if (!r.ok) drop();
+        return r;
+      } catch (e) {
+        drop();
+        throw e;
+      }
+    }, token);
+  };
 }
 
 // dropUser forgets who was signed in, so the auth guard goes to the sign-in page.

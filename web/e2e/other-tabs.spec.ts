@@ -69,6 +69,38 @@ test.describe("what one tab does to the others", () => {
     await expect(field).toHaveValue("Still mine");
   });
 
+  // Tab A is signed in by a stored token alone, so losing it ends the session.
+  for (const [why, cut] of [
+    ["is refused", async (_tab: Page) => {}],
+    ["gets no answer", async (tab: Page) => tab.route("**/api/v1/auth/me", (r) => r.abort("connectionreset"))],
+  ] as const) {
+    test(`a token sign-in that ${why} leaves a tab signed in by a token alone`, async ({ page, context, browser, baseURL }) => {
+      const minting = await browser.newContext({ baseURL });
+      const owner = await minting.newPage();
+      await signIn(owner, { user: USER, password: PASSWORD });
+      const made = await owner.request.post("/api/v1/auth/me/tokens", { data: { description: "e2e other tabs", ttl_days: 1 } });
+      expect(made.ok()).toBeTruthy();
+      const { token } = (await made.json()) as { token: string };
+      await minting.close();
+      const useToken = async (tab: Page, value: string) => {
+        await tab.getByRole("button", { name: "Use a bearer token instead" }).click();
+        await tab.locator("#login-token").fill(value);
+        await tab.getByRole("button", { name: "Sign in", exact: true }).click();
+      };
+      const old = await oldSignInPage(context);
+      await page.goto("/web/login");
+      await useToken(page, token);
+      await page.waitForURL((u) => !u.pathname.endsWith("/login"));
+      const field = await typing(page, "Kept by its token");
+      await cut(old);
+      await useToken(old, "ogp_not_a_token");
+      await expect(old.getByRole("alert")).toBeVisible();
+      await expect(page.getByTestId("sign-in-box")).toHaveCount(0);
+      await expect(field).toHaveValue("Kept by its token");
+      expect(await page.evaluate(() => localStorage.getItem("og-token"))).toBe(token);
+    });
+  }
+
   test("a slow sign-in that fails in two tabs at once gives the first tab back", async ({ page, context }) => {
     const olds = [await oldSignInPage(context), await oldSignInPage(context)];
     await signIn(page, { user: USER, password: PASSWORD });

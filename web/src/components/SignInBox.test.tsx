@@ -689,7 +689,10 @@ describe("a sign-in in another tab that does not finish", () => {
     bGate = await import("../lib/session_gate");
   });
   let stop = () => {};
-  beforeEach(() => void (stop = watchOtherTabs({ fresh: () => void fresh(), same: rejoin })));
+  beforeEach(() => {
+    bGate.resetGate();
+    stop = watchOtherTabs({ fresh: () => void fresh(), same: rejoin });
+  });
   afterEach(() => {
     stop();
     vi.restoreAllMocks();
@@ -748,6 +751,100 @@ describe("a sign-in in another tab that does not finish", () => {
     await inOtherTab(() => password(b));
     server.set("/auth/me", () => session);
     await carriesOn(server);
+  });
+
+  // These sit above the tests that end in a fresh load: the mocked one never
+  // returns, so a rejoin it cut off would hold every later one.
+  // A tab signed in by a stored token alone: the server knows nobody without it.
+  // Each test its own: the console remembers whose a token was for as long as
+  // the page lives.
+  let mine = "";
+  let tokens = 0;
+  const byToken = () => ([mine, "ogp_theirs"].includes(localStorage.getItem("og-token") ?? "") ? session : refusal());
+  async function tokenTab() {
+    mine = `ogp_mine_${++tokens}`;
+    localStorage.setItem("og-token", mine);
+    // The token is the person's own, as the server lists it.
+    const server = await work({ "/auth/me": byToken, "/auth/me/sessions": { sessions: [{ id: "s1", current: true }] } });
+    return server;
+  }
+  const trying = (token: string) => b.useTokenLogin()(token);
+  // heldBack keeps the other tab's reads of who it is waiting until the test
+  // answers them. This tab's own, with its token back, are answered at once.
+  function heldBack(server: Server) {
+    const answer: { refuse: () => void; lose: () => void }[] = [];
+    server.set("/auth/me", () =>
+      localStorage.getItem("og-token") === mine
+        ? session
+        : new Promise((r, no) => answer.push({ refuse: () => r(refusal()), lose: () => no(new TypeError("Failed to fetch")) })));
+    return answer;
+  }
+  const givesBack = async (server: Server) => {
+    server.set("/auth/me", byToken);
+    await carriesOn(server);
+    expect(localStorage.getItem("og-token")).toBe(mine);
+  };
+
+  it("does not stop a tab signed in by a token: a refused token", async () => {
+    const server = await tokenTab();
+    const r = await inOtherTab(() => trying("ogp_wrong"));
+    expect(r).toMatchObject({ ok: false, message: "That token is not valid." });
+    await givesBack(server);
+  });
+
+  it("does not stop a tab signed in by a token: a token with no answer", async () => {
+    const server = await tokenTab();
+    server.set("/auth/me", lost);
+    await inOtherTab(() => trying("ogp_wrong"));
+    await givesBack(server);
+  });
+
+  it.each([
+    ["first to last", [0, 1]],
+    ["last to first", [1, 0]],
+  ])("puts the earlier token back after two refused tokens, answered %s", async (_n, order) => {
+    const server = await tokenTab();
+    const answer = heldBack(server);
+    await inOtherTab(async () => {
+      const out: Promise<unknown>[] = [];
+      for (const t of ["ogp_one", "ogp_two"]) {
+        out.push(trying(t));
+        await waitFor(() => expect(answer).toHaveLength(out.length));
+      }
+      for (const i of order) {
+        answer[i].refuse();
+        await out[i];
+      }
+    });
+    await givesBack(server);
+  });
+
+  it.each(["refuse", "lose"] as const)("keeps the token another tab signed in with meanwhile (%s)", async (how) => {
+    const server = await tokenTab();
+    const answer = heldBack(server);
+    await inOtherTab(async () => {
+      const out = trying("ogp_wrong").catch(() => {});
+      await waitFor(() => expect(answer).toHaveLength(1));
+      server.set("/auth/me", byToken);
+      expect(await trying("ogp_theirs")).toEqual({ ok: true });
+      answer[0][how]();
+      await out;
+    });
+    expect(localStorage.getItem("og-token")).toBe("ogp_theirs");
+  });
+
+  // Stored by a tab whose sign-in this one knows nothing of.
+  it.each(["refuse", "lose"] as const)("never writes over a token stored since (%s)", async (how) => {
+    const server = await tokenTab();
+    const answer = heldBack(server);
+    await inOtherTab(async () => {
+      const out = trying("ogp_wrong").catch(() => {});
+      await waitFor(() => expect(answer).toHaveLength(1));
+      localStorage.setItem("og-token", "ogp_theirs");
+      answer[0][how]();
+      await out;
+    });
+    expect(localStorage.getItem("og-token")).toBe("ogp_theirs");
   });
 
   it("carries on once the last of two sign-ins that got no answer is over", async () => {

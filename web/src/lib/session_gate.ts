@@ -210,16 +210,17 @@ export function share(id: string) {
 // theirs before anybody had read whose it is. What it returns ends it. accepted:
 // the server took it, so nothing from before comes back. refused: it said no.
 // unanswered: nothing came back, so nothing changed. Once the last sign-in out
-// ends that way the tabs are put back: after a refusal they ask the server who
-// they are, after no answer they go on without it. The stored token is put back
-// as it was before the first of them. A sign-in that never ends (its tab closed)
-// leaves them stopped.
+// ends one of those two ways the tabs are put back: after a refusal they ask the
+// server who they are, after no answer they go on without it. The stored token is
+// put back as it was before the first of them, unless one none of them offered
+// has been stored since. A sign-in that never ends (its tab closed) leaves them
+// stopped.
 type Token = { read: () => string; write: (token: string) => void };
-export function startSignIn(token: Token): { accepted: () => void; refused: () => void; unanswered: () => void } {
+export function startSignIn(token: Token, offered?: string): { accepted: () => void; refused: () => void; unanswered: () => void } {
   const before = sharedUser();
   const id = `${Date.now()}.${Math.random()}`;
-  const out = before ? { was: before, token: token.read(), open: [] } : attempts();
-  if (out) keep({ ...out, open: [...out.open, id] });
+  const out = before ? { was: before, token: token.read(), tried: [], open: [] } : attempts();
+  if (out) keep({ ...out, tried: offered ? [...out.tried, offered] : out.tried, open: [...out.open, id] });
   share(NOBODY);
   // ended takes this one off the list, and answers what was there if it was the last.
   const ended = () => {
@@ -231,25 +232,30 @@ export function startSignIn(token: Token): { accepted: () => void; refused: () =
     localStorage.removeItem(ATTEMPT_KEY);
     return left;
   };
+  // restore puts the earlier token back and the tabs' user with it. False means
+  // somebody else's token is there now, and it stays.
+  const restore = (last: Attempts) => {
+    const now = token.read();
+    // No token is what a refused one leaves; an offered one is one nobody took.
+    const ours = !now || last.tried.includes(now);
+    if (ours && now !== last.token) token.write(last.token);
+    share(last.was);
+    return ours || now === last.token;
+  };
   return {
     accepted: () => localStorage.removeItem(ATTEMPT_KEY),
     refused: () => {
       const last = ended();
-      if (!last) return;
-      // No token at all is what a refused one leaves. Any other is one nobody took.
-      if (token.read() && token.read() !== last.token) token.write(last.token);
-      share(last.was);
+      if (last) restore(last);
     },
     unanswered: () => {
       const last = ended();
-      if (!last) return;
-      if (token.read() !== last.token) token.write(last.token);
-      share(last.was);
-      localStorage.setItem(UNCHANGED_KEY, id);
+      // Over another token the tabs ask the server, and do not take our word.
+      if (last && restore(last)) localStorage.setItem(UNCHANGED_KEY, id);
     },
   };
 }
-type Attempts = { was: string; token: string; open: string[] };
+type Attempts = { was: string; token: string; tried: string[]; open: string[] };
 const attempts = () => JSON.parse(localStorage.getItem(ATTEMPT_KEY) ?? "null") as Attempts | null;
 const keep = (a: Attempts) => localStorage.setItem(ATTEMPT_KEY, JSON.stringify(a));
 

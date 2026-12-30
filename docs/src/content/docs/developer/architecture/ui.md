@@ -69,8 +69,9 @@ typed stays ([ADR-4194](/developer/architecture/decisions/adr-4194/)). Every req
 - **A sign-in that changes nothing puts them back.** `og-attempt` lists the sign-ins still out. When the
   last one gets no answer or a server error, the browser's cookie is the old one, so `og-unchanged`
   opens the other tabs without asking the server, which may not be there. A tab whose own session the
-  server has refused stays shut. A stored token is cleared only once the server takes a sign-in. If the
-  server took it and the read of who it was is lost, the other tabs stay shut.
+  server has refused stays shut. A stored token is cleared only once the server takes a sign-in: a token
+  sign-in that is refused or gets no answer puts the earlier one back, unless another tab has stored one
+  since. If the server took a sign-in and the read of who it was is lost, the other tabs stay shut.
 - **A tab says what another tab took.** Before it loads fresh for somebody else, a tab notes whether it
   held typing (`lib/lost_typing`). After the load, if the same person started a View as or Act as, it
   says that what was typed was not saved.
