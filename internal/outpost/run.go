@@ -2,6 +2,7 @@ package outpost
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/delivery"
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
@@ -218,7 +220,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 			return collection.WorklistReply{}, err
 		}
 	}
-	nc, err := connectBus(creds.NatsURL, creds.Username, creds.Password, cfg.Name)
+	nc, err := connectBus(creds, cfg.Name)
 	if err != nil {
 		return collection.WorklistReply{}, fmt.Errorf("outpost: connect bus at %s: %w", creds.NatsURL, err)
 	}
@@ -722,10 +724,21 @@ var (
 )
 
 // connectBus opens the outpost's outbound connection to the bus under its own
-// credential and inbox, reconnecting without limit.
-func connectBus(url, user, password, name string) (*nats.Conn, error) {
-	return nats.Connect(url,
-		nats.UserInfo(user, password),
+// credential and inbox, over TLS that trusts the server's CA alone (#1250),
+// reconnecting without limit.
+func connectBus(creds Credentials, name string) (*nats.Conn, error) {
+	// A CA replaced while the outpost runs is said once per outage: it keeps
+	// trying, but only a new token brings it back.
+	var said atomic.Bool
+	return nats.Connect(creds.NatsURL,
+		nats.ReconnectErrHandler(func(_ *nats.Conn, err error) {
+			if errors.As(err, new(x509.UnknownAuthorityError)) && said.CompareAndSwap(false, true) {
+				slog.Error("the server's bus certificate is not from the CA this outpost trusts: if the CA was replaced, enroll the outpost again and start it with the new token", "outpost", name, "error", err)
+			}
+		}),
+		nats.ReconnectHandler(func(*nats.Conn) { said.Store(false) }),
+		busca.Trust(creds.CACert),
+		nats.UserInfo(creds.Username, creds.Password),
 		nats.CustomInboxPrefix(collection.InboxPrefix(name)),
 		nats.Name("omniglass-outpost-"+name),
 		nats.ReconnectWait(reconnectWait),

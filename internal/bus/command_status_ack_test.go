@@ -12,6 +12,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/auth"
 	"github.com/hyperscaleav/omniglass/internal/bus"
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
@@ -102,7 +103,7 @@ func newStatusRig(t *testing.T) statusRig {
 // connect is the outpost's own connection to srv.
 func (r statusRig) connect(t *testing.T, srv *bus.Server) *nats.Conn {
 	t.Helper()
-	nc, err := nats.Connect(srv.ClientURL(), nats.UserInfo(statusOutpost, statusToken),
+	nc, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), nats.UserInfo(statusOutpost, statusToken),
 		nats.CustomInboxPrefix(collection.InboxPrefix(statusOutpost)),
 		nats.MaxReconnects(-1), nats.ReconnectWait(100*time.Millisecond))
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/bus"
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
 	"github.com/hyperscaleav/omniglass/internal/scope"
@@ -69,7 +70,7 @@ func TestOutpostLaneLandsEveryNativeKey(t *testing.T) {
 		t.Fatalf("start bus: %v", err)
 	}
 	defer srv.Shutdown()
-	nc, err := nats.Connect(srv.ClientURL(),
+	nc, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()),
 		nats.UserInfo("outpost-a", token),
 		nats.CustomInboxPrefix(collection.InboxPrefix("outpost-a")),
 	)

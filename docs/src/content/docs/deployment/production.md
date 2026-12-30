@@ -70,6 +70,12 @@ collecting and holds its data, and the server accepts none of it
 ([versions](/concepts/collection/outposts/#versions)). It holds that data on disk, in its spool folder, so
 the upgrade's restart keeps it, and it sends it once it is upgraded.
 
+**This upgrade disconnects every outpost until you enroll it again.** The connection to the server is now
+[encrypted](/concepts/collection/outposts/#an-encrypted-connection), and the upgrade ends every outpost's old token.
+For each one, upgrade it, enroll it again and start it with its new token. Until then it reads **down**, not
+**upgrade required**. An old outpost left running still collects into its spool folder. An upgraded one started with
+its old token stops and collects nothing. Finish well inside the spool's 12 hours, or the oldest data is dropped.
+
 Size the spool folder for the longest outage you want to ride out: it keeps up to 256 MiB or 12 hours by
 default (`--spool-max-mib`, `--spool-max-age`), whichever comes first, and drops the oldest past either.
 In a container, mount a volume at `/var/lib/omniglass` (or set `--spool-dir`) so the folder outlives the
@@ -197,6 +203,26 @@ Compose's `shm_size`.
 When the server runs behind a reverse proxy, name the proxy ranges in `OMNIGLASS_TRUSTED_PROXIES` (for
 example through `server.extraEnv`) so forwarded client addresses are honored. The default trusts loopback and private ranges.
 
+The connection between the server and its outposts is always encrypted, with nothing to set up
+([an encrypted connection](/concepts/collection/outposts/#an-encrypted-connection)). If outposts reach the bus
+port through a load balancer or a tunnel, have it pass TLS through instead of ending it.
+
+### Replacing the bus CA
+
+The bus has its own certificate authority (CA), sealed under the encryption key. A server that cannot open it
+does not start, and its error says so. First check that the server has the encryption key it had before.
+Replace the CA only when that key is lost, or when someone may have the CA's private key:
+
+```sh
+omniglass reset-bus-ca --yes
+```
+
+Run it where the server runs, so it finds the encryption key the server will start with. It ends every
+outpost's token.
+
+Then restart every server, enroll every outpost again, and start each one with its new token. Until then
+no outpost connects.
+
 ## Single sign-on
 
 People can sign in through your organization's identity provider over OpenID Connect (the
@@ -304,5 +330,5 @@ Mapping a provider's groups to Omniglass groups is built: see
 - **Bundled Postgres is for previews.** It is an `emptyDir` and loses its data on a pod restart, and the install notes do not warn about it; only the chart's `values.yaml` comments call it a disposable preview. Tracked in [#1291](https://github.com/hyperscaleav/omniglass/issues/1291).
 - **Readiness is process-level.** The server's readiness probe (`/api/v1/healthz`) checks that the process answers and the database responds, not the bus or the landing pool, so a rollout does not wait on them. Tracked in [#1290](https://github.com/hyperscaleav/omniglass/issues/1290).
 - **No measured resource profiles.** The chart ships one fixed default `server.resources` (a 64Mi request, a 256Mi limit), not profiles sized from measurement, and the connection pool is capped only by `pool_max_conns` in your DSN (pgx's default otherwise). Size the database as above and watch the server's own memory. Tracked in [#1293](https://github.com/hyperscaleav/omniglass/issues/1293).
-- **No chart hardening or built-in TLS.** The chart has no optional network policy or restricted pod security, and the server does not terminate TLS or verify a client certificate itself; terminate TLS at your ingress or proxy. Tracked in [#1294](https://github.com/hyperscaleav/omniglass/issues/1294) and [#1295](https://github.com/hyperscaleav/omniglass/issues/1295).
+- **No chart hardening, and no built-in TLS for the console and API.** The chart has no optional network policy or restricted pod security. The server serves the console and API over plain HTTP and verifies no client certificate, so terminate TLS for them at your ingress or proxy. The outposts' connection is the exception: it is always TLS, so pass it through. Tracked in [#1294](https://github.com/hyperscaleav/omniglass/issues/1294) and [#1295](https://github.com/hyperscaleav/omniglass/issues/1295).
 - **Broad trusted-proxy default.** `OMNIGLASS_TRUSTED_PROXIES` defaults to loopback and private ranges, and the chart does not declare its ingress range, so set it explicitly behind a proxy. Tracked in [#1231](https://github.com/hyperscaleav/omniglass/issues/1231).

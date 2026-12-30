@@ -67,6 +67,7 @@ func TestCalcRuleEndToEnd(t *testing.T) {
 	if _, err := gw.SetEnrollmentToken(ctx, "", "edge-c", hex.EncodeToString(sum[:]), all); err != nil {
 		t.Fatal(err)
 	}
+	outpostTok = pinnedToken(t, dsn, outpostTok)
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "calc-dev"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}

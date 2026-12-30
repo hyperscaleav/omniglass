@@ -101,13 +101,13 @@ func TestOutpostHoldsASessionThroughADeviceOutage(t *testing.T) {
 		t.Fatalf("start bus: %v", err)
 	}
 	defer srv.Shutdown()
-	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL())))
+	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL()), api.WithBusCA(srv.CACert())))
 	defer apiSrv.Close()
 
 	runCtx, stop := context.WithCancel(ctx)
 	ran := make(chan error, 1)
 	go func() {
-		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-s", Token: token, HeartbeatEvery: 200 * time.Millisecond, ProbeEvery: 200 * time.Millisecond})
+		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-s", Token: enrollment(t, token, srv), HeartbeatEvery: 200 * time.Millisecond, ProbeEvery: 200 * time.Millisecond})
 		ran <- err
 	}()
 	stopped := false
@@ -275,13 +275,13 @@ func TestOutpostLandsPushedSamplesThroughARecover(t *testing.T) {
 		t.Fatalf("start bus: %v", err)
 	}
 	defer srv.Shutdown()
-	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL())))
+	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL()), api.WithBusCA(srv.CACert())))
 	defer apiSrv.Close()
 
 	runCtx, stop := context.WithCancel(ctx)
 	ran := make(chan error, 1)
 	go func() {
-		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-l", Token: token, HeartbeatEvery: time.Hour})
+		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-l", Token: enrollment(t, token, srv), HeartbeatEvery: time.Hour})
 		ran <- err
 	}()
 	defer func() { stop(); <-ran }()
@@ -560,13 +560,13 @@ func TestOutpostRestartHoldsFiftySessionsAndIsolatesAPanic(t *testing.T) {
 		t.Fatalf("start bus: %v", err)
 	}
 	defer srv.Shutdown()
-	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL())))
+	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL()), api.WithBusCA(srv.CACert())))
 	defer apiSrv.Close()
 
 	// start runs the outpost until the returned stop; the heartbeat is an hour,
 	// so every session it holds came up on the worklist's arrival.
 	start := func(cfg outpost.Config) (stop func()) {
-		cfg.ServerURL, cfg.Name, cfg.Token, cfg.HeartbeatEvery = apiSrv.URL, "edge-f", token, time.Hour
+		cfg.ServerURL, cfg.Name, cfg.Token, cfg.HeartbeatEvery = apiSrv.URL, "edge-f", enrollment(t, token, srv), time.Hour
 		runCtx, cancel := context.WithCancel(ctx)
 		ran := make(chan error, 1)
 		go func() {

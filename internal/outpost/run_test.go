@@ -74,12 +74,12 @@ func TestOutpostRunOnce(t *testing.T) {
 		t.Fatalf("start bus: %v", err)
 	}
 	defer srv.Shutdown()
-	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL())))
+	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL()), api.WithBusCA(srv.CACert())))
 	defer apiSrv.Close()
 
 	// Run the outpost once: claim, pull, heartbeat.
 	stop := chatter()
-	wl, err := outpost.Run(ctx, outpost.Config{ServerURL: apiSrv.URL, Name: "site-a", Token: token, Once: true})
+	wl, err := outpost.Run(ctx, outpost.Config{ServerURL: apiSrv.URL, Name: "site-a", Token: enrollment(t, token, srv), Once: true})
 	stop()
 	if err != nil {
 		t.Fatalf("outpost run: %v", err)
@@ -257,11 +257,11 @@ func TestOutpostVerdictPerInterface(t *testing.T) {
 		t.Fatalf("start bus: %v", err)
 	}
 	defer srv.Shutdown()
-	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL())))
+	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL()), api.WithBusCA(srv.CACert())))
 	defer apiSrv.Close()
 
 	// Run the outpost once: it probes both interfaces and publishes a verdict per task.
-	wl, err := outpost.Run(ctx, outpost.Config{ServerURL: apiSrv.URL, Name: "site-a", Token: token, Once: true})
+	wl, err := outpost.Run(ctx, outpost.Config{ServerURL: apiSrv.URL, Name: "site-a", Token: enrollment(t, token, srv), Once: true})
 	if err != nil {
 		t.Fatalf("outpost run: %v", err)
 	}
