@@ -135,45 +135,90 @@ func applyingSecrets(ctx context.Context, q querier, sql string, asks []secretAs
 	return out, nil
 }
 
-// secretFor is the one secret a reference means at a place, nil when none
+// secretsFor is the one secret each reference means at its place, nil when none
 // applies: the secret with that id, or the nearest with that name. A platform
 // secret from the server's environment comes last, as the platform is the
-// farthest owner.
-func (p *PG) secretFor(ctx context.Context, q querier, ref string, place secretPlace) (*heldSecret, error) {
-	if name, ok := strings.CutPrefix(ref, envSecretIDPrefix); ok {
-		if e := p.envSecretNamed(name); e != nil {
-			return envHeld(e), nil
+// farthest owner. It runs at most two statements for the whole set.
+func (p *PG) secretsFor(ctx context.Context, q querier, asks []secretAsk) ([]*heldSecret, error) {
+	out := make([]*heldSecret, len(asks))
+	var byID, byName []int // the asks looked up each way
+	for i, a := range asks {
+		switch name, env := strings.CutPrefix(a.ref, envSecretIDPrefix); {
+		case env:
+			if e := p.envSecretNamed(name); e != nil {
+				out[i] = envHeld(e)
+			}
+		case isUUID(a.ref):
+			byID = append(byID, i)
+		default:
+			byName = append(byName, i)
 		}
-		return nil, nil
 	}
-	sql := applyingSecretsByNameSQL
-	if isUUID(ref) {
-		sql = applyingSecretsByIDSQL
+	for sql, at := range map[string][]int{applyingSecretsByIDSQL: byID, applyingSecretsByNameSQL: byName} {
+		if len(at) == 0 {
+			continue
+		}
+		part := make([]secretAsk, len(at))
+		for k, i := range at {
+			part[k] = asks[i]
+		}
+		found, err := applyingSecrets(ctx, q, sql, part)
+		if err != nil {
+			return nil, err
+		}
+		for k, i := range at {
+			if len(found[k]) > 0 {
+				out[i] = &heldSecret{secretRow: found[k][0]}
+			} else if e := p.envSecretNamed(asks[i].ref); e != nil {
+				out[i] = envHeld(e)
+			}
+		}
 	}
-	found, err := applyingSecrets(ctx, q, sql, []secretAsk{{ref, place}})
-	if err != nil {
-		return nil, err
-	}
-	if len(found[0]) > 0 {
-		return &heldSecret{secretRow: found[0][0]}, nil
-	}
-	if e := p.envSecretNamed(ref); e != nil {
-		return envHeld(e), nil
-	}
-	return nil, nil
+	return out, nil
 }
 
-// secretRights reports what the caller may do with one secret: see it (their
-// read scope, and the admin tier for an admin-sensitive one) and bind it.
-func (p *PG) secretRights(ctx context.Context, q querier, s *heldSecret, use SecretUse) (visible, bindable bool, err error) {
-	if s.adminSensitive && !use.CanAdmin {
-		return false, false, nil
+// secretRight is what a caller may do with one secret: see it (their read
+// scope, and the admin tier for an admin-sensitive one) and bind it. A secret
+// they may not see they may not bind.
+type secretRight struct{ visible, bindable bool }
+
+// secretRights is the caller's right over each of these secrets, by id. It runs
+// at most two statements for each kind of owner.
+func (p *PG) secretRights(ctx context.Context, q querier, secrets []*heldSecret, use SecretUse) (map[string]secretRight, error) {
+	out := map[string]secretRight{}
+	owned := map[string][]*heldSecret{} // by the kind of owner
+	for _, s := range secrets {
+		switch {
+		case s.adminSensitive && !use.CanAdmin:
+		case s.ownerKind == "platform":
+			out[s.id] = secretRight{visible: use.Read.All, bindable: use.Read.All && use.Bind.All}
+		case s.ownerID != nil:
+			owned[s.ownerKind] = append(owned[s.ownerKind], s)
+		}
 	}
-	if visible, err = p.secretOwnerInScope(ctx, q, s.ownerKind, s.ownerID, use.Read); err != nil || !visible {
-		return false, false, err
+	for kind, of := range owned {
+		tbl, ok := scopeKindTable(kind)
+		if !ok {
+			continue
+		}
+		owners := make([]string, len(of))
+		for i, s := range of {
+			owners[i] = *s.ownerID
+		}
+		owners = distinctIDs(owners)
+		read, err := inScopeTreeMany(ctx, q, tbl, owners, use.Read)
+		if err != nil {
+			return nil, err
+		}
+		bind, err := inScopeTreeMany(ctx, q, tbl, owners, use.Bind)
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range of {
+			out[s.id] = secretRight{visible: read[*s.ownerID], bindable: read[*s.ownerID] && bind[*s.ownerID]}
+		}
 	}
-	bindable, err = p.secretOwnerInScope(ctx, q, s.ownerKind, s.ownerID, use.Bind)
-	return visible, bindable, err
+	return out, nil
 }
 
 // pickSecret turns the reference a person gave for a secret input into the id
@@ -182,20 +227,26 @@ func (p *PG) secretRights(ctx context.Context, q querier, s *heldSecret, use Sec
 // the words used for one that does not exist or does not apply, and no other
 // secret is tried in its place.
 func (p *PG) pickSecret(ctx context.Context, q querier, in driver.Input, ref string, place secretPlace, use SecretUse) (string, error) {
-	s, err := p.secretFor(ctx, q, ref, place)
+	found, err := p.secretsFor(ctx, q, []secretAsk{{ref, place}})
 	if err != nil {
 		return "", fmt.Errorf("storage: input %q: %w", in.Name, err)
 	}
-	visible, bindable := false, false
-	if s != nil {
-		if visible, bindable, err = p.secretRights(ctx, q, s, use); err != nil {
-			return "", fmt.Errorf("storage: scope the secret of input %q: %w", in.Name, err)
-		}
+	if found[0] == nil {
+		return "", pickedSecret(in, nil, secretRight{})
 	}
-	if !visible {
-		return "", fmt.Errorf("%w: input %q references a secret that does not exist or is not yours to use here; pick one owned by the component, one of its parents, its location or the platform", ErrAttachInvalid, in.Name)
+	rights, err := p.secretRights(ctx, q, found, use)
+	if err != nil {
+		return "", fmt.Errorf("storage: scope the secret of input %q: %w", in.Name, err)
 	}
-	return s.id, checkPicked(in, s, bindable)
+	return found[0].id, pickedSecret(in, found[0], rights[found[0].id])
+}
+
+// pickedSecret judges the one secret found for an input, nil when none was.
+func pickedSecret(in driver.Input, s *heldSecret, may secretRight) error {
+	if s == nil || !may.visible {
+		return fmt.Errorf("%w: input %q references a secret that does not exist or is not yours to use here; pick one owned by the component, one of its parents, its location or the platform", ErrAttachInvalid, in.Name)
+	}
+	return checkPicked(in, s, may.bindable)
 }
 
 // checkPicked checks a secret the caller can see: it is of the type the input
@@ -226,22 +277,16 @@ func (p *PG) pickPreviewSecret(ctx context.Context, q querier, in driver.Input, 
 	if e := p.envSecretNamed(strings.TrimPrefix(ref, envSecretIDPrefix)); e != nil {
 		found = append(found, envHeld(e))
 	}
-	var seen []*heldSecret
-	bindable := false
-	for _, s := range found {
-		visible, binds, err := p.secretRights(ctx, q, s, use)
-		if err != nil {
-			return "", fmt.Errorf("storage: scope the secret of input %q: %w", in.Name, err)
-		}
-		if visible {
-			seen, bindable = append(seen, s), binds
-		}
+	rights, err := p.secretRights(ctx, q, found, use)
+	if err != nil {
+		return "", fmt.Errorf("storage: scope the secret of input %q: %w", in.Name, err)
 	}
+	seen := slices.DeleteFunc(found, func(s *heldSecret) bool { return !rights[s.id].visible })
 	switch len(seen) {
 	case 0:
 		return "", fmt.Errorf("%w: input %q references a secret that does not exist or is not yours to use", ErrAttachInvalid, in.Name)
 	case 1:
-		return seen[0].id, checkPicked(in, seen[0], bindable)
+		return seen[0].id, checkPicked(in, seen[0], rights[seen[0].id].bindable)
 	}
 	return "", fmt.Errorf("%w: input %q references secret %q, which names more than one secret you can use; give the secret's id", ErrAttachInvalid, in.Name, ref)
 }
@@ -277,18 +322,18 @@ func isSecretID(ref string) bool {
 }
 
 // movedSecretChecks answers, for one placement write, whether the caller may
-// bind a secret that an endpoint it moves already holds. Each secret is judged
-// once, however many endpoints hold it.
+// bind a secret that an endpoint it moves already holds.
 type movedSecretChecks struct {
-	p    *PG
-	use  SecretUse
-	held map[string]*heldSecret
-	may  map[string]bool
+	p      *PG
+	use    SecretUse
+	held   map[string]*heldSecret
+	rights map[string]secretRight
 }
 
-// movedSecrets reads the secrets these ids name.
+// movedSecrets reads the secrets these ids name, and the caller's right over
+// each, once for all the endpoints that hold them.
 func (p *PG) movedSecrets(ctx context.Context, q querier, ids []string, use SecretUse) (*movedSecretChecks, error) {
-	c := &movedSecretChecks{p: p, use: use, held: map[string]*heldSecret{}, may: map[string]bool{}}
+	c := &movedSecretChecks{p: p, use: use, held: map[string]*heldSecret{}}
 	stored := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !isUUID(id) })
 	if len(stored) == 0 {
 		return c, nil
@@ -300,6 +345,9 @@ func (p *PG) movedSecrets(ctx context.Context, q querier, ids []string, use Secr
 	for _, s := range found {
 		c.held[s.id] = s
 	}
+	if c.rights, err = p.secretRights(ctx, q, found, use); err != nil {
+		return nil, fmt.Errorf("storage: scope the moved secrets: %w", err)
+	}
 	return c, nil
 }
 
@@ -308,27 +356,19 @@ func (p *PG) movedSecrets(ctx context.Context, q querier, ids []string, use Secr
 // the secret applies to the component now, because a component can move back. A
 // deleted secret, and one still held by name, is never sent, so neither stops a
 // move.
-func (c *movedSecretChecks) mayMove(ctx context.Context, q querier, id string) (string, bool, error) {
+func (c *movedSecretChecks) mayMove(id string) (string, bool) {
 	if name, ok := strings.CutPrefix(id, envSecretIDPrefix); ok {
 		if e := c.p.envSecretNamed(name); e != nil {
-			return name, envSecretVisible(e, c.use.Read, c.use.CanAdmin) && c.use.Bind.All, nil
+			return name, envSecretVisible(e, c.use.Read, c.use.CanAdmin) && c.use.Bind.All
 		}
 		// Not declared now, but it can be at the next start.
-		return name, c.use.Read.All && c.use.Bind.All, nil
+		return name, c.use.Read.All && c.use.Bind.All
 	}
 	s := c.held[id]
 	if s == nil {
-		return "", true, nil
+		return "", true
 	}
-	may, asked := c.may[id]
-	if !asked {
-		var err error
-		if _, may, err = c.p.secretRights(ctx, q, s, c.use); err != nil {
-			return "", false, fmt.Errorf("storage: scope a moved secret: %w", err)
-		}
-		c.may[id] = may
-	}
-	return s.name, may, nil
+	return s.name, c.rights[id].bindable
 }
 
 // The states of a secret an endpoint holds (EndpointSecret.State).

@@ -910,11 +910,7 @@ func (p *PG) guardMovedSecrets(ctx context.Context, tx pgx.Tx, before, after *pl
 			if in.Kind != "secret" || ref == "" {
 				continue
 			}
-			name, may, err := secrets.mayMove(ctx, tx, ref)
-			if err != nil {
-				return err
-			}
-			if !may {
+			if name, may := secrets.mayMove(ref); !may {
 				return fmt.Errorf("%w: this write moves endpoint %q to a different collector, which sends it secret %q (input %q), and that takes the right to bind the secret (secret:bind)",
 					ErrSecretForbidden, a.name, name, in.Name)
 			}
