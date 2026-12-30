@@ -35,6 +35,10 @@ describe("declaredValues", () => {
 });
 
 describe("tones", () => {
+  it("draws a slot it does not know as the first hue", () => {
+    expect([stateTone(-1), stateFill(-1)]).toEqual([stateTone(0), stateFill(0)]);
+  });
+
   it("draws the three validated hues first, then the same hues at a quieter step", () => {
     expect(stateFill(0)).toBe(STATE_COLORS[0]);
     expect(stateFill(2)).toBe(STATE_COLORS[2]);
@@ -44,52 +48,34 @@ describe("tones", () => {
   });
 });
 
-describe("values that carry a meaning", () => {
-  const color = (v: string, declared?: string[], key?: string) => stateFill(valueColorIndex(declared, v, [v], key));
+describe("our own connection properties", () => {
+  const color = (key: string, v: string, declared: string[]) => stateFill(valueColorIndex(declared, v, [v], key));
+  const UP = "var(--og-fill-up)";
+  const DOWN = "var(--og-fill-down)";
 
-  it("draws on and true in the platform teal, off and false in grey, wherever they are declared", () => {
-    for (const v of ["on", "true", "yes"]) expect(color(v, ["false", "true"])).toBe("var(--og-up)");
-    for (const v of ["off", "false", "no"]) expect(color(v, ["off", "on"])).toBe("var(--og-unknown)");
-  });
-
-  it("keeps teal for on, true and yes: a plain value beside them takes another colour", () => {
-    const standby = color("standby", ["standby", "on"]);
-    expect(standby).toBe(STATE_COLORS[1]);
-    expect(standby).not.toBe(color("on", ["standby", "on"]));
-    // Undeclared, among the values seen.
-    expect(stateFill(valueColorIndex(undefined, "active", ["active", "on"]))).toBe(STATE_COLORS[1]);
-    expect(stateFill(valueColorIndex(["on", "off", "standby"], "standby"))).toBe(STATE_COLORS[1]);
-  });
-
-  it("draws idle in grey, as off is: nothing is happening", () => {
-    expect(color("idle", ["idle", "ringing"])).toBe("var(--og-unknown)");
-    expect(color("ringing", ["idle", "ringing"])).toBe(STATE_COLORS[1]);
-  });
-
-  it("gives a session state the tone the console's session pill has", () => {
+  it("draws a session state the way its pill reads", () => {
     const states = ["establishing", "up", "recovering", "down", "rejected"];
-    expect(states.map((v) => color(v, states, "session-state"))).toEqual([
-      "var(--color-info)",
-      "var(--og-healthy)",
-      "var(--color-info)",
-      "var(--color-error)",
-      "var(--color-warning)",
-    ]);
+    expect(states.map((v) => color("session-state", v, states))).toEqual(["var(--og-fill-busy)", UP, "var(--og-fill-busy)", DOWN, "var(--og-fill-rejected)"]);
   });
 
-  it("draws up in the standard green, and leaves on, true and yes as they are", () => {
-    expect(stateTone(valueColorIndex([], "up", [], "session-state"))).toBe("bg-healthy");
-    for (const v of ["on", "true", "yes"]) expect(color(v)).toBe("var(--og-up)");
+  it("draws answering and linked green, and not so red", () => {
+    for (const key of ["link-state", "icmp-reachable", "endpoint-reachable", "endpoint-responsive"]) {
+      expect([color(key, "up", ["up", "down"]), color(key, "down", ["up", "down"])]).toEqual([UP, DOWN]);
+    }
+    expect([color("tcp-open", "open", ["open", "closed"]), color("tcp-open", "closed", ["open", "closed"])]).toEqual([UP, DOWN]);
   });
 
-  it("reads up and down alike on every property, and no other session word", () => {
-    expect(color("recovering", ["up", "recovering"], "link-state")).toBe(STATE_COLORS[1]);
-    expect(color("up", ["up", "down"], "link-state")).toBe("var(--og-healthy)");
-    expect(color("down", ["down", "up"], "link-state")).toBe("var(--color-error)");
-    expect(color("down")).toBe("var(--color-error)");
+  it("gives any other property plain colours by declared place, whatever the words", () => {
+    const declared = ["on", "off", "up"];
+    expect(declared.map((v) => color("lamp-state", v, declared))).toEqual([...STATE_COLORS]);
+    for (const v of ["true", "yes", "idle", "down"]) expect(STATE_COLORS).toContain(color("x", v, [v]));
+    // A plain value of a connection property is plain too.
+    expect(STATE_COLORS).toContain(color("link-state", "testing", ["testing"]));
+    // A name every object has is not a property in the table.
+    expect(color("constructor", "toString", ["toString"])).toBe(STATE_COLORS[0]);
   });
 
-  it("has no orange among the values that only differ", () => {
-    expect(STATE_COLORS).toEqual(["var(--og-up)", "#7a5fe0", "#9e4766"]);
+  it("has no status colour among the plain ones", () => {
+    expect(STATE_COLORS).toEqual(["var(--og-fill-1)", "var(--og-fill-2)", "var(--og-fill-3)"]);
   });
 });

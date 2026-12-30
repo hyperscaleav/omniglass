@@ -144,10 +144,10 @@ describe("TimelineOverlay", () => {
     await waitFor(() => expect(screen.getAllByTestId("timeline-property-row")).toHaveLength(2));
     const fills = (row: HTMLElement) => [...row.querySelectorAll("rect")].map((r) => (r as unknown as SVGElement).style.fill).filter(Boolean);
     const [reach, power] = screen.getAllByTestId("timeline-property-row");
-    await waitFor(() => expect(fills(power)).toEqual(["var(--og-up)", "var(--og-unknown)", "var(--og-up)"]));
-    // power: on is teal, off is grey.
+    // power: a plain colour for each value, on as much as off.
+    await waitFor(() => expect(fills(power)).toEqual(["var(--og-fill-2)", "var(--og-fill-1)", "var(--og-fill-2)"]));
     // endpoint-reachable: up is green and down red.
-    expect(fills(reach)).toEqual(["var(--og-healthy)", "var(--color-error)", "var(--og-healthy)"]);
+    expect(fills(reach)).toEqual(["var(--og-fill-up)", "var(--og-fill-down)", "var(--og-fill-up)"]);
   });
 
   it("names the managing component an event came through where the event opens, linked to it (#3739)", async () => {

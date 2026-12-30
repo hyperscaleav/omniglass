@@ -12,7 +12,6 @@ import { axeViolations } from "../test-axe";
 import { uuidFor } from "../lib/testids";
 import { DEFAULT_RANGE } from "../lib/time_range";
 import { seriesId } from "../lib/telemetry_trends";
-import { STEADY_TONE } from "../lib/state_palette";
 import type { ChartBucket } from "../lib/chart";
 import type { ValueSpan } from "../lib/timeline_lanes";
 import { serve, type Req, type Server, type Table } from "../testing/server";
@@ -499,16 +498,16 @@ describe("TelemetryTab", () => {
     expect(horizontal(box)).toEqual([]);
   });
 
-  it("draws a steady property quiet grey and a changing one in its values' catalog colours", async () => {
+  it("draws a value in its own colour, held all range or changing", async () => {
     await mount({ path: "/web/components/c-switch?group=none" });
     const steady = within(await screen.findByTestId("item-row-firmware")).getByTestId("trend-strip");
     expect(steady.dataset.steady).toBe("true");
-    expect(steady.querySelector(`.${CSS.escape(STEADY_TONE.split(" ")[0])}`)).not.toBeNull();
+    expect([...steady.querySelectorAll(".og-statestrip > div > div > div")].map((d) => d.className)).toEqual(["bg-[var(--og-fill-1)]"]);
     const ge2 = within(screen.getByTestId("item-row-link-state-ge2")).getByTestId("trend-strip");
     expect(ge2.dataset.changes).toBe("1");
     // Down is red and up green, whatever order the catalog declares them in.
     const tones = [...ge2.querySelectorAll(".og-statestrip > div > div > div")].map((d) => d.className);
-    expect(tones).toEqual(["bg-healthy", "bg-error"]);
+    expect(tones).toEqual(["bg-[var(--og-fill-up)]", "bg-[var(--og-fill-down)]"]);
   });
 
   it("shares one cursor: a hairline in every row, the readout only on the focused row, its time in the Trend header", async () => {

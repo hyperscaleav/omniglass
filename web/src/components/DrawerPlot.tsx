@@ -222,7 +222,7 @@ export default function DrawerPlot(p: {
                 <g data-testid="plot-span" data-value={s.value}>
                   <rect x={x(s.from) + 0.5} y="0" width={wd()} height={plotH()} rx="2" style={{ fill: fill(s.value) }} />
                   <Show when={wd() > s.value.length * 6 + 8}>
-                    <text x={x(s.from) + 5} y={plotH() / 2 + 3.5} font-size="10" class="fill-base-content" pointer-events="none">{s.value}</text>
+                    <text x={x(s.from) + 5} y={plotH() / 2 + 3.5} font-size="10" class="og-lane-label fill-base-content" pointer-events="none">{s.value}</text>
                   </Show>
                 </g>
               );
@@ -243,7 +243,8 @@ export default function DrawerPlot(p: {
                       const y0 = (acc / b.total) * ALL_H;
                       acc += k;
                       // Half a pixel over the next bucket: adjacent buckets leave no seam.
-                      return <rect x={x(b.t0)} y={y0} width={Math.max(x(b.t1) - x(b.t0), 0.5) + 0.5} height={(k / b.total) * ALL_H} style={{ fill: fill(v) }} />;
+                      const gap = y0 > 0 ? 1 : 0;
+                      return <rect x={x(b.t0)} y={y0 + gap} width={Math.max(x(b.t1) - x(b.t0), 0.5) + 0.5} height={Math.max((k / b.total) * ALL_H - gap, 0.5)} style={{ fill: fill(v) }} />;
                     }}
                   </For>
                 );

@@ -333,7 +333,7 @@ it("gives a value held all window one colour in both widgets", async () => {
   const d = render(() => <PropertyDistribution binding={b} options={{}} hub={widgetServer(held, facts).hub} />);
   await waitFor(() => expect(d.getAllByTestId("property-row")).toHaveLength(2));
   expect(fills(t)).toEqual(fills(d));
-  expect(fills(t)[0]).toEqual(["bg-warning"]);
+  expect(fills(t)[0]).toEqual(["bg-[var(--og-fill-rejected)]"]);
 });
 
 it("keeps a key with no instance outside another key's rows", async () => {

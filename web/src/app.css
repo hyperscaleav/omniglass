@@ -107,6 +107,11 @@
   --og-up: #21cab9; --og-unknown: #8aa0c0; --og-snoozed: #a78bfa;
   --og-subject-system: #60a5fa; --og-subject-component: #fbbf24;
   --og-healthy: var(--color-success);
+  /* The fill of a bar, dot or lane, one per meaning (lib/state_palette). Text
+     and badges keep their own inks. Dark fills are those colours themselves. */
+  --og-fill-up: var(--og-healthy); --og-fill-down: var(--color-error);
+  --og-fill-rejected: var(--color-warning); --og-fill-busy: var(--color-info);
+  --og-fill-1: var(--og-up); --og-fill-2: #7a5fe0; --og-fill-3: #9e4766;
   --og-average: #fb923c; --og-disaster: #e11d48;
   /* the badge TEXT of a verdict hue where the fill hue is under AA as text on its own
      tint (#972); the fill, strip and timeline keep the hue above */
@@ -135,6 +140,11 @@
   --og-subject-system: #2563eb; --og-subject-component: #b45309;
   /* darker than the light success hue, which falls short as text here */
   --og-healthy: #0e7a51;
+  /* Brighter than the inks above, each 3:1 or more on the card and no closer
+     to its neighbours for a red-green colour-blind reader than the inks were. */
+  --og-fill-up: #139e6a; --og-fill-down: #f8495b;
+  --og-fill-rejected: #c37905; --og-fill-busy: #337fff;
+  --og-fill-1: #0c9b8a; --og-fill-2: #926bfe; --og-fill-3: #a90260;
   --og-average: #d97516; --og-disaster: #c81e3f;
   --og-average-ink: #9c4d09; --og-disaster-ink: #a31530; --og-healthy-ink: #0a6a45;
   --og-error-ink: #a8232a; --og-warning-ink: #7a4d0b; --og-success-ink: #0a6a45; --og-info-ink: #2652b8;
@@ -201,6 +211,9 @@
    badge-ghost. */
 .badge-healthy { --badge-hue: var(--og-healthy); --badge-ink: var(--og-healthy-ink, var(--og-healthy)); }
 .bg-healthy    { background-color: var(--og-healthy); }
+/* A value written on a lane: on light the dark ink needs a rim of card to
+   read on the stronger fills. */
+[data-theme="omniglass-light"] .og-lane-label { paint-order: stroke; stroke: var(--color-base-100); stroke-width: 2.5px; }
 .text-healthy  { color: color-mix(in oklch, var(--og-healthy) 70%, transparent); }
 /* solid fill for a timeline segment, the StateStrip counterpart to bg-success /
    bg-warning / bg-error. daisyUI ships no semantic for this hue, so the strip
