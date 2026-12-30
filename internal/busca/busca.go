@@ -123,7 +123,7 @@ func Decode(s string) (*CA, error) {
 		return nil, errors.New("busca: the CA is not base64")
 	}
 	_, key := pem.Decode(b)
-	return Parse(b, key)
+	return Parse(b[:len(b)-len(key)], key)
 }
 
 // ServerTLS is the bus listener's TLS. It signs a certificate on the first
@@ -183,10 +183,13 @@ func template(name string, now time.Time, life time.Duration) (*x509.Certificate
 	}, nil
 }
 
+// parseCert reads one certificate, written as CertPEM writes it, and nothing
+// else. pem.Decode skips what it cannot read, so anything beside the one block
+// could make two readers of the same bytes see different certificates.
 func parseCert(certPEM []byte) (*x509.Certificate, error) {
 	block, _ := pem.Decode(certPEM)
-	if block == nil || block.Type != "CERTIFICATE" {
-		return nil, errors.New("busca: the CA certificate is not PEM")
+	if block == nil || !bytes.Equal(certPEM, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: block.Bytes})) {
+		return nil, errors.New("busca: the CA certificate is not one PEM certificate and nothing else")
 	}
 	cert, err := x509.ParseCertificate(block.Bytes)
 	if err != nil {
@@ -264,7 +267,7 @@ func ParseEnrollment(token string) (Enrollment, error) {
 
 // Check refuses a CA the token was not made for.
 func (e Enrollment) Check(caPEM []byte) error {
-	fp, err := Fingerprint(bytes.TrimSpace(caPEM))
+	fp, err := Fingerprint(caPEM)
 	if err != nil {
 		return err
 	}

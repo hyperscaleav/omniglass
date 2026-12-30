@@ -105,6 +105,19 @@ func TestAClaimRefusesACATheTokenDoesNotName(t *testing.T) {
 	}
 }
 
+// TestAClaimRefusesASecondCertificateInOneReply: a space before the first
+// block hides it from the TLS client's PEM reader, so a reply holding the real
+// CA and then another would pass the pin and be trusted for the other one.
+func TestAClaimRefusesASecondCertificateInOneReply(t *testing.T) {
+	t.Parallel()
+	ca := testCA(t)
+	url, _ := claimServer(t, map[string]string{"nats_url": "tls://evil:4222", "username": "edge-hq", "ca_certificate": " " + string(ca) + string(testCA(t))})
+	creds, err := outpost.Claim(context.Background(), url, "edge-hq", enrollmentUnder(t, "ogp_enroll", ca))
+	if !errors.Is(err, outpost.ErrClaimRejected) {
+		t.Fatalf("err = %v with CA %q, want a refusal", err, creds.CACert)
+	}
+}
+
 // TestATokenFromBeforeTLSSendsNothing: an outpost started with an old token has
 // no way to check the server, so it stops before it calls.
 func TestATokenFromBeforeTLSSendsNothing(t *testing.T) {

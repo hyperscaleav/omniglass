@@ -135,6 +135,39 @@ func TestEnrollmentTokenCarriesTheFingerprint(t *testing.T) {
 	}
 }
 
+// The pin check and the TLS client read one certificate or none: anything
+// beside the one block could be read by one of them and not the other.
+func TestOnlyOneCertificateAndNothingElseIsRead(t *testing.T) {
+	ca := mustNew(t, t0)
+	joined, err := EnrollmentToken("ogp_ab_cd", ca.CertPEM())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := ParseEnrollment(joined)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own, other := string(ca.CertPEM()), string(mustNew(t, t0).CertPEM())
+	broken := "-----BEGIN CERTIFICATE-----\n!\n-----END CERTIFICATE-----\n"
+	for name, in := range map[string]string{
+		"a space before":             " " + own,
+		"text before":                "hello\n" + own,
+		"a broken block before":      broken + own,
+		"text after":                 own + "hello",
+		"a blank line after":         own + "\n",
+		"a second certificate":       own + other,
+		"a hidden first certificate": " " + own + other,
+		"a header":                   strings.Replace(own, "-----\n", "-----\nProc-Type: 4\n\n", 1),
+	} {
+		if err := e.Check([]byte(in)); err == nil {
+			t.Errorf("%s: passed the check", name)
+		}
+		if _, err := ClientTLS([]byte(in)); err == nil {
+			t.Errorf("%s: a client trusted it", name)
+		}
+	}
+}
+
 func TestATokenWithNoFingerprintSaysToEnrollAgain(t *testing.T) {
 	for _, tok := range []string{"", "ogp_ab_cd", "ogp_ab_cd.", ".abc", "ogp_ab_cd.short", "a.b.c"} {
 		_, err := ParseEnrollment(tok)
