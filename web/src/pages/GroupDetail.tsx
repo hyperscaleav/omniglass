@@ -178,16 +178,17 @@ export function GroupDetail(props: { id: string }) {
         if (hasChanges(changed)) await step(unsure.sent(fieldMarks(opened, changed), updateGroup(props.id, changed)), Object.keys(changed).map((k) => `the ${k}`));
         // What landed is what a retry compares with, should a later step fail.
         Object.assign(opened, changed);
-        const member = async (write: Promise<unknown>, m: NewMember) => {
-          await step(write, "the members");
+        // A removal is named apart from its list: the additions may never go.
+        const member = async (write: Promise<unknown>, m: NewMember, part = "the members") => {
+          await step(write, part);
           done.push(() => setStagedMembers((s) => unstage(s, m, sameMember)));
         };
-        const mapping = async (write: Promise<unknown>, m: NewMapping) => {
-          await step(write, "the provider groups");
+        const mapping = async (write: Promise<unknown>, m: NewMapping, part = "the provider groups") => {
+          await step(write, part);
           done.push(() => setStagedMappings((s) => unstage(s, m, sameMapping)));
         };
-        for (const m of people.removes) await member(unsure.sent({ list: "member", op: "remove", item: m }, removeGroupMember(props.id, m.id)), m);
-        for (const m of maps.removes) await mapping(unsure.sent({ list: "mapping", op: "remove", item: m }, deleteGroupMapping(props.id, m.id)), m);
+        for (const m of people.removes) await member(unsure.sent({ list: "member", op: "remove", item: m }, removeGroupMember(props.id, m.id)), m, "the member removals");
+        for (const m of maps.removes) await mapping(unsure.sent({ list: "mapping", op: "remove", item: m }, deleteGroupMapping(props.id, m.id)), m, "the provider group removals");
         // All that is taken away goes before anything is added (#4385): a
         // provider group and an owner grant may not meet on the way, and a
         // save that stops halfway has given nobody anything extra. The grant
@@ -320,7 +321,7 @@ function GroupGrantEditor(props: { id: string; editing: boolean; canGrant: boole
 
   async function onSave(diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step, sent: SentGrant, between: () => Promise<void>) {
     for (const r of diff.removes) {
-      await step(sent({ op: "remove", item: r }, revokeGroupGrant(props.id, r.id)), "the grants");
+      await step(sent({ op: "remove", item: r }, revokeGroupGrant(props.id, r.id)), "the grant removals");
     }
     await between();
     for (const a of diff.adds) {

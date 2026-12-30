@@ -166,7 +166,33 @@ describe("a group swaps an owner grant and a provider group in one Save (#4385)"
     await save(f.server);
     expect(f.held).toEqual({ members: [], mappings: ["helpdesk"], grants: [] });
     expect(closed()).toBe(false);
-    await says(/Saved the provider groups and part of the grants, but the server refused the rest: .*may not carry an owner grant/);
+    await says(/Saved the grant removals and the provider groups, but the server refused the grants: .*may not carry an owner grant/);
+  });
+});
+
+// What was saved is the removal, not the list: its addition never went.
+describe("a Save stopped after its removals says only they were saved (#4385)", () => {
+  it("a refused member addition", async () => {
+    const f = fake({ mappings: ["old"], grants: ["viewer"] });
+    await open("group", f.server);
+    removeRow("old");
+    addMapping("new");
+    removeGrant("viewer");
+    addGrant("operator");
+    addMember("bob");
+    f.state.fault = { method: "POST", list: "members", how: "refused" };
+    await save(f.server);
+    await says(/Saved the provider group removals and the grant removals, but the server refused the members: /);
+  });
+
+  it("a refused grant addition on a user", async () => {
+    const f = fake({ grants: ["viewer"] });
+    await open("user", f.server);
+    removeGrant("viewer");
+    addGrant("operator");
+    f.state.fault = { method: "POST", list: "grants", how: "refused" };
+    await save(f.server);
+    await says(/Saved the grant removals, but the server refused the grants: /);
   });
 });
 

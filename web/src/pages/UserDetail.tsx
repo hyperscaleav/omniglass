@@ -629,7 +629,7 @@ function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; c
     // Taken away first (#4385): a save that stops halfway has given this
     // person nothing extra.
     for (const r of diff.removes) {
-      await step(sent({ op: "remove", item: r }, revokeGrant(props.user.id, r.id)), "the grants");
+      await step(sent({ op: "remove", item: r }, revokeGrant(props.user.id, r.id)), "the grant removals");
     }
     for (const a of diff.adds) {
       await step(sent({ op: "add", item: a }, createGrant(props.user.id, { role: a.role, scope_kind: a.scope_kind, scope_id: a.scope_kind === "all" ? undefined : a.scope_id, scope_op: a.scope_kind === "all" ? undefined : a.scope_op })), "the grants");
