@@ -1,0 +1,23 @@
+title: See how things are joined at a glance
+description: One column shows the kind, the direction and the port.
+setup:
+  - post: /components
+    body: { name: hq-ups-1, label: Rack UPS, product: ferrite-pdu-4c, location: hq }
+  - post: /relationships
+    body: { type: connection, kind: power-cord, upstream: hq-ups-1, upstream_port: "1", downstream_kind: component, downstream: hq-divisible-conference-1-power-1 }
+steps:
+  - goto: /components/hq-divisible-conference-1-power-1?tab=relationships
+    caption: One column says how each thing is joined to this power device.
+  - hover: '[data-way="power-cord"][data-arrow="in"] >> visible=true'
+    caption: Arrow in means it feeds this one. Hover to read it in words.
+  - wait: { selector: '[role=tooltip]:has-text("Powered by Rack UPS")' }
+    caption: The UPS in another location says so under its name.
+    poster: true
+  - goto: /components/hq-divisible-conference-1-network-switch-1?tab=relationships
+    caption: On a switch, arrows point out. A bolt is a port giving power.
+  - hover: '[data-way="network-link"] >> visible=true >> nth=0'
+    caption: Hover for the full words. The side panel has them too.
+  - goto: /systems/hq-divisible-conference-1?tab=relationships
+    caption: A system shows what runs it, each with its own icon.
+  - wait: { selector: '[data-testid=relationships]' }
+    caption: A calendar schedules it. A gear manages it.
