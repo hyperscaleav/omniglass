@@ -134,6 +134,11 @@ costs.
   process, so two evaluation holders on disjoint keys that share a location (or the fleet) wait on
   each other's health locks and never deadlock on them.
 
+- **An endpoint holds its secret by id.** `endpoint.inputs` is JSON, so no foreign key guards it. A
+  secret input stores the secret's uuid, or `env:<name>` for one the server's environment declares. The
+  Gateway picks it at the write, checks again at delivery that it still applies to the component, and fills
+  in its current name on a read ([ADR-0820](/developer/architecture/decisions/adr-0820/)).
+
 ## Migrations: three buckets, kept separate
 
 Schema is managed with **dbmate**: migrations under `db/migrations/`, embedded into the binary and

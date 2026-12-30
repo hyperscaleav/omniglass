@@ -11,6 +11,18 @@ import type { Placement } from "./placement";
 // ...), an optional outpost placement, and address/target settings in params (jsonb).
 export type EndpointParams = { target?: string; port?: number | string } & Record<string, unknown>;
 
+// EndpointSecret is one secret input with the secret the endpoint holds (#820).
+// Only a ready one is sent to the outpost.
+export type EndpointSecret = { input: string; name?: string; state: "ready" | "deleted" | "does_not_apply" | "pick_again" };
+
+// SECRET_STATE is what a held secret reads when the endpoint cannot use it.
+export const SECRET_STATE: Record<EndpointSecret["state"], string> = {
+  ready: "",
+  deleted: "deleted",
+  does_not_apply: "does not apply",
+  pick_again: "pick again",
+};
+
 export type Endpoint = {
   id: string;
   name: string;
@@ -37,11 +49,13 @@ export type Endpoint = {
   collection_note?: string;
   params?: EndpointParams;
   // Set when the endpoint was authored by a driver attach (#813): the driver's
-  // name and uuid, and the effective inputs supplied at attach (secret inputs
-  // are reference names, never values).
+  // name and uuid, and the effective inputs supplied at attach (a secret input is
+  // its secret's name, never its value, and is absent when the endpoint cannot
+  // use that secret: secrets says why).
   driver?: string;
   driver_id?: string;
   inputs?: Record<string, string>;
+  secrets?: EndpointSecret[];
   // A management path (a BMC) that answers through a reboot of its device.
   out_of_band?: boolean;
 };

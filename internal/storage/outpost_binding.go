@@ -881,36 +881,42 @@ func (p *PG) guardMovedSecrets(ctx context.Context, tx pgx.Tx, before, after *pl
 		return err
 	}
 	specs := map[string]*driver.Spec{}
+	var held []string
 	for _, a := range found {
-		sp := specs[a.driverID]
-		if sp == nil {
+		if specs[a.driverID] == nil {
 			d, err := loadDriverRef(ctx, tx, a.driverID)
 			if err != nil {
 				return err
 			}
-			if sp, err = driver.Parse(d.Spec); err != nil {
+			sp, err := driver.Parse(d.Spec)
+			if err != nil {
 				return fmt.Errorf("storage: stored spec for driver %q does not parse: %w", d.Name, err)
 			}
 			specs[a.driverID] = sp
 		}
-		for _, in := range sp.Inputs {
+		for _, in := range specs[a.driverID].Inputs {
+			if in.Kind == "secret" && a.inputs[in.Name] != "" {
+				held = append(held, a.inputs[in.Name])
+			}
+		}
+	}
+	secrets, err := p.movedSecrets(ctx, tx, distinctIDs(held), use)
+	if err != nil {
+		return err
+	}
+	for _, a := range found {
+		for _, in := range specs[a.driverID].Inputs {
 			ref := a.inputs[in.Name]
 			if in.Kind != "secret" || ref == "" {
 				continue
 			}
-			err := p.checkSecretReference(ctx, tx, in, ref, use)
-			// A name several secrets share was settled when the endpoint was
-			// attached; the move only needs the right to bind each of them.
-			var amb *secretAmbiguousError
-			if errors.As(err, &amb) && amb.allBindable {
-				continue
-			}
-			if errors.Is(err, ErrAttachInvalid) || errors.Is(err, ErrSecretForbidden) {
-				return fmt.Errorf("%w: this write moves endpoint %q to a different collector, which sends it secret %q (input %q), and that takes the right to bind the secret (secret:bind)",
-					ErrSecretForbidden, a.name, ref, in.Name)
-			}
+			name, may, err := secrets.mayMove(ctx, tx, ref)
 			if err != nil {
 				return err
+			}
+			if !may {
+				return fmt.Errorf("%w: this write moves endpoint %q to a different collector, which sends it secret %q (input %q), and that takes the right to bind the secret (secret:bind)",
+					ErrSecretForbidden, a.name, name, in.Name)
 			}
 		}
 	}

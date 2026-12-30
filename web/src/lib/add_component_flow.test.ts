@@ -10,6 +10,7 @@ import {
   failureStep,
   inheritedLocation,
   productOption,
+  secretChoice,
   secretOptions,
   simChoice,
   withoutSimulated,
@@ -146,9 +147,19 @@ describe("secretOptions", () => {
       { id: uuidFor("s3"), name: "login", secret_type: "http-basic", owner_kind: "platform", fields: [] },
     ];
     expect(secretOptions(secrets, "snmp-community")).toEqual([
-      { value: "sim-community", label: "Sim community", detail: "sim-community, platform" },
-      { value: "room-community", label: "room-community", detail: "room-community, location hq" },
+      { value: uuidFor("s1"), label: "Sim community", detail: "sim-community, platform" },
+      { value: uuidFor("s2"), label: "room-community", detail: "room-community, location hq" },
     ]);
+  });
+  it("shows a held id as that secret, and a name as the platform's", () => {
+    const secrets = [
+      { id: uuidFor("s1"), name: "comm", owner_kind: "location" },
+      { id: uuidFor("s2"), name: "comm", owner_kind: "platform" },
+    ];
+    expect(secretChoice(secrets, uuidFor("s1"))).toBe(uuidFor("s1"));
+    expect(secretChoice(secrets, "comm")).toBe(uuidFor("s2"));
+    expect(secretChoice(secrets, "gone")).toBeNull();
+    expect(secretChoice(secrets, "")).toBeNull();
   });
 });
 

@@ -625,7 +625,7 @@ export default function AddComponentFlow(): JSX.Element {
             <div class="flex flex-col gap-4" data-step="credentials">
               <Show when={split().secrets.length} fallback={<p class="text-sm text-muted">This driver needs no credential. Create it and test it.</p>}>
                 <p class="flex items-center gap-1 text-xs text-muted">
-                  Pick the secret the device accepts. The endpoint keeps its name; the value stays sealed on the server.
+                  Pick the secret the device accepts. The endpoint keeps that exact secret; the value stays sealed on the server.
                   <InfoTip label="Credentials" text="A secret is named here, never copied: the outpost resolves it when it polls, so rotating the secret needs no edit to the endpoint." />
                 </p>
                 <DriverInputFields

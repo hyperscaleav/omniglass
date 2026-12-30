@@ -7,22 +7,23 @@ import CreateSecretForm from "./CreateSecretForm";
 import { Plus } from "./icons";
 import { secretsQuery } from "../lib/secrets";
 import { useRead } from "../lib/read";
-import { secretOptions } from "../lib/add_component_flow";
+import { secretChoice, secretOptions } from "../lib/add_component_flow";
 import { can, useMe } from "../lib/auth";
 import { whenGone } from "../lib/leave_guard";
 
 // SecretPicker: choose the secret a driver input names (#2460, an instance of
 // the reference pickers of #2289), filtered to the secret type the input takes,
-// instead of typing a secret's name from memory. The value is the secret's
-// NAME, the reference the cascade resolves; the value itself never reaches the
-// console. A missing secret is created in place: the picker's create row, or
+// instead of typing a secret's name from memory. The value is the secret's id,
+// so the endpoint keeps the exact one picked when several share a name (#820);
+// a name shows as the platform's secret of that name. The secret's own value
+// never reaches the console. A missing secret is created in place: the picker's create row, or
 // the button under it, opens the shared secret form with the type preset, and
 // the new secret is chosen when it exists.
 export default function SecretPicker(props: {
   id: string;
   secretType?: string;
   value: string;
-  onChange: (name: string) => void;
+  onChange: (id: string) => void;
   disabled?: boolean;
 }): JSX.Element {
   const me = useMe();
@@ -35,7 +36,7 @@ export default function SecretPicker(props: {
       <Picker
         id={props.id}
         options={options()}
-        value={props.value || null}
+        value={secretChoice(secrets.data ?? [], props.value)}
         onChange={(v) => props.onChange(v ?? "")}
         placeholder={`Choose a ${props.secretType ?? ""} secret`.replace("  ", " ")}
         emptyText={`No ${props.secretType ?? ""} secret you can read`.replace("  ", " ")}
@@ -61,7 +62,7 @@ export default function SecretPicker(props: {
             label={creating() ?? undefined}
             onCreated={(s) => {
               if (gone()) return;
-              props.onChange(s.name);
+              props.onChange(s.id);
               setCreating(null);
             }}
           />

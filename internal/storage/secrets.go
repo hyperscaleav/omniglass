@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
@@ -288,10 +289,6 @@ func (p *PG) CreateSecret(ctx context.Context, actorID string, spec SecretSpec, 
 		valueJSON, adminSensitive), shape)
 	if err != nil {
 		return nil, mapSecretWriteErr(err)
-	}
-	// A new secret can win an endpoint's input from the one it resolved before.
-	if err := announceOutpostsOf(ctx, tx, secretUserOutpostsSQL, s.ID); err != nil {
-		return nil, err
 	}
 	// The audit records the metadata only; the sealed value is never logged.
 	if err := writeAuditRes(ctx, tx, actorID, "create", "secret", s.ID, nil, auditSecret(s)); err != nil {
@@ -1083,65 +1080,74 @@ func mapSecretWriteErr(err error) error {
 	return fmt.Errorf("storage: secret write: %w", err)
 }
 
-// outpostSecretFields unseals a secret's fields by name for worklist delivery
-// (#814), with the secret's version: a driver task's secret inputs must reach
-// the placed outpost as usable credentials, so the server unseals them into the
-// per-outpost worklist reply (the outpost's NATS grant is the isolation boundary).
-// It is a one-element call of outpostSecrets, which carries the delivery rules.
-func (p *PG) outpostSecretFields(ctx context.Context, name, componentID string) (map[string]string, string, error) {
-	got, err := p.outpostSecretShapedOne(ctx, name, componentID)
-	return got.fields, got.version, err
-}
-
-// outpostSecretShaped is outpostSecretFields with the secret row and the secret
-// type's shape, which says which of the unsealed fields are the secret ones (a
-// password, not the username beside it).
-func (p *PG) outpostSecretShaped(ctx context.Context, name, componentID string) (map[string]string, *secretRow, secret.Shape, error) {
-	got, err := p.outpostSecretShapedOne(ctx, name, componentID)
-	return got.fields, got.row, got.shape, err
-}
-
-func (p *PG) outpostSecretShapedOne(ctx context.Context, name, componentID string) (outpostSecret, error) {
-	got, err := p.outpostSecrets(ctx, []outpostSecretRef{{name, componentID}})
+// outpostSecretShaped unseals the secret an endpoint holds for its component,
+// with the secret's type shape, which says which fields are the secret ones (a
+// password, not the username beside it). It is a one-element call of
+// outpostSecrets, which carries the delivery rules.
+func (p *PG) outpostSecretShaped(ctx context.Context, ref, componentID string) (map[string]string, secret.Shape, error) {
+	got, err := p.outpostSecrets(ctx, []outpostSecretRef{{ref, componentID}})
 	if err != nil {
-		return outpostSecret{}, err
+		return nil, secret.Shape{}, err
 	}
-	return got[0], got[0].err
+	return got[0].fields, got[0].shape, got[0].err
 }
 
-// outpostSecretRef is one secret an outpost needs: the name an endpoint's input
-// references, and the endpoint's component ("" for none).
-type outpostSecretRef struct{ name, componentID string }
+// componentSecretFields unseals the one secret of this name that applies to a
+// component, for the server's own fixed names (a simulated service's webhook
+// token). An endpoint's secret is never found this way: it is held by id.
+func (p *PG) componentSecretFields(ctx context.Context, name, componentID string) (map[string]string, error) {
+	if p.secret == nil {
+		return nil, ErrNoSecretProvider
+	}
+	found, err := applyingSecrets(ctx, p.pool, applyingSecretsByNameSQL, []secretAsk{{name, secretPlace{componentID: componentID}}})
+	if err != nil {
+		return nil, err
+	}
+	switch rows := found[0]; {
+	case len(rows) > 1:
+		return nil, &ErrAmbiguousName{Kind: "secret", Ref: name}
+	case len(rows) == 1:
+		got, err := p.openSecrets(ctx, rows)
+		if err != nil {
+			return nil, err
+		}
+		return got[rows[0].id].fields, nil
+	}
+	if e := p.envSecretNamed(name); e != nil {
+		return e.Fields, nil
+	}
+	return nil, ErrSecretNotFound
+}
+
+// outpostSecretRef is one secret an outpost needs: the reference an endpoint's
+// input holds (the secret's id), and the endpoint's component ("" for none).
+type outpostSecretRef struct{ ref, componentID string }
 
 // outpostSecret is one reference resolved: the unsealed fields, the secret's
 // version (a digest of its stored, sealed value and id, which a rotation moves
 // and which carries nothing derived from the plaintext of a secret field: the
-// #1056 connection fingerprint), its row and its type's shape. err is the
-// reference's absence, ErrSecretNotFound or *ErrAmbiguousName, and the rest is
-// empty.
+// #1056 connection fingerprint) and its type's shape. err is the reference's
+// absence, ErrSecretNotFound, and the rest is empty.
 type outpostSecret struct {
 	fields  map[string]string
 	version string
-	row     *secretRow
 	shape   secret.Shape
 	err     error
 }
 
 // outpostSecrets resolves and unseals many references in one statement, in the
-// order given (#1581): an outpost's worklist needs one per (reference, component)
-// pair, and a resolve each made a large site's pull cost a thousand
-// statements. Delivery is confined to a secret that CASCADES onto the
-// reference's own component (outpostSecretsSQL): the attach scoped the reference
-// to the operator, and this re-check keeps a rename or a name collision from
-// drifting an outpost onto a secret its component does not own. There is no
+// order given (#1581): an outpost's worklist needs one per (reference,
+// component) pair, and a resolve each made a large site's pull cost a thousand
+// statements. A reference is the secret's id, which the endpoint kept when a
+// person picked it (#820, ADR-0820). The secret is sent only while it still
+// applies to the endpoint's component: one whose component moved away from the
+// secret's owner is ErrSecretNotFound on that element, and so is a deleted one
+// and a reference still held by name, which is never looked up. There is no
 // per-pull audit row (the outpost re-pulls at heartbeat pace, and a row per pull
 // would bury the log; the attach was the audited operator action) and no
-// admin-sensitivity gate (that was the attach's job). A name that resolves to
-// nothing the component owns is ErrSecretNotFound on that element; one that
-// resolves to more than one candidate refuses rather than guessing
-// (*ErrAmbiguousName). The uuid-stable binding that removes the name-drift
-// class is #820. The returned error is a real failure (no key provider, a DB
-// error, an envelope that will not open), never absence.
+// admin-sensitivity gate (that was the attach's job). The returned error is a
+// real failure (no key provider, a DB error, an envelope that will not open),
+// never absence.
 func (p *PG) outpostSecrets(ctx context.Context, refs []outpostSecretRef) ([]outpostSecret, error) {
 	out := make([]outpostSecret, len(refs))
 	if len(refs) == 0 {
@@ -1150,116 +1156,68 @@ func (p *PG) outpostSecrets(ctx context.Context, refs []outpostSecretRef) ([]out
 	if p.secret == nil {
 		return nil, ErrNoSecretProvider
 	}
-	names, comps := make([]string, len(refs)), make([]string, len(refs))
+	var asks []secretAsk
+	var at []int // the position in refs of each ask
 	for i, r := range refs {
-		names[i], comps[i] = r.name, r.componentID
+		name, env := strings.CutPrefix(r.ref, envSecretIDPrefix)
+		switch e := p.envSecretNamed(name); {
+		case env && e != nil:
+			out[i] = outpostSecret{fields: e.Fields, version: e.version, shape: e.shape}
+		case !env && isUUID(r.ref):
+			asks, at = append(asks, secretAsk{r.ref, secretPlace{componentID: r.componentID}}), append(at, i)
+		default:
+			out[i].err = ErrSecretNotFound
+		}
 	}
-	rows, err := p.pool.Query(ctx, outpostSecretsSQL, names, comps)
+	if len(asks) == 0 {
+		return out, nil
+	}
+	found, err := applyingSecrets(ctx, p.pool, applyingSecretsByIDSQL, asks)
 	if err != nil {
 		return nil, fmt.Errorf("storage: outpost secrets: %w", err)
 	}
-	defer rows.Close()
-	type candidate struct {
-		row      secretRow
-		typeName string
+	var rows []secretRow
+	for _, f := range found {
+		rows = append(rows, f...)
 	}
-	found := make([][]candidate, len(refs))
-	for rows.Next() {
-		var i int
-		var c candidate
-		if err := rows.Scan(&i, &c.row.id, &c.row.name, &c.row.ownerKind, &c.row.ownerID, &c.row.value, &c.typeName); err != nil {
-			return nil, fmt.Errorf("storage: scan outpost secret: %w", err)
-		}
-		found[i] = append(found[i], c)
-	}
-	if err := rows.Err(); err != nil {
+	opened, err := p.openSecrets(ctx, rows)
+	if err != nil {
 		return nil, fmt.Errorf("storage: outpost secrets: %w", err)
 	}
-	var shapes map[string]secret.Shape
-	opened := map[string]outpostSecret{} // secret id -> its unsealed fields, version, row and shape
-	for i, cs := range found {
-		switch {
-		case len(cs) == 0:
-			// Nothing stored covers the reference: the environment's platform
-			// secret of that name does, as a stored platform one would (#2223).
-			if e := p.envSecretNamed(refs[i].name); e != nil {
-				row := secretRow{id: envSecretIDPrefix + e.Name, name: e.Name, secretType: e.typ.Name, version: e.version, ownerKind: "platform"}
-				out[i] = outpostSecret{fields: e.Fields, version: e.version, row: &row, shape: e.shape}
-				continue
-			}
-			out[i].err = ErrSecretNotFound
-			continue
-		case len(cs) > 1:
-			out[i].err = &ErrAmbiguousName{Kind: "secret", Ref: refs[i].name}
+	for i, f := range found {
+		if len(f) == 0 {
+			out[at[i]].err = ErrSecretNotFound
 			continue
 		}
-		// Components sharing a location's or the platform's secret unseal it once.
-		if got, ok := opened[cs[0].row.id]; ok {
-			out[i] = got
-			continue
-		}
-		if shapes == nil {
-			if shapes, err = p.shapeIndex(ctx); err != nil {
-				return nil, err
-			}
-		}
-		row := cs[0].row
-		shape, ok := shapes[cs[0].typeName]
-		if !ok {
-			return nil, fmt.Errorf("storage: outpost secret %q: unknown secret type %q", row.name, cs[0].typeName)
-		}
-		fields, _, err := p.unsealSecretFields(ctx, row, shape)
-		if err != nil {
-			return nil, fmt.Errorf("storage: outpost secret %q: %w", row.name, err)
-		}
-		out[i] = outpostSecret{fields: fields, version: secretVersion(row.id, row.value), row: &row, shape: shape}
-		opened[row.id] = out[i]
+		out[at[i]] = opened[f[0].id]
 	}
 	return out, nil
 }
 
-// outpostSecretsSQL returns, for each (name, component) reference ($1, $2 in
-// step), every secret of that name that cascades onto THAT component, the same
-// cascade resolveSecretsSQL ranks: platform always covers; a location owner
-// covers when it is in the component's location chain; a component owner
-// covers when it is the component or an ancestor of it. A secret has no system
-// band (a credential's owner is never the room a device serves), so a
-// system-owned secret never covers. Each chain row carries the component it
-// was walked up from (target), and a candidate joins only its own reference's
-// target, so the chains run once for the whole batch and a sibling's chain
-// never covers a component. The CYCLE guards protect against a corrupted
-// parent edge.
-const outpostSecretsSQL = `
-with recursive
-want(ord, name, component_id) as (
-    select k.ord - 1, k.name, nullif(k.comp, '')::uuid
-    from unnest($1::text[], $2::text[]) with ordinality as k(name, comp, ord)
-),
-targets as (
-    select c.id, c.location_id from component c where c.id in (select component_id from want)
-),
-comp_chain(target, id) as (
-    select id, id from targets
-    union all
-    select cc.target, c.parent_id
-    from component c join comp_chain cc on c.id = cc.id
-    where c.parent_id is not null
-) cycle target, id set comp_cyc using comp_path,
-loc_chain(target, id) as (
-    select id, location_id from targets where location_id is not null
-    union all
-    select lc.target, l.parent_id
-    from location l join loc_chain lc on l.id = lc.id
-    where l.parent_id is not null
-) cycle target, id set loc_cyc using loc_path
-select w.ord, s.id, s.name, s.owner_kind,
-    coalesce(s.component_id::text, s.system_id::text, s.location_id::text),
-    s.value, st.name
-from want w
-join secret s on s.name = w.name
-join secret_type st on st.id = s.secret_type
-where s.owner_kind = 'platform'
-   or (s.owner_kind = 'component' and exists (
-        select 1 from comp_chain cc where cc.target = w.component_id and cc.id = s.component_id))
-   or (s.owner_kind = 'location' and exists (
-        select 1 from loc_chain lc where lc.target = w.component_id and lc.id = s.location_id))`
+// openSecrets unseals each of the rows once, keyed by the secret's id:
+// components that share a location's or the platform's secret share the result.
+func (p *PG) openSecrets(ctx context.Context, rows []secretRow) (map[string]outpostSecret, error) {
+	opened := map[string]outpostSecret{}
+	if len(rows) == 0 {
+		return opened, nil
+	}
+	shapes, err := p.shapeIndex(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if _, ok := opened[row.id]; ok {
+			continue
+		}
+		shape, ok := shapes[row.secretType]
+		if !ok {
+			return nil, fmt.Errorf("storage: secret %q: unknown secret type %q", row.name, row.secretType)
+		}
+		fields, _, err := p.unsealSecretFields(ctx, row, shape)
+		if err != nil {
+			return nil, fmt.Errorf("storage: secret %q: %w", row.name, err)
+		}
+		opened[row.id] = outpostSecret{fields: fields, version: secretVersion(row.id, row.value), shape: shape}
+	}
+	return opened, nil
+}

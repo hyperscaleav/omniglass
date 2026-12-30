@@ -63,7 +63,8 @@ export type FlowDraft = {
   location: string;
   outpost: string;
   driver: string;
-  // Every driver input by name, the secret ones holding a secret's NAME.
+  // Every driver input by name, the secret ones holding the id of the secret
+  // picked, or the name a simulated component's plan gives.
   inputs: Record<string, string>;
 };
 
@@ -114,6 +115,13 @@ export function driverChoices(drivers: Driver[], products: Product[], productNam
   return out;
 }
 
+// secretChoice: the option a held reference shows as. The plan of a simulated
+// component names the platform's secret, so a name shows as that one.
+export function secretChoice(secrets: Pick<Secret, "id" | "name" | "owner_kind">[], ref: string): string | null {
+  if (!ref) return null;
+  return (secrets.find((s) => s.id === ref) ?? secrets.find((s) => s.name === ref && s.owner_kind === "platform"))?.id ?? null;
+}
+
 // splitInputs: a driver's inputs, the parameters on the endpoint step and the
 // credentials (its secret inputs) on their own step.
 export function splitInputs(driver: Driver | undefined): { params: DriverSpecInput[]; secrets: DriverSpecInput[] } {
@@ -121,13 +129,12 @@ export function splitInputs(driver: Driver | undefined): { params: DriverSpecInp
   return { params: inputs.filter((i) => i.kind !== "secret"), secrets: inputs.filter((i) => i.kind === "secret") };
 }
 
-// secretOptions: the secrets an input of this type may name, valued on the
-// name (what a driver input carries: a reference the cascade resolves, never
-// the value), told apart by who owns them.
-export function secretOptions(secrets: Pick<Secret, "name" | "label" | "secret_type" | "owner_kind" | "owner_name">[], secretType: string | undefined): PickerOption[] {
+// secretOptions: the secrets an input of this type may hold, valued on the id,
+// so the endpoint keeps the exact one picked, and told apart by who owns them.
+export function secretOptions(secrets: Pick<Secret, "id" | "name" | "label" | "secret_type" | "owner_kind" | "owner_name">[], secretType: string | undefined): PickerOption[] {
   return secrets
     .filter((s) => !secretType || s.secret_type === secretType)
-    .map((s) => ({ value: s.name, label: entityLabel(s), detail: `${s.name}, ${[s.owner_kind, s.owner_name].filter(Boolean).join(" ")}` }));
+    .map((s) => ({ value: s.id, label: entityLabel(s), detail: `${s.name}, ${[s.owner_kind, s.owner_name].filter(Boolean).join(" ")}` }));
 }
 
 // typeLine: a component type and each type above it, nearest first.

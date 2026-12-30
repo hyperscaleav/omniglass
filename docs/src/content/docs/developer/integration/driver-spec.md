@@ -567,7 +567,7 @@ authored over the API or CLI (`omniglass driver create --spec ...`) and **valida
 so a spec that references an unregistered sample name, an unknown secret shape, or a broken
 template refuses with the fault named (422). Attaching a driver to a component happens on the
 component's own detail ([outposts and reachability](/user-guide/collection/outposts/)): the spec
-derives the endpoint and its tasks. Its inputs (the host, the port, an attached secret's name) then
+derives the endpoint and its tasks. Its inputs (the host, the port, an attached secret by name or id) then
 edit in place on the endpoint's blade or with `omniglass endpoint update <component>/<endpoint> --inputs ...`, checked
 against the spec's declared inputs; no re-attach. Clearing an optional input restores its default;
 a required one cannot be cleared.

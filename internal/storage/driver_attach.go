@@ -217,9 +217,9 @@ type attachPlan struct {
 // endpoint fields, refusing (ErrAttachInvalid) anything the spec does not
 // sanction: an undeclared input, a missing required one, a secret reference
 // that resolves to nothing or to the wrong shape. Defaults are baked here, so
-// the stored inputs are the effective ones the derived tasks assume. Secret
-// references are stored by name; the uuid-stable binding is #820.
-func (p *PG) resolveAttach(ctx context.Context, q querier, es EndpointSpec) (*attachPlan, error) {
+// the stored inputs are the effective ones the derived tasks assume. A secret
+// is stored by its id, picked among those that apply at place (pickSecret).
+func (p *PG) resolveAttach(ctx context.Context, q querier, es EndpointSpec, place secretPlace) (*attachPlan, error) {
 	if es.Transport != "" {
 		return nil, fmt.Errorf("%w: an attach declares a driver, and the transport is the spec's fact; drop the transport field", ErrAttachInvalid)
 	}
@@ -232,7 +232,7 @@ func (p *PG) resolveAttach(ctx context.Context, q querier, es EndpointSpec) (*at
 		return nil, err
 	}
 
-	effective, err := p.resolveInputs(ctx, q, d, sp, es.Inputs, SecretUse{Read: es.SecretRead, Bind: es.SecretBind, CanAdmin: es.CanAdmin})
+	effective, err := p.resolveInputs(ctx, q, d, sp, es.Inputs, place, SecretUse{Read: es.SecretRead, Bind: es.SecretBind, CanAdmin: es.CanAdmin})
 	if err != nil {
 		return nil, err
 	}
@@ -278,21 +278,22 @@ func attachableSpec(d *Driver) (*driver.Spec, error) {
 }
 
 // resolveInputs checks supplied inputs against a driver's declared ones and
-// returns the effective set (defaults baked): an undeclared input, a missing
-// required one, a number input that is not a number, or a secret reference
-// the caller cannot see (resolved under the caller's secret read scope and
-// admin tier) refuses with ErrAttachInvalid naming the input, and one it sees
-// but may not bind (#2047) with ErrSecretForbidden. The attach, the in-place
-// edit (#1061) and the preview share it.
-func (p *PG) resolveInputs(ctx context.Context, q querier, d *Driver, sp *driver.Spec, supplied map[string]string, use SecretUse) (map[string]string, error) {
-	return checkedInputs(d, sp, supplied, func(in driver.Input, ref string) error {
-		return p.checkSecretReference(ctx, q, in, ref, use)
+// returns the effective set (defaults baked, each secret by its id): an
+// undeclared input, a missing required one, a number input that is not a
+// number, or a secret the caller cannot see or that does not apply at place
+// refuses with ErrAttachInvalid naming the input, and one it sees but may not
+// bind (#2047) with ErrSecretForbidden. The attach and the in-place edit
+// (#1061) share it.
+func (p *PG) resolveInputs(ctx context.Context, q querier, d *Driver, sp *driver.Spec, supplied map[string]string, place secretPlace, use SecretUse) (map[string]string, error) {
+	return checkedInputs(d, sp, supplied, func(in driver.Input, ref string) (string, error) {
+		return p.pickSecret(ctx, q, in, ref, place, use)
 	})
 }
 
-// checkedInputs does the work of resolveInputs, with the secret check passed in.
-// A caller with many endpoints can then remember each secret's answer.
-func checkedInputs(d *Driver, sp *driver.Spec, supplied map[string]string, checkSecret func(in driver.Input, ref string) error) (map[string]string, error) {
+// checkedInputs does the work of resolveInputs, with the secret pick passed in:
+// it returns the id of the secret a reference means. A preview picks by a rule
+// of its own, and a caller with many endpoints can remember each answer.
+func checkedInputs(d *Driver, sp *driver.Spec, supplied map[string]string, pick func(in driver.Input, ref string) (string, error)) (map[string]string, error) {
 	declared := map[string]driver.Input{}
 	for _, in := range sp.Inputs {
 		declared[in.Name] = in
@@ -336,117 +337,14 @@ func checkedInputs(d *Driver, sp *driver.Spec, supplied map[string]string, check
 		if !ok {
 			continue
 		}
-		if err := checkSecret(in, ref); err != nil {
+		id, err := pick(in, ref)
+		if err != nil {
 			return nil, err
 		}
+		effective[in.Name] = id
 	}
 
 	return effective, nil
-}
-
-// secretAmbiguousError is checkSecretReference's refusal of a name that more
-// than one secret the caller can use goes by. It is an ErrAttachInvalid, and
-// says whether the caller may bind every one of them, which a placement move
-// needs (#3514): the endpoint already carries the reference, so a move is not
-// the place to refuse a name that became shared after the attach.
-type secretAmbiguousError struct {
-	allBindable bool
-	msg         string
-}
-
-func (e *secretAmbiguousError) Error() string { return e.msg }
-func (e *secretAmbiguousError) Unwrap() error { return ErrAttachInvalid }
-
-// checkSecretReference resolves one secret reference of an input under the
-// caller's secret scopes, and is the one place that decides whether a secret
-// may be bound by them: the reference must be visible to the caller (their read
-// scope and admin tier), name exactly one secret of the type the input needs,
-// and be bindable (secret:bind). An attach, an edit and a move of the
-// collector that sends the secret elsewhere all ask it (#2047, #3514).
-func (p *PG) checkSecretReference(ctx context.Context, q querier, in driver.Input, ref string, es SecretUse) error {
-	// Resolve the secret reference under the CALLER'S secret read scope and
-	// admin tier, never by bare name: an attach must not bind (and the
-	// worklist must not later deliver) a secret the operator could not
-	// themselves read. A candidate outside the read scope, or admin-sensitive
-	// without the admin tier, is filtered out here, so an out-of-scope or
-	// privileged name is indistinguishable from an absent one (no existence
-	// or type oracle). Only a reference the caller can actually see reaches
-	// the type check, where naming the wrong shape is a legitimate hint.
-	rows, err := q.Query(ctx, `
-		select s.owner_kind,
-			coalesce(s.component_id::text, s.system_id::text, s.location_id::text),
-			s.admin_sensitive, st.name
-		from secret s join secret_type st on st.id = s.secret_type
-		where s.name = $1`, ref)
-	if err != nil {
-		return fmt.Errorf("storage: resolve secret reference %q: %w", ref, err)
-	}
-	// Every candidate is read before any is checked: a scope check is a query
-	// of its own, and the transaction cannot run it while these rows are open
-	// (#3875).
-	type candidate struct {
-		ownerKind, typeName string
-		ownerID             *string
-		adminSensitive      bool
-	}
-	var candidates []candidate
-	for rows.Next() {
-		var c candidate
-		if err := rows.Scan(&c.ownerKind, &c.ownerID, &c.adminSensitive, &c.typeName); err != nil {
-			rows.Close()
-			return fmt.Errorf("storage: scan secret reference %q: %w", ref, err)
-		}
-		candidates = append(candidates, c)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("storage: resolve secret reference %q: %w", ref, err)
-	}
-	var visibleTypes []string
-	bindable, allBindable := false, true
-	for _, c := range candidates {
-		if c.adminSensitive && !es.CanAdmin {
-			allBindable = false // a copy the caller cannot see is one they cannot bind
-			continue
-		}
-		inScope, err := p.secretOwnerInScope(ctx, q, c.ownerKind, c.ownerID, es.Read)
-		if err != nil {
-			return fmt.Errorf("storage: scope secret reference %q: %w", ref, err)
-		}
-		if !inScope {
-			allBindable = false
-			continue
-		}
-		visibleTypes = append(visibleTypes, c.typeName)
-		if bindable, err = p.secretOwnerInScope(ctx, q, c.ownerKind, c.ownerID, es.Bind); err != nil {
-			return fmt.Errorf("storage: scope secret reference %q: %w", ref, err)
-		}
-		allBindable = allBindable && bindable
-	}
-	// An env-backed platform secret is a candidate as a stored platform
-	// one is (#2223): seen with the all read scope (and the admin tier
-	// for an admin-sensitive type), bindable with the all bind scope.
-	if e := p.envSecretNamed(ref); e != nil && envSecretVisible(e, es.Read, es.CanAdmin) {
-		visibleTypes = append(visibleTypes, e.typ.Name)
-		bindable = es.Bind.All
-		allBindable = allBindable && bindable
-	}
-	switch {
-	case len(visibleTypes) == 0:
-		return fmt.Errorf("%w: input %q references a secret that does not exist or is not yours to use", ErrAttachInvalid, in.Name)
-	case len(visibleTypes) > 1:
-		// Refused rather than guessed: the reference is stored by name, so
-		// a collision would make the worklist deliver an arbitrary in-scope
-		// credential (#820 is the uuid-stable binding).
-		return &secretAmbiguousError{allBindable: allBindable, msg: fmt.Sprintf("%v: input %q references secret %q, which names more than one secret you can use", ErrAttachInvalid, in.Name, ref)}
-	case visibleTypes[0] != in.SecretType:
-		return fmt.Errorf("%w: input %q needs a %s secret, and %q is a %s", ErrAttachInvalid, in.Name, in.SecretType, ref, visibleTypes[0])
-	case !bindable:
-		// Seen but not bindable: binding hands the credential to the
-		// target the binding names, which is secret:bind's alone (#2047).
-		return fmt.Errorf("%w: input %q references secret %q, and handing a secret to a target takes the right to bind it (secret:bind)", ErrSecretForbidden, in.Name, ref)
-	}
-	return nil
 }
 
 // attachParams derives the transport params from the effective inputs by the
@@ -727,7 +625,7 @@ func specOrNull(b []byte) any {
 
 // secretRefsOf maps a driver task's secret inputs to the secret rows the
 // attach recorded: the spec says which inputs are secret, the endpoint's
-// stored inputs say which secret each references (by name).
+// stored inputs say which secret each holds (by id).
 func secretRefsOf(driverSpec, endpointInputs []byte) (map[string]string, error) {
 	sp, err := driver.Parse(driverSpec)
 	if err != nil {

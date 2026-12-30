@@ -158,7 +158,7 @@ func (p *PG) CheckPlanReach(ctx context.Context, systems []PlannedSystem, sc Pla
 		attaches := slices.ContainsFunc(ps.Components, func(pc PlannedComponent) bool { return len(pc.Endpoints) > 0 })
 		refusal := reach.refusal(place, attaches)
 		if refusal == nil {
-			refusal = secrets.refusal(ctx, ps)
+			refusal = secrets.refusal(ctx, ps, place.own)
 		}
 		if refusal != nil {
 			return &BatchError{Index: i, Err: refusal}
@@ -426,7 +426,13 @@ type planSecretCheck struct {
 	p       *PG
 	sc      PlanScopes
 	drivers map[string]planDriver
-	secrets map[[3]string]error // by driver, input and secret
+	secrets map[[4]string]planPick // by driver, input, secret and location
+}
+
+// planPick is the answer pickSecret gave for one secret.
+type planPick struct {
+	id  string
+	err error
 }
 
 // planDriver is a driver and its parsed spec, both nil when it cannot be used.
@@ -437,11 +443,13 @@ type planDriver struct {
 
 // planSecrets starts a planSecretCheck with nothing read yet.
 func (p *PG) planSecrets(sc PlanScopes) planSecretCheck {
-	return planSecretCheck{p: p, sc: sc, drivers: map[string]planDriver{}, secrets: map[[3]string]error{}}
+	return planSecretCheck{p: p, sc: sc, drivers: map[string]planDriver{}, secrets: map[[4]string]planPick{}}
 }
 
 // refusal is the error for the first such secret in ps, nil when there is none.
-func (c planSecretCheck) refusal(ctx context.Context, ps PlannedSystem) error {
+// The components do not exist yet, so a secret is picked for the location they
+// will have, as the write picks it.
+func (c planSecretCheck) refusal(ctx context.Context, ps PlannedSystem, location string) error {
 	if c.sc.SecretBind.All {
 		return nil
 	}
@@ -462,14 +470,14 @@ func (c planSecretCheck) refusal(ctx context.Context, ps PlannedSystem) error {
 			if d.spec == nil {
 				continue
 			}
-			_, err := checkedInputs(d.driver, d.spec, e.Inputs, func(in driver.Input, ref string) error {
-				key := [3]string{*e.Driver, in.Name, ref}
-				err, asked := c.secrets[key]
+			_, err := checkedInputs(d.driver, d.spec, e.Inputs, func(in driver.Input, ref string) (string, error) {
+				key := [4]string{*e.Driver, in.Name, ref, location}
+				got, asked := c.secrets[key]
 				if !asked {
-					err = c.p.checkSecretReference(ctx, c.p.pool, in, ref, SecretUse{Read: c.sc.SecretRead, Bind: c.sc.SecretBind, CanAdmin: c.sc.CanAdmin})
-					c.secrets[key] = err
+					got.id, got.err = c.p.pickSecret(ctx, c.p.pool, in, ref, secretPlace{locationID: location}, SecretUse{Read: c.sc.SecretRead, Bind: c.sc.SecretBind, CanAdmin: c.sc.CanAdmin})
+					c.secrets[key] = got
 				}
-				return err
+				return got.id, got.err
 			})
 			if errors.Is(err, ErrSecretForbidden) {
 				return &PlanError{Stage: "endpoint", Slot: pc.Slot, Err: err}

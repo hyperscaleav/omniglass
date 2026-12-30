@@ -516,8 +516,8 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 	}
 	if opts.Endpoints {
 		// The method zoo and the planted faults, then the secret copies planted
-		// below the platform, after every endpoint (an attach refuses a name
-		// with two copies to choose from, #820).
+		// below the platform, after every endpoint (an attach takes the nearest
+		// secret of a name, and these endpoints want the platform's, #820).
 		if err := seedSimEndpoints(ctx, gw, actorID, scene.Doc, locIDs, byName, opts.PortOffset, outpostOf); err != nil {
 			return res, err
 		}

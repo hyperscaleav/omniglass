@@ -572,4 +572,13 @@ func auditWriterRuling(ctx context.Context, log *slog.Logger, gw *storage.PG) {
 		log.Warn("a stored endpoint has no target its outpost can dial, so its reachability never reads; edit its params",
 			"endpoint", v.Endpoint, "transport", v.Transport, "fix", v.Problem)
 	}
+	named, err := gw.StoredEndpointSecretsByName(ctx)
+	if err != nil {
+		log.Warn("endpoint secret audit failed", "error", err.Error())
+		return
+	}
+	for _, s := range named {
+		log.Warn("a stored endpoint holds only the name of its secret, so it is not sent the secret; pick the secret again",
+			"endpoint", s.Endpoint, "input", s.Input, "secret", s.Name)
+	}
 }
