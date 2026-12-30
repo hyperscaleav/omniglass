@@ -1,12 +1,12 @@
 ---
 // What each thing a connection carries does when the upstream goes down, rendered from the
 // code's own lists: the catalog (docs/src/generated/connections.json, cmd/connectiongen) says
-// what a command takes down and which polls wait, and the defined causes
-// (docs/src/generated/causes.json, cmd/causegen) say which alarms it explains (#4165).
+// what a command takes down and which polls wait, and the correlation rules that ship
+// (docs/src/generated/correlation-rules.json, cmd/correlationgen) say which alarms it explains (#4165).
 //
 // Usage: <ConnectionOutages />
 import catalog from '../generated/connections.json';
-import causes from '../generated/causes.json';
+import rules from '../generated/correlation-rules.json';
 
 const HOLDS = { power: 'A power command on that port', reboot: 'A reboot' };
 const kindsOf = (p) => catalog.kinds.filter((k) => k.carries.some((c) => c.protocol === p));
@@ -17,9 +17,10 @@ const rows = catalog.protocols
     if (p.takes_down && !HOLDS[p.takes_down]) throw new Error(`ConnectionOutages: no words for takes_down ${p.takes_down}`);
     return {
       label: p.label,
+      name: p.name,
       holds: HOLDS[p.takes_down] ?? 'Nothing',
       waits: kindsOf(p.name).some((k) => k.reached_through),
-      explains: causes.causes.filter((c) => c.along.includes(p.name)).map((c) => `When ${c.says}, ${c.then}`),
+      explains: rules.rules.filter((r) => r.relationship.protocols.includes(p.name)).map((r) => r.description),
     };
   });
 ---
@@ -36,10 +37,10 @@ const rows = catalog.protocols
   <tbody>
     {rows.map((r) => (
       <tr>
-        <td>{r.label}</td>
+        <td>{r.label} (<code>{r.name}</code>)</td>
         <td>{r.holds}</td>
         <td>{r.waits ? 'Yes' : 'No'}</td>
-        <td>{r.explains.length ? r.explains.map((e, i) => (<>{i ? <br /> : null}{e}.</>)) : 'Nothing'}</td>
+        <td>{r.explains.length ? r.explains.map((e, i) => (<>{i ? <br /> : null}{e}</>)) : 'Nothing'}</td>
       </tr>
     ))}
   </tbody>
