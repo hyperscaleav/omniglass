@@ -14,7 +14,8 @@
 // colour with healthy, and the word beside it tells them apart. Down is red.
 // Both go by the word, on every property.
 // Values that only differ (HDMI 1, HDMI 2) take teal, violet and berry, none
-// of them a warning colour. Those three pass the dataviz validator with every
+// of them a warning colour. Beside on, true or yes they leave teal to it and
+// take violet and berry. Those three pass the dataviz validator with every
 // pair in play on both themes, but for the teal token's lightness on dark
 // (L 0.756), which is the platform's own. A fourth value and on repeats them at
 // a quieter step, told apart by the hairline between segments and named in
@@ -35,8 +36,13 @@ export const UP = { badge: "badge-healthy", tone: "bg-healthy", fill: "var(--og-
 // A value with a meaning takes a slot below zero. Session states keep their
 // declared order there, so a stack of them reads the way the catalog lists them.
 const GREY = -1;
+// On, true and yes: a slot of their own, so no plain value can land on it.
+const ON_SLOT = -7;
+// The palette's slots that are not teal, for plain values beside an on.
+const NOT_TEAL = [1, 2, 4, 5];
 const MEANT: Record<number, { tone: string; fill: string }> = {
   [GREY]: { tone: "bg-[var(--og-unknown)]", fill: "var(--og-unknown)" },
+  [ON_SLOT]: { tone: "bg-[var(--og-up)]", fill: "var(--og-up)" },
   [-6]: { tone: "bg-info", fill: "var(--color-info)" },
   [-5]: UP,
   [-4]: { tone: "bg-info", fill: "var(--color-info)" },
@@ -73,13 +79,14 @@ export function stateFill(index: number): string {
 export function valueColorIndex(declared: readonly string[] | undefined, value: string, seen: readonly string[] = [], key?: string): number {
   if (key === "session-state" && value in SESSION) return SESSION[value];
   if (value === "up" || value === "down") return SESSION[value];
-  if (ON.has(value)) return 0;
+  if (ON.has(value)) return ON_SLOT;
   if (OFF.has(value)) return GREY;
   const d = declared ?? [];
-  const i = d.indexOf(value);
-  if (i >= 0) return i;
   const rest = [...new Set([...seen, value])].filter((v) => !d.includes(v)).sort();
-  return d.length + rest.indexOf(value);
+  const all = [...d, ...rest];
+  if (!all.some((v) => ON.has(v))) return all.indexOf(value);
+  const plain = all.filter((v) => !ON.has(v) && !OFF.has(v) && v !== "up" && v !== "down");
+  return NOT_TEAL[plain.indexOf(value) % NOT_TEAL.length];
 }
 
 // declaredValues reads each property type's declared values (its validation

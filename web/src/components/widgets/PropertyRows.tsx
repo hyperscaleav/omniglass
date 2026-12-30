@@ -1,7 +1,7 @@
 // The rows both property widgets draw (#1832), grouped under the device they
 // belong to, and each row's end: when its value was last seen, and the menu
 // the Telemetry list has for a value (Source, History, Alarm on this).
-import { Show, createMemo } from "solid-js";
+import { Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useNavigate } from "../../lib/base";
 
@@ -15,7 +15,7 @@ import { ageShort, rel } from "../../lib/format";
 import type { PropertyRow } from "../../lib/property_series";
 import { useRead } from "../../lib/read";
 import { alarmOnThisHref } from "../../lib/rule_form";
-import { factsFor, valueFactsLive, type ValueFacts } from "../../lib/value_facts";
+import { FACTS_LIVE_DEVICES, factsFor, valueFactsLive, valueFactsOnce, type ValueFacts } from "../../lib/value_facts";
 import { resolveAddress, valueAddress } from "../../lib/value_drawer";
 import type { PropertyWords } from "./PropertyWidget";
 
@@ -38,7 +38,7 @@ export default function PropertyRows(props: {
   return (
     <ul class={props.class}>
       <KeyedFor each={groups()} by={(g) => g.id}>
-        {(group) => <Group id={group().id} rows={group().rows} kind={props.kind} words={props.words} now={props.now} row={props.row} />}
+        {(group, index) => <Group id={group().id} live={index() < FACTS_LIVE_DEVICES} rows={group().rows} kind={props.kind} words={props.words} now={props.now} row={props.row} />}
       </KeyedFor>
     </ul>
   );
@@ -46,13 +46,20 @@ export default function PropertyRows(props: {
 
 function Group(props: {
   id: string;
+  // Whether this device reads its facts on opening and follows them. One past
+  // the bound reads them once, when a pointer or the focus reaches it.
+  live: boolean;
   rows: PropertyRow[];
   kind: "component" | "system";
   words: PropertyWords;
   now: number;
   row: (row: () => PropertyRow, extras: RowExtras) => JSX.Element;
 }): JSX.Element {
-  const facts = useRead(valueFactsLive, () => [props.kind, props.id] as const, { keepPrevious: true });
+  const [asked, setAsked] = createSignal(false);
+  const live = useRead(valueFactsLive, () => props.live && ([props.kind, props.id] as const), { keepPrevious: true });
+  const once = useRead(valueFactsOnce, () => !props.live && asked() && ([props.kind, props.id] as const), { keepPrevious: true });
+  const facts = () => (props.live ? live.data : once.data);
+  const ask = () => setAsked(true);
   // A device with one value needs no heading: its name is the row's.
   const headed = () => props.rows.length > 1 || props.rows.some((r) => r.instance);
   const several = () => new Set(props.rows.map((r) => r.key)).size > 1;
@@ -72,11 +79,11 @@ function Group(props: {
     props.row(r, {
       // Indented by the name alone, so every bar keeps the same time axis.
       name: <span data-testid="property-name" class={["min-w-0 [overflow-wrap:anywhere]", grouped(r()) ? "pl-3 text-muted" : ""]}>{name(r())}</span>,
-      seen: <Seen facts={facts.data} row={r()} now={props.now} />,
-      menu: <RowMenu facts={facts.data} row={r()} kind={props.kind} label={`${r().label}, ${props.words.label(r().key)}`} />,
+      seen: <Seen facts={facts()} row={r()} now={props.now} askable={!props.live && !facts()} />,
+      menu: <RowMenu facts={facts()} row={r()} kind={props.kind} label={`${r().label}, ${props.words.label(r().key)}`} />,
     });
   return (
-    <li class="flex min-w-0 flex-col gap-1">
+    <li class="flex min-w-0 flex-col gap-1" onPointerEnter={ask} onFocusIn={ask}>
       <Show when={headed()}>
         <span data-testid="property-group" class="min-w-0 pt-1 text-sm font-medium [overflow-wrap:anywhere]">{props.rows[0].name}</span>
       </Show>
@@ -100,12 +107,18 @@ function Group(props: {
   );
 }
 
-function Seen(props: { facts?: ValueFacts; row: PropertyRow; now: number }): JSX.Element {
+function Seen(props: { facts?: ValueFacts; row: PropertyRow; now: number; askable: boolean }): JSX.Element {
   const at = () => factsFor(props.facts, props.row.key, props.row.instance).seen;
   const now = () => Math.max(props.now, Date.parse(at()!));
   const words = () => `seen ${rel(at()!, now())}`;
   return (
     <span data-testid="property-seen" class="whitespace-nowrap text-right text-[11px] tabular-nums text-faint">
+      {/* Where a keyboard or a finger asks for a device's facts. */}
+      <Show when={props.askable}>
+        <Tooltip class="inline-flex items-center" aria-label="Show age and history" content="Show age and history">
+          <Clock size={11} />
+        </Tooltip>
+      </Show>
       <Show when={at()}>
         <Tooltip as="span" tabIndex={0} class="inline-flex items-center gap-1" content={words()}>
           <span aria-hidden="true" class="inline-flex items-center gap-1">

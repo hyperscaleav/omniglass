@@ -52,6 +52,15 @@ describe("values that carry a meaning", () => {
     for (const v of ["off", "false", "no"]) expect(color(v, ["off", "on"])).toBe("var(--og-unknown)");
   });
 
+  it("keeps teal for on, true and yes: a plain value beside them takes another colour", () => {
+    const standby = color("standby", ["standby", "on"]);
+    expect(standby).toBe(STATE_COLORS[1]);
+    expect(standby).not.toBe(color("on", ["standby", "on"]));
+    // Undeclared, among the values seen.
+    expect(stateFill(valueColorIndex(undefined, "active", ["active", "on"]))).toBe(STATE_COLORS[1]);
+    expect(stateFill(valueColorIndex(["on", "off", "standby"], "standby"))).toBe(STATE_COLORS[1]);
+  });
+
   it("draws idle in grey, as off is: nothing is happening", () => {
     expect(color("idle", ["idle", "ringing"])).toBe("var(--og-unknown)");
     expect(color("ringing", ["idle", "ringing"])).toBe(STATE_COLORS[1]);

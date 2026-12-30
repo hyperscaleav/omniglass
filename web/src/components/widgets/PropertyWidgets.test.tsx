@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "../../testing/render";
 import { at, result, widgetServer, AMP, DISPLAY } from "../../testing/widget_server";
+import { uuidFor } from "../../lib/testids";
 import type { ViewBinding } from "../../lib/binding";
 import { factsFor, type ValueFacts } from "../../lib/value_facts";
 import PropertyDistribution from "./PropertyDistribution";
@@ -216,6 +217,36 @@ it("takes a value's own observed time over its endpoint's, so a stale value is n
   expect(factsFor(facts, "input", "tcp").seen).toBe(at(-300));
   // A value the Telemetry list does not hold, such as a session state, has only its endpoint's.
   expect(factsFor(facts, "session-state", "tcp").seen).toBe(at(-5));
+});
+
+it("reads and follows a bounded number of devices, and any other when asked", async () => {
+  const ids = Array.from({ length: 100 }, (_, i) => uuidFor(`amp-${i}`));
+  const many = () =>
+    result({
+      metric: undefined,
+      entities: ids.map((id, i) => ({ id, name: `amp-${i}`, kind: "component" })),
+      property: ids.map((entity) => ({ entity, key: "input", instance: "", carried_in: "hdmi1", points: [] })),
+    });
+  const reads: string[] = [];
+  const counted = (url: string) => {
+    const own = facts(url);
+    if (/\/components\/[^/]+\/(properties|instances|reachability)/.test(url)) reads.push(url);
+    return own;
+  };
+  const s = widgetServer(many, counted);
+  const r = render(() => <PropertyTimeline binding={{ ...binding, refs: ids.map((_, i) => `amp-${i}`) }} options={{}} hub={s.hub} />);
+  await waitFor(() => expect(r.getAllByTestId("property-row")).toHaveLength(100));
+  await waitFor(() => expect(s.opened.length).toBeGreaterThan(0));
+  await new Promise((done) => setTimeout(done, 100));
+  const topics = () => new Set(s.opened.flatMap((o) => (new URL(o.path, "http://x").searchParams.get("topics") ?? "").split(",").filter(Boolean)));
+  expect(reads.length).toBeLessThanOrEqual(24);
+  expect(topics().size).toBeLessThanOrEqual(8);
+  const before = reads.length;
+  const last = r.getAllByTestId("property-row")[99];
+  within(last).getByRole("button", { name: "Show age and history" }).focus();
+  await waitFor(() => expect(last.textContent).toContain("seen "));
+  expect(reads.length - before).toBeLessThanOrEqual(3);
+  expect(topics().size).toBeLessThanOrEqual(8);
 });
 
 it("opens History by the device's id, so two devices of one name stay apart", async () => {

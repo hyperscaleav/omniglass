@@ -3,6 +3,7 @@
 // the Telemetry tab reads and joins them the same way (lib/telemetry), plus the
 // endpoints, for a key recorded once per endpoint. Each read may be refused on
 // its own, and then only its part is missing.
+import { query } from "@solidjs/router";
 import { componentInstances } from "./component_instances";
 import { effectiveProperties } from "./component_properties";
 import { liveRead } from "./live";
@@ -23,6 +24,13 @@ async function valueFacts(kind: "component" | "system", id: string): Promise<Val
 }
 
 export const valueFactsLive = liveRead("value-facts", valueFacts, (kind, id) => [`${kind}:${id}`]);
+// The same read taken once, with no topic: for a device past the bound below.
+export const valueFactsOnce = query(valueFacts, "value-facts-once");
+
+// How many of a widget's devices read their facts on opening and follow them,
+// each with three reads and one topic. A watch takes 32 topics for the whole
+// page, so a widget over a fleet must not take one for each device.
+export const FACTS_LIVE_DEVICES = 8;
 
 // factsFor is one row's part: its value's item, and its endpoint when the row
 // is one endpoint's.
