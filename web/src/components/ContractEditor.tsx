@@ -3,7 +3,7 @@ import type { JSX } from "@solidjs/web";
 import { catalogAddress, findCatalogRow, type CatalogIdRef, type CatalogNameRef } from "../lib/catalog_key";
 import { revalidated, updateRead, useRead } from "../lib/read";
 import { rowSaving, writeRow } from "../lib/row_write";
-import { goneNotice, mayHaveLanded } from "../lib/gone_row";
+import { goneNotice, mayHaveLanded, sentInDoubt } from "../lib/gone_row";
 import Button from "./Button";
 import { Check, Pencil, Plus, Trash, X } from "./icons";
 import { propertiesQuery } from "../lib/properties";
@@ -270,11 +270,8 @@ export default function ContractEditor(props: {
   let opening = 0;
   const gone = goneNotice();
   let openName = "";
-  let unsure = false;
-  // Typing that was never sent: a save that is out, or got no answer, may
-  // well have stored it.
-  const dirty = () => hasChanges(changedFields(opened, { default_value: draftDefault().trim(), required: draftRequired() }));
-  const unsent = (line: string) => dirty() && !unsure && !rowSaving(key(), line);
+  const doubt = sentInDoubt();
+  const typing = () => changedFields(opened, { default_value: draftDefault().trim(), required: draftRequired() });
   // A read without the open line closes it, so a line declared again does not
   // come back open with the old typing in it.
   createEffect(
@@ -284,7 +281,7 @@ export default function ContractEditor(props: {
     },
     (open) => {
       if (!open) return;
-      if (dirty()) gone.missing(openName, "this line was removed", unsent(open));
+      if (hasChanges(typing())) gone.missing(openName, "this line was removed", doubt.unsent(typing()), open);
       setEditing(null);
     },
   );
@@ -314,7 +311,7 @@ export default function ContractEditor(props: {
     opened = { default_value: text.trim(), required: r.line.required };
     opening++;
     openName = r.name;
-    unsure = false;
+    doubt.reset();
     setDraftDefault(text);
     setDraftRequired(r.line.required);
     setErr(null);
@@ -374,19 +371,19 @@ export default function ContractEditor(props: {
     // The line is already in the page's read, so the form does not wait for
     // the list to be read again.
     setBusy(true);
+    const settled = doubt.add(changes);
     try {
       const read = key();
       await writeRow(read, r.key, () => lane().patch(props.classifier, parentRef(), r.ref, body) as Promise<contractLine>, landLine);
+      settled();
       void revalidated(read);
       if (mine !== opening) return;
       opened = now;
       // Stay open if more was typed while the save was on its way.
       if (!hasChanges(changedFields(opened, { default_value: draftDefault().trim(), required: draftRequired() }))) setEditing(null);
     } catch (e) {
-      if ((e as { status?: number }).status !== 404) {
-        unsure = mayHaveLanded(e);
-        return void setErr(describeError(e));
-      }
+      if (!mayHaveLanded(e)) settled();
+      if ((e as { status?: number }).status !== 404) return void setErr(describeError(e));
       // The line is gone: close it, say so above the list, and read again.
       gone.say(r.name, describeError(e), true);
       if (editing() === r.key) setEditing(null);
@@ -420,7 +417,8 @@ export default function ContractEditor(props: {
       // Closed before the re-read, so the person's own withdraw is not reported
       // back to them as the line having been removed.
       await gone.withdraw(r.name, "this line was removed", () => lane().del(props.classifier, parentRef(), r.ref), {
-        open: () => (editing() === r.key ? unsent(r.key) : null),
+        key: r.key,
+        open: () => (editing() === r.key ? doubt.unsent(typing()) : null),
         listed: () => rows().some((x) => x.key === r.key),
         close: () => { if (editing() === r.key) setEditing(null); },
       });

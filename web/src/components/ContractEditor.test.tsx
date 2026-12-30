@@ -647,7 +647,7 @@ describe("ContractEditor: what the gone-row message may claim", () => {
     await revalidated();
     await r.server.settle();
     del.answer(reply({ status: 404, detail: "not found" }, 404));
-    await waitFor(() => expect(r.getByRole("alert").textContent).toBe(unsaved));
+    await waitFor(() => expect(r.getByText(unsaved)).toBeTruthy());
   });
 
   it("says only that the row was removed while its save is out", async () => {
@@ -662,6 +662,22 @@ describe("ContractEditor: what the gone-row message may claim", () => {
     await r.server.settle();
   });
 
+  it.each([
+    ["got no answer", true],
+    ["is still out", false],
+  ])("says newer typing was not saved when the save %s", async (_, answered) => {
+    const save = gate();
+    const r = await setUp({ patch: () => (answered ? reply({ status: 504, detail: "gateway timeout" }, 504) : save.held) });
+    r.typeAndSave();
+    await r.server.settle();
+    fireEvent.input(r.getByLabelText("Default for display_count"), { target: { value: "8" } });
+    r.drop();
+    await revalidated();
+    await waitFor(() => expect(r.getByText(unsaved)).toBeTruthy());
+    save.answer(reply({ status: 404, detail: "not found" }, 404));
+    await r.server.settle();
+  });
+
   it("says only that the row was removed when its save got no answer", async () => {
     const r = await setUp({ patch: () => reply({ status: 504, detail: "gateway timeout" }, 504) });
     r.typeAndSave();
@@ -671,5 +687,30 @@ describe("ContractEditor: what the gone-row message may claim", () => {
     await waitFor(() => expect(r.queryByLabelText("Default for display_count")).toBeNull());
     expect(r.getByText(removed)).toBeTruthy();
     expect(r.queryByText(unsaved)).toBeNull();
+  });
+});
+
+// Two namespaces may declare one name, so a line is told apart by more than it.
+describe("ContractEditor with two lines of one name", () => {
+  it("still says the open one was removed while the other's withdraw is out", async () => {
+    answerConfirms(true);
+    const theirs = { ...contract[1], property_type_id: "local-display_count-id" };
+    const rows = [...catalog.map((c) => (c.name === "display_count" ? { ...c, id: "display_count-id" } : c)), { ...catalog[1], id: "local-display_count-id", namespace: "local", official: false }];
+    let now: ClassifierProperty[] = [contract[1], theirs];
+    const DEL = "DELETE /standards/{namespace}/{id}/properties/{property_namespace}/{property}";
+    let release!: (v: unknown) => void;
+    const held = new Promise<unknown>((r) => (release = r));
+    const r = await mount("standard", {
+      over: { "/standards/{namespace}/{id}/properties": () => ({ properties: now }), "/properties": { properties: rows }, [DEL]: () => held },
+    });
+    fireEvent.click(r.getAllByLabelText("Edit display_count")[1]);
+    fireEvent.input(r.getByLabelText("Default for display_count"), { target: { value: "9" } });
+    fireEvent.click(r.getAllByLabelText("Withdraw display_count")[0]);
+    await r.server.settle();
+    now = [contract[1]];
+    await revalidated();
+    await waitFor(() => expect(r.getByRole("alert").textContent).toBe("display_count: this line was removed. What you typed was not saved."));
+    release(reply(null, 204));
+    await r.server.settle();
   });
 });

@@ -1314,6 +1314,22 @@ describe("SlotsPanel: what the gone-row message may claim", () => {
     await r.server.settle();
   });
 
+  it.each([
+    ["got no answer", true],
+    ["is still out", false],
+  ])("says newer typing was not saved when the save %s", async (_, answered) => {
+    const save = gate();
+    const r = await setUp({ patch: () => (answered ? reply({ status: 504, detail: "gateway timeout" }, 504) : save.held) });
+    r.typeAndSave();
+    await r.server.settle();
+    fireEvent.input(r.getByLabelText("Name for spare-panel"), { target: { value: "8" } });
+    r.drop();
+    await revalidated();
+    await waitFor(() => expect(r.getByRole("alert").textContent).toBe(unsaved));
+    save.answer(reply({ status: 404, detail: "not found" }, 404));
+    await r.server.settle();
+  });
+
   it("says only that the row was removed when its save got no answer", async () => {
     const r = await setUp({ patch: () => reply({ status: 504, detail: "gateway timeout" }, 504) });
     r.typeAndSave();

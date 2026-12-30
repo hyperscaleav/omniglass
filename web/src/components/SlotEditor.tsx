@@ -10,7 +10,7 @@ import { standardsQuery } from "../lib/standards";
 import SegmentedControl from "./ui/SegmentedControl";
 import { updateRead, useRead } from "../lib/read";
 import { rowSaving, writeRow } from "../lib/row_write";
-import { goneNotice, mayHaveLanded } from "../lib/gone_row";
+import { goneNotice, mayHaveLanded, sentInDoubt } from "../lib/gone_row";
 import {
   deleteStandardSlot,
   deleteSystemSlot,
@@ -479,12 +479,14 @@ export function SlotEditForm(p: {
   // A save can land after Cancel closed this form; it must not close the next.
   let gone = false;
   onCleanup(() => { gone = true; });
-  // A save whose result is not known: the typing may be stored.
-  let unsure = false;
+  const doubt = sentInDoubt();
+  const valuesOf = (spec: SlotSpec, write: SlotSpec) => Object.fromEntries((write.update_mask as (keyof SlotSpec)[]).map((f) => [f, spec[f]]));
   // Null with nothing typed; false when what was typed may be stored.
   p.watchTyped?.(() => {
     const spec = buildSpec(draft());
-    return typeof spec === "string" || changedSpec(opened, spec) !== null ? !unsure : null;
+    if (typeof spec === "string") return true;
+    const write = changedSpec(opened, spec);
+    return write ? doubt.unsent(valuesOf(spec, write)) : null;
   });
 
   async function save() {
@@ -494,19 +496,19 @@ export function SlotEditForm(p: {
     const write = changedSpec(opened, spec);
     if (!write) { p.onClose(); return; }
     setBusy(true);
+    const settled = doubt.add(valuesOf(spec, write));
     try {
       await writeRow(slotReadKey(p.owner), p.slot.name, () => writeSlot(p.owner, p.slot.name, write), (w) => landSlot(p.owner, w));
-      opened = { ...opened, ...Object.fromEntries((write.update_mask as (keyof SlotSpec)[]).map((f) => [f, spec[f]])) };
+      settled();
+      opened = { ...opened, ...valuesOf(spec, write) };
       await p.onWritten();
       if (gone) return;
       const after = buildSpec(draft());
       if (typeof after !== "string" && !changedSpec(opened, after)) p.onClose();
     } catch (e) {
+      if (!mayHaveLanded(e)) settled();
       if ((e as { status?: number }).status === 404) p.onGone(describeError(e));
-      else {
-        unsure = mayHaveLanded(e);
-        setErr(describeError(e));
-      }
+      else setErr(describeError(e));
     } finally {
       setBusy(false);
     }
@@ -634,8 +636,8 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
   const [editing, setEditing] = createSignal<string | null>(null);
   const gone = goneNotice();
   let typed: () => boolean | null = () => null;
-  // Typing that was never sent; while a save is out it may well be stored.
-  const unsent = (name: string) => typed() === true && !rowSaving(slotReadKey(owner()), name);
+  // Typing that was never sent.
+  const unsent = () => typed() === true;
   // A read without the open slot closes its row, so a slot declared again
   // under that name does not come back already open.
   createEffect(
@@ -645,7 +647,7 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
     },
     (name) => {
       if (!name) return;
-      if (typed() !== null) gone.missing(name, "this slot was removed", unsent(name));
+      if (typed() !== null) gone.missing(name, "this slot was removed", unsent());
       setEditing(null);
     },
   );
@@ -671,7 +673,7 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
     setErr(null);
     try {
       await gone.withdraw(slot, "this slot was removed", () => withdrawSlot(owner(), slot), {
-        open: () => (editing() === slot ? unsent(slot) : null),
+        open: () => (editing() === slot ? unsent() : null),
         listed: () => rows().some((r) => r.name === slot),
         close: () => { if (editing() === slot) setEditing(null); },
       });
