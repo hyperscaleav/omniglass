@@ -272,6 +272,12 @@ func (r *Reply) Fails(line string) bool {
 	return !r.bound || r.Field.matches(line)
 }
 
+// Own reports a line carrying a correlated exchange's id: its answer or its
+// refusal, and no other request's.
+func (r *Reply) Own(line string) bool {
+	return r != nil && r.bound && r.Field.matches(line)
+}
+
 // Empty reports whether the request says nothing at all.
 func (r Request) Empty() bool {
 	return len(r.Get) == 0 && r.Walk == nil && r.Line == "" && r.Path == "" && !r.hasHTTPFields()

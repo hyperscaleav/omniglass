@@ -516,7 +516,9 @@ func (c *wsConn) deliver(f wsFrame, armed *lineAsk, pre bool) *lineAsk {
 		armed = nil
 	}
 	owedTo, owed := "", false
-	if !claimed {
+	// A frame carrying the waiting request's id pays no other's debt.
+	own := armed != nil && !pre && armed.reply.Own(f.text)
+	if !claimed && !own {
 		owedTo, owed = c.owed.take(f.text, armed != nil && !pre)
 	}
 	if a := armed; a != nil && !pre {

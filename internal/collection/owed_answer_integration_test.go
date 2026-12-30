@@ -3,6 +3,7 @@ package collection_test
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
@@ -546,5 +547,46 @@ func TestAHeldUDPAnswerIsTimedToItsArrival(t *testing.T) {
 	}
 	if ans.RTT >= owedTimeout {
 		t.Fatalf("RTT = %s, want the time the answer took", ans.RTT)
+	}
+}
+
+// An answer carrying its request's id is that request's, whatever is owed
+// (#4253).
+func TestACorrelatedAnswerPaysNoDebt(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer func() { _ = c.Close() }()
+		for {
+			_, b, err := c.ReadMessage()
+			if err != nil {
+				return
+			}
+			var ask struct{ ID string }
+			if json.Unmarshal(b, &ask) == nil && ask.ID != "" {
+				_ = c.WriteMessage(websocket.TextMessage, []byte(`{"id":"`+ask.ID+`","ok":true}`))
+			}
+		}
+	}))
+	t.Cleanup(srv.Close)
+	conn := openWS(t, wsTarget(srv), nil, nil)
+	t.Cleanup(func() { _ = conn.Close() })
+	// An any-line ask that hears nothing: any frame could answer it late.
+	_, _ = conn.Exchange(t.Context(), "subscribe", driver.AnyLine(), owedTimeout)
+	req := driver.Request{Body: json.RawMessage(`{"type":"get"}`), Reply: &driver.Reply{Correlate: "id"}}
+	frame, shape, err := req.Bind()
+	if err != nil {
+		t.Fatal(err)
+	}
+	began := time.Now()
+	got, err := conn.Exchange(t.Context(), frame, shape, owedTimeout)
+	if err != nil || !strings.Contains(got, `"ok":true`) {
+		t.Fatalf("answer = %q, %v", got, err)
+	}
+	if took := time.Since(began); took >= owedTimeout {
+		t.Fatalf("its own answer was held for %s", took)
 	}
 }
