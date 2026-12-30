@@ -4,7 +4,7 @@ import { revalidated, useRead } from "../lib/read";
 import FieldRow from "./FieldRow";
 import { Plus } from "./icons";
 import { useFormActions } from "../lib/formactions";
-import { useMe, can } from "../lib/auth";
+import { useMe, can, canFleet } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { byLabel, entityLabel } from "../lib/entities";
 import { nameStemError } from "../lib/validate";
@@ -120,7 +120,8 @@ export function MissingAlert(props: { missing: readonly (readonly [string, strin
 
 export function OutpostSelect(props: { value: string; onChange: (v: string) => void; needed: boolean }): JSX.Element {
   const me = useMe();
-  const outposts = useRead(outpostsQuery, () => can(me.data, "outpost", "read") && ([] as const));
+  // The list takes a fleet-wide outpost:read (#4376), so canFleet, not can.
+  const outposts = useRead(outpostsQuery, () => canFleet(me.data, "outpost", "read") && ([] as const));
   // byLabel stays here (#757): ListNodes serves `order by name`, so the label
   // order the picker reads is composed client-side.
   const sorted = createMemo(() => [...(outposts.data ?? [])].sort(byLabel));
