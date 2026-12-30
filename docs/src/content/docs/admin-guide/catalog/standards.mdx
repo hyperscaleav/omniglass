@@ -121,6 +121,9 @@ defaults to. It is the same editor as a product's contract, on the system side.
   catalog, since the contract only names it: mint it under
   [Catalog, under Telemetry: Properties](/admin-guide/catalog/properties/) first. Declaring is **idempotent**, so declaring a
   property already on the contract revises that line in place.
+- **Edit a line** with its pencil. Save writes only what you changed, so if someone else changed the
+  default while your page was open, ticking **required** leaves their default in place. A line they
+  withdrew meanwhile is not brought back.
 - **The default is typed by the catalog, not here.** Type and validation live on the property, so a
   standard cannot redefine what `room-capacity` means, only what a system conforming to it starts with.
 - **Conformance is live, not a copy.** A system does **not** copy its standard. Change a contract
@@ -132,7 +135,8 @@ defaults to. It is the same editor as a product's contract, on the system side.
   any value they set for it; it simply reads as **off contract** from then on.
 
 From the CLI the contract is `omniglass standard property list meeting-room`,
-`omniglass standard property update meeting-room <property>`, and
+`omniglass standard property update meeting-room <property>` (writes the whole line),
+`omniglass standard property patch meeting-room <property>` (changes part of it), and
 `omniglass standard property delete meeting-room <property>`.
 
 ## Slots: what a conforming system needs filled
@@ -204,8 +208,13 @@ one of two ways:
 - Or make the slot optional (quorum 0) and write a rule on the standard that raises Average:
   `any(slot["confidence-monitor"].members, .alarm_effect == "outage")`.
 
-Declaring is **idempotent**, so saving a slot that already exists revises it in place, and the accepted
+Declaring is **idempotent**, so declaring a slot that already exists revises it in place, and the accepted
 types and pinned products each **replace** the previous set wholesale (drop one by leaving it out).
+
+**Saving an edit writes only what you changed.** If someone else raised the quorum while your page was
+open, renaming the slot leaves their quorum in place. The accepted types and pinned products are saved
+together, since both decide what may fill the slot. A slot someone withdrew meanwhile is not brought
+back.
 **Withdrawing** a slot (with `standard:delete`, from edit mode like every contract control) also removes
 every assignment conforming systems made to it, so withdraw only when the slot itself is gone, not when
 one system's component changed. Changing a quorum **re-evaluates every conforming system**:

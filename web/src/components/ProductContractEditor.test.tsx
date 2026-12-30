@@ -97,9 +97,9 @@ describe("ProductContractEditor", () => {
     await waitFor(() => expect(server.callsTo("PUT", "/products/local/tsw-1070/properties/builtin/port_count")).toHaveLength(1));
   });
 
-  it("edits a line in place, PUTting the revised default", async () => {
+  it("edits a line in place, PATCHing the revised default", async () => {
     const { getByLabelText, server } = await mount({
-      routes: { "PUT /products/{namespace}/{id}/properties/{pns}/{name}": { property_type_name: "firmware-version", property_type_id: "firmware-version-id", default_value: "2.0.0", required: false } },
+      routes: { "PATCH /products/{namespace}/{id}/properties/{pns}/{name}": { property_type_name: "firmware-version", property_type_id: "firmware-version-id", default_value: "2.0.0", required: false } },
     });
     fireEvent.click(getByLabelText("Edit firmware-version"));
     const input = getByLabelText("Default for firmware-version") as HTMLInputElement;
@@ -107,7 +107,7 @@ describe("ProductContractEditor", () => {
     fireEvent.input(input, { target: { value: "2.0.0" } });
     fireEvent.click(getByLabelText("Save firmware-version"));
 
-    await waitFor(() => expect(server.callsTo("PUT", "/products/local/tsw-1070/properties/builtin/firmware-version")).toHaveLength(1));
+    await waitFor(() => expect(server.callsTo("PATCH", "/products/local/tsw-1070/properties/builtin/firmware-version")).toHaveLength(1));
   });
 
   it("withdraws a line after confirmation, calling DELETE", async () => {

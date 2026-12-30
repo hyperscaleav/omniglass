@@ -230,6 +230,9 @@ type slotSpecBody struct {
 	Alternate *string `json:"alternate,omitempty" doc:"The choice/alternate this slot joins, addressed as \"choice-name/alternate-name\" (#626). An empty string detaches the slot, making it unconditional; an unknown choice or alternate is a 422"`
 	// ExpectedInput is a declaration a system event rule reads (#3206).
 	ExpectedInput string `json:"expected_input,omitempty" doc:"The input a display or projector slot is expected to show (for example hdmi1), which a system event rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask"`
+	// AllowMissing is AIP-134's allow_missing with this route's own default:
+	// absent declares, as the route always has (#4208).
+	AllowMissing *bool `json:"allow_missing,omitempty" doc:"Whether a slot that is not there is declared by this write. Absent or true declares it; false only revises, so a slot withdrawn meanwhile is a 404 and is not brought back"`
 }
 
 // resolveSlotWrite turns the body's update_mask into the write set the write
@@ -610,6 +613,7 @@ func slotSpec(name string, body slotSpecBody, altID *string) storage.SystemSlotS
 		PinnedProducts:    body.PinnedProducts,
 		Holds:             body.Holds,
 		AcceptedStandards: body.AcceptedStandards,
+		MustExist:         body.AllowMissing != nil && !*body.AllowMissing,
 		AlternateID:       altID,
 		ExpectedInput:     body.ExpectedInput,
 	}

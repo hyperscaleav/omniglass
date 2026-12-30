@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/updatemask"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -35,6 +36,8 @@ type StandardMetricSpec struct {
 	MetricTypeName string
 	DefaultValue   json.RawMessage
 	Required       bool
+	// Patch names the fields a partial write changes; nil writes the whole line.
+	Patch updatemask.Fields
 }
 
 const standardMetricCols = `id, standard_id,
@@ -143,7 +146,7 @@ func (p *PG) SetStandardMetric(ctx context.Context, actorID, standardID string, 
 	// The before-image decides create vs update and gives the audit its old side.
 	var before any
 	prior, err := scanStandardMetric(tx.QueryRow(ctx,
-		`select `+standardMetricCols+` from standard_metric where standard_id = (select id from `+refRows("standard", standardID)+` standard where `+catalogRefCol(standardID)+` = $1) and metric_type_id = (select id from `+refRows("metric_type", spec.MetricTypeName)+` metric_type where `+catalogRefCol(spec.MetricTypeName)+` = $2)`,
+		`select `+standardMetricCols+` from standard_metric where standard_id = (select id from `+refRows("standard", standardID)+` standard where `+catalogRefCol(standardID)+` = $1) and metric_type_id = (select id from `+refRows("metric_type", spec.MetricTypeName)+` metric_type where `+catalogRefCol(spec.MetricTypeName)+` = $2)`+contractLineLock(spec.Patch),
 		standardID, spec.MetricTypeName))
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -151,6 +154,12 @@ func (p *PG) SetStandardMetric(ctx context.Context, actorID, standardID string, 
 		return nil, fmt.Errorf("storage: load standard metric %q/%q: %w", standardID, spec.MetricTypeName, err)
 	default:
 		before = prior
+	}
+	if spec.Patch != nil {
+		if before == nil {
+			return nil, ErrTypeNotFound
+		}
+		keepContractFields(spec.Patch, prior.DefaultValue, prior.Required, &spec.DefaultValue, &spec.Required)
 	}
 
 	sm, err := upsertStandardMetricRow(ctx, tx, standardID, spec)

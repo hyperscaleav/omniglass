@@ -1,6 +1,6 @@
 import { api } from "../api/client";
 import type { CatalogIdRef, CatalogNameRef } from "./catalog_key";
-import type { ClassifierKind } from "./classifier_properties";
+import type { ClassifierKind, PatchContractLine } from "./classifier_properties";
 import { query } from "@solidjs/router";
 
 // The classifier-metrics data layer: the metric lane of lib/classifier_properties,
@@ -67,6 +67,25 @@ export async function setClassifierMetric(
       : kind === "location-type"
         ? await api.PUT("/location-types/{namespace}/{id}/metrics/{metric_namespace}/{metric}", { params: { path }, body })
         : await api.PUT("/products/{namespace}/{id}/metrics/{metric_namespace}/{metric}", { params: { path }, body });
+  if (res.error) throw res.error;
+  return res.data as ClassifierMetric;
+}
+
+// patchClassifierMetric changes part of a declared line and leaves the rest as it
+// is; a line withdrawn meanwhile is refused, never declared again (#4208).
+export async function patchClassifierMetric(
+  kind: ClassifierKind,
+  parent: CatalogIdRef,
+  metric: CatalogNameRef,
+  body: PatchContractLine,
+): Promise<ClassifierMetric> {
+  const path = { namespace: parent.namespace, id: parent.id, metric_namespace: metric.namespace, metric: metric.name };
+  const res =
+    kind === "standard"
+      ? await api.PATCH("/standards/{namespace}/{id}/metrics/{metric_namespace}/{metric}", { params: { path }, body })
+      : kind === "location-type"
+        ? await api.PATCH("/location-types/{namespace}/{id}/metrics/{metric_namespace}/{metric}", { params: { path }, body })
+        : await api.PATCH("/products/{namespace}/{id}/metrics/{metric_namespace}/{metric}", { params: { path }, body });
   if (res.error) throw res.error;
   return res.data as ClassifierMetric;
 }

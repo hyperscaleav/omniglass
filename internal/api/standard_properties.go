@@ -60,6 +60,12 @@ type setStandardPropertyInput struct {
 	}
 }
 
+type patchStandardPropertyInput struct {
+	ID       string `path:"id" doc:"The standard, by name or uuid" example:"meeting-room"`
+	Property string `path:"property" doc:"The property name"`
+	Body     contractPatchBody
+}
+
 // registerStandardPropertyRoutes wires the standard's declared-property contract,
 // a sub-collection of the standard catalog and gated with it: the read rides the
 // standard:read viewer floor, the writes sit at standard:update / standard:delete.
@@ -105,6 +111,29 @@ func registerStandardPropertyRoutes(api huma.API, a *authenticator, gw storage.G
 			return nil, mapStandardPropertyErr(err)
 		}
 		return &standardPropertyOutput{Body: toStandardPropertyBody(sp)}, nil
+	})
+
+	huma.Register(api, a.gated(huma.Operation{
+		OperationID: "patch-standard-property",
+		Method:      http.MethodPatch,
+		Path:        "/standards/{namespace}/{id}/properties/{property_namespace}/{property}",
+		Summary:     "Change part of a declared property on a standard",
+		Description: "Changes only the fields the body carries (or that update_mask names) on a line a custom standard already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official standards are read-only (422). Gated by standard:update.",
+	}, "standard", "update"), func(ctx context.Context, in *patchStandardPropertyInput) (*standardPropertyOutput, error) {
+		patch, def, required, err := contractPatch(in.Body)
+		if err != nil {
+			return nil, err
+		}
+		line, err := gw.SetStandardProperty(ctx, actorID(ctx), in.ID, storage.StandardPropertySpec{
+			PropertyTypeName: in.Property,
+			DefaultValue:     def,
+			Required:         required,
+			Patch:            patch,
+		})
+		if err != nil {
+			return nil, mapStandardPropertyErr(err)
+		}
+		return &standardPropertyOutput{Body: toStandardPropertyBody(line)}, nil
 	})
 
 	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
