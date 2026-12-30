@@ -266,7 +266,12 @@ export default function GrantBuilder(props: {
     const got = unsure.any() ? await unsure.settle(() => props.read()) : undefined;
     let changes = diff();
     if (got) {
-      const roleId = (role: string) => props.roles.find((r) => r.name === role)?.id ?? role;
+      // A stored grant names its role only. Where two roles share the name, it
+      // goes back by name and the server refuses it, rather than pick one.
+      const roleId = (role: string) => {
+        const named = props.roles.filter((r) => r.name === role);
+        return named.length === 1 ? named[0].id : role;
+      };
       const next = resettle(staged(), got.marks, got.now, same(), (g) => ({ role: roleId(g.role), scope_kind: g.scope_kind, scope_id: g.scope_id, scope_op: g.scope_op }));
       setStaged(next);
       changes = mergeStaged(got.now, next, same());

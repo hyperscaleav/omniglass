@@ -4,7 +4,8 @@ import { createSignal } from "solid-js";
 import { render, fireEvent, flush } from "../testing/render";
 import GrantBuilder, { type SentGrant } from "./GrantBuilder";
 import type { TreeNode } from "../lib/treeselect";
-import type { ExistingGrant } from "../lib/grantdraft";
+import type { ExistingGrant, GrantRef } from "../lib/grantdraft";
+import { NoAnswerError } from "../api/client";
 
 // A component test of the staged grant builder: it drives the real role -> kind ->
 // entity keyboard pipeline and the mark-for-removal chips, and asserts the diff
@@ -279,6 +280,43 @@ describe("GrantBuilder when the page reads again", () => {
     reread([operator()]);
     fireEvent.click(getByText("Save grants"));
     expect(onSave.mock.calls[0][0].adds).toEqual([{ role: uuidFor("id-operator-local"), scope_kind: "all" }]);
+  });
+
+  // A stored grant names its role only, so after an unanswered revoke of one of
+  // two roles with a name, the page cannot say which to give back (#4184).
+  it("gives back a twin role by name, for the server to refuse, and lets it be taken out", async () => {
+    const twins = [...byId, { id: uuidFor("id-operator-local"), name: "operator", label: "Operator (ours)", title: "" }];
+    let grants = [operator()];
+    const sent: unknown[] = [];
+    const held = [operator()];
+    let lost = true;
+    const onSave = vi.fn(async (diff: { adds: GrantRef[]; removes: ExistingGrant[] }, _step: unknown, mark: SentGrant) => {
+      sent.push(...diff.adds);
+      if (!lost) return;
+      lost = false;
+      grants = [];
+      await mark({ op: "remove", item: diff.removes[0] }, Promise.reject(new NoAnswerError("saved", "")));
+    });
+    // Bound to a parent's Save, as the user and group blades have it.
+    let parent!: { commit: () => Promise<void> };
+    const utils = render(() => (
+      <GrantBuilder emptyText="none" userId="p1" current={held} roles={twins} entities={entities} scopeName={scopeName} canGrant canRevoke onSave={onSave} read={async () => grants} bind={(h) => { parent = h; }} />
+    ));
+    const save = async () => {
+      await parent.commit().catch(() => {});
+      flush();
+    };
+    fireEvent.click(utils.getByLabelText("Remove operator @ all"));
+    await save();
+    fireEvent.click(utils.getByLabelText("Restore operator @ all"));
+    onSave.mockImplementationOnce(async (diff) => {
+      sent.push(...diff.adds);
+      throw new Error("two roles are named operator");
+    });
+    await save();
+    expect(sent).toEqual([{ role: "operator", scope_kind: "all" }]);
+    fireEvent.click(utils.getByLabelText("Remove staged operator @ all"));
+    expect(utils.queryByLabelText("Remove staged operator @ all")).toBeNull();
   });
 
   it("keeps a grant that is half picked", () => {
