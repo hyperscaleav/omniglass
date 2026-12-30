@@ -1,0 +1,56 @@
+{
+  "id": "dark-ports-under-the-strip",
+  "title": "One dead power strip, one alarm",
+  "description": "A rack's power strip loses power. The switch ports that go dark with it are grouped under it.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "A rack's power strip just lost power. The queue shows one outage.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "wait",
+      "caption": "The strip's alarm says how many others it caused.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "click",
+      "caption": "Open it.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "wait",
+      "caption": "Every device it fed is here, and now each switch port that went dark with one.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "click",
+      "caption": "Open one of the ports.",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "wait",
+      "caption": "It names the strip as its cause. Nobody goes looking for a bad cable.",
+      "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "cli",
+      "caption": "A rule does this, and an admin can switch it off.",
+      "still": "step-07.png"
+    }
+  ],
+  "poster": "step-04.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 53.1,
+    "bytes": 775645,
+    "previewBytes": 627912
+  }
+}

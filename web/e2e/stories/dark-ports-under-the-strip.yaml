@@ -1,0 +1,27 @@
+# A power strip loses its power off camera. The queue shows one outage, with the
+# dark switch ports under it, and a port says what caused it (#4166).
+title: One dead power strip, one alarm
+description: A rack's power strip loses power. The switch ports that go dark with it are grouped under it.
+setup:
+  - put: /components/hq-divisible-conference-1-power-1/impairment
+    body: { faults: [{ name: mains-lost }] }
+  - until: { get: /components/hq-divisible-conference-1-network-switch-1/alarms, contains: '"rule":"connected-component-down"', timeout: 280000 }
+  - pause: 45
+steps:
+  - goto: /alarms
+    caption: A rack's power strip just lost power. The queue shows one outage.
+  - wait: { selector: '[data-testid=alarm-row]:has-text("hq-divisible-conference-1-power-1") >> text=/caused \d+ alarms/' }
+    caption: The strip's alarm says how many others it caused.
+  - click: '[data-testid=alarm-row]:has-text("hq-divisible-conference-1-power-1") >> text=/caused \d+ alarms/'
+    caption: Open it.
+  - wait: { selector: '[data-caused=true]:has-text("Port link down") >> nth=0' }
+    caption: Every device it fed is here, and now each switch port that went dark with one.
+    hold: 2500
+    poster: true
+  - click: '[data-caused=true]:has-text("Port link down") >> nth=0 >> [data-testid=alarm-message]'
+    caption: Open one of the ports.
+  - wait: { selector: '[data-testid=alarm-detail] >> text=Power Conditioner >> nth=0' }
+    caption: It names the strip as its cause. Nobody goes looking for a bad cable.
+    hold: 1500
+  - cli: { run: omniglass correlation-rule get builtin/connected-component-down, shows: downstream, lines: 20 }
+    caption: A rule does this, and an admin can switch it off.
