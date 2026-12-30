@@ -493,11 +493,15 @@ func (c *DatagramConn) Exchange(ctx context.Context, line string, reply *driver.
 
 // owe records that each of an unanswered exchange's sends may still be
 // answered, and returns the held success it may take (owedAnswers.giveUp).
-// A held line already paid off one of the sends' answers, and left it owed.
+// After a held line none of them outlasts the debt that line paid off.
 func (c *DatagramConn) owe(ask *datagramAsk, sends int, timeout time.Duration) (string, bool) {
 	line, ok := c.owed.giveUp(&ask.held, ask.reply, timeout)
+	until := time.Now().Add(owedWindow * timeout)
+	if h := ask.held.Load(); h != nil {
+		until = h.until
+	}
 	for range sends - 1 {
-		c.owed.add(ask.reply, time.Now().Add(owedWindow*timeout))
+		c.owed.add(ask.reply, until)
 	}
 	return line, ok
 }

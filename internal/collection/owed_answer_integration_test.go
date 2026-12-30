@@ -21,14 +21,19 @@ import (
 // that does not name its line, arriving after that line's exchange gave up,
 // must never be charged to the next one (#4253).
 
-const owedTimeout = 400 * time.Millisecond
+// A late answer is one the component sends only when a later line reaches it,
+// so no case depends on how fast the host is, only on a prompt answer landing
+// within the timeout.
+const owedTimeout = time.Second
 
-// turn is one line the outpost sends: what the component answers, how long it
-// takes, and what the exchange must read.
+// owedExpired outlasts a debt, which lasts two timeouts (owedWindow).
+const owedExpired = 3 * owedTimeout
+
+// turn is one line the outpost sends: what the component answers, how late, and what the exchange must read.
 type turn struct {
 	shape  *driver.Reply
-	answer string // empty: the component says nothing
-	after  time.Duration
+	answer string        // empty: the component says nothing
+	late   int           // send the answer when the line this many turns on arrives
 	wait   time.Duration // a pause before sending
 	want   string        // the answer; "lost"; "refused: <line>"; "" for any
 }
@@ -40,29 +45,29 @@ var (
 
 var owedCases = map[string][]turn{
 	"a late refusal, then a command that ran": {
-		{shape: ack, answer: "-ERR busy", after: 550 * time.Millisecond, want: "lost"},
+		{shape: ack, answer: "-ERR busy", late: 1, want: "lost"},
 		{shape: ack, answer: "OK", want: "OK"},
 	},
 	"a late success, then a refused command": {
-		{shape: ack, answer: "OK", after: 550 * time.Millisecond, want: "lost"},
+		{shape: ack, answer: "OK", late: 1, want: "lost"},
 		{shape: ack, answer: "-ERR no", want: "refused: -ERR no"},
 	},
 	"two timeouts in a row": {
-		{shape: ack, answer: "-ERR one", after: 900 * time.Millisecond, want: "lost"},
-		{shape: ack, answer: "-ERR two", after: 50 * time.Millisecond, want: "lost"},
+		{shape: ack, answer: "-ERR one", late: 2, want: "lost"},
+		{shape: ack, answer: "-ERR two", late: 1, want: "lost"},
 		{shape: ack, answer: "OK", want: "OK"},
 	},
 	"a poll in between": {
-		{shape: ack, answer: "-ERR busy", after: 550 * time.Millisecond, want: "lost"},
+		{shape: ack, answer: "-ERR busy", late: 1, want: "lost"},
 		{shape: power, answer: "PWR=on", want: "PWR=on"},
 		{shape: ack, answer: "OK", want: "OK"},
 	},
 	"a late reading is not the next poll's": {
-		{shape: power, answer: "PWR=old", after: 550 * time.Millisecond, want: "lost"},
+		{shape: power, answer: "PWR=old", late: 1, want: "lost"},
 		{shape: power, answer: "PWR=new", want: "PWR=new"},
 	},
 	"only the late refusal arrives": {
-		{shape: ack, answer: "-ERR busy", after: 550 * time.Millisecond, want: "lost"},
+		{shape: ack, answer: "-ERR busy", late: 1, want: "lost"},
 		{shape: ack, want: "lost"},
 	},
 	"an unshaped ask keeps its own answer": {
@@ -74,18 +79,18 @@ var owedCases = map[string][]turn{
 	"a lost answer does not cost the next": {
 		{shape: ack, want: "lost"},
 		{shape: ack, answer: "OK", want: "OK"},
-		{shape: ack, answer: "-ERR no", wait: time.Second, want: "refused: -ERR no"},
+		{shape: ack, answer: "-ERR no", wait: owedExpired, want: "refused: -ERR no"},
 	},
 	// A line with no reply shape takes the first answer, late or its own,
 	// and what it may still be owed is not charged to the next.
 	"a line with no shape after a late answer": {
-		{shape: ack, answer: "OK", after: 550 * time.Millisecond, want: "lost"},
+		{shape: ack, answer: "OK", late: 1, want: "lost"},
 		{answer: "OK", want: "OK"},
 		{shape: ack, answer: "OK", want: "OK"},
 	},
 	"a late answer to a line with no shape's neighbour": {
-		{shape: ack, answer: "-ERR busy", after: 550 * time.Millisecond, want: "lost"},
-		{answer: "-ERR mine", after: 100 * time.Millisecond, want: "-ERR busy"},
+		{shape: ack, answer: "-ERR busy", late: 1, want: "lost"},
+		{answer: "-ERR mine", want: "-ERR busy"},
 		{shape: ack, answer: "OK", want: "OK"},
 	},
 	"a line with no shape after a lost answer": {
@@ -94,18 +99,26 @@ var owedCases = map[string][]turn{
 	},
 	"a refusal long after a silent command": {
 		{shape: ack, want: "lost"},
-		{shape: ack, answer: "-ERR no", wait: time.Second, want: "refused: -ERR no"},
+		{shape: ack, answer: "-ERR no", wait: owedExpired, want: "refused: -ERR no"},
 	},
 }
 
 type exchange func(ctx context.Context, line string, shape *driver.Reply) (string, error)
 
-// serve answers lines one at a time from the script, keyed by the line.
+// serve answers lines one at a time and in order from the script, keyed by
+// the line: what it still owes goes out before the line just read is answered.
 func serve(turns []turn, lines <-chan string, send func(string)) {
+	var owed []int
 	for line := range lines {
 		i := int(line[len(line)-1] - '0')
-		time.Sleep(turns[i].after)
-		if turns[i].answer != "" {
+		for len(owed) > 0 && owed[0]+turns[owed[0]].late <= i {
+			send(turns[owed[0]].answer)
+			owed = owed[1:]
+		}
+		switch {
+		case turns[i].late > 0:
+			owed = append(owed, i)
+		case turns[i].answer != "":
 			send(turns[i].answer)
 		}
 	}
@@ -239,5 +252,50 @@ func TestALateAnswerIsNotChargedToTheNextLine(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestALostUDPExchangeWithRetriesStopsCosting (#4253): each send of a lost
+// exchange is owed, but holding their like must not owe them again, or every
+// later exchange waits its whole timeout for as long as they keep coming.
+func TestALostUDPExchangeWithRetriesStopsCosting(t *testing.T) {
+	t.Parallel()
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pc.Close() })
+	go func() {
+		buf := make([]byte, 64)
+		for {
+			n, from, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			if !strings.HasPrefix(string(buf[:n]), "LOST") {
+				_, _ = pc.WriteTo([]byte("OK"), from)
+			}
+		}
+	}()
+	c, err := collection.ListenDatagram(collection.DatagramConfig{Target: pc.LocalAddr().String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+
+	const timeout = 600 * time.Millisecond
+	if _, err := c.Exchange(t.Context(), "LOST", ack, timeout, 2); !collection.AnswerLost(err) {
+		t.Fatalf("the lost exchange = %v", err)
+	}
+	var took time.Duration
+	for range 5 {
+		sent := time.Now()
+		if ans, err := c.Exchange(t.Context(), "GET", ack, timeout, 2); err != nil || ans.Line != "OK" {
+			t.Fatalf("a prompt answer = %q, %v", ans.Line, err)
+		}
+		took = time.Since(sent)
+	}
+	if took >= timeout/2 {
+		t.Fatalf("the fifth exchange after the loss still took %s", took)
 	}
 }
