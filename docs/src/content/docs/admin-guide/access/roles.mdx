@@ -157,9 +157,15 @@ members, identity provider groups and grants. So you can swap a group's `owner` 
 group, or the other way round, in one **Save**. And a **Save** that stops halfway has not added
 anything while something you removed is still there.
 
-One case needs two saves. If the grant you are replacing is the only thing that lets **you** give
-grants, its removal goes through first and the new grant is then refused. Add the new grant and
-**Save**, then remove the old one and **Save** again.
+Your own access is the exception. On your own user page, or a group you are in, **Save** adds first and
+takes away after, with your own membership last. So you can swap the only grant that lets you give
+grants without losing that right on the way. If a removal is then refused or gets no answer, both stay
+for now, and the page says so.
+
+Swapping an `owner` grant and a provider group still takes away first, even in your own group, because
+the server will not have both at once. If the `owner` grant is the only thing that lets you edit the
+group, its removal goes through and the provider group is then refused, so have someone else make that
+swap.
 
 A scope targets the entity by its internal id, so a grant survives a rename of that entity. One rule
 the server always holds: the **last owner grant cannot be revoked**, so the platform can never be

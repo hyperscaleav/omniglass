@@ -49,6 +49,16 @@ const errMsg = (e: "role-required" | "entity-required" | "duplicate"): string =>
 // sent notes how one grant write ended: taken, refused or unanswered.
 export type SentGrant = (change: Mark<GrantRef, ExistingGrant>, write: Promise<unknown>) => Promise<void>;
 
+// SaveOrder is how a parent whose Save writes more than grants places the grant
+// removals and additions among its own writes (#4385). `owner` says whether an
+// owner grant is among them, which the server will not let meet a provider group.
+export type SaveOrder = (owner: { added: boolean; removed: boolean }, removes: () => Promise<void>, adds: () => Promise<void>) => Promise<void>;
+
+const removesFirst: SaveOrder = async (_owner, removes, adds) => {
+  await removes();
+  await adds();
+};
+
 export default function GrantBuilder(props: {
   userId: string;
   current: ExistingGrant[];
@@ -57,9 +67,9 @@ export default function GrantBuilder(props: {
   scopeName: (id: string) => string | undefined;
   canGrant: boolean;
   canRevoke: boolean;
-  // Sends the changes, each write through sent: the removals, then `between`
-  // (what the parent's Save adds besides grants, #4385), then the additions.
-  onSave: (diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step, sent: SentGrant, between: () => Promise<void>) => Promise<void>;
+  // Sends the changes, each write through sent, in the order it or its parent
+  // chooses (#4385).
+  onSave: (diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step, sent: SentGrant, order: SaveOrder) => Promise<void>;
   // Reads the grants from the server, and fails when it cannot.
   read: () => Promise<ExistingGrant[]>;
   // Reads the grants again, after a save and after a refused one.
@@ -69,7 +79,7 @@ export default function GrantBuilder(props: {
   // When present, the builder hides its own preview / Save row and hands its commit
   // (and revert, and dirty flag) up, so a parent (a detail blade's Save) drives the
   // grant commit as part of one edit session. `commit` rethrows on failure.
-  bind?: (h: { commit: (step?: Step, between?: () => Promise<void>) => Promise<void>; cancel: () => void; dirty: () => boolean }) => void;
+  bind?: (h: { commit: (step?: Step, order?: SaveOrder) => Promise<void>; cancel: () => void; dirty: () => boolean }) => void;
 }) {
   // Only the changes are held here, never a copy of the stored grants, so reading
   // those again cannot clear them.
@@ -279,7 +289,7 @@ export default function GrantBuilder(props: {
   // A staged change is let go once the server has taken it, so a refusal later
   // in the chain leaves only the rest to send (#4184). The grants are read again
   // either way: someone else may have given or taken one since.
-  const send = async (step: Step = justSend, between: () => Promise<void> = async () => {}) => {
+  const send = async (step: Step = justSend, order: SaveOrder = removesFirst) => {
     const done: GrantRef[] = [];
     // What got no answer is read again first; a read that fails stops here.
     const got = unsure.any() ? await unsure.settle(() => props.read()) : undefined;
@@ -323,7 +333,7 @@ export default function GrantBuilder(props: {
       await props.onSave(changes, step, async (change, write) => {
         await unsure.sent(change, write);
         done.push(change.item);
-      }, between);
+      }, order);
     } finally {
       // A read that fails must not keep what landed staged, or take the
       // place of the refusal.

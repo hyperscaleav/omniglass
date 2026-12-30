@@ -21,7 +21,7 @@ const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "ro
 const G = uuidFor("g-hd");
 const U = uuidFor("u-ann");
 const ISSUER = "https://idp.example.com";
-const roles = ["owner", "viewer", "operator"].map((r) => ({ id: uuidFor(`r-${r}`), name: r, label: r, permissions: [] }));
+const roles = ["owner", "admin", "viewer", "operator"].map((r) => ({ id: uuidFor(`r-${r}`), name: r, label: r, permissions: [] }));
 const roleName = (id: string) => roles.find((r) => r.id === id)!.name;
 const people = ["ann", "bob", "cat"].map((u) => ({ id: uuidFor(`u-${u}`), kind: "person", active: true, person: { username: u }, grants: [], groups: [] }));
 const personName = (id: string) => people.find((p) => p.id === id)!.person.username;
@@ -33,13 +33,17 @@ type Fault = { method: "POST" | "DELETE"; list: Lists; how: "refused" | "lost" }
 
 const OWNER_GUARD = "a group an identity provider maps into may not carry an owner grant";
 
-function fake(start: Partial<Held>) {
+// `saver` makes ann the person saving, whose right to write comes only from the
+// grants held here: their own, or a group's while they are a member of it.
+function fake(start: Partial<Held>, saver?: "user" | "group") {
   const held: Held = { members: [], mappings: [], grants: [], ...start };
   const writes: string[] = [];
   const state: { fault?: Fault } = {};
   const write = (method: "POST" | "DELETE", list: Lists, name: (req: Req) => string) => (req: Req) => {
     const item = name(req);
     const f = state.fault;
+    const mayWrite = !saver || (held.grants.some((r) => r === "admin" || r === "owner") && (saver === "user" || held.members.includes("ann")));
+    if (!mayWrite) return reply({ detail: "forbidden" }, 403);
     if (f && f.method === method && f.list === list) {
       if (f.how === "lost") throw new TypeError("network error");
       return reply({ detail: "Not allowed." }, 409);
@@ -56,7 +60,7 @@ function fake(start: Partial<Held>) {
   const summary = { id: G, name: "help-desk", label: "Help Desk", member_count: 0, grant_count: 0 };
   const user = () => ({ ...people[0], grants: grantRows() });
   const server = serve({
-    "/auth/me": me,
+    "/auth/me": saver ? { ...me, user: { id: U, kind: "person" } } : me,
     "/user-groups": () => ({ groups: [summary] }),
     "/user-groups/{group}": () => summary,
     "/user-groups/{group}/members": () => ({ members: held.members.map((n) => ({ user_id: uuidFor(`u-${n}`), name: n, kind: "person", source: "manual" })) }),
@@ -271,4 +275,101 @@ describe("a user's grants Save takes away before it adds (#4385)", () => {
       expect({ closed: closed(), grants: f.held.grants }).toEqual({ closed: true, grants: ["operator"] });
     });
   }
+});
+
+// The saver keeps the right to finish: their own access is added to before it
+// is taken from (#4385). Removals first would leave them with neither.
+describe("a Save that changes the saver's own access adds first (#4385)", () => {
+  const onlyGrant = async () => {
+    const f = fake({ grants: ["admin"] }, "user");
+    await open("user", f.server);
+    removeGrant("admin");
+    addGrant("operator");
+    return f;
+  };
+
+  it("swaps the only grant that lets them give grants", async () => {
+    const f = await onlyGrant();
+    await save(f.server);
+    expect(f.writes).toEqual(["POST grants operator", "DELETE grants admin"]);
+    expect({ closed: closed(), grants: f.held.grants }).toEqual({ closed: true, grants: ["operator"] });
+  });
+
+  for (const how of ["refused", "lost"] as const) {
+    it(`holds both and says so when the removal is ${how}, then finishes`, async () => {
+      const f = await onlyGrant();
+      f.state.fault = { method: "DELETE", list: "grants", how };
+      await save(f.server);
+      expect(f.held.grants).toEqual(["admin", "operator"]);
+      await says(how === "refused" ? /Saved the grants, but the server refused the grant removals: / : /Saved the grants\. No answer about the grant removals: /);
+      f.state.fault = undefined;
+      await save(f.server);
+      expect({ closed: closed(), grants: f.held.grants }).toEqual({ closed: true, grants: ["operator"] });
+    });
+
+    it(`takes nothing away when the addition is ${how}`, async () => {
+      const f = await onlyGrant();
+      f.state.fault = { method: "POST", list: "grants", how };
+      await save(f.server);
+      expect(f.held.grants).toEqual(["admin"]);
+      f.state.fault = undefined;
+      await save(f.server);
+      expect({ closed: closed(), grants: f.held.grants }).toEqual({ closed: true, grants: ["operator"] });
+    });
+  }
+
+  // A group the saver is in, their one source of rights.
+  const mine = async () => {
+    const f = fake({ members: ["ann", "cat"], mappings: ["old"], grants: ["admin"] }, "group");
+    await open("group", f.server);
+    removeRow("cat");
+    addMember("bob");
+    removeRow("old");
+    addMapping("new");
+    removeGrant("admin");
+    addGrant("operator");
+    return f;
+  };
+  const after: Held = { members: ["ann", "bob"], mappings: ["new"], grants: ["operator"] };
+
+  it("adds to their own group before it takes from it", async () => {
+    const f = await mine();
+    await save(f.server);
+    expect(f.writes).toEqual([
+      "POST members bob", "POST mappings new", "POST grants operator",
+      "DELETE members cat", "DELETE mappings old", "DELETE grants admin",
+    ]);
+    expect({ closed: closed(), held: f.held }).toEqual({ closed: true, held: after });
+  });
+
+  for (const method of ["POST", "DELETE"] as const) {
+    for (const list of ["members", "mappings", "grants"] as const) {
+      for (const how of ["refused", "lost"] as const) {
+        it(`own group, ${method} ${list} ${how}: a second Save finishes`, async () => {
+          const f = await mine();
+          f.state.fault = { method, list, how };
+          await save(f.server);
+          expect(closed()).toBe(false);
+          // An addition that did not go through stops every removal.
+          if (method === "POST") expect(f.writes.filter((w) => w.startsWith("DELETE"))).toEqual([]);
+          f.state.fault = undefined;
+          await save(f.server);
+          expect({ closed: closed(), held: f.held }).toEqual({ closed: true, held: after });
+        });
+      }
+    }
+  }
+
+  // Leaving the group takes their rights with it, so it goes last of all.
+  it("takes their own membership away last", async () => {
+    const f = fake({ members: ["ann", "cat"], mappings: ["old"], grants: ["admin"] }, "group");
+    await open("group", f.server);
+    removeRow("ann");
+    removeRow("cat");
+    removeRow("old");
+    addMember("bob");
+    await save(f.server);
+    expect(f.writes).toEqual(["POST members bob", "DELETE members cat", "DELETE mappings old", "DELETE members ann"]);
+    expect({ closed: closed(), held: f.held }).toEqual({ closed: true, held: { members: ["bob"], mappings: [], grants: ["admin"] } });
+  });
 });

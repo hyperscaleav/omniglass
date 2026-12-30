@@ -3,7 +3,7 @@ import { hasChanges, changedFields, createUnsure, fieldMarks, rebase, type Field
 import { createEffect, createMemo, createSignal, Show } from "solid-js";
 import { query, useSearchParams } from "@solidjs/router";
 import { revalidated, useRead } from "../lib/read";
-import GrantBuilder, { type SentGrant } from "../components/GrantBuilder";
+import GrantBuilder, { type SaveOrder, type SentGrant } from "../components/GrantBuilder";
 import { RelatedList } from "../components/DetailShell";
 import KVStacked from "../components/KVStacked";
 import { useBlades, useBladeEdit } from "../lib/blades";
@@ -71,7 +71,7 @@ export function GroupDetail(props: { id: string }) {
   const [label, setLabel] = createSignal("");
   const [description, setDescription] = createSignal("");
   const [err, setErr] = createSignal<string | null>(null);
-  let grantCommit: (step?: Step, between?: () => Promise<void>) => Promise<void> = async (_step, between) => between?.();
+  let grantCommit: (step?: Step, order?: SaveOrder) => Promise<void> = async (_step, order) => order?.({ added: false, removed: false }, async () => {}, async () => {});
   let grantCancel: () => void = () => {};
   let grantDirty: () => boolean = () => false;
 
@@ -187,15 +187,41 @@ export function GroupDetail(props: { id: string }) {
           await step(write, part);
           done.push(() => setStagedMappings((s) => unstage(s, m, sameMapping)));
         };
-        for (const m of people.removes) await member(unsure.sent({ list: "member", op: "remove", item: m }, removeGroupMember(props.id, m.id)), m, "the member removals");
-        for (const m of maps.removes) await mapping(unsure.sent({ list: "mapping", op: "remove", item: m }, deleteGroupMapping(props.id, m.id)), m, "the provider group removals");
-        // All that is taken away goes before anything is added (#4385): a
-        // provider group and an owner grant may not meet on the way, and a
-        // save that stops halfway has given nobody anything extra. The grant
-        // editor takes its own away, then calls back for the rest.
-        await grantCommit(step, async () => {
+        const removeMembers = async (rows: MemberRow[]) => {
+          for (const m of rows) await member(unsure.sent({ list: "member", op: "remove", item: m }, removeGroupMember(props.id, m.id)), m, "the member removals");
+        };
+        const removeMappings = async () => {
+          for (const m of maps.removes) await mapping(unsure.sent({ list: "mapping", op: "remove", item: m }, deleteGroupMapping(props.id, m.id)), m, "the provider group removals");
+        };
+        const addPeople = async () => {
           for (const m of people.adds) await member(unsure.sent({ list: "member", op: "add", item: m }, addGroupMember(props.id, m.id)), m);
           for (const m of maps.adds) await mapping(unsure.sent({ list: "mapping", op: "add", item: m }, createGroupMapping(props.id, m.claim_value)), m);
+        };
+        // In a group the saver is in, a removal can take away their right to
+        // send what follows it, so there the additions go first (#4385).
+        const self = me.data?.user.id;
+        const mine = [...people.kept, ...people.removes].some((m) => m.id === self);
+        await grantCommit(step, async (owner, removeGrants, addGrants) => {
+          // An owner grant and a provider group may not meet on the way, so a
+          // swap of the two takes away first, whoever saves it.
+          const swap = (owner.removed && maps.adds.length > 0) || (owner.added && maps.removes.length > 0);
+          if (mine && !swap) {
+            await addPeople();
+            await addGrants();
+            await removeMembers(people.removes.filter((m) => m.id !== self));
+            await removeMappings();
+            await removeGrants();
+            // Leaving the group takes their rights with it: last of all.
+            await removeMembers(people.removes.filter((m) => m.id === self));
+          } else {
+            // All that is taken away goes before anything is added: a save
+            // that stops halfway has given nobody anything extra.
+            await removeMembers(people.removes);
+            await removeMappings();
+            await removeGrants();
+            await addPeople();
+            await addGrants();
+          }
         });
       } catch (e) {
         // Show what is stored now. The slot says why beside Save (SaveError).
@@ -309,7 +335,7 @@ export function GroupDetail(props: { id: string }) {
 // the builder shows chips only (canGrant / canRevoke gated on `editing`); in edit
 // mode it goes live and binds its commit up, so the blade's Save applies the grant
 // diff as part of one edit session.
-function GroupGrantEditor(props: { id: string; editing: boolean; canGrant: boolean; canRevoke: boolean; onBind: (h: { commit: (step?: Step, between?: () => Promise<void>) => Promise<void>; cancel: () => void; dirty: () => boolean }) => void }) {
+function GroupGrantEditor(props: { id: string; editing: boolean; canGrant: boolean; canRevoke: boolean; onBind: (h: { commit: (step?: Step, order?: SaveOrder) => Promise<void>; cancel: () => void; dirty: () => boolean }) => void }) {
   const needTrees = () => props.canGrant || props.canRevoke;
   const grants = useRead(groupGrantsQuery, () => [props.id]);
   const roles = useRead(rolesQuery, () => props.canGrant && ([] as const));
@@ -319,14 +345,22 @@ function GroupGrantEditor(props: { id: string; editing: boolean; canGrant: boole
     list.filter((g) => g.id).map((g) => ({ id: g.id!, role: g.role, scope_kind: g.scope_kind as ScopeKind, scope_id: g.scope_id ?? undefined, scope_op: (g.scope_op as ScopeOp) || undefined }));
   const current = createMemo<ExistingGrant[]>(() => asGrants(grants.data ?? []));
 
-  async function onSave(diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step, sent: SentGrant, between: () => Promise<void>) {
-    for (const r of diff.removes) {
-      await step(sent({ op: "remove", item: r }, revokeGroupGrant(props.id, r.id)), "the grant removals");
-    }
-    await between();
-    for (const a of diff.adds) {
-      await step(sent({ op: "add", item: a }, createGroupGrant(props.id, { role: a.role, scope_kind: a.scope_kind, scope_id: a.scope_kind === "all" ? undefined : a.scope_id, scope_op: a.scope_kind === "all" ? undefined : a.scope_op })), "the grants");
-    }
+  async function onSave(diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step, sent: SentGrant, order: SaveOrder) {
+    // A stored grant names its role; a staged one holds the picked role's id.
+    const isOwner = (g: GrantRef) => ((roles.data ?? []).find((r) => r.id === g.role)?.name ?? g.role) === "owner";
+    await order(
+      { added: diff.adds.some(isOwner), removed: diff.removes.some(isOwner) },
+      async () => {
+        for (const r of diff.removes) {
+          await step(sent({ op: "remove", item: r }, revokeGroupGrant(props.id, r.id)), "the grant removals");
+        }
+      },
+      async () => {
+        for (const a of diff.adds) {
+          await step(sent({ op: "add", item: a }, createGroupGrant(props.id, { role: a.role, scope_kind: a.scope_kind, scope_id: a.scope_kind === "all" ? undefined : a.scope_id, scope_op: a.scope_kind === "all" ? undefined : a.scope_op })), "the grants");
+        }
+      },
+    );
   }
 
   return (
