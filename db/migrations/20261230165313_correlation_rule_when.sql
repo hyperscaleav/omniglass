@@ -24,6 +24,10 @@ ALTER TABLE public.correlation_rule DROP COLUMN IF EXISTS cause;
 -- changed, switched off or deleted, and removed once no open alarm needs it. It
 -- applies to the alarms that opened from version since up to, not including,
 -- version until. rule_id has no foreign key: the rule may be gone.
+--
+-- included is a form that applies to no alarm any more: the change took in the open
+-- ones. It is kept for some minutes so that the sweep can ask again an alarm that a
+-- round put under a root by it at that very moment.
 CREATE TABLE IF NOT EXISTS public.correlation_rule_past (
     id uuid DEFAULT uuidv7() PRIMARY KEY,
     rule_id uuid NOT NULL,
@@ -40,6 +44,7 @@ CREATE TABLE IF NOT EXISTS public.correlation_rule_past (
     official boolean NOT NULL,
     since bigint NOT NULL,
     until bigint NOT NULL,
+    included boolean NOT NULL DEFAULT false,
     replaced_at timestamp with time zone NOT NULL DEFAULT now(),
     CONSTRAINT correlation_rule_past_range_check CHECK (since < until)
 );
@@ -53,14 +58,18 @@ CREATE OR REPLACE TRIGGER correlation_rule_past_changed AFTER INSERT OR UPDATE O
 -- correlation_version is the version of the rules an alarm opened at, NULL for
 -- one from before there were any. correlation_facts is what its component said
 -- of itself then, for a rule's "when" to read: the values a rule that was on
--- could read, and no others. It is NULL when no rule read any.
+-- could read, and no others. It is NULL when no rule read any. correlation_own is
+-- whether an operator's rule was needed to put the alarm under its root, at any step
+-- on the way: what the limit on a group counts.
 ALTER TABLE public.alarm
     ADD COLUMN IF NOT EXISTS correlation_version bigint,
-    ADD COLUMN IF NOT EXISTS correlation_facts jsonb;
+    ADD COLUMN IF NOT EXISTS correlation_facts jsonb,
+    ADD COLUMN IF NOT EXISTS correlation_own boolean NOT NULL DEFAULT false;
 
 -- migrate:down
 
 ALTER TABLE public.alarm
+    DROP COLUMN IF EXISTS correlation_own,
     DROP COLUMN IF EXISTS correlation_facts,
     DROP COLUMN IF EXISTS correlation_version;
 DROP TABLE IF EXISTS public.correlation_rule_past;

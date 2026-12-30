@@ -153,7 +153,7 @@ func TestOnlyWhatARuleReadsIsSaved(t *testing.T) {
 	t.Parallel()
 	r := newCauseRig(t)
 	r.cameras(t, map[string]float64{"a": 0.5, "b": 0.5})
-	if _, err := r.gw.CreateCorrelationRule(r.ctx, "", powerRule(onBattery), r.all); err != nil {
+	if _, err := r.gw.CreateCorrelationRule(r.ctx, "", powerRule(onBattery), r.all, r.all); err != nil {
 		t.Fatal(err)
 	}
 	if f := r.facts(t, r.down(t, "a")); f != "" {
@@ -207,7 +207,7 @@ func TestAChangedRuleLeavesOpenAlarmsAsTheyAre(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := r.gw.CreateCorrelationRule(r.ctx, "", powerRule(""), r.all); err != nil {
+	if _, err := r.gw.CreateCorrelationRule(r.ctx, "", powerRule(""), r.all, r.all); err != nil {
 		t.Fatal(err)
 	}
 	step("written, and off", "c1", "")
@@ -254,7 +254,7 @@ func TestOpenAlarmsAreTakenInOnlyAfterAPreview(t *testing.T) {
 	strip := r.down(t, "strip-1")
 	c1, c2 := r.down(t, "c1"), r.down(t, "c2")
 	const name = "camera-lost-power"
-	if _, err := r.gw.CreateCorrelationRule(r.ctx, "", powerRule(""), r.all); err != nil {
+	if _, err := r.gw.CreateCorrelationRule(r.ctx, "", powerRule(""), r.all, r.all); err != nil {
 		t.Fatal(err)
 	}
 	state := func() string {
@@ -421,7 +421,7 @@ func TestAPreviewTellsNothingOfWhatItsReaderMayNotSee(t *testing.T) {
 	r := newCauseRig(t)
 	r.cameras(t, map[string]float64{"mine": -1, "hidden-1": -1, "hidden-2": -1})
 	r.down(t, "mine")
-	if _, err := r.gw.CreateCorrelationRule(r.ctx, "", powerRule(onBattery), r.all); err != nil {
+	if _, err := r.gw.CreateCorrelationRule(r.ctx, "", powerRule(onBattery), r.all, r.all); err != nil {
 		t.Fatal(err)
 	}
 	part := scope.Set{IDs: []string{r.comps["mine"]}}
@@ -467,22 +467,28 @@ func TestAPreviewTellsNothingOfWhatItsReaderMayNotSee(t *testing.T) {
 
 // A rule that would group half the fleet stops at the limit. The rest stand alone
 // and are told, and each says why.
+// many adds n components, many-1 and on, each connected to upstream.
+func (r *causeRig) many(t *testing.T, n int, upstream, protocol string) {
+	t.Helper()
+	if _, err := r.conn.Exec(r.ctx, `insert into component (name, product_id) select 'many-' || i, (select product_id from component where name = $2) from generate_series(1, $1) i`, n, upstream); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.conn.Exec(r.ctx, `with c as (
+			insert into connection_relationship (from_component_id, to_component_id, kind, medium, reached_through, "by")
+			select (select id from component where name = $1), id, 'power-cord', 'power-cord', false, 'hand' from component where name like 'many-%' returning id, from_component_id, to_component_id
+		), p as (insert into connection_relationship_protocol (connection_id, protocol, direction, provider) select id, $2, 'forward', 'from' from c)
+		insert into connection_edge (connection_id, protocol, provider_component_id, dependent_component_id, reached_through) select id, $2, from_component_id, to_component_id, false from c`, upstream, protocol); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestARuleThatWouldGroupHalfTheFleetStops(t *testing.T) {
 	t.Parallel()
 	r := newCauseRig(t)
 	const over = 3
 	n := storage.MaxCorrelationGroup + over
 	r.cameras(t, nil)
-	if _, err := r.conn.Exec(r.ctx, `insert into component (name, product_id) select 'many-' || i, (select product_id from component where name = 'strip-1') from generate_series(1, $1) i`, n); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.conn.Exec(r.ctx, `with c as (
-			insert into connection_relationship (from_component_id, to_component_id, kind, medium, reached_through, "by")
-			select (select id from component where name = 'strip-1'), id, 'power-cord', 'power-cord', false, 'hand' from component where name like 'many-%' returning id, from_component_id, to_component_id
-		), p as (insert into connection_relationship_protocol (connection_id, protocol, direction, provider) select id, 'ac_power', 'forward', 'from' from c)
-		insert into connection_edge (connection_id, protocol, provider_component_id, dependent_component_id, reached_through) select id, 'ac_power', from_component_id, to_component_id, false from c`); err != nil {
-		t.Fatal(err)
-	}
+	r.many(t, n, "strip-1", "ac_power")
 	r.own(t, powerRule(""))
 	r.down(t, "strip-1")
 	var last *storage.Alarm
@@ -540,7 +546,7 @@ func TestSoManyRulesOfYourOwnMayBeOn(t *testing.T) {
 		s.Name = rule(i)
 		if i < storage.MaxOwnCorrelationRules {
 			r.own(t, s)
-		} else if _, err := r.gw.CreateCorrelationRule(r.ctx, "", s, r.all); err != nil {
+		} else if _, err := r.gw.CreateCorrelationRule(r.ctx, "", s, r.all, r.all); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -602,7 +608,7 @@ func TestAWhenIsCheckedAsItIsSaved(t *testing.T) {
 	save := func(when string) error {
 		s := powerRule(when)
 		s.Name = fmt.Sprintf("r%d", time.Now().UnixNano())
-		_, err := r.gw.CreateCorrelationRule(r.ctx, "", s, r.all)
+		_, err := r.gw.CreateCorrelationRule(r.ctx, "", s, r.all, r.all)
 		return err
 	}
 	refused := func(when, says string) {
@@ -623,6 +629,18 @@ func TestAWhenIsCheckedAsItIsSaved(t *testing.T) {
 	r.charge(t, "receiver", "1", 0.5)
 	r.charge(t, "receiver", "2", 0.5)
 	refused(onBattery, `name one, for example event.value["battery-charge"]["1"]`)
+	// Somebody who may not open the receiver learns nothing of it, by a save or by a
+	// preview.
+	part := powerRule(onBattery)
+	part.Name = "by-somebody-who-sees-part"
+	some := scope.Set{IDs: []string{r.comps["strip-1"]}}
+	r.preview(t, storage.CorrelationRuleChange{New: &part}, some)
+	if _, err := r.gw.CreateCorrelationRule(r.ctx, "", part, r.all, some); err != nil {
+		t.Errorf("a save by somebody who may not open the receiver = %v, want it kept", err)
+	}
+	if _, err := r.gw.UpdateCorrelationRule(r.ctx, "", part.Name, storage.CorrelationRulePatch{When: new(onBattery + " ")}, storage.CorrelationInclude{Read: some}, r.all); err != nil {
+		t.Errorf("a change by somebody who may not open the receiver = %v, want it kept", err)
+	}
 	// A camera reports one value of it, so a rule may read it whole again.
 	r.charge(t, "strip-1", "", 0.5)
 	if err := save(onBattery); err != nil {

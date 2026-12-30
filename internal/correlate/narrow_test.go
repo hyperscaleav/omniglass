@@ -94,7 +94,7 @@ func TestAnAlarmKeepsTheRulesItOpenedUnder(t *testing.T) {
 		// The recheck and an outage that opens later answer the same.
 		stood := camera
 		if c.want != "" {
-			stood.Root, stood.Cause = "outlet", correlate.Cause{Alarm: "outlet", Rule: "mine", Via: "outlet", Protocol: "network"}
+			stood.Root, stood.Cause = "outlet", correlate.Cause{Alarm: "outlet", Rule: "mine", Via: "outlet", Protocol: "network", Own: true}
 			round.Alarms, round.Raised = []correlate.Alarm{gone("outlet", 0), stood}, []string{"camera"}
 			if moved := correlate.Recheck(round); len(moved) != 0 {
 				t.Errorf("opened at version %d: the recheck moves it to %v, want nothing moved", c.version, moved)
@@ -148,7 +148,7 @@ func TestAGroupStopsAtItsLimit(t *testing.T) {
 	full.Alarms = nil
 	for i, a := range alarms {
 		if i > 0 && i <= most {
-			a.Root, a.Cause = "core", correlate.Cause{Alarm: "core", Rule: "mine", Via: "core", Protocol: "network"}
+			a.Root, a.Cause = "core", correlate.Cause{Alarm: "core", Rule: "mine", Via: "core", Protocol: "network", Own: true}
 		}
 		full.Alarms = append(full.Alarms, a)
 	}
@@ -157,6 +157,29 @@ func TestAGroupStopsAtItsLimit(t *testing.T) {
 	}
 	if v := correlate.Explain(full.Alarms[all], full); len(v) != 1 || v[0].Miss != correlate.MissGroup {
 		t.Errorf("explained as %+v, want the group limit", v)
+	}
+	// So it is when the operator's rule is not the first step: a shipped one leads to
+	// a switch that shows no alarm, and the operator's from there to the core.
+	two := correlate.Round{Alarms: alarms, Raised: ids, MostGrouped: most, Edges: []correlate.Edge{edge("switch", "core", "network")}}
+	for _, c := range ids {
+		two.Edges = append(two.Edges, edge(c, "switch", "ac_power"))
+	}
+	first := mine(nil)
+	first.ID, first.Name, first.Shipped, first.Protocols = "first", "first", true, []string{"ac_power"}
+	two.Rules = []correlate.Rule{first, mine(nil)}
+	if n := under(correlate.Decide(two).Raised); n != most {
+		t.Errorf("by an operator's rule further up: %d grouped, want %d", n, most)
+	}
+	if n := under(correlate.Replay(two)); n != most {
+		t.Errorf("by an operator's rule further up, replayed: %d grouped, want %d", n, most)
+	}
+	// An alarm the shipped rules group by themselves takes no place, whichever way
+	// the walk finds first.
+	second := first
+	second.ID, second.Name, second.Protocols = "second", "second", []string{"network"}
+	two.Rules = append(two.Rules, second)
+	if n := under(correlate.Decide(two).Raised); n != all {
+		t.Errorf("where the shipped rules do it too: %d grouped, want all %d", n, all)
 	}
 	// A shipped rule has no limit.
 	round.Rules = shipped
@@ -192,7 +215,7 @@ func TestAReplayIsAPlaceToRest(t *testing.T) {
 		for _, a := range alarms {
 			a.Root, a.Named, a.Cause = at[a.ID].Root, at[a.ID].Root, at[a.ID].Cause
 			roots[a.ID] = a.Root
-			if a.Cause.Rule == "mine" {
+			if a.Cause.Own {
 				held[a.Root]++
 				grouped++
 			}

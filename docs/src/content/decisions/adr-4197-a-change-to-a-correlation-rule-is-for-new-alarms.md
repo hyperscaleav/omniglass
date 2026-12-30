@@ -16,7 +16,10 @@ refs: [4197, 4174, 4229, 3638, 3759]
      once no open alarm opened under it.
   2. **Open alarms are included by choice.** The person sends the mark of a preview of that very change. The
      server works out the outcome again as it writes. If the outcome is not what the mark stands for, or another
-     write holds one of the alarms, nothing is changed and the person previews again.
+     write holds one of the alarms, nothing is changed and the person previews again. An alarm that people were
+     told of once it came apart stands alone for good, so neither the preview nor the change moves it. The audit keeps
+     how many alarms moved. A round that read the rules just before the change can group an alarm just after it. The
+     sweep looks for those for ten minutes and asks them again.
   3. **Only a person who may read every component can include them.** Such a change can move alarms anywhere, and a
      person should not move an alarm they cannot see. This goes one step past the grant over the whole
      install that writing a rule already takes ([ADR-4229](/developer/architecture/decisions/adr-4229/)). Anyone
@@ -32,9 +35,11 @@ refs: [4197, 4174, 4229, 3638, 3759]
      fails, or a round that has spent a second on expressions. The alarm stands alone and people are told.
   8. **A value reported by several parts must name one.** A rule is refused as it is saved when a component or a
      driver reports the value by several parts and none reports it as one. A key reported both ways is let through, since a
-     battery is one value on a camera and two on a receiver. On the receiver the rule then does not fit.
+     battery is one value on a camera and two on a receiver. On the receiver the rule then does not fit. A writer who may not read every
+     component is refused only by what the drivers say, since anything more would tell of a component they may not see.
   9. **Two limits, on an operator's own rules alone:** 20 may be on at once, and they may put 200 alarms under one
-     root. Past the second, an alarm stands alone and people are told, and the server logs it. An alarm already in the
+     root. Past the second, an alarm stands alone and people are told, and the server logs it. An alarm counts when such
+     a rule was needed at any step on the way to its root, not at the first step alone. An alarm already in the
      group keeps its place. A shipped rule has no such limit, since one dead core switch does take down a building.
   10. **A preview over closed alarms uses the connections of that moment,** from the history of connections. A host link
       keeps no history, so the preview says when a rule goes along one.

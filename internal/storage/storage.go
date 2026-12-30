@@ -1700,7 +1700,7 @@ type Gateway interface {
 	ExplainAlarm(ctx context.Context, componentID, alarmID string, read scope.Set) (*Alarm, []CorrelationVerdict, error)
 	ListCorrelationRules(ctx context.Context) ([]CorrelationRule, error)
 	GetCorrelationRule(ctx context.Context, ref string) (*CorrelationRule, error)
-	CreateCorrelationRule(ctx context.Context, actorID string, spec CorrelationRuleSpec, create scope.Set) (*CorrelationRule, error)
+	CreateCorrelationRule(ctx context.Context, actorID string, spec CorrelationRuleSpec, create, read scope.Set) (*CorrelationRule, error)
 	UpsertCorrelationRules(ctx context.Context, specs []CorrelationRuleSpec) error
 	UpdateCorrelationRule(ctx context.Context, actorID, ref string, patch CorrelationRulePatch, include CorrelationInclude, action scope.Set) (*CorrelationRule, error)
 	DeleteCorrelationRule(ctx context.Context, actorID, ref string, include CorrelationInclude, action scope.Set) error

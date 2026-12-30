@@ -46,7 +46,7 @@ func (r *causeRig) enable(t *testing.T, rule string, on bool) {
 // own writes a rule of an operator's and switches it on.
 func (r *causeRig) own(t *testing.T, s storage.CorrelationRuleSpec) {
 	t.Helper()
-	made, err := r.gw.CreateCorrelationRule(r.ctx, "", s, r.all)
+	made, err := r.gw.CreateCorrelationRule(r.ctx, "", s, r.all, r.all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,23 +276,23 @@ func TestACorrelationRuleSaysOnlyWhatIsRead(t *testing.T) {
 	} {
 		s := ownRule()
 		c.change(&s)
-		if _, err := r.gw.CreateCorrelationRule(r.ctx, "", s, r.all); !errors.Is(err, storage.ErrCorrelationRuleInvalid) || !strings.Contains(err.Error(), c.says) {
+		if _, err := r.gw.CreateCorrelationRule(r.ctx, "", s, r.all, r.all); !errors.Is(err, storage.ErrCorrelationRuleInvalid) || !strings.Contains(err.Error(), c.says) {
 			t.Errorf("%s = %v, want it refused with %q", name, err, c.says)
 		}
 	}
-	if _, err := r.gw.CreateCorrelationRule(r.ctx, "", ownRule(), scope.Set{IDs: []string{r.comps["switch-1"]}}); !errors.Is(err, storage.ErrCorrelationRuleForbidden) {
+	if _, err := r.gw.CreateCorrelationRule(r.ctx, "", ownRule(), scope.Set{IDs: []string{r.comps["switch-1"]}}, r.all); !errors.Is(err, storage.ErrCorrelationRuleForbidden) {
 		t.Errorf("a grant on one component = %v, want it refused", err)
 	}
-	if _, err := r.gw.CreateCorrelationRule(r.ctx, "", ownRule(), r.all); err != nil {
+	if _, err := r.gw.CreateCorrelationRule(r.ctx, "", ownRule(), r.all, r.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.gw.CreateCorrelationRule(r.ctx, "", ownRule(), r.all); !errors.Is(err, storage.ErrCorrelationRuleExists) {
+	if _, err := r.gw.CreateCorrelationRule(r.ctx, "", ownRule(), r.all, r.all); !errors.Is(err, storage.ErrCorrelationRuleExists) {
 		t.Errorf("the same name again = %v, want it taken", err)
 	}
 	down := ownRule()
 	down.Name = "own-port-rule"
 	portRule(&down)
-	if got, err := r.gw.CreateCorrelationRule(r.ctx, "", down, r.all); err != nil || got.Related.Caused == nil || !*got.Related.Caused || got.Relationship.Side != "downstream" {
+	if got, err := r.gw.CreateCorrelationRule(r.ctx, "", down, r.all, r.all); err != nil || got.Related.Caused == nil || !*got.Related.Caused || got.Relationship.Side != "downstream" {
 		t.Errorf("a rule on side downstream = %+v, %v, want it kept as written", got, err)
 	}
 	none := time.Duration(0)

@@ -62,6 +62,8 @@ func TestACorrelationWhenReadsWhatWasSaved(t *testing.T) {
 		// One nobody looked for cannot be asked about, by has either.
 		{`!event.has["battery-charge"]`, saved(nil), false, rules.ErrValueNotSaved},
 		{`event.has["battery-charge"]`, nil, false, rules.ErrValueNotSaved},
+		{`event.type != "pdu"`, nil, false, rules.ErrValueNotSaved},
+		{`related_event.type == "pdu"`, nil, true, nil},
 		// A part is named, and the others say nothing of it.
 		{`event.value["cell-charge"]["a"] < 10 && event.has["cell-charge"]["a"]`, saved(map[string]string{"cell-charge[a]": "4"}), true, nil},
 		{`event.value["cell-charge"]["a"] < 10 || event.value["cell-charge"]["b"] < 10`, saved(map[string]string{"cell-charge[b]": "4"}, "cell-charge[a]"), false, rules.ErrValueNotReported},

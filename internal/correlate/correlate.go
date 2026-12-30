@@ -37,9 +37,12 @@ type Edge struct {
 // Protocol and Port the relationship its component is on: the component at the
 // other end, what the relationship carries and the port there. Via is the
 // cause's own component, or one with no alarm the walk passed on its way to it.
+// Own is whether a rule of an operator's was needed on the way, at any step: what
+// their limit counts (Round.MostGrouped).
 // The zero value is an alarm that stands alone.
 type Cause struct {
 	Alarm, Rule, Via, Protocol, Port string
+	Own                              bool
 }
 
 // Rooting is where an alarm stands: the root it names, "" for none, and its
@@ -219,7 +222,7 @@ func (g *graph) root(x Alarm) (named, bool) {
 		return named{}, false
 	}
 	o := pick(found)
-	return named{o.alarm.rootID(), o.alarm.rootSince(), Cause{o.alarm.ID, o.first.rule, o.first.via, o.first.edge.Protocol, o.first.edge.Port}}, true
+	return named{o.alarm.rootID(), o.alarm.rootSince(), Cause{o.alarm.ID, o.first.rule, o.first.via, o.first.edge.Protocol, o.first.edge.Port, o.first.own}}, true
 }
 
 // state is a component as a walk along the rules passes it: what it would
@@ -230,7 +233,8 @@ func (g *graph) root(x Alarm) (named, bool) {
 type state struct{ component, key, port string }
 
 // hop is one step of a walk: the rule (by id), the component it reached and the
-// edge it went along. own is whether the rule is an operator's.
+// edge it went along. own is whether a rule of an operator's was used, here or on
+// the way that began here.
 type hop struct {
 	rule, via string
 	edge      Edge
@@ -263,7 +267,7 @@ type seen func(miss Miss, alarm, via string, e Edge)
 // offered is the alarms x's component's relationships offer as its cause. The
 // walk goes up a level at a time from x, each step a rule: along a protocol the
 // rule travels, from its event to its related event, each state stood on once
-// (a cycle terminates), or again by a way that allows more time. The first level
+// (a cycle terminates), or again by a way that allows more time or asks less. The first level
 // holding an explaining alarm is the one offered. A component in between needs no alarm of its own: its
 // upstream's outage explains what is below both.
 //
@@ -302,7 +306,7 @@ func (g *graph) offered(x Alarm, only string, tell seen) []offer {
 	ports := g.portsOf(x)
 	var last []offer
 	allowed := map[state]time.Duration{{component: x.Component, key: x.Key}: -1}
-	var asking map[state][]visit // the visits that came by a When
+	var asking map[state][]visit // the visits that came by a When or by a rule of an operator's
 	level := []visit{{state: state{component: x.Component, key: x.Key}}}
 	for depth := 0; len(level) > 0; depth++ {
 		var found, backs []offer
@@ -329,8 +333,9 @@ func (g *graph) offered(x Alarm, only string, tell seen) []offer {
 					}
 					first := v.first
 					if depth == 0 {
-						first = hop{r.ID, e.Upstream, e, !r.Shipped}
+						first = hop{rule: r.ID, via: e.Upstream, edge: e}
 					}
+					first.own = first.own || !r.Shipped
 					asks := v.asks
 					if r.When != nil {
 						asks = append(slices.Clip(asks), ask{ri, e})
@@ -373,7 +378,7 @@ func (g *graph) offered(x Alarm, only string, tell seen) []offer {
 						continue
 					}
 					to := visit{up, first, limit, asks}
-					if len(asks) == 0 {
+					if len(asks) == 0 && !first.own {
 						allowed[up] = limit
 					} else if known := asking[up]; slices.ContainsFunc(known, to.within) || len(known) >= maxWays {
 						continue
@@ -424,11 +429,18 @@ func pick(found []offer) offer {
 		}
 		return 0
 	}
+	// Where the shipped rules offer the same alarm, an operator's add nothing.
+	own := func(o offer) int {
+		if o.first.own {
+			return 1
+		}
+		return 0
+	}
 	return slices.MinFunc(found, func(a, b offer) int {
 		return cmp.Or(cmp.Compare(late(a), late(b)), cmp.Compare(port(a), port(b)),
 			cmp.Compare(a.alarm.Component, b.alarm.Component), cmp.Compare(a.alarm.Key, b.alarm.Key),
 			cmp.Compare(a.alarm.Instance, b.alarm.Instance), cmp.Compare(a.alarm.EventRule, b.alarm.EventRule), cmp.Compare(a.alarm.ID, b.alarm.ID),
-			cmp.Compare(a.first.rule, b.first.rule), cmp.Compare(a.first.edge.Upstream, b.first.edge.Upstream),
+			cmp.Compare(own(a), own(b)), cmp.Compare(a.first.rule, b.first.rule), cmp.Compare(a.first.edge.Upstream, b.first.edge.Upstream),
 			cmp.Compare(a.first.edge.Protocol, b.first.edge.Protocol), cmp.Compare(a.first.edge.Port, b.first.edge.Port),
 			cmp.Compare(a.first.edge.DependentPort, b.first.edge.DependentPort))
 	})

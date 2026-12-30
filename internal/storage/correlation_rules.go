@@ -294,8 +294,10 @@ func correlationRuleArgs(r *CorrelationRule) []any {
 }
 
 // CreateCorrelationRule adds a rule, audited; an all-scope write. It starts off,
-// so it changes nothing until it is switched on.
-func (p *PG) CreateCorrelationRule(ctx context.Context, actorID string, spec CorrelationRuleSpec, create scope.Set) (*CorrelationRule, error) {
+// so it changes nothing until it is switched on. read is the components the writer
+// may open: what the others report is no reason to refuse it, since a refusal would
+// tell of them.
+func (p *PG) CreateCorrelationRule(ctx context.Context, actorID string, spec CorrelationRuleSpec, create, read scope.Set) (*CorrelationRule, error) {
 	if !create.All {
 		return nil, ErrCorrelationRuleForbidden
 	}
@@ -307,7 +309,7 @@ func (p *PG) CreateCorrelationRule(ctx context.Context, actorID string, spec Cor
 	}
 	r := ruleOfSpec(spec)
 	return inRuleTx(ctx, p, "create", func(tx pgx.Tx) (*CorrelationRule, error) {
-		if err := checkCorrelationRule(ctx, tx, r, "", true); err != nil {
+		if err := checkCorrelationRule(ctx, tx, r, "", read.All); err != nil {
 			return nil, err
 		}
 		var id string
@@ -458,17 +460,21 @@ func nextCorrelationVersion(ctx context.Context, tx pgx.Tx) (int64, error) {
 // keepPastRule settles which alarms each form of a rule is for as before becomes
 // after, nil for deleted, at version. The open alarms go on under the form they
 // opened under, which is kept for them, and after is for the alarms from version
-// on. With everyOpen, after is for every open alarm and no earlier form is kept.
+// on. With everyOpen, after is for every open alarm and no earlier form is kept, but
+// for a trace of what was on until now (askIncludedAgain).
 func keepPastRule(ctx context.Context, tx pgx.Tx, before, after *CorrelationRule, version int64, everyOpen bool) error {
 	on := after != nil && after.Enabled
 	if everyOpen {
 		if after != nil {
 			after.since = 0
 		}
-		if _, err := tx.Exec(ctx, `delete from correlation_rule_past where rule_id = $1::uuid`, before.ID); err != nil {
+		if _, err := tx.Exec(ctx, `delete from correlation_rule_past where rule_id = $1::uuid and not included`, before.ID); err != nil {
 			return fmt.Errorf("storage: drop the earlier forms of correlation rule %q: %w", before.Name, err)
 		}
-		return nil
+		if !before.Enabled {
+			return nil
+		}
+		return insertPastRule(ctx, tx, before, version, true)
 	}
 	if after != nil {
 		after.since = before.since
@@ -482,11 +488,16 @@ func keepPastRule(ctx context.Context, tx pgx.Tx, before, after *CorrelationRule
 	if !before.Enabled {
 		return nil
 	}
+	return insertPastRule(ctx, tx, before, version, false)
+}
+
+// insertPastRule keeps r, as the database has it, as the form in force until version.
+func insertPastRule(ctx context.Context, tx pgx.Tx, r *CorrelationRule, version int64, included bool) error {
 	if _, err := tx.Exec(ctx, `insert into correlation_rule_past (rule_id, rule_name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side,
-			protocols, same_port, time_limit, "when", official, since, until)
-		select id, name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side, protocols, same_port, time_limit, "when", official, since, $2
-		from correlation_rule where id = $1::uuid`, before.ID, version); err != nil {
-		return fmt.Errorf("storage: keep correlation rule %q for the open alarms: %w", before.Name, err)
+			protocols, same_port, time_limit, "when", official, since, until, included)
+		select id, name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side, protocols, same_port, time_limit, "when", official, since, $2, $3
+		from correlation_rule where id = $1::uuid`, r.ID, version, included); err != nil {
+		return fmt.Errorf("storage: keep correlation rule %q for the open alarms: %w", r.Name, err)
 	}
 	return nil
 }
@@ -496,7 +507,7 @@ func keepPastRule(ctx context.Context, tx pgx.Tx, before, after *CorrelationRule
 // does a change that takes in the open alarms, and so does the boot seed.
 func checkPastRuleLimit(ctx context.Context, q querier) error {
 	var kept int
-	if err := q.QueryRow(ctx, `select count(*) from correlation_rule_past`).Scan(&kept); err != nil {
+	if err := q.QueryRow(ctx, `select count(*) from correlation_rule_past where not included`).Scan(&kept); err != nil {
 		return fmt.Errorf("storage: count the earlier forms of the correlation rules: %w", err)
 	}
 	if kept > maxPastCorrelationRules {
@@ -525,23 +536,50 @@ func checkOwnRuleLimit(ctx context.Context, q querier, before, after *Correlatio
 // opened under. One replaced a moment ago stays: an alarm may have opened under it
 // and not have committed. The sweep calls it.
 func (p *PG) dropPastCorrelationRules(ctx context.Context) error {
-	if set := p.correlation.Load(); set == nil || !slices.ContainsFunc(set.rules, func(r correlate.Rule) bool { return r.Until != 0 }) {
+	set := p.correlation.Load()
+	if set == nil || !set.included && !slices.ContainsFunc(set.rules, func(r correlate.Rule) bool { return r.Until != 0 }) {
 		return nil
 	}
+	if err := p.askIncludedAgain(ctx); err != nil {
+		return err
+	}
 	done, err := collectStrings(ctx, p.pool, `select p.id::text from correlation_rule_past p where p.replaced_at < now() - interval '10 minutes'
-		and not exists (select 1 from alarm a where a.cleared_at is null and a.component_id is not null
-			and coalesce(a.correlation_version, 0) >= p.since and coalesce(a.correlation_version, 0) < p.until)`)
+		and (p.included or not exists (select 1 from alarm a where a.cleared_at is null and a.component_id is not null
+			and coalesce(a.correlation_version, 0) >= p.since and coalesce(a.correlation_version, 0) < p.until))`)
 	if err != nil || len(done) == 0 {
 		return err
 	}
-	_, err = p.pool.Exec(ctx, `delete from correlation_rule_past where id = any($1::uuid[])`, done)
+	_, err = inRuleTx(ctx, p, "clean up after", func(tx pgx.Tx) (*CorrelationRule, error) {
+		// The version first, as every write to the rules takes it.
+		if _, err := nextCorrelationVersion(ctx, tx); err != nil {
+			return nil, err
+		}
+		_, err := tx.Exec(ctx, `delete from correlation_rule_past where id = any($1::uuid[])`, done)
+		return nil, err
+	})
 	return err
+}
+
+// askIncludedAgain marks, for the sweep's root check, the alarms that were put under a
+// root by a form of a rule after a change ended it for the open alarms too: a round
+// that had read the rules just before and committed just after. The change could not
+// see them.
+func (p *PG) askIncludedAgain(ctx context.Context) error {
+	if _, err := p.pool.Exec(ctx, `insert into alarm_root_recheck_due (component_id)
+		select distinct a.component_id from correlation_rule_past p
+		join alarm a on (a.correlation_rule_id = p.rule_id or a.correlation_own) and coalesce(a.correlation_version, 0) < p.until
+			and a.updated_at > p.replaced_at - interval '10 minutes'
+		where p.included and a.cleared_at is null and a.promoted_at is null and a.root_alarm_id is not null and a.component_id is not null`); err != nil {
+		return fmt.Errorf("storage: mark the alarms a changed correlation rule left: %w", err)
+	}
+	return nil
 }
 
 // CorrelationInclude is whether a change to a rule takes in the alarms already
 // open. It never does unless the person says so, with Preview, the mark of the
 // preview that showed them what would happen, and Read over every component: they
-// change alarms all over the fleet, so they must be able to see them all.
+// change alarms all over the fleet, so they must be able to see them all. Read is the
+// components they may open, set or not.
 type CorrelationInclude struct {
 	OpenAlarms bool
 	Preview    string
@@ -602,7 +640,7 @@ func (p *PG) UpdateCorrelationRule(ctx context.Context, actorID, ref string, pat
 		// A switch is not held to what the rule says: turning one off must work
 		// even when a value it names is gone.
 		if says {
-			if err := checkCorrelationRule(ctx, tx, now, "", true); err != nil {
+			if err := checkCorrelationRule(ctx, tx, now, "", include.Read.All); err != nil {
 				return nil, err
 			}
 		}
@@ -627,15 +665,31 @@ func (p *PG) UpdateCorrelationRule(ctx context.Context, actorID, ref string, pat
 			where id = $15::uuid`, append(correlationRuleArgs(now)[1:], now.Enabled, now.since, before.ID)...); err != nil {
 			return nil, fmt.Errorf("storage: update correlation rule %q: %w", ref, err)
 		}
-		if err := finish(); err != nil {
+		included, err := finish()
+		if err != nil {
 			return nil, err
 		}
 		after, err := getCorrelationRule(ctx, tx, before.ID, false)
 		if err != nil {
 			return nil, err
 		}
-		return after, writeAuditRes(ctx, tx, actorID, "update", "correlation_rule", before.ID, before, after)
+		return after, writeAuditRes(ctx, tx, actorID, "update", "correlation_rule", before.ID, before, auditedChange(after, included))
 	})
+}
+
+// auditedChange is what the audit keeps of a rule after a write: the rule, nil for
+// deleted, and what the write did to the open alarms when it took them in.
+func auditedChange(after *CorrelationRule, included *openAlarmsIncluded) any {
+	switch {
+	case included != nil:
+		return struct {
+			*CorrelationRule
+			OpenAlarms *openAlarmsIncluded `json:"open_alarms_included"`
+		}{after, included}
+	case after != nil:
+		return after
+	}
+	return nil
 }
 
 func setIf[T any](to *T, from *T) {
@@ -677,10 +731,11 @@ func (p *PG) DeleteCorrelationRule(ctx context.Context, actorID, ref string, inc
 		if _, err := tx.Exec(ctx, `delete from correlation_rule where id = $1::uuid`, before.ID); err != nil {
 			return nil, fmt.Errorf("storage: delete correlation rule %q: %w", ref, err)
 		}
-		if err := finish(); err != nil {
+		included, err := finish()
+		if err != nil {
 			return nil, err
 		}
-		return nil, writeAuditRes(ctx, tx, actorID, "delete", "correlation_rule", before.ID, before, nil)
+		return nil, writeAuditRes(ctx, tx, actorID, "delete", "correlation_rule", before.ID, before, auditedChange(nil, included))
 	})
 	return err
 }

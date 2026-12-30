@@ -1,0 +1,224 @@
+package storage_test
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/internal/storage"
+)
+
+// What else happens while a person writes a correlation rule (#4197, ADR-4197).
+
+// include makes change to rule with the open alarms taken in, after a preview.
+func (r *causeRig) include(t *testing.T, rule string, on bool) *storage.CorrelationRulePreview {
+	t.Helper()
+	p := r.preview(t, switched(rule, on), r.all)
+	if _, err := r.gw.UpdateCorrelationRule(r.ctx, "", rule, storage.CorrelationRulePatch{Enabled: &on},
+		storage.CorrelationInclude{OpenAlarms: true, Preview: p.Mark, Read: r.all}, r.all); err != nil {
+		t.Fatalf("switched to %t with the open alarms taken in: %v", on, err)
+	}
+	return p
+}
+
+// An alarm people were told of once it came apart is a root for good. The preview
+// does not list it, and the change goes through.
+func TestAnAlarmToldOnItsOwnIsLeftOutOfAChange(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	r.cameras(t, map[string]float64{"c1": -1, "c2": -1})
+	r.own(t, powerRule(""))
+	r.down(t, "strip-1")
+	r.bound(t, "c1")
+	c1 := r.fails(t, "c1")
+	const name = "camera-lost-power"
+	r.include(t, name, false)
+	r.sweep(t)
+	var promoted bool
+	if err := r.conn.QueryRow(r.ctx, `select promoted_at is not null and root_alarm_id is null from alarm where id = $1::uuid`, c1.ID).Scan(&promoted); err != nil || !promoted {
+		t.Fatalf("c1 is told of on its own: %t, %v, want it so", promoted, err)
+	}
+	c2 := r.down(t, "c2")
+	if p := r.include(t, name, true); p.Open.Total != 1 || p.Open.Moves[0].AlarmID != c2.ID {
+		t.Errorf("the preview lists %+v, want c2 alone", p.Open.Moves)
+	}
+	if a, b := r.root(t, c1), r.root(t, c2); a != "" || b != "strip-1" {
+		t.Errorf("c1 is under %q and c2 under %q, want c2 alone moved to strip-1", a, b)
+	}
+	var kept string
+	if err := r.conn.QueryRow(r.ctx, `select new::text from audit_log where resource = 'correlation_rule' order by id desc limit 1`).Scan(&kept); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(kept, `"open_alarms_included": {"moved": 1}`) || !strings.Contains(kept, name) {
+		t.Errorf("the audit keeps %s, want the rule and the one alarm moved", kept)
+	}
+}
+
+// A round reads the rules, a rule is switched off for the open alarms too, and only
+// then does the round's alarm commit, under a root by that rule. The sweep finds it.
+func TestAnAlarmGroupedAsItsRuleWasSwitchedOffComesApart(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	r.cameras(t, map[string]float64{"c1": -1})
+	r.own(t, powerRule(""))
+	strip := r.down(t, "strip-1")
+	r.sweep(t)
+	tx, late := r.lateBelow(t, "c1", strip)
+	if _, err := tx.Exec(r.ctx, `update alarm set correlation_version = (select version from correlation_rule_version),
+		correlation_rule_id = (select id from correlation_rule where name = 'camera-lost-power') where id = $1::uuid`, late.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.include(t, "camera-lost-power", false)
+	r.sweep(t)
+	if err := tx.Commit(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.sweep(t)
+	r.sweep(t)
+	if got := r.root(t, late); got != "" {
+		t.Errorf("it is under %q, want it alone", got)
+	}
+	// The trace the sweep went by does not stay.
+	if _, err := r.conn.Exec(r.ctx, `update correlation_rule_past set replaced_at = now() - interval '1 hour'`); err != nil {
+		t.Fatal(err)
+	}
+	r.sweep(t)
+	var kept int
+	if err := r.conn.QueryRow(r.ctx, `select count(*) from correlation_rule_past`).Scan(&kept); err != nil || kept != 0 {
+		t.Errorf("%d traces are kept (%v), want none", kept, err)
+	}
+}
+
+// An alarm whose round could not be read opens under the rules of that moment, not
+// under those its server last read. So a rule that was off by then never groups it.
+func TestAnAlarmTheRulesCouldNotBeReadForIsNotAskedByOlderOnes(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	r.cameras(t, map[string]float64{"c1": -1})
+	r.own(t, powerRule(""))
+	r.down(t, "strip-1")
+	other, err := storage.NewPG(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(other.Close)
+	off := false
+	if _, err := other.UpdateCorrelationRule(r.ctx, "", "camera-lost-power", storage.CorrelationRulePatch{Enabled: &off}, storage.CorrelationInclude{}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.conn.Exec(r.ctx, `alter table alarm rename correlation_own to gone`); err != nil {
+		t.Fatal(err)
+	}
+	c1 := r.down(t, "c1")
+	if _, err := r.conn.Exec(r.ctx, `alter table alarm rename gone to correlation_own`); err != nil {
+		t.Fatal(err)
+	}
+	var current bool
+	if err := r.conn.QueryRow(r.ctx, `select correlation_version = (select version from correlation_rule_version) from alarm where id = $1::uuid`, c1.ID).Scan(&current); err != nil || !current {
+		t.Errorf("it opened under the rules in force: %t, %v, want it so", current, err)
+	}
+	r.sent(t)
+	if got := r.root(t, c1); got != "" {
+		t.Errorf("asked again it is under %q, want it alone: the rule was off", got)
+	}
+}
+
+// The clean-up of earlier forms waits for a write to the rules, and holds nothing
+// that write needs.
+func TestTheCleanUpOfEarlierFormsWaitsForAWriteToTheRules(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	r.cameras(t, nil)
+	r.own(t, powerRule(""))
+	r.enable(t, "camera-lost-power", false)
+	r.down(t, "strip-1") // this server reads the rules, and the form kept
+	beside, err := pgx.Connect(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { beside.Close(context.Background()) })
+	tx, err := r.conn.Begin(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(r.ctx) }()
+	if _, err := beside.Exec(r.ctx, `update correlation_rule_past set replaced_at = now() - interval '1 hour'`); err != nil {
+		t.Fatal(err)
+	}
+	r.down(t, "display-1")
+	if _, err := tx.Exec(r.ctx, `update correlation_rule_version set version = version + 1`); err != nil {
+		t.Fatal(err)
+	}
+	swept := make(chan error, 1)
+	go func() { swept <- r.gw.SweepEventRules(r.ctx, time.Now()) }()
+	for waiting := false; !waiting; time.Sleep(20 * time.Millisecond) {
+		if err := beside.QueryRow(r.ctx, `select exists (select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock')`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := tx.Exec(r.ctx, `select 1 from correlation_rule_past for update nowait`); err != nil {
+		t.Errorf("the write to the rules = %v, want no form held by the clean-up that waits for it", err)
+	}
+	if err := tx.Commit(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-swept; err != nil {
+		t.Error(err)
+	}
+}
+
+// A preview waits for nobody who is snoozing an alarm.
+func TestAPreviewTakesNoLockOnASnooze(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	r.cameras(t, map[string]float64{"c1": -1})
+	if _, err := r.gw.CreateCorrelationRule(r.ctx, "", powerRule(""), r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.down(t, "strip-1")
+	r.down(t, "c1")
+	tx, err := r.conn.Begin(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(r.ctx) }()
+	if _, err := tx.Exec(r.ctx, `select pg_advisory_xact_lock(hashtextextended('alarm-snooze:' || component_id || '/' || dedup_key, 0)) from alarm`); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
+	defer cancel()
+	p, err := r.gw.PreviewCorrelationRule(ctx, switched("camera-lost-power", true), r.all, &storage.RecipientView{All: true})
+	if err != nil || p.Open.Total != 1 {
+		t.Errorf("the preview = %+v, %v, want c1 listed", p, err)
+	}
+}
+
+// The limit holds too where a shipped rule is the first step and the operator's is
+// the next, over a component with no alarm of its own, one alarm at a time.
+func TestTheLimitCountsAnOperatorsRuleFurtherUp(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	r.cameras(t, map[string]float64{"mid": -1})
+	const over = 2
+	n := storage.MaxCorrelationGroup + over
+	r.many(t, n, "mid", "network")
+	if _, err := r.conn.Exec(r.ctx, `update correlation_rule set enabled = true, protocols = '{network}' where name = 'upstream-down'`); err != nil {
+		t.Fatal(err)
+	}
+	r.own(t, powerRule(""))
+	r.down(t, "strip-1")
+	for i := range n {
+		r.down(t, fmt.Sprintf("many-%d", i+1))
+	}
+	var under, own int
+	if err := r.conn.QueryRow(r.ctx, `select count(*) filter (where root_alarm_id is not null), count(*) filter (where correlation_own) from alarm where cleared_at is null`).Scan(&under, &own); err != nil {
+		t.Fatal(err)
+	}
+	if under != storage.MaxCorrelationGroup || own != under {
+		t.Errorf("%d are grouped and %d counted, want %d of each", under, own, storage.MaxCorrelationGroup)
+	}
+}

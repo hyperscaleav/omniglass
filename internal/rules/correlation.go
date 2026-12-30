@@ -138,8 +138,8 @@ type CorrelationWhen struct {
 	field map[[2]string]int // (side, key) -> field index in the side's value and has records
 	types map[string]string // key -> data type
 	whole map[[2]string]bool
-	// facts is whether it reads anything of a side but the relationship.
-	facts bool
+	// facts is which side, event and related event, it reads anything of.
+	facts [2]bool
 }
 
 // Reads are the values the when reads, by side, then key, then instance.
@@ -147,7 +147,7 @@ func (w *CorrelationWhen) Reads() []CorrelationRead { return slices.Clone(w.read
 
 // ReadsFacts reports whether the when reads anything of the two components, and
 // not of the relationship alone.
-func (w *CorrelationWhen) ReadsFacts() bool { return w.facts }
+func (w *CorrelationWhen) ReadsFacts() bool { return w.facts[pairEvent] || w.facts[pairRelated] }
 
 // correlationUse is one place an expression reads a value: event.value["k"] or
 // event.has["k"], and by which instance.
@@ -246,7 +246,11 @@ func (w *CorrelationWhen) uses(root *ast.Node, source string) (uses []correlatio
 	walk = func(slot *ast.Node, up []*ast.Node) {
 		n := *slot
 		if id, ok := n.(*ast.IdentifierNode); ok && (id.Value == SideEvent || id.Value == SideRelatedEvent) {
-			w.facts = true
+			if id.Value == SideEvent {
+				w.facts[pairEvent] = true
+			} else {
+				w.facts[pairRelated] = true
+			}
 			// member is the name or key n is read by, where the slot around it reads it.
 			member := func(depth int) (ast.Node, *ast.Node, bool) {
 				if depth >= len(up) {
@@ -425,15 +429,14 @@ func (w *CorrelationWhen) Holds(p CorrelationPair) (bool, error) {
 		if facts != nil {
 			in.Field(i).Field(sideType).SetString(facts.Type)
 			in.Field(i).Field(sideProduct).SetString(facts.Product)
+		} else if w.facts[i] {
+			return false, fmt.Errorf("%s: %w", [...]string{pairEvent: SideEvent, pairRelated: SideRelatedEvent}[i], ErrValueNotSaved)
 		}
 	}
 	for _, r := range w.reads {
 		i, facts := pairEvent, p.Event
 		if r.Side == SideRelatedEvent {
 			i, facts = pairRelated, p.Related
-		}
-		if facts == nil {
-			return false, fmt.Errorf("%s: %w", r.Ref(), ErrValueNotSaved)
 		}
 		if r.Instance == "" && slices.Contains(facts.Several, r.Key) {
 			return false, fmt.Errorf("%s: %w", r.Ref(), ErrValueSeveral)

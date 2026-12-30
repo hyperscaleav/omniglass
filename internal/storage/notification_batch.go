@@ -181,7 +181,7 @@ func (p *PG) planNotifications(ctx context.Context, tx pgx.Tx, kind, transition 
 	for i, j := range all {
 		alarms[i] = j.ask.alarm
 	}
-	reasons, err := alarmSnoozes(ctx, tx, alarms, true)
+	reasons, err := alarmSnoozes(ctx, tx, alarms, !apart)
 	if err != nil {
 		return nil, err
 	}

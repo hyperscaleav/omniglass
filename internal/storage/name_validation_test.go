@@ -64,7 +64,7 @@ func provedByCreate(ctx context.Context, gw *storage.PG) map[string]func(key str
 		"correlation_rule": func(s string) error {
 			rule := ownRule()
 			rule.Name = s
-			_, err := gw.CreateCorrelationRule(ctx, "", rule, all)
+			_, err := gw.CreateCorrelationRule(ctx, "", rule, all, all)
 			return err
 		},
 		"action_rule": func(s string) error {

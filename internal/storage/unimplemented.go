@@ -1652,7 +1652,7 @@ func (UnimplementedGateway) ListCorrelationRules(context.Context) ([]Correlation
 func (UnimplementedGateway) GetCorrelationRule(context.Context, string) (*CorrelationRule, error) {
 	return nil, ErrCorrelationRuleNotFound
 }
-func (UnimplementedGateway) CreateCorrelationRule(context.Context, string, CorrelationRuleSpec, scope.Set) (*CorrelationRule, error) {
+func (UnimplementedGateway) CreateCorrelationRule(context.Context, string, CorrelationRuleSpec, scope.Set, scope.Set) (*CorrelationRule, error) {
 	return nil, ErrCorrelationRuleNotFound
 }
 func (UnimplementedGateway) UpsertCorrelationRules(context.Context, []CorrelationRuleSpec) error {

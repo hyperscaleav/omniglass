@@ -46,16 +46,16 @@ type ruleSet struct {
 	// whens is what an operator's rules ask beyond their fields, nil for nothing.
 	whens *correlationWhens
 	texts map[correlationForm]string
-	// own is the operator's rules, by id: what they group is counted.
-	own []string
+	// own is whether an operator's rule is among them: what those group is counted.
+	own bool
+	// included is whether a change took in the open alarms lately (keepPastRule).
+	included bool
 }
 
 func newRuleSet(version int64, rules []correlate.Rule, whens *correlationWhens) *ruleSet {
 	s := &ruleSet{version: version, rules: rules, whens: whens, round: roundInputsSQL(rules, whens.any()), marks: movedRootsSQL(rules)}
 	for _, r := range rules {
-		if !r.Shipped && !slices.Contains(s.own, r.ID) {
-			s.own = append(s.own, r.ID)
-		}
+		s.own = s.own || !r.Shipped
 	}
 	return s
 }
@@ -66,24 +66,26 @@ func readRuleSet(ctx context.Context, q querier) (*ruleSet, error) {
 	const read = ` and (r.side = 'upstream' and r.related_caused is null or r.side = 'downstream' and r.related_caused and r.same_port)`
 	rows, err := q.Query(ctx, `select coalesce((select version from correlation_rule_version), 0), coalesce(r.id::text, ''), coalesce(r.name, ''), coalesce(r.official, false),
 			coalesce(r.event_sample_key, ''), coalesce(r.related_sample_key, ''), coalesce(r.related_alarm_effect, ''), r.protocols, coalesce(r.same_port, false), coalesce(r.time_limit, interval '0'),
-			coalesce(r.side = 'downstream', false), coalesce(r.related_caused, false), coalesce(r."when", ''), coalesce(r.since, 0), coalesce(r.until, 0)
+			coalesce(r.side = 'downstream', false), coalesce(r.related_caused, false), coalesce(r."when", ''), coalesce(r.since, 0), coalesce(r.until, 0),
+			exists (select 1 from correlation_rule_past where included)
 		from (select) one left join (
 			select r.id, r.name, r.official, r.event_sample_key, r.related_sample_key, r.related_alarm_effect, r.protocols, r.same_port, r.time_limit, r.side, r.related_caused, r."when", r.since, 0::bigint as until
 			from correlation_rule r where r.enabled and r.type = 'caused_by' and r.event_event_type = '' and r.related_event_type = ''`+read+`
 			union all
 			select r.rule_id, r.rule_name, r.official, r.event_sample_key, r.related_sample_key, r.related_alarm_effect, r.protocols, r.same_port, r.time_limit, r.side, r.related_caused, r."when", r.since, r.until
-			from correlation_rule_past r where true`+read+`
+			from correlation_rule_past r where not r.included`+read+`
 		) r on true
 		order by r.name, r.id, r.since`)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the correlation rules: %w", err)
 	}
 	var version int64
+	var included bool
 	var rules []correlate.Rule
 	var r correlate.Rule
 	var when string
 	whens := map[correlationForm]string{}
-	if _, err := pgx.ForEachRow(rows, []any{&version, &r.ID, &r.Name, &r.Shipped, &r.Event, &r.Related, &r.Effect, &r.Protocols, &r.SamePort, &r.TimeLimit, &r.Downstream, &r.Caused, &when, &r.Since, &r.Until}, func() error {
+	if _, err := pgx.ForEachRow(rows, []any{&version, &r.ID, &r.Name, &r.Shipped, &r.Event, &r.Related, &r.Effect, &r.Protocols, &r.SamePort, &r.TimeLimit, &r.Downstream, &r.Caused, &when, &r.Since, &r.Until, &included}, func() error {
 		if r.ID != "" {
 			rules = append(rules, r)
 			if when != "" {
@@ -100,7 +102,7 @@ func readRuleSet(ctx context.Context, q querier) (*ruleSet, error) {
 		return nil, err
 	}
 	set := newRuleSet(version, rules, compiled)
-	set.texts = whens
+	set.texts, set.included = whens, included
 	return set, nil
 }
 
@@ -400,7 +402,7 @@ func roundInputsSQL(rules []correlate.Rule, whens bool) string {
 		join connection_edge d on d.dependent_component_id = up.id and d.protocol = any(c.protocols)
 	)
 	select distinct 'edge', d.dependent_component_id::text, d.provider_component_id::text, d.protocol, coalesce(d.provider_port, ''),
-		null::timestamptz, '', '', false, '', null::timestamptz, '', '', '', '', '', '', ` + dependentPort + `, 0::bigint
+		null::timestamptz, '', '', false, '', null::timestamptz, '', '', '', '', '', '', ` + dependentPort + `, 0::bigint, false
 	from up join (select causes, array_agg(distinct p) as protocols from climb, unnest(protocols) as p group by causes) c on c.causes = up.key
 	join connection_edge d on d.dependent_component_id = up.id and d.protocol = any(c.protocols)
 	union all
@@ -443,7 +445,7 @@ func alarmRowsSQL(port, facts, adoptable string) string {
 		case when r.cleared_at is null and a.promoted_at is null then coalesce(r.id::text, '') else '' end,
 		` + adoptable + `, coalesce(r.id::text, ''), coalesce(r.event_at, r.raised_at), coalesce(k.key, ''),
 		coalesce(a.cause_alarm_id::text, ''), coalesce(a.correlation_rule_id::text, ''), coalesce(a.cause_component_id::text, ''),
-		coalesce(a.cause_protocol, ''), coalesce(a.cause_port, ''), ` + facts + `, coalesce(a.correlation_version, 0)
+		coalesce(a.cause_protocol, ''), coalesce(a.cause_port, ''), ` + facts + `, coalesce(a.correlation_version, 0), a.correlation_own
 	from alarm a join severity_level l on l.name = a.severity
 	left join named_rule k on k.id = a.raised_by_rule_id left join alarm r on r.id = a.root_alarm_id`
 }
@@ -461,9 +463,9 @@ func takenRowsSQL(rules []correlate.Rule) string {
 	for _, t := range []string{"metric_type", "property_type", "event_type"} {
 		taken = append(taken, `select name from `+t+` where namespace = 'local' and `+anyOfSQL("name", shipped))
 	}
-	return `select 'taken', '', '', '', '', null, '', '', false, '', null, '', '', '', '', '', '', t.name, 0 from (` + strings.Join(taken, " union ") + `) t
+	return `select 'taken', '', '', '', '', null, '', '', false, '', null, '', '', '', '', '', '', t.name, 0, false from (` + strings.Join(taken, " union ") + `) t
 	union all
-	select 'version', '', '', '', '', null, '', '', false, '', null, '', '', '', '', '', '', '', coalesce((select version from correlation_rule_version), 0)`
+	select 'version', '', '', '', '', null, '', '', false, '', null, '', '', '', '', '', '', '', coalesce((select version from correlation_rule_version), 0), false`
 }
 
 // read reads a round's inputs as the chooser takes them, and the version of the
@@ -492,7 +494,7 @@ func scanRound(ctx context.Context, q querier, sql string, args ...any) (round c
 	var adoptable bool
 	var is int64
 	if _, err := pgx.ForEachRow(rows, []any{&kind, &a, &b, &c, &d, &since, &effect, &root, &adoptable, &named, &namedSince, &key,
-		&cause.Alarm, &cause.Rule, &cause.Via, &cause.Protocol, &cause.Port, &more, &is}, func() error {
+		&cause.Alarm, &cause.Rule, &cause.Via, &cause.Protocol, &cause.Port, &more, &is, &cause.Own}, func() error {
 		switch kind {
 		case "edge":
 			round.Edges = append(round.Edges, correlate.Edge{Dependent: a, Upstream: b, Protocol: c, Port: d, DependentPort: more})
@@ -546,7 +548,7 @@ func (s *ruleSet) rulesIn(run *whenRun, round *correlate.Round, taken map[string
 		}
 		round.Rules = append(round.Rules, r)
 	}
-	if len(s.own) > 0 {
+	if s.own {
 		round.MostGrouped = MaxCorrelationGroup
 	}
 }
@@ -556,7 +558,7 @@ func (s *ruleSet) rulesIn(run *whenRun, round *correlate.Round, taken map[string
 // the same moment may each count without the other, and so pass the limit by what
 // they add.
 func (s *ruleSet) readGrouped(ctx context.Context, q querier, round *correlate.Round, admit func(components []string) (map[string]bool, error)) error {
-	if len(s.own) == 0 || len(round.Alarms) == 0 {
+	if !s.own || len(round.Alarms) == 0 {
 		return nil
 	}
 	in, roots := make([]string, 0, len(round.Alarms)), []string{}
@@ -571,8 +573,8 @@ func (s *ruleSet) readGrouped(ctx context.Context, q querier, round *correlate.R
 	var all []held
 	var components []string
 	rows, err := q.Query(ctx, `select a.root_alarm_id::text, a.component_id::text from alarm a
-		where a.root_alarm_id = any($1::uuid[]) and a.correlation_rule_id = any($2::uuid[]) and a.cleared_at is null and a.promoted_at is null
-			and a.component_id is not null and a.id <> all($3::uuid[])`, distinctIDs(roots), s.own, in)
+		where a.root_alarm_id = any($1::uuid[]) and a.correlation_own and a.cleared_at is null and a.promoted_at is null
+			and a.component_id is not null and a.id <> all($2::uuid[])`, distinctIDs(roots), in)
 	if err != nil {
 		return err
 	}
@@ -605,6 +607,10 @@ var errNotCorrelated = errors.New("storage: the alarms could not be correlated")
 // correlationWait is how long a raise waits for its round's inputs. Past it the
 // alarm stands alone and people are told.
 const correlationWait = 5 * time.Second
+
+// correlationStampWait is how much longer it waits, past that, for the version of
+// the rules alone.
+const correlationStampWait = 500 * time.Millisecond
 
 // readRound reads a round's inputs and the set of rules they were read by. It
 // reads inside a savepoint, so an error leaves the transaction good and comes
@@ -689,6 +695,22 @@ func stampRules(ctx context.Context, tx pgx.Tx, set *ruleSet, round *correlate.R
 	return nil
 }
 
+// stampUnasked is stampRules for alarms whose round could not be read. They are asked
+// later all the same, and one that kept an older version would then be asked by a
+// rule that was off already when it opened. Where even the version cannot be read
+// they keep the one they have.
+func (p *PG) stampUnasked(ctx context.Context, tx pgx.Tx, alarms []string) error {
+	err := p.inCorrelationSavepoint(ctx, tx, correlationStampWait, func() error {
+		_, err := tx.Exec(ctx, `update alarm set correlation_version = v.version from correlation_rule_version v
+			where id = any($1::uuid[]) and correlation_version is distinct from v.version`, alarms)
+		return err
+	})
+	if errors.Is(err, errNotCorrelated) {
+		return nil
+	}
+	return err
+}
+
 func (p *PG) readRoundIn(ctx context.Context, tx pgx.Tx, raised []string, adopt bool) (correlate.Round, *ruleSet, error) {
 	set := p.correlation.Load()
 	for range 4 {
@@ -718,6 +740,7 @@ func (p *PG) readRoundIn(ctx context.Context, tx pgx.Tx, raised []string, adopt 
 // parameters rootingSQL reads.
 type rootingRows struct {
 	ids, roots, causes, rules, vias, protocols, ports []string
+	own                                               []bool
 }
 
 func rowsOf(m map[string]correlate.Rooting) rootingRows {
@@ -726,21 +749,22 @@ func rowsOf(m map[string]correlate.Rooting) rootingRows {
 		x := m[id]
 		r.roots, r.causes, r.rules = append(r.roots, x.Root), append(r.causes, x.Alarm), append(r.rules, x.Rule)
 		r.vias, r.protocols, r.ports = append(r.vias, x.Via), append(r.protocols, x.Protocol), append(r.ports, x.Port)
+		r.own = append(r.own, x.Own)
 	}
 	return r
 }
 
 func (r rootingRows) args(more ...any) []any {
-	return append([]any{r.ids, r.roots, r.causes, r.rules, r.vias, r.protocols, r.ports}, more...)
+	return append([]any{r.ids, r.roots, r.causes, r.rules, r.vias, r.protocols, r.ports, r.own}, more...)
 }
 
-// rootingSQL is the rows of a rootingRows, its parameters the first seven, and
+// rootingSQL is the rows of a rootingRows, its parameters the first eight, and
 // setCauseSQL writes one's cause over the alarm a. A rule or an alarm deleted
 // meanwhile leaves an id nothing answers to, which every read takes for none.
-const rootingSQL = `unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[]) as t(id, root, cause, rule, via, protocol, port)`
+const rootingSQL = `unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::boolean[]) as t(id, root, cause, rule, via, protocol, port, own)`
 
 const setCauseSQL = `cause_alarm_id = nullif(t.cause, '')::uuid, correlation_rule_id = nullif(t.rule, '')::uuid,
-			cause_component_id = nullif(t.via, '')::uuid, cause_protocol = nullif(t.protocol, ''), cause_port = nullif(t.port, '')`
+			cause_component_id = nullif(t.via, '')::uuid, cause_protocol = nullif(t.protocol, ''), cause_port = nullif(t.port, ''), correlation_own = t.own`
 
 // rootRoundTx roots a round's raised component alarms, raised in the order
 // given, together, in sets: one read (readRound), the one chooser
@@ -765,6 +789,9 @@ func (p *PG) rootRoundTx(ctx context.Context, tx pgx.Tx, raised []string, adopt 
 	round, set, err := p.readRound(ctx, tx, raised, adopt, correlationWait)
 	if errors.Is(err, errNotCorrelated) {
 		slog.Warn("alarms were not checked for a cause, so each stands alone", "facility", "rules", "alarms", len(raised), "error", err.Error())
+		if adopt {
+			return nil, p.stampUnasked(ctx, tx, raised)
+		}
 		return nil, nil
 	}
 	if err != nil {
@@ -1329,7 +1356,7 @@ func writeRoots(ctx context.Context, tx pgx.Tx, round correlate.Round, move map[
 		old[i] = was[id].Root
 	}
 	wrote, err := collectStrings(ctx, tx, `with t as (
-			select t.*, o.root as old from `+rootingSQL+` join unnest($1::uuid[], $8::text[]) as o(id, root) on o.id = t.id
+			select t.*, o.root as old from `+rootingSQL+` join unnest($1::uuid[], $9::text[]) as o(id, root) on o.id = t.id
 		), mine as (
 			select a.id from alarm a join t on t.id = a.id
 			where a.root_alarm_id is not distinct from nullif(t.old, '')::uuid and a.cleared_at is null and a.promoted_at is null

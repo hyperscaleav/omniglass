@@ -160,10 +160,8 @@ func (b CorrelationIncludeBody) include(ctx context.Context, a *authenticator) (
 		return storage.CorrelationInclude{}, huma.Error422UnprocessableEntity("include_open_alarms needs the preview field of a preview of this change", &huma.ErrorDetail{Location: "body.preview", Message: "required with include_open_alarms"})
 	case !b.IncludeOpenAlarms && b.Preview != "":
 		return storage.CorrelationInclude{}, huma.Error422UnprocessableEntity("preview is read with include_open_alarms alone: set that too, or leave preview out", &huma.ErrorDetail{Location: "body.preview", Message: "read with include_open_alarms alone"})
-	case !b.IncludeOpenAlarms:
-		return storage.CorrelationInclude{}, nil
 	}
-	return storage.CorrelationInclude{OpenAlarms: true, Preview: b.Preview, Read: a.scopeFor(ctx, "component", "read")}, nil
+	return storage.CorrelationInclude{OpenAlarms: b.IncludeOpenAlarms, Preview: b.Preview, Read: a.scopeFor(ctx, "component", "read")}, nil
 }
 
 type deleteCorrelationRuleInput struct {
@@ -222,7 +220,7 @@ func registerCorrelationRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 			Name: in.Body.Name, Label: in.Body.Label, Description: in.Body.Description,
 			Event: in.Body.Event.spec(), Related: in.Body.RelatedEvent.spec(), Relationship: in.Body.Relationship.spec(),
 			TimeLimit: limit, When: in.Body.When, Type: in.Body.Type, Enabled: in.Body.Enabled,
-		}, a.scopeFor(ctx, "rule", "create"))
+		}, a.scopeFor(ctx, "rule", "create"), a.scopeFor(ctx, "component", "read"))
 		if err != nil {
 			return nil, mapCorrelationRuleErr(err)
 		}

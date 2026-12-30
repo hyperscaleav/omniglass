@@ -7,7 +7,7 @@ import "slices"
 // one root. The shipped rules use neither.
 
 // maxWays is how many ways to one component a walk keeps apart when they came by
-// different Whens. Past it the walk leaves the rest: an alarm not found that way
+// different Whens, or by a rule of an operator's. Past it the walk leaves the rest: an alarm not found that way
 // stands alone, and people are told.
 const maxWays = 16
 
@@ -18,10 +18,11 @@ type ask struct {
 	edge Edge
 }
 
-// within reports whether known finds all that v would: it allows as much time and
-// asks nothing v does not.
+// within reports whether known finds all that v would: it allows as much time,
+// asks nothing v does not, and is not held to the limit of an operator's rules
+// where v is free of it.
 func (v visit) within(known visit) bool {
-	return known.limit >= v.limit && !slices.ContainsFunc(known.asks, func(a ask) bool { return !slices.Contains(v.asks, a) })
+	return known.limit >= v.limit && (!known.first.own || v.first.own) && !slices.ContainsFunc(known.asks, func(a ask) bool { return !slices.Contains(v.asks, a) })
 }
 
 // pair is what a When is asked about.
@@ -55,7 +56,6 @@ func (g *graph) holds(asks []ask, x, a Alarm) bool {
 // its place, so asking a full group again takes nothing out of it.
 type groups struct {
 	most   int
-	own    map[string]bool // the operator's rules, by id
 	under  map[string]int
 	stood  map[string]string // alarm to the root it stood under
 	counts []string          // the root each alarm is counted under now
@@ -68,16 +68,10 @@ func (g *graph) limitGroups(r Round) {
 	if r.MostGrouped <= 0 {
 		return
 	}
-	own := map[string]bool{}
-	for _, x := range g.rules {
-		if !x.Shipped {
-			own[x.ID] = true
-		}
-	}
-	if len(own) == 0 {
+	if !slices.ContainsFunc(g.rules, func(x Rule) bool { return !x.Shipped }) {
 		return
 	}
-	g.groups = groups{most: r.MostGrouped, own: own, under: map[string]int{}, stood: map[string]string{}, counts: make([]string, len(g.alarms)), full: map[string]bool{}}
+	g.groups = groups{most: r.MostGrouped, under: map[string]int{}, stood: map[string]string{}, counts: make([]string, len(g.alarms)), full: map[string]bool{}}
 	for root, n := range r.Grouped {
 		g.groups.under[root] = n
 	}
@@ -97,7 +91,7 @@ func (g *graph) count(i int) {
 		return
 	}
 	a, root := g.alarms[i], ""
-	if a.Root != "" && c.own[a.Cause.Rule] {
+	if a.Root != "" && a.Cause.Own {
 		root = a.Root
 	}
 	if was := c.counts[i]; was != root {
@@ -111,8 +105,8 @@ func (g *graph) count(i int) {
 	}
 }
 
-// full reports whether first, a rule of an operator's, may not put x under root:
-// the root has all that such rules may give it. x takes a place of its own when it
+// full reports whether x may not go under root by the way first begins: it needs a
+// rule of an operator's, and the root has all that such rules may give it. x takes a place of its own when it
 // has one there already.
 func (g *graph) full(x Alarm, first hop, root string) bool {
 	c := &g.groups
