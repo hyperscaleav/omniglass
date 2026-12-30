@@ -65,7 +65,9 @@ const WIRE: Record<keyof RuleDraft, keyof StandardRuleSpec> = {
 
 // changedSpec is the part of a checked draft a save sends.
 export function changedSpec(base: RuleDraft, d: RuleDraft, spec: StandardRuleSpec): Partial<StandardRuleSpec> {
-  return Object.fromEntries(changedKeys(base, d, DRAFT_UNITS).map((k) => [WIRE[k], spec[WIRE[k]]]));
+  // The form may hold more than the draft (a name, event types), so those keys
+  // are left to it.
+  return Object.fromEntries(changedKeys(base, d, DRAFT_UNITS).filter((k) => k in WIRE).map((k) => [WIRE[k], spec[WIRE[k]]]));
 }
 
 // specOf checks a draft and turns it into the body: a refusal reads as one

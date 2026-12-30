@@ -423,6 +423,15 @@ describe("a system event rule's edit drawer while the rules are read again (#423
     expect(calls.find((c) => c.method === "PATCH")!.body).toEqual({ label: "Blank screen" });
   });
 
+  it("sends no PATCH for a rename alone", async () => {
+    await openEdit();
+    fireEvent.input(screen.getByPlaceholderText("no-picture-main-display"), { target: { value: "no-picture-2" } });
+    calls = [];
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
+    expect(calls.filter((c) => c.method === "PATCH")).toEqual([]);
+  });
+
   it("saves to the new name after someone else renames the rule", async () => {
     await openEdit();
     fireEvent.input(label(), { target: { value: "Blank screen" } });

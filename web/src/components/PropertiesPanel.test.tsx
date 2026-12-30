@@ -423,6 +423,18 @@ describe("PropertiesPanel while the properties are read again (#4203)", () => {
     expect(writes(server, "PUT")).toEqual([]);
   });
 
+  it("clears a value declared as blank when Override is switched off", async () => {
+    const edit = createEditSlot();
+    const blank = seed.map((p) => (p.property_type_name === "display.resolution" ? { ...p, set_value: "", value: "" } : p));
+    const { getByText, server } = await mount(blank, edit);
+    edit.begin();
+    flush();
+    fireEvent.click(within(getByText("Resolution").closest("[data-property]") as HTMLElement).getByRole("checkbox"));
+    await edit.save();
+    expect(writes(server, "DELETE")).toHaveLength(1);
+    expect(writes(server, "PUT")).toEqual([]);
+  });
+
   it("does not set again a contract value typed and put back that someone else cleared", async () => {
     const edit = createEditSlot();
     const { getByDisplayValue, server } = await mount(seed, edit);

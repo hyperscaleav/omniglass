@@ -158,7 +158,7 @@ export default function PropertiesPanel(
       if (here.has(name) || !was || all.indexOf(name) !== i) return false;
       const on = overriding[name];
       const p = seen.get(name)!;
-      if (kept.has(name) || (on && !untouched(saved(p, was), saved(p, { on, draft: drafts[name] ?? was.draft })))) {
+      if (kept.has(name) || (on && !untouched(saved(p, was, was), saved(p, was, { on, draft: drafts[name] ?? was.draft })))) {
         kept.add(name);
         return true;
       }
@@ -170,8 +170,11 @@ export default function PropertiesPanel(
   // What a Save makes of a row: nothing for one left to inherit (or blank),
   // else the value as read from the box. Two rows that save alike are the same
   // (lib/follow_server).
-  const saved = (p: EffectiveProperty, f: { on: boolean; draft: string }) => {
-    if (!f.on || f.draft.trim() === "") return null;
+  // Blank counts as a value only on a row that was already set here: switching
+  // such a row off clears it.
+  const saved = (p: EffectiveProperty, was: { on: boolean }, f: { on: boolean; draft: string }) => {
+    if (!f.on || (!was.on && f.draft.trim() === "")) return null;
+    if (f.draft.trim() === "") return "";
     try {
       return parseInput(p.data_type as ValueType, f.draft, p.property_type_name);
     } catch {
@@ -203,7 +206,7 @@ export default function PropertiesPanel(
     for (const p of now) {
       const name = p.property_type_name;
       const was = base.get(name);
-      if (!was || !untouched(saved(p, was), saved(p, current(p)))) continue;
+      if (!was || !untouched(saved(p, was, was), saved(p, was, current(p)))) continue;
       // Nothing new from the server: the row is left as typed.
       if (untouched(was, shown(p))) continue;
       base.delete(name);
@@ -296,7 +299,7 @@ export default function PropertiesPanel(
       const was = base.get(p.property_type_name);
       if (!was) continue;
       const sent = current(p);
-      if (untouched(saved(p, was), saved(p, sent))) continue;
+      if (untouched(saved(p, was, was), saved(p, was, sent))) continue;
       try {
         if (!sent.on || sent.draft.trim() === "") {
           // Inherit: clear a declared value. An unset property is a no-op.
