@@ -11,11 +11,12 @@ import {
 } from "./endpoints";
 import { buildPredicate, type Chip } from "./predicate";
 import { uuidFor } from "./testids";
+import { marked } from "../testing/server";
 
 // The data layer is the unit under test; fetch is the seam we fake, so these assert
 // the request shape and the response handling without a server.
 function jsonResponse(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  return new Response(JSON.stringify(status < 300 ? marked(body) : body), { status, headers: { "Content-Type": "application/json" } });
 }
 
 describe("endpoints data layer", () => {

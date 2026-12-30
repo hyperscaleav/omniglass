@@ -54,7 +54,7 @@ the outpost an endpoint inherited.
 - **Fix:** every such write compares the effective collector of the affected endpoints before and after,
   inside its transaction, and re-checks each attached secret of an endpoint that moved under the actor's
   secret scopes (`guardMovedSecrets`, internal/storage/outpost_binding.go; one check shared with the
-  attach, `checkSecretReference`). A refusal is a 403 naming the secret and the write is rolled back. The
+  attach, `checkPicked`, internal/storage/endpoint_secret.go). A refusal is a 403 naming the secret and the write is rolled back. The
   covered writes are the binding set and delete at the platform, a location and a component, a component
   move, a location move, an outpost delete, and an endpoint edit that sets or clears a pin or the server
   pin (judged on the collector before and after, not on the pin alone). Tests:

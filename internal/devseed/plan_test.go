@@ -584,12 +584,12 @@ func TestSeedPlanSeedsTheMeetingPlatformAndItsSystems(t *testing.T) {
 	var comp, secretName, secretType string
 	var nowhere, noOutpost, tokened bool
 	if err := conn.QueryRow(ctx, `
-		select c.id::text, c.location_id is null and c.parent_id is null, e.outpost_id is null, e.inputs->>'signing-key', coalesce(t.name, ''),
+		select c.id::text, c.location_id is null and c.parent_id is null, e.outpost_id is null, coalesce(s.name, ''), coalesce(t.name, ''),
 		       exists (select 1 from webhook_token w where w.endpoint_id = e.id)
 		from endpoint e
 		join driver d on d.id = e.driver_id
 		join component c on c.id = e.component
-		left join secret s on s.name = e.inputs->>'signing-key'
+		left join secret s on s.id::text = e.inputs->>'signing-key'
 		left join secret_type t on t.id = s.secret_type
 		where d.name = 'ucc-webhook'`).Scan(&comp, &nowhere, &noOutpost, &secretName, &secretType, &tokened); err != nil {
 		t.Fatalf("want exactly one ucc-webhook endpoint: %v", err)

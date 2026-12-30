@@ -5,6 +5,7 @@ import { useNavigate } from "../lib/base";
 import { useRead, useReads } from "../lib/read";
 import Popover from "./ui/Popover";
 import ListShell from "./ListShell";
+import LoadFailed from "./LoadFailed";
 import Eyebrow from "./Eyebrow";
 import Button from "./Button";
 import Outline, { DetailText, HealthSlots, OUTLINE_COLS, NARROW_HIDDEN, OUTLINE_FRAME, WIDE_ONLY, type AddKind, type OpenTarget } from "./Outline";
@@ -79,6 +80,12 @@ export default function OutlineWorkspace(props: { rootId?: string; cards?: boole
   const products = useRead(productsQuery);
   const componentTypes = useRead(componentTypesQuery);
 
+  // One Retry asks again for every read that failed, not only the one whose
+  // message carries the button (#4398).
+  const retryFailed = () => {
+    for (const r of [view, components, systems, locations, types, standards, products, componentTypes]) if (r.error) r.refetch();
+  };
+
   // Only Explore itself owns the page's address: a rooted outline sits on
   // another page, or in a panel over this one.
   const addressed = !props.rootId && !inBlade;
@@ -128,8 +135,9 @@ export default function OutlineWorkspace(props: { rootId?: string; cards?: boole
       components: components.data ?? [],
       systems: systems.data ?? [],
       types: types.data ?? [],
-      seesEveryComponent: seesEvery("component"),
-      seesWholeFleet: seesWholeFleet(),
+      // Until the components have loaded, no place or system is known empty.
+      seesEveryComponent: components.data !== undefined && seesEvery("component"),
+      seesWholeFleet: components.data !== undefined && seesWholeFleet(),
       seesEveryLocation: seesEvery("location"),
       seesEverySystem: seesEvery("system"),
       standardLabel: (h) => standardLabel.get(h) ?? h,
@@ -332,6 +340,7 @@ export default function OutlineWorkspace(props: { rootId?: string; cards?: boole
   const empty = () => (props.rootId ? roots().length === 0 && !hasLoose() : outline().roots.length === 0 && !outline().unplaced);
   const emptyWords = () => {
     // Nor while the components, which may be here, are unread.
+    if (view.error) return "";
     if (props.rootId) return seesWholeFleet() && !components.isPending && !components.isError ? "Nothing here yet." : "";
     return seesEvery("location") ? "No locations yet." : "";
   };
@@ -340,16 +349,19 @@ export default function OutlineWorkspace(props: { rootId?: string; cards?: boole
   const content = () => (
     <>
         <Show when={!view.isPending} fallback={<div class="skeleton h-64 w-full" />}>
-          <Show
-            when={!view.isError}
-            fallback={
-              <div role="alert" class="alert alert-error alert-soft text-sm">
-                <span class="flex-1">{describeError(view.error)}</span>
-                <Button reads size="xs" loading={view.isFetching} onClick={() => void view.refetch()}>Retry</Button>
-              </div>
-            }
-          >
+          {/* Inside a location's page or blade, its own body says it. */}
+          <Show when={!props.rootId && view.error}>
+            <div role="alert" class="alert alert-error alert-soft text-sm">
+              <span class="flex-1">{describeError(view.error)}</span>
+              <Button reads size="xs" loading={view.isFetching} onClick={retryFailed}>Retry</Button>
+            </div>
+          </Show>
+          <Show when={!view.isError || view.data !== undefined}>
             <div class="flex flex-col gap-3">
+              <Show when={components.error}>
+                {/* One button: the view's message above has it when both failed. */}
+                <LoadFailed what="components" error={components.error} retrying={components.isFetching} onRetry={!props.rootId && view.error ? undefined : retryFailed} />
+              </Show>
               <div data-testid="explore-counts" class="flex flex-wrap items-center gap-4 text-sm">
                 {/* Left out for a reader who may not read every system: it could be too low (#4100). */}
                 <Show when={seesEvery("system") && !(props.cards && roots().length === 0)}>

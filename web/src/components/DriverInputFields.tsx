@@ -35,12 +35,12 @@ export default function DriverInputFields(props: {
                     autocomplete="off"
                     class="input input-bordered w-full font-data"
                     value={props.values[input.name] ?? ""}
-                    placeholder={input.default || (input.kind === "secret" ? `a ${input.secret_type} secret's name` : input.name)}
+                    placeholder={input.default || (input.kind === "secret" ? `a ${input.secret_type} secret's name or id` : input.name)}
                     onInput={(e) => props.onChange(input.name, e.currentTarget.value)}
                     disabled={props.disabled}
                   />
                   <Show when={input.kind === "secret"}>
-                    <p class="mt-1 text-[11px] text-faint">A secret reference: the name of a {input.secret_type} secret, never the value itself.</p>
+                    <p class="mt-1 text-[11px] text-faint">The name or id of a {input.secret_type} secret, never its value.</p>
                   </Show>
                 </>
               }

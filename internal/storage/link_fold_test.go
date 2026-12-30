@@ -85,4 +85,5 @@ func TestAFoldReadsAComponentThroughItsLinkAndNoFurther(t *testing.T) {
 func (r *startRig) clock(at time.Time) {
 	r.t.Helper()
 	storagetest.StopClock(r.t, r.dsn, at)
+	r.stopped = at
 }

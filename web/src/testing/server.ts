@@ -39,12 +39,20 @@ export type Table = Record<string, Answer>;
 export type Call = { method: string; path: string; query: string; body: unknown };
 
 
+/** marked is a JSON body as the live server sends it: an object that names one
+ * of the API's schemas, which the client takes as the server's own. A stub of
+ * fetch written by hand sends its bodies through this. */
+export function marked<T>(body: T, schema = "Body"): T {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return body;
+  return { $schema: `http://localhost/api/v1/schemas/${schema}.json`, ...body };
+}
+
 /** reply is an answer with a status other than 200. */
 export function reply(body: unknown, status = 200): Response {
-  // A 408 or a 5xx goes out as the live server sends its own: problem JSON
-  // naming one of the API's schemas, which the client takes as its refusal.
-  const error = (status === 408 || status >= 500) && typeof body === "object" && body !== null;
-  const sent = error ? { $schema: "http://localhost/api/v1/schemas/ErrorModel.json", ...body } : body;
+  // A success or an error goes out as the live server sends its own: JSON naming
+  // one of the API's schemas, which the client takes as the server's.
+  const error = status >= 400 && typeof body === "object" && body !== null;
+  const sent = error ? marked({ status, ...(body as object) }, "ErrorModel") : status < 300 ? marked(body) : body;
   return new Response(status === 204 ? null : JSON.stringify(sent), { status, headers: { "Content-Type": error ? "application/problem+json" : "application/json" } });
 }
 

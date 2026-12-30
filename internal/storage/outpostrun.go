@@ -148,7 +148,9 @@ func (p *PG) PlanDriverPreview(ctx context.Context, actorID string, in PreviewIn
 		return nil, err
 	}
 
-	effective, err := p.resolveInputs(ctx, tx, d, sp, in.Inputs, in.Secrets)
+	effective, err := checkedInputs(d, sp, in.Inputs, func(input driver.Input, ref string) (string, error) {
+		return p.pickPreviewSecret(ctx, tx, input, ref, in.Secrets)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -168,8 +170,8 @@ func (p *PG) PlanDriverPreview(ctx context.Context, actorID string, in PreviewIn
 		if input.Kind != "secret" || !ok {
 			continue
 		}
-		// Resolved under the same read and bind scopes the input check above
-		// accepted it under, so the row unsealed is the row it accepted.
+		// ref is the id of the secret the input check above accepted, so the
+		// row unsealed is that one.
 		row, shape, err := p.secretRowForAction(ctx, tx, ref, in.Secrets.Read, in.Secrets.Bind, in.Secrets.CanAdmin, true)
 		if err != nil {
 			return nil, fmt.Errorf("%w: input %q references a secret you may not bind, and a preview hands it to the target you name: %v", ErrAttachInvalid, input.Name, err)
@@ -273,7 +275,7 @@ func (p *PG) PlanEndpointRun(ctx context.Context, actorID, ref, poll string, rea
 		return nil, fmt.Errorf("storage: begin endpoint run: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	ep, err := resolveEndpointScoped(ctx, tx, ref, read, action)
+	ep, err := p.resolveEndpointScoped(ctx, tx, ref, read, action)
 	if err != nil {
 		return nil, err
 	}
@@ -346,7 +348,7 @@ func (p *PG) PlanEndpointRun(ctx context.Context, actorID, ref, poll string, rea
 
 // endpointSealed is the plaintext of every secret field the endpoint's tasks
 // carry to its outpost: each secret input of its driver, resolved as the
-// worklist resolves it (cascading onto the endpoint's own component), and of
+// worklist resolves it (while it applies to the endpoint's component), and of
 // each, the fields its type marks secret. A reference that resolves to
 // nothing is absent here as it is on the worklist; a real failure (no key
 // provider, a DB error, an envelope that will not open) refuses the run,
@@ -377,14 +379,14 @@ func (p *PG) endpointSealed(ctx context.Context, ep *Endpoint) ([]string, error)
 	if ep.ComponentID != nil {
 		cid = *ep.ComponentID
 	}
-	names := make([]string, 0, len(refs))
+	held := make([]string, 0, len(refs))
 	for _, ref := range refs {
-		names = append(names, ref)
+		held = append(held, ref)
 	}
-	sort.Strings(names)
-	asks := make([]outpostSecretRef, len(names))
-	for i, name := range names {
-		asks[i] = outpostSecretRef{name, cid}
+	sort.Strings(held)
+	asks := make([]outpostSecretRef, len(held))
+	for i, ref := range held {
+		asks[i] = outpostSecretRef{ref, cid}
 	}
 	got, err := p.outpostSecrets(ctx, asks)
 	if err != nil {

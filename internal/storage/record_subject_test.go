@@ -32,6 +32,11 @@ func (r *startRig) sends(service string, all ...sent) {
 }
 
 func landRecords(ctx context.Context, gw *storage.PG, id, service, batch string, all []sent) error {
+	return landRecordsAt(ctx, gw, id, service, batch, "", all)
+}
+
+// landRecordsAt is landRecords with every value at one instance.
+func landRecordsAt(ctx context.Context, gw *storage.PG, id, service, batch, instance string, all []sent) error {
 	var keys []storage.IdentityKey
 	for _, s := range all {
 		keys = append(keys, storage.IdentityKey{Key: "ucc-device-id", Value: s.record})
@@ -54,10 +59,10 @@ func landRecords(ctx context.Context, gw *storage.PG, id, service, batch string,
 			b.Unmatched = append(b.Unmatched, storage.UnmatchedRecordWrite{ManagedByID: id, Key: "ucc-device-id", Value: s.record, Count: 1, FirstAt: s.at, LastAt: s.at})
 		}
 		if s.count != 0 {
-			f.Metrics = append(f.Metrics, storage.MetricSampleWrite{OwnerKind: kind, OwnerID: owner, Key: "participant-count", Value: s.count, Source: service + "/push", TS: s.at, Record: ref})
+			f.Metrics = append(f.Metrics, storage.MetricSampleWrite{OwnerKind: kind, OwnerID: owner, Key: "participant-count", Value: s.count, Source: service + "/push", TS: s.at, Record: ref, Instance: instance})
 		}
 		if s.state != "" {
-			f.Properties = append(f.Properties, storage.PropertySampleWrite{OwnerKind: kind, OwnerID: owner, Key: "power-state", Value: s.state, Source: service + "/push", TS: s.at, Record: ref})
+			f.Properties = append(f.Properties, storage.PropertySampleWrite{OwnerKind: kind, OwnerID: owner, Key: "power-state", Value: s.state, Source: service + "/push", TS: s.at, Record: ref, Instance: instance})
 		}
 	}
 	_, err = gw.LandBatch(ctx, b)

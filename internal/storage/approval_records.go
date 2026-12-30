@@ -878,6 +878,11 @@ func (recordApprovals) Decide(ctx context.Context, p *PG, tx pgx.Tx, actorID str
 		if before.CreatedAt.After(start) {
 			start = before.CreatedAt
 		}
+		// Both ends of the move at once, so two moves the other way round never
+		// wait on each other.
+		if err := lockLostValues(ctx, tx, before.DownstreamID, target); err != nil {
+			return ApprovalDone{}, err
+		}
 		if err := p.endLockedRelationship(ctx, tx, actorID, before, start, w.kind == ApprovalRePoint); err != nil {
 			return ApprovalDone{}, err
 		}
