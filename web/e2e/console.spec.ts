@@ -612,27 +612,31 @@ test.describe("operator console", () => {
     expect(trouble).toEqual([]);
   });
 
-  // #3257: what the console offers on rules is the server's answer. A deploy
-  // grant at a location reads the systems placed there but modifies none of
-  // them (its update stays on the system tier), so a system there shows its
-  // rules with no write: the console used to offer them on the permission
-  // alone. The owner, on the same page, is offered the bind (the control).
-  test("rules: a deploy grant at a location sees no rule write on a system it may not modify", async ({ page, browser, baseURL }) => {
+  // #3257: what the console offers on rules is the server's answer, not whether
+  // the person holds the permission somewhere. Deploy at another location and
+  // Viewer here reads this system and may not change it, so its rules show with
+  // no write. With Deploy here, the writes are offered (ADR-4464).
+  test("rules: a deploy grant is offered a rule write only on the systems at its own location", async ({ page, browser, baseURL }) => {
     const stamp = Date.now();
     const site = `e2e-deploy-site-${stamp}`;
+    const other = `e2e-deploy-other-${stamp}`;
     const sys = `e2e-deploy-sys-${stamp}`;
     const user = `e2e-deploy-${stamp}`;
     const password = "Deploy-pass-3257-xyz";
     const loc = await page.request.post("/api/v1/locations", { data: { name: site, location_type: "campus" } });
     expect(loc.ok()).toBeTruthy();
     const locId = ((await loc.json()) as { id: string }).id;
+    expect((await page.request.post("/api/v1/locations", { data: { name: other, location_type: "campus" } })).ok()).toBeTruthy();
     const made = await page.request.post("/api/v1/systems", { data: { name: sys, location: site } });
     expect(made.ok()).toBeTruthy();
     const sysId = ((await made.json()) as { id: string }).id;
     const u = await page.request.post("/api/v1/users", { data: { username: user, label: "E2E Deploy", password } });
     expect(u.ok()).toBeTruthy();
     const userId = ((await u.json()) as { id: string }).id;
-    expect((await page.request.post(`/api/v1/users/${userId}/grants`, { data: { role: "deploy", scope_kind: "location", scope_id: locId } })).ok()).toBeTruthy();
+    const grant = async (role: string, at: string) =>
+      expect((await page.request.post(`/api/v1/users/${userId}/grants`, { data: { role, scope_kind: "location", scope_id: at } })).ok()).toBeTruthy();
+    await grant("deploy", other);
+    await grant("viewer", locId);
 
     await page.goto(`/web/systems/${sysId}`);
     await expect(page.getByTestId("system-rules").getByRole("button", { name: /^Bind an? .* here$/ }).first()).toBeVisible();
@@ -654,6 +658,10 @@ test.describe("operator console", () => {
     await shipped.getByRole("button", { name: "Show how component-outage applies here" }).click();
     await expect(shipped.locator('[data-field="severity"]')).toBeVisible();
     await expect(rules.getByRole("button", { name: /^(Bind an? .* here|Unbind|Override|Inherit|Disable|Enable)/ })).toHaveCount(0);
+
+    await grant("deploy", locId);
+    await as.reload();
+    await expect(rules.getByRole("button", { name: /^Bind an? .* here$/ }).first()).toBeVisible();
     expect(trouble).toEqual([]);
     await ctx.close();
     await page.request.delete(`/api/v1/users/${userId}`);
