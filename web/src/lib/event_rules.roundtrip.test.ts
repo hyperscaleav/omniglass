@@ -396,6 +396,18 @@ describe("Reads away and back", () => {
     }
   });
 
+  it.each([
+    ["above and below", "value > 40.0", "value < 35.0"],
+    ["not equal", "value != 40.0", "value >= 35.0"],
+  ])("brings %s back after the switches on a yes or no key", (_, fire, clear) => {
+    const r = rule("metric", fire, clear);
+    let d = withLane(draftFromRule(r), "online", "property");
+    for (const side of ["fire", "clear"] as const) d = toBuilder(toExpression(d, side, "bool"), side);
+    for (const back of [withLane(d, "k", "metric"), withLane(toExpression(toExpression(d, "fire", "bool"), "clear", "bool"), "k", "metric")]) {
+      expect(updateBody(back, r)).toEqual({});
+    }
+  });
+
   it("brings the instance back with the key, and not to another one", () => {
     const d = draftFromRule(rule("metric", on("3", "value > 90.0"), on("3", "value < 60.0")));
     const away = withLane(d, "cpu", "metric");

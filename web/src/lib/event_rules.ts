@@ -467,7 +467,10 @@ function unchanged(a: SideFields, b: SideFields, lane: RuleLane): boolean {
   };
   // Boxes typed in over an expression they could not hold are a change too.
   const typed = b.kept !== null && (a.op !== b.op || a.value !== b.value);
-  return !typed && said(a) === said(b);
+  // On a yes or no key the switch writes a constant for a value that is neither,
+  // which the boxes cannot read back.
+  const written = lane === "property" && !a.expr && !a.kept ? lowerShort(a.op, a.value, lane, "bool") : null;
+  return !typed && (said(a) === said(b) || (b.expr || b.kept) === written);
 }
 
 // withLane moves a draft to a new sample key's lane, pulling any op the new
