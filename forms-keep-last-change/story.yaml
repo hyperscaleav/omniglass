@@ -1,0 +1,44 @@
+title: A form no longer closes over your last change
+description: Type while a rule is saving, keep a preview answer, and switch a yes or no property on.
+setup:
+  - post: /property-types
+    body: { name: mute-on-join, label: Mute on join, data_type: bool }
+  - put: /products/local/boreal-edge-55/properties/local/mute-on-join
+    body: {}
+  - post: /event-rules
+    body: { name: display-running-hot, label: Display running hot, sample_key: temperature, fire_criteria: { op: gt, value: 45 }, severity: average, fire_event_type: rule-fired, clear_event_type: rule-cleared }
+  - post: /event-rules/local/display-running-hot/bindings
+    body: { product: polaris-dsp-16 }
+steps:
+  - goto: /event-rules?open=display-running-hot
+    caption: Open a rule
+  - click: { role: button, name: Edit, exact: true }
+    caption: Edit it
+  - type: { target: 'input[placeholder="Too hot"] >> nth=0', text: ' (lobby)' }
+    caption: Change the label
+  - click: { role: button, name: Save rule }
+    caption: Save. This lab makes this one save slow
+  - type: { target: 'input[placeholder="Too hot"] >> nth=0', text: ' west' }
+    caption: Type more while it saves
+  - wait: { text: What you typed after pressing Save is not saved yet, timeout: 25000 }
+    caption: The form stays open and says so
+    poster: true
+    hold: 1500
+  - click: { role: button, name: Save rule }
+    caption: Save again to keep it
+  - click: { role: button, name: Preview, exact: true }
+    caption: Preview the saved rule
+  - wait: { selector: '[data-testid=preview-result]' }
+    caption: The answer stays when the rules are read again
+    hold: 10000
+  - goto: /components/hq-huddle-room-1-main-display-1?tab=configure
+    caption: A yes or no property with no default
+  - click: { role: button, name: Edit, exact: true }
+    caption: Edit the component
+  - click: '[data-property="mute-on-join"] input[type=checkbox] >> nth=0'
+    caption: Turn Override on. It reads false
+  - click: { role: button, name: Save, exact: true }
+    caption: Save
+  - wait: { selector: '[data-property="mute-on-join"] [aria-label=override]' }
+    caption: The false is stored
+    hold: 1500
