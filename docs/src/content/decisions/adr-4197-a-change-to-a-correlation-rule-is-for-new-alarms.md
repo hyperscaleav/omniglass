@@ -42,6 +42,9 @@ refs: [4197, 4174, 4229, 3638, 3759]
      root. Past the second, an alarm stands alone and people are told, and the server logs it. An alarm counts when such
      a rule was needed at any step on the way to its root, not at the first step alone. An alarm already in the
      group keeps its place. A shipped rule has no such limit, since one dead core switch does take down a building.
+     A third limit is on the earlier forms of point 1. When more than 50 are kept, switching a rule on, or changing one that is on, is refused
+     unless the change includes the open alarms. Switching a rule off and deleting one always work. A preview does not say so,
+     since to a reader of part of the fleet it would tell of open alarms they may not see.
   10. **A preview over closed alarms uses the connections of that moment,** from the history of connections. A host link
       keeps no history, so the preview says when a rule goes along one.
   11. **A rule has a `type` in place of the `cause` switch.** The architect ruled it on 2026-12-30. `caused_by` is the only

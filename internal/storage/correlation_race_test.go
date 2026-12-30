@@ -315,26 +315,53 @@ func (r *causeRig) asks(t *testing.T) func() map[string]int {
 func TestTheSweepDoesNotAskAChangesOwnMovesAgain(t *testing.T) {
 	t.Parallel()
 	r := newCauseRig(t)
-	r.cameras(t, map[string]float64{"c1": -1, "c2": -1})
-	r.own(t, powerRule(""))
-	r.down(t, "strip-1")
-	r.down(t, "c1")
+	r.cameras(t, map[string]float64{"c1": -1})
+	spec := powerRule("")
+	spec.TimeLimit = 10 * time.Minute
+	r.own(t, spec)
+	r.opened(t, r.down(t, "strip-1"), 30*time.Minute)
+	c1 := r.down(t, "c1")
+	if got := r.root(t, c1); got != "" {
+		t.Fatalf("c1 is under %q, want it past the time limit", got)
+	}
 	const name = "camera-lost-power"
 	longer := storage.CorrelationRulePatch{TimeLimit: new(time.Duration)}
 	*longer.TimeLimit = 2 * time.Hour
-	r.include(t, name, false)
-	r.include(t, name, true) // c1 goes back under the strip, by the change
 	p := r.preview(t, storage.CorrelationRuleChange{Ref: name, Patch: longer}, r.all)
 	if _, err := r.gw.UpdateCorrelationRule(r.ctx, "", name, longer, storage.CorrelationInclude{OpenAlarms: true, Preview: p.Mark, Read: r.all}, r.all); err != nil {
 		t.Fatal(err)
 	}
-	r.sweep(t)
-	asked := r.asks(t)
-	for range 4 {
+	if got := r.root(t, c1); got != "strip-1" {
+		t.Fatalf("c1 is under %q, want the change to have put it under strip-1", got)
+	}
+	for range 3 { // whatever else was marked is asked
 		r.sweep(t)
 	}
-	if n := asked()["c1"]; n != 0 {
-		t.Errorf("four sweeps asked c1 again %d times, want none: the change placed it", n)
+	asked := r.asks(t)
+	// asks says how often c1 is marked by two sweeps, of a trace asked so often already.
+	asks := func(already int) int {
+		t.Helper()
+		if _, err := r.conn.Exec(r.ctx, `update correlation_rule_past set asked = $1 where included`, already); err != nil {
+			t.Fatal(err)
+		}
+		was := asked()["c1"]
+		r.sweep(t)
+		r.sweep(t)
+		return asked()["c1"] - was
+	}
+	if n := asks(0); n != 0 {
+		t.Errorf("the sweeps asked c1 again %d times, want none: the change placed it", n)
+	}
+	// Written by something else at that moment, it is asked, and not at every sweep: the
+	// third time is not due for ten minutes.
+	if _, err := r.conn.Exec(r.ctx, `update alarm set updated_at = updated_at + interval '1 millisecond' where component_id = $1::uuid`, r.comps["c1"]); err != nil {
+		t.Fatal(err)
+	}
+	if n := asks(0); n < 1 {
+		t.Error("the sweeps did not ask c1 again, want it asked: the change did not write it last")
+	}
+	if n := asks(3); n != 0 {
+		t.Errorf("asked three times already, the sweeps asked c1 again %d times, want none so soon", n)
 	}
 }
 
