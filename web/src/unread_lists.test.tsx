@@ -267,7 +267,9 @@ describe("lists inside detail pages", () => {
     for (const none of ["No health recorded", "No alarm raised", "No event recorded", "No log line", "No command issued", "No property picked", "No metric picked"]) {
       expect(says()).not.toContain(none);
     }
-    expect(says()).not.toMatch(/(Alarms|Properties|Metrics|Events|Logs|Commands)0/);
+    // The axis's first time (01:34) may follow a header, so a zero count is a
+    // 0 that does not start a time.
+    expect(says()).not.toMatch(/(Alarms|Properties|Metrics|Events|Logs|Commands)0(?!\d?:)/);
   });
 
   it("a detail page that loaded keeps it when it could not load again", () => {
