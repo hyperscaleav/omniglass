@@ -157,9 +157,12 @@ members, identity provider groups and grants. So you can swap a group's `owner` 
 group, or the other way round, in one **Save**. And a **Save** that stops halfway has not added
 anything while something you removed is still there.
 
-Your own access is the exception. On your own user page, or a group you are in, **Save** adds first and
-takes away after, with your own membership last. So you can swap the only grant that lets you give
-grants without losing that right on the way. If a removal is then refused or gets no answer, both stay
+Your own access is the exception. A removal that could take away your right to finish waits until
+everything has been added: your grants on your own user page, and in a group you are in, the group's
+grants and your own membership, which goes last. So you can swap the only grant that lets you give
+grants without losing that right on the way. If your membership came from single sign-on, removing
+the provider group takes you out of the group too, so it waits as well. Removing someone else still
+goes first. If one of your removals is then refused or gets no answer, both the old and the new stay
 for now, and the page says so.
 
 Swapping an `owner` grant and a provider group still takes away first, even in your own group, because

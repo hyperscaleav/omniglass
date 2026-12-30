@@ -35,7 +35,8 @@ const OWNER_GUARD = "a group an identity provider maps into may not carry an own
 
 // `saver` makes ann the person saving, whose right to write comes only from the
 // grants held here: their own, or a group's while they are a member of it.
-function fake(start: Partial<Held>, saver?: "user" | "group") {
+// `sso` says ann's membership came from the provider: the last mapping takes it.
+function fake(start: Partial<Held>, saver?: "user" | "group", sso = false, as = saver ? U : undefined) {
   const held: Held = { members: [], mappings: [], grants: [], ...start };
   const writes: string[] = [];
   const state: { fault?: Fault } = {};
@@ -53,6 +54,7 @@ function fake(start: Partial<Held>, saver?: "user" | "group") {
     if (method === "POST" && list === "grants" && item === "owner" && held.mappings.length) return reply({ detail: OWNER_GUARD }, 409);
     writes.push(`${method} ${list} ${item}`);
     held[list] = method === "POST" ? [...held[list], item] : held[list].filter((n) => n !== item);
+    if (sso && method === "DELETE" && list === "mappings" && !held.mappings.length) held.members = held.members.filter((n) => n !== "ann");
     return reply(method === "POST" ? {} : null, method === "POST" ? 201 : 204);
   };
   const grantRows = () => held.grants.map((r) => ({ id: uuidFor(`grant-${r}`), role: r, scope_kind: "all" }));
@@ -60,10 +62,10 @@ function fake(start: Partial<Held>, saver?: "user" | "group") {
   const summary = { id: G, name: "help-desk", label: "Help Desk", member_count: 0, grant_count: 0 };
   const user = () => ({ ...people[0], grants: grantRows() });
   const server = serve({
-    "/auth/me": saver ? { ...me, user: { id: U, kind: "person" } } : me,
+    "/auth/me": as ? { ...me, user: { id: as, kind: "person" } } : me,
     "/user-groups": () => ({ groups: [summary] }),
     "/user-groups/{group}": () => summary,
-    "/user-groups/{group}/members": () => ({ members: held.members.map((n) => ({ user_id: uuidFor(`u-${n}`), name: n, kind: "person", source: "manual" })) }),
+    "/user-groups/{group}/members": () => ({ members: held.members.map((n) => ({ user_id: uuidFor(`u-${n}`), name: n, kind: "person", source: sso && n === "ann" ? "idp" : "local" })) }),
     "POST /user-groups/{group}/members": write("POST", "members", (req) => personName((req.body as { user_id: string }).user_id)),
     "DELETE /user-groups/{group}/members/{user}": write("DELETE", "members", (req) => personName(req.params.user)),
     "/user-groups/{group}/idp-mappings": () => ({ mappings: held.mappings.map((v) => ({ id: uuidFor(`map-${v}`), claim_value: v, issuer: ISSUER })) }),
@@ -335,9 +337,11 @@ describe("a Save that changes the saver's own access adds first (#4385)", () => 
   it("adds to their own group before it takes from it", async () => {
     const f = await mine();
     await save(f.server);
+    // What cannot touch their access still goes first.
     expect(f.writes).toEqual([
+      "DELETE members cat", "DELETE mappings old",
       "POST members bob", "POST mappings new", "POST grants operator",
-      "DELETE members cat", "DELETE mappings old", "DELETE grants admin",
+      "DELETE grants admin",
     ]);
     expect({ closed: closed(), held: f.held }).toEqual({ closed: true, held: after });
   });
@@ -350,8 +354,8 @@ describe("a Save that changes the saver's own access adds first (#4385)", () => 
           f.state.fault = { method, list, how };
           await save(f.server);
           expect(closed()).toBe(false);
-          // An addition that did not go through stops every removal.
-          if (method === "POST") expect(f.writes.filter((w) => w.startsWith("DELETE"))).toEqual([]);
+          // An addition that did not go through takes none of their access.
+          if (method === "POST") expect(f.held.grants).toContain("admin");
           f.state.fault = undefined;
           await save(f.server);
           expect({ closed: closed(), held: f.held }).toEqual({ closed: true, held: after });
@@ -369,7 +373,52 @@ describe("a Save that changes the saver's own access adds first (#4385)", () => 
     removeRow("old");
     addMember("bob");
     await save(f.server);
-    expect(f.writes).toEqual(["POST members bob", "DELETE members cat", "DELETE mappings old", "DELETE members ann"]);
+    expect(f.writes).toEqual(["DELETE members cat", "DELETE mappings old", "POST members bob", "DELETE members ann"]);
     expect({ closed: closed(), held: f.held }).toEqual({ closed: true, held: { members: ["bob"], mappings: [], grants: ["admin"] } });
   });
+
+  // cat is leaving, so cat never holds what the group is being given.
+  for (const how of ["refused", "lost"] as const) {
+    it(`never gives a leaving member the new grant, removal ${how}`, async () => {
+      const f = fake({ members: ["ann", "cat"], grants: ["admin"] }, "group");
+      await open("group", f.server);
+      removeRow("cat");
+      addGrant("owner");
+      f.state.fault = { method: "DELETE", list: "members", how };
+      await save(f.server);
+      expect(f.held).toEqual({ members: ["ann", "cat"], mappings: [], grants: ["admin"] });
+    });
+  }
+
+  // Their membership came from SSO, so removing the last mapping removes them.
+  it("sends an SSO member's mapping removal after the grant removals", async () => {
+    const f = fake({ members: ["ann"], mappings: ["old"], grants: ["admin", "viewer"] }, "group", true);
+    await open("group", f.server);
+    removeRow("old");
+    removeGrant("viewer");
+    addGrant("operator");
+    await save(f.server);
+    expect(f.writes).toEqual(["POST grants operator", "DELETE grants viewer", "DELETE mappings old"]);
+    expect({ closed: closed(), held: f.held }).toEqual({ closed: true, held: { members: [], mappings: [], grants: ["admin", "operator"] } });
+  });
+
+  // An owner grant and a provider group take away first, but leaving the group
+  // still goes last: the server's rule does not need it early.
+  const swaps: [Partial<Held>, () => void][] = [
+    [{ members: ["ann"], grants: ["owner"] }, () => { removeGrant("owner"); addMapping("new"); }],
+    [{ members: ["ann"], mappings: ["old"] }, () => { removeRow("old"); addGrant("owner"); }],
+  ];
+  for (const [start, stage] of swaps) {
+    it(`takes their own membership away last in a swap of ${"grants" in start ? "owner for a provider group" : "a provider group for owner"}`, async () => {
+      // Their rights come from elsewhere, so the whole Save can be taken.
+      const g = fake({ ...start }, undefined, false, U);
+      await open("group", g.server);
+      stage();
+      removeRow("ann");
+      await save(g.server);
+      expect(g.writes.at(-1)).toBe("DELETE members ann");
+      expect(closed()).toBe(true);
+    });
+  }
+
 });

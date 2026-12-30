@@ -197,31 +197,31 @@ export function GroupDetail(props: { id: string }) {
           for (const m of people.adds) await member(unsure.sent({ list: "member", op: "add", item: m }, addGroupMember(props.id, m.id)), m);
           for (const m of maps.adds) await mapping(unsure.sent({ list: "mapping", op: "add", item: m }, createGroupMapping(props.id, m.claim_value)), m);
         };
-        // In a group the saver is in, a removal can take away their right to
-        // send what follows it, so there the additions go first (#4385).
+        // What cannot touch the saver's own access goes first: a save that
+        // stops halfway has given nobody anything extra. In a group they are
+        // in, what can touch it waits for the additions, or they would lose the
+        // right to send them (#4385).
         const self = me.data?.user.id;
-        const mine = [...people.kept, ...people.removes].some((m) => m.id === self);
+        const myRow = [...people.kept, ...people.removes].find((m) => m.id === self);
+        // A membership single sign-on brought goes with the provider group.
+        const sso = myRow && "source" in myRow && myRow.source === "idp";
         await grantCommit(step, async (owner, removeGrants, addGrants) => {
           // An owner grant and a provider group may not meet on the way, so a
           // swap of the two takes away first, whoever saves it.
           const swap = (owner.removed && maps.adds.length > 0) || (owner.added && maps.removes.length > 0);
-          if (mine && !swap) {
-            await addPeople();
-            await addGrants();
-            await removeMembers(people.removes.filter((m) => m.id !== self));
-            await removeMappings();
+          const grantsLast = !!myRow && !swap;
+          await removeMembers(people.removes.filter((m) => m.id !== self));
+          if (!(grantsLast && sso)) await removeMappings();
+          if (!grantsLast) await removeGrants();
+          await addPeople();
+          await addGrants();
+          if (grantsLast) {
             await removeGrants();
-            // Leaving the group takes their rights with it: last of all.
-            await removeMembers(people.removes.filter((m) => m.id === self));
-          } else {
-            // All that is taken away goes before anything is added: a save
-            // that stops halfway has given nobody anything extra.
-            await removeMembers(people.removes);
-            await removeMappings();
-            await removeGrants();
-            await addPeople();
-            await addGrants();
+            if (sso) await removeMappings();
           }
+          // Leaving the group takes their rights with it: last of all. Never
+          // part of a swap, so this holds there too.
+          await removeMembers(people.removes.filter((m) => m.id === self));
         });
       } catch (e) {
         // Show what is stored now. The slot says why beside Save (SaveError).
