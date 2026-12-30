@@ -13,7 +13,7 @@ import (
 // for any other error. Each is a 403 that says what to do and names no row, since
 // the caller may not be able to open what is in the way.
 func mapPlaceErr(err error) (error, bool) {
-	for _, refusal := range []error{storage.ErrPlaceRights, storage.ErrSharedComponent, storage.ErrMoveBeyondReach} {
+	for _, refusal := range []error{storage.ErrPlaceRights, storage.ErrSharedComponent, storage.ErrSharedDelete, storage.ErrSharedMove, storage.ErrMoveBeyondReach} {
 		if errors.Is(err, refusal) {
 			return huma.Error403Forbidden(refusal.Error()), true
 		}

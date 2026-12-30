@@ -543,7 +543,7 @@ func (p *PG) setPrimaryMemberOnce(ctx context.Context, actorID, systemName, comp
 		return fmt.Errorf("storage: read where the member sits: %w", err)
 	}
 	if moves {
-		if err := refuseShared(ctx, tx, []string{componentID}, componentAction); err != nil {
+		if err := refuseShared(ctx, tx, componentID, nil, componentAction, ErrSharedMove); err != nil {
 			return err
 		}
 	}

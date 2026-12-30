@@ -16,10 +16,15 @@ import (
 // moves a component asks here; TestEveryWriteThatDeletesOrMovesAComponentAsks
 // holds each to it.
 
-// ErrSharedComponent refuses to delete or move a component that is also in a
-// system the caller does not hold that right on. It names no system: the caller
-// may not be able to open it.
-var ErrSharedComponent = errors.New("a component here is in more than one system, and you do not have this right on all of them. Someone who does can make this change. You can still take the component out of your own system")
+// ErrSharedComponent refuses a move that brings along a component that is also
+// in a system the caller does not hold that right on. ErrSharedDelete and
+// ErrSharedMove are the same refusal for the one component the caller asked to
+// delete or move. None names a system: the caller may not be able to open it.
+var (
+	ErrSharedComponent = errors.New("a component that would move too is in more than one system, and you can't move it in all of them. Someone who holds that right on all of them can make this change")
+	ErrSharedDelete    = errors.New("this component is in more than one system, and you can't delete it in all of them. You can still take it out of your own system")
+	ErrSharedMove      = errors.New("this component is in more than one system, and you can't move it in all of them. You can still take it out of your own system")
+)
 
 // ErrMoveBeyondReach is a move to a place the caller's right to move does not
 // reach. Moving takes the right at both ends.
@@ -50,12 +55,16 @@ func sharedBeyondReach(ctx context.Context, q querier, components []string, set 
 	return out, nil
 }
 
-// refuseShared refuses a delete or a move of components when any is in a system
-// that set, the scope of that right, does not cover.
-func refuseShared(ctx context.Context, q querier, components []string, set scope.Set) error {
-	beyond, err := sharedBeyondReach(ctx, q, components, set)
+// refuseShared refuses a delete or a move of the component id, and of those it
+// brings along, when any is in a system that set, the scope of that right, does
+// not cover. refusal is the answer when it is id itself.
+func refuseShared(ctx context.Context, q querier, id string, along []string, set scope.Set, refusal error) error {
+	beyond, err := sharedBeyondReach(ctx, q, append([]string{id}, along...), set)
 	if err != nil {
 		return err
+	}
+	if beyond[id] {
+		return refusal
 	}
 	if len(beyond) > 0 {
 		return ErrSharedComponent
@@ -63,7 +72,7 @@ func refuseShared(ctx context.Context, q querier, components []string, set scope
 	return nil
 }
 
-// refuseSharedAlong is refuseShared for the components a system or a location
+// refuseSharedAlong is that check for the components a system or a location
 // brings with it when it moves: brings reads them, and the right is the caller's
 // own to move components. A caller who may move them all costs no read.
 func refuseSharedAlong(ctx context.Context, tx pgx.Tx, brings func() (components, systems []string, err error)) error {
@@ -78,7 +87,11 @@ func refuseSharedAlong(ctx context.Context, tx pgx.Tx, brings func() (components
 	if err != nil {
 		return err
 	}
-	return refuseShared(ctx, tx, components, rights.MoveComponents)
+	beyond, err := sharedBeyondReach(ctx, tx, components, rights.MoveComponents)
+	if err == nil && len(beyond) > 0 {
+		return ErrSharedComponent
+	}
+	return err
 }
 
 // SharedBeyondReach is sharedBeyondReach for a page of components, so the

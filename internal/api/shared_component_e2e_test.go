@@ -20,7 +20,13 @@ func newSharedComponent(t *testing.T) *moveRights {
 	return r
 }
 
-const sharedWords = "more than one system"
+// What the refusals say: of the one component asked for, and of one that would
+// move along with something else.
+const (
+	noDeleteWords   = "this component is in more than one system, and you can't delete it"
+	noMoveWords     = "this component is in more than one system, and you can't move it"
+	comesAlongWords = "a component that would move too is in more than one system"
+)
 
 // Someone with every right on one of the two systems works on the component and
 // takes it out of their own. They may not delete or move it, by any road, and
@@ -36,9 +42,9 @@ func TestASharedComponentIsDeletedAndMovedByWhoeverMayOnAllItsSystems(t *testing
 	} {
 		r.c.do(tok, http.MethodPatch, "/components/amp", map[string]any{"label": "Changed " + name}, http.StatusOK)
 		r.c.do(tok, http.MethodPost, "/components/amp/commands:issue", map[string]any{"command_type": "reboot"}, http.StatusOK)
-		r.refusedSaying(sharedWords, tok, http.MethodDelete, "/components/amp", nil, "/components/amp")
-		r.refusedSaying(sharedWords, tok, http.MethodGet, "/components/amp:previewDelete", nil, "/components/amp")
-		r.refusedSaying(sharedWords, tok, http.MethodPost, "/components/amp:move", to("location", ""), "/components/amp")
+		r.refusedSaying(noDeleteWords, tok, http.MethodDelete, "/components/amp", nil, "/components/amp")
+		r.refusedSaying(noDeleteWords, tok, http.MethodGet, "/components/amp:previewDelete", nil, "/components/amp")
+		r.refusedSaying(noMoveWords, tok, http.MethodPost, "/components/amp:move", to("location", ""), "/components/amp")
 		if got := r.actions(tok, "/components", "amp"); slices.Contains(got, "delete") || !slices.Contains(got, "update") {
 			t.Errorf("%s: the console offers %v, want update and no delete", name, got)
 		}
@@ -84,12 +90,12 @@ func TestASharedComponentIsNotMovedAlongEither(t *testing.T) {
 		r.c.do(r.owner, http.MethodPut, "/systems/theirs/members/"+c, nil, http.StatusNoContent)
 	}
 	tok := r.user("here-admin", r.at("admin", "location", "here"))
-	r.refusedSaying(sharedWords, tok, http.MethodPost, "/systems/mine:move", to("location", "here-b"), "/systems/mine")
-	r.refusedSaying(sharedWords, tok, http.MethodPost, "/locations/floor:move", to("parent", "here"), "/locations/floor")
-	r.refusedSaying(sharedWords, tok, http.MethodPost, "/components/rack:move", to("location", "here-b"), "/components/rack")
+	r.refusedSaying(comesAlongWords, tok, http.MethodPost, "/systems/mine:move", to("location", "here-b"), "/systems/mine")
+	r.refusedSaying(comesAlongWords, tok, http.MethodPost, "/locations/floor:move", to("parent", "here"), "/locations/floor")
+	r.refusedSaying(comesAlongWords, tok, http.MethodPost, "/components/rack:move", to("location", "here-b"), "/components/rack")
 	// Another primary moves it too.
 	switcher := r.user("switcher", r.at("admin", "component", "amp"), r.at("admin", "system", "mine"))
-	r.refusedSaying(sharedWords, switcher, http.MethodPost, "/systems/mine/members/amp:setPrimary", nil, "/components/amp")
+	r.refusedSaying(noMoveWords, switcher, http.MethodPost, "/systems/mine/members/amp:setPrimary", nil, "/components/amp")
 
 	// Deleting the system only ends what it was to the component.
 	r.c.do(tok, http.MethodDelete, "/systems/mine", nil, http.StatusNoContent)

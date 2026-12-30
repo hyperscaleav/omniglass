@@ -307,7 +307,7 @@ func (p *PG) beforeComponentDelete(ctx context.Context, tx pgx.Tx, actorID strin
 		return fmt.Errorf("storage: lock component %s for delete: %w", before.ID, err)
 	}
 	// Under the member-write lock, so no system it is in is missed.
-	if err := refuseShared(ctx, tx, []string{before.ID}, action); err != nil {
+	if err := refuseShared(ctx, tx, before.ID, nil, action, ErrSharedDelete); err != nil {
 		return err
 	}
 	if err := refuseHistoryOutside(ctx, tx, before.ID, edits); err != nil {
@@ -1225,7 +1225,7 @@ func (p *PG) moveComponentOnce(ctx context.Context, actorID, name string, move C
 		if err != nil {
 			return nil, err
 		}
-		if err := refuseShared(ctx, tx, brings, action); err != nil {
+		if err := refuseShared(ctx, tx, before.ID, brings, action, ErrSharedMove); err != nil {
 			return nil, err
 		}
 	}
