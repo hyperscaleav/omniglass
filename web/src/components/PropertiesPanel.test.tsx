@@ -507,6 +507,19 @@ describe("a change the panel must not drop (#4404)", () => {
 
   const resolution = "display.resolution";
   const gone = seed.map((p) => (p.property_type_name === resolution ? { ...p, is_set: false, set_value: undefined, value: "1920x1080" } : p));
+  // The other order: taken back first, cleared after. Nothing of the person's is
+  // newer than the clear, so it stands, read or not.
+  it("leaves a clear that came after the value was typed back", async () => {
+    const { getByDisplayValue, edit, server } = await editing(seed);
+    const input = getByDisplayValue("3840x2160") as HTMLInputElement;
+    fireEvent.input(input, { target: { value: "1280x720" } });
+    fireEvent.input(input, { target: { value: "3840x2160" } });
+    await server.settle();
+    server.set("/components/{name}/properties", { component: "disp-1", properties: gone });
+    await edit.save();
+    expect(bodies(server)).toEqual([]);
+  });
+
   for (const read of ["before it is typed back", "only at Save"] as const) {
     it(`stores a value typed back after someone cleared it, the clear read ${read}`, async () => {
       const { getByDisplayValue, edit, server } = await editing(seed);
@@ -611,10 +624,11 @@ describe("leaving the edit while a property save reads first (#4404)", () => {
     flush();
     const input = (label: string) => within(r.getByText(label).closest("[data-property]") as HTMLElement).getByRole("textbox");
     fireEvent.input(input("room.note"), { target: { value: "new" } });
-    // Typed and put back, so the save asks whether the server still has it.
+    // Typed and put back, so the panel asks whether the server still has it, and
+    // the save waits for that answer.
     fireEvent.input(input("desk.note"), { target: { value: "other" } });
-    fireEvent.input(input("desk.note"), { target: { value: "old" } });
     held = true;
+    fireEvent.input(input("desk.note"), { target: { value: "old" } });
     saveWait.ms = 20;
     try {
       const saving = edit.save();
