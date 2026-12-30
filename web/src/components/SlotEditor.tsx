@@ -10,6 +10,7 @@ import { standardsQuery } from "../lib/standards";
 import SegmentedControl from "./ui/SegmentedControl";
 import { updateRead, useRead } from "../lib/read";
 import { rowSaving, writeRow } from "../lib/row_write";
+import { goneNotice } from "../lib/gone_row";
 import {
   deleteStandardSlot,
   deleteSystemSlot,
@@ -461,9 +462,12 @@ export function SlotEditForm(p: {
   slot: EditableSlot & { name: string };
   onWritten: () => unknown;
   onClose: () => void;
-  // The server no longer has the slot: the host says so and reads again, since
-  // the row, and this form's own error with it, may go.
+  // The server no longer has the slot: the host closes the row, says so and
+  // reads again.
   onGone: (message: string) => void;
+  // Hands the host a way to ask whether anything typed here is unsaved, for
+  // when a read shows the slot gone.
+  watchTyped?: (typed: () => boolean) => void;
 }): JSX.Element {
   const start = draftOf(p.slot);
   const [draft, setDraft] = createSignal<SlotDraft>(start);
@@ -475,6 +479,10 @@ export function SlotEditForm(p: {
   // A save can land after Cancel closed this form; it must not close the next.
   let gone = false;
   onCleanup(() => { gone = true; });
+  p.watchTyped?.(() => {
+    const spec = buildSpec(draft());
+    return typeof spec === "string" || changedSpec(opened, spec) !== null;
+  });
 
   async function save() {
     setErr(null);
@@ -491,9 +499,8 @@ export function SlotEditForm(p: {
       const after = buildSpec(draft());
       if (typeof after !== "string" && !changedSpec(opened, after)) p.onClose();
     } catch (e) {
-      const message = describeError(e);
-      setErr(message);
-      if ((e as { status?: number }).status === 404) p.onGone(message);
+      if ((e as { status?: number }).status === 404) p.onGone(describeError(e));
+      else setErr(describeError(e));
     } finally {
       setBusy(false);
     }
@@ -619,6 +626,21 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
   const [busy, setBusy] = createSignal(false);
   // The slot whose row is open for editing (one at a time).
   const [editing, setEditing] = createSignal<string | null>(null);
+  const gone = goneNotice();
+  let typed = () => false;
+  // A read without the open slot closes its row, so a slot declared again
+  // under that name does not come back already open.
+  createEffect(
+    () => {
+      const open = editing();
+      return open && q.data !== undefined && !rows().some((r) => r.name === open) ? open : null;
+    },
+    (name) => {
+      if (!name) return;
+      if (typed()) gone.say(name, "this slot was removed", true);
+      setEditing(null);
+    },
+  );
 
   // Leaving blade edit mode (Save or Cancel alike) discards the open edit and
   // clears any stale error; see ContractEditor for the rationale (a draft
@@ -629,6 +651,7 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
     if (was && !now) {
       setEditing(null);
       setErr(null);
+      gone.clear();
     }
   });
 
@@ -650,7 +673,7 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
   }
 
   return (
-    <div class="flex flex-col gap-2">
+    <div class="flex flex-col gap-2" ref={gone.watch}>
       <div class="flex items-baseline justify-between gap-2">
         <span class="eyebrow">Declared slots</span>
         <span class="shrink-0 text-[10.5px] text-faint">
@@ -665,6 +688,9 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
 
       <Show when={err()}>
         <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs"><span>{err()}</span></div>
+      </Show>
+      <Show when={gone.notice()}>
+        <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs"><span>{gone.notice()}</span></div>
       </Show>
       <Show when={q.error}>
         <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs"><span>{describeError(q.error)}</span></div>
@@ -722,7 +748,7 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
                     </div>
                   }
                 >
-                  <SlotEditForm owner={owner()} slot={r()} onWritten={refresh} onClose={() => setEditing(null)} onGone={(m) => { setErr(m); refresh(); }} />
+                  <SlotEditForm owner={owner()} slot={r()} onWritten={refresh} onClose={() => setEditing(null)} watchTyped={(f) => (typed = f)} onGone={(m) => { gone.say(r().name, m, true); if (editing() === r().name) setEditing(null); refresh(); }} />
                 </Show>
               </div>
             )}

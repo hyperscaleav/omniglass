@@ -422,7 +422,7 @@ describe("ContractEditor saves only what changed", () => {
   });
 
   it("sends the same change again after a refusal, and no more", async () => {
-    const r = await open((n) => (n === 1 ? reply({ status: 404, detail: "standard property not found" }, 404) : line));
+    const r = await open((n) => (n === 1 ? reply({ status: 409, detail: "standard property not found" }, 409) : line));
     r.type("9");
     fireEvent.click(r.save());
     await waitFor(() => expect(r.getByRole("alert").textContent).toBe("standard property not found"));
@@ -522,6 +522,58 @@ describe("ContractEditor knows what its own save wrote", () => {
     fireEvent.click(r.edit());
     r.save("9");
     await waitFor(() => expect(r.queryByText("display_count")).toBeNull());
-    expect(r.getByRole("alert").textContent).toBe("standard property not found");
+    expect(r.getByRole("alert").textContent).toBe("display_count: standard property not found. What you typed was not saved.");
+  });
+});
+
+describe("ContractEditor closes a line that is gone", () => {
+  const LIST = "/standards/{namespace}/{id}/properties";
+  const PATCH = "PATCH /standards/{namespace}/{id}/properties/{property_namespace}/{property}";
+  const DEL = "DELETE /standards/{namespace}/{id}/properties/{property_namespace}/{property}";
+  const without = [contract[0]];
+  const back = [contract[0], { ...contract[1], default_value: 7 }];
+
+  async function setUp() {
+    answerConfirms(true);
+    let now: ClassifierProperty[] = contract;
+    const r = await mount("standard", {
+      over: {
+        [LIST]: () => ({ properties: now }),
+        [PATCH]: () => reply({ status: 404, detail: "standard property not found" }, 404),
+        [DEL]: () => reply(null, 204),
+      },
+    });
+    const type = (v: string) => fireEvent.input(r.getByLabelText("Default for display_count"), { target: { value: v } });
+    const readAgain = async (lines: ClassifierProperty[]) => {
+      now = lines;
+      fireEvent.click(r.getByLabelText("Withdraw seat_count"));
+      await r.server.settle();
+    };
+    return { ...r, type, readAgain, lines: (next: ClassifierProperty[]) => (now = next) };
+  }
+
+  it("stays closed when a line that was not found is declared again, naming it once", async () => {
+    const r = await setUp();
+    fireEvent.click(r.getByLabelText("Edit display_count"));
+    r.type("9");
+    r.lines(without);
+    fireEvent.click(r.getByLabelText("Save display_count"));
+    await waitFor(() => expect(r.queryByText("display_count")).toBeNull());
+    expect(r.getByRole("alert").textContent).toBe("display_count: standard property not found. What you typed was not saved.");
+    await r.readAgain(back);
+    await waitFor(() => expect(r.getByLabelText("Edit display_count")).toBeTruthy());
+    expect(r.queryByLabelText("Save display_count")).toBeNull();
+    expect(r.queryByRole("alert")).toBeNull();
+  });
+
+  it("closes the form, and says so, when a read shows the open line is gone", async () => {
+    const r = await setUp();
+    fireEvent.click(r.getByLabelText("Edit display_count"));
+    r.type("9");
+    await r.readAgain(without);
+    await waitFor(() => expect(r.getByRole("alert").textContent).toBe("display_count: this line was removed. What you typed was not saved."));
+    await r.readAgain(back);
+    await waitFor(() => expect(r.getByLabelText("Edit display_count")).toBeTruthy());
+    expect(r.queryByLabelText("Save display_count")).toBeNull();
   });
 });

@@ -3,6 +3,7 @@ import type { JSX } from "@solidjs/web";
 import { catalogAddress, findCatalogRow, type CatalogIdRef, type CatalogNameRef } from "../lib/catalog_key";
 import { revalidated, updateRead, useRead } from "../lib/read";
 import { rowSaving, writeRow } from "../lib/row_write";
+import { goneNotice } from "../lib/gone_row";
 import Button from "./Button";
 import { Check, Pencil, Plus, Trash, X } from "./icons";
 import { propertiesQuery } from "../lib/properties";
@@ -267,6 +268,21 @@ export default function ContractEditor(props: {
   // opened again leaves the new one alone.
   let opened = { default_value: "", required: false };
   let opening = 0;
+  const gone = goneNotice();
+  let openName = "";
+  // A read without the open line closes it, so a line declared again does not
+  // come back open with the old typing in it.
+  createEffect(
+    () => {
+      const open = editing();
+      return open && q().data !== undefined && !rows().some((r) => r.key === open) ? open : null;
+    },
+    (open) => {
+      if (!open) return;
+      if (hasChanges(changedFields(opened, { default_value: draftDefault().trim(), required: draftRequired() }))) gone.say(openName, "this line was removed", true);
+      setEditing(null);
+    },
+  );
   // The add row's draft: the picked entry, its default, and its required flag.
   const [addName, setAddName] = createSignal("");
   const [addDefault, setAddDefault] = createSignal("");
@@ -283,6 +299,7 @@ export default function ContractEditor(props: {
       setEditing(null);
       resetAdd();
       setErr(null);
+      gone.clear();
     }
   });
 
@@ -291,6 +308,7 @@ export default function ContractEditor(props: {
     const text = displayValue(r.line.default_value);
     opened = { default_value: text.trim(), required: r.line.required };
     opening++;
+    openName = r.name;
     setDraftDefault(text);
     setDraftRequired(r.line.required);
     setErr(null);
@@ -359,9 +377,11 @@ export default function ContractEditor(props: {
       // Stay open if more was typed while the save was on its way.
       if (!hasChanges(changedFields(opened, { default_value: draftDefault().trim(), required: draftRequired() }))) setEditing(null);
     } catch (e) {
-      setErr(describeError(e));
-      // The line may be gone: read the list again. The reason stays above it.
-      if ((e as { status?: number }).status === 404) void revalidated(key());
+      if ((e as { status?: number }).status !== 404) return void setErr(describeError(e));
+      // The line is gone: close it, say so above the list, and read again.
+      gone.say(r.name, describeError(e), true);
+      if (editing() === r.key) setEditing(null);
+      void revalidated(key());
     } finally {
       setBusy(false);
     }
@@ -399,7 +419,7 @@ export default function ContractEditor(props: {
   }
 
   return (
-    <div class="flex flex-col gap-2">
+    <div class="flex flex-col gap-2" ref={gone.watch}>
       <div class="flex items-baseline justify-between gap-2">
         <span class="eyebrow">{lane().heading}</span>
         <span class="shrink-0 text-[10.5px] text-faint">
@@ -410,6 +430,9 @@ export default function ContractEditor(props: {
 
       <Show when={err()}>
         <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs"><span>{err()}</span></div>
+      </Show>
+      <Show when={gone.notice()}>
+        <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs"><span>{gone.notice()}</span></div>
       </Show>
       <Show when={q().error}>
         <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs"><span>{describeError(q().error)}</span></div>

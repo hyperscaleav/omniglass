@@ -5,6 +5,7 @@ import type { JSX } from "@solidjs/web";
 import { createStore } from "solid-js";
 import { revalidated, useRead } from "../lib/read";
 import { rowSaving } from "../lib/row_write";
+import { goneNotice } from "../lib/gone_row";
 import { subjectRelationshipsQuery } from "../lib/relationships";
 import Button from "./Button";
 import { Check, GripVertical, Pencil, Trash, X } from "./icons";
@@ -154,13 +155,25 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
   // The ad hoc slot open for editing (one at a time). Leaving edit mode closes
   // it, so it does not resurrect on the next pencil press.
   const [editingSlot, setEditingSlot] = createSignal<string | null>(null);
-  // Why a save found its slot gone; the row that would have said it is gone too.
-  const [gone, setGone] = createSignal<string | null>(null);
+  const gone = goneNotice();
+  let typed = () => false;
   createEffect(() => props.canUpdate, (can) => {
     if (can) return;
     setEditingSlot(null);
-    setGone(null);
+    gone.clear();
   });
+  // A read without the open slot closes its row (see SlotEditor).
+  createEffect(
+    () => {
+      const open = editingSlot();
+      return open && q.data !== undefined && !adhoc().some((r) => r.name === open) ? open : null;
+    },
+    (name) => {
+      if (!name) return;
+      if (typed()) gone.say(name, "this slot was removed", true);
+      setEditingSlot(null);
+    },
+  );
 
   // Per-slot write state: the picked component, and the server's last refusal.
   const [picked, setPicked] = createStore<Record<string, string>>({});
@@ -347,7 +360,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
         <span class="flex-1" />
         <Show when={props.canUpdate && !r().from_standard}>
           <Show when={editingSlot() !== r().name}>
-            <Button square size="xs" icon={Pencil} label={`Edit ${r().name}`} title="Edit" disabled={rowSaving(slotReadKey(owner()), r().name)} onClick={() => { setGone(null); setEditingSlot(r().name); }} />
+            <Button square size="xs" icon={Pencil} label={`Edit ${r().name}`} title="Edit" disabled={rowSaving(slotReadKey(owner()), r().name)} onClick={() => setEditingSlot(r().name)} />
           </Show>
           <Button square size="xs" icon={Trash} label={`Withdraw ${r().name}`} title="Withdraw" disabled={busy()} onClick={() => void withdraw(r().name)} />
         </Show>
@@ -443,7 +456,12 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
           slot={r()}
           onWritten={async () => { await refreshSlots(); }}
           onClose={() => setEditingSlot(null)}
-          onGone={(m) => { setGone(m); void refreshSlots(); }}
+          watchTyped={(f) => (typed = f)}
+          onGone={(m) => {
+            gone.say(r().name, m, true);
+            if (editingSlot() === r().name) setEditingSlot(null);
+            void refreshSlots();
+          }}
         />
       </Show>
 
@@ -581,7 +599,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
   };
 
   return (
-    <div class="flex flex-col gap-2">
+    <div class="flex flex-col gap-2" ref={gone.watch}>
       <div class="flex items-baseline justify-between gap-2">
         <span class="eyebrow">Slots</span>
         <span class="shrink-0 text-[10.5px] text-faint">the slots this system needs filled</span>
@@ -589,8 +607,8 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
       <Show when={q.error}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{describeError(q.error)}</span></div>
       </Show>
-      <Show when={gone()}>
-        <div role="alert" class="alert alert-error alert-soft text-sm"><span>{gone()}</span></div>
+      <Show when={gone.notice()}>
+        <div role="alert" class="alert alert-error alert-soft text-sm"><span>{gone.notice()}</span></div>
       </Show>
       <Show when={!q.isLoading && !q.error && !slots().length}>
         <p class="text-sm text-faint">

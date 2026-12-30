@@ -557,6 +557,65 @@ describe("SlotEditor knows what its own save wrote", () => {
     openRow(r);
     rename(r, "Mine");
     await waitFor(() => expect(r.queryByText("table-mic")).toBeNull());
-    expect(r.getByRole("alert").textContent).toBe("slot not found");
+    expect(r.getByRole("alert").textContent).toBe("table-mic: slot not found. What you typed was not saved.");
+  });
+});
+
+// A row that is gone takes its form with it: a form left open comes back with
+// the old typing when the row is declared again (#4208).
+describe("SlotEditor closes a row that is gone", () => {
+  async function setUp(patch: () => unknown = () => reply({ status: 404, detail: "slot not found" }, 404)) {
+    answerConfirms(true);
+    let now = declared;
+    const r = await mount({
+      routes: {
+        "/standards/{namespace}/{id}/slots": () => ({ slots: now }),
+        [`PATCH ${SLOT}`]: patch,
+        [`DELETE ${SLOT}`]: () => reply(null, 204),
+      },
+    });
+    const type = (v: string) => fireEvent.input(r.getByLabelText("Name for table-mic"), { target: { value: v } });
+    // Withdrawing the other slot reads the list again, as any change does.
+    const readAgain = async (rows: DeclaredSlot[]) => {
+      now = rows;
+      fireEvent.click(r.getByLabelText("Withdraw main-display"));
+      await r.server.settle();
+    };
+    return { ...r, type, readAgain, rows: (next: DeclaredSlot[]) => (now = next) };
+  }
+  const back = [{ ...declared[0], label: "Fresh" }, declared[1]];
+
+  it("stays closed when a slot that was not found is declared again, naming it once", async () => {
+    const r = await setUp();
+    fireEvent.click(r.getByLabelText("Edit table-mic"));
+    r.type("Mine");
+    r.rows([declared[1]]);
+    fireEvent.click(r.getByLabelText("Save table-mic"));
+    await waitFor(() => expect(r.queryByText("table-mic")).toBeNull());
+    expect(r.getByRole("alert").textContent).toBe("table-mic: slot not found. What you typed was not saved.");
+    await r.readAgain(back);
+    await waitFor(() => expect(r.getByLabelText("Edit table-mic")).toBeTruthy());
+    expect(r.queryByLabelText("Save table-mic")).toBeNull();
+    // The withdraw was the next thing done on the list.
+    expect(r.queryByRole("alert")).toBeNull();
+  });
+
+  it("closes the form, and says so, when a read shows the open slot is gone", async () => {
+    const r = await setUp();
+    fireEvent.click(r.getByLabelText("Edit table-mic"));
+    r.type("Mine");
+    await r.readAgain([declared[1]]);
+    await waitFor(() => expect(r.getByRole("alert").textContent).toBe("table-mic: this slot was removed. What you typed was not saved."));
+    await r.readAgain(back);
+    await waitFor(() => expect(r.getByLabelText("Edit table-mic")).toBeTruthy());
+    expect(r.queryByLabelText("Save table-mic")).toBeNull();
+  });
+
+  it("says nothing when the open slot that is gone had nothing typed", async () => {
+    const r = await setUp();
+    fireEvent.click(r.getByLabelText("Edit table-mic"));
+    await r.readAgain([declared[1]]);
+    await waitFor(() => expect(r.queryByText("table-mic")).toBeNull());
+    expect(r.queryByRole("alert")).toBeNull();
   });
 });

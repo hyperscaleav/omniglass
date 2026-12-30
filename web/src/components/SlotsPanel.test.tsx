@@ -431,9 +431,55 @@ describe("SlotsPanel", () => {
       fireEvent.click(r.getByLabelText("Edit spare-panel"));
       fireEvent.input(r.getByLabelText("Name for spare-panel"), { target: { value: "Back" } });
       fireEvent.click(r.getByLabelText("Save spare-panel"));
-      await waitFor(() => expect(r.queryByText("slot not found")).toBeTruthy());
+      await waitFor(() => expect(r.queryByText("spare-panel: slot not found. What you typed was not saved.")).toBeTruthy());
       setCan(false);
-      await waitFor(() => expect(r.queryByText("slot not found")).toBeNull());
+      await waitFor(() => expect(r.queryByText("spare-panel: slot not found. What you typed was not saved.")).toBeNull());
+    });
+
+    // Two slots of the system's own: withdrawing the second reads the list again.
+    async function goneSetUp() {
+      answerConfirms(true);
+      const other: EffectiveSlot = { ...slots[2], name: "cam", label: "Camera" };
+      let now = [slots[2], other];
+      const r = await mount({
+        routes: {
+          "/systems/{name}/slots": () => ({ system: "boardroom", slots: now }),
+          "PATCH /systems/{name}/slots/{slot}": () => reply({ status: 404, detail: "slot not found" }, 404),
+        },
+      });
+      const type = (v: string) => fireEvent.input(r.getByLabelText("Name for spare-panel"), { target: { value: v } });
+      const readAgain = async (names: string[]) => {
+        now = [slots[2], other].filter((s) => names.includes(s.name));
+        fireEvent.click(r.getByLabelText("Withdraw cam"));
+        await r.server.settle();
+      };
+      const set = (names: string[]) => (now = [slots[2], other].filter((s) => names.includes(s.name)));
+      return { ...r, type, readAgain, set };
+    }
+
+    it("stays closed when a slot that was not found is declared again, naming it once", async () => {
+      const r = await goneSetUp();
+      fireEvent.click(r.getByLabelText("Edit spare-panel"));
+      r.type("Mine");
+      r.set(["cam"]);
+      fireEvent.click(r.getByLabelText("Save spare-panel"));
+      await waitFor(() => expect(r.queryByText("spare-panel")).toBeNull());
+      expect(r.getAllByText("spare-panel: slot not found. What you typed was not saved.")).toHaveLength(1);
+      await r.readAgain(["spare-panel", "cam"]);
+      await waitFor(() => expect(r.getByLabelText("Edit spare-panel")).toBeTruthy());
+      expect(r.queryByLabelText("Save spare-panel")).toBeNull();
+      expect(r.queryByRole("alert")).toBeNull();
+    });
+
+    it("closes the form, and says so, when a read shows the open slot is gone", async () => {
+      const r = await goneSetUp();
+      fireEvent.click(r.getByLabelText("Edit spare-panel"));
+      r.type("Mine");
+      await r.readAgain(["cam"]);
+      await waitFor(() => expect(r.queryByText("spare-panel: this slot was removed. What you typed was not saved.")).toBeTruthy());
+      await r.readAgain(["spare-panel", "cam"]);
+      await waitFor(() => expect(r.getByLabelText("Edit spare-panel")).toBeTruthy());
+      expect(r.queryByLabelText("Save spare-panel")).toBeNull();
     });
 
     it("withdraws an ad hoc slot after confirmation with a DELETE", async () => {
