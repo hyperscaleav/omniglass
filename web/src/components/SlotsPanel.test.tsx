@@ -365,6 +365,28 @@ describe("SlotsPanel", () => {
       expect(patches()[1].body).toEqual({ update_mask: ["label"], allow_missing: false, label: "Spare panel" });
     });
 
+    // The save answers with the declaration, and the row is the slot as it
+    // resolves here: what an override set must stay (#4208).
+    it("keeps a system's override, and drops a cleared capacity, when the re-read after a save fails", async () => {
+      let reads = 0;
+      const own: EffectiveSlot = { ...slots[2], capacity: 4, expected_input: "hdmi2", expected_input_default: "hdmi1", expected_input_overridden: true };
+      const { getByLabelText, queryByLabelText, queryByText } = await mount({
+        routes: {
+          "/systems/{name}/slots": () => (++reads === 1 ? { system: "boardroom", slots: [own] } : reply({ status: 500, detail: "down" }, 500)),
+          // As the server answers: a cleared capacity is left out.
+          "PATCH /systems/{name}/slots/{slot}": { name: "spare-panel", label: "Spare panel", quorum: 1, expected_input: "hdmi1", position_labels: [], accepted_types: [], pinned_products: [], holds: "components", accepted_standards: [] },
+        },
+      });
+      expect(queryByText("hdmi2")).toBeTruthy();
+      fireEvent.click(getByLabelText("Edit spare-panel"));
+      fireEvent.input(getByLabelText("Capacity for spare-panel"), { target: { value: "" } });
+      fireEvent.click(getByLabelText("Save spare-panel"));
+      await waitFor(() => expect(queryByLabelText("Save spare-panel")).toBeNull());
+      expect(queryByText("hdmi2")).toBeTruthy();
+      fireEvent.click(getByLabelText("Edit spare-panel"));
+      expect((getByLabelText("Capacity for spare-panel") as HTMLInputElement).value).toBe("");
+    });
+
     it("withdraws an ad hoc slot after confirmation with a DELETE", async () => {
       answerConfirms(true);
       const { getByLabelText, server } = await mount();

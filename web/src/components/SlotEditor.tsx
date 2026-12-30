@@ -217,8 +217,12 @@ function landSlot(owner: SlotOwner, written: DeclaredSlot): void {
   updateRead(systemSlotsQuery, [owner.name], (rows) =>
     rows.map((r) => {
       if (r.name !== written.name) return r;
+      // Field by field: the answer is the declaration, so spreading it would
+      // write the declared expected input over an override. It leaves out a
+      // capacity that was cleared, so that one is assigned even when absent.
+      const { label, capacity, position_labels, holds, accepted_standards, accepted_types, pinned_products } = written;
       const quorum = r.quorum === r.quorum_default ? written.quorum : r.quorum;
-      return { ...r, ...written, capacity: written.capacity, quorum, quorum_default: written.quorum };
+      return { ...r, label, capacity, position_labels, holds, accepted_standards, accepted_types, pinned_products, quorum, quorum_default: written.quorum };
     }),
   );
 }
