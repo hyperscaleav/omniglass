@@ -291,6 +291,8 @@ export default function TimelineOverlay(props: {
     shownMetrics().map((name, i) => ({
       name,
       unit: (metricsList() ?? []).find((m) => m.metric_type_name === name)?.unit,
+      // This row's own read failed with nothing loaded (#4398).
+      lost: !!metricQ()[i]?.isError && metricQ()[i]?.data === undefined,
       layout: metricLine(metricQ()[i]?.data?.buckets ?? [], win(), { ...frame(), height: METRIC_H, padY: 4 }, stepS() * 1000),
     })),
   );
@@ -724,7 +726,7 @@ export default function TimelineOverlay(props: {
               <Row label={<span class="truncate">{labelOf(m.name)}{displayUnit(m.unit) ? ` (${displayUnit(m.unit)})` : ""}</span>} title={m.name} height={METRIC_H} testid="timeline-metric-row">
                 <path d={m.layout.bandPath} class="fill-primary/20" />
                 <path d={m.layout.linePath} class="stroke-primary" stroke-width="1.5" fill="none" stroke-linejoin="round" />
-                <Show when={m.layout.linePath === "" && !metricQ().some((q) => q.isError && q.data === undefined)}>
+                <Show when={m.layout.linePath === "" && !m.lost}>
                   <text x={4} y={METRIC_H / 2 + 3} font-size="10" class="fill-base-content/45">No data in range</text>
                 </Show>
               </Row>

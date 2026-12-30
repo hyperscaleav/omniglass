@@ -175,6 +175,55 @@ describe("lists inside detail pages", () => {
     expect(says()).not.toContain("No values reach");
   });
 
+  it("effective values, when only the secrets could not load", async () => {
+    await page(() => <ResolutionPanel component="c1" />, {
+      "/components/{name}/memberships": { memberships: [] },
+      "/components/{name}/effective-tags": { tags: [] },
+      "/components/{name}/effective-variables": { variables: [] },
+      "/components/{name}/effective-secrets": down,
+      "/components/{name}/effective-placement": { candidates: [] },
+    });
+    expect(says()).toMatch(cannot);
+    expect(says()).not.toContain("No values reach");
+  });
+
+  it("effective values for someone who may not read secrets", async () => {
+    await page(() => <ResolutionPanel component="c1" />, {
+      "/components/{name}/memberships": { memberships: [] },
+      "/components/{name}/effective-tags": { tags: [] },
+      "/components/{name}/effective-variables": { variables: [] },
+      "/components/{name}/effective-secrets": () => reply({ status: 403, title: "Forbidden" }, 403),
+      "/components/{name}/effective-placement": { candidates: [] },
+    });
+    expect(says()).not.toMatch(cannot);
+    expect(says()).toContain("No values reach");
+  });
+
+  it("one metric that could not load leaves the others their words", async () => {
+    const metric = (name: string) => ({ metric_type_name: name, data_type: "float", from_contract: true, is_sampled: true });
+    await page(
+      () => (
+        <CursorProvider cursor={createCursor()}>
+          <TimelineOverlay starred={[{ key: "temp", lane: "metric" }, { key: "load", lane: "metric" }]} kind="components" id="c1" range={DEFAULT_RANGE} />
+        </CursorProvider>
+      ),
+      {
+        "/components/{name}/health": down,
+        "/components/{name}/alarms": down,
+        "/components/{name}/commands": down,
+        "/components/{name}/properties": { properties: [] },
+        "/components/{name}/metrics": { metrics: [metric("temp"), metric("load")] },
+        "/property-types": { properties: [] },
+        "/event-rules": { event_rules: [] },
+        "POST /views:run": (req) => {
+          const b = (req.body as { bindings: { primitive: string; keys?: string[] }[] }).bindings[0];
+          return b.primitive === "metric" && b.keys?.[0] === "load" ? { results: [{ metric: [] }] } : down();
+        },
+      },
+    );
+    expect(says().split("No data in range").length - 1).toBe(1);
+  });
+
   it("alarms on a component", async () => {
     await page(() => <AlarmsPanel component="c1" canUpdate={false} />, { "/components/{name}/alarms": down });
     expect(says()).toMatch(cannot);
