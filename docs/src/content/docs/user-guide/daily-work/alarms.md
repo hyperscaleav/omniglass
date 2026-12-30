@@ -208,11 +208,13 @@ port (a shipped rule, only for ports something is connected to), and that alarm 
 The console, the API and the docs all call such an alarm a **caused alarm**.
 
 **What counts as a cause.** Omniglass says one alarm caused another only when it knows how. There are
-three ways, each a [correlation rule](/admin-guide/automation/rules/#correlation-rules) an admin can switch off or add to, and each
+four ways, each a [correlation rule](/admin-guide/automation/rules/#correlation-rules) an admin can switch off or add to, and each
 follows what the components are [connected to](/user-guide/basics/fleet/) or run on:
 
 - A component stops answering, so what depends on it for its network, its power or its host stops answering.
 - A switch port goes dark, so what is plugged into that port stops answering.
+- A component stops answering because of something else, such as a power strip that lost power, so the switch
+  port it is plugged into goes dark.
 - A component stops answering, so what it sends a picture or sound to has no signal. A control link does not count.
 
 Every other alarm keeps its own line and is sent as usual. A worn lamp on a display behind a dead switch is

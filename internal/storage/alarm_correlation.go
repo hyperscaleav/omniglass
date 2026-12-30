@@ -181,6 +181,25 @@ func anyOfSQL(col string, keys []string) string {
 	return col + " in (" + literalsSQL(keys) + ")"
 }
 
+// openPortAlarmSQL is the open alarm of event rule k about port p.at of component
+// p.id. It is fenced (offset 0), as what gives p is, so a component's own
+// connections are read first and one alarm looked up for each: Postgres would
+// otherwise read every open alarm for each component while few have a connection.
+const openPortAlarmSQL = `lateral (select a.id from alarm a
+				where a.component_id = p.id and a.dedup_key = 'rule:' || k.id || ':' || p.at and a.cleared_at is null offset 0) a`
+
+// fewRowsSQL is query's rows, its columns named, by way of arrays. Postgres takes
+// a walk to be far longer than it is, and would then read whole tables in every
+// step after it. It takes what comes out of an array to be ten rows.
+func fewRowsSQL(columns, query string) string {
+	names := strings.Split(columns, ", ")
+	arrays := make([]string, len(names))
+	for i, n := range names {
+		arrays[i] = "array_agg(" + n + ") as " + n
+	}
+	return "(select w.* from (select " + strings.Join(arrays, ", ") + " from (" + query + ") q(" + columns + ")) q, unnest(" + columns + ") as w(" + columns + "))"
+}
+
 // roundInputsSQL reads, in one statement, what the root chooser reads for a
 // round's raised component alarms $1. cause is the correlation rules, and
 // named_rule the event rules that read a value one of them names. An
@@ -244,41 +263,69 @@ func roundInputsSQL(rules []correlate.Rule) string {
 	for _, t := range []string{"metric_type", "property_type", "event_type"} {
 		taken = append(taken, `select name from `+t+` where namespace = 'local' and `+anyOfSQL("name", shipped))
 	}
-	// What a rule that looks down adds to the walk down: from a component to the
-	// open alarm of the port it is plugged into, and from the port to what is on
-	// it. Without one the walk is the edges alone.
-	down := `
-		select down.src, down.src_key, down.port, d.dependent_component_id, c.causes, '', null::uuid
-		from down join cause c on c.key = down.key
-		join connection_edge d on d.provider_component_id = down.id and d.protocol = any(c.protocols) and (not c.on_port or down.at = '' or d.provider_port = down.at)`
+	// The walk down goes along the relationships. A rule that looks down adds two
+	// steps: from a component to the open alarm of the port it is plugged into, and
+	// from the port to what is on it. They are a walk of their own (beyond), begun
+	// from the ports the first one met, so a round that meets none pays for the
+	// first alone.
+	along := func(name string) string {
+		return name + `(src, src_key, port, id, key, at, alarm) as (
+		select src, key, port, src, key, port, null::uuid from expl
+		union
+		select x.src, x.src_key, x.port, d.dependent_component_id, c.causes, '', null::uuid
+		from ` + name + ` x join cause c on c.key = x.key
+		join connection_edge d on d.provider_component_id = x.id and d.protocol = any(c.protocols) and (not c.on_port or x.at = '' or d.provider_port = x.at)
+	)`
+	}
+	walk, metPort := along("down"), "false"
 	// movable is whether an alarm a the walk met, with the root r, is the round's
 	// to move.
-	movable := `
+	movable := func() string {
+		return `
 			and a.cleared_at is null and a.promoted_at is null and a.id <> all($1::uuid[])
-			and (coalesce(a.event_at, a.raised_at) >= (select at from earliest) or exists (select 1 from down where alarm is not null)
+			and (coalesce(a.event_at, a.raised_at) >= (select at from earliest) or ` + metPort + `
 				or (r.id is not null and r.cleared_at is null and (x.src, x.src_key, x.port, r.component_id) in (select src, src_key, port, id from down)))`
+	}
+	// The two reads in adoptPort are kept as they stand (offset 0), one index
+	// look-up for each port the walk met. Postgres takes the walk to be long, and
+	// would read every open alarm for a round that met no port.
 	adoptPort, abovePort, onPort := "", "", ""
 	if len(back) > 0 {
-		down = `
-		select down.src, down.src_key, down.port, s.id, s.key, s.at, s.alarm from down, lateral (
+		const step, state = "id, key, at, alarm", "src, src_key, port, id, key, at, alarm"
+		// facing is the open alarm about a port that component x is plugged into.
+		facing := func(x string) string {
+			return `
+			select p.id, p.key, p.at, a.id as alarm from (
+				select d.provider_component_id as id, b.event as key, d.provider_port as at from back b
+				join connection_edge d on d.dependent_component_id = ` + x + `.id and d.protocol = any(b.protocols) and d.provider_port <> ''
+				where b.related = ` + x + `.key offset 0) p
+				join named_rule k on k.key = p.key
+				cross join ` + openPortAlarmSQL
+		}
+		metPort = `exists (select 1 from further)`
+		walk = along("along") + `, beyond(` + state + `) as (
+		select * from ` + fewRowsSQL(state, `select x.src, x.src_key, x.port, s.* from along x, lateral (`+facing("x")+` offset 0) s`) + `
+		union
+		select x.src, x.src_key, x.port, s.* from beyond x, lateral ` + fewRowsSQL(step, `
 			select d.dependent_component_id as id, c.causes as key, '' as at, null::uuid as alarm from cause c
-				join connection_edge d on d.provider_component_id = down.id and d.protocol = any(c.protocols)
-				where c.key = down.key and (not c.on_port or down.at = '')
+				join connection_edge d on d.provider_component_id = x.id and d.protocol = any(c.protocols)
+				where c.key = x.key and (not c.on_port or x.at = '')
 			union all
 			select d.dependent_component_id, c.causes, '', null from cause c
-				join connection_edge d on d.provider_component_id = down.id and d.protocol = any(c.protocols) and d.provider_port = down.at
-				where c.key = down.key and c.on_port and down.at <> ''
-			union all
-			select a.component_id, b.event, d.provider_port, a.id from back b
-				join connection_edge d on d.dependent_component_id = down.id and d.protocol = any(b.protocols) and d.provider_port <> ''
-				join named_rule k on k.key = b.event
-				join alarm a on a.component_id = d.provider_component_id and a.dedup_key = 'rule:' || k.id || ':' || d.provider_port and a.cleared_at is null
-				where b.related = down.key
-		) s`
+				join connection_edge d on d.provider_component_id = x.id and d.protocol = any(c.protocols) and d.provider_port = x.at
+				where c.key = x.key and c.on_port and x.at <> ''
+			union all`+facing("x")) + ` s
+	), further as (
+		select * from ` + fewRowsSQL(state, `select * from beyond`) + `
+	), down as (
+		select * from along union all select * from further
+	)`
 		adoptPort = `
 		union
-		select a.id, a.component_id, x.key, x.at from down x join alarm a on a.id = x.alarm left join alarm r on r.id = a.root_alarm_id
-		where true` + movable
+		select a.id, a.component_id, x.key, x.at from further x
+		cross join lateral (select * from alarm a where a.id = x.alarm offset 0) a
+		left join lateral (select * from alarm r where r.id = a.root_alarm_id offset 0) r on true
+		where x.alarm is not null` + movable()
 		abovePort = ` union select d.dependent_component_id, b.related from expl p join back b on b.event = p.key
 			join connection_edge d on d.provider_component_id = p.src and d.protocol = any(b.protocols) and d.provider_port = p.port`
 		onPort = `
@@ -301,10 +348,7 @@ func roundInputsSQL(rules []correlate.Rule) string {
 		select distinct m.component_id as src, m.key, m.port from mine m
 		where $2 and (exists (select 1 from cause c where c.key = m.key and (c.effect = '' or c.effect = m.effect) and (not c.on_port or m.port <> ''))
 			or exists (select 1 from back b where b.related = m.key))
-	), down(src, src_key, port, id, key, at, alarm) as (
-		select src, key, port, src, key, port, null::uuid from expl
-		union` + down + `
-	), above(id, key) as (
+	), ` + walk + `, above(id, key) as (
 		select id, key from (select src as id, key from expl` + abovePort + `) s
 		union
 		select d.provider_component_id, c.key from above join cause c on c.causes = above.key
@@ -317,7 +361,7 @@ func roundInputsSQL(rules []correlate.Rule) string {
 		select a.id, a.component_id, k.key, '' as at from down x
 		join alarm a on a.component_id = x.id join named_rule k on k.id = a.raised_by_rule_id and k.key = x.key
 		left join alarm r on r.id = a.root_alarm_id
-		where x.id <> x.src and x.alarm is null` + movable + adoptPort + `
+		where x.id <> x.src and x.alarm is null` + movable() + adoptPort + `
 	), up(id, key) as (
 		select component_id, key from (select component_id, key from mine union select component_id, key from adopt` + onPort + `) s
 		union
@@ -407,7 +451,8 @@ func (p *PG) readRound(ctx context.Context, tx pgx.Tx, raised []string, adopt bo
 	if test := p.correlationWait.Load(); test > 0 && wait > 0 {
 		wait = time.Duration(test)
 	}
-	begin, end := `savepoint correlation`, `release savepoint correlation`
+	// jit off as noJIT says why, sent with the savepoint so it costs no trip.
+	begin, end := `savepoint correlation; set local jit = off`, `release savepoint correlation`
 	if wait > 0 {
 		begin += fmt.Sprintf(`; select set_config('omniglass.statement_timeout', current_setting('statement_timeout'), true); set local statement_timeout = %d`, wait.Milliseconds())
 		end = `select set_config('statement_timeout', current_setting('omniglass.statement_timeout'), true); ` + end
@@ -978,6 +1023,14 @@ func (p *PG) recheckBelow(ctx context.Context, tx pgx.Tx, marked []string) error
 	return moveRoots(ctx, tx, round, correlate.Recheck(round))
 }
 
+// markedPortSQL is the open alarms about the ports component x is plugged into.
+const markedPortSQL = `
+				select p.id, p.at, a.id as alarm from (
+					select d.provider_component_id as id, d.provider_port as at from connection_edge d
+					where d.dependent_component_id = x.id and d.provider_port <> '' offset 0) p
+					cross join port_rule k
+					cross join ` + openPortAlarmSQL
+
 // recheckSQL is the alarms recheckBelow asks again for the marked components $1:
 // the caused ones on them and below them, and those about a port one of these
 // is plugged into. The walk goes on from such a port, when it has an open alarm,
@@ -987,20 +1040,24 @@ func (p *PG) recheckBelow(ctx context.Context, tx pgx.Tx, marked []string) error
 // the values a port reports about itself, and $3 every protocol.
 var recheckSQL = `with recursive port_rule(id) as materialized (
 			select r.id from component_event_rule r where r.sample_key = any($2::text[])
-		), down(id, at, alarm) as (
-			select unnest($1::uuid[]), '', null::uuid
+		), along(id) as (
+			select unnest($1::uuid[])
 			union
-			select s.id, s.at, s.alarm from down, lateral (
+			select d.dependent_component_id from along x join connection_edge d on d.provider_component_id = x.id
+		), beyond(id, at, alarm) as (
+			select * from ` + fewRowsSQL("id, at, alarm", `select s.* from along x, lateral (`+markedPortSQL+` offset 0) s`) + `
+			union
+			select s.* from beyond x, lateral ` + fewRowsSQL("id, at, alarm", `
 				select d.dependent_component_id as id, '' as at, null::uuid as alarm from connection_edge d
-					where d.provider_component_id = down.id and down.at = ''
+					where d.provider_component_id = x.id and x.at = ''
 				union all
 				select d.dependent_component_id, '', null from connection_edge d
-					where d.provider_component_id = down.id and d.protocol = any($3::text[]) and d.provider_port = down.at and down.at <> ''
-				union all
-				select a.component_id, d.provider_port, a.id from connection_edge d cross join port_rule k
-					join alarm a on a.component_id = d.provider_component_id and a.dedup_key = 'rule:' || k.id || ':' || d.provider_port and a.cleared_at is null
-					where d.dependent_component_id = down.id and d.provider_port <> '' and down.at = ''
-			) s
+					where d.provider_component_id = x.id and d.protocol = any($3::text[]) and d.provider_port = x.at and x.at <> ''
+				union all`+markedPortSQL+` where x.at = ''`) + ` s
+		), down(id, at, alarm) as (
+			select id, '', null::uuid from along
+			union all
+			select * from ` + fewRowsSQL("id, at, alarm", `select * from beyond`) + `
 		), met(id) as materialized (
 			select a.id from alarm a where a.component_id in (select id from down where at = '') and a.cleared_at is null and a.promoted_at is null
 		)

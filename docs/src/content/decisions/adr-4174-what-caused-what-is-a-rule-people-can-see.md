@@ -26,6 +26,8 @@ refs: [4174, 2895, 3737, 3752, 3869, 4196, 3635, 3638, 4166, 4197, 4198]
      out, and so is anything a rule found there.
   5. **A key that nothing reads yet is refused, by name.** These are `when`, `event_type`, `caused`, the side
      `downstream`, and `cause: false`. Taken and ignored, one would link alarms its writer meant to keep apart.
+     **Amended (#4166):** `caused` and the side `downstream` are read now, together
+     ([ADR-4166](/developer/architecture/decisions/adr-4166/)).
   6. **When a rule cannot be asked, there is no link.** An error or a read that takes too long leaves the
      alarm on its own, and people are told. An alarm must never be lost because a rule was slow.
   7. **The rest stays in code:** walking from one component to the next, passing through one that has no alarm,
@@ -35,6 +37,8 @@ refs: [4174, 2895, 3737, 3752, 3869, 4196, 3635, 3638, 4166, 4197, 4198]
      distance, one that opened more than five minutes before the other wins. Closer than that, their order is only
      the order they were noticed in, so a component that stopped answering wins over a port, and then the
      component's own id decides. In a real loop of dependencies, the alarm that opened first stays the root.
+     **Amended (#4166):** what a dark port is under never hangs on the order
+     ([ADR-4166](/developer/architecture/decisions/adr-4166/)).
 - **How it is read:** a server keeps the rules that are on in memory, already made into the one statement that
   reads a round's alarms. That statement also reads a number that goes up with every write to the rules.
   When the number is not the one the server holds, it reads the rules again. So a change counts from the next

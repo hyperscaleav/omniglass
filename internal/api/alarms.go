@@ -206,16 +206,16 @@ type alarmCauseBody struct {
 	Rule           string                 `json:"rule,omitempty" doc:"The correlation rule that linked the two alarms, by name; absent once that rule is deleted"`
 	RuleLabel      string                 `json:"rule_label,omitempty" doc:"That rule's label"`
 	RuleID         string                 `json:"rule_id,omitempty" doc:"That rule's uuid"`
-	Relationship   *alarmRelationshipBody `json:"relationship,omitempty" doc:"The relationship it went through, from this alarm's component to the one it depends on there: the cause's own component, or one on the way to it that has no alarm. Absent when the caller may not read that component (component:read)"`
+	Relationship   *alarmRelationshipBody `json:"relationship,omitempty" doc:"The relationship it went through, from this alarm's component to the one at its other end: the cause's own component, or one on the way to it that has no alarm. For a rule on side downstream, that is the component plugged into this alarm's port. Absent when the caller may not read that component (component:read)"`
 }
 
-// alarmRelationshipBody is a relationship from an alarm's component to one it
-// depends on, as a correlation rule reads it.
+// alarmRelationshipBody is a relationship from an alarm's component to the one
+// at its other end, as a correlation rule reads it.
 type alarmRelationshipBody struct {
 	NameRef
-	ID       string `json:"id" doc:"The upstream component's uuid"`
+	ID       string `json:"id" doc:"The uuid of the component at the other end"`
 	Protocol string `json:"protocol" doc:"What the connection between them carries, a protocol of the connection catalog"`
-	Port     string `json:"port,omitempty" doc:"The port of the upstream component the connection comes from; absent when it is not known"`
+	Port     string `json:"port,omitempty" doc:"The port the connection comes from, on the component depended on; absent when it is not known"`
 }
 
 func causeBodyOf(a *storage.Alarm) *alarmCauseBody {

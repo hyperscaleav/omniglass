@@ -60,7 +60,7 @@ func TestAnAlarmSaysWhyItIsGroupedOrNotOverHTTP(t *testing.T) {
 			t.Errorf("upstream-down looked along %+v, want ac_power from pdu-1's 3", r.Relationship)
 		}
 	}
-	if want := map[string]string{"upstream-down": "related_event", "switch-port-down": "relationship", "source-down": "event"}; alone.Caused || alone.Cause != nil || !maps.Equal(said, want) {
+	if want := map[string]string{"connected-component-down": "event", "upstream-down": "related_event", "switch-port-down": "relationship", "source-down": "event"}; alone.Caused || alone.Cause != nil || !maps.Equal(said, want) {
 		t.Errorf("an alarm that stands alone says %+v, want %v", alone, want)
 	}
 	hidden := func(raw string, names bool) {
@@ -119,8 +119,8 @@ func TestCorrelationRulesOverHTTP(t *testing.T) {
 	}{
 		"when":            {map[string]any{"when": "related.up"}, "when is not read yet"},
 		"event_type":      {map[string]any{"event": map[string]any{"event_type": "rule-fired"}}, "event_type is not read yet"},
-		"caused":          {map[string]any{"related_event": map[string]any{"sample_key": "endpoint-reachable", "caused": true}}, "caused is not read yet"},
-		"downstream":      {map[string]any{"relationship": map[string]any{"side": "downstream", "protocols": []string{"network"}}}, "side downstream is not read yet"},
+		"caused":          {map[string]any{"related_event": map[string]any{"sample_key": "endpoint-reachable", "caused": true}}, "caused is read with side downstream alone"},
+		"downstream":      {map[string]any{"relationship": map[string]any{"side": "downstream", "protocols": []string{"network"}, "same_port": true}}, "side downstream needs caused true"},
 		"not a cause":     {map[string]any{"cause": false}, "set it to true"},
 		"an old protocol": {map[string]any{"relationship": map[string]any{"side": "upstream", "protocols": []string{"path"}}}, "is not one a connection carries"},
 		"a bad limit":     {map[string]any{"time_limit": "soon"}, "is not a duration"},
@@ -152,6 +152,21 @@ func TestCorrelationRulesOverHTTP(t *testing.T) {
 	f.c.do(f.owner, http.MethodPatch, rules+"/builtin/upstream-down", map[string]any{"time_limit": "1h"}, http.StatusConflict)
 	f.c.do(f.owner, http.MethodDelete, rules+"/builtin/upstream-down", nil, http.StatusConflict)
 	f.c.do(f.owner, http.MethodGet, rules+"/builtin/no-such-rule", nil, http.StatusNotFound)
+	var port struct {
+		Related struct {
+			Caused bool `json:"caused"`
+		} `json:"related_event"`
+		Relationship struct {
+			Side     string `json:"side"`
+			SamePort bool   `json:"same_port"`
+		} `json:"relationship"`
+	}
+	if err := json.Unmarshal(f.c.do(viewer, http.MethodGet, rules+"/builtin/connected-component-down", nil, http.StatusOK), &port); err != nil {
+		t.Fatal(err)
+	}
+	if !port.Related.Caused || port.Relationship.Side != "downstream" || !port.Relationship.SamePort {
+		t.Errorf("connected-component-down = %+v, want caused, downstream, the same port", port)
+	}
 	var list struct {
 		Rules []struct {
 			Name     string `json:"name"`
@@ -166,7 +181,7 @@ func TestCorrelationRulesOverHTTP(t *testing.T) {
 	for _, r := range list.Rules {
 		on[r.Name] = r.Enabled
 	}
-	if want := map[string]bool{"not-a-shipped-rule": true, "source-down": true, "switch-port-down": true, "upstream-down": false}; !maps.Equal(on, want) {
+	if want := map[string]bool{"connected-component-down": true, "not-a-shipped-rule": true, "source-down": true, "switch-port-down": true, "upstream-down": false}; !maps.Equal(on, want) {
 		t.Errorf("rules on = %v, want %v", on, want)
 	}
 	f.c.do(f.owner, http.MethodDelete, rules+"/local/not-a-shipped-rule", nil, http.StatusNoContent)
