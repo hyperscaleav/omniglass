@@ -31,4 +31,6 @@ refs: [4167, 2875, 3634, 3752, 3889, 4036, 4165]
   - Keeping the old routes for a release. There is no production install, and they would keep a second set of words.
   - Calling it a move when a component shows up on another switch. A device can have a link to two switches, so it gets a
     second connection, and a person ends the old one.
+  - Ending what another component has on the port. The camera may be gone from port 2, or it may sit behind the same small
+    switch as the panel now seen there. The tables cannot always say, so a person ends the old one.
 - **Amends:** [ADR-2875](/developer/architecture/decisions/adr-2875/) decision 3.

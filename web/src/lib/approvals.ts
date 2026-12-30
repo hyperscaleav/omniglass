@@ -1,6 +1,7 @@
 import { query } from "@solidjs/router";
 import { api } from "../api/client";
 import type { ApprovalBody, ApprovalResultBody, ProposalEvidenceBody, ProposedConnBody } from "../api/api.gen";
+import { joinedBy, joinedWords } from "./joined";
 
 // The approvals inbox (#3761): every change pending an approver, from
 // every source, in one list. Each item has a kind, a subject (what it is
@@ -167,3 +168,10 @@ export function resultWords(results: ApprovalResult[], done: "approved" | "rejec
   }
   return { done: n, refused: [...reasons].map(([why, k]) => (k > 1 ? `${k} items: ${why}` : why)) };
 }
+
+// endsWords says which connection approving a proposed one ends, read from the switch.
+export const endsWords = (e: { kind: string; upstream_port?: string }): string => `Ends: ${joinedWords(joinedBy(e.kind, "down", e.upstream_port))}`;
+
+// ALSO_PROPOSED opens the note that names the other components proposed for the one
+// device a switch sees on a port.
+export const ALSO_PROPOSED = "One device on this port, also proposed";

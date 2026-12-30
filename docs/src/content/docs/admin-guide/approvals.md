@@ -44,7 +44,8 @@ The rest come from a [switch's own tables](/concepts/fleet/core-entities/#propos
   the component, and the entries that say so, such as "LLDP neighbor cam-1". An entry that names another port
   says which. Approving connects the two.
   - **When it is a move**, the row says which connection approving ends, such as "Ends: connected to, on port ge2". The
-    old one ends and the new one is made at the same moment.
+    old one ends and the new one is made at the same moment. A connection another component has on the same port stays,
+    since a port can lead to several. If that component is gone, end its connection on its **Relationships** tab.
   - **When the switch sees one device on a port and two components are proposed there**, each row names the other: "One
     device on this port, also proposed: Touch Panel". At most one is right. Approve that one and reject the other.
 

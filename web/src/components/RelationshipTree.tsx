@@ -13,7 +13,7 @@ import Menu from "./ui/Menu";
 import Tooltip from "./ui/Tooltip";
 import Truncate from "./ui/Truncate";
 import { ChevronDown, CircleCheck, Info } from "./icons";
-import { KIND_HINTS, evidenceWords } from "../lib/approvals";
+import { ALSO_PROPOSED, KIND_HINTS, endsWords, evidenceWords } from "../lib/approvals";
 import type { Decisions } from "../lib/decisions";
 import { entityLabel } from "../lib/entities";
 import { fmtCount, rel } from "../lib/format";
@@ -398,6 +398,8 @@ export function statusFacts(r: ShownRow, now: number): string[] {
     a && (KIND_HINTS[a.kind] ?? ""),
     a?.matched_on?.field && `${a.matched_on.field} ${a.matched_on.value}${on ? `, on ${on}` : ""}`,
     ...(a?.connection?.evidence ?? []).map((e) => { const w = evidenceWords(e); return `${w.source}: ${w.words}`; }),
+    ...(a?.connection?.ends ?? []).map(endsWords),
+    a?.connection?.also_proposed?.length && `${ALSO_PROPOSED}: ${a.connection.also_proposed.map(entityLabel).join(", ")}`,
     m?.matched_on.field && [`${m.matched_on.field} ${m.matched_on.value}`.trim(), m.rejected ? "rejected" : matchOutcome(m)].filter(Boolean).join(": "),
     since && `Pending since ${rel(since, now)}`,
   ].filter((x): x is string => !!x);

@@ -432,7 +432,7 @@ omniglass approval approve --items '[{"id": "<id>"}]'
 omniglass approval reject --ids <id>
 ```
 
-<SchemaTable table="connection_proposal" notes={{ from_component_id: 'The switch it is plugged into', from_port: "The switch's port", to_component_id: 'The component that is plugged in', source: 'What proposed it: switch-tables', evidence: 'The table entries behind it, each with the port it names', port_neighbors: 'How many devices the switch sees on the port; empty when its LLDP table names none', state: 'pending, approved or rejected' }} />
+<SchemaTable table="connection_proposal" notes={{ from_component_id: 'The switch it is plugged into', from_port: "The switch's port", to_component_id: 'The component that is plugged in', source: 'What proposed it: switch-tables', evidence: 'The table entries behind it, each with the port it names', port_neighbors: 'How many devices the switch\'s LLDP table names on the port, 0 when it names none; empty until a pass has counted them', state: 'pending, approved or rejected' }} />
 
 ## Ownership: the exclusive-arc
 

@@ -496,6 +496,16 @@ describe("the connections on a Relationships tab", () => {
     expect(screen.queryByRole("button", { name: /^(Approve|Reject)$/ })).toBeNull();
   });
 
+  // Rows are picked and approved from the list too, with no panel open.
+  it("says on the row's status what a move ends and what else is proposed on the port", async () => {
+    const q = await mount({
+      approvals: [pendingOn({}, { ends: [{ relationship_id: uuidFor("old"), kind: "network-link", upstream_port: "ge7" }], also_proposed: [{ kind: "component", id: PANEL, name: "panel-1", label: "Touch panel" }] })],
+    });
+    const tip = await tipOf(cell(rows(q)[0]!, "Status").querySelector(".badge")!);
+    expect(tip).toContain("Ends: connected to, on port ge7");
+    expect(tip).toContain("One device on this port, also proposed: Touch panel");
+  });
+
   it("approves one from the list, and the connection takes its place", async () => {
     const made = conn("switch-1", "bar-a", "network-link", "ge1", { port_state: "up" });
     const q = await mount({
