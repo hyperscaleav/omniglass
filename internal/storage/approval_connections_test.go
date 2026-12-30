@@ -404,3 +404,20 @@ func TestARacingApprovalAndCreateOfOneConnectionNeverDeadlock(t *testing.T) {
 		}
 	}
 }
+
+// A connection that would close a loop is refused, and stays pending: nothing
+// half made is left.
+func TestApprovingAConnectionThatClosesALoopIsRefusedAndStaysPending(t *testing.T) {
+	t.Parallel()
+	r := newSwitchRig(t)
+	if _, err := storagetest.Connect(t.Context(), r.gw, r.actor, "sw-r", storagetest.Link{Upstream: "cam-r", Kind: connection.KindNetworkLink, Port: "1"}, scope.Set{All: true}); err != nil {
+		t.Fatal(err)
+	}
+	r.neighbors(t, map[string]string{"1": "bar-r", "2": "cam-r"})
+	r.discover(t)
+	res := r.decide(t, true, allApprovalScopes(), r.itemOf(t, "cam-r"), r.itemOf(t, "bar-r"))
+	if !errors.Is(res[0].Err, storage.ErrConnectionLoop) || res[1].Err != nil {
+		t.Fatalf("the loop = %v and the other = %v, want the loop refused and the other done", res[0].Err, res[1].Err)
+	}
+	same(t, "pending", proposed(r.pending(t, allApprovalScopes())), "cam-r@ge2")
+}
