@@ -181,6 +181,17 @@ describe("the component leaf", () => {
     expect(screen.getByTestId("component-detail")).toBeTruthy();
   });
 
+  it("says once that the server is down (#4398)", async () => {
+    const { server } = await mount();
+    const down = () => reply({ title: "Internal Server Error", status: 500, detail: "the database is down" }, 500);
+    server.set("/components", down);
+    server.set("/views/fleet", down);
+    await revalidated();
+    await server.settle();
+    expect(screen.getAllByText(/the database is down/)).toHaveLength(1);
+    expect(screen.getByTestId("component-detail")).toBeTruthy();
+  });
+
   it("offers a Timeline view with the time range and the overlay", async () => {
     await mount(`/web/components/${uuidFor("cf-c-bar")}?tab=timeline`);
     expect(screen.getByRole("tab", { name: "Timeline" })).toBeTruthy();

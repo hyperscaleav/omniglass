@@ -4,7 +4,7 @@ import { query, useLocation } from "@solidjs/router";
 import Systems from "./Systems";
 import { withTopBar } from "../lib/testheader";
 import { type FleetView } from "../lib/fleet";
-import { type FleetHealth } from "../lib/health";
+import { systemHealthKeys, type FleetHealth } from "../lib/health";
 import { type Me } from "../lib/auth";
 import { SYSTEM_PAGE_READS } from "../lib/system_page_reads.gen";
 import { uuidFor } from "../lib/testids";
@@ -236,6 +236,18 @@ const openAlarm = async (box: HTMLElement, message: string) => {
 };
 
 describe("the system zoom", () => {
+  it("says once that the server is down, and keeps the page (#4398)", async () => {
+    const { server } = await mount();
+    const down = () => reply({ title: "Internal Server Error", status: 500, detail: "the database is down" }, 500);
+    server.set("/views/fleet", down);
+    server.set("/systems/{name}/health", down);
+    await revalidated();
+    await Promise.all(systemHealthKeys(SYS).map((k) => revalidated(k)));
+    await server.settle();
+    expect(screen.getAllByText(/the database is down/)).toHaveLength(1);
+    expect(screen.getByTestId("system-detail")).toBeTruthy();
+  });
+
   // #790 reshaped the body to components-first; the behaviors the retired
   // one-card-per-slot tests pinned live on in the group and card forms below.
   it("arithmetic renders only where a slot earned a group; the 1:1 case carries none", async () => {

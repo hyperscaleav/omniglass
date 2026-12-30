@@ -74,8 +74,8 @@ export default function ComponentLeaf() {
   );
   const missing = () => !!(view.data && components.data) && !component() && !ambiguous();
   // With the component on screen, its own body reports a failed components
-  // read, so the page does not say it twice (#4398).
-  const failure = () => view.error ?? (component() ? undefined : components.error);
+  // read, so the page says nothing more: one banner for one outage (#4398).
+  const failure = () => (component() && components.error ? undefined : (view.error ?? components.error));
 
   return (
     <BladesContext value={blades}>

@@ -343,7 +343,8 @@ export default function OutlineWorkspace(props: { rootId?: string; cards?: boole
   const content = () => (
     <>
         <Show when={!view.isPending} fallback={<div class="skeleton h-64 w-full" />}>
-          <Show when={view.error}>
+          {/* Inside a location's page or blade, its own body says it. */}
+          <Show when={!props.rootId && view.error}>
             <div role="alert" class="alert alert-error alert-soft text-sm">
               <span class="flex-1">{describeError(view.error)}</span>
               <Button reads size="xs" loading={view.isFetching} onClick={() => void view.refetch()}>Retry</Button>
