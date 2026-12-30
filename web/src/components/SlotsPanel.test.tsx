@@ -482,6 +482,23 @@ describe("SlotsPanel", () => {
       expect(r.queryByLabelText("Save spare-panel")).toBeNull();
     });
 
+    it("says nothing when the person withdraws the slot they are editing", async () => {
+      answerConfirms(true);
+      let now = [slots[2]];
+      const r = await mount({
+        routes: {
+          "/systems/{name}/slots": () => ({ system: "boardroom", slots: now }),
+          "DELETE /systems/{name}/slots/{slot}": () => ((now = []), reply(null, 204)),
+        },
+      });
+      fireEvent.click(r.getByLabelText("Edit spare-panel"));
+      fireEvent.input(r.getByLabelText("Name for spare-panel"), { target: { value: "Mine" } });
+      fireEvent.click(r.getByLabelText("Withdraw spare-panel"));
+      await waitFor(() => expect(r.queryByLabelText("Withdraw spare-panel")).toBeNull());
+      await r.server.settle();
+      expect(r.queryByRole("alert")).toBeNull();
+    });
+
     it("withdraws an ad hoc slot after confirmation with a DELETE", async () => {
       answerConfirms(true);
       const { getByLabelText, server } = await mount();

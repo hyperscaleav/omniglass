@@ -576,4 +576,22 @@ describe("ContractEditor closes a line that is gone", () => {
     await waitFor(() => expect(r.getByLabelText("Edit display_count")).toBeTruthy());
     expect(r.queryByLabelText("Save display_count")).toBeNull();
   });
+
+  it("says nothing when the person withdraws the line they are editing", async () => {
+    answerConfirms(true);
+    let now: ClassifierProperty[] = contract;
+    const r = await mount("standard", {
+      over: {
+        [LIST]: () => ({ properties: now }),
+        [DEL]: () => ((now = without), reply(null, 204)),
+      },
+    });
+    fireEvent.click(r.getByLabelText("Edit display_count"));
+    fireEvent.input(r.getByLabelText("Default for display_count"), { target: { value: "9" } });
+    fireEvent.click(r.getByLabelText("Withdraw display_count"));
+    await waitFor(() => expect(r.queryByText("display_count")).toBeNull());
+    await r.server.settle();
+    expect(r.queryByRole("alert")).toBeNull();
+  });
 });
+

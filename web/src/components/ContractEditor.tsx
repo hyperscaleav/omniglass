@@ -409,8 +409,10 @@ export default function ContractEditor(props: {
     setErr(null);
     try {
       await lane().del(props.classifier, parentRef(), r.ref);
-      await revalidated(key());
+      // Closed before the re-read, so the person's own withdraw is not reported
+      // back to them as the line having been removed.
       if (editing() === r.key) setEditing(null);
+      await revalidated(key());
     } catch (e) {
       setErr(describeError(e));
     } finally {

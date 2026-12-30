@@ -618,4 +618,21 @@ describe("SlotEditor closes a row that is gone", () => {
     await waitFor(() => expect(r.queryByText("table-mic")).toBeNull());
     expect(r.queryByRole("alert")).toBeNull();
   });
+
+  it("says nothing when the person withdraws the slot they are editing", async () => {
+    answerConfirms(true);
+    let now = declared;
+    const r = await mount({
+      routes: {
+        "/standards/{namespace}/{id}/slots": () => ({ slots: now }),
+        [`DELETE ${SLOT}`]: () => ((now = [declared[1]]), reply(null, 204)),
+      },
+    });
+    fireEvent.click(r.getByLabelText("Edit table-mic"));
+    fireEvent.input(r.getByLabelText("Name for table-mic"), { target: { value: "Mine" } });
+    fireEvent.click(r.getByLabelText("Withdraw table-mic"));
+    await waitFor(() => expect(r.queryByText("table-mic")).toBeNull());
+    await r.server.settle();
+    expect(r.queryByRole("alert")).toBeNull();
+  });
 });

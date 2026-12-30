@@ -285,7 +285,11 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
   };
   const withdraw = async (slot: string) => {
     if (!(await confirmAction({ title: `Withdraw "${slot}" from this system?`, body: "Everything assigned to it is unassigned.", confirmLabel: "Withdraw slot", tone: "danger" }))) return;
-    return run(slot, () => deleteSystemSlot(props.system, slot));
+    return run(slot, async () => {
+      await deleteSystemSlot(props.system, slot);
+      // Closed before the re-read (see ContractEditor's withdraw).
+      if (editingSlot() === slot) setEditingSlot(null);
+    });
   };
 
   const assign = (slot: string) => {
