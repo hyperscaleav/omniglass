@@ -15,21 +15,39 @@ const same = (a: PathStep[], b: PathStep[]): boolean => {
   return x.id && y.id ? x.id === y.id : pathText(a) === pathText(b);
 };
 
-// The shortest end of a path that no thing with the same name elsewhere also ends with.
-const told = (at: PathStep[], others: PathStep[][]): string => {
-  const end = (p: PathStep[], n: number) => pathText(p.slice(-n));
-  let n = 1;
-  while (n < at.length && others.some((o) => end(o, n) === end(at, n))) n++;
-  return end(at, n);
-};
+// The paths of the things with one label, worked out once however many rows ask: each
+// whole path, and how many of them end each way.
+export type Namesakes = { whole: ReadonlySet<string>; ends: ReadonlyMap<string, number> };
 
-// alike is the name a row adds when another thing reads the same, label and path. namesakes
-// are the paths of other things with this label. A thing named for its location says it
-// once, by its name, unless a namesake is somewhere else.
-export function nearestOf(at: PathStep[], here: PathStep[], label: string, alike = "", namesakes: PathStep[][] = []): Nearest | undefined {
-  const others = namesakes.filter((o) => o.length > 0 && pathText(o) !== pathText(at));
-  const near = same(at, here) || !at.length ? "" : told(at, others);
-  const name = near === label && !others.length ? "" : near;
+export function namesakesOf(paths: PathStep[][]): Namesakes {
+  const whole = new Set<string>();
+  const ends = new Map<string, number>();
+  for (const p of paths) {
+    const text = pathText(p);
+    if (!p.length || whole.has(text)) continue;
+    whole.add(text);
+    for (let n = 1; n <= p.length; n++) {
+      const end = pathText(p.slice(-n));
+      ends.set(end, (ends.get(end) ?? 0) + 1);
+    }
+  }
+  return { whole, ends };
+}
+
+// alike is the name a row adds when another thing reads the same, label and path. A thing
+// named for its location says it once, by its name, unless a namesake is somewhere else,
+// and then it says the shortest end of its path that no namesake elsewhere also has.
+export function nearestOf(at: PathStep[], here: PathStep[], label: string, alike = "", namesakes?: Namesakes): Nearest | undefined {
+  // Its own path may be among them, and is no rival.
+  const own = namesakes?.whole.has(pathText(at)) ? 1 : 0;
+  const rivals = (namesakes?.whole.size ?? 0) > own;
+  let near = "";
+  if (!same(at, here) && at.length) {
+    let n = 1;
+    near = pathText(at.slice(-n));
+    while (rivals && n < at.length && (namesakes!.ends.get(near) ?? 0) > own) near = pathText(at.slice(-++n));
+  }
+  const name = near === label && !rivals ? "" : near;
   if (!name) return alike ? { name: alike, path: alike } : undefined;
   if (!alike) return { name, path: pathText(at) };
   return { name: `${name} (${alike})`, path: `${pathText(at)} (${alike})` };
@@ -46,11 +64,15 @@ export function nearestFinder(view: FleetView | undefined, components: ReadonlyM
   const pathOfThing = (t: { kind: string; id: string }) =>
     t.kind === "system" ? systemPath(view, t.id) : componentPath(view, components.get(t.id), components.get(t.id)?.system_id);
   const here = pathOfThing(page);
-  const byLabel = new Map<string, Map<string, PathStep[]>>();
-  for (const t of listed) byLabel.set(t.label, (byLabel.get(t.label) ?? new Map()).set(t.id, pathOfThing(t)));
+  const paths = new Map<string, PathStep[][]>();
+  for (const t of listed) {
+    const found = paths.get(t.label);
+    if (found) found.push(pathOfThing(t));
+    else paths.set(t.label, [pathOfThing(t)]);
+  }
+  const byLabel = new Map([...paths].map(([label, list]) => [label, namesakesOf(list)]));
   return (thing, label, alike, from) => {
     if (!thing.id) return undefined;
-    const namesakes = [...(byLabel.get(label) ?? [])].filter(([id]) => id !== thing.id).map(([, path]) => path);
-    return nearestOf(pathOfThing(thing), from ? pathOfThing(from) : here, label, alike, namesakes);
+    return nearestOf(pathOfThing(thing), from ? pathOfThing(from) : here, label, alike, byLabel.get(label));
   };
 }

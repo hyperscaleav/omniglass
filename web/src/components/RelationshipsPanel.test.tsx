@@ -440,7 +440,7 @@ describe("RelationshipsPanel", () => {
       const q = await mount({ rels: { relationships: [codec, boardroom, ...others] }, components: components.map((c) => (c.id === CODEC ? inRoom : c)), unmatched: inbox(annex) });
       chip(q, "kind:=component");
       await waitFor(() => expect(things(q)).toHaveLength(1));
-      // A component found on its own says where it is, which its system says in the tree.
+      // A component found on its own, where the page is, shows no location, as in the tree.
       expect(under(row(q, codec))).toBe("");
       expect(q.getByTestId("filter-count").textContent).toBe("1 of 9");
       expect(JSON.parse(new URLSearchParams(window.location.search).get("chips")!)).toEqual([{ key: "kind", op: "eq", values: ["component"] }]);
