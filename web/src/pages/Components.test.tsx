@@ -399,11 +399,8 @@ describe("Components create offers a system only to a user who may bind one", ()
     grants: [],
   };
 
-  // A user holding system:update whose grants reach no system at all. That
-  // is not a corner case: applicableKinds("system") is {"system"} alone and the
-  // cross-tier expansion is unbuilt (#10), so a location-scoped deploy grant
-  // resolves system:update to the empty set while the viewer floor beside it
-  // reads every system in the fleet. Every row comes back readable and none
+  // A user holding system:update whose grants reach none of the systems they
+  // read: a field tech at another location, who reads the whole fleet. Every row comes back readable and none
   // writable, which is what the actions array says.
   const deployMe: Me = {
     user: { id: "u-dep", kind: "person" },

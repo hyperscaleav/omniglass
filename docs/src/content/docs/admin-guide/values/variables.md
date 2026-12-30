@@ -24,13 +24,11 @@ What you see follows your grant, the same way as on [secrets](/admin-guide/value
 | Your grant | You see the variables set on |
 |---|---|
 | Everything | every location, system and component, and the platform |
-| A location | that location and the locations below it |
-| A system | that system and the systems below it |
+| A location | that location, the locations below it, and every system and component there |
+| A system | that system and the components in it |
 | A component | that component and the components below it |
 
-A location grant does not list the variables set on the systems and components placed there, and you
-cannot create one on them. **New variable** still offers those tiers, and saving is refused. To give
-everything at a location one value, set it on the location.
+To give everything at a location one value, set it on the location.
 
 - **New variable** (with `variable:create`) opens a create **drawer**: give it a **name** (lowercase
   letters, digits, and hyphens, no dots and no underscores, unique per owner, and what the cascade
