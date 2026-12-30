@@ -1,0 +1,60 @@
+title: A rule form keeps what is stored
+description: Change a rule's threshold without rewriting when it clears, and save a rule that holds a very small number.
+setup:
+  - post: /event-rules
+    body:
+      name: hot-outlet
+      label: Hot outlet
+      sample_key: temperature
+      fire_criteria: { expr: 'instance == "3" && (value > 90.0)' }
+      clear_criteria: { expr: 'instance == "4" && (value < 60.0)' }
+      fire_event_type: rule-fired
+  - post: /event-rules
+    body:
+      name: faint-signal
+      label: Faint signal
+      sample_key: temperature
+      fire_criteria: { expr: 'value > 0.0000001' }
+      fire_event_type: rule-fired
+steps:
+  - goto: /event-rules
+    caption: This rule fires on one part and clears on another.
+  - click: 'text="Hot outlet"'
+    caption: Open it.
+  - click: { role: button, name: Edit, exact: true }
+    caption: Change only its threshold.
+  - wait: { selector: '[data-testid="clear-about"]', timeout: 10000 }
+    caption: The form says which instance each side is about.
+    hold: 2000
+    poster: true
+  - click: { role: textbox, name: Fire value, exact: true }
+    caption: Edit the threshold, 90.
+  - press: End
+    caption: Go to the end of the number.
+  - press: Backspace
+    caption: Take off the last digit.
+  - type: { target: { role: textbox, name: Fire value, exact: true }, text: '5' }
+    caption: Make it 95.
+  - click: { role: button, name: Save rule }
+    caption: Save.
+  - click: { role: button, name: Show expression }
+    caption: Look at what is stored.
+  - wait: { selector: '[data-testid="rule-clear-expr"]', timeout: 10000 }
+    caption: Fire is now 95. The clear is as it was.
+    hold: 2500
+  - goto: /event-rules
+    caption: Next, a rule with a very small number.
+  - click: 'text="Faint signal"'
+    caption: Open it.
+  - click: { role: button, name: Edit, exact: true }
+    caption: Edit it.
+  - wait: { selector: '[data-testid="fire-lowered"]', timeout: 10000 }
+    caption: The number is written out in full.
+    hold: 2000
+  - type: { target: { role: textbox, name: Label, exact: true }, text: ' again' }
+    caption: Change only the label.
+  - click: { role: button, name: Save rule }
+    caption: Save.
+  - wait: { text: Faint signal again }
+    caption: It saves. Before, the form refused its own number.
+    hold: 2000
