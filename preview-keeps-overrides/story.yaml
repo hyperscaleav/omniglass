@@ -1,0 +1,37 @@
+title: A preview keeps each component's own setting
+description: Change a rule that one display overrides, preview it, save it, and get what the preview said.
+setup:
+  - post: /event-rules
+    body: { name: display-answering, label: Display answering, sample_key: endpoint-reachable, fire_criteria: { expr: 'value == "down"' }, severity: warning, fire_event_type: rule-fired }
+  - post: /event-rules/local/display-answering/bindings
+    body: { component: hq-mr65-1-main-display-1, fire_criteria: { expr: 'value == "down"' } }
+  - post: /event-rules/local/display-answering/bindings
+    body: { component: hq-mr65-2-main-display-1 }
+steps:
+  - goto: /event-rules
+    caption: One rule watches two meeting room displays.
+  - click: 'text=Display answering'
+    caption: The first display has its own setting. It fires only on down.
+  - click: { role: button, name: Edit, exact: true }
+    caption: Change the rule.
+  - click: { role: textbox, name: Fire value, exact: true }
+    caption: Now it should fire when a display reads up.
+  - press: Control+a
+    caption: Take out the old value.
+  - press: Backspace
+    caption: Take out the old value.
+  - type: { target: { role: textbox, name: Fire value, exact: true }, text: up }
+    caption: Type the new one.
+  - click: { role: button, name: Preview, exact: true }
+    caption: Preview before saving.
+  - wait: { text: would not have fired, timeout: 15000 }
+    caption: Only the second display would fire. The first keeps its own setting.
+    poster: true
+  - click: { role: button, name: Save rule }
+    caption: Save.
+  - goto: /event-rules
+    caption: Now check what the saved rule really does.
+  - click: 'text=Display answering'
+    caption: Open it again and wait for the next readings.
+  - wait: { text: Firing (1), timeout: 60000 }
+    caption: Same as the preview. Only the display with no setting of its own fires.
