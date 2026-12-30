@@ -28,13 +28,17 @@ func TestJSONFlagKeepsLargeNumbers(t *testing.T) {
 		`{"a":{"b":9007199254740993}}`:   `{"a":{"b":9007199254740993}}`,
 		`[1,[9007199254740993]]`:         `[1,[9007199254740993]]`,
 		`[1.50,1e3,30]`:                  `[1.5,1000,30]`,
-		"1e400":                          `"1e400"`,
-		"HDMI1":                          `"HDMI1"`,
-		`"30"`:                           `"30"`,
-		"true":                           "true",
-		"false":                          "false",
-		"null":                           "null",
-		"30 31":                          `"30 31"`,
+		// A decimal stays one: written out in full it would be refused.
+		"1e20":                    "1e20",
+		"9007199254740993.0":      "9007199254740993.0",
+		`{"a":[1e20,1e21,-2e18]}`: `{"a":[1e20,1e+21,-2e18]}`,
+		"1e400":                   `"1e400"`,
+		"HDMI1":                   `"HDMI1"`,
+		`"30"`:                    `"30"`,
+		"true":                    "true",
+		"false":                   "false",
+		"null":                    "null",
+		"30 31":                   `"30 31"`,
 	} {
 		root := Root("test")
 		root.SetOut(io.Discard)

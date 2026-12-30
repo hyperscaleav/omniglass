@@ -41,12 +41,14 @@ func TooLarge(n string) bool {
 	return err != nil || v > Limit
 }
 
-// Decode is json.Unmarshal into an any, except that a whole number past Limit
-// stays a json.Number, which marshals digit for digit. Every other number is a
-// float64 as before, and what Unmarshal refuses is refused.
+// Decode is json.Unmarshal into an any, except that a number stays a
+// json.Number, which marshals as it was written, when a float64 would not do: a
+// whole number past Limit, or a decimal (1e20) that would be written back as a
+// whole number past it. Every other number is a float64 as before, and what
+// Unmarshal refuses is refused.
 func Decode(doc []byte) (any, error) {
 	var v any
-	if err := json.Unmarshal(doc, &v); err != nil || !MayHold(doc) {
+	if err := json.Unmarshal(doc, &v); err != nil {
 		return v, err
 	}
 	d := json.NewDecoder(bytes.NewReader(doc))
@@ -57,7 +59,8 @@ func Decode(doc []byte) (any, error) {
 	return narrow(v), nil
 }
 
-// narrow makes every number that is not too large the float64 Unmarshal gives.
+// narrow makes every number that a float64 can stand for the float64 Unmarshal
+// gives.
 func narrow(v any) any {
 	switch t := v.(type) {
 	case json.Number:
@@ -65,6 +68,9 @@ func narrow(v any) any {
 			return t
 		}
 		f, _ := t.Float64() // Unmarshal already read it
+		if out, _ := json.Marshal(f); TooLarge(string(out)) {
+			return t
+		}
 		return f
 	case map[string]any:
 		for k, e := range t {
