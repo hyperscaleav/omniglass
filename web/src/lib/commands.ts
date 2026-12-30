@@ -168,7 +168,7 @@ export function phaseHint(c: Command, wait?: string): string {
       return `Waiting in the queue for ${outpost} to take it.`;
     case "delivered":
       if (c.settle_mode === "none") return `${outpost[0].toUpperCase()}${outpost.slice(1)} has it. Its report of carrying it out settles it, or fails it if it could not.`;
-      return `${outpost[0].toUpperCase()}${outpost.slice(1)} has it. Its reply decides nothing here: the next observation of ${target} does.`;
+      return `${outpost[0].toUpperCase()}${outpost.slice(1)} has it. Its reply decides nothing here: the next observation of ${target} taken after it runs does.`;
     case "awaiting-reply":
       return `${outpost[0].toUpperCase()}${outpost.slice(1)} sent it to the component; the component's reply settles it.`;
     case "awaiting-observation":
