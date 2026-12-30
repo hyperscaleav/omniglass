@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { metricBuckets, metricBucketsQuery, metricSeriesRange, metricSeriesRefresh, propertyBuckets, REFRESH_OVERLAP_MS } from "./series";
+import { marked } from "../testing/server";
 
 // The bucketed reads' request shape (#1485): a bucket is one instance, so the
 // instance travels when the caller names one, the empty string included (the
 // owner-level series), and is left off when it does not.
 function jsonResponse(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  return new Response(JSON.stringify(status < 300 ? marked(body) : body), { status, headers: { "Content-Type": "application/json" } });
 }
 
 describe("bucketed series reads", () => {

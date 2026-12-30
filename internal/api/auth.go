@@ -2,12 +2,12 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -393,9 +393,15 @@ func (a *authenticator) refuseEndedImpersonation(ctx huma.Context) {
 		Type: impersonationEndedType, Title: "Impersonation ended", Status: http.StatusUnauthorized,
 		Detail: "This View as or Act as session has ended.",
 	}
+	// Through the API's transformers, which add the $schema mark: without it
+	// the console takes this for a lost answer (#4398).
+	marked, err := a.api.Transform(ctx, strconv.Itoa(http.StatusUnauthorized), body)
+	if err != nil {
+		marked = body
+	}
 	ctx.SetHeader("Content-Type", "application/problem+json")
 	ctx.SetStatus(http.StatusUnauthorized)
-	_ = json.NewEncoder(ctx.BodyWriter()).Encode(body)
+	_ = a.api.Marshal(ctx.BodyWriter(), "application/json", marked)
 }
 
 // guestAdmits reports whether a guest-only user (#3226), or a view-as

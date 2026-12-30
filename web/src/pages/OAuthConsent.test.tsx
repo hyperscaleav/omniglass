@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, screen, waitFor, cleanup } from "../testing/render";
 import OAuthConsent from "./OAuthConsent";
 import { consentRequest, redirectHost } from "../lib/oauth";
+import { marked, reply } from "../testing/server";
 
 // The consent page names the client asking to act for the person and the roles
 // they may hand it; the answer (approve with roles, or deny) goes to the server,
@@ -13,7 +14,7 @@ const REQ =
 const CLIENT = { id: "c-1", client_name: "Claude Code", redirect_uris: ["http://127.0.0.1:5173/cb"], roles: ["auditor", "operator"] };
 
 function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  return status >= 400 ? reply(body, status) : new Response(JSON.stringify(status < 300 ? marked(body) : body), { status, headers: { "Content-Type": "application/json" } });
 }
 
 function mount() {

@@ -216,7 +216,7 @@ type planSimComponentInput struct {
 
 type simPlannedEndpointBody struct {
 	Driver    string            `json:"driver,omitempty" doc:"The driver the endpoint would attach; empty for a reachability probe."`
-	Inputs    map[string]string `json:"inputs,omitempty" doc:"The driver's inputs the attach would send; a secret input holds the secret's NAME, never its value."`
+	Inputs    map[string]string `json:"inputs,omitempty" doc:"The driver's inputs the attach would send; a secret input names the platform's secret, never its value."`
 	Transport string            `json:"transport,omitempty" doc:"The transport a reachability probe would speak; empty for a driver attach."`
 	Target    string            `json:"target,omitempty" doc:"The host:port a reachability probe would reach; empty for a driver attach."`
 }

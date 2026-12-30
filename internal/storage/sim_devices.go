@@ -361,7 +361,7 @@ func (p *PG) OutpostSimWebhooks(ctx context.Context, name string) (map[string]Si
 	}
 	out := map[string]SimWebhook{}
 	for _, c := range comps {
-		tok, _, err := p.outpostSecretFields(ctx, WebhookTokenSecret, c)
+		tok, err := p.componentSecretFields(ctx, WebhookTokenSecret, c)
 		if err != nil {
 			continue // the token was deleted: nothing to post to until it is minted again
 		}

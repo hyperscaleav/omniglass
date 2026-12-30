@@ -999,6 +999,12 @@
       "labelled": false
     },
     {
+      "table": "value_lost",
+      "shape": "id only",
+      "reason": "a type an owner lost its last value of with a link (#4369), keyed by owner and type; the evaluators' record, never named",
+      "labelled": false
+    },
+    {
       "table": "variable",
       "shape": "key-bearing",
       "labelled": true

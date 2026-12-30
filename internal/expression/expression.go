@@ -470,14 +470,17 @@ func (f visitFunc) Visit(n *ast.Node) { f(n) }
 // refused expression's tree, which a refine rule reads, is kept by a patch
 // visitor that only records where the root sits (rootRecorder), and Expr's
 // checker annotates those same nodes in place as far as it got
-// (TestRefusedTreeKeepsCheckedTypes).
-func compile(source, authored string, env Env, rs []rule) (*Program, error) {
+// (TestRefusedTreeKeepsCheckedTypes). first are visitors that go before any other.
+func compile(source, authored string, env Env, rs []rule, first ...ast.Visitor) (*Program, error) {
 	compileCount.Add(1)
 	var prog *vm.Program
 	var rec rootRecorder
 	err := guardPass(source, "Expr checker", func(p *pass) error {
-		opts := []expr.Option{
-			expr.Env(reflect.New(env.run).Elem().Interface()),
+		opts := []expr.Option{expr.Env(reflect.New(env.run).Elem().Interface())}
+		for _, v := range first {
+			opts = append(opts, expr.Patch(v))
+		}
+		opts = append(opts,
 			// The recorder goes before the charger: Expr type-checks the tree
 			// before each visitor's walk, and the charger's walk must be the
 			// last before the final check (budget.go), so no visitor may
@@ -490,7 +493,7 @@ func compile(source, authored string, env Env, rs []rule) (*Program, error) {
 			// result (filter(list, p)[0].x) panics in Expr's compiler. Tracked in
 			// #1006; this option comes off when upstream is fixed.
 			expr.Optimize(false),
-		}
+		)
 		for _, name := range env.exprBuiltins() {
 			opts = append(opts, expr.EnableBuiltin(name))
 		}

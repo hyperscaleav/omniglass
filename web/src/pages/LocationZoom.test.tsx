@@ -189,6 +189,17 @@ afterEach(cleanup);
 
 // A location's address opens the location, however many systems it holds (#4154,
 // ADR-4129): a system's address is the one that opens a system.
+describe("a location that could not load again (#4398)", () => {
+  it("says so once, and keeps the page", async () => {
+    const { server } = await mount();
+    server.set("/views/fleet", () => reply({ title: "Internal Server Error", status: 500, detail: "the database is down" }, 500));
+    await revalidated();
+    await server.settle();
+    expect(screen.getAllByText(/the database is down/)).toHaveLength(1);
+    expect(screen.getByTestId("location-detail")).toBeTruthy();
+  });
+});
+
 describe("a location's address opens the location (#4154)", () => {
   const second = { id: uuidFor("lz-s-second"), name: "second", label: "Second", location: uuidFor("lz-room"), health: "healthy", dots: [] };
   const twoSystems = { ...view, systems: [...view.systems!, second] } as unknown as FleetView;

@@ -223,8 +223,8 @@ func TestTrainingSceneLandsTheInventory(t *testing.T) {
 		if e.Driver == nil || *e.Driver != want.driver {
 			t.Errorf("%s: driver %v, want %s", label, e.Driver, want.driver)
 		}
-		if !strings.Contains(string(e.Inputs), want.input) {
-			t.Errorf("%s: inputs %s do not name %s", label, e.Inputs, want.input)
+		if !strings.Contains(string(e.ShownInputs()), want.input) {
+			t.Errorf("%s: inputs %s do not name %s", label, e.ShownInputs(), want.input)
 		}
 		if e.Outpost == nil || *e.Outpost == "" {
 			t.Errorf("%s: placed on no outpost", label)
