@@ -99,7 +99,8 @@ as a system event rule's does on the Event rules page.
 **Preview**, at the foot of the drawer and on a saved rule's blade, computes the draft (or the saved
 rule) now, with the same reduce the server runs, without saving or writing anything: at the point you
 pick under **Preview at** (a product or component, a standard or system), else where it is bound, on
-owners you can read. It answers in the panel every rule kind's preview shares, a row per owner: the
+owners you can read. A [binding](#bind-a-rule) that sets its own reduce keeps it in the preview, as it
+does after you save. It answers in the panel every rule kind's preview shares, a row per owner: the
 value it would write there (**would write**, or **unchanged at** what it holds), the value it holds
 now, and what it found no value of or skipped. A draft the server would refuse to
 save (a cycle with another rule's output, a reduce that does not compile), or to bind where you preview
@@ -248,6 +249,4 @@ instead, on a component or a system rule ([windows and folds](/concepts/rules/ca
 
 ## Limits today
 
-- **A preview with a new reduce skips overrides.** An owner that overrides the reduce still previews
-  yours, and keeps its own after you save. Tracked in [#4467](https://github.com/hyperscaleav/omniglass/issues/4467).
 - **Windowed inputs are written outside the console.** The console form does not show a window, so a windowed input is written from the CLI or the API. Tracked in [#1143](https://github.com/hyperscaleav/omniglass/issues/1143).
