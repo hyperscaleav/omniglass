@@ -2,7 +2,7 @@
 title: "An unchanged value's age follows a signal that it was read again"
 date: 2026-12-30
 status: Accepted
-summary: "A watch may name topics in observed. The server then says, at most once each 30 s a topic, that a value there was read again, with no value and no time, and the page reads its route again. The signal crosses servers on the bus. Chosen over carrying the times, which would need the stream to repeat the read's series choice and redaction."
+summary: "A watch may name topics in observed. The server then says, at most once each 30 s a topic, that a property value there was read again, with no value and no time, and the page reads its route again. The signal crosses servers on the bus. Chosen over carrying the times, which would need the stream to repeat the read's series choice and redaction."
 refs: [4433, 2731, 3091]
 ---
 
@@ -31,6 +31,7 @@ refs: [4433, 2731, 3091]
   on the bus, whether or not anyone follows. Opening a watch that follows a system's checks, and each
   change to that system after, reads its members: 4 statements, 12 rows returned for 12 members,
   the same among 500 or 5,000 other components.
-- **Limits:** A member with no starred value is followed too, so its check can cost one read that
+- **Limits:** Only a property read sends the signal. A metric read again sends none, so where an owner
+  reports only metrics, their ages still grow on a page that does not read on its own schedule. A member with no starred value is followed too, so its check can cost one read that
   moves no age. A component that leaves the caller's scope without a change to the system stays
   followed until the stream ends, at most 15 minutes, as its change notices do; the read refuses it.

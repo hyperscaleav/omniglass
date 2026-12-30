@@ -15776,7 +15776,7 @@ export type WatchViewsParams = {
    */
   topics?: string;
   /**
-   * Which of the component and system topics the stream also says were checked again, comma separated, spelled as in topics. An observed event means a value was read again, changed or not: refetch what shows its age. A system topic also hears its members the caller may read, and names only the system
+   * Which of the component and system topics the stream also says were checked again, comma separated, spelled as in topics. An observed event means a property value was read again, changed or not (a metric read sends none): refetch what shows its age. A system topic also hears its members the caller may read, and names only the system
    * @maxLength 8192
    */
   observed?: string;

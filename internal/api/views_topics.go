@@ -34,8 +34,8 @@ const changeTopicEvery = 250 * time.Millisecond
 // checks its values far more often than a person needs their age moved.
 const observedTopicEvery = 30 * time.Second
 
-// viewObservedEvent says values of an entity were read again (#4433), changed
-// or not. It carries no value and no time: the client reads them on their
+// viewObservedEvent says property values of an entity were read again (#4433),
+// changed or not. It carries no value and no time: the client reads them on their
 // route, which decides what the caller sees.
 type viewObservedEvent struct {
 	Topic string `json:"topic" doc:"The topic as the watch named it, kind:ref"`

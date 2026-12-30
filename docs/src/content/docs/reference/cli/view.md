@@ -485,7 +485,7 @@ Streams the rows that land for every binding, and a changed notice for every top
 |---|---|---|---|
 | `--bindings` | string | (none) | The bindings followed, as a JSON array: each the body of a /views:run binding plus its cursor (the result's cursor it resumes after; unset follows from now). Give bindings, topics, or both |
 | `--duration-seconds` | int | `0` | Ends the stream after this many seconds, for a script or the CLI reading a bounded tail. Unset, or past it, the stream ends at its 900 second lifetime, and the client reconnects from its position |
-| `--observed` | string | (none) | Which of the component and system topics the stream also says were checked again, comma separated, spelled as in topics. An observed event means a value was read again, changed or not: refetch what shows its age. A system topic also hears its members the caller may read, and names only the system |
+| `--observed` | string | (none) | Which of the component and system topics the stream also says were checked again, comma separated, spelled as in topics. An observed event means a property value was read again, changed or not (a metric read sends none): refetch what shows its age. A system topic also hears its members the caller may read, and names only the system |
 | `--topics` | string | (none) | The entities whose changes the stream names, comma separated, each kind:ref (a component or a system by name, uuid or dotted address, or an outpost by name; at most 32). A changed event says one moved: refetch its route. Give bindings, topics, or both |
 | `--topics-cursor` | string | (none) | The position the topics resume after: the last event id the client received. Unset, Last-Event-ID; unset too, the topics follow from now |
 
