@@ -86,20 +86,20 @@ import { createSizeWatch } from "../lib/size_watch";
 // own kind, id and range.
 
 const HEALTH_FILL: Record<string, string> = {
-  healthy: "var(--og-healthy)",
+  healthy: "var(--og-fill-up)",
   incomplete: "var(--og-incomplete)",
-  degraded: "var(--color-warning)",
-  outage: "var(--color-error)",
+  degraded: "var(--og-fill-rejected)",
+  outage: "var(--og-fill-down)",
 };
 const healthFill = (v: string) => HEALTH_FILL[v] ?? "color-mix(in oklch, var(--color-base-content) 20%, transparent)";
 
 const SEVERITY_FILL: Record<string, string> = {
   gray: "color-mix(in oklch, var(--color-base-content) 45%, transparent)",
-  blue: "var(--color-info)",
-  green: "var(--color-success)",
-  yellow: "var(--color-warning)",
+  blue: "var(--og-fill-busy)",
+  green: "var(--og-fill-up)",
+  yellow: "var(--og-fill-rejected)",
   orange: "var(--og-average)",
-  red: "var(--color-error)",
+  red: "var(--og-fill-down)",
   darkred: "var(--og-disaster)",
 };
 
@@ -107,8 +107,8 @@ const LOG_RANK: Record<string, number> = Object.fromEntries(LOG_SEVERITIES.map((
 const logFill = (sev?: string) => {
   const r = sev ? LOG_RANK[sev] : undefined;
   if (r === undefined) return "color-mix(in oklch, var(--color-base-content) 45%, transparent)";
-  if (r <= LOG_RANK.error) return "var(--color-error)";
-  if (r === LOG_RANK.warning) return "var(--color-warning)";
+  if (r <= LOG_RANK.error) return "var(--og-fill-down)";
+  if (r === LOG_RANK.warning) return "var(--og-fill-rejected)";
   return "color-mix(in oklch, var(--color-base-content) 45%, transparent)";
 };
 
@@ -470,11 +470,12 @@ export default function TimelineOverlay(props: {
         const w = () => Math.max(x(s.to) - x(s.from), 1);
         return (
           <g onMouseEnter={() => setHovered(spanTip(s))} onMouseLeave={() => setHovered(undefined)}>
-            <rect x={x(s.from)} y={2} width={w()} height={p.height - 4} rx="2" style={{ fill: p.fill(s.value) }}>
+            {/* A hairline of card parts two bands, where the band can spare it. */}
+            <rect x={x(s.from)} y={2} width={w() >= 3 ? w() - 1 : w()} height={p.height - 4} rx="2" style={{ fill: p.fill(s.value) }}>
               <title>{spanTip(s)}</title>
             </rect>
             <Show when={p.labels && w() > s.value.length * 6 + 8}>
-              <text x={x(s.from) + 4} y={p.height / 2 + 3.5} font-size="10" class="fill-base-content" pointer-events="none">
+              <text x={x(s.from) + 4} y={p.height / 2 + 3.5} font-size="10" class="og-lane-label fill-base-content" pointer-events="none">
                 {s.value}
               </text>
             </Show>
@@ -704,6 +705,7 @@ export default function TimelineOverlay(props: {
                         declared().get(r.key),
                         v,
                         propertySeries().filter((s) => s.key === r.key).flatMap((s) => (s.points ?? []).map((p) => String(p.value))),
+                        r.key,
                       ),
                     )
                   }
@@ -744,7 +746,7 @@ export default function TimelineOverlay(props: {
               clusters={eventClusters()}
               height={20}
               shape="diamond"
-              fill={() => "var(--color-info)"}
+              fill={() => "var(--og-fill-busy)"}
               tip={(c) => clusterTip(c, "events", eventTip)}
               onPick={(c) => setSelected({ kind: "events", rows: c.items })}
             />
@@ -808,7 +810,7 @@ export default function TimelineOverlay(props: {
               clusters={commandClusters()}
               height={20}
               shape="triangle"
-              fill={(c) => (c.items.some((x) => x.status === "failed" || x.status === "timed-out") ? "var(--color-error)" : "var(--color-primary)")}
+              fill={(c) => (c.items.some((x) => x.status === "failed" || x.status === "timed-out") ? "var(--og-fill-down)" : "var(--color-primary)")}
               tip={(c) => clusterTip(c, "commands", commandTip)}
               onPick={(c) => setSelected({ kind: "commands", ids: c.items.map((x) => x.id) })}
             />

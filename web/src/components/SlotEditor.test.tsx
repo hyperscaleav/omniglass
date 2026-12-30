@@ -1,3 +1,4 @@
+import { revalidated } from "../lib/read";
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, waitFor, within } from "../testing/render";
 import SlotEditor from "./SlotEditor";
@@ -92,14 +93,12 @@ describe("SlotEditor on a standard", () => {
     expect(table.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  // The editor owns a fixed set of fields and sends them all, so its save has
-  // to name them all in the mask: without one, a field the operator EMPTIED
-  // (the last pinned product, a capacity, the labels) arrives as an empty
-  // value, which the API reads as "unchanged", and the removal is silently
-  // dropped. The mask must stop at what the editor owns: alternate has no
-  // control here (#640 gave it a read, not an editor), so naming it would clear
-  // a slot's alternate on an unrelated edit, the exact #626 defect.
-  it("names every field it owns in the update mask, and nothing it does not", async () => {
+  // A save names the fields the person changed, so a field EMPTIED (the last
+  // pinned product) is named and written empty, and every other field, the
+  // alternate that has no control here among them, is not named at all (#4208).
+  // The pinned products and accepted types are one question, what may fill the
+  // slot, so the two go together.
+  it("names an emptied set in the update mask, with the set beside it and nothing else", async () => {
     let patch: Req | undefined;
     const { getByLabelText } = await mount({
       routes: {
@@ -110,17 +109,11 @@ describe("SlotEditor on a standard", () => {
       },
     });
     fireEvent.click(getByLabelText("Edit main-display"));
-    // Empty the pinned set: the operator's removal is the case that needs the
-    // mask to survive the round trip.
     fireEvent.click(getByLabelText("Stop pinning samsung-qm55"));
     fireEvent.click(getByLabelText("Save main-display"));
 
     await waitFor(() => expect(patch).toBeTruthy());
-    const body = patch!.body as { update_mask: string[]; pinned_products: string[] };
-    expect([...body.update_mask].sort()).toEqual([
-      "accepted_standards", "accepted_types", "capacity", "holds", "label", "pinned_products", "position_labels", "quorum",
-    ]);
-    expect(body.pinned_products).toEqual([]);
+    expect(patch!.body).toEqual({ update_mask: ["accepted_types", "pinned_products"], allow_missing: false, accepted_types: ["display"], pinned_products: [] });
   });
 
   it("declares a slot, patching its name, label, quorum, and typed-slot guard", async () => {
@@ -176,14 +169,11 @@ describe("SlotEditor on a standard", () => {
     await waitFor(() => expect(put).toBeTruthy());
     expect(put!.path).toBe("/standards/local/meeting-room/slots/main-display");
     expect(put!.body).toEqual({
-      update_mask: ["label", "quorum", "capacity", "position_labels", "holds", "accepted_standards", "accepted_types", "pinned_products"],
-      holds: "components",
-      accepted_standards: [],
+      update_mask: ["quorum", "accepted_types", "pinned_products"],
+      allow_missing: false,
       quorum: 2,
-      label: "Main display",
       accepted_types: ["display"],
       pinned_products: [],
-      position_labels: [],
     });
   });
 
@@ -330,18 +320,14 @@ describe("a slot that holds systems", () => {
     expect(within(row).queryByText("any type")).toBeNull();
   });
 
-  it("keeps holding systems when only its quorum changes", async () => {
+  it("sends only the quorum of a slot that holds systems, so what it holds is left as it is", async () => {
     const { seen, routes } = captured();
     const { getByLabelText } = await mount({ rows: [childSlot], routes });
     fireEvent.click(getByLabelText("Edit half"));
     fireEvent.input(getByLabelText("Quorum for half"), { target: { value: "1" } });
     fireEvent.click(getByLabelText("Save half"));
     await waitFor(() => expect(seen).toHaveLength(1));
-    const body = seen[0].body as Body;
-    expect(body.holds).toBe("systems");
-    expect(body.accepted_standards).toEqual(["divisible-half"]);
-    expect(body.update_mask).toContain("holds");
-    expect(body.update_mask).toContain("accepted_standards");
+    expect(seen[0].body).toEqual({ update_mask: ["quorum"], allow_missing: false, quorum: 1 });
   });
 
   it("offers standards and no component controls while it holds systems", async () => {
@@ -362,6 +348,7 @@ describe("a slot that holds systems", () => {
     await waitFor(() => expect(seen).toHaveLength(1));
     const body = seen[0].body as Body;
     expect(body.holds).toBe("systems");
+    expect(body.update_mask).toEqual(["holds", "accepted_standards", "accepted_types", "pinned_products"]);
     expect(body.accepted_standards).toEqual(["huddle"]);
     expect(body.accepted_types).toEqual([]);
     expect(body.pinned_products).toEqual([]);
@@ -377,5 +364,370 @@ describe("a slot that holds systems", () => {
     await waitFor(() => expect(getByLabelText("Accept a component type…")).toBeTruthy());
     fireEvent.click(getByLabelText("Save half"));
     await waitFor(() => expect(getByRole("alert").textContent).toBe("the slot has members; unassign them before changing what it holds"));
+  });
+});
+
+// Two people have the standard open (#4208). This page is the older one, so what
+// it sends is all it may write.
+describe("SlotEditor saves only what changed", () => {
+  const slot = { name: "table-mic", label: "Table microphone", quorum: 2 };
+  const capture = (answer: (n: number) => unknown = () => slot) => {
+    const seen: Req[] = [];
+    return { seen, routes: { [`PATCH ${SLOT}`]: (req: Req) => { seen.push(req); return answer(seen.length); } } as Table };
+  };
+  const open = async (routes: Table, rows: DeclaredSlot[] = declared, name = "table-mic") => {
+    const r = await mount({ routes, rows });
+    fireEvent.click(r.getByLabelText(`Edit ${name}`));
+    return r;
+  };
+  const rename = (r: Awaited<ReturnType<typeof open>>, to: string) => fireEvent.input(r.getByLabelText("Name for table-mic"), { target: { value: to } });
+
+  it("sends a changed name alone, not the quorum the page opened with", async () => {
+    const { seen, routes } = capture();
+    const r = await open(routes);
+    rename(r, "Ceiling mic");
+    fireEvent.click(r.getByLabelText("Save table-mic"));
+    await waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0].body).toEqual({ update_mask: ["label"], allow_missing: false, label: "Ceiling mic" });
+  });
+
+  it("sends nothing, and closes, when nothing changed", async () => {
+    const { seen, routes } = capture();
+    const r = await open(routes);
+    fireEvent.click(r.getByLabelText("Save table-mic"));
+    await waitFor(() => expect(r.queryByLabelText("Save table-mic")).toBeNull());
+    expect(seen).toHaveLength(0);
+  });
+
+  it("clears a capacity by naming it with no value", async () => {
+    const { seen, routes } = capture();
+    const r = await open(routes, [{ ...declared[0], capacity: 4 }]);
+    fireEvent.input(r.getByLabelText("Capacity for table-mic"), { target: { value: "" } });
+    fireEvent.click(r.getByLabelText("Save table-mic"));
+    await waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0].body).toEqual({ update_mask: ["capacity"], allow_missing: false });
+  });
+
+  it("counts a change of order alone as a change", async () => {
+    const { seen, routes } = capture();
+    const r = await open(routes, [{ ...declared[0], position_labels: ["left", "right"] }]);
+    fireEvent.click(r.getByLabelText("Remove position label left"));
+    const add = r.getByLabelText("Label a position, e.g. Left channel…");
+    fireEvent.input(add, { target: { value: "left" } });
+    fireEvent.keyDown(add, { key: "Enter" });
+    fireEvent.click(r.getByLabelText("Save table-mic"));
+    await waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0].body).toEqual({ update_mask: ["position_labels"], allow_missing: false, position_labels: ["right", "left"] });
+  });
+
+  it("sends the same change again after a refusal, and no more", async () => {
+    const { seen, routes } = capture((n) => (n === 1 ? reply({ status: 409, detail: "no" }, 409) : slot));
+    const r = await open(routes);
+    rename(r, "Ceiling mic");
+    fireEvent.click(r.getByLabelText("Save table-mic"));
+    await waitFor(() => expect(r.getByRole("alert").textContent).toBe("no"));
+    fireEvent.click(r.getByLabelText("Save table-mic"));
+    await waitFor(() => expect(seen).toHaveLength(2));
+    expect(seen[1].body).toEqual(seen[0].body);
+  });
+
+  it("keeps what is typed during a save, and sends only that next", async () => {
+    let land!: () => void;
+    const gate = new Promise<void>((done) => (land = done));
+    const { seen, routes } = capture((n) => (n === 1 ? gate.then(() => slot) : slot));
+    const r = await open(routes);
+    rename(r, "Ceiling mic");
+    fireEvent.click(r.getByLabelText("Save table-mic"));
+    await waitFor(() => expect(seen).toHaveLength(1));
+    fireEvent.input(r.getByLabelText("Quorum for table-mic"), { target: { value: "3" } });
+    land();
+    await waitFor(() => expect(r.getByLabelText("Save table-mic").getAttribute("aria-disabled")).toBeNull());
+    fireEvent.click(r.getByLabelText("Save table-mic"));
+    await waitFor(() => expect(seen).toHaveLength(2));
+    expect(seen[1].body).toEqual({ update_mask: ["quorum"], allow_missing: false, quorum: 3 });
+  });
+
+  it("leaves another slot's form open when an earlier save lands", async () => {
+    let land!: () => void;
+    const gate = new Promise<void>((done) => (land = done));
+    const { seen, routes } = capture(() => gate.then(() => slot));
+    const r = await open(routes);
+    rename(r, "Ceiling mic");
+    fireEvent.click(r.getByLabelText("Save table-mic"));
+    await waitFor(() => expect(seen).toHaveLength(1));
+    fireEvent.click(r.getByLabelText("Cancel slot edit"));
+    fireEvent.click(r.getByLabelText("Edit main-display"));
+    land();
+    await r.server.settle();
+    expect(r.getByLabelText("Save main-display")).toBeTruthy();
+  });
+});
+
+// Putting an old value back right after a save must be sent: the next form
+// compares with what that save wrote, even while the page's re-read is slow, has
+// failed, or the save is still out (#4208).
+describe("SlotEditor knows what its own save wrote", () => {
+  const written = { ...declared[0], label: "Mine" };
+  const reReads = {
+    "is slow": () => new Promise<never>(() => {}),
+    "fails": () => reply({ status: 500, detail: "down" }, 500),
+  };
+  const openRow = (r: Awaited<ReturnType<typeof mount>>) => fireEvent.click(r.getByLabelText("Edit table-mic"));
+  const input = (r: Awaited<ReturnType<typeof mount>>) => r.getByLabelText("Name for table-mic") as HTMLInputElement;
+  const rename = (r: Awaited<ReturnType<typeof mount>>, to: string) => {
+    fireEvent.input(input(r), { target: { value: to } });
+    fireEvent.click(r.getByLabelText("Save table-mic"));
+  };
+
+  for (const [how, again] of Object.entries(reReads)) {
+    it(`sends the old value put back when the re-read ${how}`, async () => {
+      let reads = 0;
+      const seen: Req[] = [];
+      const r = await mount({
+        routes: {
+          "/standards/{namespace}/{id}/slots": () => (++reads === 1 ? { slots: declared } : again()),
+          [`PATCH ${SLOT}`]: (req: Req) => { seen.push(req); return { ...written, ...(req.body as object) }; },
+        },
+      });
+      openRow(r);
+      rename(r, "Mine");
+      await waitFor(() => expect(r.queryByLabelText("Save table-mic")).toBeNull());
+      openRow(r);
+      expect(input(r).value).toBe("Mine");
+      rename(r, "Table microphone");
+      await waitFor(() => expect(seen).toHaveLength(2));
+      expect(seen[1].body).toEqual({ update_mask: ["label"], allow_missing: false, label: "Table microphone" });
+      await waitFor(() => expect(r.queryByLabelText("Save table-mic")).toBeNull());
+      openRow(r);
+      expect(input(r).value).toBe("Table microphone");
+    });
+  }
+
+  it("keeps what it wrote when a re-read sent before the save answers after it", async () => {
+    let answerOld!: () => void;
+    const old = new Promise<void>((done) => (answerOld = done));
+    let reads = 0;
+    const r = await mount({
+      routes: {
+        // The first save's re-read is held, and answers with the rows as they were.
+        "/standards/{namespace}/{id}/slots": () => (++reads === 1 ? { slots: declared } : reads === 2 ? old.then(() => ({ slots: declared })) : new Promise<never>(() => {})),
+        [`PATCH ${SLOT}`]: (req: Req) => ({ ...declared.find((d) => d.name === req.params.slot), ...(req.body as object) }),
+      },
+    });
+    fireEvent.click(r.getByLabelText("Edit main-display"));
+    fireEvent.input(r.getByLabelText("Name for main-display"), { target: { value: "Front" } });
+    fireEvent.click(r.getByLabelText("Save main-display"));
+    await waitFor(() => expect(reads).toBe(2));
+    openRow(r);
+    rename(r, "Mine");
+    await waitFor(() => expect(reads).toBe(3));
+    answerOld();
+    await new Promise((done) => setTimeout(done, 20));
+    openRow(r);
+    expect(input(r).value).toBe("Mine");
+  });
+
+  it("does not open a form on a row whose save is still out", async () => {
+    let land!: () => void;
+    const gate = new Promise<void>((done) => (land = done));
+    let reads = 0;
+    const r = await mount({
+      routes: {
+        "/standards/{namespace}/{id}/slots": () => (++reads === 1 ? { slots: declared } : new Promise<never>(() => {})),
+        [`PATCH ${SLOT}`]: () => gate.then(() => written),
+      },
+    });
+    openRow(r);
+    rename(r, "Mine");
+    fireEvent.click(r.getByLabelText("Cancel slot edit"));
+    expect(r.getByLabelText("Edit table-mic").getAttribute("aria-disabled")).toBe("true");
+    land();
+    await waitFor(() => expect(r.getByLabelText("Edit table-mic").getAttribute("aria-disabled")).toBeNull());
+    openRow(r);
+    expect(input(r).value).toBe("Mine");
+  });
+
+  it("reads the list again when the slot is not found, and still says why", async () => {
+    let reads = 0;
+    const r = await mount({
+      routes: {
+        "/standards/{namespace}/{id}/slots": () => ({ slots: ++reads === 1 ? declared : [declared[1]] }),
+        [`PATCH ${SLOT}`]: () => reply({ status: 404, detail: "slot not found" }, 404),
+      },
+    });
+    openRow(r);
+    rename(r, "Mine");
+    await waitFor(() => expect(r.queryByText("table-mic")).toBeNull());
+    expect(r.getByRole("alert").textContent).toBe("table-mic: slot not found. What you typed was not saved.");
+  });
+});
+
+// A row that is gone takes its form with it: a form left open comes back with
+// the old typing when the row is declared again (#4208).
+describe("SlotEditor closes a row that is gone", () => {
+  async function setUp(patch: () => unknown = () => reply({ status: 404, detail: "slot not found" }, 404)) {
+    answerConfirms(true);
+    let now = declared;
+    const r = await mount({
+      routes: {
+        "/standards/{namespace}/{id}/slots": () => ({ slots: now }),
+        [`PATCH ${SLOT}`]: patch,
+        [`DELETE ${SLOT}`]: () => reply(null, 204),
+      },
+    });
+    const type = (v: string) => fireEvent.input(r.getByLabelText("Name for table-mic"), { target: { value: v } });
+    // Withdrawing the other slot reads the list again, as any change does.
+    const readAgain = async (rows: DeclaredSlot[]) => {
+      now = rows;
+      fireEvent.click(r.getByLabelText("Withdraw main-display"));
+      await r.server.settle();
+    };
+    return { ...r, type, readAgain, rows: (next: DeclaredSlot[]) => (now = next) };
+  }
+  const back = [{ ...declared[0], label: "Fresh" }, declared[1]];
+
+  it("stays closed when a slot that was not found is declared again, naming it once", async () => {
+    const r = await setUp();
+    fireEvent.click(r.getByLabelText("Edit table-mic"));
+    r.type("Mine");
+    r.rows([declared[1]]);
+    fireEvent.click(r.getByLabelText("Save table-mic"));
+    await waitFor(() => expect(r.queryByText("table-mic")).toBeNull());
+    expect(r.getByRole("alert").textContent).toBe("table-mic: slot not found. What you typed was not saved.");
+    await r.readAgain(back);
+    await waitFor(() => expect(r.getByLabelText("Edit table-mic")).toBeTruthy());
+    expect(r.queryByLabelText("Save table-mic")).toBeNull();
+    // The withdraw was the next thing done on the list.
+    expect(r.queryByRole("alert")).toBeNull();
+  });
+
+  it("closes the form, and says so, when a read shows the open slot is gone", async () => {
+    const r = await setUp();
+    fireEvent.click(r.getByLabelText("Edit table-mic"));
+    r.type("Mine");
+    await r.readAgain([declared[1]]);
+    await waitFor(() => expect(r.getByRole("alert").textContent).toBe("table-mic: this slot was removed. What you typed was not saved."));
+    await r.readAgain(back);
+    await waitFor(() => expect(r.getByLabelText("Edit table-mic")).toBeTruthy());
+    expect(r.queryByLabelText("Save table-mic")).toBeNull();
+  });
+
+  it("says nothing when the open slot that is gone had nothing typed", async () => {
+    const r = await setUp();
+    fireEvent.click(r.getByLabelText("Edit table-mic"));
+    await r.readAgain([declared[1]]);
+    await waitFor(() => expect(r.queryByText("table-mic")).toBeNull());
+    expect(r.queryByRole("alert")).toBeNull();
+  });
+
+  it("says nothing when the person withdraws the slot they are editing", async () => {
+    answerConfirms(true);
+    let now = declared;
+    const r = await mount({
+      routes: {
+        "/standards/{namespace}/{id}/slots": () => ({ slots: now }),
+        [`DELETE ${SLOT}`]: () => ((now = [declared[1]]), reply(null, 204)),
+      },
+    });
+    fireEvent.click(r.getByLabelText("Edit table-mic"));
+    fireEvent.input(r.getByLabelText("Name for table-mic"), { target: { value: "Mine" } });
+    fireEvent.click(r.getByLabelText("Withdraw table-mic"));
+    await waitFor(() => expect(r.queryByText("table-mic")).toBeNull());
+    await r.server.settle();
+    expect(r.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("SlotEditor: what the gone-row message may claim", () => {
+  const gate = () => {
+    let answer!: (v: unknown) => void;
+    const held = new Promise<unknown>((r) => (answer = r));
+    return { held, answer };
+  };
+  async function setUp(routes: { patch?: () => unknown; del?: () => unknown }) {
+    answerConfirms(true);
+    let now = declared;
+    const r = await mount({
+      routes: {
+        "/standards/{namespace}/{id}/slots": () => ({ slots: now }),
+        ...(routes.patch && { [`PATCH ${SLOT}`]: routes.patch }),
+        ...(routes.del && { [`DELETE ${SLOT}`]: routes.del }),
+      },
+    });
+    const type = () => {
+      fireEvent.click(r.getByLabelText("Edit table-mic"));
+      fireEvent.input(r.getByLabelText("Name for table-mic"), { target: { value: "Mine" } });
+    };
+    return {
+      ...r,
+      drop: () => (now = [declared[1]]),
+      typeAndSave: () => (type(), fireEvent.click(r.getByLabelText("Save table-mic"))),
+      typeAndWithdraw: () => (type(), fireEvent.click(r.getByLabelText("Withdraw table-mic"))),
+    };
+  }
+  const removed = "table-mic: this slot was removed.";
+  const unsaved = `${removed} What you typed was not saved.`;
+
+  it("says nothing while the person's own withdraw is out, whatever is read", async () => {
+    const del = gate();
+    const r = await setUp({ del: () => del.held });
+    r.typeAndWithdraw();
+    r.drop();
+    await revalidated();
+    await r.server.settle();
+    expect(r.queryByRole("alert")).toBeNull();
+    del.answer(reply(null, 204));
+    await r.server.settle();
+    expect(r.queryByRole("alert")).toBeNull();
+  });
+
+  it("says it after all when that withdraw fails and the row is gone", async () => {
+    const del = gate();
+    const r = await setUp({ del: () => del.held });
+    r.typeAndWithdraw();
+    r.drop();
+    await revalidated();
+    await r.server.settle();
+    del.answer(reply({ status: 404, detail: "not found" }, 404));
+    await waitFor(() => expect(r.getByRole("alert").textContent).toBe(unsaved));
+  });
+
+  it("says only that the row was removed while its save is out", async () => {
+    const save = gate();
+    const r = await setUp({ patch: () => save.held });
+    r.typeAndSave();
+    r.drop();
+    await revalidated();
+    await waitFor(() => expect(r.getByRole("alert").textContent).toBe(removed));
+    // Answered, so the row is not left saving for the next test.
+    save.answer(reply({ status: 404, detail: "not found" }, 404));
+    await r.server.settle();
+  });
+
+  it.each([
+    ["got no answer", true],
+    ["is still out", false],
+  ])("says newer typing was not saved when the save %s", async (_, answered) => {
+    const save = gate();
+    const r = await setUp({ patch: () => (answered ? reply({ status: 504, detail: "gateway timeout" }, 504) : save.held) });
+    r.typeAndSave();
+    await r.server.settle();
+    fireEvent.input(r.getByLabelText("Name for table-mic"), { target: { value: "8" } });
+    r.drop();
+    await revalidated();
+    await waitFor(() => expect(r.getByRole("alert").textContent).toBe(unsaved));
+    save.answer(reply({ status: 404, detail: "not found" }, 404));
+    await r.server.settle();
+  });
+
+  it("says only that the row was removed when its save got no answer", async () => {
+    const r = await setUp({ patch: () => reply({ status: 504, detail: "gateway timeout" }, 504) });
+    r.typeAndSave();
+    await r.server.settle();
+    r.drop();
+    await revalidated();
+    await waitFor(() => expect(r.queryByLabelText("Name for table-mic")).toBeNull());
+    expect(r.getByText(removed)).toBeTruthy();
+    expect(r.queryByText(unsaved)).toBeNull();
   });
 });

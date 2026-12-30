@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { answer, argSummary, ask, closed, groupThoughts, stepFailed, thoughtSummary, initialRun, omnibotFacts, readEvents, reduce, runOmnibot, RunRefused, RunUnmatched, unmatched, type RunState, type Step } from "./assistant";
-import { marked } from "../testing/server";
+import { marked, reply } from "../testing/server";
 
 // The panel's data layer (#1167): the reader turns a :run stream into AG-UI
 // events, and the reducer folds them into what the panel shows. The fixtures
@@ -162,7 +162,7 @@ describe("running omnibot", () => {
 
   it("is refused for a person who may not run it", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ detail: "only a person, as themselves, runs omnibot" }), { status: 403 }),
+      reply({ detail: "only a person, as themselves, runs omnibot" }, 403),
     );
     await expect(runOmnibot("lobby", { prompt: "x" }, () => {})).rejects.toBeInstanceOf(RunRefused);
   });
@@ -184,9 +184,9 @@ describe("a recording that has no answer (#2443)", () => {
   };
 
   it("is told apart from any other refusal by the server's type", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(refusal), { status: 422 }));
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(reply(refusal, 422));
     await expect(runOmnibot("lobby", { prompt: "Which alarm is worst?" }, () => {})).rejects.toBeInstanceOf(RunUnmatched);
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ detail: "a run needs a user message or a resume" }), { status: 422 }));
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(reply({ detail: "a run needs a user message or a resume" }, 422));
     await expect(runOmnibot("lobby", { prompt: "x" }, () => {})).rejects.not.toBeInstanceOf(RunUnmatched);
   });
 

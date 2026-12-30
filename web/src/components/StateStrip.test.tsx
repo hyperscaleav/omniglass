@@ -29,3 +29,16 @@ describe("StateStrip", () => {
     expect(b.className).not.toContain("rounded-full");
   });
 });
+
+// A caller's `segments={build()}` is a getter: every read of the prop builds
+// the whole list again, so a strip must read it once, not once per segment.
+it("builds its segments once, however many there are", () => {
+  let builds = 0;
+  const build = () => {
+    builds++;
+    return Array.from({ length: 200 }, (_, i) => ({ value: i % 2 ? "a" : "b", weight: 1 / 200, tip: `change ${i}` }));
+  };
+  const r = render(() => <StateStrip segments={build()} tone={(v) => v} />);
+  expect(r.container.querySelectorAll("[data-segment]")).toHaveLength(200);
+  expect(builds).toBeLessThanOrEqual(2);
+});

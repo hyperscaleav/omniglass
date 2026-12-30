@@ -53,8 +53,10 @@ and failed to read again keeps its rows.
 A proxy can answer for the server, with a success as well as an error. So `send` asks for proof that
 the server wrote a reply:
 
-- **An error from 500 up, or a 408,** is `application/problem+json` with `$schema` and the reply's own
-  `status`. Other errors, such as a 403 or a 404, are taken as they come.
+- **An error,** any status from 400 up, is `application/problem+json` with `$schema` and the reply's
+  own `status`. An empty error or a web page is a lost answer, so a proxy's own "not allowed" page does
+  not read as a wrong password or a sign-out. The server's unknown route and wrong method answers are
+  problem answers too.
 - **A success in JSON** carries `$schema`, pointing under `/api/v1/schemas/`. The server puts it on
   every JSON answer.
 - **A success with no body** is a 204.
@@ -191,7 +193,12 @@ read that held the row, a failed save keeps the editor open with the server's re
 nothing drops typed text, a staged change or a running save without saying so, and a blade's fields hold
 still while its save is on the way. A page reads its data again each time its browser tab is come back
 to, so an editor never copies the stored rows into its draft and resets it when they change. A list
-editor keeps only the changes and lays them over the rows as they now read (`web/src/lib/staged.ts`). A changed route id
+editor keeps only the changes and lays them over the rows as they now read (`web/src/lib/staged.ts`). A
+form is built once and fed the live row, never built from it, or each read would build an empty one. An
+open form that can be read again under the person fills from the new row only while it still holds what the
+old row held (`web/src/lib/follow_server.ts`). Every form save follows one rule: it sends what the person
+changed since the form opened or last saved, compared with what the form held then, never with the
+server's newest. A changed route id
 keys a fresh Configure face, so one entity's half-typed edit never shows under another.
 
 One leave guard holds typed text and running saves (`web/src/lib/leave_guard.ts`), so a page writes none of its own.
@@ -234,10 +241,19 @@ logs. `createViewBinding` (`web/src/lib/binding.ts`) reads the history through t
 folds in the live rows from the tab's one `/views:watch` stream, so a chart moves as the server
 records rather than on a poll. Platform health's sparklines are drawn this way.
 
-### Metric widgets
+### Widgets
 
-A widget is a piece of a page that is told what to read. Three draw metrics
-(`web/src/components/widgets/`), and each takes a view binding and its own `options`:
+A widget is a piece of a page that is told what to read. Each one
+(`web/src/components/widgets/`) takes a view binding and its own `options`.
+`web/src/components/widgets/widget_types.ts` maps each type name, written as a
+[dashboard document](/developer/architecture/dashboards/) writes a widget's `type`, to its component and
+the reader of its options. It is a fixed list in the console: nothing is loaded at run time. A dashboard's
+options are whatever its writer sent, so each reader keeps what it understands and leaves out the rest.
+
+All of them read through `createViewBinding`, so they stay live and share the tab's one stream. Each
+fills the box it is put in. An entity the reader may not see and one that does not exist read the same.
+
+Three draw metrics:
 
 | Type | What it draws | Options |
 |---|---|---|
@@ -245,18 +261,45 @@ A widget is a piece of a page that is told what to read. Three draw metrics
 | `sparkline-row` | A row per entity and key: the name, a small line, the latest value. The line moves under the other two in a narrow box | none |
 | `metric-card` | A card per entity and key with its current value and unit | `sparkline: true` adds the line. `thresholds` colors a value and marks it with a warning sign: a list of `{ value, tone, when }`, where `tone` is `warning` or `error` and `when` is `above` (the default) or `below` |
 
-`web/src/components/widgets/widget_types.ts` maps each type name, written as a
-[dashboard document](/developer/architecture/dashboards/) writes a widget's `type`, to its component and
-the reader of its options. It is a fixed list in the console: nothing is loaded at run time. A dashboard's
-options are whatever its writer sent, so each reader keeps what it understands and leaves out the rest.
+Units and labels come from the metric catalog. A window with no samples says so and never shows a zero.
 
-All three read through `createViewBinding`, so they stay live and share the tab's one stream. Units and
-labels come from the metric catalog. Each fills the box it is put in. A window with no samples says so and
-never shows a zero. An entity the reader may not see and one that does not exist read the same.
-
-A line's look is one of the three validated colors of the console's value palette, then the same three
+A line's look is one of the three colors of the console's value palette (teal, violet, berry), then the same three
 dashed, then dotted. The name is always beside it, so color is never the only clue. Past nine lines on one
 chart the looks repeat; a sparkline row names each line on its own row instead.
+
+Two draw properties. Both work out stretches of one value from the changes in the window and the value
+carried into it, so a binding's `step_seconds` is left off.
+
+| Type | What it draws | Options |
+|---|---|---|
+| `property-timeline` | A row per entity, key and instance: its value bands over the window and its latest value. All rows share one time axis. More changes than a bar can show draw as one band that says how many | none |
+| `property-distribution` | For each row, one bar stacked by each value's share of the time, and under it each value with a dot and its share. How many times it took that value and when it last held are on the value's hover. A value held under 1% of the time is not listed: its slice stays wide enough to see, and the bar names every value on hover, keyboard focus or tap. More than 8 such values share one hatched slice. Time before the first known value is not counted | none |
+
+Rows are grouped under their device, so a key read once per endpoint names just the endpoint on each row. With several keys, a key read per endpoint is a group named once above its rows, and a key with no endpoint is a row of its own beside it.
+Each row also shows the age of its value behind a clock, with the words on its hover, and has the menu a value has in the Telemetry list:
+Source, History (which opens the value on its page) and "Alarm on this".
+
+A value takes a plain color from its position in the property type's declared values, so each is the same in every row and
+every view, and a word such as on, off or yes is never read as good or bad. Our own connection properties are the exception:
+`session-state`, `link-state`, `icmp-reachable`, `endpoint-reachable`, `endpoint-responsive` and `tcp-open` draw up (or open) in
+green, down (or closed) in red, and a session's rejected in amber and establishing or recovering in blue. On the light theme
+bars and lanes use brighter fills than the text colors.
+
+Two widgets list rows, newest first. Each row is the console's one occurrence row: time, kind, owner when the
+binding spans several entities, and a message on one line that opens into the full detail.
+
+| Type | What it draws | Filters |
+|---|---|---|
+| `event-list` | An event binding's events, live | key: a pick from the binding's keys, or typed when it names none |
+| `log-list` | A log binding's lines, live | severity at least, and source |
+
+A filter is added to the binding, so the server narrows the read, and it never widens what the binding
+already asks for. A list holds the binding's `limit` rows, 100 when it has none, and says "Newest" with
+the count when older ones are left out. The source picker offers the sources of the rows on screen. In a
+narrow box the message goes on its own line. The live stream carries no source, rule or alarm for an
+event, so the list reads again a moment after one lands.
+
+A read that fails says so in plain words, with Retry when trying again could help.
 
 ## Live data: one stream per tab
 
@@ -347,4 +390,11 @@ lacks), never a dash.
 ## Limits today
 
 - **No operator-built dashboards.** Pages are coded in the console; there is no canvas where an operator composes widgets from a binding, a renderer and a field mapping. Tracked in [#1826](https://github.com/hyperscaleav/omniglass/issues/1826).
-- **No page draws the metric widgets.** They are built and tested, and nothing in the console places one. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833).
+- **No page draws the widgets.** They are built and tested, and nothing in the console places one. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833).
+- **`event-list` names an event's rule but does not link it.** The view's row carries the rule's name and no id. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).
+- **`event-list` has no alarm timeline on a system.** The view's row does not say which component the alarm is on. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).
+- **A property widget keeps only its first 8 devices current.** Each of those reads its ages and menu when it opens. It also follows one live topic. Any other device reads them once, when you point at it or tab to it, and its ages then count on from that read. Tracked in [#4421](https://github.com/hyperscaleav/omniglass/issues/4421).
+- **A value's age on a property widget can read older than it is.** A value that has not changed names no live topic, so the widget keeps the time it first read, even while collection still checks it. Tracked in [#4433](https://github.com/hyperscaleav/omniglass/issues/4433).
+- **No timeline or health widget.** A page's Timeline draws one component or system, and no widget does. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).
+- **A new row in `event-list` is short for a moment.** The live stream carries no source, rule or alarm, so they appear when the list reads again. Tracked in [#4371](https://github.com/hyperscaleav/omniglass/issues/4371).
+- **The list widgets cannot filter by message text, and `event-list` cannot filter by severity or source.** A view binding does not read by them. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).

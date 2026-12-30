@@ -235,7 +235,7 @@ func TestEverySurfaceNamesTheKindThatActed(t *testing.T) {
 			}
 
 			// The group roster, the join shape over many rows.
-			if err := gw.AddGroupMember(ctx, "", group.ID, id, all); err != nil {
+			if err := gw.AddGroupMember(ctx, "", group.ID, id, all, coversAny); err != nil {
 				t.Fatalf("add the member: %v", err)
 			}
 			members, err := gw.ListGroupMembers(ctx, group.ID, all)

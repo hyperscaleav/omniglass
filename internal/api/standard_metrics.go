@@ -60,6 +60,12 @@ type setStandardMetricInput struct {
 	}
 }
 
+type patchStandardMetricInput struct {
+	ID     string `path:"id" doc:"The standard, by name or uuid" example:"meeting-room"`
+	Metric string `path:"metric" doc:"The metric name"`
+	Body   contractPatchBody
+}
+
 // registerStandardMetricRoutes wires the standard's declared-metric contract, a
 // sub-collection of the standard catalog and gated with it: the read rides the
 // standard:read viewer floor, the writes sit at standard:update /
@@ -105,6 +111,29 @@ func registerStandardMetricRoutes(api huma.API, a *authenticator, gw storage.Gat
 			return nil, mapStandardMetricErr(err)
 		}
 		return &standardMetricOutput{Body: toStandardMetricBody(sm)}, nil
+	})
+
+	huma.Register(api, a.gated(huma.Operation{
+		OperationID: "patch-standard-metric",
+		Method:      http.MethodPatch,
+		Path:        "/standards/{namespace}/{id}/metrics/{metric_namespace}/{metric}",
+		Summary:     "Change part of a declared metric on a standard",
+		Description: "Changes only the fields the body carries (or that update_mask names) on a line a custom standard already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official standards are read-only (422). Gated by standard:update.",
+	}, "standard", "update"), func(ctx context.Context, in *patchStandardMetricInput) (*standardMetricOutput, error) {
+		patch, def, required, err := contractPatch(in.Body)
+		if err != nil {
+			return nil, err
+		}
+		line, err := gw.SetStandardMetric(ctx, actorID(ctx), in.ID, storage.StandardMetricSpec{
+			MetricTypeName: in.Metric,
+			DefaultValue:   def,
+			Required:       required,
+			Patch:          patch,
+		})
+		if err != nil {
+			return nil, mapStandardMetricErr(err)
+		}
+		return &standardMetricOutput{Body: toStandardMetricBody(line)}, nil
 	})
 
 	huma.Register(api, a.gated(removes(removalHard, huma.Operation{

@@ -3,6 +3,7 @@ import { flattenTree, type TreeNode } from "../lib/treeselect";
 import {
   chipStates,
   sameGrant,
+  grantKey,
   validateStage,
   SCOPE_OPS,
   TREE_OP,
@@ -11,7 +12,8 @@ import {
   type GrantRef,
   type ScopeOp,
 } from "../lib/grantdraft";
-import { mergeStaged, nothingStaged, stageAdd, stageRemove, unstage } from "../lib/staged";
+import { clicked, mergeStaged, nothingStaged, resettle, stageAdd, stageRemove, unstage, type Mark } from "../lib/staged";
+import { createUnsure } from "../lib/changes";
 import type { ScopeKind } from "../lib/users";
 import { describeError } from "../lib/format";
 import { Save, X } from "./icons";
@@ -38,11 +40,14 @@ type Stage = "role" | "kind" | "entity" | "op";
 type Suggestion =
   | { kind: "role"; value: string; name: string; label: string; title?: string; depth?: number }
   | { kind: "scope"; value: ScopeKind; label: string; depth?: number }
-  | { kind: "entity"; value: string; label: string; depth: number }
+  | { kind: "entity"; value: string; label: string; depth: number; detail?: string }
   | { kind: "op"; value: ScopeOp; label: string; hint: string; depth?: number };
 
 const errMsg = (e: "role-required" | "entity-required" | "duplicate"): string =>
   e === "duplicate" ? "That role is already granted at that scope." : e === "entity-required" ? "Pick an entity for that scope." : "Pick a role.";
+
+// sent notes how one grant write ended: taken, refused or unanswered.
+export type SentGrant = (change: Mark<GrantRef, ExistingGrant>, write: Promise<unknown>) => Promise<void>;
 
 export default function GrantBuilder(props: {
   userId: string;
@@ -52,7 +57,12 @@ export default function GrantBuilder(props: {
   scopeName: (id: string) => string | undefined;
   canGrant: boolean;
   canRevoke: boolean;
-  onSave: (diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step) => Promise<void>;
+  // Sends the changes in order, each write through sent.
+  onSave: (diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step, sent: SentGrant) => Promise<void>;
+  // Reads the grants from the server, and fails when it cannot.
+  read: () => Promise<ExistingGrant[]>;
+  // Reads the grants again, after a save and after a refused one.
+  reread?: () => Promise<void>;
   // What to say when there are no grants: it differs for a user and a group.
   emptyText: string;
   // When present, the builder hides its own preview / Save row and hands its commit
@@ -90,7 +100,10 @@ export default function GrantBuilder(props: {
     setText("");
     setSel(-1);
   };
+  // Grant writes that got no answer (#4184).
+  const unsure = createUnsure<Mark<GrantRef, ExistingGrant>>();
   const resetAll = () => {
+    unsure.clear();
     setStaged(nothingStaged<GrantRef, ExistingGrant>());
     resetStaging();
     setErr(null);
@@ -111,9 +124,26 @@ export default function GrantBuilder(props: {
         (o) => ({ kind: "op", value: o, label: `${TREE_OP[o].glyph}  ${TREE_OP[o].label}`, hint: TREE_OP[o].hint }) as Suggestion,
       );
     }
-    return flattenTree(props.entities(pendKind()))
-      .filter((o) => o.label.toLowerCase().includes(t))
-      .map((o) => ({ kind: "entity", value: o.value, label: o.label, depth: o.depth }) as Suggestion);
+    const nodes = props.entities(pendKind());
+    const byValue = new Map(nodes.map((n) => [n.value, n]));
+    const tree = flattenTree(nodes);
+    // An indented row already says what it is inside, so only what the indent
+    // cannot say is added to it.
+    if (!t) {
+      return tree.map((o) => {
+        const n = byValue.get(o.value);
+        const detail = o.depth > 0 && n?.tell === n?.under ? undefined : n?.tell;
+        return { kind: "entity", value: o.value, label: o.label, depth: o.depth, detail } as Suggestion;
+      });
+    }
+    // A search drops rows, so an indent would point at a parent that may not be
+    // there. Each match says what it is inside instead.
+    return tree
+      .filter((o) => o.label.toLowerCase().includes(t) || byValue.get(o.value)?.alias?.toLowerCase().includes(t))
+      .map((o) => {
+        const n = byValue.get(o.value);
+        return { kind: "entity", value: o.value, label: o.label, depth: 0, detail: n?.tell || n?.under } as Suggestion;
+      });
   });
 
   const commit = (role: string, kind: ScopeKind, scopeId?: string, op?: ScopeOp) => {
@@ -123,6 +153,7 @@ export default function GrantBuilder(props: {
       setErr(errMsg(bad));
       return;
     }
+    click(candidate, true);
     setStaged((s) => stageAdd(s, candidate, same()));
     setErr(null);
     resetStaging();
@@ -167,7 +198,16 @@ export default function GrantBuilder(props: {
   };
 
   // drop is a chip's X: a stored grant is marked for removal, a staged one is taken back.
-  const drop = (c: ChipState) => setStaged((s) => (c.kind === "added" ? unstage(s, c.grant, same()) : stageRemove(s, c.grant as ExistingGrant, same())));
+  // A grant whose write got no answer remembers what was last asked of it.
+  const click = (g: GrantRef, wants: boolean) => unsure.amend(clicked<GrantRef, ExistingGrant>(g, wants, same()));
+  const drop = (c: ChipState) => {
+    click(c.grant, false);
+    setStaged((s) => (c.kind === "added" ? unstage(s, c.grant, same()) : stageRemove(s, c.grant as ExistingGrant, same())));
+  };
+  const restore = (g: GrantRef) => {
+    click(g, true);
+    setStaged((s) => unstage(s, g, same()));
+  };
 
   // Backspace on an empty input steps back a stage, or removes the last chip when
   // already at the role stage (mirrors FilterBar's chip backspace).
@@ -235,9 +275,64 @@ export default function GrantBuilder(props: {
   const diff = createMemo(() => ({ adds: merged().adds, removes: merged().removes }));
   const dirty = createMemo(() => diff().adds.length > 0 || diff().removes.length > 0);
 
-  // Staged changes are let go only once the save that carried them has worked.
+  // A staged change is let go once the server has taken it, so a refusal later
+  // in the chain leaves only the rest to send (#4184). The grants are read again
+  // either way: someone else may have given or taken one since.
   const send = async (step: Step = justSend) => {
-    await props.onSave(diff(), step);
+    const done: GrantRef[] = [];
+    // What got no answer is read again first; a read that fails stops here.
+    const got = unsure.any() ? await unsure.settle(() => props.read()) : undefined;
+    let changes = diff();
+    if (got) {
+      // A stored grant names its role only. Where two roles share the name, the
+      // page cannot tell which one is held, so it says so instead of giving one
+      // back, or leaving one stored that was taken back.
+      const named = (role: string) => props.roles.filter((r) => r.name === role);
+      const byName = (g: GrantRef): GrantRef => ({ ...g, role: props.roles.find((r) => r.id === g.role)?.name ?? g.role });
+      const untold = got.marks.filter((m) => {
+        const item = byName(m.item);
+        if (named(item.role).length < 2) return false;
+        const key = grantKey(item);
+        // Given back and not stored. Another role of the name picked from the
+        // list does not say which one this was.
+        if (m.op === "remove") return !!m.wants && !got.now.some((g) => g.id === m.item.id);
+        // Taken back: one is stored, and not marked to go.
+        return m.wants === false && got.now.some((g) => grantKey(g) === key && !staged().removes.some((r) => r.id === g.id));
+      });
+      const next = resettle(staged(), got.marks.filter((m) => !untold.includes(m)), got.now, same(), (g) => ({ role: named(g.role)[0]?.id ?? g.role, scope_kind: g.scope_kind, scope_id: g.scope_id, scope_op: g.scope_op }));
+      setStaged(next);
+      changes = mergeStaged(got.now, next, same());
+      if (untold.length) {
+        // The other unknown changes keep their places in what is staged.
+        try {
+          await props.reread?.();
+        } catch {
+          // The refusal below is what is told.
+        }
+        // Until the page shows what is stored, the next Save reads again.
+        const ids = (list: ExistingGrant[]) => list.map((g) => g.id).sort().join();
+        if (ids(props.current) !== ids(got.now)) unsure.keep(...untold);
+        const { op, item } = untold[0];
+        const role = byName(item).role;
+        // In the shape of an API refusal, which is what the blades show.
+        throw { detail: `Two roles are named ${role}, so this grant was not ${op === "remove" ? "given back. Add it again from the list." : "taken away. Remove it from the list."}` };
+      }
+    }
+    try {
+      await props.onSave(changes, step, async (change, write) => {
+        await unsure.sent(change, write);
+        done.push(change.item);
+      });
+    } finally {
+      // A read that fails must not keep what landed staged, or take the
+      // place of the refusal.
+      try {
+        await props.reread?.();
+      } catch {
+        // The save's own end is what is told.
+      }
+      setStaged((s) => done.reduce((rest, g) => unstage(rest, g, same()), s));
+    }
     resetAll();
   };
 
@@ -277,7 +372,7 @@ export default function GrantBuilder(props: {
                 <Show
                   when={c.kind !== "removed"}
                   fallback={
-                    <Button reads intent="bare" class="ml-px inline-flex text-faint no-underline hover:text-success" label={`Restore ${chipLabel(c.grant)}`} onClick={() => setStaged((s) => unstage(s, c.grant, same()))}>+</Button>
+                    <Button reads intent="bare" class="ml-px inline-flex text-faint no-underline hover:text-success" label={`Restore ${chipLabel(c.grant)}`} onClick={() => restore(c.grant)}>+</Button>
                   }
                 >
                   <Button
@@ -341,8 +436,8 @@ export default function GrantBuilder(props: {
                       role="option"
                       aria-selected={sel() === i() ? "true" : "false"}
                       content={s.kind === "role" ? s.title : undefined}
-                      class={["flex w-full items-center gap-2 rounded-field px-2 py-1.5 text-left text-sm", { "bg-primary/15": sel() === i() }]}
-                      style={s.kind === "entity" ? { "padding-left": `${0.5 + (s.depth ?? 0) * 0.85}rem` } : undefined}
+                      class={["flex w-full items-center gap-2 rounded-field px-2 py-1.5 text-left text-sm", { "bg-primary/15": sel() === i(), "flex-wrap": s.kind === "entity", "tree-glyph": s.kind === "entity" && s.depth > 0 }]}
+                      style={s.kind === "entity" ? { "padding-left": `${0.5 + s.depth}rem` } : undefined}
                       onMouseDown={(e) => {
                         e.preventDefault();
                         accept(i());
@@ -350,6 +445,9 @@ export default function GrantBuilder(props: {
                       onMouseEnter={() => setSel(i())}
                     >
                       <span class={{ "font-data": s.kind !== "scope" && s.kind !== "op" && s.kind !== "role" }}>{s.label}</span>
+                      <Show when={s.kind === "entity" && s.detail}>
+                        <span class="min-w-0 text-xs text-faint">{(s as { detail: string }).detail}</span>
+                      </Show>
                       <Show when={s.kind === "role" && s.name.toLowerCase() !== s.label.toLowerCase()}>
                         <span class="font-data text-[11px] text-faint">{(s as { name: string }).name}</span>
                       </Show>

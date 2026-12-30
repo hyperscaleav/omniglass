@@ -56,6 +56,7 @@ async function mount(opts: { list?: User[]; archived?: User[]; me?: Me; over?: T
     "/users/{id}/avatar": { image_base64: "SGVsbG8=" },
     "/roles": { roles: [], permission_universe: [] },
     "/locations": { locations: [] },
+    "/location-types": { location_types: [] },
     "/systems": { systems: [] },
     "/components": { components: [] },
     "/user-groups/{group}": { id: uuidFor("g-hd"), name: "help-desk", label: "Help Desk" },

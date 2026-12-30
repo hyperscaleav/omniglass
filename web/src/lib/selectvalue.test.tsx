@@ -21,6 +21,16 @@ function mountSelect(value: () => string, options: () => string[]) {
 }
 
 describe("bindSelectValue", () => {
+  it("keeps the value when the options are rebuilt by something the sources do not track", async () => {
+    const { container } = render(() => <select ref={bindSelectValue(() => "b", () => undefined)} />);
+    const select = container.querySelector("select")!;
+    for (const options of [["a", "b"], ["c", "b", "a"]]) {
+      select.replaceChildren(...options.map((o) => new Option(o, o)));
+      await Promise.resolve();
+      expect(select.value).toBe("b");
+    }
+  });
+
   it("takes the stored value when the options land after the control is bound", () => {
     const [options, setOptions] = createSignal<string[]>([]);
     // "b", never "a": a value that is not the first option is the only kind that

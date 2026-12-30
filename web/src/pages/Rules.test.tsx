@@ -1,3 +1,5 @@
+import { EVENT_RULES_KEY } from "../lib/event_rules";
+import { revalidated } from "../lib/read";
 import { describe, it, expect, afterEach, beforeAll } from "vitest";
 import { readFileSync } from "node:fs";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
@@ -477,7 +479,7 @@ describe("Rules page", () => {
 
   it("opens a rule whose criteria do not compile on the broken side as an expression, and saves it repaired", async () => {
     const reqs = exprRoutes();
-    const door: EventRule = { ...reach, official: false, name: "door-ajar", label: "Door ajar", sample_key: "door-state",
+    const door: EventRule = { ...reach, id: uuidFor("rule-door-ajar"), official: false, name: "door-ajar", label: "Door ajar", sample_key: "door-state",
       fire_criteria: { expr: 'value == "open"' }, clear_criteria: undefined,
       criteria_error: { field: "fire_criteria", line: 1, column: 7, message: "invalid operation: == (mismatched types bool and string)" } };
     await mount(admin, [reach, door]);
@@ -581,7 +583,7 @@ describe("Rules page", () => {
     expect(server.calls.filter((c) => c.method !== "GET")).toEqual([]);
   });
 
-  it("edits a custom rule in a Drawer, dropping its clear criterion with clear_negates alone", async () => {
+  it("edits a custom rule in a Drawer, dropping its clear criterion with clear_negates beside what it is read with", async () => {
     const writes = catchWrites();
     await mount();
     fireEvent.click(screen.getByText("Too hot"));
@@ -595,8 +597,8 @@ describe("Rules page", () => {
     fireEvent.click(screen.getByText("Save rule").closest("button")!);
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0].method).toBe("PATCH");
-    // Only what changed rides: an unchanged field restated would be judged afresh.
-    expect(writes[0].body).toEqual({ clear_negates: true });
+    // What the rule reads and its criteria are saved together; nothing else rides.
+    expect(writes[0].body).toEqual({ sample_key: "temperature-c", fire_criteria: { op: "gt", value: 40 }, clear_negates: true });
     // Saving lands back on the rule's blade.
     await blade();
   });
@@ -1227,4 +1229,394 @@ describe("an event rule closed while its save is out", () => {
       await waitFor(() => expect(toastTitles()).toEqual([PARTLY]));
     });
   }
+});
+
+// What a person types in the edit drawer stays while the page reads the rules
+// again (#4239): each read hands back new rows, and the form must not be built
+// again from them.
+describe("an event rule's edit drawer while the rules are read again (#4239)", () => {
+  afterEach(() => {
+    extra = {};
+  });
+
+  async function openEdit() {
+    const writes = catchWrites();
+    const { server } = await mount(admin, [reach, hot, stale]);
+    fireEvent.click(screen.getByText("Stale watch"));
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByText("Save rule"));
+    const reread = async (next: EventRule) => {
+      server.set("/event-rules", { event_rules: [reach, hot, next] });
+      await revalidated(EVENT_RULES_KEY);
+      await server.settle();
+    };
+    return { writes, server, reread };
+  }
+  const label = () => screen.getByLabelText("Label") as HTMLInputElement;
+
+  it("keeps what was typed, and Save sends it alone", async () => {
+    const { writes, reread } = await openEdit();
+    const input = label();
+    fireEvent.input(input, { target: { value: "Still watching" } });
+    await reread({ ...stale, open_alarms: 3, description: "changed elsewhere" });
+    expect(label().value).toBe("Still watching");
+    expect(label()).toBe(input);
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0].body).toEqual({ label: "Still watching" });
+  });
+
+  it("shows new server data when nothing was typed", async () => {
+    const { writes, reread } = await openEdit();
+    await reread({ ...stale, label: "Renamed elsewhere" });
+    await waitFor(() => expect(label().value).toBe("Renamed elsewhere"));
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    await blade();
+    expect(writes).toEqual([]);
+  });
+
+  it("keeps what was typed while the save ran, when the rename is then refused", async () => {
+    const h = held();
+    extra = {
+      "PATCH /event-rules/{namespace}/{name}": () => ({ ...stale, label: "Still watching" }),
+      "POST /event-rules/{namespace}/{name}:rename": h.route,
+    };
+    await mount(admin, [reach, hot, stale]);
+    fireEvent.click(screen.getByText("Stale watch"));
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByText("Save rule"));
+    fireEvent.input(label(), { target: { value: "Still watching" } });
+    fireEvent.input(screen.getByLabelText("Name"), { target: { value: "reachability-lost" } });
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    const message = () => screen.getByLabelText("Message") as HTMLInputElement;
+    fireEvent.input(message(), { target: { value: "typed while saving" } });
+    await waitFor(() => expect(h.answer).toBeDefined());
+    await new Promise((r) => setTimeout(r, 20));
+    h.answer(reply({ title: "Conflict", status: 409, detail: "an event rule already has that name" }, 409));
+    expect(await screen.findByText(/already has that name/)).toBeTruthy();
+    expect(message().value).toBe("typed while saving");
+    expect(label().value).toBe("Still watching");
+  });
+
+  it("does not send a field put back after a half save, over another person's value", async () => {
+    const writes: Write[] = [];
+    const h = held();
+    extra = {
+      "PATCH /event-rules/{namespace}/{name}": record(writes, () => ({ ...stale, label: "Still watching", message: "theirs" })),
+      "POST /event-rules/{namespace}/{name}:rename": h.route,
+    };
+    await mount(admin, [reach, hot, stale]);
+    fireEvent.click(screen.getByText("Stale watch"));
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByText("Save rule"));
+    const message = () => screen.getByLabelText("Message") as HTMLInputElement;
+    const was = message().value;
+    fireEvent.input(label(), { target: { value: "Still watching" } });
+    fireEvent.input(screen.getByLabelText("Name"), { target: { value: "reachability-lost" } });
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    fireEvent.input(message(), { target: { value: "mine" } });
+    await waitFor(() => expect(h.answer).toBeDefined());
+    h.answer(reply({ title: "Conflict", status: 409, detail: "an event rule already has that name" }, 409));
+    expect(await screen.findByText(/already has that name/)).toBeTruthy();
+    await current.settle();
+    fireEvent.input(message(), { target: { value: was } });
+    fireEvent.input(screen.getByLabelText("Name"), { target: { value: "stale-watch" } });
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    await waitFor(() => expect(screen.queryByText("Save rule")).toBeNull());
+    expect(writes.filter((w) => w.method === "PATCH")).toHaveLength(1);
+  });
+
+  it("keeps a typed threshold when someone else turns the criterion into an expression", async () => {
+    const writes: Write[] = [];
+    extra = { "PATCH /event-rules/{namespace}/{name}": record(writes, () => hot) };
+    const { server } = await mount(admin, [reach, hot, stale]);
+    fireEvent.click(screen.getByText("Too hot"));
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByText("Save rule"));
+    const value = () => screen.getByDisplayValue("45") as HTMLInputElement;
+    fireEvent.input(screen.getByDisplayValue("40"), { target: { value: "45" } });
+    server.set("/event-rules", { event_rules: [reach, { ...hot, fire_criteria: { expr: "value > 99 || value < 0" } }, stale] });
+    await revalidated(EVENT_RULES_KEY);
+    await server.settle();
+    expect(value()).toBeTruthy();
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0].body).toEqual({ sample_key: "temperature-c", fire_criteria: { op: "gt", value: 45 }, clear_criteria: { op: "lt", value: 35 } });
+  });
+
+  it("saves what the rule reads and every criterion together, as the screen shows them", async () => {
+    const writes: Write[] = [];
+    extra = { "PATCH /event-rules/{namespace}/{name}": record(writes, () => hot) };
+    const { server } = await mount(admin, [reach, hot, stale]);
+    fireEvent.click(screen.getByText("Too hot"));
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByText("Save rule"));
+    fireEvent.input(screen.getByDisplayValue("35"), { target: { value: "85" } });
+    server.set("/event-rules", { event_rules: [reach, { ...hot, fire_criteria: { expr: "value > 50.0" } }, stale] });
+    await revalidated(EVENT_RULES_KEY);
+    await server.settle();
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0].body).toEqual({ sample_key: "temperature-c", fire_criteria: { op: "gt", value: 40 }, clear_criteria: { op: "lt", value: 85 } });
+  });
+
+  for (const which of ["edit", "new"]) {
+    it(`keeps the ${which} form's severity when the levels are read again`, async () => {
+      const { server } = await mount(admin, [reach, hot, stale]);
+      if (which === "edit") {
+        fireEvent.click(screen.getByText("Too hot"));
+        fireEvent.click(within(await blade()).getByText("Edit"));
+        await waitFor(() => screen.getByText("Save rule"));
+      } else {
+        fireEvent.click(screen.getByText("New rule"));
+        await waitFor(() => screen.getByText("Create rule"));
+        await server.settle();
+      }
+      const box = () => screen.getByLabelText("Severity") as HTMLSelectElement;
+      if (which === "new") fireEvent.change(box(), { target: { value: "average" } });
+      expect(box().value).toBe("average");
+      server.set("/severity-levels", { severity_levels: levels.map((l) => ({ ...l, label: `${l.label} level` })) });
+      await revalidated("severity-levels");
+      await server.settle();
+      expect(box().value).toBe("average");
+    });
+  }
+
+  const custom = () => screen.getByLabelText("Clears") as HTMLSelectElement;
+  const fire = () => screen.getByLabelText("Write the fire criteria as an expression");
+  // What a person can type and take back, leaving a box unlike what it was
+  // while a save would send nothing for it.
+  const putBack: [string, () => unknown][] = [
+    ["a clear of my own chosen, typed and left", () => {
+      fireEvent.change(custom(), { target: { value: "custom" } });
+      fireEvent.input(screen.getByLabelText("Clear value"), { target: { value: "85" } });
+      fireEvent.change(custom(), { target: { value: "opposite" } });
+    }],
+    ["90.00 typed over 90", () => fireEvent.input(screen.getByDisplayValue("90"), { target: { value: "90.00" } })],
+    ["the expression switched on, a space typed, and off", async () => {
+      fireEvent.click(fire());
+      const area = await firesWhen();
+      const was = expressionText(area);
+      typeExpression(area, `${was} `);
+      fireEvent.click(fire());
+    }],
+    ["a space typed after the label", () => fireEvent.input(screen.getByLabelText("Message"), { target: { value: " " } })],
+  ];
+  for (const [name, type] of putBack) {
+    it(`shows what is stored after ${name}`, async () => {
+      const ninety: EventRule = { ...hot, fire_criteria: { expr: "value > 90.0" }, clear_criteria: undefined };
+      const writes: Write[] = [];
+      extra = { "PATCH /event-rules/{namespace}/{name}": record(writes, () => ninety) };
+      const { server } = await mount(admin, [reach, ninety, stale]);
+      fireEvent.click(screen.getByText("Too hot"));
+      fireEvent.click(within(await blade()).getByText("Edit"));
+      await waitFor(() => screen.getByText("Save rule"));
+      await type();
+      server.set("/event-rules", { event_rules: [reach, { ...ninety, fire_criteria: { expr: "value > 50.0" }, message: "theirs" }, stale] });
+      await revalidated(EVENT_RULES_KEY);
+      await server.settle();
+      expect(screen.getByDisplayValue("50")).toBeTruthy();
+      expect((screen.getByLabelText("Message") as HTMLInputElement).value).toBe("theirs");
+      fireEvent.input(screen.getByLabelText("Label"), { target: { value: "Mine" } });
+      fireEvent.click(screen.getByText("Save rule").closest("button")!);
+      await waitFor(() => expect(writes).toHaveLength(1));
+      expect(writes[0].body).toEqual({ label: "Mine" });
+    });
+  }
+
+  // Save is refused while an expression is still being checked.
+  const saveRule = async () => {
+    const areas = screen.queryAllByLabelText(/^(Fires|Clears) when$/).length;
+    await waitFor(() => expect(screen.queryAllByTestId("expression-ok")).toHaveLength(areas), { timeout: 2000 });
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+  };
+  // Looking at a criterion as an expression is not an edit: the server stores a
+  // comparison and its expression as one text.
+  const clearAsText = () => screen.getByLabelText("Write the clear criteria as an expression");
+  const retype = async () => {
+    fireEvent.click(fire());
+    const area = await firesWhen();
+    const was = expressionText(area);
+    typeExpression(area, `${was}1`);
+    typeExpression(area, was);
+  };
+  const ninety: EventRule = { ...hot, fire_criteria: { expr: "value > 90.0" }, clear_criteria: undefined };
+  const banded: EventRule = { ...ninety, clear_criteria: { expr: "value < 35.0" } };
+  const looks: [string, EventRule, Partial<EventRule>, () => unknown][] = [
+    ["the threshold changed", ninety, { fire_criteria: { expr: "value > 50.0" } }, () => fireEvent.click(fire())],
+    ["a clear was added", ninety, { clear_criteria: { expr: "value < 10.0" } }, () => fireEvent.click(fire())],
+    ["the clear changed", banded, { clear_criteria: { expr: "value < 10.0" } }, () => fireEvent.click(clearAsText())],
+    ["the threshold changed after a character typed and deleted", ninety, { fire_criteria: { expr: "value > 50.0" } }, retype],
+    ["nothing else changed", banded, {}, async () => {
+      fireEvent.click(fire());
+      await firesWhen();
+      fireEvent.click(clearAsText());
+    }],
+  ];
+  for (const [name, rule, theirs, look] of looks) {
+    it(`sends no criteria for an expression view only looked at when ${name}`, async () => {
+      const writes: Write[] = [];
+      exprRoutes();
+      extra = { ...extra, "PATCH /event-rules/{namespace}/{name}": record(writes, () => rule) };
+      const { server } = await mount(admin, [reach, rule, stale]);
+      fireEvent.click(screen.getByText("Too hot"));
+      fireEvent.click(within(await blade()).getByText("Edit"));
+      await waitFor(() => screen.getByText("Save rule"));
+      await look();
+      server.set("/event-rules", { event_rules: [reach, { ...rule, ...theirs }, stale] });
+      await revalidated(EVENT_RULES_KEY);
+      await server.settle();
+      fireEvent.input(screen.getByLabelText("Label"), { target: { value: "Mine" } });
+      await saveRule();
+      await waitFor(() => expect(writes).toHaveLength(1));
+      expect(writes[0].body).toEqual({ label: "Mine" });
+    });
+  }
+
+  it("sends what the rule reads and both criteria for an expression really changed", async () => {
+    const writes: Write[] = [];
+    exprRoutes();
+    extra = { ...extra, "PATCH /event-rules/{namespace}/{name}": record(writes, () => banded) };
+    await mount(admin, [reach, banded, stale]);
+    fireEvent.click(screen.getByText("Too hot"));
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByText("Save rule"));
+    fireEvent.click(fire());
+    typeExpression(await firesWhen(), "value > 60.0");
+    await saveRule();
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0].body).toEqual({ sample_key: "temperature-c", fire_criteria: { expr: "value > 60.0" }, clear_criteria: { op: "lt", value: 35 } });
+  });
+
+  // A save sends what the rule reads and both criteria together, so a preview
+  // asks about them as that save would leave them, with no read in between.
+  const bands: EventRule = { ...banded, clear_criteria: { expr: "value < 60.0" } };
+  async function previewAfter(type: () => void, theirs: Partial<EventRule> | "refused" | "deleted") {
+    const reqs = exprRoutes();
+    const { server } = await mount(admin, [reach, bands, stale]);
+    fireEvent.click(screen.getByText("Too hot"));
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByText("Save rule"));
+    type();
+    if (theirs === "refused") server.set("/event-rules", () => reply({ title: "Unavailable", status: 503, detail: "the rules are away" }, 503));
+    else server.set("/event-rules", { event_rules: theirs === "deleted" ? [reach, stale] : [reach, { ...bands, ...theirs }, stale] });
+    const form = screen.getByText("Save rule").closest("form") ?? (screen.getByLabelText("Fire value").closest("form") as HTMLFormElement);
+    const section = within(form as HTMLElement).getByRole("region", { name: "Preview" });
+    fireEvent.click(within(section).getByRole("button", { name: "Preview" }));
+    await current.settle();
+    const sent = reqs.filter((r) => r.url.endsWith(":preview")).map((r) => r.body as Record<string, unknown>);
+    return { sent, section, server };
+  }
+  const typeFire = () => fireEvent.input(screen.getByDisplayValue("90"), { target: { value: "70" } });
+  const typeClear = () => fireEvent.input(screen.getByLabelText("Clear value"), { target: { value: "55" } });
+  const both = (fire: number, clear: number) => ({ fire_criteria: { op: "gt", value: fire }, clear_criteria: { op: "lt", value: clear } });
+
+  it("previews the clear a save would store when someone else changed it", async () => {
+    const { sent } = await previewAfter(typeFire, { clear_criteria: { expr: "value < 40.0" } });
+    expect(sent).toEqual([{ name: "too-hot", sample_key: "temperature-c", ...both(70, 60) }]);
+  });
+
+  it("previews the threshold a save would store when someone else changed it", async () => {
+    const { sent } = await previewAfter(typeClear, { fire_criteria: { expr: "value > 50.0" } });
+    expect(sent).toEqual([{ name: "too-hot", sample_key: "temperature-c", ...both(90, 55) }]);
+  });
+
+  it("previews only the changed side when nobody else changed the rule, so an owner's override is used", async () => {
+    const { sent } = await previewAfter(typeFire, {});
+    expect(sent).toEqual([{ name: "too-hot", sample_key: "temperature-c", fire_criteria: { op: "gt", value: 70 } }]);
+  });
+
+  it("previews no criteria when nothing was typed, whatever someone else changed", async () => {
+    const { sent } = await previewAfter(() => {}, { clear_criteria: { expr: "value < 40.0" } });
+    expect(sent).toEqual([{ name: "too-hot", sample_key: "temperature-c" }]);
+  });
+
+  it("says the rule could not be read, and shows no preview", async () => {
+    const { sent, section } = await previewAfter(typeFire, "refused");
+    expect(sent).toEqual([]);
+    expect(within(section).getByRole("alert").textContent).toContain("the rules are away");
+  });
+
+  it("says the rule was deleted when a preview finds it gone", async () => {
+    const { sent, section } = await previewAfter(typeFire, "deleted");
+    expect(sent).toEqual([]);
+    expect(within(section).getByRole("alert").textContent).toBe("This rule was deleted.");
+  });
+
+  it("keeps a preview's answer while the rules are read again", async () => {
+    const { server, section } = await previewAfter(typeFire, {});
+    await within(section).findByTestId("preview-result");
+    server.set("/event-rules", { event_rules: [reach, { ...bands, firing: 3 }, stale] });
+    await revalidated(EVENT_RULES_KEY);
+    await server.settle();
+    expect(within(section).queryByTestId("preview-result")).toBeTruthy();
+  });
+
+  it("keeps a preview's answer through a read when nothing was typed first", async () => {
+    const { server, section } = await previewAfter(() => {}, {});
+    await within(section).findByTestId("preview-result");
+    server.set("/event-rules", { event_rules: [reach, { ...bands, firing: 3 }, stale] });
+    await revalidated(EVENT_RULES_KEY);
+    await server.settle();
+    expect(within(section).queryByTestId("preview-result")).toBeTruthy();
+  });
+
+  it("drops a preview's answer when someone else changes the rule", async () => {
+    const { server, section } = await previewAfter(() => {}, {});
+    await within(section).findByTestId("preview-result");
+    server.set("/event-rules", { event_rules: [reach, { ...bands, version: (bands.version ?? 0) + 1, fire_criteria: { expr: "value > 50.0" } }, stale] });
+    await revalidated(EVENT_RULES_KEY);
+    await server.settle();
+    expect(within(section).queryByTestId("preview-result")).toBeNull();
+  });
+
+  it("says the rule was deleted when someone else deletes it while it is edited", async () => {
+    const { server } = await openEdit();
+    fireEvent.input(label(), { target: { value: "Still watching" } });
+    server.set("/event-rules", { event_rules: [reach, hot] });
+    await revalidated(EVENT_RULES_KEY);
+    await server.settle();
+    await waitFor(() => expect(toastTitles()).toEqual(["Stale watch was deleted. Your changes were not saved."]));
+  });
+
+  it("keeps the drawer and the typing when someone else renames the rule", async () => {
+    const { reread } = await openEdit();
+    fireEvent.input(label(), { target: { value: "Still watching" } });
+    await reread({ ...stale, name: "stale-watch-2" });
+    expect(label().value).toBe("Still watching");
+  });
+
+  it("saves to the new name after someone else renames the rule, and does not rename it back", async () => {
+    const { writes, reread } = await openEdit();
+    fireEvent.input(label(), { target: { value: "Still watching" } });
+    await reread({ ...stale, name: "stale-watch-2" });
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0].url).toMatch(/\/event-rules\/local\/stale-watch-2$/);
+    expect(writes[0].body).toEqual({ label: "Still watching" });
+  });
+
+  it("does not undo another person's change when a refused rename is tried again", async () => {
+    const writes: Write[] = [];
+    extra = {
+      "PATCH /event-rules/{namespace}/{name}": record(writes, () => ({ ...stale, label: "Still watching", description: "changed elsewhere" })),
+      "POST /event-rules/{namespace}/{name}:rename": record(writes, () => reply({ title: "Conflict", status: 409, detail: "an event rule already has that name" }, 409)),
+    };
+    const { server } = await mount(admin, [reach, hot, stale]);
+    fireEvent.click(screen.getByText("Stale watch"));
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByText("Save rule"));
+    fireEvent.input(label(), { target: { value: "Still watching" } });
+    fireEvent.input(screen.getByLabelText("Name"), { target: { value: "reachability-lost" } });
+    // Someone else edits the description, which this person never touched.
+    server.set("/event-rules", { event_rules: [reach, hot, { ...stale, description: "changed elsewhere" }] });
+    await revalidated(EVENT_RULES_KEY);
+    await server.settle();
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    expect(await screen.findByText(/already has that name/)).toBeTruthy();
+    await server.settle();
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    await waitFor(() => expect(writes.filter((w) => w.method === "POST")).toHaveLength(2));
+    expect(writes.filter((w) => w.method === "PATCH")).toHaveLength(1);
+  });
 });

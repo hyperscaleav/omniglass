@@ -2,6 +2,8 @@ package storage
 
 import (
 	"context"
+
+	"github.com/hyperscaleav/omniglass/internal/scope"
 )
 
 // ExportQueueBothWays queues the notifications of alarms (each on the owner of
@@ -47,4 +49,48 @@ func (p *PG) ExportQueueBothWays(ctx context.Context, kind, transition string, o
 	}
 	single, err = run(true)
 	return batch, single, err
+}
+
+// ExportToldAndReadable answers both questions the who-is-told check must keep
+// the same, for owners of kind (components or systems): which of userIDs a
+// notification about each owner may reach, and which of them can open it. Each
+// is keyed by owner, then user.
+func (p *PG) ExportToldAndReadable(ctx context.Context, kind string, owners, userIDs []string) (told, readable map[string]map[string]bool, err error) {
+	a, err := accessMany(ctx, p.pool, kind, owners, userIDs)
+	if err != nil {
+		return nil, nil, err
+	}
+	tbl, _ := scopeKindTable(kind)
+	told, readable = map[string]map[string]bool{}, map[string]map[string]bool{}
+	for _, o := range owners {
+		told[o], readable[o] = a.readers(o, userIDs), map[string]bool{}
+		for _, u := range userIDs {
+			ok, err := inScopeTree(ctx, p.pool, tbl, o, scope.Resolve(a.grants[u], a.idx, kind, "read"))
+			if err != nil {
+				return nil, nil, err
+			}
+			if ok {
+				readable[o][u] = true
+			}
+		}
+	}
+	return told, readable, nil
+}
+
+// ExportQueueRaises queues the notifications of alarms just raised, each on the
+// owner of the same index, as the tick that raised them does.
+func (p *PG) ExportQueueRaises(ctx context.Context, kind string, owners, alarms []string) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	asks := make([]notifyAsk, len(alarms))
+	for i := range alarms {
+		asks[i] = notifyAsk{owner: owners[i], alarm: alarms[i]}
+	}
+	if err := p.queueNotificationsMany(ctx, tx, kind, TransitionRaised, asks); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }

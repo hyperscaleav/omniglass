@@ -1,11 +1,11 @@
 import { changing } from "../lib/read_only";
 import { entityLabel } from "../lib/entities";
-import { changedFields, hasChanges } from "../lib/changes";
+import { changedFields, hasChanges, createUnsure, fieldMarks, rebase, type FieldMark } from "../lib/changes";
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { query, useSearchParams } from "@solidjs/router";
 import { useRead, revalidated } from "../lib/read";
-import GrantBuilder from "../components/GrantBuilder";
+import GrantBuilder, { type SentGrant } from "../components/GrantBuilder";
 import { RelatedList } from "../components/DetailShell";
 import KVStacked from "../components/KVStacked";
 import { Ban, Eye, Key, LogOut, Mask, Trash, X } from "../components/icons";
@@ -19,24 +19,21 @@ import { useUserIdentityLinks, useLinkIdentity, useUnlinkIdentity, type Identity
 import { useUserSessions, useRevokeUserSession, useRevokeAllUserSessions, type Session } from "../lib/sessions";
 import { useBlades, useBladeEdit } from "../lib/blades";
 import type { BladeDef } from "../lib/blades";
-import type { TreeNode } from "../lib/treeselect";
 import type { ExistingGrant, GrantRef, ScopeOp } from "../lib/grantdraft";
 import {
   type User, type ScopeKind, type UpdateUser,
-  USERS_KEY, rolesQuery, userQuery, updateUser, createGrant, revokeGrant, setUserActive,
+  USERS_KEY, rolesQuery, userQuery, getUser, updateUser, createGrant, revokeGrant, setUserActive,
   archiveUser, restoreUser, purgeUser, resetUserPassword,
   setUserAvatar, removeUserAvatar, userAvatarQuery,
   userName, kindBadge, kindLabel, userInitials,
 } from "../lib/users";
 import { useMe, can, canFleet } from "../lib/auth";
 import { useEditParam } from "../lib/editurl";
+import { useGrantScopes } from "../lib/grant_scope";
 import { firstParam } from "../lib/drawer_address";
 import { actingAs, impersonate } from "../lib/impersonation";
 import { describeError } from "../lib/format";
 import { handleError, emailError, passwordError, isPasswordPolicyMessage } from "../lib/validate";
-import { locationsQuery } from "../lib/locations";
-import { systemsQuery } from "../lib/systems";
-import { componentsQuery } from "../lib/components";
 import { confirmAction, confirmDelete } from "../lib/confirm";
 import Tooltip from "../components/ui/Tooltip";
 import type { Step } from "../lib/leave_guard";
@@ -130,9 +127,11 @@ export function UserDetail(props: { id: string }) {
   // Seed the profile inputs from the user when edit mode opens.
   // The fields as the form opened, which a save compares with (#4182).
   let opened = { username: "", label: "", email: "" };
+  const unsure = createUnsure<FieldMark>();
   createEffect(() => edit.editing(), (isEditing) => {
     if (isEditing) {
       const h = p()?.person;
+      unsure.clear();
       opened = { username: h?.username ?? "", label: h?.label ?? "", email: h?.email ?? "" };
       setUsername(opened.username);
       setLabel(opened.label);
@@ -189,20 +188,28 @@ export function UserDetail(props: { id: string }) {
     },
     save: async (step) => {
       setActErr(null);
+      const wire = (f: typeof opened) => ({ username: f.username.trim(), label: f.label.trim(), email: f.email.trim() });
+      let patch: UpdateUser = {};
+      // The word on screen for each field.
+      const said: Record<string, string> = { username: "the username", label: "the name", email: "the email" };
       try {
-        if (p()?.person) {
-          const wire = (f: typeof opened) => ({ username: f.username.trim(), label: f.label.trim(), email: f.email.trim() });
-          const patch: UpdateUser = changedFields(wire(opened), wire({ username: username(), label: label(), email: email() }));
-          if (hasChanges(patch)) await step(updateUser(props.id, patch));
-          // What landed is what a retry compares with, should the grants fail.
-          Object.assign(opened, patch);
+        // What got no answer is read again first; a read that fails stops here.
+        const got = unsure.any() ? await unsure.settle(() => getUser(props.id)) : undefined;
+        if (got) {
+          const h = got.now.person;
+          rebase(opened, wire({ username: username(), label: label(), email: email() }), got.marks, { username: h?.username ?? "", label: h?.label ?? "", email: h?.email ?? "" });
         }
+        if (p()?.person) patch = changedFields(wire(opened), wire({ username: username(), label: label(), email: email() }));
+        if (hasChanges(patch)) await step(unsure.sent(fieldMarks(opened, patch), updateUser(props.id, patch)), Object.keys(patch).map((k) => said[k]));
+        // What landed is what a retry compares with, should the grants fail.
+        Object.assign(opened, patch);
         await grantCommit(step);
-        await revalidated(USERS_KEY);
       } catch (e) {
-        setActErr(describeError(e));
+        // Show what is stored now. The slot says why beside Save (SaveError).
+        await revalidated(USERS_KEY);
         throw e; // keep edit mode open for a retry
       }
+      await revalidated(USERS_KEY);
     },
     cancel: () => {
       setActErr(null);
@@ -607,42 +614,26 @@ function IdentityLinksSection(props: { id: string; linkable: boolean }) {
 // mode shows chips only (canGrant / canRevoke gated on `editing`); edit mode goes
 // live and binds its commit up so the blade's Save applies the grant diff. Inherited
 // grants (from a group) render read-only below in both modes and drill to the group.
-function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; canRevoke: boolean; onBind: (h: { commit: () => Promise<void>; cancel: () => void; dirty: () => boolean }) => void }) {
+function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; canRevoke: boolean; onBind: (h: { commit: (step?: Step) => Promise<void>; cancel: () => void; dirty: () => boolean }) => void }) {
   const blades = useBlades();
   const needTrees = () => props.canGrant || props.canRevoke;
   const roles = useRead(rolesQuery, () => props.canGrant && ([] as const));
-  const locations = useRead(locationsQuery, () => needTrees() && ([] as const));
-  const systems = useRead(systemsQuery, () => needTrees() && ([] as const));
-  const components = useRead(componentsQuery, () => needTrees() && ([] as const));
+  const scopes = useGrantScopes(needTrees);
 
-  const nameOf = createMemo(() => {
-    const m = new Map<string, string>();
-    for (const e of locations.data ?? []) m.set(e.id, e.name);
-    for (const e of systems.data ?? []) m.set(e.id, e.name);
-    for (const e of components.data ?? []) m.set(e.id, e.name);
-    return m;
-  });
-
-  const current = createMemo<ExistingGrant[]>(() =>
-    props.user.grants
+  const direct = (list: User["grants"]): ExistingGrant[] =>
+    list
       .filter((g) => g.id && !g.group_id)
-      .map((g) => ({ id: g.id!, role: g.role, scope_kind: g.scope_kind as ScopeKind, scope_id: g.scope_id ?? undefined, scope_op: (g.scope_op as ScopeOp) || undefined })),
-  );
+      .map((g) => ({ id: g.id!, role: g.role, scope_kind: g.scope_kind as ScopeKind, scope_id: g.scope_id ?? undefined, scope_op: (g.scope_op as ScopeOp) || undefined }));
+  const current = createMemo<ExistingGrant[]>(() => direct(props.user.grants));
   const inherited = createMemo(() => props.user.grants.filter((g) => g.group_id));
 
-  const entities = (kind: "location" | "system" | "component"): TreeNode[] => {
-    const list = kind === "location" ? locations.data ?? [] : kind === "system" ? systems.data ?? [] : components.data ?? [];
-    return list.map((e) => ({ id: e.id, value: e.id, label: e.name, parentId: e.parent, rank: 0 }));
-  };
-
-  async function onSave(diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step) {
+  async function onSave(diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step, sent: SentGrant) {
     for (const a of diff.adds) {
-      await step(createGrant(props.user.id, { role: a.role, scope_kind: a.scope_kind, scope_id: a.scope_kind === "all" ? undefined : a.scope_id, scope_op: a.scope_kind === "all" ? undefined : a.scope_op }));
+      await step(sent({ op: "add", item: a }, createGrant(props.user.id, { role: a.role, scope_kind: a.scope_kind, scope_id: a.scope_kind === "all" ? undefined : a.scope_id, scope_op: a.scope_kind === "all" ? undefined : a.scope_op })), "the grants");
     }
     for (const r of diff.removes) {
-      await step(revokeGrant(props.user.id, r.id));
+      await step(sent({ op: "remove", item: r }, revokeGrant(props.user.id, r.id)), "the grants");
     }
-    await revalidated(USERS_KEY);
   }
 
   return (
@@ -651,11 +642,13 @@ function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; c
         userId={props.user.id}
         current={current()}
         roles={(roles.data ?? []).map((r) => ({ id: r.id, name: r.name, label: entityLabel(r), title: [r.description, `Grants: ${(r.effective_permissions ?? r.permissions).join(", ")}`].filter(Boolean).join("\n\n") }))}
-        entities={entities}
-        scopeName={(id) => nameOf().get(id)}
+        entities={scopes.entities}
+        scopeName={scopes.scopeName}
         canGrant={props.editing && props.canGrant}
         canRevoke={props.editing && props.canRevoke}
         onSave={onSave}
+        read={async () => direct((await getUser(props.user.id)).grants)}
+        reread={() => revalidated(USERS_KEY)}
         emptyText="No grants yet. This user can sign in but has no permissions."
         bind={props.onBind}
       />
@@ -669,7 +662,7 @@ function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; c
                   class="inline-flex items-center gap-1 rounded-field border border-dashed border-base-300 bg-base-100 py-[3px] pl-2.5 pr-2 text-xs"
                   content={`Inherited from the user group "${g.group_label ?? g.group}". Edit the user group to change it.`}
                 >
-                  <span class="font-data">{g.role} @ {g.scope_kind === "all" ? "all" : nameOf().get(g.scope_id ?? "") ?? g.scope_id}</span>
+                  <span class="font-data">{g.role} @ {g.scope_kind === "all" ? "all" : scopes.scopeName(g.scope_id ?? "") ?? g.scope_id}</span>
                   <span class="text-faint">from</span>
                   <Tooltip class="text-primary hover:underline" content="Open this user group" onClick={() => g.group_id && blades.push({ kind: "group", id: g.group_id })}>{g.group_label ?? g.group}</Tooltip>
                 </Tooltip>

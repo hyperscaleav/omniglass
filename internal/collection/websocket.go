@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -343,6 +344,7 @@ type wsFrame struct {
 // every frame, and the pinger writes only control frames, which the
 // library lets any goroutine send.
 type wsConn struct {
+	owed   owedAnswers
 	ws     *websocket.Conn
 	target string
 	in     Inbound
@@ -489,6 +491,7 @@ drain:
 		c.fail(err)
 		return false
 	}
+	ask.wrote.Store(true)
 	return true
 }
 
@@ -591,7 +594,7 @@ func (c *wsConn) Exchange(ctx context.Context, frame string, reply *driver.Reply
 		return "", fmt.Errorf("collection: websocket %s: %w", c.target, c.Err())
 	default:
 	}
-	ask := lineAsk{line: frame, reply: reply, timeout: timeout, answer: make(chan lineAnswer, 1), gone: make(chan struct{})}
+	ask := lineAsk{line: frame, reply: reply, timeout: timeout, answer: make(chan lineAnswer, 1), gone: make(chan struct{}), wrote: &atomic.Bool{}}
 	select {
 	case c.asks <- ask: // capacity 1, and xmu admits one ask at a time
 	case <-c.done:
@@ -601,10 +604,10 @@ func (c *wsConn) Exchange(ctx context.Context, frame string, reply *driver.Reply
 	defer t.Stop()
 	settle := func(a lineAnswer) (string, error) {
 		if a.err != nil {
-			return "", a.err
+			return "", lostIf(ask.wrote.Load(), a.err)
 		}
 		if a.refused {
-			return "", &RefusedError{Request: frame, Line: a.line}
+			return "", c.owed.refusal(frame, a.line, reply.Own(a.line), timeout)
 		}
 		return a.line, nil
 	}
@@ -618,20 +621,22 @@ func (c *wsConn) Exchange(ctx context.Context, frame string, reply *driver.Reply
 			return settle(a)
 		default:
 		}
-		return "", fmt.Errorf("collection: websocket %s: %w", c.target, c.Err())
+		return "", lostIf(ask.wrote.Load(), fmt.Errorf("collection: websocket %s: %w", c.target, c.Err()))
 	case <-ctx.Done():
 		if reply != nil {
 			close(ask.gone)
-			return "", fmt.Errorf("collection: websocket %s: %w", c.target, ctx.Err())
+			c.owed.owe(timeout)
+			return "", lostAnswer{fmt.Errorf("collection: websocket %s: %w", c.target, ctx.Err())}
 		}
 		c.fail(fmt.Errorf("exchange abandoned (%v); connection recycled", ctx.Err()))
-		return "", fmt.Errorf("collection: websocket %s: %w", c.target, ctx.Err())
+		return "", lostAnswer{fmt.Errorf("collection: websocket %s: %w", c.target, ctx.Err())}
 	case <-t.C:
 		if reply != nil {
 			close(ask.gone)
-			return "", fmt.Errorf("collection: websocket %s: %s got no answer within %s: %w", c.target, snippet([]byte(frame), nil), timeout, ErrNoAnswer)
+			c.owed.owe(timeout)
+			return "", lostAnswer{fmt.Errorf("collection: websocket %s: %s got no answer within %s: %w", c.target, snippet([]byte(frame), nil), timeout, ErrNoAnswer)}
 		}
 		c.fail(ErrExchangeTimeout)
-		return "", fmt.Errorf("collection: websocket %s: no answer within %s: %w", c.target, timeout, ErrExchangeTimeout)
+		return "", lostAnswer{fmt.Errorf("collection: websocket %s: no answer within %s: %w", c.target, timeout, ErrExchangeTimeout)}
 	}
 }

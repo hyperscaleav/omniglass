@@ -30,12 +30,17 @@ could not, and **timed out** when no report arrives within its ten minute delive
 countdown beside it reads "delivery window closes in", and its arc's third step reads **Carried out**
 where another command's reads **Answered**). A command in flight refreshes every second.
 
+A command that could not be run, such as one the component refused, reads **failed** with the error,
+even if the value is already what you asked for. If the command went out and no answer came back,
+it may have run, so the next readings decide it. A command with nothing to read, or one that settles
+from its reply, has no reading to wait for, and reads **failed** then too.
+
 The arrow at a line's start opens the command in place, with a link to it: its **arc**, the issue's time and each later
 step (delivered to its outpost, answered or, for a fire-and-forget command, carried out, then settled) as how long after the issue it came; **why** it
 settled, failed or timed out; how it **settles** (from the component's reply, an observation of
 what it sets, or for a fire-and-forget command its outpost's report), its window (a fire-and-forget command's delivery window, from its issue to its deadline), the **endpoint**, **outpost** and **driver** that carried it, and who
 **issued** it; and the **evidence**: the component's **reply** (the endpoint's login and anything it labels a
-credential masked before it was stored, or withheld when that login could not be read), or the **observed** sample that matched. A timed-out command says where it stopped:
+credential masked before it was stored, or withheld when that login could not be read), or the **observed** sample that matched. **Observed** shows the value and a time: an `on` sent to an outlet that was already on shows the time of the read that found it still on, not the time it was first seen on. A timed-out command says where it stopped:
 queued for an outpost that never took it, delivered with no answer, or answered with nothing observed
 after.
 

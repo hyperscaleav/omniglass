@@ -92,11 +92,11 @@ func TestSetOutletSettlesOnTheOutletsWalk(t *testing.T) {
 	}
 }
 
-// TestSetOutletOnAMissingOutletTimesOutNamingIt (#2891, ADR-2877 point 9): an
+// TestSetOutletOnAMissingOutletFailsNamingIt (#2891, ADR-2877 point 9): an
 // outlet the PDU's walk no longer finds is missing, so a set-outlet on it is
-// issued and delivered but its last reading settles nothing, and past its
-// window it times out naming the outlet and since when it is missing.
-func TestSetOutletOnAMissingOutletTimesOutNamingIt(t *testing.T) {
+// issued and delivered but its last reading settles nothing. The PDU refuses
+// it, so it fails (#4253), naming the outlet and since when it is missing.
+func TestSetOutletOnAMissingOutletFailsNamingIt(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres + nats-server + the simulator")
@@ -134,22 +134,22 @@ func TestSetOutletOnAMissingOutletTimesOutNamingIt(t *testing.T) {
 	pdu.SetState(state, 2)
 	s.waitForAt("power-1", "outlet-state", "4", is(""), "outlet 4 missing after a walk without it")
 
-	// An off and a reboot (#2891) on the missing outlet each time out naming it.
+	// An off and a reboot (#2891) on the missing outlet each fail naming it.
 	for _, state := range []string{"off", "reboot"} {
 		var cmd waitedCommand
 		if code := s.api(owner, http.MethodPost, "/components/power-1/commands:issue",
 			map[string]any{"command_type": "set-outlet", "params": map[string]any{"outlet": 4, "state": state}}, &cmd); code >= 300 {
 			t.Fatalf("issue set-outlet %s on the missing outlet = %d", state, code)
 		}
-		for deadline := time.Now().Add(patience(30 * time.Second)); cmd.Status != "timed-out"; {
-			if time.Now().After(deadline) || cmd.Status == "settled" {
-				t.Fatalf("set-outlet %s on the missing outlet = %+v, want timed out", state, cmd)
+		for deadline := time.Now().Add(patience(30 * time.Second)); cmd.Status != "failed"; {
+			if time.Now().After(deadline) || cmd.Status == "settled" || cmd.Status == "timed-out" {
+				t.Fatalf("set-outlet %s on the missing outlet = %+v, want failed", state, cmd)
 			}
 			time.Sleep(100 * time.Millisecond)
 			s.api(owner, http.MethodGet, fmt.Sprintf("/components/power-1/commands/%d", cmd.ID), nil, &cmd)
 		}
-		if !strings.Contains(cmd.Reason, "instance 4 missing since ") {
-			t.Errorf("set-outlet %s timed-out reason = %q, want it to name outlet 4 missing", state, cmd.Reason)
+		if !strings.Contains(cmd.Reason, "instance 4 missing since ") || !strings.Contains(cmd.Reason, "the execution failed: http 400") {
+			t.Errorf("set-outlet %s failed reason = %q, want it to name outlet 4 missing and the refusal", state, cmd.Reason)
 		}
 	}
 }

@@ -82,8 +82,8 @@ func TestVariableValueValidation(t *testing.T) {
 	}
 }
 
-// TestVariableOwnerScope covers the owner-arc scope gate on create and the
-// all-scope-only list.
+// TestVariableOwnerScope covers the owner-arc scope gate on create and on the
+// list.
 func TestVariableOwnerScope(t *testing.T) {
 	t.Parallel()
 	gw := variableGateway(t)
@@ -122,9 +122,9 @@ func TestVariableOwnerScope(t *testing.T) {
 	}, all); !errors.Is(err, storage.ErrVariableExists) {
 		t.Errorf("dup owner+name = %v, want ErrVariableExists", err)
 	}
-	// List is all-scope only.
-	if _, err := gw.ListVariables(ctx, scope.Set{IDs: []string{"whatever"}}); !errors.Is(err, storage.ErrVariableForbidden) {
-		t.Errorf("non-all list = %v, want ErrVariableForbidden", err)
+	// A root that names nothing lists nothing (#4228).
+	if got, err := gw.ListVariables(ctx, scope.Set{IDs: []string{"whatever"}}); err != nil || len(got) != 0 {
+		t.Errorf("unknown-root list = %v, %v, want no rows", got, err)
 	}
 }
 

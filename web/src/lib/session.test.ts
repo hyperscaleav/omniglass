@@ -19,7 +19,7 @@ import {
   portClosedDatagram,
 } from "./session";
 import { uuidFor } from "./testids";
-import { marked } from "../testing/server";
+import { marked, reply } from "../testing/server";
 
 const now = Date.parse("2026-10-23T12:00:00Z");
 const ago = (ms: number) => new Date(now - ms).toISOString();
@@ -365,7 +365,7 @@ describe("trustOfferedKey", () => {
 
   it("throws the server's refusal, so the confirm can say why", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ title: "Conflict", status: 409, detail: "the component now offers SHA256:zzz" }), { status: 409, headers: { "Content-Type": "application/problem+json" } }),
+      reply({ title: "Conflict", detail: "the component now offers SHA256:zzz" }, 409),
     );
     await expect(trustOfferedKey(uuidFor("ep-1"), "SHA256:" + "B".repeat(43))).rejects.toMatchObject({ detail: expect.stringMatching(/now offers/) });
   });

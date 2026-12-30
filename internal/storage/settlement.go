@@ -260,6 +260,11 @@ func (p *PG) judgeCommands(ctx context.Context, q txQuerier, ct *CommandType, ow
 				}
 			}
 		}
+		if intended != nil && o.observed != nil {
+			if o.observed, err = observedAsOf(ctx, q, ct, ownerKind, arc, pc.id, intended.TS, now, o.observed); err != nil {
+				return err
+			}
+		}
 		if err := recordOutcome(ctx, q, pc.id, o, now); err != nil {
 			return err
 		}

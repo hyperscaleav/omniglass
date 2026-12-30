@@ -140,7 +140,7 @@ func TestACommandAndARunNowQueuedBehindAGateClosingCommandAnswerWithTheGate(t *t
 	}
 	outcomes := make(chan outcome, 2)
 	deliver := func(d collection.CommandDelivery) {
-		reply, out := deliverOnLane(t.Context(), rig.l.runner, d, rig.l.sessions, rig.d.pool)
+		reply, out, _ := deliverOnLane(t.Context(), rig.l.runner, d, rig.l.sessions, rig.d.pool)
 		outcomes <- outcome{d.ID, reply, out}
 	}
 	go deliver(reboot(15, 300))
@@ -191,7 +191,7 @@ func TestAPollQueuedBehindADisruptiveCommandIsHeld(t *testing.T) {
 	release := blockLane(t, rig.d.pool, "ep-1")
 	done := make(chan string, 1)
 	go func() {
-		_, out := deliverOnLane(t.Context(), rig.l.runner, reboot(15, 300), rig.l.sessions, rig.d.pool)
+		_, out, _ := deliverOnLane(t.Context(), rig.l.runner, reboot(15, 300), rig.l.sessions, rig.d.pool)
 		done <- out
 	}()
 	waitFor(t, func() bool { return rig.d.pool.queued() == 1 }, "the reboot to queue")

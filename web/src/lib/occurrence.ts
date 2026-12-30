@@ -33,7 +33,9 @@ export type Occurrence = {
   receivedAt?: string;
   attributes?: unknown;
   labels?: unknown;
-  rule?: { name: string; id?: string };
+  // noId: the read that made this row never carries a rule id, so a missing one
+  // does not mean the rule is gone.
+  rule?: { name: string; id?: string; noId?: boolean };
   // Where the occurrence came from, as the server worked it out (#2864).
   valueOrigin?: ValueOriginBody;
   // The component a log line came through, under the name of the

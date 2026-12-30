@@ -74,9 +74,11 @@ export default function MembershipsField(props: {
   // ones staged in. These are the chips and the only choices for primary.
   const kept = () => props.members().filter((m): m is Member & { system_id: string } => !!m.system_id && !props.removed().has(m.system_id));
   const closed = createMemo(() => props.members().filter((m) => !m.system_id));
+  // A staged system the read now shows as stored is one chip, the stored one.
+  const staged = () => [...props.added()].filter((id) => !props.members().some((m) => m.system_id === id));
   const chips = createMemo(() => [
     ...kept().map((m) => ({ id: m.system_id, label: labelOf(m), staged: false })),
-    ...[...props.added()].map((id) => ({ id, label: sysLabel(id), staged: true })),
+    ...staged().map((id) => ({ id, label: sysLabel(id), staged: true })),
   ]);
   const primaryId = () => {
     const want = props.primary();

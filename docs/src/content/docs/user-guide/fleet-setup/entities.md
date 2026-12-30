@@ -88,10 +88,21 @@ going back, cancelling, leaving a page or a save the server refused part way nev
 ([ADR-3881.2](/developer/architecture/decisions/adr-3881-2/)). The server cleans up only what it
 manages itself, such as old samples past their retention and expired sessions.
 
+A form you are filling in keeps what you typed while the page reads its data again, even when
+someone else changes the same record.
+One form does not do this yet. On a standard's page, a rule form closes if someone renames the rule.
+If the rule moves between **Health rules** and **Other event rules**, what you typed is replaced by the
+saved values ([#4441](https://github.com/hyperscaleav/omniglass/issues/4441)).
+
 A side panel (a new or edit form, say) that holds something you typed and have not saved asks
 **Discard what you typed?** before Escape, a click outside or its close button closes it.
 **Keep editing** takes you back; **Discard** closes it. A panel with nothing typed closes at once,
 and so does the form's own **Cancel**.
+
+When the server refuses part of a save, what it had already taken stays saved; the refused part and
+anything after it are not. The form says which part was saved
+beside **Save** (**Saved the new name, but the server refused the label**, then why), shows what is
+stored now, and the next **Save** sends only what is left. **Cancel** does not undo what was saved.
 
 A blade and the **Configure** tab ask too, with **Discard your unsaved changes?**: a blade before
 you close it, and Configure before you follow a link, go back, reload or switch tab. A change you picked
@@ -296,9 +307,10 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   and the **restore** arrow beside an edited one hands it back, so the platform relabels the row from
   its rule when you save. Clearing the field does the same thing.
 - **Renaming is a separate act from an update, and separately granted.** It is its own call,
-  `<resource>:rename` rather than `<resource>:update`, and **Save** patches the other fields first
-  and sends the rename last: an operator holding update but not rename keeps the rest of the edit
-  and leaves the name where it was ([ADR-0076](/developer/architecture/decisions/adr-0076/)). A **group**'s name is
+  `<resource>:rename` rather than `<resource>:update`, and **Save** sends a new name before the
+  label, so a name the server refuses leaves the label as it was. An operator holding update but not
+  rename edits the rest and leaves the name where it was
+  ([ADR-0076](/developer/architecture/decisions/adr-0076/)). A **group**'s name is
   read-only in the console and moves from the API or the CLI. Renaming changes the entity's URL, so
   bookmarks, runbooks, and integration config holding the old name stop resolving. Nothing inside
   Omniglass breaks: every reference holds the entity's `id`, so its tags, grants, alarms, and
@@ -312,9 +324,14 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   system) is not a field on the regular edit save: it is its own call, `<resource>:move` rather than
   `<resource>:update`. An operator holding update but not move can still edit the label, type, or
   product, but the placement fields stay read-only. Where the console offers a live picker, **Save**
-  patches the other fields first and sends the move second, so a refused move (a cycle, a
-  placement-type mismatch, or a taken name at the destination, naming both parties) leaves the rest of
-  the edit in place rather than undoing it.
+  sends the other fields first and the move second, so a refused move (a cycle, a placement-type
+  mismatch, or a taken name at the destination, naming both parties) leaves them saved. With a new
+  name too, it sends the type and the move, then the name, then the label, so a refused move saves
+  neither the name nor the label.
+- **Moving something needs the rights you would have over it after the move.** If the move would give
+  you a right you don't hold now, over it or anything that comes along, it is refused. Ask someone who
+  holds the same rights at both ends to make it
+  ([what a move needs](/concepts/access/identity-access/#what-a-move-needs)).
 - A **location**'s edit mode makes its **Parent** editable, the console's one live placement picker
   (with the move permission): the Placement section swaps its read-only fact for a picker
   narrowed to the location type's allowed parents (or, when unconstrained, every location), excluding
@@ -335,7 +352,7 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   - **Under a component** or **Under a system**: re-parents it in its own tree. **No parent (top
     level)** lifts it to a root and needs the all-scoped grant the API requires. A cycle (under itself
     or one of its own children) is refused.
-  The server's refusal (a cycle, a destination outside your scope, a full slot, a taken name at the
+  The server's refusal (a cycle, a destination outside your scope, rights you don't hold, a full slot, a taken name at the
   destination) shows under the picker and leaves the panel open to try another destination. A move
   can rename an entity the platform named, since its name is unique within its placement; the page
   stays on the entity, which is addressed by its uuid, and the breadcrumb and Explore show the new

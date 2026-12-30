@@ -151,7 +151,6 @@ export class RedirectedAnswer extends Error {
     super("a write that was redirected");
   }
 }
-// A 307 or 308 carries the write through, so these two still hear a refusal.
 const SIGNS_IN_OR_OUT = /\/auth\/(login|guest|logout)$/;
 
 // brokenOff says a body never finished arriving.
@@ -168,19 +167,23 @@ const brokenOff = (reply: Response) =>
     );
 
 // fromServer turns a reply that is not the server's own into a lost answer
-// (#4212, #4398). An error from 500 up, and a 408, is a refusal only with the
-// server's mark: a proxy's page says nothing about what the server did. So is a
-// success. The server never redirects a write, so what answers a redirected one
-// (a GET the browser made in its place) is not its answer.
+// (#4212, #4398, #4462). An error is a refusal only as a JSON problem answer
+// with the server's mark: an empty one or a proxy's page says nothing about what
+// the server did. A success needs the mark too. The server never redirects a
+// write, so what answers a redirected one (a GET the browser made in its place)
+// is not its answer.
 async function fromServer(reply: Response, request: Request): Promise<Response> {
+  const path = new URL(request.url).pathname;
   if (reply.redirected && request.method !== "GET" && request.method !== "HEAD") {
-    if (reply.ok || !SIGNS_IN_OR_OUT.test(new URL(request.url).pathname)) throw new RedirectedAnswer();
+    // A 307 or 308 carries the write through, so these still hear a refusal.
+    if (SIGNS_IN_OR_OUT.test(path) && reply.status >= 400 && (await ownRefusal(reply))) return reply;
+    throw new RedirectedAnswer();
   }
-  if (reply.status === 408 || reply.status >= 500) {
+  if (reply.status >= 400) {
     if (await ownRefusal(reply)) return reply;
   } else if (!reply.ok || (await ownSuccess(reply, request))) {
     return reply;
-  } else if (/\/auth\/guest$/.test(new URL(request.url).pathname) && (await brokenOff(reply))) {
+  } else if (/\/auth\/guest$/.test(path) && (await brokenOff(reply))) {
     // A guest's cookie comes with the head, so this may have signed in: the
     // caller goes on to ask who is (lib/auth).
     return reply;

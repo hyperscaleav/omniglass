@@ -344,7 +344,7 @@ func (r *HARig) WithCommand(t *testing.T) {
 // ReportStatus is the outpost's report of the command's outcome, sent as the
 // run loop sends it: a request, sent again until a server records it.
 func (r *HARig) ReportStatus(execErr string) error {
-	b, _ := json.Marshal(collection.CommandStatus{ID: r.cmdID, Error: execErr})
+	b, _ := json.Marshal(collection.CommandStatus{ID: r.cmdID, Error: execErr, Unanswered: new(bool)})
 	return reportCommandStatus(r.Ctx, r.nc, "edge-1", b, 2*time.Second, func() float64 { return 0.5 })
 }
 

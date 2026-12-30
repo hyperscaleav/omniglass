@@ -83,11 +83,11 @@ func TestGroupGrantsInheritScopeAndPerms(t *testing.T) {
 	if _, err := gw.CreateGroup(ctx, owner.ID, storage.GroupSpec{Name: "field-crew"}, all); !errors.Is(err, storage.ErrGroupExists) {
 		t.Fatalf("duplicate group name: want ErrGroupExists, got %v", err)
 	}
-	if err := gw.AddGroupMember(ctx, owner.ID, grp.ID, bob.ID, all); err != nil {
+	if err := gw.AddGroupMember(ctx, owner.ID, grp.ID, bob.ID, all, coversAny); err != nil {
 		t.Fatalf("add member: %v", err)
 	}
 	// Re-adding an existing member is idempotent (still one member, no error).
-	if err := gw.AddGroupMember(ctx, owner.ID, grp.ID, bob.ID, all); err != nil {
+	if err := gw.AddGroupMember(ctx, owner.ID, grp.ID, bob.ID, all, coversAny); err != nil {
 		t.Fatalf("re-add member: %v", err)
 	}
 	if members, _ := gw.ListGroupMembers(ctx, grp.ID, all); len(members) != 1 || members[0].Name != "bob" {
@@ -146,7 +146,7 @@ func TestGroupGrantsInheritScopeAndPerms(t *testing.T) {
 
 	// Re-add, then delete the group: the cascade drops the membership and grant, so
 	// bob again inherits nothing.
-	if err := gw.AddGroupMember(ctx, owner.ID, grp.ID, bob.ID, all); err != nil {
+	if err := gw.AddGroupMember(ctx, owner.ID, grp.ID, bob.ID, all, coversAny); err != nil {
 		t.Fatalf("re-add: %v", err)
 	}
 	if err := gw.DeleteGroup(ctx, owner.ID, grp.ID, all); err != nil {

@@ -7,7 +7,7 @@ import OmnibotPanel from "./OmnibotPanel";
 import { uuidFor } from "../lib/testids";
 import { createSignal, type Accessor } from "solid-js";
 import { requestTriage, type Subject } from "../lib/handover";
-import { marked } from "../testing/server";
+import { marked, reply } from "../testing/server";
 
 // The omnibot panel (#1167): a prompt starts a conversation and runs it,
 // omnibot's text and each tool call stream in, a call the person's policy
@@ -18,7 +18,7 @@ import { marked } from "../testing/server";
 const here = dirname(fileURLToPath(import.meta.url));
 const fixture = (name: string) => readFileSync(join(here, "../../../internal/assistant/agui/testdata", name), "utf8");
 
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(status < 300 ? marked(body) : body), { status, headers: { "Content-Type": "application/json" } });
+const json = (body: unknown, status = 200) => status >= 400 ? reply(body, status) : new Response(JSON.stringify(status < 300 ? marked(body) : body), { status, headers: { "Content-Type": "application/json" } });
 const sse = (text: string) => new Response(text, { headers: { "Content-Type": "text/event-stream" } });
 
 type Call = { url: string; method: string; body: Record<string, unknown> };

@@ -7,7 +7,7 @@ import { undo } from "@codemirror/commands";
 import ExpressionField from "./ExpressionField";
 import FieldRow from "./FieldRow";
 import { expressionText, typeExpression } from "./ExpressionField.testing";
-import { marked } from "../testing/server";
+import { marked, reply } from "../testing/server";
 
 const json = (body: unknown) => new Response(JSON.stringify(marked(body)), { status: 200, headers: { "Content-Type": "application/json" } });
 
@@ -43,7 +43,7 @@ function mount(initial: string, key = "temperature-c", fail = false, extra: Part
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const body = await (input as Request).clone().json();
     calls.push(body);
-    if (fail) return new Response(JSON.stringify({ detail: "down" }), { status: 500, headers: { "Content-Type": "application/json" } });
+    if (fail) return reply({ detail: "down" }, 500);
     return json(answer(body.source));
   });
   const [v, setV] = createSignal(initial);
@@ -262,7 +262,7 @@ describe("ExpressionField", () => {
     let refuse = false;
     vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
       refuse
-        ? new Response(JSON.stringify({ detail: "a calc rule reads 1 to 8 inputs, not 0" }), { status: 422, headers: { "Content-Type": "application/json" } })
+        ? reply({ detail: "a calc rule reads 1 to 8 inputs, not 0" }, 422)
         : json(answer("value")),
     );
     const [key, setKey] = createSignal("temperature-c");
@@ -296,7 +296,7 @@ describe("ExpressionField", () => {
   // blocking a form the server would accept.
   it("leaves a keyless site to the server when the checker is refused", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-      new Response(JSON.stringify({ status: 403, detail: "forbidden" }), { status: 403, headers: { "Content-Type": "application/json" } }));
+      reply({ detail: "forbidden" }, 403));
     const checks: (boolean | undefined)[] = [];
     render(() => (
       <ExpressionField site="action" keyless sampleKey="" value="severity_rank >= 40" onInput={() => {}} label="When" debounce={10} onCheck={(ok) => checks.push(ok)} />

@@ -3,7 +3,7 @@ import { uuidFor } from "../lib/testids";
 import { api, clearToken, setToken, setUnauthorizedHandler, writesOut, sendRaw } from "./client";
 import { getCalcRule, previewDeleteOutpost } from "./api.gen";
 import { describeError } from "../lib/format";
-import { marked } from "../testing/server";
+import { marked, reply } from "../testing/server";
 
 // The global 401 interceptor: a 401 from a PROTECTED route means a session that was
 // valid has ended (expired, reset, locked out), so it fires the registered handler
@@ -22,7 +22,7 @@ describe("client 401 interceptor", () => {
   });
 
   function stub401() {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 401 })));
+    vi.stubGlobal("fetch", vi.fn(async () => reply({ status: 401 }, 401)));
   }
 
   it("fires the handler on a 401 from a protected route", async () => {
@@ -60,7 +60,7 @@ describe("client requests", () => {
     vi.stubGlobal("fetch", vi.fn(async (req: Request) => { seen.push(req); return response(); }));
   }
   const json = (body: unknown, status = 200) =>
-    new Response(JSON.stringify(status < 300 ? marked(body) : body), { status, headers: { "Content-Type": "application/json" } });
+    status >= 400 ? reply(body, status) : new Response(JSON.stringify(status < 300 ? marked(body) : body), { status, headers: { "Content-Type": "application/json" } });
 
   afterEach(() => {
     clearToken();
@@ -136,14 +136,14 @@ describe("client requests", () => {
     stub(() => json({ title: "Forbidden", status: 403, detail: "no" }, 403));
     const { data, error, response } = await api.GET("/users");
     expect(data).toBeUndefined();
-    expect(error).toEqual({ title: "Forbidden", status: 403, detail: "no" });
+    expect(error).toEqual(marked({ title: "Forbidden", status: 403, detail: "no" }, "ErrorModel"));
     expect(response.status).toBe(403);
   });
 
-  it("returns a refusal's text when it is not JSON", async () => {
+  // The server's own refusals are problem answers, so plain text is not one (#4398).
+  it("takes a refusal in plain text for a lost answer", async () => {
     stub(() => new Response("bad gateway", { status: 409 }));
-    const { error } = await api.GET("/users");
-    expect(error).toBe("bad gateway");
+    await expect(api.GET("/users")).rejects.toMatchObject({ mayHaveLanded: false });
   });
 
   it("returns no data for a 204", async () => {
@@ -256,7 +256,7 @@ describe("client, when the server does not answer", () => {
   });
 
   it("leaves a refusal in the server's own words", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ title: "Conflict", status: 409, detail: "vendor name already exists" }, { status: 409 })));
+    vi.stubGlobal("fetch", vi.fn(async () => reply({ title: "Conflict", detail: "vendor name already exists" }, 409)));
     const { error } = await api.POST("/vendors", { body: { name: "x" } as never });
     expect(describeError(error)).toBe("vendor name already exists");
   });
@@ -383,7 +383,7 @@ describe("client, a proxy's page and the words for a delete and a send (#4212)",
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((r) => (release = r))));
     void vendor().catch(() => {});
     const [write] = writesOut();
-    release(Response.json({ title: "Unauthorized", status: 401, detail: "unauthenticated" }, { status: 401 }));
+    release(reply({ title: "Unauthorized", detail: "unauthenticated" }, 401));
     expect(describeError(await write.done)).toBe("Your session ended, so this was not saved. Try again.");
   });
 });

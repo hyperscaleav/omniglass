@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, useContext } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { revalidate } from "@solidjs/router";
 import Button from "./Button";
@@ -8,13 +8,16 @@ import { componentTypesQuery } from "../lib/component_types";
 import { productsQuery } from "../lib/products";
 import { standardsQuery } from "../lib/standards";
 import SegmentedControl from "./ui/SegmentedControl";
-import { useRead } from "../lib/read";
+import { updateRead, useRead } from "../lib/read";
+import { rowSaving, writeRow } from "../lib/row_write";
+import { goneNotice, mayHaveLanded, sentInDoubt } from "../lib/gone_row";
 import {
   deleteStandardSlot,
   deleteSystemSlot,
   setStandardSlot,
   setSystemSlot,
   standardSlotsQuery,
+  systemSlotsQuery,
   type DeclaredSlot,
   type EffectiveSlot,
   type SlotSpec,
@@ -22,6 +25,7 @@ import {
 import { useMe, can } from "../lib/auth";
 import { BladeEditContext } from "../lib/blades";
 import { describeError } from "../lib/format";
+import { changedFields } from "../lib/changes";
 import { confirmAction } from "../lib/confirm";
 import { TOO_LARGE, isWhole, tooLarge } from "../lib/whole_number";
 
@@ -52,7 +56,8 @@ import { TOO_LARGE, isWhole, tooLarge } from "../lib/whole_number";
 //
 // Each slot is addressed by name, so a write is a PATCH (idempotent: an edit
 // revises the slot in place, and declaring is the same route) and a withdraw is
-// a DELETE. Writes are immediate, but the blade's edit slot still gates the
+// a DELETE. A declare writes every field; an edit writes only what the person
+// changed (#4208). Writes are immediate, but the blade's edit slot still gates the
 // controls (#621): they render only while the
 // hosting blade is in edit mode, and in read mode the declared slots render as
 // facts alone. Declaring needs the standard's :update, withdrawing its :delete,
@@ -99,9 +104,10 @@ export const emptyDraft = (): SlotDraft => ({
   positionLabels: [],
 });
 
-// EDITOR_FIELDS is what this editor owns, and therefore exactly what its save
-// declares in the update mask (#666). Naming them makes the save say what it
-// means in both directions: a field the operator EMPTIED (the last pinned
+// EDITOR_FIELDS is what this editor owns: a declare names all of them in the
+// update mask (#666), and an edit names the ones the person changed, never one
+// outside this list. Naming a field makes the save say what it means in both
+// directions: a field the operator EMPTIED (the last pinned
 // product, a capacity, the labels) is written empty rather than read as
 // "unchanged", and a field the editor has no control for is left off the mask
 // and so cannot be touched at all. alternate is deliberately absent: it has a
@@ -152,6 +158,38 @@ export function buildSpec(draft: SlotDraft): SlotSpec | string {
   };
 }
 
+// fieldsOf states a spec with each emptied field written as empty, which is
+// what changedFields compares.
+const fieldsOf = (s: SlotSpec) => ({
+  label: s.label ?? "",
+  quorum: s.quorum,
+  capacity: s.capacity ?? null,
+  position_labels: s.position_labels,
+  holds: s.holds,
+  accepted_standards: s.accepted_standards,
+  accepted_types: s.accepted_types,
+  pinned_products: s.pinned_products,
+});
+
+// changedSpec is the write an edit makes: the fields that differ from what the
+// form opened with, so a field nobody here touched is never written over what
+// someone else has saved since (#4208). Null when nothing differs. Two sets of
+// fields go together. The accepted types and pinned products are one question,
+// what may fill the slot: one person's types beside another's pins could leave
+// a slot nothing fits. And a change of what the slot holds carries the whole
+// guard. The server refuses a guard that does not fit what the slot holds, so a
+// changed guard does not send holds, which would switch it back. It says the
+// write may not declare, so a slot withdrawn meanwhile stays withdrawn.
+export function changedSpec(opened: SlotSpec, now: SlotSpec): SlotSpec | null {
+  const named = new Set<string>(Object.keys(changedFields(fieldsOf(opened), fieldsOf(now))));
+  if (named.has("holds")) for (const f of ["accepted_standards", "accepted_types", "pinned_products"]) named.add(f);
+  else if (named.has("accepted_types") || named.has("pinned_products")) named.add("accepted_types").add("pinned_products");
+  const mask = EDITOR_FIELDS.filter((f) => named.has(f));
+  if (!mask.length) return null;
+  const values = Object.fromEntries(mask.filter((f) => now[f] !== undefined).map((f) => [f, now[f]]));
+  return { ...values, update_mask: mask, allow_missing: false };
+}
+
 // The party a slot is declared on: a standard (every conforming system inherits
 // it) or a system (the slot is its own).
 export type SlotOwner = { kind: "standard"; namespace: string; id: string } | { kind: "system"; name: string };
@@ -164,6 +202,30 @@ function writeSlot(owner: SlotOwner, slot: string, spec: SlotSpec): Promise<Decl
 // withdrawSlot removes the slot from its owner.
 export function withdrawSlot(owner: SlotOwner, slot: string): Promise<void> {
   return owner.kind === "standard" ? deleteStandardSlot({ namespace: owner.namespace, id: owner.id }, slot) : deleteSystemSlot(owner.name, slot);
+}
+
+// slotReadKey is the key of the read an owner's slots come from.
+export const slotReadKey = (owner: SlotOwner): string =>
+  owner.kind === "standard" ? standardSlotsQuery.keyFor(owner.id, owner.namespace) : systemSlotsQuery.keyFor(owner.name);
+
+// landSlot puts a save's answer into the read. A system's row is the slot as it
+// resolves there, so its counts stay, and so does a quorum an override set.
+function landSlot(owner: SlotOwner, written: DeclaredSlot): void {
+  if (owner.kind === "standard") {
+    updateRead(standardSlotsQuery, [owner.id, owner.namespace], (rows) => rows.map((r) => (r.name === written.name ? written : r)));
+    return;
+  }
+  updateRead(systemSlotsQuery, [owner.name], (rows) =>
+    rows.map((r) => {
+      if (r.name !== written.name) return r;
+      // Field by field: the answer is the declaration, so spreading it would
+      // write the declared expected input over an override. It leaves out a
+      // capacity that was cleared, so that one is assigned even when absent.
+      const { label, capacity, position_labels, holds, accepted_standards, accepted_types, pinned_products } = written;
+      const quorum = r.quorum_overridden ? r.quorum : written.quorum;
+      return { ...r, label, capacity, position_labels, holds, accepted_standards, accepted_types, pinned_products, quorum, quorum_default: written.quorum };
+    }),
+  );
 }
 
 // EditableSlot is the fields a standard's line and a system's resolved slot
@@ -393,28 +455,60 @@ const ErrorAlert = (p: { message: string | null }): JSX.Element => (
 // SlotEditForm is the open edit of one declared slot: its own draft, its own
 // error (the server's refusal, verbatim), saved in place by a PATCH on the
 // owner. onWritten refreshes whatever the host reads the slots from; onClose
-// closes the form, on Cancel and after a successful save.
+// closes the form, on Cancel and after a successful save, unless more was typed
+// while the save was on its way.
 export function SlotEditForm(p: {
   owner: SlotOwner;
   slot: EditableSlot & { name: string };
   onWritten: () => unknown;
   onClose: () => void;
+  // The server no longer has the slot: the host closes the row, says so and
+  // reads again.
+  onGone: (message: string) => void;
+  // Hands the host a way to ask whether anything typed here is unsaved, for
+  // when a read shows the slot gone.
+  watchTyped?: (typed: () => boolean | null) => void;
 }): JSX.Element {
-  const [draft, setDraft] = createSignal<SlotDraft>(draftOf(p.slot));
+  const start = draftOf(p.slot);
+  const [draft, setDraft] = createSignal<SlotDraft>(start);
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
+  // What the form opened with, never the newest row the page holds (#4208). A
+  // save that lands moves only the fields it sent.
+  let opened = buildSpec(start) as SlotSpec;
+  // A save can land after Cancel closed this form; it must not close the next.
+  let gone = false;
+  onCleanup(() => { gone = true; });
+  const doubt = sentInDoubt();
+  const valuesOf = (spec: SlotSpec, write: SlotSpec) => Object.fromEntries((write.update_mask as (keyof SlotSpec)[]).map((f) => [f, spec[f]]));
+  // Null with nothing typed; false when what was typed may be stored.
+  p.watchTyped?.(() => {
+    const spec = buildSpec(draft());
+    if (typeof spec === "string") return true;
+    const write = changedSpec(opened, spec);
+    return write ? doubt.unsent(valuesOf(spec, write)) : null;
+  });
 
   async function save() {
     setErr(null);
     const spec = buildSpec(draft());
     if (typeof spec === "string") { setErr(spec); return; }
+    const write = changedSpec(opened, spec);
+    if (!write) { p.onClose(); return; }
     setBusy(true);
+    const settled = doubt.add(valuesOf(spec, write));
     try {
-      await writeSlot(p.owner, p.slot.name, spec);
+      await writeRow(slotReadKey(p.owner), p.slot.name, () => writeSlot(p.owner, p.slot.name, write), (w) => landSlot(p.owner, w));
+      settled();
+      opened = { ...opened, ...valuesOf(spec, write) };
       await p.onWritten();
-      p.onClose();
+      if (gone) return;
+      const after = buildSpec(draft());
+      if (typeof after !== "string" && !changedSpec(opened, after)) p.onClose();
     } catch (e) {
-      setErr(describeError(e));
+      if (!mayHaveLanded(e)) settled();
+      if ((e as { status?: number }).status === 404) p.onGone(describeError(e));
+      else setErr(describeError(e));
     } finally {
       setBusy(false);
     }
@@ -540,6 +634,23 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
   const [busy, setBusy] = createSignal(false);
   // The slot whose row is open for editing (one at a time).
   const [editing, setEditing] = createSignal<string | null>(null);
+  const gone = goneNotice();
+  let typed: () => boolean | null = () => null;
+  // Typing that was never sent.
+  const unsent = () => typed() === true;
+  // A read without the open slot closes its row, so a slot declared again
+  // under that name does not come back already open.
+  createEffect(
+    () => {
+      const open = editing();
+      return open && q.data !== undefined && !rows().some((r) => r.name === open) ? open : null;
+    },
+    (name) => {
+      if (!name) return;
+      if (typed() !== null) gone.missing(name, "this slot was removed", unsent());
+      setEditing(null);
+    },
+  );
 
   // Leaving blade edit mode (Save or Cancel alike) discards the open edit and
   // clears any stale error; see ContractEditor for the rationale (a draft
@@ -550,6 +661,7 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
     if (was && !now) {
       setEditing(null);
       setErr(null);
+      gone.clear();
     }
   });
 
@@ -560,9 +672,12 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
     setBusy(true);
     setErr(null);
     try {
-      await withdrawSlot(owner(), slot);
+      await gone.withdraw(slot, "this slot was removed", () => withdrawSlot(owner(), slot), {
+        open: () => (editing() === slot ? unsent() : null),
+        listed: () => rows().some((r) => r.name === slot),
+        close: () => { if (editing() === slot) setEditing(null); },
+      });
       refresh();
-      if (editing() === slot) setEditing(null);
     } catch (e) {
       setErr(describeError(e));
     } finally {
@@ -571,7 +686,7 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
   }
 
   return (
-    <div class="flex flex-col gap-2">
+    <div class="flex flex-col gap-2" ref={gone.watch}>
       <div class="flex items-baseline justify-between gap-2">
         <span class="eyebrow">Declared slots</span>
         <span class="shrink-0 text-[10.5px] text-faint">
@@ -586,6 +701,9 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
 
       <Show when={err()}>
         <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs"><span>{err()}</span></div>
+      </Show>
+      <Show when={gone.notice()}>
+        <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs"><span>{gone.notice()}</span></div>
       </Show>
       <Show when={q.error}>
         <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs"><span>{describeError(q.error)}</span></div>
@@ -608,7 +726,7 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
                     </Show>
                   </span>
                   <Show when={canDeclare() && editing() !== r().name}>
-                    <Button square size="xs" icon={Pencil} label={`Edit ${r().name}`} title="Edit" onClick={() => { setEditing(r().name); setErr(null); }} />
+                    <Button square size="xs" icon={Pencil} label={`Edit ${r().name}`} title="Edit" disabled={rowSaving(key(), r().name)} onClick={() => { setEditing(r().name); setErr(null); }} />
                   </Show>
                   <Show when={canWithdraw()}>
                     <Button square size="xs" icon={Trash} label={`Withdraw ${r().name}`} title="Withdraw" disabled={busy()} onClick={() => withdraw(r().name)} />
@@ -643,7 +761,7 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
                     </div>
                   }
                 >
-                  <SlotEditForm owner={owner()} slot={r()} onWritten={refresh} onClose={() => setEditing(null)} />
+                  <SlotEditForm owner={owner()} slot={r()} onWritten={refresh} onClose={() => setEditing(null)} watchTyped={(f) => (typed = f)} onGone={(m) => { gone.say(r().name, m, true); if (editing() === r().name) setEditing(null); refresh(); }} />
                 </Show>
               </div>
             )}

@@ -1,0 +1,330 @@
+package storage_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/seed"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/querycost"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/querycount"
+)
+
+// Moving something needs the rights you would have over it after the move
+// (#4446). The shipped roles are driven through the API
+// (TestMovingASystemNeedsTheRightsHeldInItsNewPlace and its neighbors); here
+// are what comes along, two writes at once, and what the check costs.
+
+// withRights is ctx for a caller whose grants give them rights.
+func withRights(ctx context.Context, rights scope.Rights) context.Context {
+	return storage.WithPlaceRights(ctx, func() (scope.Rights, error) { return rights, nil })
+}
+
+// over is one right held at a location.
+func over(location string) scope.Rights {
+	at := []scope.Set{{LocationIDs: []string{location}}}
+	return scope.Rights{Locations: []scope.Set{{IDs: []string{location}}}, Systems: at, Components: at}
+}
+
+// placeRig is a fleet on two campuses, by name.
+type placeRig struct {
+	t    *testing.T
+	gw   *storage.PG
+	ctx  context.Context
+	dsn  string
+	conn *pgx.Conn
+	ids  map[string]string
+}
+
+func newPlaceRig(t *testing.T) *placeRig {
+	t.Helper()
+	gw, ctx, dsn := seededGatewayDSN(t)
+	r := &placeRig{t: t, gw: gw, ctx: ctx, dsn: dsn, conn: connectDSN(t, dsn), ids: map[string]string{}}
+	for _, l := range [][3]string{{"here", "campus", ""}, {"there", "campus", ""}, {"here-b", "building", "here"}, {"there-b", "building", "there"}} {
+		loc, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: l[0], LocationType: l[1], ParentName: nameOrNil(l[2])}, all, all)
+		r.must(err)
+		r.ids[l[0]] = loc.ID
+	}
+	return r
+}
+
+func nameOrNil(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func (r *placeRig) must(err error) {
+	r.t.Helper()
+	if err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func (r *placeRig) system(name, location, parent string) {
+	r.t.Helper()
+	s, err := r.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: name, LocationName: nameOrNil(location), ParentName: nameOrNil(parent)}, all, all, all)
+	r.must(err)
+	r.ids[name] = s.ID
+}
+
+func (r *placeRig) component(name, location, parent, system string) {
+	r.t.Helper()
+	c, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: name, LocationName: nameOrNil(location), ParentName: nameOrNil(parent), SystemName: nameOrNil(system)}, all, all, all, all, all)
+	r.must(err)
+	r.ids[name] = c.ID
+}
+
+// Every row a move brings along counts, one at a time: the caller holds a
+// right over all that moves but one.
+func TestAMoveCountsEverythingThatComesAlong(t *testing.T) {
+	t.Parallel()
+	r := newPlaceRig(t)
+	r.system("wing", "here-b", "")
+	r.system("closet", "", "wing")
+	r.component("amp", "", "", "closet")
+	r.component("card", "", "amp", "")
+	// A component inside amp with a location of its own: a grant that reaches
+	// amp reaches it too.
+	r.component("panel", "here", "amp", "")
+	r.component("rack", "here-b", "", "")
+
+	name := func(s string) *string { return &s }
+	system := func(ctx context.Context) error {
+		_, err := r.gw.MoveSystem(ctx, "", "wing", storage.SystemMove{LocationName: name("there-b")}, all, all, all)
+		return err
+	}
+	building := func(ctx context.Context) error {
+		_, err := r.gw.MoveLocation(ctx, "", "here-b", storage.LocationMove{ParentName: name("there")}, all, all)
+		return err
+	}
+	component := func(ctx context.Context) error {
+		_, err := r.gw.MoveComponent(ctx, "", "amp", storage.ComponentMove{LocationName: name("there-b")}, all, all, all)
+		return err
+	}
+	without := func(ids []string, drop string) []string {
+		var out []string
+		for _, n := range ids {
+			if n != drop {
+				out = append(out, r.ids[n])
+			}
+		}
+		return out
+	}
+	for _, c := range []struct {
+		name                           string
+		move                           func(context.Context) error
+		locations, systems, components []string
+	}{
+		{"a system to a location", system, nil, []string{"wing", "closet"}, []string{"amp", "card", "panel"}},
+		{"a component to a location", component, nil, nil, []string{"amp", "card", "panel"}},
+		{"a location to another", building, []string{"here-b"}, []string{"wing", "closet"}, []string{"rack", "amp", "card", "panel"}},
+	} {
+		there := []string{r.ids["there"]}
+		for _, missing := range append(append(append([]string{""}, c.locations...), c.systems...), c.components...) {
+			ctx := withRights(r.ctx, scope.Rights{
+				Locations:  []scope.Set{{IDs: there, SelfIDs: without(c.locations, missing)}},
+				Systems:    []scope.Set{{LocationIDs: there, SelfIDs: without(c.systems, missing)}},
+				Components: []scope.Set{{LocationIDs: there, SelfIDs: without(c.components, missing)}},
+			})
+			if missing == "" {
+				continue // every row held: the move is made below, last
+			}
+			if err := c.move(ctx); !errors.Is(err, storage.ErrPlaceRights) {
+				t.Errorf("%s, holding all but %s: %v, want ErrPlaceRights", c.name, missing, err)
+			}
+		}
+	}
+	for _, c := range []func(context.Context) error{component, system, building} {
+		ctx := withRights(r.ctx, scope.Rights{
+			Locations:  []scope.Set{{IDs: []string{r.ids["there"]}, SelfIDs: without([]string{"here-b"}, "")}},
+			Systems:    []scope.Set{{LocationIDs: []string{r.ids["there"]}, SelfIDs: without([]string{"wing", "closet"}, "")}},
+			Components: []scope.Set{{LocationIDs: []string{r.ids["there"]}, SelfIDs: without([]string{"amp", "card", "panel", "rack"}, "")}},
+		})
+		r.must(c(ctx))
+	}
+}
+
+// A write that changes a place and does not say whose it is fails, unless it is
+// given everything.
+func TestAMoveWithNoRightsToCompareFails(t *testing.T) {
+	t.Parallel()
+	r := newPlaceRig(t)
+	r.component("amp", "", "", "")
+	here, narrow := "here", scope.Set{SelfIDs: []string{r.ids["amp"]}}
+	if _, err := r.gw.MoveComponent(r.ctx, "", "amp", storage.ComponentMove{LocationName: &here}, narrow, narrow, all); !errors.Is(err, storage.ErrScopeWiring) {
+		t.Errorf("a narrow move with no rights on its context: %v, want ErrScopeWiring", err)
+	}
+	_, err := r.gw.MoveComponent(r.ctx, "", "amp", storage.ComponentMove{LocationName: &here}, all, all, all)
+	r.must(err)
+}
+
+// A component joins a system while the system moves, both by one caller, who
+// holds a right where the system goes. Each write alone would find nothing to
+// refuse; one waits for the other, and the second is refused.
+func TestAJoinAndAMoveAtOnceAreJudgedOneAfterTheOther(t *testing.T) {
+	t.Parallel()
+	r := newPlaceRig(t)
+	r.system("room", "", "")
+	r.component("amp", "", "", "")
+	rights := over(r.ids["there"])
+	rights.Systems = nil // the system itself adds nothing: only amp can
+	ctx, cancel := context.WithTimeout(withRights(r.ctx, rights), 60*time.Second)
+	defer cancel()
+
+	hold, err := r.conn.Begin(ctx)
+	r.must(err)
+	defer func() { _ = hold.Rollback(context.WithoutCancel(ctx)) }()
+	// The join waits here after it has read what amp is within reach of.
+	_, err = hold.Exec(ctx, `lock table membership_relationship in share mode`)
+	r.must(err)
+	joined, moved := make(chan error, 1), make(chan error, 1)
+	go func() { joined <- r.gw.AddMember(ctx, "", "room", "amp", all, all, all, all) }()
+	watch := connectDSN(t, r.dsn)
+	waitersReach(t, ctx, watch, 1)
+	there := "there"
+	go func() {
+		_, err := r.gw.MoveSystem(ctx, "", "room", storage.SystemMove{LocationName: &there}, all, all, all)
+		moved <- err
+	}()
+	waitersReach(t, ctx, watch, 2)
+	r.must(hold.Rollback(ctx))
+	if err := <-joined; err != nil {
+		t.Errorf("the join: %v", err)
+	}
+	if err := <-moved; !errors.Is(err, storage.ErrPlaceRights) {
+		t.Errorf("the move after it: %v, want ErrPlaceRights", err)
+	}
+}
+
+// A caller whose rights are all over everything pays no statement for the
+// check, and one with rights on places pays the same few however much moves.
+func TestTheMoveCheckCostsNothingToACallerWithEverything(t *testing.T) {
+	t.Parallel()
+	r := newPlaceRig(t)
+	counter := querycount.New()
+	gw, err := storage.NewPG(r.ctx, r.dsn, storage.WithQueryTracer(counter))
+	r.must(err)
+	t.Cleanup(gw.Close)
+	moves := func(ctx context.Context, to string) int {
+		t.Helper()
+		counter.Reset()
+		_, err := gw.MoveLocation(ctx, "", "here-b", storage.LocationMove{ParentName: &to}, all, all)
+		r.must(err)
+		return len(counter.Calls())
+	}
+	system := moves(r.ctx, "there")
+	moves(r.ctx, "here")
+	if n := moves(withRights(r.ctx, scope.Rights{}), "there"); n != system {
+		t.Errorf("a caller with everything sent %d statements, want %d", n, system)
+	}
+	moves(r.ctx, "here")
+	everything := scope.Rights{Locations: []scope.Set{{IDs: []string{r.ids["here"], r.ids["there"]}}}}
+	if n := moves(withRights(r.ctx, everything), "there"); n <= system {
+		t.Errorf("a caller with rights on places sent %d statements, want more than %d: the count sees no check", n, system)
+	}
+}
+
+// A building full of components moves to another campus: by a caller with
+// everything, who pays nothing for the check, and by one whose rights are held
+// on places, a few different ones as two or three grants give.
+func TestQueryCostOfMovingALocationFullOfComponents(t *testing.T) {
+	t.Parallel()
+	for _, places := range []bool{false, true} {
+		who := "a grant over everything"
+		if places {
+			who = "grants on places"
+		}
+		querycost.Check(t, querycost.Path{
+			Name: "move a location full of components, with " + who,
+			Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+				ctx, gw := context.Background(), db.Gateway(t)
+				if err := seed.Run(ctx, gw); err != nil {
+					t.Fatal(err)
+				}
+				at := map[string]string{}
+				for _, l := range [][3]string{{"here", "campus", ""}, {"there", "campus", ""}, {"elsewhere", "campus", ""}, {"tower", "building", "here"}} {
+					loc, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: l[0], LocationType: l[1], ParentName: nameOrNil(l[2])}, all, all)
+					if err != nil {
+						t.Fatal(err)
+					}
+					at[l[0]] = loc.ID
+				}
+				// Half the components have the building as their location, half
+				// get it from their system, ten to a system.
+				db.Exec(t, `insert into component (name, product_id, location_id)
+					select 'c-' || n, (select id from product limit 1), case when n % 2 = 0 then $2::uuid end from generate_series(1, $1::int) n`, items, at["tower"])
+				db.Exec(t, `insert into system (name, location_id) select 's-' || n, $2::uuid from generate_series(0, $1::int / 20) n`, items, at["tower"])
+				db.Exec(t, `insert into membership_relationship (downstream_system_id, upstream_component_id, is_primary, by)
+					select s.id, c.id, true, 'hand' from generate_series(1, $1::int, 2) n join component c on c.name = 'c-' || n join system s on s.name = 's-' || (n / 20)`, items)
+				db.Exec(t, `analyze`)
+				if places {
+					var rights scope.Rights
+					for _, roots := range [][]string{{at["here"], at["there"]}, {at["here"]}, {at["here"], at["elsewhere"]}, {at["elsewhere"]}} {
+						rights.Locations = append(rights.Locations, scope.Set{IDs: roots})
+						rights.Systems = append(rights.Systems, scope.Set{LocationIDs: roots})
+						rights.Components = append(rights.Components, scope.Set{LocationIDs: roots})
+					}
+					ctx = withRights(ctx, rights)
+				}
+				there := "there"
+				return func() error {
+					_, err := gw.MoveLocation(ctx, "", "tower", storage.LocationMove{ParentName: &there}, all, all)
+					return err
+				}
+			},
+			Verify: func(t testing.TB, db *querycost.DB, items int) {
+				var parent string
+				if err := db.Conn.QueryRow(context.Background(), `select p.name from location l join location p on p.id = l.parent_id where l.name = 'tower'`).Scan(&parent); err != nil || parent != "there" {
+					t.Errorf("the building is in %q (%v), want there", parent, err)
+				}
+			},
+		})
+	}
+}
+
+// What changes where something sits takes its locks in the order of Locking.
+func TestEveryWriterThatChangesAPlaceTakesItsLocksInOrder(t *testing.T) {
+	t.Parallel()
+	r := newPlaceRig(t)
+	counter := querycount.New()
+	gw, err := storage.NewPG(r.ctx, r.dsn, storage.WithQueryTracer(counter))
+	r.must(err)
+	t.Cleanup(gw.Close)
+	r.system("room", "here", "")
+	r.system("suite", "here", "")
+	r.component("amp", "", "", "room")
+	_, err = r.gw.SetSystemSlot(r.ctx, "", "system", "suite", storage.SystemSlotSpec{Name: "display"})
+	r.must(err)
+	there := "there"
+	for _, w := range []lockWriter{
+		{"slot assign", []int{2, 3, 13}, func() error {
+			return gw.AssignSlot(r.ctx, "", "suite", "display", "amp", all, all, all, all)
+		}},
+		{"a new primary", []int{3}, func() error { return gw.SetPrimaryMember(r.ctx, "", "suite", "amp", all, all, all, all) }},
+		{"leave", []int{3}, func() error { return gw.RemoveMember(r.ctx, "", "room", "amp", all, all, all, all) }},
+		{"join", []int{3}, func() error { return gw.AddMember(r.ctx, "", "room", "amp", all, all, all, all) }},
+		{"system move", []int{3}, func() error {
+			_, err := gw.MoveSystem(r.ctx, "", "room", storage.SystemMove{LocationName: &there}, all, all, all)
+			return err
+		}},
+		{"component move", []int{3}, func() error {
+			_, err := gw.MoveComponent(r.ctx, "", "amp", storage.ComponentMove{LocationName: &there}, all, all, all)
+			return err
+		}},
+		{"location move", []int{3}, func() error {
+			_, err := gw.MoveLocation(r.ctx, "", "here-b", storage.LocationMove{ParentName: &there}, all, all)
+			return err
+		}},
+		{"system delete", []int{2, 3}, func() error { return gw.DeleteSystem(r.ctx, "", "suite", all, all) }},
+	} {
+		counter.Reset()
+		w.holdToOrder(t, counter, gw)
+	}
+}

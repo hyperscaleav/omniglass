@@ -209,7 +209,7 @@ export function useLogin() {
     const stale = getToken();
     const sent = await throughGate(() => api.POST("/auth/login", { body: { username, password } })).catch(unlessRedirected);
     if (!sent) return afterRedirect(accepted, stale, username, next);
-    const { error, response } = sent;
+    const { response } = sent;
     if (response.status === 403) {
       // The password was correct but the account is disabled (a distinct 403).
       return { ok: false, message: "This account is disabled. Contact your administrator.", refused: true };
@@ -217,7 +217,7 @@ export function useLogin() {
     if (response.status === 401) {
       return { ok: false, message: "Invalid username or password.", refused: true };
     }
-    if (error) {
+    if (!response.ok) {
       return { ok: false, message: NOT_REACHED };
     }
     accepted();

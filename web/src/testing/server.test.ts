@@ -67,7 +67,7 @@ describe("serve", () => {
     expect((await get("/a")).data).toEqual(marked({ ok: true }));
     const b = await get("/b");
     expect(b.response.status).toBe(403);
-    expect(b.error).toEqual({ detail: "no" });
+    expect(b.error).toEqual(marked({ status: 403, detail: "no" }, "ErrorModel"));
   });
 
   it("settle waits for a read that starts another read", async () => {
