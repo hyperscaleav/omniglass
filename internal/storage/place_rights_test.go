@@ -462,3 +462,61 @@ func TestABatchTakesThePlacementLockBeforeAnyName(t *testing.T) {
 		}
 	}
 }
+
+// A product may start to match after a batch has read that none of its products
+// do. The row that names it then takes the placement lock with a name held, and
+// can deadlock with a move. The batch runs again, whole.
+func TestABatchRunsAgainWhenItDeadlocksWithAMove(t *testing.T) {
+	t.Parallel()
+	r := newPlaceRig(t)
+	_, err := r.conn.Exec(r.ctx, `
+		with d as (insert into driver (name, label, spec) values ('matcher', 'Matcher', '{"provides": [{"match": ["true"]}]}') returning id)
+		insert into product (name, label, kind, component_type_id)
+		select 'late', 'Late', kind, component_type_id from product where name = 'generic-device'`)
+	r.must(err)
+	begin := func() pgx.Tx {
+		tx, err := connectDSN(t, r.dsn).Begin(r.ctx)
+		r.must(err)
+		t.Cleanup(func() { _ = tx.Rollback(r.ctx) })
+		return tx
+	}
+	lock := func(tx pgx.Tx, key string) error {
+		_, err := tx.Exec(r.ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, key)
+		return err
+	}
+	name := "component_name/location/" + r.ids["here-b"]
+
+	// The batch has read its products, and its first row waits for a name.
+	first := begin()
+	r.must(lock(first, name))
+	product, late, at := "generic-device", "late", "here-b"
+	done := make(chan error, 1)
+	go func() {
+		_, err := r.gw.BatchCreateComponents(r.ctx, "", []storage.ComponentSpec{{ProductName: &product, LocationName: &at},
+			{ProductName: &late, LocationName: &at, Match: storage.MatchUse{ComponentUpdate: all, SystemUpdate: all}}}, all, all, all, all, all, false)
+		done <- err
+	}()
+	waitForLock(t, r.conn, 1, done)
+	_, err = r.conn.Exec(r.ctx, `update product set driver_id = (select id from driver where name = 'matcher') where name = 'late'`)
+	r.must(err)
+
+	// A move holds the placement lock and wants the name the batch now has. It
+	// is the batch that finds the deadlock.
+	move := begin()
+	_, err = move.Exec(r.ctx, `set local deadlock_timeout = '1min'`)
+	r.must(err)
+	r.must(lock(move, "label/recompute"))
+	r.must(lock(move, "placement/write"))
+	r.must(first.Commit(r.ctx))
+	waitForLock(t, r.conn, 1, done)
+	r.must(lock(move, name))
+	r.must(move.Commit(r.ctx))
+	if err := <-done; err != nil {
+		t.Fatalf("the batch failed: %v", err)
+	}
+	var n int
+	r.must(r.conn.QueryRow(r.ctx, `select count(*) from component where location_id = $1`, r.ids["here-b"]).Scan(&n))
+	if n != 2 {
+		t.Errorf("the batch made %d components, want 2", n)
+	}
+}

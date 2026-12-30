@@ -91,24 +91,27 @@ func (p *PG) BatchCreateSystems(ctx context.Context, actorID string, specs []Sys
 
 // BatchCreateComponents is CreateComponent for each spec, in order, in one
 // transaction. Whether joining a system gives the caller a right is asked once,
-// after the last row (newJoins).
+// after the last row (newJoins). The batch runs again, whole, when Postgres ends
+// it as a deadlock.
 func (p *PG) BatchCreateComponents(ctx context.Context, actorID string, specs []ComponentSpec, read, create, locationRead, systemRead, systemUpdate scope.Set, validateOnly bool) ([]*Component, error) {
 	ctx = placeRightsGiven(ctx, read, create, locationRead, systemRead, systemUpdate)
-	joins := &newJoins{}
-	return batchCreate(ctx, p, "components", specs, validateOnly, func(ctx context.Context, tx pgx.Tx, s ComponentSpec) (*Component, error) {
-		if joins.row == 0 {
-			if err := lockBatch(ctx, tx, specs); err != nil {
-				return nil, err
+	return retryDeadlock(ctx, func() ([]*Component, error) {
+		joins := &newJoins{}
+		return batchCreate(ctx, p, "components", specs, validateOnly, func(ctx context.Context, tx pgx.Tx, s ComponentSpec) (*Component, error) {
+			if joins.row == 0 {
+				if err := lockBatch(ctx, tx, specs); err != nil {
+					return nil, err
+				}
 			}
-		}
-		c, err := p.createComponentTx(ctx, tx, actorID, s, read, create, locationRead, systemRead, systemUpdate, joins)
-		joins.row++
-		return c, err
-	}, func(ctx context.Context, tx pgx.Tx) error {
-		if row, err := joins.refuseGains(ctx, tx); err != nil {
-			return &BatchError{Index: row, Err: err}
-		}
-		return nil
+			c, err := p.createComponentTx(ctx, tx, actorID, s, read, create, locationRead, systemRead, systemUpdate, joins)
+			joins.row++
+			return c, err
+		}, func(ctx context.Context, tx pgx.Tx) error {
+			if row, err := joins.refuseGains(ctx, tx); err != nil {
+				return &BatchError{Index: row, Err: err}
+			}
+			return nil
+		})
 	})
 }
 
