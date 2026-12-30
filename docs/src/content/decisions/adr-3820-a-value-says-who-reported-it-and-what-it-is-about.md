@@ -46,7 +46,8 @@ refs: [3820, 3624, 3739, 3760, 3778, 3889, 3773, 3840, 3879, 3987, 1282, 2865]
      type the owner has no value of any more, by instance: outlet 3 can be lost while outlet 1 is not. Working the loss out
      later, from the rows of ended links, was turned down. A purge or a delete takes those rows away, and an old
      ended link would be blamed for a value that is missing for another reason. A calculated value stays stored,
-     and `ended_through` says up to when it is over.
+     and `ended_through` says up to when it is over. A windowed or folded input reads history, so it keeps what
+     the record sent while it was linked until the window has passed it.
      Two links of one owner that end at the same moment are taken one after the other, so the second one sees
      that nothing is left. A service with live links is deleted with every other link held still.
      **Amended (#4369, architect ruling, 2026-12-29):** point 6 used to ask whether an alarm stood on the

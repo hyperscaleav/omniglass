@@ -505,6 +505,8 @@ on the current value does not wait.
 **When you end a relationship**, the past stays where it is and new values have no subject again. An alarm
 on the record's value clears, and says `link_ended` as its reason. That holds for an alarm on
 the component's own value, on a [value worked out](/concepts/rules/calculations/) from it, and on the system.
+A calc rule that looks back over a window still counts what the record sent while it was linked, until that is
+[older than the window](/concepts/rules/calculations/#windowed-inputs).
 
 A rule may read more than the record's value. It is then evaluated again on what is left. Say a system's rule
 fires when a component is down or when the record says the system is off. The relationship ends while the
