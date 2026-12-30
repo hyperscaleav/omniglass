@@ -306,10 +306,12 @@ The server checks the outpost too. Each outpost signs in with its own certificat
 later opens nothing.
 
 - **The token works once.** On its first start the outpost makes a private key, saves it, and trades its token for a
-  certificate. The key never leaves the outpost. After that the token is refused for any other key.
+  certificate. The key never leaves the outpost. After that the token is refused for any other key. The audit
+  trail records the trade as a `certify` on the outpost, with the hash of the key it took.
 - **The certificate is for one outpost.** The server writes the outpost's name on it, and it signs in as that
   outpost only.
-- **It renews on its own.** A certificate lasts 90 days, and a running outpost replaces it in the last 30.
+- **It renews on its own.** A certificate lasts 90 days, and a running outpost replaces it in the last 30. If its
+  folder will not take the new one (a full disk), it runs on with it and tries to save it every minute.
 - **It can be ended.** Enrolling the outpost again, deleting it, or replacing the CA ends its certificate. An outpost
   still connected is cut off within about 15 seconds.
 
@@ -632,7 +634,6 @@ so an outpost keeping its schedule logs nothing.
 - **One reply carries the whole worklist.** An outpost's worklist is capped by the bus's `max_payload` (1 MB), so one outpost can run only so much. Tracked in [#2606](https://github.com/hyperscaleav/omniglass/issues/2606).
 - **A command waits for the heartbeat.** The outpost pulls commands on its heartbeat, so a command can wait up to one heartbeat before it runs. Tracked in [#1635](https://github.com/hyperscaleav/omniglass/issues/1635).
 - **A killed boot's tail is uncounted.** Batches spooled when an outpost is killed never settle, and the loss read cannot say how many items they held. Tracked in [#1733](https://github.com/hyperscaleav/omniglass/issues/1733).
-- **An outpost signs in with a password.** It proves who it is with its token's secret, not a certificate of its own, and the token works until the outpost is enrolled again. It also holds its endpoints' secrets in memory unsealed. Tracked in [#1250](https://github.com/hyperscaleav/omniglass/issues/1250).
 - **Enrollment is per outpost.** Each outpost needs its own enrollment token; there is no shared token for a fleet. Tracked in [#1025](https://github.com/hyperscaleav/omniglass/issues/1025).
 - **Push listeners sit on one side.** A webhook is received only by the server; syslog, SNMP traps and shared-port tcp and udp listeners are not built. Tracked in [#1157](https://github.com/hyperscaleav/omniglass/issues/1157) and [#1158](https://github.com/hyperscaleav/omniglass/issues/1158).
 - **Command health can land on the wrong server in a cluster.** The server's engine runs on the holder of the `server-collection` lease, but command-queue figures are written by whichever server holds the separate `command-health` lease, so with more than one server they can land on a different server's component. Tracked in [#3263](https://github.com/hyperscaleav/omniglass/issues/3263).

@@ -15,8 +15,8 @@ refs: [1250, 2616, 3267]
      server signs its own bus certificate and renews it. Nobody handles a certificate file.
   2. **The enrollment token carries the CA's fingerprint.** The token already travels from the server to the
      outpost by a path the operator trusts, so the outpost can check the CA it is handed over plain HTTP.
-  3. **Trust rests on the CA, not on an address.** The CA signs nothing but bus certificates, and they all carry
-     one fixed name. So the bus can sit behind a load balancer or a tunnel that passes TLS through.
+  3. **Trust rests on the CA, not on an address.** The CA signs the bus's certificates, which all carry one fixed
+     name, and the outposts' certificates (point 7), which cannot stand for the bus. So the bus can sit behind a load balancer or a tunnel that passes TLS through.
   4. **The claim sends no secret.** The outpost sends the hash of its token's secret, and the reply holds the bus's
      address and the CA. The hash alone does not sign in to the bus.
   5. **There is no plaintext mode,** labs included, and TLS starts before the first NATS message.

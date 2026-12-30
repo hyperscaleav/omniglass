@@ -81,8 +81,9 @@ its old token stops and collects nothing. Finish well inside the spool's 12 hour
 
 Size the spool folder for the longest outage you want to ride out: it keeps up to 256 MiB or 12 hours by
 default (`--spool-max-mib`, `--spool-max-age`), whichever comes first, and drops the oldest past either.
-In a container, mount a volume at `/var/lib/omniglass` (or set `--spool-dir`) so the folder outlives the
-container; one outpost per folder
+In a container, mount a volume at `/var/lib/omniglass` (or point both `--spool-dir` and `--identity-dir` at
+the volume) so the spool and the outpost's [identity folder](/concepts/collection/outposts/#a-certificate-for-each-outpost)
+outlive the container; one outpost per folder
 ([the spool](/concepts/collection/outposts/#delivery-a-batch-lands-once)). An outpost from 0.1.0 is older than this check: it
 cannot deliver to any later server and never shows a version
 ([#3319](https://github.com/hyperscaleav/omniglass/issues/3319)). Upgrade it in the same window as the server.

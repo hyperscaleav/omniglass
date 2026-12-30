@@ -33,7 +33,8 @@ omniglass sim run --server https://omniglass.example --name edge-hq --token "$OU
 ```
 
 It reads the same `OMNIGLASS_SERVER`, `OMNIGLASS_OUTPOST_NAME` and `OMNIGLASS_OUTPOST_TOKEN` as
-`outpost run`, and must share the outpost's loopback (the same host, or the same pod or container network
+`outpost run`, and must use the outpost's identity folder (`--identity-dir`): the token works once, so the two
+sign in with one certificate. It must also share the outpost's loopback (the same host, or the same pod or container network
 namespace). It binds the profiles' real ports when it may (SNMP 161, HTTP 80, SSH 22), or lifts them
 with `--port-offset` when it may not; the endpoints must target the ports it serves. The privileges
 it can use, and how to grant them, are in the [deployment guide](/deployment/simulator/).
