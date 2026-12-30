@@ -254,9 +254,9 @@ readings taken after that, and the settle window:
 - **pending**: within the window, not settled yet.
 - **failed**: past the window, still not settled.
 
-A command settles as soon as its proof is in, and does not wait for the window to close. Proof that
-comes after the window closed does not count
-([ADR-4335](/developer/architecture/decisions/adr-4335/)).
+A command settles as soon as its proof is in, and does not wait for the window to close
+([ADR-0141](/developer/architecture/decisions/adr-0141/)). Proof that comes after the window closed
+does not count ([ADR-4335](/developer/architecture/decisions/adr-4335/)).
 **Where the evidence comes from is the driver's to declare**, per binding:
 
 - `settle: { from: response, extract: { regex: ... } }`: the reply carries the new value
