@@ -588,7 +588,8 @@ endpoint whose transport can probe has a reachability, a driver's included: an S
 endpoint's is its standard get answered, and a udp endpoint's its driver's request answered (a bare
 udp or snmp endpoint has nothing to send, so it needs a driver). A stale sample under a
 healthy outpost points at the component or the network path, not at collection. An offline outpost
-says nothing about the component. This card is the one place an outpost appears on these pages.
+says nothing about the component. If you may not read outposts, the card cannot tell which, and
+says only **stale sample**. This card is the one place an outpost appears on these pages.
 
 ### Relationships
 

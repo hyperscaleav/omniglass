@@ -72,6 +72,7 @@ function fake(start: Partial<Held>, saver?: "user" | "group", sso = false, as = 
   const user = () => ({ ...people[0], grants: grantRows() });
   const server = serve({
     "/auth/me": as ? { ...me, user: { id: as, kind: "person" } } : me,
+    "/auth/status": { bootstrapped: true, lab: false, guest_enabled: false, sso_providers: ["default"] },
     "/user-groups": () => ({ groups: [summary] }),
     "/user-groups/{group}": () => summary,
     "/user-groups/{group}/members": () => ({ members: held.members.map((n) => ({ user_id: uuidFor(`u-${n}`), name: n, kind: "person", source: sso && n === "ann" ? "idp" : "local", issuer: sso && n === "ann" ? ISSUER : undefined })) }),

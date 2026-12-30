@@ -2,10 +2,12 @@ package bus_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -199,17 +201,44 @@ func TestEachClockJobRunsOnceAfterAClusterStartsAgain(t *testing.T) {
 				return
 			}
 		}
-		held, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", ports[node]))
+		release, err := holdPort(ports[node])
 		if err != nil {
 			t.Error(err)
 			return
 		}
-		t.Cleanup(func() { _ = held.Close() })
+		t.Cleanup(release)
 	})
 	if attempts != 2 {
 		t.Fatalf("the cluster started on attempt %d, want 2: the first was not made to fail", attempts)
 	}
 	assertEachClockJobRunsOnce(t, cc)
+}
+
+// holdPort makes sure port is taken until release is called. A port another
+// program already holds is taken too, which is all the caller wants (#4492).
+func holdPort(port int) (release func(), err error) {
+	held, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if errors.Is(err, syscall.EADDRINUSE) {
+		return func() {}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return func() { _ = held.Close() }, nil
+}
+
+// The port the test means to take may already be another program's (#4492).
+func TestHoldingAPortAnotherProgramHoldsIsNoError(t *testing.T) {
+	other, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = other.Close() }()
+	release, err := holdPort(other.Addr().(*net.TCPAddr).Port)
+	if err != nil {
+		t.Fatalf("holding a port another listener holds = %v, want no error", err)
+	}
+	release()
 }
 
 // assertEachClockJobRunsOnce waits for each job on the clock to run on cc and

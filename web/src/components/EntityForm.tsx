@@ -703,12 +703,18 @@ export default function EntityForm(props: {
                   onPartial={async (to) => {
                     setMoving(true);
                     unsure.keep({ read: "move" });
+                    // A waiting removal this takes back is always named.
+                    const gone: Dropped[] = [];
+                    const takeBack = (system: string | undefined) => {
+                      if (!system || !removedMembers().has(system)) return;
+                      gone.push({ change: "removal", system });
+                      setRemovedMembers((prev) => new Set([...prev].filter((id) => id !== system)));
+                    };
                     // They chose it, so it is wanted, whether or not the read
                     // below works: a removal still unanswered gives way.
-                    const gone: Dropped[] = to && removedMembers().has(to) ? [{ change: "removal", system: to }] : [];
                     if (to) {
                       clickSystem(to, true);
-                      setRemovedMembers((prev) => new Set([...prev].filter((id) => id !== to)));
+                      takeBack(to);
                     }
                     // Keep the staged changes: Save skips the ones already stored.
                     // Only a primary the move itself changed outdates the draft.
@@ -720,7 +726,7 @@ export default function EntityForm(props: {
                       const chosen = primaryDraft();
                       if (chosen !== undefined && chosen !== was && chosen !== now) gone.push({ change: "primary", system: chosen });
                       setPrimaryDraft(undefined);
-                      setRemovedMembers((prev) => new Set([...prev].filter((id) => id !== now)));
+                      takeBack(now);
                     }
                     addDropped(gone);
                     setMoving(false);

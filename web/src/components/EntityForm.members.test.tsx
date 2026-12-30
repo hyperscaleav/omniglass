@@ -13,7 +13,7 @@ import { SCHEDULE_ROUTES } from "../testing/schedule";
 // and put back is one chip and no change, and a move keeps the waiting system
 // changes that still make sense, naming any it cannot keep.
 
-const owner: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const owner: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 const comp = uuidFor("ms-mic");
 const names = { alpha: "Alpha", beta: "Beta", gamma: "Gamma", delta: "Delta", echo: "Echo" } as const;
 type Sys = keyof typeof names;
@@ -26,6 +26,8 @@ async function mount(stored: Sys[]) {
   let held: Sys[] = [...stored];
   let primary: Sys | undefined = stored[0];
   const writes: string[] = [];
+  // What someone else does before the next read of the memberships.
+  let meanwhile: (() => void) | undefined;
   // Writes the server refuses once, by the words they are recorded under.
   const refuse = new Set<string>();
   // "lost ..." never arrives, so no answer comes back.
@@ -39,7 +41,11 @@ async function mount(stored: Sys[]) {
     "/auth/me": owner,
     "/systems": { systems: (Object.keys(names) as Sys[]).map((s) => ({ id: id(s), name: names[s], label: names[s], actions: ["update"] })) },
     "/components": () => ({ components: [{ id: comp, name: "mic", label: "Mic", product: "generic-device", system_id: primary && id(primary), actions: ["update"] }] }),
-    "/components/{name}/memberships": () => refused("read") ?? { memberships: held.map(member) },
+    "/components/{name}/memberships": () => {
+      meanwhile?.();
+      meanwhile = undefined;
+      return refused("read") ?? { memberships: held.map(member) };
+    },
     "PUT /systems/{name}/members/{component}": (req: Req) => {
       const s = sysOf(req.params.name);
       const no = refused(`add ${s}`);
@@ -102,6 +108,7 @@ async function mount(stored: Sys[]) {
   const madePrimary = (s: Sys) => { if (!held.includes(s)) held = [...held, s]; primary = s; };
   // No system holds the role, as after the primary one is taken out of three.
   const noPrimary = () => { primary = undefined; };
+  const beforeNextRead = (act: () => void) => { meanwhile = act; };
   const gone = () => within(form).queryByTestId("systems-gone")?.textContent ?? "";
   const primarySelect = () => within(form).getByRole("combobox", { name: "Primary system" }) as HTMLSelectElement;
   const chips = () => within(form).queryAllByRole("button", { name: /^Remove / }).map((b) => (b.closest(".badge") as HTMLElement).textContent!.trim());
@@ -123,7 +130,7 @@ async function mount(stored: Sys[]) {
     return writes;
   };
   const note = () => within(form).queryByTestId("move-dropped")?.textContent ?? "";
-  return { slot, chips, press, also, main, move, save, note, gone, takenOut, madePrimary, noPrimary, refuse, settle: () => server.settle(), held: () => [...held].sort(), primary: () => primary };
+  return { slot, chips, press, also, main, move, save, note, gone, takenOut, madePrimary, noPrimary, beforeNextRead, refuse, settle: () => server.settle(), held: () => [...held].sort(), primary: () => primary };
 }
 
 describe("a system taken off and put back (#4397)", () => {
@@ -399,4 +406,22 @@ describe("a dropped line and a list read before the move (#4397)", () => {
     await f.move("delta");
     expect(f.note()).toBe("Dropped by the move: making Beta primary.");
   });
+});
+
+// A half-done move takes back the removal of whatever the reread shows as
+// primary, the system moved to or not, and says so (#4397).
+describe("a waiting removal that a half-done move takes back (#4397)", () => {
+  for (const step of ["primary gamma", "lost primary gamma", "remove alpha", "lost remove alpha"]) {
+    it(`is named, when someone else made it primary and "${step}" failed`, async () => {
+      const f = await mount(["alpha", "beta", "delta"]);
+      f.press("delta");
+      f.refuse.add(step);
+      f.beforeNextRead(() => f.madePrimary("delta"));
+      await f.move("gamma");
+      expect(f.chips()).toContain("Deltaprimary");
+      expect(f.note()).toContain("removing Delta");
+      await f.save();
+      expect(f.held()).toContain("delta");
+    });
+  }
 });

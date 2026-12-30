@@ -77,7 +77,9 @@ in Entra ID or Okta gets exactly the grants of its Omniglass group without anyon
 In a group's blade, **Edit** opens **Identity provider groups**: type a value of the provider's groups
 claim (the claim the `sso` setting `groups_claim` names, `groups` by default), press **Add**, and
 **Save**. The mapping is keyed by the provider's issuer, which the console fills in from the configured
-provider (the API's `POST /user-groups/{group}/idp-mappings` takes an `issuer` as well). Several values
+provider (the API's `POST /user-groups/{group}/idp-mappings` takes an `issuer` as well). With no single sign-on set up there is
+no field to add a value, and the **(i)** beside the heading says why; values already mapped still show and
+can be removed. Several values
 may map to one group, and one value to several groups. Mapping takes the same rights as adding a member: you must
 hold, over the whole fleet, the rights of every grant the group holds.
 

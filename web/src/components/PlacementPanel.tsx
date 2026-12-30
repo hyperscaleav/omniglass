@@ -1,6 +1,7 @@
 import { For, Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
+import { canFleet, useMe } from "../lib/auth";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import PlacementLine, { useOwnerPlacement } from "./PlacementLine";
@@ -17,7 +18,9 @@ import { describeError } from "../lib/format";
 // otherwise. A write that moves endpoints holding secrets needs secret:bind; the
 // server's refusal shows here, where the action was taken.
 export default function PlacementPanel(props: { kind: BindingOwner; id: string; canEdit: boolean }): JSX.Element {
-  const outposts = useRead(outpostsQuery, () => props.canEdit && ([] as const));
+  // The list takes a fleet-wide outpost:read (#4376).
+  const me = useMe();
+  const outposts = useRead(outpostsQuery, () => props.canEdit && canFleet(me.data, "outpost", "read") && ([] as const));
   const { own, placement } = useOwnerPlacement(() => props.kind, () => props.id);
 
   const [choice, setChoice] = createSignal("");
@@ -57,7 +60,8 @@ export default function PlacementPanel(props: { kind: BindingOwner; id: string; 
           <select
             // Until both reads land, what it shows changes on its own, so a
             // touch then is no baseline to compare with (#4377).
-            data-draft={outposts.data && placement() ? undefined : "kept"}
+            // A person who may not list outposts never has that list to wait for.
+            data-draft={(outposts.data || !canFleet(me.data, "outpost", "read")) && placement() ? undefined : "kept"}
             aria-label="Outpost"
             class="select select-bordered select-sm min-w-0 flex-1"
             ref={bindSelectValue(picked, () => outposts.data)}

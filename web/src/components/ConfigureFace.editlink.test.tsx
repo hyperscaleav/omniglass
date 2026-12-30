@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fireEvent, render, screen, waitFor, flush } from "../testing/render";
+import { SERVER_PIN } from "../lib/outposts";
 import ConfigureFace, { type ConfigureKind } from "./ConfigureFace";
 import { BladesContext, createBladeController } from "../lib/blades";
 import { anyUnsaved } from "../lib/leave_guard";
@@ -12,7 +13,7 @@ import { SCHEDULE_ROUTES } from "../testing/schedule";
 // A page opened from an edit link (?edit=1) with nothing typed is left without
 // a question (#4377), however late each list arrives.
 
-const owner: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const owner: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 const sys = uuidFor("el-sys");
 const other = uuidFor("el-other");
 const hq = uuidFor("el-hq");
@@ -228,6 +229,26 @@ describe("a page opened from an edit link (#4377)", () => {
       });
     }
   }
+
+  it("component: a pick asks for a person who may not list outposts", async () => {
+    const rights = ["component:>", "system:>", "location:>"];
+    const limited: Me = { ...owner, permissions: rights, fleet_permissions: rights };
+    const server = serve({ ...routes, "/auth/me": limited });
+    window.history.pushState({}, "", "/x?edit=1");
+    render(() => (
+      <BladesContext value={createBladeController()}>
+        <SignedIn><ConfigureFace kind="component" id={comp} /></SignedIn>
+      </BladesContext>
+    ));
+    await editing();
+    await restAnswered(server);
+    const pick = screen.getByRole("combobox", { name: "Outpost" }) as HTMLSelectElement;
+    fireEvent.focusIn(pick);
+    fireEvent.change(pick, { target: { value: SERVER_PIN } });
+    flush();
+    expect(anyUnsaved()).toBe(true);
+    expect(server.calls.some((c) => c.path === "/outposts")).toBe(false);
+  });
 
   it("component: a removed system still asks", async () => {
     const { server } = open("component");
