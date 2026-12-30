@@ -313,9 +313,9 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   patches the other fields first and sends the move second, so a refused move (a cycle, a
   placement-type mismatch, or a taken name at the destination, naming both parties) leaves the rest of
   the edit in place rather than undoing it.
-- **Moving something needs the rights you would have over it in its new place.** If the move would give
+- **Moving something needs the rights you would have over it after the move.** If the move would give
   you a right you don't hold now, over it or anything that comes along, it is refused. Ask someone who
-  holds the same rights in both places to make it
+  holds the same rights at both ends to make it
   ([what a move needs](/concepts/access/identity-access/#what-a-move-needs)).
 - A **location**'s edit mode makes its **Parent** editable, the console's one live placement picker
   (with the move permission): the Placement section swaps its read-only fact for a picker

@@ -295,7 +295,7 @@ over. A move re-parents through the `:move` custom method, guarded against cycle
 ([ADR-0088](/developer/architecture/decisions/adr-0088/)):
 placement is an authorization act, so it is its own verb gated `<resource>:move`, and clearing a
 parent needs the same all-scoped grant creating a root does. Moving something also needs
-[the rights you would have over it in its new place](/concepts/access/identity-access/#what-a-move-needs).
+[the rights you would have over it after the move](/concepts/access/identity-access/#what-a-move-needs).
 Classification (product, standard,
 system type, location type) stays on `PATCH`
 ([ADR-0064](/developer/architecture/decisions/adr-0064/)).

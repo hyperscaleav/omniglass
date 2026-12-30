@@ -15,7 +15,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/querycount"
 )
 
-// Moving something needs the rights you would have over it in its new place
+// Moving something needs the rights you would have over it after the move
 // (#4446). The shipped roles are driven through the API
 // (TestMovingASystemNeedsTheRightsHeldInItsNewPlace and its neighbors); here
 // are what comes along, two writes at once, and what the check costs.

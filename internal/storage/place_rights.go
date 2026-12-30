@@ -10,7 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Moving something needs the rights you would have over it in its new place
+// Moving something needs the rights you would have over it after the move
 // (#4446). Where a row sits decides which grants reach it, so every write that
 // changes where a location, a system or a component sits, or which system it is
 // under, asks watchPlaces before it writes and gained after, and is refused
@@ -21,7 +21,7 @@ import (
 // ErrPlaceRights is a move that would give the caller rights over what moves.
 // It names no row and no permission: some of what comes along may be out of
 // the caller's sight.
-var ErrPlaceRights = errors.New("this change would give you rights you do not hold now over something that moves with it. Someone who holds the same rights in both places can make it")
+var ErrPlaceRights = errors.New("this change would give you rights you do not hold now over something that moves. Someone who holds the same rights at both ends can make it")
 
 // placeRightsKey is the context key of the caller's rights.
 type placeRightsKey struct{}
