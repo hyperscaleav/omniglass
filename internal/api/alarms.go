@@ -77,9 +77,11 @@ type alarmBody struct {
 	ManagedBy    []upstreamComponentBody `json:"managed_by,omitempty" doc:"The components that manage the alarm's owner and that values holding its rule firing came through (#3633), by current name: each reported a value the rule read. The last set the firing held, kept once the alarm clears. A component the caller may not read (component:read) is named by its name and label alone, as plain text with no id (ADR-3869). Absent for a hand-raised alarm, when the values were the owner's own, and when every such component schedules the owner (scheduled_by)"`
 	ScheduledBy  []upstreamComponentBody `json:"scheduled_by,omitempty" doc:"The components that schedule the alarm's owner and that values holding its rule firing came through (#3633), named as managed_by names its components. A component is in one list or the other, by the relationship its values came through"`
 	// Dependency correlation (#3100, ADR-2895).
-	Caused     bool           `json:"caused,omitempty" doc:"Whether another alarm caused this one. A component's alarm is caused only where the cause is defined: a component it depends on stopped answering, so it stopped answering too or has no signal, or the switch port it is plugged into went dark. A system's is caused by the alarms of its members, or by a rule that explains it. A caused alarm is grouped under root_alarm, and its notifications are written suppressed as caused by an upstream outage while it is one (its clear too, unless its raise was told). False for a root"`
+	Caused     bool           `json:"caused,omitempty" doc:"Whether another alarm caused this one. A component's alarm is caused only where a correlation rule that is on links it to an alarm on something it depends on (cause names the two). A system's is caused by the alarms of its members, or by a rule that explains it. A caused alarm is grouped under root_alarm, and its notifications are written suppressed as caused by an upstream outage while it is one (its clear too, unless its raise was told). False for a root"`
 	PromotedAt *time.Time     `json:"promoted_at,omitempty" doc:"When this alarm stopped being a caused alarm and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise"`
 	RootAlarm  *alarmRootBody `json:"root_alarm,omitempty" doc:"The root alarm this one is (or, once promoted, was) caused by: the nearest alarm that caused it, a chain naming one root. When the root's component is outside the caller's component:read, it names that component by component and component_label alone, with no id, message or times (ADR-3869). Absent for a root"`
+	// The direct cause, the rule that said so and the relationship (#4174).
+	Cause *alarmCauseBody `json:"cause,omitempty" doc:"What a component's alarm was put down to directly: the alarm that caused it, the correlation rule that linked the two and the relationship it went through. root_alarm names the start of the chain, which may be further up. Kept once the alarm stands on its own (promoted_at), as root_alarm is. Absent for an alarm nothing caused and for a system's own"`
 }
 
 // upstreamComponentBody is a component a value, event, log line or alarm came
@@ -195,6 +197,77 @@ type alarmRootBody struct {
 	ClearedAt      *time.Time `json:"cleared_at,omitempty" doc:"When the root alarm cleared; absent while it is open, and when the caller may not read the root's component (ADR-3869), so a root with neither time may be hidden, not open"`
 }
 
+// alarmCauseBody is an alarm's direct cause (#4174).
+type alarmCauseBody struct {
+	Component      string                 `json:"component" doc:"The component whose alarm caused this one, by name"`
+	ComponentLabel string                 `json:"component_label,omitempty" doc:"That component's current label; absent when it has none"`
+	ComponentID    string                 `json:"component_id,omitempty" doc:"That component's uuid; absent when the caller may not read it (component:read), who then sees its name and label alone (ADR-3869)"`
+	AlarmID        string                 `json:"alarm_id,omitempty" doc:"The alarm that caused this one; absent when the caller may not read its component, and once that alarm is gone"`
+	Rule           string                 `json:"rule,omitempty" doc:"The correlation rule that linked the two alarms, by name; absent once that rule is deleted"`
+	RuleLabel      string                 `json:"rule_label,omitempty" doc:"That rule's label"`
+	RuleID         string                 `json:"rule_id,omitempty" doc:"That rule's uuid"`
+	Relationship   *alarmRelationshipBody `json:"relationship,omitempty" doc:"The relationship it went through, from this alarm's component to the one it depends on there: the cause's own component, or one on the way to it that has no alarm. Absent when the caller may not read that component (component:read)"`
+}
+
+// alarmRelationshipBody is a relationship from an alarm's component to one it
+// depends on, as a correlation rule reads it.
+type alarmRelationshipBody struct {
+	NameRef
+	ID       string `json:"id" doc:"The upstream component's uuid"`
+	Protocol string `json:"protocol" doc:"What the connection between them carries, a protocol of the connection catalog"`
+	Port     string `json:"port,omitempty" doc:"The port of the upstream component the connection comes from; absent when it is not known"`
+}
+
+func causeBodyOf(a *storage.Alarm) *alarmCauseBody {
+	c := a.Cause
+	if c == nil {
+		return nil
+	}
+	b := &alarmCauseBody{Component: c.ComponentName, ComponentLabel: c.ComponentLabel, ComponentID: c.ComponentID, AlarmID: c.AlarmID,
+		Rule: c.RuleName, RuleLabel: c.RuleLabel, RuleID: c.RuleID}
+	if c.ViaID != "" {
+		b.Relationship = &alarmRelationshipBody{NameRef: NameRef{Name: c.ViaName, Label: c.ViaLabel}, ID: c.ViaID, Protocol: c.Protocol, Port: c.Port}
+	}
+	return b
+}
+
+// scrubCauses cuts each direct cause down to its component's name and label
+// unless the caller may open that component (ADR-3869), and leaves out a
+// relationship to a component they may not open: a list of relationships leaves
+// that one out too (ADR-3633). The rule goes with the rest: it says what kind of
+// alarm that component has.
+func (a *authenticator) scrubCauses(ctx context.Context, gw storage.Gateway, bodies []alarmBody) error {
+	var refs []relatedRef
+	for i := range bodies {
+		if c := bodies[i].Cause; c != nil {
+			refs = append(refs, relatedRef{"component", &c.ComponentID})
+			if c.Relationship != nil {
+				refs = append(refs, relatedRef{"component", &c.Relationship.ID})
+			}
+		}
+	}
+	if len(refs) == 0 {
+		return nil
+	}
+	rel, err := a.relatedReadsFor(ctx, gw, refs)
+	if err != nil {
+		return err
+	}
+	for i := range bodies {
+		c := bodies[i].Cause
+		if c == nil {
+			continue
+		}
+		if c.Relationship != nil && !rel.admits("component", &c.Relationship.ID) {
+			c.Relationship = nil
+		}
+		if !rel.admits("component", &c.ComponentID) {
+			*c = alarmCauseBody{Component: c.Component, ComponentLabel: c.ComponentLabel, Relationship: c.Relationship}
+		}
+	}
+	return nil
+}
+
 func toAlarmBody(a *storage.Alarm) alarmBody {
 	managed, scheduled := splitAlarmServices(a.Services)
 	return alarmBody{
@@ -226,6 +299,7 @@ func toAlarmBody(a *storage.Alarm) alarmBody {
 		Caused:               a.Caused(),
 		PromotedAt:           a.PromotedAt,
 		RootAlarm:            rootBodyOf(a),
+		Cause:                causeBodyOf(a),
 		ManagedBy:            managed,
 		ScheduledBy:          scheduled,
 	}
@@ -252,9 +326,12 @@ func rootBodyOf(a *storage.Alarm) *alarmRootBody {
 // unless the caller may open that component (ADR-3869): a reader of the alarm
 // sees what caused it, and cannot open the root or read its alarm from here.
 // It does the same for each service the alarm names that the caller may not
-// read.
+// read, and for its direct cause.
 func (a *authenticator) scrubRoots(ctx context.Context, gw storage.Gateway, bodies []alarmBody) error {
 	if err := a.scrubServices(ctx, gw, bodies); err != nil {
+		return err
+	}
+	if err := a.scrubCauses(ctx, gw, bodies); err != nil {
 		return err
 	}
 	roots := make([]**alarmRootBody, len(bodies))

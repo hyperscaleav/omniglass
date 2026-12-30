@@ -49,6 +49,8 @@ refs: [3624, 3756, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875,
        down and gates live on the protocol catalog. Built after the connection design.
        **Amended (#3752):** which alarm causes which stays a list in the code, and the gate is on the kind of
        connection ([ADR-3752](/developer/architecture/decisions/adr-3752/)).
+       **Amended (#4174):** which alarm causes which is a correlation rule in a table
+       ([ADR-4174](/developer/architecture/decisions/adr-4174/)).
   3. **One table per type.** There is no containment type: where a thing sits is a field (decision 10).
   4. **Drivers declare relationships** with `provides` and `uses`; each function's `identity:` block becomes its `record_key`, keeping its
      own extract path. A

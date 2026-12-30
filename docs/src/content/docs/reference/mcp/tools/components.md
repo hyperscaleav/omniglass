@@ -9,7 +9,7 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-35 tools.
+36 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
@@ -19,6 +19,7 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`update-component`](#update-component) | Update a component | `component:update` | destructive |
 | [`list-component-alarms`](#list-component-alarms) | List a component's alarms | `component:read` | read-only, idempotent |
 | [`acknowledge-component-alarm`](#acknowledge-component-alarm) | Acknowledge an alarm | `alarm:acknowledge` | adds |
+| [`get-component-alarm-correlation`](#get-component-alarm-correlation) | Read why an alarm is grouped, or why it is not | `alarm:read` | read-only, idempotent |
 | [`snooze-component-alarm`](#snooze-component-alarm) | Snooze an alarm | `alarm:snooze` | adds |
 | [`get-component-alarm-timeline`](#get-component-alarm-timeline) | Read an alarm's timeline | `alarm:read` | read-only, idempotent |
 | [`unsnooze-component-alarm`](#unsnooze-component-alarm) | End an alarm's snooze | `alarm:snooze` | adds |
@@ -150,6 +151,22 @@ Records that a human has seen this alarm, and changes nothing else. The alarm st
 - Gate: `alarm:acknowledge`
 - Assume: adds
 - Agent class: write
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | yes | The alarm id |
+| `name` | string | yes | The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
+
+## `get-component-alarm-correlation`
+
+Read why an alarm is grouped, or why it is not
+
+For an alarm another caused: its direct cause, the correlation rule that linked the two and the relationship it went through. For an open alarm that stands alone: each correlation rule and the first thing about it that did not fit, evaluated now. A component the caller may not read is left out before the rules are asked, so a rule whose only fit is on one reads as finding no relationship. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.
+
+- Route: `GET /api/v1/components/{name}/alarms/{id}:correlation`
+- Gate: `alarm:read`
+- Assume: read-only, idempotent
+- Agent class: read
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
