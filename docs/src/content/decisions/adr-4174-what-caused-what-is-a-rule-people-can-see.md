@@ -30,6 +30,14 @@ refs: [4174, 2895, 3737, 3752, 3869, 4196, 3635, 3638, 4166, 4197, 4198]
      ([ADR-4166](/developer/architecture/decisions/adr-4166/)).
   6. **When a rule cannot be asked, there is no link.** An error or a read that takes too long leaves the
      alarm on its own, and people are told. An alarm must never be lost because a rule was slow.
+     **Amended (#4413):** the check is not dropped. The alarm that opened is marked, and the rule sweep runs
+     its check again, for up to fifteen seconds, with a pause that doubles from five seconds to five minutes.
+     One sweep runs at most 1,000 of them. The mark goes once the check works or the alarm has closed. A read
+     of 20,000 alarms takes about half a second, so a check that runs past five seconds means a stalled or
+     loaded database. Fifteen seconds gives it three times as long and stays at half of the thirty seconds
+     after which a sweep that has not finished raises the server's own alarm. A server from before this
+     change takes such a mark for an ordinary one and drops it, which during a rolling upgrade leaves those
+     alarms as they were before.
   7. **The rest stays in code:** walking from one component to the next, passing through one that has no alarm,
      never going in a loop, choosing between several causes, naming one root for a chain, moving to a new
      root, and holding alarms back during a planned reboot.

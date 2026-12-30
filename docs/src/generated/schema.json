@@ -6880,6 +6880,22 @@
       "name": "recheck_after",
       "type": "xid8",
       "nullable": true
+     },
+     {
+      "name": "failed_alarm_id",
+      "type": "uuid",
+      "nullable": true
+     },
+     {
+      "name": "tries",
+      "type": "integer",
+      "nullable": false,
+      "default": "0"
+     },
+     {
+      "name": "next_try_at",
+      "type": "timestamp with time zone",
+      "nullable": true
      }
     ]
    },
