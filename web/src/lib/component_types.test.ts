@@ -11,9 +11,10 @@ import {
   type ComponentType,
 } from "./component_types";
 import { uuidFor } from "./testids";
+import { marked } from "../testing/server";
 
 function jsonResponse(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  return new Response(JSON.stringify(status < 300 ? marked(body) : body), { status, headers: { "Content-Type": "application/json" } });
 }
 
 describe("component_types data layer", () => {

@@ -18,6 +18,7 @@ import { keySuggestions, canCoin, isEnumKey, valueOptions, valueAllowed } from "
 import { CreateTagForm } from "../pages/Tags";
 import Drawer from "./Drawer";
 import { describeError } from "../lib/format";
+import LoadFailed from "./LoadFailed";
 
 // TagAdder is the entity detail-blade panel for applying tags: it lists the tags
 // bound DIRECTLY on the entity as removable colored chips, and (with the entity's
@@ -106,7 +107,11 @@ export default function TagAdder(props: { kind: EntityKind; name: string; canUpd
         // Only the tags set here are listed, so the note must not say there are
         // none at all: the header can show one from above (#3906). Location
         // types are the customer's own words, so a location is a "place".
-        fallback={<span class="text-sm text-faint">No tags set on this {props.kind === "location" ? "place" : props.kind}.</span>}
+        fallback={
+          <Show when={!bindings.error} fallback={<LoadFailed what="tags" error={bindings.error} />}>
+            <span class="text-sm text-faint">No tags set on this {props.kind === "location" ? "place" : props.kind}.</span>
+          </Show>
+        }
       >
         <div class="flex flex-wrap items-center gap-1.5">
           <For each={bindings.data} keyed={(b) => b.key}>

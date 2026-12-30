@@ -1,5 +1,5 @@
 import { query } from "@solidjs/router";
-import { api, sendRaw, getToken, setToken, clearToken, throughGate, orMessage } from "../api/client";
+import { api, sendRaw, getToken, setToken, clearToken, throughGate, orMessage, NoAnswerError, RedirectedAnswer } from "../api/client";
 import { actingAs, dismissEnded, forgetImpersonation } from "./impersonation";
 import { noteTyping } from "./lost_typing";
 import { noteReadOnly } from "./read_only";
@@ -174,6 +174,14 @@ async function comeBack(): Promise<void> {
   await settle(me, proven);
 }
 
+// A redirected answer to a sign-in or a sign-out says nothing sure about who is
+// signed in (#4398). redirected picks out that loss; unsure ones are asked.
+const redirected = (e: unknown) => e instanceof NoAnswerError && e.cause instanceof RedirectedAnswer;
+const unlessRedirected = (e: unknown) => {
+  if (redirected(e)) return null;
+  throw e;
+};
+
 // Only the token that was there as the sign-in went out: one stored since is
 // another tab's.
 function dropToken(stale: string) {
@@ -182,12 +190,26 @@ function dropToken(stale: string) {
   forgetImpersonation();
 }
 
+// afterRedirect asks by the cookie alone who is signed in: a stored token would
+// answer for itself. A redirect may hide a refusal, so only the person who tried
+// counts: somebody else's cookie was there before.
+async function afterRedirect(accepted: () => void, stale: string, tried: string, next?: string): Promise<SignInResult> {
+  const who = await throughGate(() => sendRaw("/auth/me", { method: "GET", cookieOnly: true }));
+  const named = who.ok ? ((await who.json()) as Me).person?.username : undefined;
+  if (named !== tried) return { ok: false, message: NOT_REACHED };
+  accepted();
+  dropToken(stale);
+  return arrive(next);
+}
+
 // useLogin posts a username and password to /auth/login. On success the server
 // sets the session cookie; arrive then settles who that is.
 export function useLogin() {
   return (username: string, password: string, next?: string): Promise<SignInResult> => signingIn(async (accepted) => {
     const stale = getToken();
-    const { error, response } = await throughGate(() => api.POST("/auth/login", { body: { username, password } }));
+    const sent = await throughGate(() => api.POST("/auth/login", { body: { username, password } })).catch(unlessRedirected);
+    if (!sent) return afterRedirect(accepted, stale, username, next);
+    const { response } = sent;
     if (response.status === 403) {
       // The password was correct but the account is disabled (a distinct 403).
       return { ok: false, message: "This account is disabled. Contact your administrator.", refused: true };
@@ -195,7 +217,7 @@ export function useLogin() {
     if (response.status === 401) {
       return { ok: false, message: "Invalid username or password.", refused: true };
     }
-    if (error) {
+    if (!response.ok) {
       return { ok: false, message: NOT_REACHED };
     }
     accepted();
@@ -207,6 +229,9 @@ export function useLogin() {
   });
 }
 
+// The one account every guest signs in as (platformGuestUsername, iam.go).
+const GUEST_USERNAME = "guest";
+
 // useGuestLogin starts a guest session (#3226): POST /auth/guest, which the
 // server answers only while guest sign-in is on, setting the session cookie
 // as a password sign-in does.
@@ -215,7 +240,8 @@ export function useGuestLogin() {
     const stale = getToken();
     // Only the answer's head is read: the cookie comes with it, so a sign-in
     // that gets no head has changed nothing.
-    const response = await throughGate(() => sendRaw("/auth/guest", { method: "POST" }));
+    const response = await throughGate(() => sendRaw("/auth/guest", { method: "POST" })).catch(unlessRedirected);
+    if (!response) return afterRedirect(accepted, stale, GUEST_USERNAME, next);
     if (response.status === 404) {
       return { ok: false, message: "Guest sign-in is off.", refused: true };
     }
@@ -277,8 +303,15 @@ export const SIGN_OUT_UNFINISHED = { title: "Sign-out did not finish", body: "Yo
 export function useLogout() {
   return async (): Promise<boolean> => {
     const over = await signOut(async () => {
-      const { response } = await throughGate(() => api.POST("/auth/logout"));
-      return response.status === 204 || response.status === 401;
+      const sent = await throughGate(() => api.POST("/auth/logout")).catch((e: unknown) => {
+        if (redirected(e)) return null;
+        throw e;
+      });
+      if (sent && !sent.response.redirected) return sent.response.status === 204 || sent.response.status === 401;
+      // Redirected: signed out only if the server says the cookie names nobody.
+      // A logout never ends a stored token, so it is not asked with one.
+      const response = await throughGate(() => sendRaw("/auth/me", { method: "GET", cookieOnly: true }));
+      return response.status === 401;
     });
     if (over) await leave();
     return over;

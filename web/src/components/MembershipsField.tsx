@@ -1,4 +1,6 @@
+import { isRefusal } from "../api/client";
 import { For, Show, createMemo, createSignal } from "solid-js";
+import LoadFailed from "./LoadFailed";
 import type { JSX } from "@solidjs/web";
 import BladeField, { EMPTY_VALUE } from "./BladeField";
 import Picker, { type PickerOption } from "./ui/Picker";
@@ -33,6 +35,11 @@ import type { BladeEdit } from "../lib/blades";
 // that scope): the memberships still read, and `why` says what to ask for.
 export default function MembershipsField(props: {
   slot: BladeEdit;
+  // Still being read, so the field cannot say what they are.
+  reading?: boolean;
+  // Why they could not be read, and how to ask again.
+  lost?: unknown;
+  onRetry?: () => void;
   // The component's memberships as the server has them.
   members: () => Member[];
   // Every system the caller can read, for labels and for the picker.
@@ -96,7 +103,14 @@ export default function MembershipsField(props: {
   const read = (
     <Show
       when={props.members().length > 0}
-      fallback={<span class="text-faint">{EMPTY_VALUE}</span>}
+      fallback={
+        // Not read is not none (#4398).
+        <Show when={!isRefusal(props.lost)} fallback={<span class="text-faint">Hidden from you</span>}>
+          <Show when={props.lost} fallback={<span class="text-faint">{props.reading ? "Loading…" : EMPTY_VALUE}</span>}>
+            <LoadFailed what="its systems" error={props.lost} onRetry={props.onRetry} />
+          </Show>
+        </Show>
+      }
     >
       <span class="flex flex-wrap items-center gap-1.5">
         <For each={[...props.members()].sort((a, b) => Number(b.primary) - Number(a.primary))}>
@@ -121,7 +135,7 @@ export default function MembershipsField(props: {
       value={() => props.members().map((m) => m.system).join(", ")}
       children={
         props.slot.editing() ? (
-          <Show when={props.writable()} fallback={read}>
+          <Show when={props.writable() && !props.lost && !props.reading} fallback={read}>
             <div class="flex flex-col gap-2">
               <Show when={chips().length + closed().length > 0} fallback={<span class="text-xs text-muted">In no system.</span>}>
                 <span class="flex flex-wrap items-center gap-1.5">

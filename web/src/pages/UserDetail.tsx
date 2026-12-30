@@ -12,6 +12,8 @@ import { Ban, Eye, Key, LogOut, Mask, Trash, X } from "../components/icons";
 import PasswordField from "../components/PasswordField";
 import Button from "../components/Button";
 import SessionsList from "../components/SessionsList";
+import Unopened from "../components/Unopened";
+import LoadFailed from "../components/LoadFailed";
 import IdentityLinksList from "../components/IdentityLinksList";
 import { useUserIdentityLinks, useLinkIdentity, useUnlinkIdentity, type IdentityLink } from "../lib/identityLinks";
 import { useUserSessions, useRevokeUserSession, useRevokeAllUserSessions, type Session } from "../lib/sessions";
@@ -322,7 +324,7 @@ export function UserDetail(props: { id: string }) {
   }
 
   return (
-    <Show when={p()} fallback={<p class="py-8 text-center text-sm text-faint">This user is no longer available.</p>}>
+    <Show when={p()} fallback={<Unopened noun="user" pending={user.isPending} error={user.error} retrying={user.isFetching} onRetry={() => user.refetch()} />}>
       {(pr) => (
         <div class="flex flex-col gap-4">
           <div class="flex items-center gap-3">
@@ -510,7 +512,7 @@ function SessionsSection(props: { id: string; revocable: boolean }) {
   return (
     <div class="flex flex-col gap-4">
       <Show when={sessions.error}>
-        <div role="alert" class="alert alert-error alert-soft text-sm"><span>Could not load this user's sessions.</span></div>
+        <LoadFailed what="this user's sessions" error={sessions.error} retrying={sessions.isFetching} onRetry={() => sessions.refetch()} />
       </Show>
       <Show when={err()}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
@@ -524,7 +526,7 @@ function SessionsSection(props: { id: string; revocable: boolean }) {
           Where this account is signed in. Revoke a <span class="font-data text-base-content/70">session</span> to sign
           it out at once. The credential secret is never shown, only its <span class="font-data text-base-content/70">ogp_</span> locator.
         </p>
-        <SessionsList sessions={sessionRows()} revoking={revoking()} onRevoke={props.revocable ? revoke : undefined} emptyLabel="No active sessions." />
+        <SessionsList sessions={sessionRows()} revoking={revoking()} onRevoke={props.revocable ? revoke : undefined} failed={sessions.error} loading={sessions.isPending} emptyLabel="No active sessions." />
       </div>
       <div class="flex flex-col gap-2">
         <div class="eyebrow">API tokens</div>
@@ -532,7 +534,7 @@ function SessionsSection(props: { id: string; revocable: boolean }) {
           Tokens this account minted for the CLI or API. Revoke any that should no longer work. The token secret is never
           shown, only its <span class="font-data text-base-content/70">ogp_</span> locator.
         </p>
-        <SessionsList sessions={tokenRows()} revoking={revoking()} onRevoke={props.revocable ? revoke : undefined} emptyLabel="No API tokens." />
+        <SessionsList sessions={tokenRows()} revoking={revoking()} onRevoke={props.revocable ? revoke : undefined} failed={sessions.error} loading={sessions.isPending} emptyLabel="No API tokens." />
       </div>
     </div>
   );
@@ -576,12 +578,12 @@ function IdentityLinksSection(props: { id: string; linkable: boolean }) {
         them. An email address never links: whoever controls an address at a provider is not necessarily this person.
       </p>
       <Show when={links.error}>
-        <div role="alert" class="alert alert-error alert-soft text-sm"><span>Could not load this person's identity links.</span></div>
+        <LoadFailed what="this person's identity links" error={links.error} retrying={links.isFetching} onRetry={() => links.refetch()} />
       </Show>
       <Show when={err()}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
       </Show>
-      <IdentityLinksList links={links.data ?? []} unlinking={unlinking()} onUnlink={props.linkable ? onUnlink : undefined} emptyLabel="Not linked: this person signs in with a password only." />
+      <IdentityLinksList links={links.data ?? []} unlinking={unlinking()} onUnlink={props.linkable ? onUnlink : undefined} failed={links.error} loading={links.isPending} emptyLabel="Not linked: this person signs in with a password only." />
       <Show
         when={props.linkable}
         fallback={<p class="text-xs text-faint">An owner, and you yourself, link an identity from your own profile, which confirms your password.</p>}

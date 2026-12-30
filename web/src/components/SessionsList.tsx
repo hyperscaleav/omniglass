@@ -4,6 +4,7 @@ import { Trash, LogOut } from "./icons";
 import { rel, fmtTime } from "../lib/format";
 import { deviceLabel } from "../lib/device";
 import type { Session } from "../lib/sessions";
+import { unread } from "../lib/unread";
 
 // The row's secondary line: the device (only when the primary line is a token's
 // description), the creating IP, when it started, when it was last active, and when it
@@ -33,10 +34,15 @@ export default function SessionsList(props: {
   revoking?: string | null;
   onRevoke?: (s: Session) => void;
   emptyLabel: string;
+  // The read's error. The caller says it; with no rows loaded there is no
+  // emptyLabel (#4398).
+  failed?: unknown;
+  // Still on its way: nothing is said about what is in it.
+  loading?: boolean;
 }) {
   return (
     <ul class="flex flex-col divide-y divide-base-300">
-      <For each={props.sessions} fallback={<li class="py-2 text-xs text-faint">{props.emptyLabel}</li>}>
+      <For each={props.sessions} fallback={<Show when={!unread(props.failed, props.sessions.length)}><li class="py-2 text-xs text-faint">{props.loading ? "Loading…" : props.emptyLabel}</li></Show>}>
         {(s) => (
           <li class="flex items-center gap-3 py-2.5">
             <span class={["badge badge-soft badge-sm", { "badge-primary": s.kind === "session", "badge-ghost": s.kind === "token" }]}>{s.kind}</span>

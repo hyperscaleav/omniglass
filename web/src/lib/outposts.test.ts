@@ -2,11 +2,12 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { listOutposts, getOutpost, createOutpost, enrollOutpost, outpostStatus, releaseNotice, mismatchNotice, outpostStatusLabel, OUTPOST_DOWN_AFTER_MS, outpostFilterKeys, type Outpost } from "./outposts";
 import { buildPredicate, type Chip } from "./predicate";
 import { ago, freezeClock } from "../testing/clock";
+import { marked } from "../testing/server";
 
 // The data layer is the unit under test; fetch is the seam we fake, so these
 // assert the request shape and the response handling without a server.
 function jsonResponse(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  return new Response(JSON.stringify(status < 300 ? marked(body) : body), { status, headers: { "Content-Type": "application/json" } });
 }
 
 describe("outposts data layer", () => {
@@ -55,7 +56,7 @@ describe("outposts data layer", () => {
       jsonResponse({ name: "edge-1", token: "og_secret_abc123" }),
     );
     const out = await enrollOutpost("edge-1");
-    expect(out).toEqual({ name: "edge-1", token: "og_secret_abc123" });
+    expect(out).toEqual(marked({ name: "edge-1", token: "og_secret_abc123" }));
     const req = fetchMock.mock.calls[0][0] as Request;
     expect(req.method).toBe("POST");
     expect(req.url).toContain("/api/v1/outposts/edge-1:enroll");

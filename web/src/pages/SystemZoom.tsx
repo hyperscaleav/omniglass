@@ -78,6 +78,7 @@ export default function SystemZoom() {
         ambiguous={ambiguous()}
         pending={view.isPending}
         error={view.error ? describeError(view.error) : null}
+        loaded={!!view.data}
         retrying={view.isFetching}
         onRetry={() => void view.refetch()}
       >

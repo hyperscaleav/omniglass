@@ -73,6 +73,44 @@ describe("Groups page", () => {
     expect(screen.getByText("Support crew")).toBeTruthy();
   });
 
+  it("leaves out the member count, not a dash, when the members could not load (#4398)", async () => {
+    const { server } = await mount();
+    server.set("/user-groups/{group}/members", () => reply({ title: "Internal Server Error", status: 500, detail: "the database is down" }, 500));
+    fireEvent.click(screen.getByText("Help Desk"));
+    await server.settle();
+    const blade = asides()[0] as HTMLElement;
+    expect(blade.textContent).toContain("the database is down");
+    expect(blade.textContent).not.toContain("\u2014");
+  });
+
+  it("says a group's grants could not load, not that it has none (#4398)", async () => {
+    const { server } = await mount();
+    server.set("/user-groups/{group}/grants", () => reply({ title: "Internal Server Error", status: 500, detail: "the database is down" }, 500));
+    fireEvent.click(screen.getByText("Help Desk"));
+    await server.settle();
+    const blade = asides()[0] as HTMLElement;
+    expect(blade.textContent).toContain("Could not load grants: the database is down");
+    expect(blade.textContent).not.toContain("No grants yet");
+    server.set("/user-groups/{group}/grants", { grants: [] });
+    fireEvent.click(within(blade).getByRole("button", { name: "Retry" }));
+    await server.settle();
+    expect(blade.textContent).toContain("No grants yet");
+    expect(blade.textContent).not.toContain("Could not load");
+  });
+
+  it("says nothing about a group's members or provider groups before they are read (#4398)", async () => {
+    const { server } = await mount();
+    const never = () => new Promise<never>(() => {});
+    server.set("/user-groups/{group}/members", never);
+    server.set("/user-groups/{group}/idp-mappings", never);
+    fireEvent.click(screen.getByText("Help Desk"));
+    await waitFor(() => expect(asides()[0]?.textContent).toContain("Identity provider groups"));
+    const blade = asides()[0] as HTMLElement;
+    expect(blade.textContent).not.toContain("No members yet");
+    expect(blade.textContent).not.toContain("No identity provider group");
+    expect(blade.textContent).not.toContain("Members0");
+  });
+
   it("shows a group's name once when it carries no label", async () => {
     await mount({ rows: [{ id: uuidFor("g-bare"), name: "night-ops" } as Group] });
     // The label IS the name, so rendering it twice would be noise.
