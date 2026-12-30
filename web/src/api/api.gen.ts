@@ -11524,9 +11524,9 @@ export type PreviewSystemEventRuleInputBody = {
   readonly $schema?: string;
   /** Draft clear criteria, {expr}, previewed unsaved */
   clear_criteria?: ExprInput;
-  /** Preview it clearing on the negation of its fire criteria, as an update's clear_negates saves it, in place of the clear criteria in force */
+  /** Preview it clearing on the negation of its fire criteria, as an update's clear_negates saves it, in place of the rule's own clear criteria; a system's override stays */
   clear_negates?: boolean;
-  /** Draft fire criteria, {expr}, previewed unsaved in place of those in force; required for a new rule */
+  /** Draft fire criteria, {expr}, previewed unsaved in place of the rule's own; a system that overrides them keeps its override; required for a new rule */
   fire_criteria?: ExprInput;
   /** A saved rule to preview, by name: evaluated where its bindings reach unless a point is given, as those bindings make it on each system; absent for a new rule */
   name?: string;

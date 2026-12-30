@@ -14384,11 +14384,11 @@ components:
           $ref: "#/components/schemas/ExprInput"
           description: Draft clear criteria, {expr}, previewed unsaved
         clear_negates:
-          description: Preview it clearing on the negation of its fire criteria, as an update's clear_negates saves it, in place of the clear criteria in force
+          description: Preview it clearing on the negation of its fire criteria, as an update's clear_negates saves it, in place of the rule's own clear criteria; a system's override stays
           type: boolean
         fire_criteria:
           $ref: "#/components/schemas/ExprInput"
-          description: Draft fire criteria, {expr}, previewed unsaved in place of those in force; required for a new rule
+          description: Draft fire criteria, {expr}, previewed unsaved in place of the rule's own; a system that overrides them keeps its override; required for a new rule
         name:
           description: "A saved rule to preview, by name: evaluated where its bindings reach unless a point is given, as those bindings make it on each system; absent for a new rule"
           type: string

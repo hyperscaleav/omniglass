@@ -214,9 +214,9 @@ type previewSystemEventRuleInput struct {
 		Name          string     `json:"name,omitempty" required:"false" doc:"A saved rule to preview, by name: evaluated where its bindings reach unless a point is given, as those bindings make it on each system; absent for a new rule"`
 		Standard      string     `json:"standard,omitempty" required:"false" doc:"Evaluate it on the systems built to this standard, by name or uuid"`
 		System        string     `json:"system,omitempty" required:"false" doc:"Evaluate it on this system, by name or dotted address"`
-		FireCriteria  *exprInput `json:"fire_criteria,omitempty" required:"false" doc:"Draft fire criteria, {expr}, previewed unsaved in place of those in force; required for a new rule"`
+		FireCriteria  *exprInput `json:"fire_criteria,omitempty" required:"false" doc:"Draft fire criteria, {expr}, previewed unsaved in place of the rule's own; a system that overrides them keeps its override; required for a new rule"`
 		ClearCriteria *exprInput `json:"clear_criteria,omitempty" required:"false" doc:"Draft clear criteria, {expr}, previewed unsaved"`
-		ClearNegates  bool       `json:"clear_negates,omitempty" required:"false" doc:"Preview it clearing on the negation of its fire criteria, as an update's clear_negates saves it, in place of the clear criteria in force"`
+		ClearNegates  bool       `json:"clear_negates,omitempty" required:"false" doc:"Preview it clearing on the negation of its fire criteria, as an update's clear_negates saves it, in place of the rule's own clear criteria; a system's override stays"`
 	}
 }
 
