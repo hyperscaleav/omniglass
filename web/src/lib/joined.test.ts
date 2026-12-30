@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { joinRows, joinedWords } from "./joined";
+import { endingWords, joinRows, joinedBy, joinedSentence, joinedWords } from "./joined";
+import { CONNECTION_KINDS } from "./connections.gen";
 import type { Dependencies, Dependency } from "./dependencies";
 import type { Relationship } from "./relationships";
 import { uuidFor } from "./testids";
@@ -16,26 +19,92 @@ const rel = (over: Partial<Relationship> = {}): Relationship =>
   }) as Relationship;
 const edge = (component: string, upstream: string, kind: Dependency["kind"], over: Partial<Dependency> = {}): Dependency =>
   ({ component, component_id: uuidFor(component), upstream, upstream_id: uuidFor(upstream), kind, created_at: "2026-12-01T00:00:00Z", ...over });
-const deps = (over: Partial<Dependencies>): Dependencies => ({ component: "codec", upstreams: [], dependents: [], hidden: 0, ...over });
+const deps = (over: Partial<Dependencies>): Dependencies => ({ component: "codec", upstreams: [], dependents: [], ...over });
+// A connection: what feeds what, by which kind, from which port, carrying what.
+const conn = (upstream: string, downstream: string, kind: string, port?: string, carries: string[] = [], over: Partial<Relationship> = {}): Relationship =>
+  ({
+    id: uuidFor(`c-${upstream}-${downstream}-${kind}`), type: "connection", kind, by: "hand", upstream_kind: "component", upstream, upstream_id: uuidFor(upstream), upstream_verb: "", upstream_instance: "",
+    downstream_kind: "component", downstream, downstream_id: uuidFor(downstream), downstream_verb: "", upstream_port: port, comes_through: [], presence: "live", created_at: "2026-12-01T00:00:00Z",
+    carries: carries.map((protocol) => ({ protocol, direction: "forward", provider: "from" })), ...over,
+  }) as Relationship;
 const says = (rows: { other: { name: string }; verb: string; on: string }[]) => rows.map((r) => `${joinedWords(r)}: ${r.other.name}`);
 
 describe("joinRows", () => {
   it("has a row from each read, with the record and what comes through on a managed one alone", () => {
-    const rows = joinRows("component", CODEC, [rel()], deps({ upstreams: [edge("codec", "pdu", "power", { outlet: "1" })] }));
-    expect(says(rows)).toEqual(["managed by: platform", "power from, outlet 1: pdu"]);
-    expect(rows.map((r) => [r.record, r.through])).toEqual([["dev-1", "Values and commands"], ["", ""]]);
-    expect(rows.map((r) => [!!r.end, !!r.edge])).toEqual([[true, false], [false, true]]);
+    const rows = joinRows("component", CODEC, [rel(), conn("pdu", "codec", "power-cord", "1", ["ac_power"])], deps({ upstreams: [edge("codec", "nuc", "host")] }));
+    expect(says(rows)).toEqual(["managed by: platform", "powered by, outlet 1: pdu", "hosted by: nuc"]);
+    expect(rows.map((r) => [r.record, r.through])).toEqual([["dev-1", "Values and commands"], ["", ""], ["", ""]]);
+    expect(rows.map((r) => [r.cable, r.carries])).toEqual([["", ""], ["Power cord", "AC power"], ["", ""]]);
+    expect(rows.map((r) => [!!r.end, !!r.conn, !!r.edge])).toEqual([[true, false, false], [false, true, false], [false, false, true]]);
   });
 
-  it("words every kind from this side, both ways, with its outlet, port or role", () => {
-    const up = [edge("codec", "a", "power", { outlet: "3" }), edge("codec", "b", "path", { port: "ge3" }), edge("codec", "c", "host"), edge("codec", "d", "signal", { role: "media" })];
-    const down = [edge("e", "codec", "power", { outlet: "4" }), edge("f", "codec", "path", { port: "ge4" }), edge("g", "codec", "host"), edge("h", "codec", "signal", { role: "audio" })];
-    const rows = joinRows("component", CODEC, [], deps({ upstreams: up, dependents: down }));
+  it("words a connection and a host from this side, both ways, with the port it comes from", () => {
+    const rels = [
+      conn("a", "codec", "power-cord", "3", ["ac_power"]), conn("b", "codec", "network-link", "ge3", ["network", "poe"]), conn("d", "codec", "hdmi-cable", undefined, ["audio", "video"]),
+      conn("codec", "e", "power-cord", "4", ["ac_power"]), conn("codec", "f", "network-link", "ge4", ["network"]), conn("codec", "h", "speaker-wire", undefined, ["audio"]),
+    ];
+    const rows = joinRows("component", CODEC, rels, deps({ upstreams: [edge("codec", "c", "host")], dependents: [edge("g", "codec", "host")] }));
     expect(says(rows)).toEqual([
-      "power from, outlet 3: a", "path through, port ge3: b", "hosted by: c", "signal from, media: d",
-      "power to, outlet 4: e", "path for, port ge4: f", "hosts: g", "signal to, audio: h",
+      "powered by, outlet 3: a", "connected to, port ge3: b", "connected to: d",
+      "powers, from outlet 4: e", "connected to, on port ge4: f", "connected to: h",
+      "hosted by: c", "hosts: g",
     ]);
-    expect(rows.map((r) => r.relies)).toEqual([true, true, true, true, false, false, false, false]);
+    expect(rows.map((r) => r.relies)).toEqual([true, true, true, false, false, false, true, false]);
+    expect(rows[1]!.carries).toBe("Network, PoE");
+    expect(joinedSentence(rows[0]!, "pdu-1")).toBe("Powered by pdu-1, outlet 3");
+    expect(joinedSentence(rows[1]!, "switch-1")).toBe("Connected to switch-1, port ge3");
+  });
+
+  it("has words for every kind in the catalog, and says a kind it does not know as it is", () => {
+    for (const k of CONNECTION_KINDS) expect(joinRows("component", CODEC, [conn("a", "codec", k.name)], undefined)[0]).toMatchObject({ verb: k.downstreamVerb, cable: k.label });
+    expect(joinRows("component", CODEC, [conn("a", "codec", "not-a-connection-kind", "x1", ["not-a-protocol"])], undefined)[0]).toMatchObject({ verb: "connected to", on: "port x1", cable: "not-a-connection-kind", carries: "not-a-protocol" });
+  });
+
+  // The hints are written by hand, so they are held to the lists the server goes by: what a
+  // command takes down and which polls wait (the catalog), and which alarms are explained.
+  it("says of an outage what the catalog and the defined causes say", () => {
+    const read = (f: string) => JSON.parse(readFileSync(resolve(process.cwd(), "../docs/src/generated", f), "utf8"));
+    const { kinds, protocols } = read("connections.json") as { kinds: { name: string; reached_through: boolean; carries: { protocol: string }[] }[]; protocols: { name: string; takes_down: string }[] };
+    const { causes } = read("causes.json") as { causes: { causes: string; on_port: boolean; along: string[] }[] };
+    const ways = [...kinds.map((k) => ({ name: k.name, waits: k.reached_through, carries: k.carries.map((c) => c.protocol) })), { name: "host", waits: false, carries: ["host"] }];
+    for (const way of ways) {
+      const along = causes.filter((c) => c.along.some((p) => way.carries.includes(p)));
+      const restarts = protocols.some((p) => way.carries.includes(p.name) && p.takes_down === "reboot");
+      for (const side of ["up", "down"] as const) {
+        const hint = joinedBy(way.name, side, "ge2").hint?.("switch-1") ?? "";
+        const at = `${way.name}, ${side}`;
+        expect(/shown as the cause/.test(hint), `${at}: names a cause`).toBe(along.length > 0);
+        expect(/signal/.test(hint), `${at}: no signal`).toBe(along.some((c) => c.causes === "signal-state"));
+        expect(/the port goes down/.test(hint), `${at}: a dark port`).toBe(along.some((c) => c.on_port));
+        expect(/checks on .* pause/.test(hint), `${at}: polls wait`).toBe(way.waits);
+        expect(/restart/.test(hint), `${at}: a restart`).toBe(restarts);
+      }
+    }
+  });
+
+  it("says it with the names, and of a port only where there is one", () => {
+    const say = (kind: string, side: "up" | "down", port?: string) => joinedBy(kind, side, port).hint!("Network Switch");
+    expect(say("network-link", "up", "ge2")).toBe(
+      "This component gets its network from port ge2 of Network Switch. If the port goes down or Network Switch stops answering, that is shown as the cause when this component stops answering. While Network Switch does not answer, checks on this component from the same outpost pause.",
+    );
+    expect(say("network-link", "down")).toBe(
+      "Network Switch gets its network from this component. If this component stops answering, that is shown as the cause when Network Switch stops answering. While this component does not answer, checks on Network Switch from the same outpost pause.",
+    );
+    expect(say("power-cord", "up", "3")).toBe("This component gets its power from outlet 3 of Network Switch. If Network Switch stops answering, it is shown as the cause when this component does too.");
+  });
+
+  it("says what ending a connection changes, and nothing of a cause that stays", () => {
+    const end = (kind: string, port: string | undefined, another = false) => endingWords(kind, port, "Switch", "Camera", another);
+    expect(end("network-link", "ge2")).toBe("Camera will no longer be shown as connected to Switch, port ge2. If Switch goes down, it will no longer be given as the cause when Camera does too.");
+    expect(end("network-link", "ge2", true)).toBe("Camera will no longer be shown as connected to Switch, port ge2.");
+    expect(end("hdmi-cable", undefined)).toBe("Camera will no longer be shown as connected to Switch. If Switch goes down, it will no longer be given as the cause when Camera has no signal.");
+    expect(end("rs232-control", undefined)).toBe("Camera will no longer be shown as connected to Switch.");
+  });
+
+  it("names what feeds this one when the reader may not open it, with no id", () => {
+    const rows = joinRows("component", CODEC, [conn("pdu", "codec", "power-cord", "3", ["ac_power"], { upstream_id: undefined }), conn("sw", "codec", "network-link", undefined, [], { upstream_id: undefined })], undefined);
+    expect(rows.map((r) => [r.other.id, r.other.name, r.relies])).toEqual([["", "pdu", true], ["", "sw", true]]);
+    expect(new Set(rows.map((r) => r.key)).size).toBe(2);
   });
 
   it("reads manages and schedules from the managing component's side too", () => {
@@ -47,14 +116,14 @@ describe("joinRows", () => {
   });
 
   it("has a row for each way one thing is joined, and one row for one way known by two records", () => {
-    const rows = joinRows("component", CODEC, [rel(), rel({ value: "zr-9", key: "ucc-room-id" })], deps({ upstreams: [edge("codec", "platform", "host"), edge("codec", "platform", "path")] }));
-    expect(says(rows)).toEqual(["managed by: platform", "hosted by: platform", "path through: platform"]);
+    const rows = joinRows("component", CODEC, [rel(), rel({ value: "zr-9", key: "ucc-room-id" }), conn("platform", "codec", "network-link")], deps({ upstreams: [edge("codec", "platform", "host")] }));
+    expect(says(rows)).toEqual(["managed by: platform", "connected to: platform", "hosted by: platform"]);
     expect(rows[0]!.record).toBe("dev-1, zr-9");
     expect(new Set(rows.map((r) => r.key)).size).toBe(3);
   });
 
   it("keeps the rows of the read that answered when the other did not", () => {
-    expect(says(joinRows("component", CODEC, undefined, deps({ upstreams: [edge("codec", "pdu", "power", { outlet: "1" })] })))).toEqual(["power from, outlet 1: pdu"]);
+    expect(says(joinRows("component", CODEC, undefined, deps({ upstreams: [edge("codec", "nuc", "host")] })))).toEqual(["hosted by: nuc"]);
     expect(says(joinRows("component", CODEC, [rel()], undefined))).toEqual(["managed by: platform"]);
     expect(joinRows("component", CODEC, undefined, undefined)).toEqual([]);
   });

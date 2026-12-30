@@ -150,7 +150,7 @@ jobs:
             echo "bot_id=$(gh api "users/${SLUG}%5Bbot%5D" --jq .id)"
             echo "agent_pr=$([ "$author" = "$bot" ] && echo true || echo false)"
             echo "config_ok=$config_ok"
-            if [ "$tier" = "tier:sr" ]; then echo "model=opus"; else echo "model=claude-sonnet-5-5"; fi
+            if [ "$tier" = "tier:sr" ]; then echo "model=opus"; else echo "model=claude-sonnet-5-6"; fi
           } >> "$GITHUB_OUTPUT"
 
       # The reviewer and the fixer could not agree in five rounds: park the PR

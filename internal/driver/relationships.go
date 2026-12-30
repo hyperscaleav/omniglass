@@ -189,6 +189,9 @@ func (s *Spec) validateRelationships(cat Catalog) error {
 			return fmt.Errorf("driver: provides %d names relationship type %q, which this binary does not build (it builds %v)", i, p.Type, relationship.Names())
 		}
 		where := fmt.Sprintf("provides %s", p.Type)
+		if t.Name == relationship.TypeConnection {
+			return errConnectionDeclared(where)
+		}
 		if p.Instances == "" && len(t.UpstreamInstances) > 0 {
 			return fmt.Errorf("driver: %s names no instances; want one of %v", where, t.UpstreamInstances)
 		}
@@ -272,6 +275,9 @@ func (s *Spec) validateRelationships(cat Catalog) error {
 			return fmt.Errorf("driver: uses %d names relationship type %q, which this binary does not build (it builds %v)", i, u.Type, relationship.Names())
 		}
 		where := fmt.Sprintf("uses %s", u.Type)
+		if t.Name == relationship.TypeConnection {
+			return errConnectionDeclared(where)
+		}
 		if used[u.Type] {
 			return fmt.Errorf("driver: %s is declared twice", where)
 		}
@@ -302,6 +308,12 @@ func (s *Spec) validateRelationships(cat Catalog) error {
 		}
 	}
 	return nil
+}
+
+// errConnectionDeclared refuses a connection named in provides or uses: what a
+// component can be connected by is its ports, which a poll declares.
+func errConnectionDeclared(where string) error {
+	return fmt.Errorf("driver: %s: a connection is not declared here; declare the ports on their poll (port:)", where)
 }
 
 // validateMatch holds a provides entry's match lines to what the driver reads

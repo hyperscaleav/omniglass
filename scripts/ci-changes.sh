@@ -53,6 +53,7 @@ while IFS= read -r f; do
       web/src/lib/alarms.ts | \
       web/src/lib/calc_names.gen.ts | \
       web/src/lib/catalog.ts | \
+      web/src/lib/connections.gen.ts | \
       web/src/lib/groups.ts | \
       web/src/lib/label_order.fixture.json | \
       web/src/lib/slot_fit.fixture.json | \

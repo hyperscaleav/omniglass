@@ -612,12 +612,12 @@ after it:
 |---|---|
 | **managed by**, **manages** | A platform reports on the other one, and may pass commands on to it |
 | **scheduled by**, **schedules** | A booking service reports the bookings of a system |
-| **power from**, **power to** | One powers the other, from an outlet |
+| **powered by**, **powers** | One powers the other, from an outlet |
+| **connected to** | A cable joins the two, such as a network link or an HDMI cable, at a port when one is named |
 | **hosted by**, **hosts** | One runs on the other, such as a panel paired to a codec |
-| **path through**, **path for** | One is reached through the other, such as a network switch, at a port |
-| **signal from**, **signal to** | One needs what the other sends: media, audio or control |
 
-What is pending comes first, then what is unmatched, then what this component relies on, then the rest. A thing
+What is pending comes first, then what is unmatched, then what this component relies on, then the rest. What is
+plugged into a switch or a PDU runs in the order of its ports or outlets, so port 2 comes before port 10. A thing
 joined in two ways has a row for each. When every row is joined the same way, as on a platform, the heading says so
 once: **Manages**.
 
@@ -687,7 +687,7 @@ PoE, AC power). **State** is whether it is up or down, on or off, colored to mat
 each value reported under the port (link speed, PoE power, errors; not the number the driver
 only uses to find the port, such as a switch's port index), a column for each kind of row the
 driver finds for it (**Neighbor**, the device the switch sees on that port by LLDP, or **Address**, the
-addresses it learned there), and **Plugged in**, the components whose dependencies name this port,
+addresses it learned there), and **Plugged in**, the components connected to this port,
 each linked. Two plugged-in components with the same label show their system beside it, so you can
 tell them apart. A long neighbor name is cut in the middle, so its end still shows; hover it for
 the whole name and the rest of what the switch sees there. A column empty for every port is not shown, and a component with no ports shows no
@@ -696,13 +696,17 @@ card. A port the switch stopped reporting reads **missing** until its row expire
 system's name shows only if you can read the system. The CLI lists the same with
 `omniglass component port list`.
 
-### What it needs, and what needs it
+### What it is connected to
 
-A power, host, path or signal relationship is a **dependency**: one component needs the other. When what it
-needs stops answering, that one is named as the cause, so "the switch is down, which holds these six
-components" reads off the switch's page. A signal relationship for control is the exception: it carries commands, not a
-picture or sound, so it is never named as the cause. Click the row to open its side panel. The (i) beside **Relationship** says what happens
-when one of the two goes down, and **Open page** goes to the other one.
+When a display goes dark, you want to know what feeds it. Its **Relationships** tab says so: **powered by, outlet 3**
+beside the PDU, **connected to, port ge2** beside the switch. **Connection** says what the cable is and what it
+carries, such as **Network link: Network, PoE**. PoE shows while the switch says that the port is giving power. The
+other end reads the same link from its side: **powers, from outlet 3** on the PDU's page.
+
+When what a component needs stops answering, that one is named as the cause, so "the switch is down, which holds these
+six components" reads off the switch's page. An RS-232 control link is the exception: it carries commands, not a
+picture or sound, so it is never named as the cause. Click a row to open its side panel. The (i) beside
+**Relationship** says what happens when one of the two goes down, and **Open page** goes to the other one.
 
 Beside its name, a row is marked when something is wrong with it:
 
@@ -710,29 +714,26 @@ Beside its name, a row is marked when something is wrong with it:
   component.
 - **no link reported**: the switch reports no link on a port of that name. It has not read its ports yet, or
   the name is wrong, so check the spelling.
-- **holding this**: the other one does not answer, so this component's endpoints wait until it does. When what
+- **holding this**: the other one does not answer, so checks on this component pause until it does. When what
   holds it is further up a chain (a core switch behind the switch this one is plugged into), it is named under
   the list as **Held through**, as plain text when you cannot open it.
 
-A signal relationship holds nothing: this component is still polled. A dependency on something
-outside your read is counted under the list (**and 2 more you cannot see**), never named, and the count does not say
-which of the two needs the other.
+If you cannot open what feeds a component, you still see its name and its port, as plain text. If you cannot open what
+a switch or a PDU feeds, its page leaves it out.
 
 ::screenshot{#fleet-component-dependencies}
 
-**Add relationship** (with update on this component) opens a form in place. Choose how the two are joined:
-**power from**, **hosted by**, **path through** or **signal from**. Then pick the component, filtering
-the fleet by label, name or product. Then name the outlet that feeds it, the port it is plugged into as the
-switch names it (`ge2`, optional), or the role of the signal. What a platform manages or schedules is not added here: it
-comes from the platform's records. The server says why in
-the form when it refuses: one that would close a loop (the other already needs this
-component in the same way), one that is there already, or power
-with no outlet.
+**Add relationship** (with update on this component) opens a form in place. Choose what joins the two: a **Power cord**, a
+**Network link**, an **HDMI cable**, an **RS-232 control** link, a **Speaker wire** or a **Host**. Then pick the
+component this one relies on, filtering the fleet by label, name or product. Then name the outlet that feeds it, or the
+port as the switch names it (`ge2`, optional). What a platform manages or schedules is not added here: it comes from
+the platform's records. Making a connection takes update and command rights on both components. When the server refuses,
+the form says why: a right you are missing and on which component, a loop, a connection that is there already, or a
+power cord with no outlet.
 
-**Remove**, in the side panel of a row, removes what this component needs, after a confirm. What needs this component is the
-other one's own fact, so it is removed from that component's page. Without update on this
-component, the list is read-only. The CLI does the same with `omniglass component dependency`
-(`list`, `create`, `delete`).
+**End**, in the side panel of a row, ends the connection after a confirm. Update on either component is enough. A host
+has **Remove** instead, on the page of the component that runs on the other. The CLI does the same with
+`omniglass relationship` (`list`, `create`, `delete`), and `omniglass component dependency` for a host.
 
 ::walkthrough{#add-a-dependency}
 
@@ -742,8 +743,8 @@ neighbor table (the neighbor's own name and MAC address) and its forwarding tabl
 it learned on each port). Its row names the component or the switch and the port, and its side panel lists the
 evidence in words (*LLDP neighbor: the neighbor on ge1 names itself boi-17c-300-bar*, *Forwarding
 table: learned this component's MAC address on ge1*); when the tables put it on different ports, the
-panel says so. **Approve** makes it a relationship (or moves the existing one to the proposed port), **path through** on the
-component's page and **path for** on the switch's. **Reject** turns it
+panel says so. **Approve** makes it a relationship (or moves the existing one to the proposed port), and it reads
+**connected to** on both pages. It takes the same rights as adding it by hand. **Reject** turns it
 down, and the same one is not proposed again. Adding by hand what is already proposed
 takes it off the list at once. Nothing is recorded until someone accepts it. A switch's
 page lists every proposal on its ports; a component's page lists its own. The CLI does the same with

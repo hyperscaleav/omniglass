@@ -14,7 +14,7 @@
 // off, and its power face (Outlets) hands those to the engine, which darkens
 // what an outlet feeds while it is off and for the fed product's boot delay
 // after it comes back on. Which component an outlet feeds is the platform's
-// power dependency, not the family's.
+// power cord, not the family's.
 //
 // In a room whose scenario declares a lab calendar the load follows the room's
 // day (behave.OutletCurrent): outlet 1 the video chain, 2 the processors, 3 the
@@ -199,7 +199,7 @@ func Spec() spec.Spec {
 }
 
 // portsOf is the PDU's outlets as ports (#3831): each an IEC outlet carrying AC
-// power, named by its id as a power dependency names it, delivering while the
+// power, named by its id as a power cord names it, delivering while the
 // PDU has power and the outlet is switched on. A PDU held off (unplugged, a
 // scripted problem, its mains lost) delivers on none of them, so everything it
 // feeds goes dark with it.

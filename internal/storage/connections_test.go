@@ -13,6 +13,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -53,8 +54,8 @@ func newConnRig(t *testing.T, names ...string) *connRig {
 	return r
 }
 
-func (r *connRig) create(comp string, spec storage.ComponentDependencySpec) error {
-	_, err := r.gw.CreateComponentDependency(r.ctx, r.actor, comp, spec, r.all, r.all)
+func (r *connRig) create(comp string, spec storagetest.Link) error {
+	_, err := storagetest.Connect(r.ctx, r.gw, r.actor, comp, spec, r.all)
 	return err
 }
 
@@ -74,25 +75,24 @@ func same(t *testing.T, what string, got []string, want ...string) {
 	}
 }
 
-// A link made through the dependency routes is stored as the kind of
-// connection it is, claimed by the hand that made it, and a host link stays in
-// its own table. Deleting one ends the connection and keeps its row.
-func TestADependencyIsStoredAsAConnection(t *testing.T) {
+// A connection is stored as the kind it is, claimed by the hand that made it,
+// and a host link stays in its own table. Ending one keeps its row.
+func TestAConnectionIsStoredAsItsKind(t *testing.T) {
 	t.Parallel()
 	r := newConnRig(t, "sw", "pdu", "codec", "dsp", "tv", "box", "cs")
-	for comp, spec := range map[string]storage.ComponentDependencySpec{
-		"codec": {Upstream: "sw", Kind: "path", Port: "ge1"}, "dsp": {Upstream: "pdu", Kind: "power", Outlet: "3"},
+	for comp, spec := range map[string]storagetest.Link{
+		"codec": {Upstream: "sw", Kind: connection.KindNetworkLink, Port: "ge1"}, "dsp": {Upstream: "pdu", Kind: connection.KindPowerCord, Port: "3"},
 	} {
 		if err := r.create(comp, spec); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for up, role := range map[string]string{"codec": "media", "dsp": "audio", "cs": "control"} {
-		if err := r.create("tv", storage.ComponentDependencySpec{Upstream: up, Kind: "signal", Role: role}); err != nil {
+	for up, kind := range map[string]string{"codec": connection.KindHDMICable, "dsp": connection.KindSpeakerWire, "cs": connection.KindRS232Control} {
+		if err := r.create("tv", storagetest.Link{Upstream: up, Kind: kind}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := r.create("tv", storage.ComponentDependencySpec{Upstream: "box", Kind: "host"}); err != nil {
+	if err := r.create("tv", storagetest.Link{Upstream: "box", Kind: storage.DependencyHost}); err != nil {
 		t.Fatal(err)
 	}
 	same(t, "connections", r.live(t), "codec>tv hdmi-cable > hand", "cs>tv rs232-control > hand", "dsp>tv speaker-wire > hand",
@@ -108,22 +108,21 @@ func TestADependencyIsStoredAsAConnection(t *testing.T) {
 	}
 	var ups []string
 	for _, d := range list.Upstreams {
-		ups = append(ups, d.UpstreamName+" "+d.Kind+" "+d.Role)
+		ups = append(ups, d.UpstreamName+" "+d.Kind)
 	}
-	slices.Sort(ups)
-	same(t, "the tv's dependencies", ups, "box host ", "codec signal media", "cs signal control", "dsp signal audio")
+	same(t, "what the tv runs on", ups, "box host")
 
-	if err := r.gw.DeleteComponentDependency(r.ctx, r.actor, "codec", "path", "sw", r.all, r.all); err != nil {
+	if err := storagetest.Disconnect(r.ctx, r.gw, r.actor, "codec", connection.KindNetworkLink, "sw", r.all); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.gw.DeleteComponentDependency(r.ctx, r.actor, "tv", "host", "box", r.all, r.all); err != nil {
+	if err := storagetest.Disconnect(r.ctx, r.gw, r.actor, "tv", storage.DependencyHost, "box", r.all); err != nil {
 		t.Fatal(err)
 	}
 	same(t, "ended", textRows(t, r.conn, `select kind || ' ' || (select count(*) from connection_claim where connection_id = c.id) from connection_relationship c where ended_at is not null`), "network-link 0")
 	same(t, "the old table", textRows(t, r.conn, `select kind from component_dependency`))
 	checkEdges(t, r.conn)
 	// The ends are free again.
-	if err := r.create("codec", storage.ComponentDependencySpec{Upstream: "sw", Kind: "path", Port: "ge2"}); err != nil {
+	if err := r.create("codec", storagetest.Link{Upstream: "sw", Kind: connection.KindNetworkLink, Port: "ge2"}); err != nil {
 		t.Errorf("the same link after its delete = %v, want it made", err)
 	}
 }
@@ -133,18 +132,18 @@ func TestADependencyIsStoredAsAConnection(t *testing.T) {
 func TestTheWriteRuleMakesMovesOrRefuses(t *testing.T) {
 	t.Parallel()
 	r := newConnRig(t, "a", "b", "tv")
-	write := func(from, port, source string) (string, []string, error) {
-		return r.gw.ExportWriteConnection(r.ctx, r.actor, storage.ExportConnection{Kind: connection.KindHDMICable, From: r.ids[from], To: r.ids["tv"], ToPort: port, Source: source})
+	write := func(from, port, by string) (string, []string, error) {
+		return r.gw.ExportWriteConnection(r.ctx, r.actor, storage.ExportConnection{Kind: connection.KindHDMICable, From: r.ids[from], To: r.ids["tv"], ToPort: port, By: by})
 	}
 	first, _, err := write("a", "hdmi1", "hand")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := write("b", "hdmi1", "hand"); !errors.Is(err, storage.ErrDependencyExists) {
-		t.Errorf("a second cable in one input = %v, want ErrDependencyExists", err)
+	if _, _, err := write("b", "hdmi1", "hand"); !errors.Is(err, storage.ErrConnectionExists) {
+		t.Errorf("a second cable in one input = %v, want ErrConnectionExists", err)
 	}
-	if _, _, err := write("a", "", "hand"); !errors.Is(err, storage.ErrDependencyExists) {
-		t.Errorf("the same pair with no input named = %v, want ErrDependencyExists", err)
+	if _, _, err := write("a", "", "hand"); !errors.Is(err, storage.ErrConnectionExists) {
+		t.Errorf("the same pair with no input named = %v, want ErrConnectionExists", err)
 	}
 	if _, _, err := write("a", "hdmi2", "hand"); err != nil {
 		t.Errorf("a second cable between the two, in another input = %v, want it made", err)
@@ -154,11 +153,11 @@ func TestTheWriteRuleMakesMovesOrRefuses(t *testing.T) {
 		t.Fatalf("an accepted proposal on a taken input made %s and ended %v, %v; want a new one, and %s ended", made, ended, err, first)
 	}
 	same(t, "connections", r.live(t), "a>tv hdmi-cable >hdmi2 hand", "b>tv hdmi-cable >hdmi1 proposal")
-	same(t, "audit", textRows(t, r.conn, `select verb from audit_log where resource = 'component_dependency' order by ts, id`), "create", "create", "delete", "create")
+	same(t, "audit", textRows(t, r.conn, `select verb from audit_log where resource = 'relationship' order by ts, id`), "create", "create", "end", "create")
 	checkEdges(t, r.conn)
 
 	// The table refuses what a write past the rule would do.
-	const raw = `insert into connection_relationship (from_component_id, to_component_id, to_port, kind, medium, reached_through) values ($1::uuid, $2::uuid, $3, 'hdmi-cable', 'hdmi', false)`
+	const raw = `insert into connection_relationship (from_component_id, to_component_id, to_port, kind, medium, reached_through, by) values ($1::uuid, $2::uuid, $3, 'hdmi-cable', 'hdmi', false, 'hand')`
 	if _, err := r.conn.Exec(r.ctx, raw, r.ids["a"], r.ids["tv"], "hdmi1"); err == nil || !strings.Contains(err.Error(), "connection_relationship_input_key") {
 		t.Errorf("a second live row on an input = %v, want refused by connection_relationship_input_key", err)
 	}
@@ -171,8 +170,8 @@ func TestTheWriteRuleMakesMovesOrRefuses(t *testing.T) {
 func TestAMoveIsAuditedAsOneUpdateNamingTheNewConnection(t *testing.T) {
 	t.Parallel()
 	r := newConnRig(t, "sw", "cam")
-	write := func(port, source string) string {
-		id, _, err := r.gw.ExportWriteConnection(r.ctx, r.actor, storage.ExportConnection{Kind: connection.KindNetworkLink, From: r.ids["sw"], FromPort: port, To: r.ids["cam"], Source: source})
+	write := func(port, by string) string {
+		id, _, err := r.gw.ExportWriteConnection(r.ctx, r.actor, storage.ExportConnection{Kind: connection.KindNetworkLink, From: r.ids["sw"], FromPort: port, To: r.ids["cam"], By: by})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -180,7 +179,7 @@ func TestAMoveIsAuditedAsOneUpdateNamingTheNewConnection(t *testing.T) {
 	}
 	old, made := write("ge1", "hand"), ""
 	made = write("ge3", "proposal")
-	same(t, "audit", textRows(t, r.conn, `select concat_ws(' ', verb, resource_id, old->>'port', new->>'port', new->>'moved_to') from audit_log where resource = 'component_dependency' order by ts, id`),
+	same(t, "audit", textRows(t, r.conn, `select concat_ws(' ', verb, resource_id, old->>'upstream_instance', new->>'upstream_instance', new->>'moved_to') from audit_log where resource = 'relationship' order by ts, id`),
 		"create "+old+" ge1", "update "+old+" ge1 ge3 "+made)
 	same(t, "marked to check again", textRows(t, r.conn, `select distinct c.name from alarm_root_recheck_due d join component c on c.id = d.component_id`), "cam")
 }
@@ -198,7 +197,7 @@ func TestTwoWritersForOneInputPortMakeOneConnection(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range errs {
 		wg.Go(func() {
-			_, _, errs[i] = r.gw.ExportWriteConnection(r.ctx, r.actor, storage.ExportConnection{Kind: connection.KindHDMICable, From: r.ids[names[i+1]], To: r.ids["tv"], ToPort: "hdmi1", Source: "hand"})
+			_, _, errs[i] = r.gw.ExportWriteConnection(r.ctx, r.actor, storage.ExportConnection{Kind: connection.KindHDMICable, From: r.ids[names[i+1]], To: r.ids["tv"], ToPort: "hdmi1", By: "hand"})
 		})
 	}
 	wg.Wait()
@@ -206,14 +205,14 @@ func TestTwoWritersForOneInputPortMakeOneConnection(t *testing.T) {
 	for _, err := range errs {
 		if err == nil {
 			made++
-		} else if !errors.Is(err, storage.ErrDependencyExists) {
-			t.Errorf("a losing writer = %v, want ErrDependencyExists", err)
+		} else if !errors.Is(err, storage.ErrConnectionExists) {
+			t.Errorf("a losing writer = %v, want ErrConnectionExists", err)
 		}
 	}
 	if live := r.live(t); made != 1 || len(live) != 1 {
 		t.Errorf("%d writers won and %v is live, want one", made, live)
 	}
-	same(t, "audit rows", textRows(t, r.conn, `select count(*)::text from audit_log where resource = 'component_dependency'`), "1")
+	same(t, "audit rows", textRows(t, r.conn, `select count(*)::text from audit_log where resource = 'relationship'`), "1")
 	checkEdges(t, r.conn)
 }
 
@@ -229,7 +228,7 @@ func TestARingOfSwitchesHoldsNothing(t *testing.T) {
 	}
 	trunk := []connection.Carried{{Protocol: connection.ProtocolNetwork, Direction: "both", Provider: connection.EndNone}}
 	write := func(from, to string) error {
-		_, _, err := r.gw.ExportWriteConnection(r.ctx, r.actor, storage.ExportConnection{Kind: connection.KindNetworkLink, From: r.ids[from], To: r.ids[to], Source: "hand", Carries: trunk})
+		_, _, err := r.gw.ExportWriteConnection(r.ctx, r.actor, storage.ExportConnection{Kind: connection.KindNetworkLink, From: r.ids[from], To: r.ids[to], By: "hand", Carries: trunk})
 		return err
 	}
 	for i, n := range ring {
@@ -237,11 +236,11 @@ func TestARingOfSwitchesHoldsNothing(t *testing.T) {
 			t.Fatalf("link %s on: %v", n, err)
 		}
 	}
-	if err := r.create("cam", storage.ComponentDependencySpec{Upstream: "sw-2", Kind: "path", Port: "ge1"}); err != nil {
+	if err := r.create("cam", storagetest.Link{Upstream: "sw-2", Kind: connection.KindNetworkLink, Port: "ge1"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := write("sw-1", "sw-2"); !errors.Is(err, storage.ErrDependencyExists) {
-		t.Errorf("the same trunk again = %v, want ErrDependencyExists", err)
+	if err := write("sw-1", "sw-2"); !errors.Is(err, storage.ErrConnectionExists) {
+		t.Errorf("the same trunk again = %v, want ErrConnectionExists", err)
 	}
 	same(t, "derived rows", textRows(t, r.conn, `select u.name || '>' || c.name from connection_edge e join component u on u.id = e.provider_component_id join component c on c.id = e.dependent_component_id`), "sw-2>cam")
 	checkEdges(t, r.conn)
@@ -266,28 +265,33 @@ func TestTheRoutesRefuseARingAndBothWays(t *testing.T) {
 	t.Parallel()
 	r := newConnRig(t, "sw-1", "sw-2", "sw-3")
 	path := func(comp, up string) error {
-		return r.create(comp, storage.ComponentDependencySpec{Upstream: up, Kind: "path"})
+		return r.create(comp, storagetest.Link{Upstream: up, Kind: connection.KindNetworkLink})
 	}
 	if err := errors.Join(path("sw-2", "sw-1"), path("sw-3", "sw-2")); err != nil {
 		t.Fatal(err)
 	}
 	for _, ends := range [][2]string{{"sw-1", "sw-2"}, {"sw-1", "sw-3"}} {
-		if err := path(ends[0], ends[1]); !errors.Is(err, storage.ErrDependencyCycle) {
-			t.Errorf("%s on %s = %v, want ErrDependencyCycle", ends[0], ends[1], err)
+		if err := path(ends[0], ends[1]); !errors.Is(err, storage.ErrConnectionLoop) {
+			t.Errorf("%s on %s = %v, want ErrConnectionLoop", ends[0], ends[1], err)
 		}
 	}
-	if err := path("sw-2", "sw-1"); !errors.Is(err, storage.ErrDependencyExists) {
-		t.Errorf("the same link again = %v, want ErrDependencyExists", err)
+	if err := path("sw-2", "sw-1"); !errors.Is(err, storage.ErrConnectionExists) {
+		t.Errorf("the same link again = %v, want ErrConnectionExists", err)
 	}
 	// A signal loops through any role, as it did when one table held them all.
-	if err := r.create("sw-2", storage.ComponentDependencySpec{Upstream: "sw-1", Kind: "signal", Role: "media"}); err != nil {
+	if err := r.create("sw-2", storagetest.Link{Upstream: "sw-1", Kind: connection.KindHDMICable}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.create("sw-1", storage.ComponentDependencySpec{Upstream: "sw-2", Kind: "signal", Role: "control"}); !errors.Is(err, storage.ErrDependencyCycle) {
-		t.Errorf("a control link back = %v, want ErrDependencyCycle", err)
+	if err := r.create("sw-1", storagetest.Link{Upstream: "sw-2", Kind: connection.KindRS232Control}); !errors.Is(err, storage.ErrConnectionLoop) {
+		t.Errorf("a control link back = %v, want ErrConnectionLoop", err)
 	}
-	if err := r.create("sw-2", storage.ComponentDependencySpec{Upstream: "sw-1", Kind: "signal", Role: "control"}); !errors.Is(err, storage.ErrDependencyExists) {
-		t.Errorf("a second role between the two = %v, want ErrDependencyExists", err)
+	// Two cables between one pair stand side by side when they carry different
+	// things, and not when they share one.
+	if err := r.create("sw-2", storagetest.Link{Upstream: "sw-1", Kind: connection.KindRS232Control}); err != nil {
+		t.Errorf("a control cable beside the HDMI one = %v, want it made", err)
+	}
+	if err := r.create("sw-2", storagetest.Link{Upstream: "sw-1", Kind: connection.KindSpeakerWire}); !errors.Is(err, storage.ErrConnectionExists) {
+		t.Errorf("a second cable for the sound = %v, want ErrConnectionExists", err)
 	}
 }
 
@@ -296,9 +300,9 @@ func TestTheRoutesRefuseARingAndBothWays(t *testing.T) {
 func TestADeletedComponentTakesItsConnections(t *testing.T) {
 	t.Parallel()
 	r := newConnRig(t, "sw", "pdu", "codec", "tv", "card")
-	for comp, spec := range map[string]storage.ComponentDependencySpec{
-		"codec": {Upstream: "sw", Kind: "path", Port: "ge1"}, "sw": {Upstream: "pdu", Kind: "power", Outlet: "1"},
-		"tv": {Upstream: "codec", Kind: "signal", Role: "media"}, "card": {Upstream: "sw", Kind: "host"},
+	for comp, spec := range map[string]storagetest.Link{
+		"codec": {Upstream: "sw", Kind: connection.KindNetworkLink, Port: "ge1"}, "sw": {Upstream: "pdu", Kind: connection.KindPowerCord, Port: "1"},
+		"tv": {Upstream: "codec", Kind: connection.KindHDMICable}, "card": {Upstream: "sw", Kind: storage.DependencyHost},
 	} {
 		if err := r.create(comp, spec); err != nil {
 			t.Fatal(err)
@@ -318,7 +322,7 @@ func TestADeletedComponentTakesItsConnections(t *testing.T) {
 func TestAConnectionIsNotWrittenWithoutItsAuditRow(t *testing.T) {
 	t.Parallel()
 	r := newConnRig(t, "sw", "box", "cam", "tv")
-	path, host := storage.ComponentDependencySpec{Upstream: "sw", Kind: "path"}, storage.ComponentDependencySpec{Upstream: "box", Kind: "host"}
+	path, host := storagetest.Link{Upstream: "sw", Kind: connection.KindNetworkLink}, storagetest.Link{Upstream: "box", Kind: storage.DependencyHost}
 	if err := errors.Join(r.create("cam", path), r.create("cam", host)); err != nil {
 		t.Fatal(err)
 	}
@@ -329,11 +333,11 @@ func TestAConnectionIsNotWrittenWithoutItsAuditRow(t *testing.T) {
 	before := image()
 	mustExec(t, r.conn, `create function no_audit() returns trigger language plpgsql as $$ begin raise exception 'no audit today'; end $$`)
 	mustExec(t, r.conn, `create trigger no_audit before insert on audit_log for each row execute function no_audit()`)
-	_, _, move := r.gw.ExportWriteConnection(r.ctx, r.actor, storage.ExportConnection{Kind: connection.KindNetworkLink, From: r.ids["sw"], FromPort: "ge9", To: r.ids["cam"], Source: "proposal"})
+	_, _, move := r.gw.ExportWriteConnection(r.ctx, r.actor, storage.ExportConnection{Kind: connection.KindNetworkLink, From: r.ids["sw"], FromPort: "ge9", To: r.ids["cam"], By: "proposal"})
 	for what, err := range map[string]error{
 		"make": r.create("tv", path), "make a host link": r.create("tv", host), "move": move,
-		"end":             r.gw.DeleteComponentDependency(r.ctx, r.actor, "cam", "path", "sw", r.all, r.all),
-		"end a host link": r.gw.DeleteComponentDependency(r.ctx, r.actor, "cam", "host", "box", r.all, r.all),
+		"end":             storagetest.Disconnect(r.ctx, r.gw, r.actor, "cam", connection.KindNetworkLink, "sw", r.all),
+		"end a host link": storagetest.Disconnect(r.ctx, r.gw, r.actor, "cam", storage.DependencyHost, "box", r.all),
 	} {
 		if err == nil || !strings.Contains(err.Error(), "no audit today") {
 			t.Errorf("%s with no audit row = %v, want it refused", what, err)

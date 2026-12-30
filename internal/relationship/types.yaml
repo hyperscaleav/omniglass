@@ -7,7 +7,7 @@
 #
 # Each phase of #3624 adds the types it builds. Phase 0 built the first type
 # (then called observation), phase 1 made it manages and added schedules, and
-# phase 4a added membership.
+# phase 4a added membership. The connection work added connection (#4165).
 #
 # The rows are in name order.
 #
@@ -32,6 +32,28 @@
 #   freshness             when a downstream counts as fresh again after its upstream recovers
 #   behaviors             what the type passes on, each a behavior and its parameters
 relationship_types:
+  # A cable or a link from an output on one component to an input on another
+  # (ADR-3752). Its kind (a power cord, a network link) is a row of the
+  # connection catalog (internal/connection/catalog.yaml), which also holds how
+  # each kind reads ("powered by") and what it carries. What an outage passes
+  # along it belongs to what it carries, so this row lists no behavior
+  # (ADR-3624 decision 2). Its table says from and to for upstream and
+  # downstream, and the instance of an end is its port.
+  - name: connection
+    upstream_verb: connected to
+    downstream_verb: connected to
+    upstream_kinds: [component]
+    downstream_kinds: [component]
+    upstream_instances: [ports]
+    downstream_instances: [ports]
+    extra_columns: [kind]
+    upstream_permission: update
+    on_delete: { upstream: removed, downstream: removed }
+    quorum_allowed: false
+    fills_slots: false
+    proposals: true
+    freshness: none
+    behaviors: []
   # One component manages another component or a system, on one record it
   # reports (ADR-3624 decision 2): a cloud platform and the systems and components
   # it manages, or a control processor and a sensor on its bus (the record's

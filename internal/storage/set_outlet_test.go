@@ -3,6 +3,7 @@ package storage_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"slices"
 	"testing"
 )
@@ -26,8 +27,8 @@ func TestSetOutletHoldsWhatTheOutletFeedsOnlyWhenItCutsIt(t *testing.T) {
 	codecAPI := f.endpoint(t, "codec-so", "http", false)
 	codecBMC := f.endpoint(t, "codec-so", "icmp", true)
 	f.endpoint(t, "display-so", "icmp", false)
-	f.depend(t, "codec-so", "pdu-so", "power", "2")
-	f.depend(t, "display-so", "pdu-so", "power", "3")
+	f.depend(t, "codec-so", "pdu-so", connection.KindPowerCord, "2")
+	f.depend(t, "display-so", "pdu-so", connection.KindPowerCord, "3")
 
 	for _, tc := range []struct {
 		state string
@@ -41,7 +42,7 @@ func TestSetOutletHoldsWhatTheOutletFeedsOnlyWhenItCutsIt(t *testing.T) {
 			t.Errorf("set-outlet %s issued at instance %q, want 2", tc.state, cmd.Instance)
 		}
 		d := f.deliveryOf(t, cmd.ID)
-		if tc.holds == nil && (d.Disruptive || len(d.HoldEndpoints) != 0) {
+		if tc.holds == nil && (d.Disruptive || d.HoldReason != "" || len(d.HoldEndpoints) != 0) {
 			t.Errorf("set-outlet on delivery = %+v, want holding nothing", d)
 		}
 		if tc.holds != nil && (!d.Disruptive || d.QuietSeconds <= 0 || !slices.Equal(d.HoldEndpoints, tc.holds)) {

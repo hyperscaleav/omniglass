@@ -53,8 +53,8 @@ func TestManagingNeedsRightsOnTheService(t *testing.T) {
 	if st != http.StatusNotFound || stNone != http.StatusNotFound || string(raw) != string(rawNone) {
 		t.Errorf("a service outside read = %d %s, one that does not exist = %d %s; want the same 404", st, raw, stNone, rawNone)
 	}
-	if st, raw := f.c.send(panelReader, http.MethodPost, "/relationships", manageComponentBody("ucc-cloud", "D-1", "panel-1")); st != http.StatusForbidden || !strings.Contains(string(raw), "upstream") {
-		t.Errorf("a service readable, not writable = %d %s, want 403 naming the upstream", st, raw)
+	if st, raw := f.c.send(panelReader, http.MethodPost, "/relationships", manageComponentBody("ucc-cloud", "D-1", "panel-1")); st != http.StatusForbidden || !strings.Contains(string(raw), "you need component:update and command:issue on ucc-cloud, and command:issue on panel-1. ") {
+		t.Errorf("a service readable, not writable = %d %s, want 403 naming what is missing on each", st, raw)
 	}
 	if l := f.relationships(f.owner, "/components/panel-1/relationships"); len(l.Relationships) != 0 {
 		t.Fatalf("after every refusal the panel has %+v, want none", l)

@@ -28,7 +28,7 @@ import (
 //   - a port's inputs, read from its component's state, a pin read before the
 //     settle writes it (a fault's pin acts in the settle it lands in);
 //   - the wiring: a port's far end is the component its Peer state path names,
-//     and the outlets feeding a component are its power dependencies (Feed).
+//     and the outlets feeding a component are its power cords (Feed).
 //
 // The values are worked out in dependency order: a port's link after what is
 // plugged into it, a component's power after the outlets and PoE ports that
@@ -124,7 +124,7 @@ func readsOf(kind nodeKind, source string) map[string]bool {
 }
 
 // modelCache is the model last built and the fleet it was built for: the
-// wiring only changes when the fleet or its power dependencies do (a port's
+// wiring only changes when the fleet or its power cords do (a port's
 // far end is read from state its component starts with).
 type modelCache struct {
 	mu    sync.Mutex

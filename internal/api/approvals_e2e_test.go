@@ -187,7 +187,7 @@ func TestTheApprovalsInboxOverTheAPI(t *testing.T) {
 	// Rejecting takes what approving does: d2 is refused to one with rights on the
 	// service and on neither of its choices.
 	must(json.Unmarshal(f.c.do(svcAdmin, http.MethodPost, "/approvals:reject", map[string]any{"ids": []string{byName["d2"]}}, http.StatusOK), &res))
-	if res.Results[0].Status != http.StatusForbidden || !strings.Contains(res.Results[0].Reason, "command:issue on the downstream component codec-3") {
+	if res.Results[0].Status != http.StatusForbidden || !strings.Contains(res.Results[0].Reason, "you need component:update and command:issue on codec-") || !strings.Contains(res.Results[0].Reason, " or codec-") {
 		t.Fatalf("rejecting d2 with no rights on its choices: %+v", res)
 	}
 	must(json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/approvals:reject", map[string]any{"ids": []string{byName["d2"], byName["d1"]}}, http.StatusOK), &res))

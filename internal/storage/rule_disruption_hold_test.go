@@ -10,6 +10,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/auth"
 	"github.com/hyperscaleav/omniglass/internal/collection/rejection"
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -262,7 +263,7 @@ func TestAPlannedRebootHoldsThePortAlarmOfTheSwitchItIsPluggedInto(t *testing.T)
 	if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "sw-9"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "codec-9", storage.ComponentDependencySpec{Upstream: "sw-9", Kind: "path", Port: "ge3"}, all, all); err != nil {
+	if _, err := storagetest.Connect(r.ctx, r.gw, "", "codec-9", storagetest.Link{Upstream: "sw-9", Kind: connection.KindNetworkLink, Port: "ge3"}, all); err != nil {
 		t.Fatal(err)
 	}
 	var sw string

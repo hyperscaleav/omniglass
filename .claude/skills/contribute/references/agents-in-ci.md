@@ -60,7 +60,7 @@ The label comes off as the build starts, so applying it again is the retry. The 
 issue's conversation to collaborators while it works, moves the ticket to In Progress, and
 follows CLAUDE.md like any session: test first, docs with the change, a draft PR with the
 template that says `Closes #<n>`, then `/ship-slice`, then ready for review. Linking the PR
-moves the ticket to In Review. The model follows the ticket's tier: Sonnet 5.5 (`claude-sonnet-5-5`) for `tier:jr` and
+moves the ticket to In Review. The model follows the ticket's tier: Sonnet 5.6 (`claude-sonnet-5-6`) for `tier:jr` and
 `tier:mid`, opus for `tier:sr`, with a turn cap per tier and a 240 minute limit. A run that
 stops early comments on the issue with its link; one that runs out of room leaves the PR a
 draft saying what is left.
@@ -107,7 +107,7 @@ Both main rulesets, "Protect main" and "main: architect approval", require `agen
 so a PR whose review requests changes cannot merge. A PR too large to read in full stays red too
 ([below](#the-one-shot-review)). If the reviewer cannot run at all, say the model is out of quota,
 the check stays red until a rerun passes. The lens review uses Opus on PRs that close a `risk:high` ticket and
-sonnet on the rest; the [one-shot review](#the-one-shot-review) uses Sonnet 5.5 on every PR. The
+sonnet on the rest; the [one-shot review](#the-one-shot-review) uses Sonnet 5.6 on every PR. The
 reviewer reads the diff and the code, never the PR's conversation.
 
 The lens review runs as lenses side by side, so a large PR takes minutes, not the twenty one agent
