@@ -67,7 +67,7 @@ func Claim(ctx context.Context, serverURL, name, token string) (Credentials, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return Credentials{}, fmt.Errorf("%w (status %d): check the outpost name and enrollment token", ErrClaimRejected, resp.StatusCode)
+		return Credentials{}, fmt.Errorf("%w (status %d): check the outpost name, or enroll the outpost again and start it with the new token", ErrClaimRejected, resp.StatusCode)
 	}
 	var reply struct {
 		NatsURL       string `json:"nats_url"`

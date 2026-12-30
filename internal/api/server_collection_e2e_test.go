@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -128,5 +129,5 @@ func TestServerCollectionOverHTTP(t *testing.T) {
 	c.do(ownerTok, http.MethodDelete, "/outposts/_server", nil, http.StatusNotFound)
 	c.do(ownerTok, http.MethodPost, "/outposts/_server:enroll", nil, http.StatusNotFound)
 	c.do(ownerTok, http.MethodPost, "/outposts", map[string]any{"name": "_server"}, http.StatusUnprocessableEntity)
-	c.do("", http.MethodPost, "/outposts:claim", map[string]any{"name": "_server", "token": "guess"}, http.StatusUnauthorized)
+	c.do("", http.MethodPost, "/outposts:claim", map[string]any{"name": "_server", "token_hash": fmt.Sprintf("%064d", 0)}, http.StatusUnauthorized)
 }
