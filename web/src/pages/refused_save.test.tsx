@@ -369,3 +369,30 @@ describe("a label put back after two Saves that got nowhere (#4184)", () => {
     });
   }
 });
+
+// A stored grant names its role only. Where two roles share the name, the page
+// cannot tell which was taken away, so it gives neither back (#4184).
+describe.each(["groups", "users"] as const)("a role name two roles share, on the %s page (#4184)", (page) => {
+  it("sends nothing after an unanswered revoke is undone, and says so", async () => {
+    const twin = { id: uuidFor("r-operator-local"), name: "operator", label: "Operator (ours)", permissions: [] };
+    roles.push(twin);
+    try {
+      const { s, server } = await open(page, { grants: [grant("operator")], loseGrant: true });
+      fireEvent.click(screen.getByRole("button", { name: "Remove operator @ all" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await server.settle();
+      // The revoke is stored; the page has not read it, so Restore is offered.
+      expect(s.grants).toEqual([]);
+      fireEvent.click(screen.getByRole("button", { name: "Restore operator @ all" }));
+      s.down = false;
+      server.calls.length = 0;
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await server.settle();
+      expect(server.calls.filter((c) => c.method !== "GET" && c.path.includes("grants"))).toEqual([]);
+      expect(document.body.textContent).toContain("Two roles are named operator, so this grant was not given back. Add it again from the list.");
+      expect(screen.queryByRole("button", { name: "Restore operator @ all" })).toBeNull();
+    } finally {
+      roles.pop();
+    }
+  });
+});

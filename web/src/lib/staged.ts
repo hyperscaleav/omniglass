@@ -16,9 +16,7 @@ export const nothingStaged = <A, C>(): Staged<A, C> => ({ adds: [], removes: [] 
 const idOf = (x: object): unknown => ("id" in x ? x.id : undefined);
 
 function matches<A extends object, C extends { id: string }>(a: A | C, b: A | C, same: Same<A, C>): boolean {
-  // The row itself, whatever `same` can tell by its values: a staged grant for a
-  // role name two roles share must still come out when its chip is pressed.
-  return a === b || (idOf(a) !== undefined && idOf(a) === idOf(b)) || same(a, b);
+  return (idOf(a) !== undefined && idOf(a) === idOf(b)) || same(a, b);
 }
 
 // mergeStaged lays the staged changes over the stored list as it now reads. What

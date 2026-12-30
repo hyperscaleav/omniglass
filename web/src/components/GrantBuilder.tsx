@@ -266,15 +266,19 @@ export default function GrantBuilder(props: {
     const got = unsure.any() ? await unsure.settle(() => props.read()) : undefined;
     let changes = diff();
     if (got) {
-      // A stored grant names its role only. Where two roles share the name, it
-      // goes back by name and the server refuses it, rather than pick one.
-      const roleId = (role: string) => {
-        const named = props.roles.filter((r) => r.name === role);
-        return named.length === 1 ? named[0].id : role;
-      };
-      const next = resettle(staged(), got.marks, got.now, same(), (g) => ({ role: roleId(g.role), scope_kind: g.scope_kind, scope_id: g.scope_id, scope_op: g.scope_op }));
+      // A stored grant names its role only. Where two roles share the name, one
+      // to be given back cannot be told from the other, so nothing is sent.
+      const named = (role: string) => props.roles.filter((r) => r.name === role);
+      const unsureRole = got.marks.find((m) => m.op === "remove" && m.wants && named(m.item.role).length > 1 && !got.now.some((g) => g.id === m.item.id));
+      const next = resettle(staged(), got.marks.filter((m) => m !== unsureRole), got.now, same(), (g) => ({ role: named(g.role)[0]?.id ?? g.role, scope_kind: g.scope_kind, scope_id: g.scope_id, scope_op: g.scope_op }));
       setStaged(next);
       changes = mergeStaged(got.now, next, same());
+      if (unsureRole) {
+        // The other unknown changes keep their places in what is staged.
+        await props.reread?.();
+        // In the shape of an API refusal, which is what the blades show.
+        throw { detail: `Two roles are named ${unsureRole.item.role}, so this grant was not given back. Add it again from the list.` };
+      }
     }
     try {
       await props.onSave(changes, step, async (change, write) => {
