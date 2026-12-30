@@ -185,6 +185,19 @@ describe("Event rules page, system tier", () => {
     expect(within(b).getByTestId("system-rule-criteria-error").textContent).toContain("fire criteria, line 1, column 5");
   });
 
+  it("holds the blade's Preview until the bindings have answered", async () => {
+    await mount();
+    const server = current;
+    const h = held();
+    server.set("/views/{kind}/{namespace}/{name}/bindings", h.route);
+    fireEvent.click(screen.getByText("No picture on the display"));
+    const section = within(await blade()).getByRole("region", { name: "Preview" });
+    const button = () => within(section).getByRole("button", { name: "Preview" }) as HTMLButtonElement;
+    expect(button().disabled).toBe(true);
+    h.answer(new Response(JSON.stringify({ bind_points: [], bindings: [] }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    await waitFor(() => expect(button().disabled).toBe(false));
+  });
+
   it("previews the rule where it is bound, or at a system picked: one row per system", async () => {
     await mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture");
     const b = await blade();

@@ -321,6 +321,7 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
           <RulePreview
             tier="system"
             hint={SYSTEM_RULE_HINTS.preview}
+            ready={!bound.isPending}
             resetOn={() => [catalogAddress(r()), r().version, bound.data?.bindings]}
             placeholder="Where it is bound, or pick a standard or system…"
             run={async (at) => fromSystemEventPreview(await previewSystemEventRule(r(), asSystemPoint(at)), { atPoint: !!at })}

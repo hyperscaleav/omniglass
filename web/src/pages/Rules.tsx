@@ -852,6 +852,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
             tier="component"
             hint={RULE_HINTS.previewSaved}
             pointHint={RULE_HINTS.previewAt}
+            ready={!bound.isPending}
             resetOn={() => [catalogAddress(r()), r().version, bound.data?.bindings]}
             placeholder="Where it is bound, or pick a product or component…"
             run={async (at) => fromEventPreview(await previewEventRule({ name: r().name, ...pointBody(at) }), {

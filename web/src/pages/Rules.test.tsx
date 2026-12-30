@@ -1786,6 +1786,21 @@ describe("a rule's preview and what was typed (#4459)", () => {
     expect(within(section).queryByTestId("preview-result")).toBeNull();
   });
 
+  it("holds the blade's Preview until the bindings have answered, so their first answer drops nothing", async () => {
+    exprRoutes();
+    const { server } = await mount();
+    const h = held();
+    server.set("/views/event-rules/{namespace}/{name}/bindings", h.route);
+    fireEvent.click(screen.getByText("Too hot"));
+    const section = within(await blade()).getByRole("region", { name: "Preview" });
+    const button = () => within(section).getByRole("button", { name: "Preview" }) as HTMLButtonElement;
+    expect(button().disabled).toBe(true);
+    h.answer(new Response(JSON.stringify({ bind_points: [], bindings: [] }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    await waitFor(() => expect(button().disabled).toBe(false));
+    fireEvent.click(button());
+    await within(section).findByTestId("preview-result");
+  });
+
   it("drops the blade's answer when what the rule is bound to changes", async () => {
     exprRoutes();
     const { server } = await mount();

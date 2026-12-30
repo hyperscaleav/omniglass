@@ -591,6 +591,23 @@ describe("Calc rules page", () => {
   });
 });
 
+describe("the calc rule blade's preview (#4459)", () => {
+  it("holds the blade's Preview until the bindings have answered", async () => {
+    routes();
+    await mount();
+    const server = current!;
+    const h = held();
+    server.set("/views/{kind}/{namespace}/{name}/bindings", h.route);
+    fireEvent.click(screen.getByText("Room mean"));
+    const section = within(await waitFor(() => document.querySelector("aside[data-blade]") as HTMLElement)).getByRole("region", { name: "Preview" });
+    const button = () => within(section).getByRole("button", { name: "Preview" }) as HTMLButtonElement;
+    expect(button().disabled).toBe(true);
+    h.answer(new Response(JSON.stringify({ bind_points: [], bindings: [] }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    await waitFor(() => expect(button().disabled).toBe(false));
+  });
+
+});
+
 describe("saving a calc rule (#4182)", () => {
   it("sends nothing when nothing changed", async () => {
     const reqs = routes();
