@@ -14,23 +14,24 @@ import (
 // The approvals inbox (#3761, ADR-3624): every change that waits for an
 // approver, from every source, in one list. Each item says its kind, what it is
 // about, what deciding it takes, what the caller is missing, and whether they may.
-// Its first kinds come from the driver's match: first_match, ambiguous_match,
-// link_move and re_point. Approving one makes a link, so deciding one, either way,
-// takes edit and command rights on both ends (#3889). Someone who may edit one side sees the item and
+// Its kinds are first_match, ambiguous_match, link_move and re_point, from the
+// driver's match, and proposed_connection, from a switch's own tables (#4167).
+// Approving one makes a link, so deciding one, either way, takes edit and command
+// rights on both ends (#3889). Someone who may edit one side sees the item and
 // what they are missing. The routes are gated by component:update, which every
-// link takes on its service.
+// link takes on its upstream.
 
 type listApprovalsInput struct {
 	Kind      string `query:"kind" required:"false" doc:"Only items of this kind, as an item's kind names it. A kind no item can have is refused with the kinds there are" example:"ambiguous_match"`
-	Upstream  string `query:"upstream" required:"false" doc:"Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that are pending on one service's records" example:"ucc-platform"`
-	Component string `query:"component" required:"false" doc:"Only items with this component at either end, by name, uuid or dotted address: those on its own records, and those that would link another service's record to it" example:"boi-17c-300-codec"`
+	Upstream  string `query:"upstream" required:"false" doc:"Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that are pending on one service's records, or the connections proposed on one switch's ports" example:"ucc-platform"`
+	Component string `query:"component" required:"false" doc:"Only items with this component at either end, by name, uuid or dotted address: those on its own records or ports, and those that would link another service's record, or connect a switch's port, to it" example:"boi-17c-300-codec"`
 	System    string `query:"system" required:"false" doc:"Only items that would link a record to this system, by name, uuid or dotted address" example:"boi-17c-300"`
 	Location  string `query:"location" required:"false" doc:"Only items whose choices or current link sit at this location or below it, by name, uuid or dotted address" example:"hq"`
 }
 
 type approvalSubjectBody struct {
-	Kind  string `json:"kind" doc:"What kind of thing it is about: record, a record a service reports"`
-	Name  string `json:"name" doc:"Its name: for a record, the service's own ID for the thing"`
+	Kind  string `json:"kind" doc:"What kind of thing it is about: record, a record a service reports, or port, a port of the upstream"`
+	Name  string `json:"name" doc:"Its name: for a record, the service's own ID for the thing; for a port, the port's name (ge3)"`
 	Label string `json:"label,omitempty" doc:"What the service says it is, its make and model; absent when it says neither"`
 	Key   string `json:"key,omitempty" doc:"For a record, its key: the property type naming what kind of ID its name is (e.g. ucc-device-id)"`
 }
@@ -43,22 +44,46 @@ type approvalPlaceBody struct {
 
 type approvalBody struct {
 	ID            string               `json:"id" doc:"The item's address for a decision. It says what was read, so deciding an item that changed since is refused"`
-	Kind          string               `json:"kind" doc:"What is pending: first_match is a record with no link that the driver's match found one thing for, which links only on approval; ambiguous_match is a record the driver's match found two or more candidates for, which a person chooses between; link_move is a linked record the match now finds another thing for, which moves only on approval (a link made by a person is pinned, so this is how the match proposes a change to it); re_point is a record with no link that matches what another record of the same service is linked to, as when the service gives a thing a new ID"`
+	Kind          string               `json:"kind" doc:"What is pending: first_match is a record with no link that the driver's match found one thing for, which links only on approval; ambiguous_match is a record the driver's match found two or more candidates for, which a person chooses between; link_move is a linked record the match now finds another thing for, which moves only on approval (a link made by a person is pinned, so this is how the match proposes a change to it); re_point is a record with no link that matches what another record of the same service is linked to, as when the service gives a thing a new ID; proposed_connection is a component a switch's own tables put on one of its ports, which is connected only on approval"`
 	Subject       approvalSubjectBody  `json:"subject" doc:"What the item is about"`
-	Upstream      *matchedThingBody    `json:"upstream,omitempty" doc:"The component the subject is on: for a record, the service that reports it"`
-	MatchedOn     matchedOnBody        `json:"matched_on" doc:"The field the match compared, and the value both sides have"`
+	Upstream      *matchedThingBody    `json:"upstream,omitempty" doc:"The component the subject is on: for a record, the service that reports it; for a port, the switch"`
+	MatchedOn     *matchedOnBody       `json:"matched_on,omitempty" doc:"The field the match compared, and the value both sides have. Absent for a proposed_connection, whose evidence says what the switch saw"`
+	Connection    *proposedConnBody    `json:"connection,omitempty" doc:"For a proposed_connection, what approving it makes and ends, and the evidence for it. Absent for any other kind"`
 	Current       *matchedThingBody    `json:"current,omitempty" doc:"What the subject is linked to now; absent when nothing is, or when the caller cannot read it"`
 	CurrentBy     string               `json:"current_by,omitempty" enum:"hand,proposal,match,derived,seed" doc:"How the current link was made: hand by a person or a token, proposal by a person approving an item here, match by the driver's match, seed by the lab seed"`
 	CurrentHidden bool                 `json:"current_hidden" doc:"Whether the subject is linked to something the caller cannot read, so is not named"`
 	Replaces      string               `json:"replaces,omitempty" doc:"For a re_point, the record whose link moves to this one; absent when the caller cannot read what it is linked to"`
-	Choices       []approvalChoiceBody `json:"choices" doc:"What approving links the subject to: the one for a first_match, a link_move or a re_point, the candidates to choose from for an ambiguous_match, each named by its uuid in an approval. Only those the caller can read are named, and each of those may be chosen. A system the service would also fill a slot of says which"`
+	Choices       []approvalChoiceBody `json:"choices" doc:"What approving links the subject to: the one for a first_match, a link_move or a re_point, the candidates to choose from for an ambiguous_match, the component found on the port for a proposed_connection, each named by its uuid in an approval. Only those the caller can read are named, and each of those may be chosen. A system the service would also fill a slot of says which"`
 	Found         int                  `json:"found" doc:"How many choices there are, those the caller cannot read too. With more, the match stopped counting here"`
 	More          bool                 `json:"more" doc:"Whether the match found more things than it names: the choices are the first it found, and found counts one past them"`
-	Permissions   []linkRightBody      `json:"permissions" doc:"What approving or rejecting it takes on each end of the link it proposes: component:update and command:issue on both the upstream and the downstream, or, when it links to a system, component:update on the upstream and system:update on the system"`
+	Permissions   []linkRightBody      `json:"permissions" doc:"What approving or rejecting it takes on each end of the link it proposes: component:update and command:issue on both the upstream and the downstream, or, when it links to a system, component:update on the upstream and system:update on the system. A proposed_connection that moves a component takes them on both ends of the connection it ends too"`
 	Missing       []missingRightBody   `json:"missing" doc:"Those of them the caller does not have, each with the component or system it is missing on, among those the caller can read. With several choices it says what is missing for each of them. Empty when nothing is missing"`
 	CanApprove    bool                 `json:"can_approve" doc:"Whether the caller has every permission for at least one choice it can read, and so may approve or reject it. An item it may not decide is refused"`
 	Locations     []approvalPlaceBody  `json:"locations" doc:"Where its choices and current link are, among those the caller can read: what the location filter looks at"`
-	ProposedAt    time.Time            `json:"proposed_at" doc:"Since when the driver's match has found this: it moves only when what it found changes"`
+	ProposedAt    time.Time            `json:"proposed_at" doc:"Since when the driver's match, or the switch, has found this: it moves only when what it found changes"`
+}
+
+// proposedConnBody is what a proposed connection says beside its two ends.
+type proposedConnBody struct {
+	Kind         string                 `json:"kind" enum:"hdmi-cable,network-link,power-cord,rs232-control,speaker-wire" doc:"The kind of connection approving it makes: network-link, for a switch's port"`
+	UpstreamPort string                 `json:"upstream_port,omitempty" doc:"The upstream's port it comes from (ge3)"`
+	Evidence     []proposalEvidenceBody `json:"evidence" doc:"The entries in the switch's tables that say so, each with the port it puts the component on"`
+	Ends         []endedConnectionBody  `json:"ends" doc:"The live connections between the same two components that approving it ends, in the same transaction: what makes it a move. Empty when nothing is in its way"`
+	AlsoProposed []matchedThingBody     `json:"also_proposed" doc:"The other components pending on the same port when the switch sees one device there, among those the caller can read. At most one of them is right. Empty for the rest"`
+}
+
+type endedConnectionBody struct {
+	RelationshipID string `json:"relationship_id" doc:"The connection's uuid, as a relationship"`
+	Kind           string `json:"kind" enum:"hdmi-cable,network-link,power-cord,rs232-control,speaker-wire" doc:"What kind of connection it is"`
+	UpstreamPort   string `json:"upstream_port,omitempty" doc:"The upstream's port it comes from; absent when none is named"`
+}
+
+type proposalEvidenceBody struct {
+	Table string `json:"table" doc:"The table the entry was read from, in its MIB's name: lldpRemTable (the switch's LLDP neighbors) or dot1qTpFdbTable (the MAC addresses it learned)"`
+	Row   string `json:"row" doc:"The entry's row, its index in the table (0.3.1, the LLDP neighbor on local port 3; 1.2.0.0.0.0.1, the address 02:00:00:00:00:01 in filtering database 1)"`
+	Field string `json:"field" doc:"The field that matched the component: lldpRemSysName (its name or hostname), lldpRemChassisId or dot1qTpFdbAddress (its MAC address)"`
+	Value string `json:"value" doc:"The field's value as the table carries it"`
+	Port  string `json:"port,omitempty" doc:"The port this entry puts the component on. An entry whose port differs from the item's disagrees with it: LLDP, the neighbor's own word, names the item's port"`
 }
 
 // approvalChoiceBody is one thing an item can link to, and the slot approving it
@@ -77,7 +102,7 @@ type approvalSlotBody struct {
 }
 
 type linkRightBody struct {
-	End        string `json:"end" enum:"upstream,downstream" doc:"The end it is needed on: upstream, the service that reports the record, or downstream, what the record links to"`
+	End        string `json:"end" enum:"upstream,downstream" doc:"The end it is needed on: upstream, the service that reports the record or the switch, or downstream, what it links to"`
 	Permission string `json:"permission" enum:"component:update,command:issue,system:update" doc:"The permission"`
 }
 
@@ -141,7 +166,7 @@ func registerApprovalRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodGet,
 		Path:        "/approvals",
 		Summary:     "List what is pending approval",
-		Description: "The approvals inbox: every change that is pending until someone approves or rejects it, newest first, each with its kind, its subject, what it matched on, what approving it links to, and the permissions that takes. Today its items come from the driver's match: a record with no link that fits one thing (first_match; a match never links by itself), a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update. An item about a record lists when the caller may update the service that reports it, or may read that service and update one of the things it would link to. Its choices and current link are named only within the caller's read. A choice that is a system says which of its slots the service would fill. missing says which of the permissions the caller does not have, and on what, and can_approve whether it may approve or reject the item; POST /approvals:approve and :reject refuse one it may not.",
+		Description: "The approvals inbox: every change that is pending until someone approves or rejects it, newest first, each with its kind, its subject, what it matched on, what approving it links to, and the permissions that takes. Most items come from the driver's match: a record with no link that fits one thing (first_match; a match never links by itself), a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). The rest come from a switch's own tables: a component it sees on one of its ports (proposed_connection), with the port, the evidence, and the connection approving it would end. An item goes when its record links, its connection is made, or the match or the switch finds something else. Gated by component:update. An item about a record lists when the caller may update the service that reports it, or may read that service and update one of the things it would link to. A proposed_connection lists when the caller may read both of its ends and update one. Its choices and current link are named only within the caller's read. A choice that is a system says which of its slots the service would fill. missing says which of the permissions the caller does not have, and on what, and can_approve whether it may approve or reject the item; POST /approvals:approve and :reject refuse one it may not.",
 	}, "component", "update"), func(ctx context.Context, in *listApprovalsInput) (*listApprovalsOutput, error) {
 		items, err := gw.ListApprovals(ctx, storage.ApprovalFilter{Kind: in.Kind, Upstream: in.Upstream, Component: in.Component, System: in.System, Location: in.Location}, approvalScopes(ctx, a))
 		if err != nil {
@@ -161,7 +186,7 @@ func registerApprovalRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodPost,
 		Path:        "/approvals:approve",
 		Summary:     "Approve several pending items at once",
-		Description: "Approves each item, each on its own: one refused leaves the rest to go through, and the results say what became of each. Approving a record's item makes the manages relationship it proposes, made by proposal: a first_match links to its one choice, an ambiguous_match to the choice named, a link_move and a re_point end the link they replace (its row kept as history, and the driver's match never makes it again) and link to their one choice. Linking a service to a system also fills the slot the choice names, in the same transaction; the service does not become a member of the system. A re_point keeps the service in the slot it was in. Each approval writes its audit rows in the same transaction: the approval, and each relationship it ends or makes. Approving makes a link, so it takes what a link does: component:update and command:issue on both the service and the component it links to, or, for a system, component:update on the service and system:update on the system. An item that lacks one is refused with a 403 that says which, and on what. Ending the link a move or a re-point replaces asks nothing more. Gated by component:update. An item that changed since it was read is refused, also when the slot it would fill changed, and the list read again shows what waits now.",
+		Description: "Approves each item, each on its own: one refused leaves the rest to go through, and the results say what became of each. Approving a record's item makes the manages relationship it proposes, made by proposal: a first_match links to its one choice, an ambiguous_match to the choice named, a link_move and a re_point end the link they replace (its row kept as history, and the driver's match never makes it again) and link to their one choice. Linking a service to a system also fills the slot the choice names, in the same transaction; the service does not become a member of the system. A re_point keeps the service in the slot it was in. Each approval writes its audit rows in the same transaction: the approval, and each relationship it ends or makes. Approving a proposed_connection makes the connection, and ends the one the same two components have for the same thing, if any, in the same transaction; one that would close a loop is refused. Approving makes a link, so it takes what a link does: component:update and command:issue on both the service, or the switch, and the component it links to, or, for a system, component:update on the service and system:update on the system. An item that lacks one is refused with a 403 that says which, and on what. Ending the link a link_move or a re_point replaces asks nothing more. A proposed_connection that ends another takes the same permissions on both ends of that one. Gated by component:update. An item that changed since it was read is refused, also when the slot it would fill or the connection it would end changed, and the list read again shows what waits now.",
 	}, "component", "update"), func(ctx context.Context, in *approveApprovalsInput) (*approvalResultsOutput, error) {
 		ds := make([]storage.ApprovalDecision, len(in.Body.Items))
 		for i, d := range in.Body.Items {
@@ -180,7 +205,7 @@ func registerApprovalRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodPost,
 		Path:        "/approvals:reject",
 		Summary:     "Reject several pending items at once",
-		Description: "Rejects each item, each on its own, as :approve approves them. Rejecting changes nothing in the fleet: a record stays as it is, linked or not, and its item stays gone until the driver's match finds something else for it. Each rejection writes an audit row in the same transaction. Rejecting takes what approving does, on both ends of the link the item proposes; for an ambiguous_match, on the service and at least one of its choices. An item that lacks one is refused with a 403 that says which, and on what. Gated by component:update.",
+		Description: "Rejects each item, each on its own, as :approve approves them. Rejecting changes nothing in the fleet: a record stays as it is, linked or not, and its item stays gone until the driver's match finds something else for it. A rejected proposed_connection is not proposed again; the same component seen on another port is a new item. Each rejection writes an audit row in the same transaction. Rejecting takes what approving does, on both ends of the link the item proposes; for an ambiguous_match, on the service and at least one of its choices. An item that lacks one is refused with a 403 that says which, and on what. Gated by component:update.",
 	}, "component", "update"), func(ctx context.Context, in *rejectApprovalsInput) (*approvalResultsOutput, error) {
 		rs, err := gw.RejectApprovals(ctx, actorID(ctx), in.Body.IDs, approvalScopes(ctx, a))
 		if err != nil {
@@ -247,7 +272,6 @@ func toApprovalBody(it storage.Approval) approvalBody {
 	b := approvalBody{ID: it.ID, Kind: it.Kind, CurrentBy: it.CurrentBy, CurrentHidden: it.CurrentHidden, Replaces: it.Replaces,
 		Found: it.Found, More: it.More, CanApprove: it.CanApprove, ProposedAt: it.ProposedAt,
 		Subject:     approvalSubjectBody{Kind: it.Subject.Kind, Name: it.Subject.Name, Label: it.Subject.Label, Key: it.Subject.Key},
-		MatchedOn:   matchedOnBody{Field: it.MatchedOn.Field, Value: it.MatchedOn.Value, Components: make([]matchedThingBody, 0, len(it.MatchedOn.Components))},
 		Choices:     make([]approvalChoiceBody, 0, len(it.Choices)),
 		Permissions: make([]linkRightBody, 0, len(it.Permissions)),
 		Missing:     make([]missingRightBody, 0, len(it.Missing)),
@@ -266,8 +290,23 @@ func toApprovalBody(it storage.Approval) approvalBody {
 	for _, m := range it.Missing {
 		b.Missing = append(b.Missing, missingRightBody{End: m.End, Permission: m.Permission, On: matchedThingBody(m.On)})
 	}
-	for _, c := range it.MatchedOn.Components {
-		b.MatchedOn.Components = append(b.MatchedOn.Components, matchedThingBody(c))
+	if c := it.Connection; c != nil {
+		b.Connection = &proposedConnBody{Kind: c.Kind, UpstreamPort: c.Port, Evidence: make([]proposalEvidenceBody, 0, len(c.Evidence)),
+			Ends: make([]endedConnectionBody, 0, len(c.Ends)), AlsoProposed: make([]matchedThingBody, 0, len(c.AlsoProposed))}
+		for _, e := range c.Evidence {
+			b.Connection.Evidence = append(b.Connection.Evidence, proposalEvidenceBody(e))
+		}
+		for _, e := range c.Ends {
+			b.Connection.Ends = append(b.Connection.Ends, endedConnectionBody{RelationshipID: e.ID, Kind: e.Kind, UpstreamPort: e.Port})
+		}
+		for _, o := range c.AlsoProposed {
+			b.Connection.AlsoProposed = append(b.Connection.AlsoProposed, matchedThingBody(o))
+		}
+	} else {
+		b.MatchedOn = &matchedOnBody{Field: it.MatchedOn.Field, Value: it.MatchedOn.Value, Components: make([]matchedThingBody, 0, len(it.MatchedOn.Components))}
+		for _, m := range it.MatchedOn.Components {
+			b.MatchedOn.Components = append(b.MatchedOn.Components, matchedThingBody(m))
+		}
 	}
 	for _, c := range it.Choices {
 		choice := approvalChoiceBody{Kind: c.Kind, ID: c.ID, Name: c.Name, Label: c.Label}

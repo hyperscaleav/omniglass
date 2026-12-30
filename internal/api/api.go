@@ -581,7 +581,6 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	registerMemberRoutes(api, a, gw)
 	registerRelationshipRoutes(api, a, gw)
 	registerComponentDependencyRoutes(api, a, gw)
-	registerDependencyProposalRoutes(api, a, gw)
 	registerAlarmRoutes(api, a, gw)
 	registerAlarmTimelineRoute(api, a, gw)
 	registerHealthRoutes(api, a, gw)

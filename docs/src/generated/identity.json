@@ -244,6 +244,12 @@
       "labelled": false
     },
     {
+      "table": "connection_proposal",
+      "shape": "id only",
+      "reason": "a connection a discovery source proposes (#2875, #4167), keyed by its two ends, port and kind; decided in Approvals, never named",
+      "labelled": false
+    },
+    {
       "table": "connection_protocol",
       "shape": "fixed key, declared by the platform",
       "reason": "keyed by a protocol's name, a closed set the code declares and the boot seed writes",
@@ -276,12 +282,6 @@
       "table": "deleted_endpoint_instance",
       "shape": "id only",
       "reason": "an instance a deleted endpoint read (#2903), keyed by its component, instance and source until retention drops its series; nothing addresses it by name",
-      "labelled": false
-    },
-    {
-      "table": "dependency_proposal",
-      "shape": "id only",
-      "reason": "an edge a discovery source proposes (#2875), one row per proposed edge shape; addressed by its uuid on :accept and :dismiss, never named",
       "labelled": false
     },
     {

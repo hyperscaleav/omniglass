@@ -346,7 +346,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "approve",
 					Short:   "Approve several pending items at once",
-					Long:    "Approves each item, each on its own: one refused leaves the rest to go through, and the results say what became of each. Approving a record's item makes the manages relationship it proposes, made by proposal: a first_match links to its one choice, an ambiguous_match to the choice named, a link_move and a re_point end the link they replace (its row kept as history, and the driver's match never makes it again) and link to their one choice. Linking a service to a system also fills the slot the choice names, in the same transaction; the service does not become a member of the system. A re_point keeps the service in the slot it was in. Each approval writes its audit rows in the same transaction: the approval, and each relationship it ends or makes. Approving makes a link, so it takes what a link does: component:update and command:issue on both the service and the component it links to, or, for a system, component:update on the service and system:update on the system. An item that lacks one is refused with a 403 that says which, and on what. Ending the link a move or a re-point replaces asks nothing more. Gated by component:update. An item that changed since it was read is refused, also when the slot it would fill changed, and the list read again shows what waits now.",
+					Long:    "Approves each item, each on its own: one refused leaves the rest to go through, and the results say what became of each. Approving a record's item makes the manages relationship it proposes, made by proposal: a first_match links to its one choice, an ambiguous_match to the choice named, a link_move and a re_point end the link they replace (its row kept as history, and the driver's match never makes it again) and link to their one choice. Linking a service to a system also fills the slot the choice names, in the same transaction; the service does not become a member of the system. A re_point keeps the service in the slot it was in. Each approval writes its audit rows in the same transaction: the approval, and each relationship it ends or makes. Approving a proposed_connection makes the connection, and ends the one the same two components have for the same thing, if any, in the same transaction; one that would close a loop is refused. Approving makes a link, so it takes what a link does: component:update and command:issue on both the service, or the switch, and the component it links to, or, for a system, component:update on the service and system:update on the system. An item that lacks one is refused with a 403 that says which, and on what. Ending the link a link_move or a re_point replaces asks nothing more. A proposed_connection that ends another takes the same permissions on both ends of that one. Gated by component:update. An item that changed since it was read is refused, also when the slot it would fill or the connection it would end changed, and the list read again shows what waits now.",
 					Example: "  omniglass approval approve --items <json>",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -374,7 +374,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "list",
 					Short:   "List what is pending approval",
-					Long:    "The approvals inbox: every change that is pending until someone approves or rejects it, newest first, each with its kind, its subject, what it matched on, what approving it links to, and the permissions that takes. Today its items come from the driver's match: a record with no link that fits one thing (first_match; a match never links by itself), a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update. An item about a record lists when the caller may update the service that reports it, or may read that service and update one of the things it would link to. Its choices and current link are named only within the caller's read. A choice that is a system says which of its slots the service would fill. missing says which of the permissions the caller does not have, and on what, and can_approve whether it may approve or reject the item; POST /approvals:approve and :reject refuse one it may not.",
+					Long:    "The approvals inbox: every change that is pending until someone approves or rejects it, newest first, each with its kind, its subject, what it matched on, what approving it links to, and the permissions that takes. Most items come from the driver's match: a record with no link that fits one thing (first_match; a match never links by itself), a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). The rest come from a switch's own tables: a component it sees on one of its ports (proposed_connection), with the port, the evidence, and the connection approving it would end. An item goes when its record links, its connection is made, or the match or the switch finds something else. Gated by component:update. An item about a record lists when the caller may update the service that reports it, or may read that service and update one of the things it would link to. A proposed_connection lists when the caller may read both of its ends and update one. Its choices and current link are named only within the caller's read. A choice that is a system says which of its slots the service would fill. missing says which of the permissions the caller does not have, and on what, and can_approve whether it may approve or reject the item; POST /approvals:approve and :reject refuse one it may not.",
 					Example: "  omniglass approval list",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -402,8 +402,8 @@ func generatedCommands() []*cobra.Command {
 					},
 				}
 				cmd.Flags().StringVar(&qKind, "kind", "", "Only items of this kind, as an item's kind names it. A kind no item can have is refused with the kinds there are")
-				cmd.Flags().StringVar(&qUpstream, "upstream", "", "Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that are pending on one service's records")
-				cmd.Flags().StringVar(&qComponent, "component", "", "Only items with this component at either end, by name, uuid or dotted address: those on its own records, and those that would link another service's record to it")
+				cmd.Flags().StringVar(&qUpstream, "upstream", "", "Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that are pending on one service's records, or the connections proposed on one switch's ports")
+				cmd.Flags().StringVar(&qComponent, "component", "", "Only items with this component at either end, by name, uuid or dotted address: those on its own records or ports, and those that would link another service's record, or connect a switch's port, to it")
 				cmd.Flags().StringVar(&qSystem, "system", "", "Only items that would link a record to this system, by name, uuid or dotted address")
 				cmd.Flags().StringVar(&qLocation, "location", "", "Only items whose choices or current link sit at this location or below it, by name, uuid or dotted address")
 				return cmd
@@ -416,7 +416,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "reject",
 					Short:   "Reject several pending items at once",
-					Long:    "Rejects each item, each on its own, as :approve approves them. Rejecting changes nothing in the fleet: a record stays as it is, linked or not, and its item stays gone until the driver's match finds something else for it. Each rejection writes an audit row in the same transaction. Rejecting takes what approving does, on both ends of the link the item proposes; for an ambiguous_match, on the service and at least one of its choices. An item that lacks one is refused with a 403 that says which, and on what. Gated by component:update.",
+					Long:    "Rejects each item, each on its own, as :approve approves them. Rejecting changes nothing in the fleet: a record stays as it is, linked or not, and its item stays gone until the driver's match finds something else for it. A rejected proposed_connection is not proposed again; the same component seen on another port is a new item. Each rejection writes an audit row in the same transaction. Rejecting takes what approving does, on both ends of the link the item proposes; for an ambiguous_match, on the service and at least one of its choices. An item that lacks one is refused with a 403 that says which, and on what. Gated by component:update.",
 					Example: "  omniglass approval reject --ids <json>",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -4568,78 +4568,6 @@ func generatedCommands() []*cobra.Command {
 				return cmd
 			}())
 			return parent
-		}())
-		return parent
-	}())
-	roots = append(roots, func() *cobra.Command {
-		parent := &cobra.Command{
-			Use:   "dependency-proposal",
-			Short: "Commands for the dependency-proposal resource",
-		}
-		parent.AddCommand(func() *cobra.Command {
-			cmd := func() *cobra.Command {
-				cmd := &cobra.Command{
-					Use:     "accept <id>",
-					Short:   "Accept a proposed connection, and make it",
-					Long:    "Makes the proposal's connection as POST /relationships would (a loop is refused), or, when the two components already have one for the same thing, ends that one and makes this in its place; the proposal is marked accepted. All of it is audited. A decided proposal is a 409. Accepting takes what making the connection takes: component:update and command:issue on both components. A right the caller lacks is a 403 that names each one and what it is missing on. Gated by component:update; a proposal with either end outside the caller's component:read is a non-disclosing 404.",
-					Example: "  omniglass dependency-proposal accept 01936b52-8c1e-7a4b-9f3d-2a6c8e0b4d17",
-					Args:    pathArgs(1),
-					RunE: func(cmd *cobra.Command, args []string) error {
-						path := fmt.Sprintf("/api/v1/dependency-proposals/%s:accept", pathSegment(args[0]))
-						return runAPICommand(cmd, "POST", path, nil)
-					},
-				}
-				return cmd
-			}()
-			return cmd
-		}())
-		parent.AddCommand(func() *cobra.Command {
-			cmd := func() *cobra.Command {
-				cmd := &cobra.Command{
-					Use:     "dismiss <id>",
-					Short:   "Dismiss a proposed connection",
-					Long:    "Turns the proposal down: no connection is made, the proposal stays listed as dismissed, and its source does not propose the same connection again (the component found on another port is a new proposal). Audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.",
-					Example: "  omniglass dependency-proposal dismiss 01936b52-8c1e-7a4b-9f3d-2a6c8e0b4d17",
-					Args:    pathArgs(1),
-					RunE: func(cmd *cobra.Command, args []string) error {
-						path := fmt.Sprintf("/api/v1/dependency-proposals/%s:dismiss", pathSegment(args[0]))
-						return runAPICommand(cmd, "POST", path, nil)
-					},
-				}
-				return cmd
-			}()
-			return cmd
-		}())
-		parent.AddCommand(func() *cobra.Command {
-			cmd := func() *cobra.Command {
-				var qState string
-				var qComponent string
-				cmd := &cobra.Command{
-					Use:     "list",
-					Short:   "List the connections discovery proposes",
-					Long:    "The connections a discovery source found evidence for, pending or already decided: today, a component plugged into a network switch's port, proposed as a network link from the switch at that port from the switch's LLDP neighbor table and forwarding table, with the table entries that say so. A proposal is never applied on its own: :accept makes its connection, :dismiss turns it down. Gated by component:read; a proposal is listed only when the caller reads both its ends.",
-					Example: "  omniglass dependency-proposal list",
-					Args:    pathArgs(0),
-					RunE: func(cmd *cobra.Command, args []string) error {
-						path := fmt.Sprintf("/api/v1/dependency-proposals")
-						q := url.Values{}
-						if cmd.Flags().Changed("state") {
-							q.Set("state", fmt.Sprintf("%v", qState))
-						}
-						if cmd.Flags().Changed("component") {
-							q.Set("component", fmt.Sprintf("%v", qComponent))
-						}
-						if enc := q.Encode(); enc != "" {
-							path += "?" + enc
-						}
-						return runAPICommand(cmd, "GET", path, nil)
-					},
-				}
-				cmd.Flags().StringVar(&qState, "state", "", "Only proposals in this state; absent, every state (open first)")
-				cmd.Flags().StringVar(&qComponent, "component", "", "Only proposals with this component at either end (the dependent or the upstream), by name, uuid or dotted address")
-				return cmd
-			}()
-			return cmd
 		}())
 		return parent
 	}())

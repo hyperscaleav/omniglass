@@ -1,32 +1,6 @@
 {
   "components": {
     "schemas": {
-      "AcceptDependencyProposalOutputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "$schema": {
-            "description": "A URL to the JSON Schema for this object.",
-            "examples": [
-              "/api/v1/schemas/AcceptDependencyProposalOutputBody.json"
-            ],
-            "format": "uri",
-            "readOnly": true,
-            "type": "string"
-          },
-          "proposal": {
-            "$ref": "#/components/schemas/DependencyProposalBody",
-            "description": "The proposal, now accepted"
-          },
-          "relationship": {
-            "$ref": "#/components/schemas/RelationshipBody",
-            "description": "The connection as it now stands: made, or in place of the one the two components had for the same thing. Absent for a host link, which is not a relationship yet"
-          }
-        },
-        "required": [
-          "proposal"
-        ],
-        "type": "object"
-      },
       "AcceptedStruct": {
         "additionalProperties": false,
         "properties": {
@@ -1211,7 +1185,7 @@
             "type": "boolean"
           },
           "choices": {
-            "description": "What approving links the subject to: the one for a first_match, a link_move or a re_point, the candidates to choose from for an ambiguous_match, each named by its uuid in an approval. Only those the caller can read are named, and each of those may be chosen. A system the service would also fill a slot of says which",
+            "description": "What approving links the subject to: the one for a first_match, a link_move or a re_point, the candidates to choose from for an ambiguous_match, the component found on the port for a proposed_connection, each named by its uuid in an approval. Only those the caller can read are named, and each of those may be chosen. A system the service would also fill a slot of says which",
             "items": {
               "$ref": "#/components/schemas/ApprovalChoiceBody"
             },
@@ -1219,6 +1193,10 @@
               "array",
               "null"
             ]
+          },
+          "connection": {
+            "$ref": "#/components/schemas/ProposedConnBody",
+            "description": "For a proposed_connection, what approving it makes and ends, and the evidence for it. Absent for any other kind"
           },
           "current": {
             "$ref": "#/components/schemas/MatchedThingBody",
@@ -1249,7 +1227,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "What is pending: first_match is a record with no link that the driver's match found one thing for, which links only on approval; ambiguous_match is a record the driver's match found two or more candidates for, which a person chooses between; link_move is a linked record the match now finds another thing for, which moves only on approval (a link made by a person is pinned, so this is how the match proposes a change to it); re_point is a record with no link that matches what another record of the same service is linked to, as when the service gives a thing a new ID",
+            "description": "What is pending: first_match is a record with no link that the driver's match found one thing for, which links only on approval; ambiguous_match is a record the driver's match found two or more candidates for, which a person chooses between; link_move is a linked record the match now finds another thing for, which moves only on approval (a link made by a person is pinned, so this is how the match proposes a change to it); re_point is a record with no link that matches what another record of the same service is linked to, as when the service gives a thing a new ID; proposed_connection is a component a switch's own tables put on one of its ports, which is connected only on approval",
             "type": "string"
           },
           "locations": {
@@ -1264,7 +1242,7 @@
           },
           "matched_on": {
             "$ref": "#/components/schemas/MatchedOnBody",
-            "description": "The field the match compared, and the value both sides have"
+            "description": "The field the match compared, and the value both sides have. Absent for a proposed_connection, whose evidence says what the switch saw"
           },
           "missing": {
             "description": "Those of them the caller does not have, each with the component or system it is missing on, among those the caller can read. With several choices it says what is missing for each of them. Empty when nothing is missing",
@@ -1281,7 +1259,7 @@
             "type": "boolean"
           },
           "permissions": {
-            "description": "What approving or rejecting it takes on each end of the link it proposes: component:update and command:issue on both the upstream and the downstream, or, when it links to a system, component:update on the upstream and system:update on the system",
+            "description": "What approving or rejecting it takes on each end of the link it proposes: component:update and command:issue on both the upstream and the downstream, or, when it links to a system, component:update on the upstream and system:update on the system. A proposed_connection that moves a component takes them on both ends of the connection it ends too",
             "items": {
               "$ref": "#/components/schemas/LinkRightBody"
             },
@@ -1291,7 +1269,7 @@
             ]
           },
           "proposed_at": {
-            "description": "Since when the driver's match has found this: it moves only when what it found changes",
+            "description": "Since when the driver's match, or the switch, has found this: it moves only when what it found changes",
             "format": "date-time",
             "type": "string"
           },
@@ -1305,14 +1283,13 @@
           },
           "upstream": {
             "$ref": "#/components/schemas/MatchedThingBody",
-            "description": "The component the subject is on: for a record, the service that reports it"
+            "description": "The component the subject is on: for a record, the service that reports it; for a port, the switch"
           }
         },
         "required": [
           "id",
           "kind",
           "subject",
-          "matched_on",
           "current_hidden",
           "choices",
           "found",
@@ -1490,7 +1467,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "What kind of thing it is about: record, a record a service reports",
+            "description": "What kind of thing it is about: record, a record a service reports, or port, a port of the upstream",
             "type": "string"
           },
           "label": {
@@ -1498,7 +1475,7 @@
             "type": "string"
           },
           "name": {
-            "description": "Its name: for a record, the service's own ID for the thing",
+            "description": "Its name: for a record, the service's own ID for the thing; for a port, the port's name (ge3)",
             "type": "string"
           }
         },
@@ -8465,106 +8442,6 @@
         },
         "type": "object"
       },
-      "DependencyProposalBody": {
-        "additionalProperties": false,
-        "description": "A connection between two components that discovery found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it.",
-        "properties": {
-          "$schema": {
-            "description": "A URL to the JSON Schema for this object.",
-            "examples": [
-              "/api/v1/schemas/DependencyProposalBody.json"
-            ],
-            "format": "uri",
-            "readOnly": true,
-            "type": "string"
-          },
-          "component": {
-            "description": "Name of the component that would be connected to the upstream",
-            "type": "string"
-          },
-          "component_id": {
-            "description": "Its uuid",
-            "type": "string"
-          },
-          "decided_at": {
-            "description": "When an operator accepted or dismissed it; absent while open",
-            "format": "date-time",
-            "type": "string"
-          },
-          "evidence": {
-            "description": "The table entries behind the proposal, each with the port it puts the component on",
-            "items": {
-              "$ref": "#/components/schemas/ProposalEvidenceBody"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "id": {
-            "description": "The proposal's uuid, the address its :accept and :dismiss take",
-            "type": "string"
-          },
-          "kind": {
-            "description": "The kind of connection proposed: network-link, for a switch port",
-            "enum": [
-              "power-cord",
-              "network-link",
-              "host"
-            ],
-            "type": "string"
-          },
-          "observed_at": {
-            "description": "When the source last found it in the tables",
-            "format": "date-time",
-            "type": "string"
-          },
-          "proposed_at": {
-            "description": "When the source first proposed it",
-            "format": "date-time",
-            "type": "string"
-          },
-          "source": {
-            "description": "What proposed it: switch-tables, the upstream's LLDP neighbor and forwarding tables",
-            "type": "string"
-          },
-          "state": {
-            "description": "open (pending: an operator has not decided it; its source withdraws it once it no longer finds it), accepted (the connection was made) or dismissed (turned down: the same connection is not proposed again)",
-            "enum": [
-              "open",
-              "accepted",
-              "dismissed"
-            ],
-            "type": "string"
-          },
-          "upstream": {
-            "description": "Name of the component it would be connected to (the switch)",
-            "type": "string"
-          },
-          "upstream_id": {
-            "description": "The upstream component's uuid",
-            "type": "string"
-          },
-          "upstream_port": {
-            "description": "The upstream's port it would come from (ge3)",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "component",
-          "component_id",
-          "upstream",
-          "upstream_id",
-          "kind",
-          "source",
-          "state",
-          "evidence",
-          "proposed_at",
-          "observed_at"
-        ],
-        "type": "object"
-      },
       "DisruptiveWhenBody": {
         "additionalProperties": false,
         "properties": {
@@ -9737,6 +9614,35 @@
         },
         "required": [
           "variables"
+        ],
+        "type": "object"
+      },
+      "EndedConnectionBody": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "description": "What kind of connection it is",
+            "enum": [
+              "hdmi-cable",
+              "network-link",
+              "power-cord",
+              "rs232-control",
+              "speaker-wire"
+            ],
+            "type": "string"
+          },
+          "relationship_id": {
+            "description": "The connection's uuid, as a relationship",
+            "type": "string"
+          },
+          "upstream_port": {
+            "description": "The upstream's port it comes from; absent when none is named",
+            "type": "string"
+          }
+        },
+        "required": [
+          "relationship_id",
+          "kind"
         ],
         "type": "object"
       },
@@ -12725,7 +12631,7 @@
         "additionalProperties": false,
         "properties": {
           "end": {
-            "description": "The end it is needed on: upstream, the service that reports the record, or downstream, what the record links to",
+            "description": "The end it is needed on: upstream, the service that reports the record or the switch, or downstream, what it links to",
             "enum": [
               "upstream",
               "downstream"
@@ -13182,34 +13088,6 @@
         },
         "required": [
           "dashboards"
-        ],
-        "type": "object"
-      },
-      "ListDependencyProposalsOutputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "$schema": {
-            "description": "A URL to the JSON Schema for this object.",
-            "examples": [
-              "/api/v1/schemas/ListDependencyProposalsOutputBody.json"
-            ],
-            "format": "uri",
-            "readOnly": true,
-            "type": "string"
-          },
-          "proposals": {
-            "description": "The proposals whose both ends the caller may read: open first, then by upstream, port and dependent",
-            "items": {
-              "$ref": "#/components/schemas/DependencyProposalBody"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "proposals"
         ],
         "type": "object"
       },
@@ -19475,7 +19353,7 @@
             "type": "string"
           },
           "port": {
-            "description": "The port this entry puts the component on. An entry whose port differs from the proposal's disagrees with it: LLDP, the neighbor's own word, names the proposed port",
+            "description": "The port this entry puts the component on. An entry whose port differs from the item's disagrees with it: LLDP, the neighbor's own word, names the item's port",
             "type": "string"
           },
           "row": {
@@ -19496,6 +19374,64 @@
           "row",
           "field",
           "value"
+        ],
+        "type": "object"
+      },
+      "ProposedConnBody": {
+        "additionalProperties": false,
+        "description": "A connection a switch's own tables say is there, such as a component plugged into one of its ports, pending in Approvals until someone approves or rejects it.",
+        "properties": {
+          "also_proposed": {
+            "description": "The other components pending on the same port when the switch sees one device there, among those the caller can read. At most one of them is right. Empty for the rest",
+            "items": {
+              "$ref": "#/components/schemas/MatchedThingBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "ends": {
+            "description": "The live connections between the same two components that approving it ends, in the same transaction: what makes it a move. Empty when nothing is in its way",
+            "items": {
+              "$ref": "#/components/schemas/EndedConnectionBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "evidence": {
+            "description": "The entries in the switch's tables that say so, each with the port it puts the component on",
+            "items": {
+              "$ref": "#/components/schemas/ProposalEvidenceBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "The kind of connection approving it makes: network-link, for a switch's port",
+            "enum": [
+              "hdmi-cable",
+              "network-link",
+              "power-cord",
+              "rs232-control",
+              "speaker-wire"
+            ],
+            "type": "string"
+          },
+          "upstream_port": {
+            "description": "The upstream's port it comes from (ge3)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "evidence",
+          "ends",
+          "also_proposed"
         ],
         "type": "object"
       },
@@ -31257,7 +31193,7 @@
     },
     "/approvals": {
       "get": {
-        "description": "The approvals inbox: every change that is pending until someone approves or rejects it, newest first, each with its kind, its subject, what it matched on, what approving it links to, and the permissions that takes. Today its items come from the driver's match: a record with no link that fits one thing (first_match; a match never links by itself), a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update. An item about a record lists when the caller may update the service that reports it, or may read that service and update one of the things it would link to. Its choices and current link are named only within the caller's read. A choice that is a system says which of its slots the service would fill. missing says which of the permissions the caller does not have, and on what, and can_approve whether it may approve or reject the item; POST /approvals:approve and :reject refuse one it may not.",
+        "description": "The approvals inbox: every change that is pending until someone approves or rejects it, newest first, each with its kind, its subject, what it matched on, what approving it links to, and the permissions that takes. Most items come from the driver's match: a record with no link that fits one thing (first_match; a match never links by itself), a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). The rest come from a switch's own tables: a component it sees on one of its ports (proposed_connection), with the port, the evidence, and the connection approving it would end. An item goes when its record links, its connection is made, or the match or the switch finds something else. Gated by component:update. An item about a record lists when the caller may update the service that reports it, or may read that service and update one of the things it would link to. A proposed_connection lists when the caller may read both of its ends and update one. Its choices and current link are named only within the caller's read. A choice that is a system says which of its slots the service would fill. missing says which of the permissions the caller does not have, and on what, and can_approve whether it may approve or reject the item; POST /approvals:approve and :reject refuse one it may not.",
         "operationId": "list-approvals",
         "parameters": [
           {
@@ -31274,12 +31210,12 @@
             }
           },
           {
-            "description": "Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that are pending on one service's records",
+            "description": "Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that are pending on one service's records, or the connections proposed on one switch's ports",
             "explode": false,
             "in": "query",
             "name": "upstream",
             "schema": {
-              "description": "Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that are pending on one service's records",
+              "description": "Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that are pending on one service's records, or the connections proposed on one switch's ports",
               "examples": [
                 "ucc-platform"
               ],
@@ -31287,12 +31223,12 @@
             }
           },
           {
-            "description": "Only items with this component at either end, by name, uuid or dotted address: those on its own records, and those that would link another service's record to it",
+            "description": "Only items with this component at either end, by name, uuid or dotted address: those on its own records or ports, and those that would link another service's record, or connect a switch's port, to it",
             "explode": false,
             "in": "query",
             "name": "component",
             "schema": {
-              "description": "Only items with this component at either end, by name, uuid or dotted address: those on its own records, and those that would link another service's record to it",
+              "description": "Only items with this component at either end, by name, uuid or dotted address: those on its own records or ports, and those that would link another service's record, or connect a switch's port, to it",
               "examples": [
                 "boi-17c-300-codec"
               ],
@@ -31355,7 +31291,7 @@
     },
     "/approvals:approve": {
       "post": {
-        "description": "Approves each item, each on its own: one refused leaves the rest to go through, and the results say what became of each. Approving a record's item makes the manages relationship it proposes, made by proposal: a first_match links to its one choice, an ambiguous_match to the choice named, a link_move and a re_point end the link they replace (its row kept as history, and the driver's match never makes it again) and link to their one choice. Linking a service to a system also fills the slot the choice names, in the same transaction; the service does not become a member of the system. A re_point keeps the service in the slot it was in. Each approval writes its audit rows in the same transaction: the approval, and each relationship it ends or makes. Approving makes a link, so it takes what a link does: component:update and command:issue on both the service and the component it links to, or, for a system, component:update on the service and system:update on the system. An item that lacks one is refused with a 403 that says which, and on what. Ending the link a move or a re-point replaces asks nothing more. Gated by component:update. An item that changed since it was read is refused, also when the slot it would fill changed, and the list read again shows what waits now.",
+        "description": "Approves each item, each on its own: one refused leaves the rest to go through, and the results say what became of each. Approving a record's item makes the manages relationship it proposes, made by proposal: a first_match links to its one choice, an ambiguous_match to the choice named, a link_move and a re_point end the link they replace (its row kept as history, and the driver's match never makes it again) and link to their one choice. Linking a service to a system also fills the slot the choice names, in the same transaction; the service does not become a member of the system. A re_point keeps the service in the slot it was in. Each approval writes its audit rows in the same transaction: the approval, and each relationship it ends or makes. Approving a proposed_connection makes the connection, and ends the one the same two components have for the same thing, if any, in the same transaction; one that would close a loop is refused. Approving makes a link, so it takes what a link does: component:update and command:issue on both the service, or the switch, and the component it links to, or, for a system, component:update on the service and system:update on the system. An item that lacks one is refused with a 403 that says which, and on what. Ending the link a link_move or a re_point replaces asks nothing more. A proposed_connection that ends another takes the same permissions on both ends of that one. Gated by component:update. An item that changed since it was read is refused, also when the slot it would fill or the connection it would end changed, and the list read again shows what waits now.",
         "operationId": "approve-approvals",
         "requestBody": {
           "content": {
@@ -31396,7 +31332,7 @@
     },
     "/approvals:reject": {
       "post": {
-        "description": "Rejects each item, each on its own, as :approve approves them. Rejecting changes nothing in the fleet: a record stays as it is, linked or not, and its item stays gone until the driver's match finds something else for it. Each rejection writes an audit row in the same transaction. Rejecting takes what approving does, on both ends of the link the item proposes; for an ambiguous_match, on the service and at least one of its choices. An item that lacks one is refused with a 403 that says which, and on what. Gated by component:update.",
+        "description": "Rejects each item, each on its own, as :approve approves them. Rejecting changes nothing in the fleet: a record stays as it is, linked or not, and its item stays gone until the driver's match finds something else for it. A rejected proposed_connection is not proposed again; the same component seen on another port is a new item. Each rejection writes an audit row in the same transaction. Rejecting takes what approving does, on both ends of the link the item proposes; for an ambiguous_match, on the service and at least one of its choices. An item that lacks one is refused with a 403 that says which, and on what. Gated by component:update.",
         "operationId": "reject-approvals",
         "requestBody": {
           "content": {
@@ -38248,162 +38184,6 @@
         },
         "summary": "Update one widget",
         "x-omniglass-permission": "dashboard:update"
-      }
-    },
-    "/dependency-proposals": {
-      "get": {
-        "description": "The connections a discovery source found evidence for, pending or already decided: today, a component plugged into a network switch's port, proposed as a network link from the switch at that port from the switch's LLDP neighbor table and forwarding table, with the table entries that say so. A proposal is never applied on its own: :accept makes its connection, :dismiss turns it down. Gated by component:read; a proposal is listed only when the caller reads both its ends.",
-        "operationId": "list-dependency-proposals",
-        "parameters": [
-          {
-            "description": "Only proposals in this state; absent, every state (open first)",
-            "explode": false,
-            "in": "query",
-            "name": "state",
-            "schema": {
-              "description": "Only proposals in this state; absent, every state (open first)",
-              "enum": [
-                "open",
-                "accepted",
-                "dismissed"
-              ],
-              "examples": [
-                "open"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "Only proposals with this component at either end (the dependent or the upstream), by name, uuid or dotted address",
-            "explode": false,
-            "in": "query",
-            "name": "component",
-            "schema": {
-              "description": "Only proposals with this component at either end (the dependent or the upstream), by name, uuid or dotted address",
-              "examples": [
-                "boi-17c-300-sw"
-              ],
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ListDependencyProposalsOutputBody"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "List the connections discovery proposes",
-        "x-omniglass-mcp": {},
-        "x-omniglass-permission": "component:read"
-      }
-    },
-    "/dependency-proposals/{id}:accept": {
-      "post": {
-        "description": "Makes the proposal's connection as POST /relationships would (a loop is refused), or, when the two components already have one for the same thing, ends that one and makes this in its place; the proposal is marked accepted. All of it is audited. A decided proposal is a 409. Accepting takes what making the connection takes: component:update and command:issue on both components. A right the caller lacks is a 403 that names each one and what it is missing on. Gated by component:update; a proposal with either end outside the caller's component:read is a non-disclosing 404.",
-        "operationId": "accept-dependency-proposal",
-        "parameters": [
-          {
-            "description": "The proposal's uuid",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "description": "The proposal's uuid",
-              "examples": [
-                "01936b52-8c1e-7a4b-9f3d-2a6c8e0b4d17"
-              ],
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AcceptDependencyProposalOutputBody"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Accept a proposed connection, and make it",
-        "x-omniglass-mcp": {},
-        "x-omniglass-permission": "component:update"
-      }
-    },
-    "/dependency-proposals/{id}:dismiss": {
-      "post": {
-        "description": "Turns the proposal down: no connection is made, the proposal stays listed as dismissed, and its source does not propose the same connection again (the component found on another port is a new proposal). Audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.",
-        "operationId": "dismiss-dependency-proposal",
-        "parameters": [
-          {
-            "description": "The proposal's uuid",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "description": "The proposal's uuid",
-              "examples": [
-                "01936b52-8c1e-7a4b-9f3d-2a6c8e0b4d17"
-              ],
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DependencyProposalBody"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Dismiss a proposed connection",
-        "x-omniglass-mcp": {},
-        "x-omniglass-permission": "component:update"
       }
     },
     "/drivers": {

@@ -22,7 +22,6 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **dashboard** | A saved set of widgets on a grid, each with the query it reads by, that everybody opens and each person reads in their own scope. | `/dashboards` | `dashboard` |  |
 | **declared value** | The state an operator declares a component or system should hold, which reconcile compares with what the device reports. |  |  | declared config, desired state, desired value, set the config, config drift, override on value |
 | **degraded** | The health of a system that still works but has lost something it should have. |  |  |  |
-| **dependency proposal** | A connection between two components that discovery found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it. | `/dependency-proposals` |  |  |
 | **detail view** | An entity's own page, a system with its location as context, or a location or component on its own. |  |  | workspace |
 | **downstream** | The thing a relationship points to, such as the system a UCC platform manages. |  |  |  |
 | **endpoint** | A connection to a component over one transport, the API Omniglass reaches it through. | `/endpoints` | `endpoint` | interface |
@@ -40,6 +39,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **outage** | The health of a system that cannot do its job. |  |  |  |
 | **port** | What a cable plugs into on a component, such as port ge2 of a switch or outlet 3 of a power unit, found by its driver in what the device reports and holding every value reported under its name. |  |  |  |
 | **presence** | Whether a reported row, such as an outlet, a port or a record, is still reported (live, missing, ended, never reported or unknown). |  |  |  |
+| **proposed connection** | A connection a switch's own tables say is there, such as a component plugged into one of its ports, pending in Approvals until someone approves or rejects it. |  |  | dependency proposal |
 | **relationship** | How two things in the fleet are joined, such as a UCC platform that manages a system. | `/relationships` |  |  |
 | **root alarm** | An alarm that caused others on the components that depend on its own; it pages for them. |  |  |  |
 | **schedules** | A relationship type where a booking service places one of its calendar records on a system, so the system's bookings land there. Not the schedule catalog, which holds hours. |  |  |  |

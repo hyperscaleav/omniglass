@@ -122,12 +122,17 @@ terms:
         pattern: '(?i)\bshared devices?\b|\bdevice[- ]class\b|\b(?:add|adds|adding)(?: and monitor)? an? device\b|\ba new device\b|\bevery device (?:there|in|at|on)\b'
         origin: "#3789"
         replacement: component (the managed thing; device only means the physical box that answers on the wire)
-  - word: dependency proposal
-    plural: dependency proposals
-    definition: A connection between two components that discovery found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it.
+  - word: proposed connection
+    plural: proposed connections
+    definition: A connection a switch's own tables say is there, such as a component plugged into one of its ports, pending in Approvals until someone approves or rejects it.
     audience: operator
-    collection: dependency-proposals
-    schema: DependencyProposalBody
+    schema: ProposedConnBody
+    retired:
+      # A proposed connection is an item in Approvals, with that list's words.
+      - word: dependency proposal
+        pattern: '(?i)\bdependency[-_ ]proposals?\b'
+        origin: "#4167"
+        replacement: proposed connection (proposed_connection, an item in Approvals; connection_proposal in storage)
   - word: connection
     plural: connections
     definition: A relationship type for one cable or link between two components, such as a power cord from a PDU's outlet or a network link from a switch's port, and what it carries.

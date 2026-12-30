@@ -1011,7 +1011,7 @@ func (s *Server) startInstanceEnd() {
 
 // The switch port discovery pass (#2875, ADR-2875): how often the server
 // reconciles every switch's LLDP neighbor and forwarding tables into its
-// dependency proposals, and the deadline on one pass. The tables are read
+// proposed connections, and the deadline on one pass. The tables are read
 // every few minutes, so a proposal a minute behind its read costs nothing.
 const (
 	discoveryEvery   = time.Minute

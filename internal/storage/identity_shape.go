@@ -205,7 +205,7 @@ var IdentityShapes = map[string]TableIdentity{
 	"connection_claim":                 {Shape: ShapeIDOnly, Reason: "one source that relies on a connection, keyed by the two"},
 	"connection_edge":                  {Shape: ShapeIDOnly, Reason: "one component depending on another for one protocol, worked out from the connections and the host links"},
 	"connection_kind_protocol":         {Shape: ShapeIDOnly, Reason: "one protocol a kind of connection carries, keyed by the two"},
-	"dependency_proposal":              {Shape: ShapeIDOnly, Reason: "an edge a discovery source proposes (#2875), one row per proposed edge shape; addressed by its uuid on :accept and :dismiss, never named"},
+	"connection_proposal":              {Shape: ShapeIDOnly, Reason: "a connection a discovery source proposes (#2875, #4167), keyed by its two ends, port and kind; decided in Approvals, never named"},
 	"credential":                       {Shape: ShapeIDOnly},
 	"oauth_client": {Shape: ShapeIDOnly, Reason: "an MCP client that registered itself (#2048) or is named by its metadata document URL (#2074), addressed by its client id; " +
 		"the name it declared is shown at consent, is not unique and is no key"},
