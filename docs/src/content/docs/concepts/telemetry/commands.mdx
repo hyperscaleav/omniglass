@@ -215,7 +215,8 @@ The issue records; the wire actuates
   `${value}` is the intended value, `${arg.key}` an issue param. A substituted value carrying a
   control character is refused, so an operator's value can never smuggle a second line onto the
   device. The outpost receives a finished instruction, never a template; a binding that cannot
-  render is never sent: the command fails, with the render error in `exec_error`.
+  render is never sent, and the command keeps the render error in `exec_error`. It fails at once,
+  unless it was delivered before and a reading can still decide it.
 - **At-least-once, idempotent.** Each take stamps `dispatched_at`, the first `first_dispatched_at`,
   and counts `delivery_count`. A take whose report never lands is redelivered after 30 s of silence,
   and after ten minutes is no longer delivered. The outpost remembers each command's outcome by id,

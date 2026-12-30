@@ -71,7 +71,7 @@ func TestATerminalRefusalRejectsTheSession(t *testing.T) {
 	})
 }
 
-func udpComponent(t *testing.T, script component, terminal collection.Classifier) func(string) (string, error) {
+func udpComponent(t *testing.T, script component, terminal collection.Classifier) func(string) (collection.DatagramAnswer, error) {
 	t.Helper()
 	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
@@ -101,8 +101,7 @@ func udpComponent(t *testing.T, script component, terminal collection.Classifier
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = c.Close() })
-	return func(line string) (string, error) {
-		ans, err := c.Exchange(t.Context(), line, ack, owedTimeout, 0)
-		return ans.Line, err
+	return func(line string) (collection.DatagramAnswer, error) {
+		return c.Exchange(t.Context(), line, ack, owedTimeout, 0)
 	}
 }

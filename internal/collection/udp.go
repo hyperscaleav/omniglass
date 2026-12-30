@@ -510,7 +510,7 @@ func (c *DatagramConn) Exchange(ctx context.Context, line string, reply *driver.
 	}
 	switch held, holding, success := c.owed.giveUp(line, &ask.held, reply, retries+1, timeout); {
 	case success:
-		return c.settle(line, lineAnswer{line: held}, DatagramAnswer{Line: held, RTT: time.Since(first), Attempts: retries + 1})
+		return c.settle(line, lineAnswer{line: held}, DatagramAnswer{Line: held, RTT: ask.held.Load().at.Sub(first), Attempts: retries + 1})
 	case holding:
 		var err error = &unsureAnswer{target: "udp " + c.cfg.Target, request: line, line: held}
 		if terr := c.cfg.Terminal.classify(held); terr != nil {

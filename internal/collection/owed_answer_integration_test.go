@@ -533,3 +533,18 @@ func TestALineThatAnswersAgainIsOwedAgain(t *testing.T) {
 		}
 	}
 }
+
+// A held answer is timed to when it arrived, not to the end of the wait for
+// another.
+func TestAHeldUDPAnswerIsTimedToItsArrival(t *testing.T) {
+	t.Parallel()
+	send := udpComponent(t, byWord, nil)
+	_, _ = send("LOST")
+	ans, err := send("GET")
+	if err != nil || ans.Line != "OK" {
+		t.Fatalf("a prompt answer = %q, %v", ans.Line, err)
+	}
+	if ans.RTT >= owedTimeout {
+		t.Fatalf("RTT = %s, want the time the answer took", ans.RTT)
+	}
+}

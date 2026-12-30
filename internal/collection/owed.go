@@ -48,6 +48,7 @@ type heldAnswer struct {
 	line    string
 	refused bool
 	owedTo  string
+	at      time.Time
 }
 
 // add records answers owed to a line until the given time.
@@ -140,7 +141,7 @@ func (o *owedAnswers) hold(ask string, held *atomic.Pointer[heldAnswer], reply *
 		o.answered(ask)
 		return false
 	}
-	held.Store(&heldAnswer{line: line, refused: refused, owedTo: owedTo})
+	held.Store(&heldAnswer{line: line, refused: refused, owedTo: owedTo, at: time.Now()})
 	return true
 }
 
