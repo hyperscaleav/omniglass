@@ -140,8 +140,14 @@ describe("a live event row", () => {
     const r = render(() => <EventList binding={events} options={{}} hub={s.hub} />);
     await waitFor(() => expect(s.opened).toHaveLength(1));
     s.push({ events: [event(1, -10)] });
+    await waitFor(() => expect(r.getByTestId("occurrence-row")).toBeTruthy());
+    const open = () => r.getByTestId("occurrence-row").querySelector("button")!;
+    fireEvent.click(open());
+    await waitFor(() => expect(open().getAttribute("aria-expanded")).toBe("true"));
     await waitFor(() => expect(r.getByTestId("occurrence-row").textContent).toContain("loud"), { timeout: 4000 });
     expect(read).toBe(2);
+    // The row being read stays open as its fields arrive.
+    expect(open().getAttribute("aria-expanded")).toBe("true");
   });
 
   // The re-read waiting for the old filter must not stand in for the new one's.
