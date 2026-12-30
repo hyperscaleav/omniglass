@@ -56,6 +56,7 @@ const iso = (secondsAgo: number) => ago(secondsAgo * 1000);
 // reads under the page. Anything else is a route in `over`.
 type World = {
   memberships?: unknown;
+  systems?: unknown[];
   actions?: string[];
   me?: Me;
   view?: FleetView;
@@ -118,7 +119,7 @@ function world(w: World = {}): Table {
     "/standards": { standards: [] },
     "/component-types": { component_types: [] },
     "/transports": { transports: [] },
-    "/systems": { systems: [] },
+    "/systems": { systems: w.systems ?? [] },
     "/auth/status": { setup_complete: true },
     "/auth/me/notifications": { notifications: [], unread: 0 },
     "/views:watch": idleWatch,
@@ -1394,8 +1395,30 @@ describe("a component whose systems could not be read", () => {
     expect(screen.getByTestId("strip-none").textContent).toBe("Hidden from you");
   });
 
-  it("does not show a bare dash for them on Configure", async () => {
-    await mountBlade(undefined, { memberships: fail(500) });
-    expect(screen.getByRole("dialog").textContent).toContain("Could not load its systems: the database is down");
+  // The strip above says the same sentence, so these look at the field's own.
+  const field = () => screen.getByRole("dialog").textContent!.split("Memberships")[1] ?? "";
+  const writable = [{ id: SID, name: "boardroom", actions: ["update"] }];
+
+  it("does not offer to edit them, or say it is in none", async () => {
+    const r = await mountBlade("/web/explore?tab=configure", { memberships: fail(500), systems: writable });
+    const blade = within(screen.getByRole("dialog"));
+    fireEvent.click(blade.getByRole("tab", { name: "Configure" }));
+    fireEvent.click(await blade.findByRole("button", { name: "Edit" }));
+    await r.server.settle();
+    expect(field()).toContain("Could not load its systems");
+    expect(field()).not.toContain("In no system");
   });
+
+  it("does not show a bare dash for them while they are being read", async () => {
+    await mountBlade("/web/explore?tab=configure", { memberships: () => new Promise<never>(() => {}) });
+    const blade = within(screen.getByRole("dialog"));
+    fireEvent.click(blade.getByRole("tab", { name: "Configure" }));
+    await waitFor(() => expect(field()).toMatch(/^Loading…/));
+  });
+
+  it("does not say it has no location when that would come from a system", async () => {
+    await mountPage(undefined, { component: { location_id: undefined, system_count: 1 }, memberships: fail(500) });
+    expect(screen.queryByTestId("location-card")).toBeNull();
+  });
+
 });

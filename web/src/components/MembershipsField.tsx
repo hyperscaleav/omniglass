@@ -34,6 +34,8 @@ import type { BladeEdit } from "../lib/blades";
 // that scope): the memberships still read, and `why` says what to ask for.
 export default function MembershipsField(props: {
   slot: BladeEdit;
+  // Still being read, so the field cannot say what they are.
+  reading?: boolean;
   // Why they could not be read, and how to ask again.
   lost?: unknown;
   onRetry?: () => void;
@@ -100,7 +102,7 @@ export default function MembershipsField(props: {
       when={props.members().length > 0}
       fallback={
         // Not read is not none (#4398).
-        <Show when={props.lost} fallback={<span class="text-faint">{EMPTY_VALUE}</span>}>
+        <Show when={props.lost} fallback={<span class="text-faint">{props.reading ? "Loading…" : EMPTY_VALUE}</span>}>
           <LoadFailed what="its systems" error={props.lost} onRetry={props.onRetry} />
         </Show>
       }
@@ -128,7 +130,7 @@ export default function MembershipsField(props: {
       value={() => props.members().map((m) => m.system).join(", ")}
       children={
         props.slot.editing() ? (
-          <Show when={props.writable()} fallback={read}>
+          <Show when={props.writable() && !props.lost && !props.reading} fallback={read}>
             <div class="flex flex-col gap-2">
               <Show when={chips().length + closed().length > 0} fallback={<span class="text-xs text-muted">In no system.</span>}>
                 <span class="flex flex-wrap items-center gap-1.5">

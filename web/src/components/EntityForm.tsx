@@ -594,6 +594,7 @@ export default function EntityForm(props: {
             <span class={EYEBROW}>Systems</span>
             <MembershipsField
               slot={slot}
+              reading={memberships.isPending}
               lost={memberships.data === undefined ? memberships.error : undefined}
               onRetry={() => void memberships.refetch()}
               members={memberList}

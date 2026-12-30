@@ -377,7 +377,10 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
           <Show when={!systemsLost()} fallback={<LoadFailed what="its systems" error={memberships.error} retrying={memberships.isFetching} onRetry={() => void memberships.refetch()} />}>
             <SystemsStrip systems={stripSystems()} refused={stripRefused()} loading={view.isPending || memberships.isPending} onOpen={(id) => blades.push({ kind: "system", id })} />
           </Show>
-          <LocationCard steps={steps()} locationId={locationId() ?? undefined} provenance={provenance()} path={props.host === "blade"} />
+          {/* With no location of its own it takes a system's: unread is not None. */}
+          <Show when={steps().length > 0 || !systemsLost()}>
+            <LocationCard steps={steps()} locationId={locationId() ?? undefined} provenance={provenance()} path={props.host === "blade"} />
+          </Show>
         </Show>
           <section data-testid="component-card" class="card overflow-hidden border border-base-300 bg-base-200 p-0">
             {/* Health and facts, the header every detail view opens with. What
