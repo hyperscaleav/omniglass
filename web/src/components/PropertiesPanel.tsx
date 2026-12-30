@@ -157,7 +157,8 @@ export default function PropertiesPanel(
       const was = base.get(name);
       if (here.has(name) || !was || all.indexOf(name) !== i) return false;
       const on = overriding[name];
-      if (kept.has(name) || (on && !untouched(was, { on, draft: drafts[name] }))) {
+      const p = seen.get(name)!;
+      if (kept.has(name) || (on && !untouched(saved(p, was), saved(p, { on, draft: drafts[name] ?? was.draft })))) {
         kept.add(name);
         return true;
       }
@@ -165,6 +166,22 @@ export default function PropertiesPanel(
     });
     // Nothing declares or holds it now, so it reads as the owner's own.
     return [...now, ...gone.map((name) => ({ ...seen.get(name)!, from_contract: false, is_set: false, required: false, set_value: undefined, default_value: undefined, source_rule: undefined, source_rule_id: undefined, value_origin: undefined, reconciliation: undefined }))];
+  });
+  // What a Save makes of a row: nothing for one left to inherit (or blank),
+  // else the value as read from the box. Two rows that save alike are the same
+  // (lib/follow_server).
+  const saved = (p: EffectiveProperty, f: { on: boolean; draft: string }) => {
+    if (!f.on || f.draft.trim() === "") return null;
+    try {
+      return parseInput(p.data_type as ValueType, f.draft, p.property_type_name);
+    } catch {
+      return f.draft;
+    }
+  };
+  // What an untouched row shows for the server's read of it.
+  const shown = (p: EffectiveProperty) => ({
+    on: p.required && !hasDefault(p) ? true : p.is_set,
+    draft: p.required && !hasDefault(p) && isReported(p) ? "" : resolvedStr(p),
   });
   // A row the person has touched is one field, its switch and value, and it
   // follows the rule every form save does (lib/follow_server).
@@ -186,7 +203,9 @@ export default function PropertiesPanel(
     for (const p of now) {
       const name = p.property_type_name;
       const was = base.get(name);
-      if (!was || !untouched(was, current(p))) continue;
+      if (!was || !untouched(saved(p, was), saved(p, current(p)))) continue;
+      // Nothing new from the server: the row is left as typed.
+      if (untouched(was, shown(p))) continue;
       base.delete(name);
       seen.delete(name);
       kept.delete(name);
@@ -277,7 +296,7 @@ export default function PropertiesPanel(
       const was = base.get(p.property_type_name);
       if (!was) continue;
       const sent = current(p);
-      if (untouched(was, sent) || (!sent.on && !was.on)) continue;
+      if (untouched(saved(p, was), saved(p, sent))) continue;
       try {
         if (!sent.on || sent.draft.trim() === "") {
           // Inherit: clear a declared value. An unset property is a no-op.

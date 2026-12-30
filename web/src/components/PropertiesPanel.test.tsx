@@ -407,6 +407,22 @@ describe("PropertiesPanel while the properties are read again (#4203)", () => {
     expect(writes(server, "PUT").filter((c) => c.path.includes("display.resolution")).map((c) => c.body)).toEqual([{ value: "1280x720" }]);
   });
 
+  // A box that would save as it was opened is not held: the row shows what is
+  // stored, whatever was typed into it and taken back.
+  it("shows what is stored after a number written another way", async () => {
+    const edit = createEditSlot();
+    const { getByDisplayValue, queryByDisplayValue, server } = await mount(seed, edit);
+    edit.begin();
+    flush();
+    fireEvent.input(getByDisplayValue("210"), { target: { value: "210.0" } });
+    server.set("/components/{name}/properties", { component: "disp-1", properties: seed.map((p) => (p.property_type_name === "mount.height_cm" ? { ...p, set_value: 300, value: 300 } : p)) });
+    await revalidated(ownerPropertiesKeys("component", "disp-1"));
+    await server.settle();
+    expect(queryByDisplayValue("300")).toBeTruthy();
+    await edit.save();
+    expect(writes(server, "PUT")).toEqual([]);
+  });
+
   it("does not set again a contract value typed and put back that someone else cleared", async () => {
     const edit = createEditSlot();
     const { getByDisplayValue, server } = await mount(seed, edit);

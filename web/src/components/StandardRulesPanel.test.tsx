@@ -439,6 +439,19 @@ describe("a standard's rule being edited while the rules are read again (#4239)"
     await waitFor(() => expect(label().value).toBe("Renamed elsewhere"));
   });
 
+  it("shows what is stored after a space typed after the criteria", async () => {
+    const { server, label, reread } = await openEdit();
+    const criteria = () => screen.getByLabelText("Fire criteria for no-picture") as HTMLTextAreaElement;
+    fireEvent.input(criteria(), { target: { value: `${criteria().value} ` } });
+    server.set("/system-event-rules/{namespace}/{name}", { ...rules[0], namespace: "local", slots: [], fire_criteria: { expr: "theirs == 1" } });
+    await reread();
+    await waitFor(() => expect(criteria().value).toBe("theirs == 1"));
+    fireEvent.input(label(), { target: { value: "No picture" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save no-picture" }));
+    await waitFor(() => expect(server.callsTo("PATCH", "/system-event-rules/local/no-picture")).toHaveLength(1));
+    expect(server.callsTo("PATCH", "/system-event-rules/local/no-picture")[0].body).toEqual({ label: "No picture" });
+  });
+
   it("keeps an override and a new rule half typed", async () => {
     const server = await mount({ editing: true });
     open("no-picture");

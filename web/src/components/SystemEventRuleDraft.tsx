@@ -2,6 +2,7 @@ import { Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { RULE_FIELD_LABELS } from "../lib/rule_words";
 import SeverityOptions from "./SeverityOptions";
+import { changedKeys, type Units } from "../lib/follow_server";
 import { isDuration } from "../lib/rule_bindings";
 import type { StandardRuleSpec } from "../lib/standard_rules";
 import type { SystemEventRuleBody } from "../api/api.gen";
@@ -45,6 +46,27 @@ const sustainOf = (v: string): string | null => {
   if (t === "" || t === "0") return "0s";
   return isDuration(t) ? t : null;
 };
+
+// How a save makes the draft's fields (lib/follow_server). The two criteria are
+// one field to a read and a save.
+const trimmed = (k: keyof RuleDraft) => ({ keys: [k], sent: (d: RuleDraft) => d[k].trim() });
+const sustained = (k: "fireSustain" | "clearSustain") => ({ keys: [k], sent: (d: RuleDraft) => sustainOf(d[k]) ?? d[k] });
+export const DRAFT_UNITS: Units<RuleDraft> = [
+  { keys: ["fire", "clear"], sent: (d) => [d.fire.trim(), d.clear.trim()] },
+  trimmed("label"), trimmed("description"), trimmed("message"),
+  sustained("fireSustain"), sustained("clearSustain"),
+];
+
+// The write's name for each of the draft's fields.
+const WIRE: Record<keyof RuleDraft, keyof StandardRuleSpec> = {
+  label: "label", description: "description", message: "message", severity: "severity",
+  fire: "fire_criteria", clear: "clear_criteria", fireSustain: "fire_sustain", clearSustain: "clear_sustain",
+};
+
+// changedSpec is the part of a checked draft a save sends.
+export function changedSpec(base: RuleDraft, d: RuleDraft, spec: StandardRuleSpec): Partial<StandardRuleSpec> {
+  return Object.fromEntries(changedKeys(base, d, DRAFT_UNITS).map((k) => [WIRE[k], spec[WIRE[k]]]));
+}
 
 // specOf checks a draft and turns it into the body: a refusal reads as one
 // sentence, before any write.

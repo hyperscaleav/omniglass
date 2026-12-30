@@ -1,4 +1,4 @@
-import { changedWith } from "./follow_server";
+import { changedKeys, untouched, type Units } from "./follow_server";
 import { api } from "../api/client";
 import type { CatalogNameRef } from "./catalog_key";
 import type { CreateEventRuleInputBody, CriteriaBody, CriteriaInput, EventRuleBody, EventRuleStateOutputBody, RuleFiringBody, RuleOpenAlarmBody, RuleStreakBody, UpdateEventRuleInputBody } from "../api/api.gen";
@@ -457,45 +457,64 @@ export function createBody(d: RuleDraft, dataType?: string): CreateEventRule {
   return body;
 }
 
-const sameSustain = (a: string, b: string) => sustainWords(sustainOut(a)) === sustainWords(sustainOut(b));
+const sustainSent = (s: string) => sustainWords(sustainOut(s));
 
-// What a rule reads and both its criteria, as a write states them.
-export const CRITERIA_TOGETHER = ["sample_key", "fire", "clear"] as const;
+// What a rule reads and both its criteria, as a write states them, and the
+// draft's fields that make them: one field to a read and a save.
+const CRITERIA_FIELDS: (keyof RuleDraft)[] = [
+  "sampleKey", "lane", "instance",
+  "fireOp", "fireValue", "fireExpr", "fireKept", "fireBroken",
+  "clearMode", "clearOp", "clearValue", "clearExpr", "clearKept", "clearBroken",
+];
 const judged = (d: RuleDraft, dataType?: string) => ({
   sample_key: d.sampleKey,
   fire: fireOut(d, dataType),
   clear: d.clearMode === "custom" ? clearOut(d, dataType) : null,
 });
 
+// ruleUnits is how a save makes the draft's fields (lib/follow_server).
+export const ruleUnits = (dataType?: string): Units<RuleDraft> => [
+  { keys: CRITERIA_FIELDS, sent: (d) => judged(d, dataType) },
+  { keys: ["name"], sent: (d) => d.name.trim() },
+  { keys: ["label"], sent: (d) => d.label.trim() },
+  { keys: ["description"], sent: (d) => d.description.trim() },
+  { keys: ["message"], sent: (d) => d.message.trim() },
+  { keys: ["fireSustain"], sent: (d) => sustainSent(d.fireSustain) },
+  { keys: ["clearSustain"], sent: (d) => sustainSent(d.clearSustain) },
+  // Where the preview looks is never saved.
+  { keys: ["previewAt"], sent: () => null },
+];
+
 // changedBody: the PATCH an edit sends, carrying only the fields that differ
 // from their base (lib/follow_server); absent is unchanged on the server.
 // Restating an unchanged field is not harmless: the server evaluates what it is
-// sent. A save names what the rule reads and its criteria in together
-// (CRITERIA_TOGETHER), so it sends them all when one differs; a preview does
-// not, since a criterion it sends stands in place of each owner's override.
-// Choosing "the opposite" says so with clear_negates, since an absent
-// clear_criteria changes nothing.
-export function changedBody(d: RuleDraft, base: RuleDraft, dataType?: string, together: typeof CRITERIA_TOGETHER | readonly [] = []): UpdateEventRule {
+// sent. A save sends what the rule reads and its criteria together when one
+// differs; a preview sends only the side that does, since a criterion it sends
+// stands in place of each owner's override. Choosing "the opposite" says so
+// with clear_negates, since an absent clear_criteria changes nothing.
+export function changedBody(d: RuleDraft, base: RuleDraft, dataType?: string, how: "save" | "preview" = "preview"): UpdateEventRule {
+  const changed = new Set(changedKeys(base, d, ruleUnits(dataType)));
   const body: UpdateEventRule = {};
-  if (d.label.trim() !== base.label.trim()) body.label = d.label.trim();
-  if (d.description.trim() !== base.description.trim()) body.description = d.description.trim();
-  if (d.message.trim() !== base.message.trim()) body.message = d.message.trim();
+  if (changed.has("label")) body.label = d.label.trim();
+  if (changed.has("description")) body.description = d.description.trim();
+  if (changed.has("message")) body.message = d.message.trim();
   const now = judged(d, dataType);
-  const reads = changedWith(judged(base, dataType), now, together);
-  if (reads.sample_key !== undefined) body.sample_key = now.sample_key;
+  const was = judged(base, dataType);
+  const rides = (k: keyof typeof now) => (how === "save" ? changed.has("sampleKey") : !untouched(was[k], now[k]));
+  if (rides("sample_key")) body.sample_key = now.sample_key;
   // A side whose stored criteria do not compile always rides.
-  if (reads.fire !== undefined || d.fireBroken) body.fire_criteria = now.fire;
-  if (reads.clear !== undefined || (d.clearBroken && now.clear)) {
+  if (rides("fire") || d.fireBroken) body.fire_criteria = now.fire;
+  if (rides("clear") || (d.clearBroken && now.clear)) {
     if (now.clear) body.clear_criteria = now.clear;
     // Also when the base had no clear: see the test of a grouped save.
     else body.clear_negates = true;
   }
-  if (!sameSustain(d.fireSustain, base.fireSustain)) body.fire_sustain = sustainOut(d.fireSustain);
-  if (!sameSustain(d.clearSustain, base.clearSustain)) body.clear_sustain = sustainOut(d.clearSustain);
-  if (d.severity !== base.severity) body.severity = d.severity;
-  if (d.fireEventType !== base.fireEventType) body.fire_event_type = d.fireEventType;
-  if (d.clearEventType !== base.clearEventType) body.clear_event_type = d.clearEventType;
-  if (d.enabled !== base.enabled) body.enabled = d.enabled;
+  if (changed.has("fireSustain")) body.fire_sustain = sustainOut(d.fireSustain);
+  if (changed.has("clearSustain")) body.clear_sustain = sustainOut(d.clearSustain);
+  if (changed.has("severity")) body.severity = d.severity;
+  if (changed.has("fireEventType")) body.fire_event_type = d.fireEventType;
+  if (changed.has("clearEventType")) body.clear_event_type = d.clearEventType;
+  if (changed.has("enabled")) body.enabled = d.enabled;
   return body;
 }
 

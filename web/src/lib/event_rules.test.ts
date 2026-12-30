@@ -16,7 +16,6 @@ import {
   sustainWords,
   updateBody,
   changedBody,
-  CRITERIA_TOGETHER,
   updateEventRule,
   lowerShort,
   previewBody,
@@ -258,7 +257,7 @@ describe("the bodies a draft sends", () => {
   it("a grouped save says the rule clears on the opposite, as the form shows it", () => {
     const d = draftFromRule(hot);
     expect(d.clearMode).not.toBe("custom");
-    expect(changedBody({ ...d, fireValue: "45" }, d, undefined, CRITERIA_TOGETHER)).toEqual({
+    expect(changedBody({ ...d, fireValue: "45" }, d, undefined, "save")).toEqual({
       sample_key: "temperature-c",
       fire_criteria: { op: "gt", value: 45 },
       clear_negates: true,

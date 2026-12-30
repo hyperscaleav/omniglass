@@ -86,7 +86,7 @@ import {
   opLabel,
   previewBody,
   readValue,
-  changedBody, CRITERIA_TOGETHER,
+  changedBody, ruleUnits,
   toBuilder,
   toExpression,
   updateEventRule,
@@ -172,12 +172,6 @@ type ApplyTo = "component" | "product" | "none";
 
 const LIST_POLL_MS = 10_000;
 const DETAIL_POLL_MS = 5_000;
-
-const CRITERIA_FIELDS: (keyof RuleDraft)[] = [
-  "sampleKey", "lane", "instance",
-  "fireOp", "fireValue", "fireExpr", "fireKept", "fireBroken",
-  "clearMode", "clearOp", "clearValue", "clearExpr", "clearKept", "clearBroken",
-];
 
 function originBadge(official: boolean): JSX.Element {
   return official
@@ -934,9 +928,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   const form = followServer({
     row: () => p.rule,
     fieldsOf: (r): RuleDraft => ({ ...draftFromRule(r), previewAt: null }),
-    // What the rule watches is one field: an operator, value or expression read
-    // alone would change or hide the one typed beside it.
-    together: CRITERIA_FIELDS,
+    units: () => ruleUnits(dataType()),
     draft: () => ({ ...d, previewAt: null }),
     load,
   });
@@ -1126,8 +1118,8 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
       // The fields as this save took them; what is typed from here on is not in it.
       const sent: RuleDraft = { ...d, previewAt: null };
       const to = sent.name.trim();
-      const body = changedBody(sent, base, dataType(), CRITERIA_TOGETHER);
-      const inPatch = changedKeys(base, sent, CRITERIA_FIELDS).filter((k) => k !== "name");
+      const body = changedBody(sent, base, dataType(), "save");
+      const inPatch = changedKeys(base, sent, ruleUnits(dataType())).filter((k) => k !== "name");
       // The writes go to the rule's name as it is now: someone else may have
       // renamed it.
       let saved = p.rule!;

@@ -1,4 +1,4 @@
-import { changedWith, followServer } from "../lib/follow_server";
+import { followServer } from "../lib/follow_server";
 import { For, Show, createEffect, createMemo, createSignal, useContext } from "solid-js";
 import { hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
@@ -24,7 +24,7 @@ import { systemsQuery } from "../lib/systems";
 import { entityLabel } from "../lib/entities";
 import { useMe, can, canFleet } from "../lib/auth";
 import { effectiveQuery } from "../lib/rule_bindings";
-import { ErrorLine, RuleDraftFields, draftOf, specOf, type RuleDraft } from "./SystemEventRuleDraft";
+import { DRAFT_UNITS, ErrorLine, RuleDraftFields, changedSpec, draftOf, specOf, type RuleDraft } from "./SystemEventRuleDraft";
 import { BladeEditContext } from "../lib/blades";
 import { describeError } from "../lib/format";
 
@@ -54,7 +54,7 @@ function RuleEditForm(p: { std: { namespace: string; id: string }; rule: Standar
   const form = followServer({
     row: () => catalog.data,
     fieldsOf: draftOf,
-    together: ["fire", "clear"],
+    units: () => DRAFT_UNITS,
     draft: () => draft() ?? undefined,
     load: setDraft,
   });
@@ -66,8 +66,7 @@ function RuleEditForm(p: { std: { namespace: string; id: string }; rule: Standar
     if (!d || !c) return;
     const spec = specOf(d);
     if (typeof spec === "string") { setErr(spec); return; }
-    // The stored fields as a write states them, so both sides read alike.
-    const changed = changedWith(specOf(c) as typeof spec, spec, ["fire_criteria", "clear_criteria"]);
+    const changed = changedSpec(c, d, spec);
     setBusy(true);
     setErr(null);
     try {

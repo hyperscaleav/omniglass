@@ -1382,6 +1382,48 @@ describe("an event rule's edit drawer while the rules are read again (#4239)", (
     });
   }
 
+  const custom = () => screen.getByLabelText("Clears") as HTMLSelectElement;
+  const fire = () => screen.getByLabelText("Write the fire criteria as an expression");
+  // What a person can type and take back, leaving a box unlike what it was
+  // while a save would send nothing for it.
+  const putBack: [string, () => unknown][] = [
+    ["a clear of my own chosen, typed and left", () => {
+      fireEvent.change(custom(), { target: { value: "custom" } });
+      fireEvent.input(screen.getByLabelText("Clear value"), { target: { value: "85" } });
+      fireEvent.change(custom(), { target: { value: "opposite" } });
+    }],
+    ["90.00 typed over 90", () => fireEvent.input(screen.getByDisplayValue("90"), { target: { value: "90.00" } })],
+    ["the expression switched on, a space typed, and off", async () => {
+      fireEvent.click(fire());
+      const area = await firesWhen();
+      const was = expressionText(area);
+      typeExpression(area, `${was} `);
+      fireEvent.click(fire());
+    }],
+    ["a space typed after the label", () => fireEvent.input(screen.getByLabelText("Message"), { target: { value: " " } })],
+  ];
+  for (const [name, type] of putBack) {
+    it(`shows what is stored after ${name}`, async () => {
+      const ninety: EventRule = { ...hot, fire_criteria: { expr: "value > 90.0" }, clear_criteria: undefined };
+      const writes: Write[] = [];
+      extra = { "PATCH /event-rules/{namespace}/{name}": record(writes, () => ninety) };
+      const { server } = await mount(admin, [reach, ninety, stale]);
+      fireEvent.click(screen.getByText("Too hot"));
+      fireEvent.click(within(await blade()).getByText("Edit"));
+      await waitFor(() => screen.getByText("Save rule"));
+      await type();
+      server.set("/event-rules", { event_rules: [reach, { ...ninety, fire_criteria: { expr: "value > 50.0" }, message: "theirs" }, stale] });
+      await revalidated(EVENT_RULES_KEY);
+      await server.settle();
+      expect(screen.getByDisplayValue("50")).toBeTruthy();
+      expect((screen.getByLabelText("Message") as HTMLInputElement).value).toBe("theirs");
+      fireEvent.input(screen.getByLabelText("Label"), { target: { value: "Mine" } });
+      fireEvent.click(screen.getByText("Save rule").closest("button")!);
+      await waitFor(() => expect(writes).toHaveLength(1));
+      expect(writes[0].body).toEqual({ label: "Mine" });
+    });
+  }
+
   it("says the rule was deleted when someone else deletes it while it is edited", async () => {
     const { server } = await openEdit();
     fireEvent.input(label(), { target: { value: "Still watching" } });

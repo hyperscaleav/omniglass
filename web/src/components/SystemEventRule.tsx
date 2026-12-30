@@ -1,6 +1,6 @@
 import RuleSeverity from "./RuleSeverity";
 import { hasChanges } from "../lib/changes";
-import { changedKeys, changedWith, followServer } from "../lib/follow_server";
+import { changedKeys, followServer, type Units } from "../lib/follow_server";
 import { RULE_FIELD_LABELS } from "../lib/rule_words";
 import SeverityOptions from "./SeverityOptions";
 import { For, Show, createMemo, createSignal, untrack, useContext } from "solid-js";
@@ -19,7 +19,7 @@ import SeverityBadge from "./SeverityBadge";
 import Tooltip from "./ui/Tooltip";
 import RuleBindings, { invalidateRuleReads } from "./RuleBindings";
 import { Ban, Pencil, Plus, RotateCcw, Save } from "./icons";
-import { ErrorLine, draftOf, specOf, type RuleDraft } from "./SystemEventRuleDraft";
+import { DRAFT_UNITS, ErrorLine, changedSpec, draftOf, specOf, type RuleDraft } from "./SystemEventRuleDraft";
 import { entityLabel } from "../lib/entities";
 import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
@@ -411,8 +411,8 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
     explains: [...(r?.explains ?? [])].sort(),
   });
   type Fields = ReturnType<typeof fieldsOf>;
-  // The two criteria are one field to a read and a save (lib/follow_server).
-  const TOGETHER: (keyof Fields)[] = ["fire", "clear"];
+  // The draft's own units, and the fields this form adds to it.
+  const UNITS: Units<Fields> = [...(DRAFT_UNITS as Units<Fields>), { keys: ["name"], sent: (f) => f.name.trim() }];
   const first = untrack(() => fieldsOf(p.rule));
   const [name, setName] = createSignal(first.name);
   const [draft, setDraft] = createSignal<RuleDraft>(draftOf(untrack(() => p.rule)));
@@ -423,7 +423,7 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
   const form = followServer({
     row: () => p.rule,
     fieldsOf,
-    together: TOGETHER,
+    units: () => UNITS,
     draft: held,
     load: ({ name, fireType, clearType, explains, ...rule }) => {
       setName(name);
@@ -452,9 +452,6 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
     busy,
   });
 
-  // A base's fields as a write states them.
-  const wireOf = (f: Fields) => ({ ...(specOf(f) as object), fire_event_type: f.fireType, clear_event_type: f.clearType, explains: f.explains }) as Partial<Record<string, unknown>>;
-
   async function submit() {
     // The fields as this save took them; what is typed from here on is not in it.
     const sent = held();
@@ -473,8 +470,12 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
         return;
       }
       const base = form.base!;
-      const changed = changedWith(wireOf(base), spec, ["fire_criteria", "clear_criteria"]);
-      const inPatch = changedKeys(base, sent, TOGETHER).filter((k) => k !== "name");
+      const changed: Partial<typeof spec> = changedSpec(base, sent, written);
+      const differs = new Set(changedKeys(base, sent, UNITS));
+      if (differs.has("fireType")) changed.fire_event_type = spec.fire_event_type;
+      if (differs.has("clearType")) changed.clear_event_type = spec.clear_event_type;
+      if (differs.has("explains")) changed.explains = spec.explains;
+      const inPatch = [...differs].filter((k) => k !== "name");
       // The writes go to the rule's name as it is now: someone else may have
       // renamed it.
       let saved = p.rule!;

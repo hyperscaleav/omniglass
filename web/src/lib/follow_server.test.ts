@@ -1,27 +1,27 @@
 import { describe, it, expect } from "vitest";
 import { createSignal, flush } from "solid-js";
 import { renderRoot } from "../testing/render";
-import { changedKeys, changedWith, followServer, landedFields, readFields } from "./follow_server";
+import { changedKeys, followServer, landedFields, readFields, type Units } from "./follow_server";
 
 type F = { a: string; b: string };
 const start: F = { a: "a0", b: "b0" };
 
 // A form and the server it saves to. A save sends the fields that differ from
 // their base; its answer lands, is refused, or is lost after the server took it.
-function world(together: readonly (keyof F)[] = []) {
+function world(units: Units<F> = []) {
   let base = start, draft = start, server = start;
   const sent: Partial<F>[] = [];
   return {
     type: (k: keyof F, v: string) => void (draft = { ...draft, [k]: v }),
     other: (k: keyof F, v: string) => void (server = { ...server, [k]: v }),
-    read: () => void ({ base, draft } = readFields(base, draft, server, together)),
+    read: () => void ({ base, draft } = readFields(base, draft, server, units)),
     save: (answer: "landed" | "refused" | "lost" = "landed", during: () => void = () => {}) => {
       const at = draft;
-      const body = changedWith(base, at, together);
+      const body = Object.fromEntries(changedKeys(base, at, units).map((k) => [k, at[k]])) as Partial<F>;
       sent.push(body);
       during();
       if (answer !== "refused") server = { ...server, ...body };
-      if (answer === "landed") base = landedFields(base, at, changedKeys(base, at, together));
+      if (answer === "landed") base = landedFields(base, at, changedKeys(base, at, units));
     },
     sent,
     draft: () => draft,
@@ -66,7 +66,7 @@ const grouped: typeof table = [
 describe("the rule for fields that are one to the person", () => {
   for (const [name, run, sends, shows, stored] of grouped) {
     it(name, () => {
-      const w = world(["a", "b"]);
+      const w = world([{ keys: ["a", "b"], sent: (f) => [f.a, f.b] }]);
       run(w);
       expect(w.sent).toEqual(sends);
       expect(w.draft()).toEqual(shows);
@@ -87,10 +87,20 @@ describe("the rule a form save follows", () => {
   }
 });
 
+it("counts a box that would save as its base does as untouched", () => {
+  const units: Units<F> = [{ keys: ["a"], sent: (f) => f.a.trim() }];
+  const typed = { a: "a0 ", b: "b0" };
+  expect(changedKeys(start, typed, units)).toEqual([]);
+  expect(readFields(start, typed, { a: "them", b: "b0" }, units).draft.a).toBe("them");
+  // Nothing new from the server: the box is left as typed.
+  expect(readFields(start, typed, start, units).draft.a).toBe("a0 ");
+});
+
 it("reads keys that are one field to the person together", () => {
+  const pair: Units<F> = [{ keys: ["a", "b"], sent: (f) => [f.a, f.b] }];
   const server = { a: "them", b: "them" };
-  expect(readFields(start, { a: "me", b: "b0" }, server, ["a", "b"])).toEqual({ base: start, draft: { a: "me", b: "b0" } });
-  expect(readFields(start, start, server, ["a", "b"])).toEqual({ base: server, draft: server });
+  expect(readFields(start, { a: "me", b: "b0" }, server, pair)).toEqual({ base: start, draft: { a: "me", b: "b0" } });
+  expect(readFields(start, start, server, pair)).toEqual({ base: server, draft: server });
 });
 
 describe("followServer", () => {

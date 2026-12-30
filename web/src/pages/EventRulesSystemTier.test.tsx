@@ -410,6 +410,19 @@ describe("a system event rule's edit drawer while the rules are read again (#423
     expect(criteria().value).toBe("typed while saving");
   });
 
+  it("shows what is stored after a space typed after the criteria", async () => {
+    await openEdit();
+    const criteria = () => screen.getByPlaceholderText('slot.display["power-state"] == "on"') as HTMLTextAreaElement;
+    fireEvent.input(criteria(), { target: { value: `${criteria().value}\n ` } });
+    await reread(rule({ fire_criteria: { expr: "theirs == 1" } }));
+    expect(criteria().value).toBe("theirs == 1");
+    fireEvent.input(label(), { target: { value: "Blank screen" } });
+    calls = [];
+    fireEvent.click(screen.getByText("Save rule").closest("button")!);
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
+    expect(calls.find((c) => c.method === "PATCH")!.body).toEqual({ label: "Blank screen" });
+  });
+
   it("saves to the new name after someone else renames the rule", async () => {
     await openEdit();
     fireEvent.input(label(), { target: { value: "Blank screen" } });
