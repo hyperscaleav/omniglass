@@ -154,9 +154,13 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
   // The ad hoc slot open for editing (one at a time). Leaving edit mode closes
   // it, so it does not resurrect on the next pencil press.
   const [editingSlot, setEditingSlot] = createSignal<string | null>(null);
-  createEffect(() => props.canUpdate, (can) => { if (!can) setEditingSlot(null); });
   // Why a save found its slot gone; the row that would have said it is gone too.
   const [gone, setGone] = createSignal<string | null>(null);
+  createEffect(() => props.canUpdate, (can) => {
+    if (can) return;
+    setEditingSlot(null);
+    setGone(null);
+  });
 
   // Per-slot write state: the picked component, and the server's last refusal.
   const [picked, setPicked] = createStore<Record<string, string>>({});

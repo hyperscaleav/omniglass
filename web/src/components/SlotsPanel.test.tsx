@@ -1,3 +1,5 @@
+import { staffingLabel } from "../lib/system_slots";
+import { createSignal } from "solid-js";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, waitFor, within } from "../testing/render";
 import SlotsPanel from "./SlotsPanel";
@@ -385,6 +387,53 @@ describe("SlotsPanel", () => {
       expect(queryByText("hdmi2")).toBeTruthy();
       fireEvent.click(getByLabelText("Edit spare-panel"));
       expect((getByLabelText("Capacity for spare-panel") as HTMLInputElement).value).toBe("");
+    });
+
+    // An override can be the same number as the declaration. The flag says it is
+    // there, not the two values differing.
+    it("keeps a quorum override equal to the declared value when the re-read after a save fails", async () => {
+      let reads = 0;
+      const own: EffectiveSlot = { ...slots[2], quorum: 2, quorum_default: 2, quorum_overridden: true };
+      const { getByLabelText, queryByLabelText, getByText } = await mount({
+        rows: [own],
+        health: { ...health, slots: [] } as FleetHealth,
+        routes: {
+          "/systems/{name}/slots": () => (++reads === 1 ? { system: "boardroom", slots: [own] } : reply({ status: 500, detail: "down" }, 500)),
+          "PATCH /systems/{name}/slots/{slot}": { ...own, quorum: 3 },
+        },
+      });
+      expect(getByText(staffingLabel({ quorum: 2, assigned: own.assigned }))).toBeTruthy();
+      fireEvent.click(getByLabelText("Edit spare-panel"));
+      fireEvent.input(getByLabelText("Quorum for spare-panel"), { target: { value: "3" } });
+      fireEvent.click(getByLabelText("Save spare-panel"));
+      await waitFor(() => expect(queryByLabelText("Save spare-panel")).toBeNull());
+      expect(getByText(staffingLabel({ quorum: 2, assigned: own.assigned }))).toBeTruthy();
+    });
+
+    // With the slot gone there may be no pencil left to clear the reason with.
+    it("drops the not-found reason when edit mode ends", async () => {
+      let reads = 0;
+      const [can, setCan] = createSignal(true);
+      const server = serve({
+        "/auth/me": owner,
+        "/systems/{name}/slots": () => ({ system: "boardroom", slots: ++reads === 1 ? [slots[2]] : [] }),
+        "PATCH /systems/{name}/slots/{slot}": () => reply({ status: 404, detail: "slot not found" }, 404),
+        "/components": { components },
+        "/systems": { systems: [system] },
+        "/component-types": { component_types: [] },
+        "/products": { products: [] },
+        "/standards": { standards: [] },
+        "/systems/{name}/relationships": { system: "boardroom", relationships: [] },
+        "/systems/{name}/health": health,
+      });
+      const r = render(() => <SlotsPanel system="boardroom" canUpdate={can()} />);
+      await server.settle();
+      fireEvent.click(r.getByLabelText("Edit spare-panel"));
+      fireEvent.input(r.getByLabelText("Name for spare-panel"), { target: { value: "Back" } });
+      fireEvent.click(r.getByLabelText("Save spare-panel"));
+      await waitFor(() => expect(r.queryByText("slot not found")).toBeTruthy());
+      setCan(false);
+      await waitFor(() => expect(r.queryByText("slot not found")).toBeNull());
     });
 
     it("withdraws an ad hoc slot after confirmation with a DELETE", async () => {

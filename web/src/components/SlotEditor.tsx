@@ -221,7 +221,7 @@ function landSlot(owner: SlotOwner, written: DeclaredSlot): void {
       // write the declared expected input over an override. It leaves out a
       // capacity that was cleared, so that one is assigned even when absent.
       const { label, capacity, position_labels, holds, accepted_standards, accepted_types, pinned_products } = written;
-      const quorum = r.quorum === r.quorum_default ? written.quorum : r.quorum;
+      const quorum = r.quorum_overridden ? r.quorum : written.quorum;
       return { ...r, label, capacity, position_labels, holds, accepted_standards, accepted_types, pinned_products, quorum, quorum_default: written.quorum };
     }),
   );
