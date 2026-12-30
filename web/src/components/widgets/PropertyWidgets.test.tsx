@@ -16,6 +16,12 @@ const history = () =>
     metric: undefined,
     property: [{ entity: AMP, key: "input", instance: "", carried_in: "hdmi1", points: [{ ts: at(-200), value: "usbc" }] }],
   });
+// What an element shows on screen: its text without the words kept for a screen reader.
+const shown = (el: Element) => {
+  const copy = el.cloneNode(true) as Element;
+  copy.querySelectorAll(".sr-only").forEach((n) => n.remove());
+  return copy.textContent;
+};
 const change = (entity: string, value: string) => ({ property: [{ entity, key: "input", instance: "", ts: at(1), value }] });
 
 describe("PropertyTimeline", () => {
@@ -54,16 +60,40 @@ describe("PropertyTimeline", () => {
 });
 
 describe("PropertyDistribution", () => {
-  it("names each value's share of the time and the times it took it, per entity", async () => {
+  it("shows only each value and its share under the bar, per entity", async () => {
     const s = widgetServer(history);
     const r = render(() => <PropertyDistribution binding={binding} options={{}} hub={s.hub} />);
     await waitFor(() => expect(r.getAllByTestId("property-row")).toHaveLength(2));
     const values = within(r.getAllByTestId("property-row")[0]).getAllByTestId("share-entry");
-    expect(values.map((v) => v.textContent)).toEqual(["hdmi167%1 timelast 3m ago", "usbc33%1 timenow"]);
+    expect(values.map(shown)).toEqual(["hdmi167%", "usbc33%"]);
     // One stacked bar for the row, not a bar for each value.
     expect(r.getAllByTestId("property-row")[0].querySelectorAll("[data-segment]")).toHaveLength(2);
     expect(r.getAllByTestId("property-row")[0].querySelectorAll(".og-statestrip")).toHaveLength(1);
     expect(r.getAllByTestId("property-row")[1].textContent).toContain("No values");
+  });
+
+  it("says how many times and when on the value's hover, to the keyboard and a screen reader", async () => {
+    const s = widgetServer(history);
+    const r = render(() => <PropertyDistribution binding={binding} options={{}} hub={s.hub} />);
+    await waitFor(() => expect(r.getAllByTestId("property-row")).toHaveLength(2));
+    const [first] = within(r.getAllByTestId("property-row")[0]).getAllByTestId("share-entry");
+    expect(first.querySelector(".sr-only")!.textContent).toBe(", 1 time, last 3m ago");
+    const trigger = first.querySelector<HTMLElement>("[tabindex='0']")!;
+    trigger.focus();
+    await waitFor(() => expect(screen.getByRole("tooltip").textContent).toBe("1 time, last 3m ago"));
+  });
+
+  it("counts the values under 1% behind a short mark, their words on its hover", async () => {
+    const brief = () =>
+      result({
+        metric: undefined,
+        property: [{ entity: AMP, key: "input", instance: "", carried_in: "hdmi1", points: [{ ts: at(-200), value: "usbc" }, { ts: at(-199), value: "hdmi1" }] }],
+      });
+    const s = widgetServer(brief);
+    const r = render(() => <PropertyDistribution binding={binding} options={{}} hub={s.hub} />);
+    const small = await waitFor(() => r.getByTestId("share-small"));
+    expect(shown(small)).toBe("+1");
+    expect(small.textContent).toContain("1 more under 1%: usbc: 1 time, last 3m ago");
   });
 });
 
@@ -118,6 +148,11 @@ describe("a property row", () => {
     const s = widgetServer(history, facts);
     const r = render(() => <PropertyTimeline binding={binding} options={{}} hub={s.hub} />);
     await waitFor(() => expect(r.getAllByTestId("property-row")[0].textContent).toContain("seen 1m ago"));
+    const seen = within(r.getAllByTestId("property-row")[0]).getByTestId("property-seen");
+    expect(shown(seen)).toBe("1m");
+    expect(seen.querySelector("svg")).toBeTruthy();
+    seen.querySelector<HTMLElement>("[tabindex='0']")!.focus();
+    await waitFor(() => expect(screen.getByRole("tooltip").textContent).toBe("seen 1m ago"));
     fireEvent.keyDown(within(r.getAllByTestId("property-row")[0]).getByRole("button", { name: /Actions for amp/ }), { key: "Enter" });
     const source = await screen.findByTestId("menu-source");
     expect(screen.getByTestId("menu-history")).toBeTruthy();

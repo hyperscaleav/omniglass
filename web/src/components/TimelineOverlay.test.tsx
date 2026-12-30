@@ -146,8 +146,9 @@ describe("TimelineOverlay", () => {
     const [reach, power] = screen.getAllByTestId("timeline-property-row");
     await waitFor(() => expect(fills(power)).toEqual(["var(--og-up)", "var(--og-unknown)", "var(--og-up)"]));
     // power: on is teal, off is grey.
-    // endpoint-reachable declares nothing: down sorts before up.
-    expect(fills(reach)).toEqual(["rgb(122, 95, 224)", "var(--og-up)", "rgb(122, 95, 224)"]);
+    // endpoint-reachable declares nothing: down takes the first colour, and up
+    // is green wherever it is read.
+    expect(fills(reach)).toEqual(["var(--og-healthy)", "var(--og-up)", "var(--og-healthy)"]);
   });
 
   it("names the managing component an event came through where the event opens, linked to it (#3739)", async () => {

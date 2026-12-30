@@ -506,9 +506,9 @@ describe("TelemetryTab", () => {
     expect(steady.querySelector(`.${CSS.escape(STEADY_TONE.split(" ")[0])}`)).not.toBeNull();
     const ge2 = within(screen.getByTestId("item-row-link-state-ge2")).getByTestId("trend-strip");
     expect(ge2.dataset.changes).toBe("1");
-    // The catalog declares down first: down is the first colour, up the second.
+    // The catalog declares down first, so down is the first colour; up is always green.
     const tones = [...ge2.querySelectorAll(".og-statestrip > div > div > div")].map((d) => d.className);
-    expect(tones).toEqual([stateTone(1), stateTone(0)]);
+    expect(tones).toEqual(["bg-healthy", stateTone(0)]);
   });
 
   it("shares one cursor: a hairline in every row, the readout only on the focused row, its time in the Trend header", async () => {
@@ -545,7 +545,7 @@ describe("TelemetryTab", () => {
     const share = within(screen.getByTestId("key-row-link-state")).getByTestId("trend-box");
     share.focus();
     fireEvent.keyDown(share, { key: "End" });
-    await waitFor(() => expect(screen.getByTestId("trend-readout").textContent).toMatch(/^down 1, up 1 of 3 ports at /));
+    await waitFor(() => expect(screen.getByTestId("trend-readout").textContent).toMatch(/^up 1, down 1 of 3 ports at /));
   });
 
   it("leaves the Trend column out for a viewer without view:read, whose trends the views read would refuse", async () => {

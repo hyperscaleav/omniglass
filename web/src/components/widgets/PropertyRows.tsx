@@ -7,10 +7,11 @@ import { useNavigate } from "../../lib/base";
 
 import KeyedFor from "../KeyedFor";
 import { rowMenuGroups } from "../TelemetryTab";
-import { MoreHorizontal } from "../icons";
+import { Clock, MoreHorizontal } from "../icons";
 import Menu from "../ui/Menu";
+import Tooltip from "../ui/Tooltip";
 import { canFleet, useMe } from "../../lib/auth";
-import { rel } from "../../lib/format";
+import { ageShort, rel } from "../../lib/format";
 import type { PropertyRow } from "../../lib/property_series";
 import { useRead } from "../../lib/read";
 import { alarmOnThisHref } from "../../lib/rule_form";
@@ -101,9 +102,19 @@ function Group(props: {
 
 function Seen(props: { facts?: ValueFacts; row: PropertyRow; now: number }): JSX.Element {
   const at = () => factsFor(props.facts, props.row.key, props.row.instance).seen;
+  const now = () => Math.max(props.now, Date.parse(at()!));
+  const words = () => `seen ${rel(at()!, now())}`;
   return (
     <span data-testid="property-seen" class="whitespace-nowrap text-right text-[11px] tabular-nums text-faint">
-      <Show when={at()}>seen {rel(at()!, Math.max(props.now, Date.parse(at()!)))}</Show>
+      <Show when={at()}>
+        <Tooltip as="span" tabIndex={0} class="inline-flex items-center gap-1" content={words()}>
+          <span aria-hidden="true" class="inline-flex items-center gap-1">
+            <Clock size={11} />
+            {ageShort(at()!, now())}
+          </span>
+          <span class="sr-only">{words()}</span>
+        </Tooltip>
+      </Show>
     </span>
   );
 }

@@ -61,15 +61,21 @@ describe("values that carry a meaning", () => {
     const states = ["establishing", "up", "recovering", "down", "rejected"];
     expect(states.map((v) => color(v, states, "session-state"))).toEqual([
       "var(--color-info)",
-      "var(--og-up)",
+      "var(--og-healthy)",
       "var(--color-info)",
       "var(--color-error)",
       "var(--color-warning)",
     ]);
   });
 
+  it("draws up in the standard green, and leaves on, true and yes as they are", () => {
+    expect(stateTone(valueColorIndex([], "up", [], "session-state"))).toBe("bg-healthy");
+    for (const v of ["on", "true", "yes"]) expect(color(v)).toBe("var(--og-up)");
+  });
+
   it("keys no other property on those words", () => {
-    expect(color("up", ["up", "down"], "link-state")).toBe("var(--og-up)");
+    expect(color("recovering", ["up", "recovering"], "link-state")).toBe(STATE_COLORS[1]);
+    expect(color("up", ["up", "down"], "link-state")).toBe("var(--og-healthy)");
     expect(color("down", ["up", "down"], "link-state")).toBe(STATE_COLORS[1]);
   });
 

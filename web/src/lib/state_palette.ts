@@ -10,6 +10,8 @@
 //
 // On, true and yes are the platform teal; off, false, no and idle are grey: the
 // two read as a state that holds and one that does not, never as good and bad.
+// Up is the standard green (UP, which the session pill wears too): it shares the
+// colour with healthy, and the word beside it tells them apart.
 // Values that only differ (HDMI 1, HDMI 2) take teal, violet and berry, none
 // of them a warning colour. Those three pass the dataviz validator with every
 // pair in play on both themes, but for the teal token's lightness on dark
@@ -25,13 +27,17 @@ export const STATE_COLORS = ["var(--og-up)", "#7a5fe0", "#9e4766"] as const;
 // Literal, so Tailwind sees every class.
 const TONES = ["bg-[var(--og-up)]", "bg-[#7a5fe0]", "bg-[#9e4766]", "bg-[var(--og-up)]/50", "bg-[#7a5fe0]/50", "bg-[#9e4766]/50"];
 
+// Up's one definition: the session pill takes the badge, every strip and lane
+// the tone or the fill.
+export const UP = { badge: "badge-healthy", tone: "bg-healthy", fill: "var(--og-healthy)" } as const;
+
 // A value with a meaning takes a slot below zero. Session states keep their
 // declared order there, so a stack of them reads the way the catalog lists them.
 const GREY = -1;
 const MEANT: Record<number, { tone: string; fill: string }> = {
   [GREY]: { tone: "bg-[var(--og-unknown)]", fill: "var(--og-unknown)" },
   [-6]: { tone: "bg-info", fill: "var(--color-info)" },
-  [-5]: { tone: "bg-[var(--og-up)]", fill: "var(--og-up)" },
+  [-5]: UP,
   [-4]: { tone: "bg-info", fill: "var(--color-info)" },
   [-3]: { tone: "bg-error", fill: "var(--color-error)" },
   [-2]: { tone: "bg-warning", fill: "var(--color-warning)" },
@@ -65,6 +71,7 @@ export function stateFill(index: number): string {
 // the console already colours.
 export function valueColorIndex(declared: readonly string[] | undefined, value: string, seen: readonly string[] = [], key?: string): number {
   if (key === "session-state" && value in SESSION) return SESSION[value];
+  if (value === "up") return SESSION.up;
   if (ON.has(value)) return 0;
   if (OFF.has(value)) return GREY;
   const d = declared ?? [];

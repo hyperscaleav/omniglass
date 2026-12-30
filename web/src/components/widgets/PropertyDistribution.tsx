@@ -1,7 +1,8 @@
 // The property distribution widget (#1832): for each entity (and key and
 // instance), one bar stacked by the share of the window each value held, and
-// under it each value's share, how many times it was taken and when it was
-// last held. Values under 1% are counted together.
+// under it each value and its share. How many times it was taken and when it
+// was last held are on the value's hover, and said to a screen reader. Values
+// under 1% are counted behind one short mark.
 import { For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import StateStrip from "../StateStrip";
@@ -33,6 +34,16 @@ export default function PropertyDistribution(props: WidgetProps<NoOptions>): JSX
 
 // Never 100% beside another value, nor 0% for one that was held.
 const percent = (share: number) => (share > 0 && share < 0.01 ? "<1%" : share < 1 && share >= 0.995 ? ">99%" : `${Math.round(share * 100)}%`);
+// The words of a hover, kept in the text too for a screen reader, which hears
+// them without opening anything.
+function Hover(props: { words: string; children: JSX.Element }): JSX.Element {
+  return (
+    <Tooltip as="span" tabIndex={0} class="flex min-w-0 items-center gap-1.5" content={props.words}>
+      {props.children}
+      <span class="sr-only">, {props.words}</span>
+    </Tooltip>
+  );
+}
 const times = (n: number) => (n === 1 ? "1 time" : `${n} times`);
 
 function Row(props: { row: PropertyRow; view: PropertyViewModel; words: PropertyWords; extras: RowExtras }): JSX.Element {
@@ -58,20 +69,20 @@ function Row(props: { row: PropertyRow; view: PropertyViewModel; words: Property
         <ul class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-0.5 text-xs">
           <For each={shares().filter((s) => s.share >= 0.01)}>
             {(s) => (
-              <li data-testid="share-entry" class="flex min-w-0 items-center gap-1.5">
-                <span aria-hidden="true" class={`inline-block size-2 shrink-0 rounded-sm ${tone(s.value)}`} />
-                <span class="min-w-0 font-data [overflow-wrap:anywhere]">{s.value}</span>
-                <span class="tnum font-data">{percent(s.share)}</span>
-                <span class="tnum text-faint before:mr-1.5 before:content-['·']">{times(s.times)}</span>
-                <span class="tnum text-faint before:mr-1.5 before:content-['·']">{last(s)}</span>
+              <li data-testid="share-entry" class="flex min-w-0">
+                <Hover words={`${times(s.times)}, ${last(s)}`}>
+                  <span aria-hidden="true" class={`inline-block size-2 shrink-0 rounded-full ${tone(s.value)}`} />
+                  <span class="min-w-0 font-data [overflow-wrap:anywhere]">{s.value}</span>
+                  <span class="tnum font-data">{percent(s.share)}</span>
+                </Hover>
               </li>
             )}
           </For>
           <Show when={small().length}>
-            <li>
-              <Tooltip as="span" tabIndex={0} class="text-faint" content={small().map((s) => `${s.value}: ${times(s.times)}, ${last(s)}`).join("; ")}>
-                {small().length} more under 1%
-              </Tooltip>
+            <li data-testid="share-small" class="flex text-faint">
+              <Hover words={`${small().length} more under 1%: ${small().map((s) => `${s.value}: ${times(s.times)}, ${last(s)}`).join("; ")}`}>
+                <span aria-hidden="true" class="tnum font-data">+{small().length}</span>
+              </Hover>
             </li>
           </Show>
         </ul>
