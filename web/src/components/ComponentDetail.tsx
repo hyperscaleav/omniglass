@@ -347,6 +347,9 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   });
   // A blade has no gate of its own above it: the body says pending and miss.
   const pending = () => view.isPending || components.isPending;
+  // The fleet view failed with nothing loaded. On a page the page says so and
+  // this body is not drawn; a blade has only this body to say it.
+  const viewLost = () => !!view.error && view.data === undefined;
   // The memberships read names every system; when it is refused, the
   // component's own count still says it is in some.
   const stripRefused = () => (memberships.error ? (component()?.system_count ?? 0) : 0);
@@ -356,10 +359,10 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
       noun="component"
       missing={!pending() && !component() && !components.isFetching && !components.error}
       pending={pending()}
-      error={components.error ? describeError(components.error) : null}
+      error={components.error ? describeError(components.error) : viewLost() ? describeError(view.error) : null}
       loaded={!!component()}
-      retrying={components.isFetching}
-      onRetry={() => { void components.refetch(); }}
+      retrying={components.isFetching || view.isFetching}
+      onRetry={() => { void components.refetch(); if (viewLost()) void view.refetch(); }}
     >
       <div data-testid="component-detail" data-host={props.host} class="@container flex flex-col gap-3">
         {/* The systems it is part of, then where it is: both cards always show,
@@ -367,8 +370,11 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
             every time. A blade has no breadcrumb, so its location
             strip says where the location sits. A plain click on a system
             opens it over this view. */}
-        <SystemsStrip systems={stripSystems()} refused={stripRefused()} loading={view.isPending || memberships.isPending} onOpen={(id) => blades.push({ kind: "system", id })} />
-        <LocationCard steps={steps()} locationId={locationId() ?? undefined} provenance={provenance()} path={props.host === "blade"} />
+        {/* Both are read off the fleet view: unread is not None (#4398). */}
+        <Show when={!viewLost()}>
+          <SystemsStrip systems={stripSystems()} refused={stripRefused()} loading={view.isPending || memberships.isPending} onOpen={(id) => blades.push({ kind: "system", id })} />
+          <LocationCard steps={steps()} locationId={locationId() ?? undefined} provenance={provenance()} path={props.host === "blade"} />
+        </Show>
           <section data-testid="component-card" class="card overflow-hidden border border-base-300 bg-base-200 p-0">
             {/* Health and facts, the header every detail view opens with. What
                 is wrong, since when and what caused it are the Alarms card's

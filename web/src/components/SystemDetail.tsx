@@ -336,10 +336,11 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
       noun="system"
       missing={!!view.data && !view.isFetching && !system()}
       pending={pending()}
-      error={health.error ? describeError(health.error) : null}
+      // A blade has no page above it to say the fleet view failed (#4398).
+      error={health.error ? describeError(health.error) : view.error && view.data === undefined ? describeError(view.error) : null}
       loaded={!!system()}
-      retrying={health.isFetching}
-      onRetry={() => { void health.refetch(); void declared.refetch(); }}
+      retrying={health.isFetching || view.isFetching}
+      onRetry={() => { void health.refetch(); void declared.refetch(); if (view.data === undefined) void view.refetch(); }}
     >
       <div data-testid="system-detail" data-host={props.host} class="@container flex flex-col gap-3">
           <Show when={steps().length > 0}>

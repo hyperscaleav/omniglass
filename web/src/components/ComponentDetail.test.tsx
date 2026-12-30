@@ -366,6 +366,26 @@ describe("a failed read in a blade", () => {
   });
 });
 
+describe("a fleet view that could not load, in a blade (#4398)", () => {
+  const down = () => reply({ title: "Internal Server Error", status: 500, detail: "the database is down" }, 500);
+
+  it("shows why on a component, and says None for nothing it could not read", async () => {
+    await mountBlade("/web/explore", { over: { "/views/fleet": down } });
+    const blade = await screen.findByRole("dialog");
+    expect(await within(blade).findByText(/the database is down/)).toBeTruthy();
+    expect(within(blade).getByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(blade.textContent).not.toContain("None");
+  });
+
+  it("shows why on a system too", async () => {
+    const { controller, server } = await mountBlade("/web/explore", { over: { "/views/fleet": down, "/systems/{name}/slots": { slots: [] } } });
+    controller().push({ kind: "system", id: uuidFor("any-system") });
+    await server.settle();
+    const open = screen.getAllByRole("dialog");
+    expect(open[open.length - 1].textContent).toContain("the database is down");
+  });
+});
+
 describe("the tab is the host's", () => {
   it("switching tabs in a blade leaves the page's address untouched", async () => {
     await mountBlade("/web/explore?node=x");
