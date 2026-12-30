@@ -3522,7 +3522,10 @@ func TestQueryCostOfWorkingOutValuesFromRecords(t *testing.T) {
 }
 
 // Once the links end, each component lost what the rules read. What each has left is
-// read for a round in one statement an input, however many lost one (#4369).
+// read for a round in one statement an input, however many lost one (#4369). A value
+// that is over has the rules look again behind the round, so many owners at a time
+// (lookAgain). That is not counted here: how much of it falls among the rounds is
+// down to how fast the machine is.
 func TestQueryCostOfWorkingOutValuesBehindEndedLinks(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
@@ -3569,6 +3572,7 @@ func TestQueryCostOfWorkingOutValuesBehindEndedLinks(t *testing.T) {
 			db.Exec(t, `update manages_relationship set ended_at = now()`)
 			db.Exec(t, `insert into component_calc_rule_pending (rule_id, component_id, eval_key) select rule_id, component_id, '' from component_calc_rule_state on conflict do nothing`)
 			db.Exec(t, `analyze`)
+			storage.ExportHoldRecordValues(gw)
 			return tick
 		},
 		Verify: func(t testing.TB, db *querycost.DB, items int) {
