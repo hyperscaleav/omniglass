@@ -8,6 +8,7 @@ export const SHARED_LISTS: ReadonlySet<string> = new Set([
   "component_calc_rule",
   "component_event_rule",
   "component_type",
+  "correlation_rule",
   "dashboard",
   "driver",
   "event_type",

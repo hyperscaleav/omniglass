@@ -61,6 +61,12 @@ func provedByCreate(ctx context.Context, gw *storage.PG) map[string]func(key str
 			_, err := gw.CreateNotificationTarget(ctx, "", storage.NotificationTargetSpec{Name: s, Kind: storage.ChannelWebhook, URL: "https://hooks.example.com/x"}, all, storage.SecretUse{}, storage.PeopleUse{})
 			return err
 		},
+		"correlation_rule": func(s string) error {
+			rule := ownRule()
+			rule.Name = s
+			_, err := gw.CreateCorrelationRule(ctx, "", rule, all)
+			return err
+		},
 		"action_rule": func(s string) error {
 			// A rule names a target, so the first call plants one.
 			if _, err := gw.GetNotificationTarget(ctx, "name-proof-hook", all); err != nil {

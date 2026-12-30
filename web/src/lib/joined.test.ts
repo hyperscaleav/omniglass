@@ -62,20 +62,20 @@ describe("joinRows", () => {
 
   // The hints are written by hand, so they are held to the lists the server goes by: what a
   // command takes down and which polls wait (the catalog), and which alarms are explained.
-  it("says of an outage what the catalog and the defined causes say", () => {
+  it("says of an outage what the catalog and the correlation rules say", () => {
     const read = (f: string) => JSON.parse(readFileSync(resolve(process.cwd(), "../docs/src/generated", f), "utf8"));
     const { kinds, protocols } = read("connections.json") as { kinds: { name: string; reached_through: boolean; carries: { protocol: string }[] }[]; protocols: { name: string; takes_down: string }[] };
-    const { causes } = read("causes.json") as { causes: { causes: string; on_port: boolean; along: string[] }[] };
+    const { rules } = read("correlation-rules.json") as { rules: { event: { sample_key: string }; relationship: { protocols: string[]; same_port?: boolean } }[] };
     const ways = [...kinds.map((k) => ({ name: k.name, waits: k.reached_through, carries: k.carries.map((c) => c.protocol) })), { name: "host", waits: false, carries: ["host"] }];
     for (const way of ways) {
-      const along = causes.filter((c) => c.along.some((p) => way.carries.includes(p)));
+      const along = rules.filter((r) => r.relationship.protocols.some((p) => way.carries.includes(p)));
       const restarts = protocols.some((p) => way.carries.includes(p.name) && p.takes_down === "reboot");
       for (const side of ["up", "down"] as const) {
         const hint = joinedBy(way.name, side, "ge2").hint?.("switch-1") ?? "";
         const at = `${way.name}, ${side}`;
         expect(/shown as the cause/.test(hint), `${at}: names a cause`).toBe(along.length > 0);
-        expect(/signal/.test(hint), `${at}: no signal`).toBe(along.some((c) => c.causes === "signal-state"));
-        expect(/the port goes down/.test(hint), `${at}: a dark port`).toBe(along.some((c) => c.on_port));
+        expect(/signal/.test(hint), `${at}: no signal`).toBe(along.some((r) => r.event.sample_key === "signal-state"));
+        expect(/the port goes down/.test(hint), `${at}: a dark port`).toBe(along.some((r) => r.relationship.same_port === true));
         expect(/checks on .* pause/.test(hint), `${at}: polls wait`).toBe(way.waits);
         expect(/restart/.test(hint), `${at}: a restart`).toBe(restarts);
       }

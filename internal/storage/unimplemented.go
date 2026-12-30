@@ -1631,6 +1631,28 @@ func (UnimplementedGateway) EgressPolicy(context.Context) (egress.Policy, error)
 	return egress.Policy{}, nil
 }
 
+func (UnimplementedGateway) ExplainAlarm(context.Context, string, string, scope.Set) (*Alarm, []CorrelationVerdict, error) {
+	return nil, nil, ErrAlarmNotFound
+}
+
+func (UnimplementedGateway) ListCorrelationRules(context.Context) ([]CorrelationRule, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) GetCorrelationRule(context.Context, string) (*CorrelationRule, error) {
+	return nil, ErrCorrelationRuleNotFound
+}
+func (UnimplementedGateway) CreateCorrelationRule(context.Context, string, CorrelationRuleSpec, scope.Set) (*CorrelationRule, error) {
+	return nil, ErrCorrelationRuleNotFound
+}
+func (UnimplementedGateway) UpsertCorrelationRule(context.Context, CorrelationRuleSpec) error {
+	return nil
+}
+func (UnimplementedGateway) UpdateCorrelationRule(context.Context, string, string, CorrelationRulePatch, scope.Set) (*CorrelationRule, error) {
+	return nil, ErrCorrelationRuleNotFound
+}
+func (UnimplementedGateway) DeleteCorrelationRule(context.Context, string, string, scope.Set) error {
+	return ErrCorrelationRuleNotFound
+}
 func (UnimplementedGateway) ListActionRules(context.Context) ([]ActionRule, error) { return nil, nil }
 func (UnimplementedGateway) GetActionRule(context.Context, string) (*ActionRule, error) {
 	return nil, ErrActionRuleNotFound

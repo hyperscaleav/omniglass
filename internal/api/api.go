@@ -555,6 +555,8 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	registerDashboardRoutes(api, a, gw)
 	registerNotificationTargetRoutes(api, a, gw, o.egressOpts)
 	registerActionRuleRoutes(api, a, gw)
+	registerCorrelationRuleRoutes(api, a, gw)
+	registerAlarmCorrelationRoute(api, a, gw)
 	registerNotificationRoutes(api, a, gw)
 	registerInboxRoutes(api, a, gw)
 	registerPersonalRuleRoutes(api, a, gw)
