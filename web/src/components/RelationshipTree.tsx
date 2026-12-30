@@ -29,7 +29,7 @@ import { createTreeKeys } from "../lib/tree_keys";
 // fleet and by the same parts (TreeRow): one line for each thing, every line the same
 // height, and on a platform the systems with what of each is linked here folded under
 // them. A thing somewhere else than the page says its nearest location under its name; what
-// is under a system says none, since it is where the system is.
+// is under a system says none, even when it is elsewhere (the filtered, flat list says it).
 //
 // Status is one column: how a linked thing is, or that it is pending or unmatched. What a
 // match compared, since when it waits and what comes through are on the status's tip and
@@ -257,7 +257,7 @@ function TreeLine(props: {
   // In a side panel the name and what needs a look have the room, before the count.
   const marked = () => (l().node?.pending.length ?? 0) + (l().node?.unhealthy.length ?? 0) > 0;
   const pending = () => r()?.state === "pending";
-  // What is under a system is where the system is.
+  // A row under a system says no location. It can be elsewhere; the filtered list says so.
   const nearest = () => (l().depth > 0 ? undefined : r() ? r()!.nearest : l().node!.nearest);
   const joinedRow = () => (props.cols.connection && r()?.verb ? r() : undefined);
   const picked = () => pending() && props.tree.d.picked(r()!);
