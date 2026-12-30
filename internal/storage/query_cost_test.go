@@ -3402,3 +3402,74 @@ func TestQueryCostOfReadingAComponentsCalculatedValues(t *testing.T) {
 		},
 	})
 }
+
+// Many inner systems raise an alarm in one tick, each inside a system at another
+// location, and a rule tells a person whose role covers the outer ones (#4442).
+// Who is told is worked out for all of them at once.
+func TestQueryCostOfTellingPeopleAboutNestedSystems(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "tell people about alarms on systems inside systems",
+		// Each alarm's snooze lock, up to maxSnoozeLocks of them.
+		LocksPerItem: "one snooze lock for each alarm, up to a fixed number, then one for all",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			all := scope.Set{All: true}
+			ids := map[string]string{}
+			for _, name := range []string{"campus-1", "campus-2"} {
+				l, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: name, LocationType: "campus"}, all, all)
+				if err != nil {
+					t.Fatal(err)
+				}
+				ids[name] = l.ID
+			}
+			// A room for each system, ten to a building.
+			for campus, c := range map[string]string{"campus-1": "outer", "campus-2": "inner"} {
+				db.Exec(t, `insert into location (name, location_type, parent_id) select $1::text || '-building-' || n, (select id from location_type where name = 'building'), $2::uuid
+					from generate_series(0, $3::int / 10) n`, c, ids[campus], items)
+				db.Exec(t, `insert into location (name, location_type, parent_id) select $1::text || '-room-' || n, (select id from location_type where name = 'room'), b.id
+					from generate_series(1, $2::int) n join location b on b.name = $1 || '-building-' || n / 10`, c, items)
+			}
+			db.Exec(t, `insert into system (name, location_id) select 'outer-' || n, l.id from generate_series(1, $1::int) n join location l on l.name = 'outer-room-' || n`, items)
+			db.Exec(t, `insert into system (name, location_id, parent_id) select 'inner-' || n, l.id, o.id from generate_series(1, $1::int) n
+				join location l on l.name = 'inner-room-' || n join system o on o.name = 'outer-' || n`, items)
+			db.Exec(t, `insert into alarm (owner_kind, system_id, severity, message, dedup_key) select 'system', id, 'high', 'down', 'k' from system where name like 'inner-%'`)
+			for _, campus := range []string{"campus-1", "campus-2"} {
+				u, err := gw.CreatePerson(ctx, "", storage.PersonSpec{Username: "at-" + campus, Email: campus + "@example.com"}, all)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := gw.CreateGrant(ctx, "", u.ID, storage.GrantSpec{Role: "viewer", ScopeKind: "location", ScopeID: ids[campus]}, all); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := gw.CreateNotificationTarget(ctx, "", storage.NotificationTargetSpec{Name: "tell-" + campus, Kind: storage.TargetUser,
+					User: "at-" + campus, Channels: []string{storage.DeliveryInbox}}, all, storage.SecretUse{}, storage.PeopleUse{Users: true}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := gw.CreateActionRule(ctx, "", storage.ActionRuleSpec{Name: "tell", On: []string{"raised"}, Targets: []string{"tell-campus-1", "tell-campus-2"}}, all); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `analyze`)
+			var owners, alarms []string
+			if err := db.Conn.QueryRow(ctx, `select array_agg(system_id::text order by id), array_agg(id::text order by id) from alarm`).Scan(&owners, &alarms); err != nil {
+				t.Fatal(err)
+			}
+			return func() error { return gw.ExportQueueRaises(ctx, "system", owners, alarms) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var inner, outer int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) filter (where recipient_name = 'at-campus-2'), count(*) filter (where recipient_name = 'at-campus-1')
+				from notification`).Scan(&inner, &outer); err != nil {
+				t.Fatal(err)
+			}
+			if inner != items || outer != items {
+				t.Errorf("%d told over the systems' own location and %d over the outer systems', want %d of each", inner, outer, items)
+			}
+		},
+	})
+}
