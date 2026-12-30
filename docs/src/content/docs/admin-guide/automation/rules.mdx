@@ -231,9 +231,9 @@ sits.
 - **Preview at**: where the preview evaluates the draft, a **product** (every component built from it) or
   one **component**. A rule also binds at a **transport**, and the preview route takes that point too
   (`transport` on `POST /event-rules:preview`: the series of the endpoints on it). On each component a
-  saved rule reads as its bindings there make it: a binding's overriding criteria are the ones in
-  force unless the draft changes them, and a component a binding switches the rule off on is not
-  evaluated. Left empty, a saved rule previews where it is
+  saved rule reads as its bindings there make it. Your draft changes the rule's own criteria, and a
+  binding's override stays on top, as it will after **Save**. A component a binding switches the rule
+  off on is not evaluated. Left empty, a saved rule previews where it is
   bound and a new one on every component you can read. Components are found by typing, and each
   option shows where the component sits (its location and system), since a fleet repeats labels:
   forty panels can all be `Display 1`. It is not saved: a rule applies where it is
@@ -279,6 +279,12 @@ rule is evaluated where it is bound and a new one on every owner. The answer is 
 evaluated, by `owner` and `owner_id`, under `owners_judged`, `owners_total`, `owner_cap` and
 `truncated`; an event rule's row holds its `in_force`, `transitions` and `state_unknown` series and whether it
 was `evaluated` whole.
+
+**A preview keeps overrides.** Say one projector has its own fire criteria, because it runs hotter
+than the rest. You change the rule's fire criteria and press **Preview**. That projector is still
+previewed with its own, because **Save** changes the rule and leaves overrides alone. Every other
+component shows what your new criteria would do. The same holds for a system event rule and a system
+or standard that overrides it. To change what the projector does, edit its override on the rule's blade.
 
 A preview refuses a [trend rule](#write-a-trend-rule)'s criteria (those that read `window` or `age`):
 it judges each sample alone, so it could only ever answer that a trend never fires.
