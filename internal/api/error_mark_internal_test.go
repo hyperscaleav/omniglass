@@ -32,6 +32,16 @@ func TestEveryRefusalIsAMarkedProblem(t *testing.T) {
 			r.Header.Set("Content-Type", "application/json")
 		}
 		h.ServeHTTP(w, r)
+		// A live stream's request asks for a stream, and is refused in JSON all
+		// the same.
+		s := httptest.NewRecorder()
+		again := httptest.NewRequest(c.method, c.path, strings.NewReader(c.body))
+		again.Header.Set("Accept", "text/event-stream")
+		again.Header.Set("Content-Type", "application/json")
+		h.ServeHTTP(s, again)
+		if s.Code != c.status || !strings.HasPrefix(s.Header().Get("Content-Type"), "application/problem+json") || !strings.Contains(s.Body.String(), "/api/v1/schemas/") {
+			t.Errorf("%s %s for a stream: %d %q %q, want a marked %d problem", c.method, c.path, s.Code, s.Header().Get("Content-Type"), s.Body.String(), c.status)
+		}
 		var got struct {
 			Schema string `json:"$schema"`
 			Status int    `json:"status"`
