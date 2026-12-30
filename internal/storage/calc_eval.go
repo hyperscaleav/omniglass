@@ -1030,7 +1030,7 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 	back := map[string]map[string]map[string]string{}
 	none := func(i int, stale bool) {
 		out.missing = append(out.missing, typed[i].Name())
-		lost[i] = !stale && slices.ContainsFunc(members, func(m calcMember) bool { return removed.lost(m.id, typed[i].KeyID) })
+		lost[i] = !stale && slices.ContainsFunc(members, func(m calcMember) bool { return len(removed.lost(m.id, typed[i])) > 0 })
 		waits = waits || !lost[i]
 	}
 	chained := false // an input is another calc rule's output
@@ -1106,8 +1106,8 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 			chained = chained || got.writer != ""
 			out.stale = append(out.stale, got.stale...)
 			stale = stale || len(got.stale) > 0
-			if len(got.values)+len(got.stale) > 0 {
-				addValues(back, map[string]map[string]map[string]string{m.id: {in.KeyID: {"": ""}}})
+			if len(got.instances) > 0 {
+				addValues(back, map[string]map[string]map[string]string{m.id: {in.KeyID: got.instances}})
 			}
 			if len(got.values) == 0 && owner.kind == rules.OwnerSystem {
 				out.skipped = append(out.skipped, skippedMember{Key: in.Name(), Component: m.id})
@@ -1421,7 +1421,9 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 		}
 	}
 	if !aggregateOnly {
+		out.instances = make(map[string]string, len(got))
 		for _, x := range got {
+			out.instances[x.instance] = x.raw
 			observeInput(ctx, "point/"+in.Alias+"/"+owner.id+"/"+x.instance, x.ts)
 		}
 	}
@@ -1547,10 +1549,12 @@ func (p *PG) writeCalcOutput(ctx context.Context, tx pgx.Tx, r CalcRule, owner c
 // own value, the instances left out as stale, and the calc rule that wrote a
 // row of it ("" when none did).
 type calcRead struct {
-	values []any
-	own    any
-	stale  []staleInstance
-	writer string
+	// instances is every instance read, a stale one too.
+	instances map[string]string
+	values    []any
+	own       any
+	stale     []staleInstance
+	writer    string
 }
 
 // calcWriterSQL is the id of the calc rule that wrote a property row, "" for

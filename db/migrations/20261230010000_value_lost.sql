@@ -1,8 +1,8 @@
 -- migrate:up
 
 -- The values an owner lost with a link (#4369). When a link ends, or the service
--- behind it is deleted, and nothing else gives the owner a value of a type, a row
--- here says so. What a rule held on that value from before then is let go of. It is
+-- behind it is deleted, and nothing else gives the owner a value of a type at that
+-- instance, a row here says so. What a rule held on that value from before then is let go of. It is
 -- written with the change itself, since later nobody can tell why a value is
 -- missing: the rows may be gone, or the value may just be old.
 --
@@ -19,12 +19,13 @@ CREATE TABLE IF NOT EXISTS public.value_lost (
     metric_type_id uuid REFERENCES public.metric_type(id) ON DELETE CASCADE,
     property_type_id uuid REFERENCES public.property_type(id) ON DELETE CASCADE,
     type_id uuid GENERATED ALWAYS AS (coalesce(metric_type_id, property_type_id)) STORED NOT NULL,
+    instance text NOT NULL DEFAULT '',
     said_at timestamp with time zone NOT NULL,
     lost_at timestamp with time zone NOT NULL DEFAULT 'infinity',
     ended_through timestamp with time zone,
     CONSTRAINT value_lost_owner_arc_check CHECK (num_nonnulls(component_id, system_id) = 1),
     CONSTRAINT value_lost_type_arc_check CHECK (num_nonnulls(metric_type_id, property_type_id) = 1),
-    PRIMARY KEY (owner_id, type_id)
+    PRIMARY KEY (owner_id, type_id, instance)
 );
 
 -- What a delete of the owner or the type cascades by.

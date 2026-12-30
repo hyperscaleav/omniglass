@@ -138,10 +138,16 @@ func well(record string) sent     { return sent{record: record, state: "on", cou
 // calcAlarm gives codec-1 a value worked out from the key, and an alarm on it.
 func (r *endedRig) calcAlarm(c endedCase) {
 	r.t.Helper()
+	r.calcAlarmAt(c, "")
+}
+
+// calcAlarmAt is calcAlarm on one instance of the key.
+func (r *endedRig) calcAlarmAt(c endedCase, instance string) {
+	r.t.Helper()
 	_, err := r.gw.CreateMetricType(r.ctx, "", storage.MetricTypeSpec{Name: "trouble", DataType: "float"})
 	r.must(err)
 	rule, err := r.gw.CreateCalcRule(r.ctx, "", storage.CalcRuleSpec{ComponentRead: all, Name: "trouble", OwnerKind: rules.OwnerComponent,
-		Inputs: []rules.CalcInput{{Alias: "n", Key: c.key}}, Reduce: rules.CalcReduce{Expr: c.calc}, OutputKey: "trouble"}, all)
+		Inputs: []rules.CalcInput{{Alias: "n", Key: c.key, Instance: instance}}, Reduce: rules.CalcReduce{Expr: c.calc}, OutputKey: "trouble"}, all)
 	r.must(err)
 	_, err = r.gw.BindCalcRuleUnfit(r.ctx, "component", rule.Name, storage.CalcRulePoint{Component: "codec-1"}, storage.CalcRuleOverrides{})
 	r.must(err)
@@ -1045,4 +1051,71 @@ func (r *endedRig) seats(counts ...float64) {
 		r.sends("cloud", sent{name, state, n, r.at.Add(-100 * time.Millisecond)})
 	}
 	r.settled()
+}
+
+// A rule reads one instance of a key, such as one outlet, and a record gives that one.
+// Another instance still has a value when the link ends, which says nothing of this
+// one: it was removed all the same.
+func TestAnInstanceIsRemovedThoughAnotherOneIsLeft(t *testing.T) {
+	t.Parallel()
+	raw, err := db.FS.ReadFile("migrations/" + endedLinksFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, _, _ := strings.Cut(string(raw), "-- migrate:down")
+	for _, c := range []struct{ name, key, slot, calc string }{
+		{"property", "power-state", `slot.seat["power-state"]["3"] == "off"`, `any(n, # == "off") ? 1.0 : 0.0`},
+		{"metric", "participant-count", `slot.seat["participant-count"]["3"] > 50`, `max(n) > 50 ? 1.0 : 0.0`},
+	} {
+		for _, how := range []string{"system rule", "system rule, one", "system rule, upgrade", "calculated value"} {
+			t.Run(c.name+"/"+how, func(t *testing.T) {
+				t.Parallel()
+				r := newEndedRig(t)
+				r.one = how == "system rule, one"
+				on := "codec-2"
+				if how == "calculated value" {
+					on = "codec-1"
+					r.calcAlarmAt(endedCase{key: c.key, calc: c.calc}, "3")
+				} else {
+					_, err := r.gw.SetSystemSlot(r.ctx, "", "system", "room", storage.SystemSlotSpec{Name: "seat", Label: "Seat", Quorum: new(0)})
+					r.must(err)
+					r.must(r.gw.AssignSlot(r.ctx, "", "room", "seat", on, all, all, all, all))
+					r.systemAlarm("room", c.slot)
+				}
+				own := func() {
+					r.soon()
+					r.must(r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.ids[on],
+						Key: "power-state", Value: "on", Source: "feed", Instance: "1", TS: r.at}}))
+					r.must(r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.ids[on],
+						Key: "participant-count", Value: 2, Source: "feed", Instance: "1", TS: r.at}}))
+				}
+				own()
+				report := func(at time.Time) {
+					r.must(landRecordsAt(r.ctx, r.gw, r.ids["cloud"], "cloud", r.next(), "3", []sent{{"a", "off", 90, at}}))
+				}
+				report(r.hour(0))
+				r.hand("a", on)
+				r.soon()
+				report(r.at.Add(-100 * time.Millisecond))
+				r.settled()
+				r.wantAlarm("a is linked", true)
+				if how == "system rule, upgrade" {
+					_, err := r.conn.Exec(r.ctx, `update manages_relationship set ended_at = now()`)
+					r.must(err)
+					_, err = r.conn.Exec(r.ctx, up)
+					r.must(err)
+					r.must(r.gw.SettleRecordValues(r.ctx))
+					r.settled()
+				} else {
+					r.unlink("a")
+				}
+				r.wantEnded("3 is gone and 1 is left")
+				own()
+				r.settled()
+				if n := r.count(`select count(*) from value_lost where instance = '3' and ended_through is null`); n != 2 {
+					t.Errorf("%d values of 3 are taken for removed once 1 is read again, want 2", n)
+				}
+			})
+		}
+	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -22,8 +23,9 @@ type removedValue struct {
 	typeID string
 }
 
-// removedValues is what was removed, by owner (a component or a system) and key.
-type removedValues map[string]map[string]removedValue
+// removedValues is what was removed, by owner (a component or a system), key and
+// instance.
+type removedValues map[string]map[string]map[string]removedValue
 
 // removedOn is removedValues as one system's rules read them.
 type removedOn struct {
@@ -33,14 +35,32 @@ type removedOn struct {
 
 func (r removedValues) on(system string) removedOn { return removedOn{system, r} }
 
-// of is the keys whose value an owner lost, nil when none.
+// of is the keys whose value at no instance an owner lost, as a list or the system
+// reads them, nil when none.
 func (r removedOn) of(owner string) map[string]bool {
 	if len(r.values[owner]) == 0 {
 		return nil
 	}
 	out := map[string]bool{}
-	for k := range r.values[owner] {
-		out[k] = true
+	for k, at := range r.values[owner] {
+		if _, ok := at[""]; ok {
+			out[k] = true
+		}
+	}
+	return out
+}
+
+// instances is what an owner lost, by key and instance, nil when nothing.
+func (r removedOn) instances(owner string) map[string]map[string]bool {
+	if len(r.values[owner]) == 0 {
+		return nil
+	}
+	out := map[string]map[string]bool{}
+	for k, at := range r.values[owner] {
+		out[k] = map[string]bool{}
+		for i := range at {
+			out[k][i] = true
+		}
 	}
 	return out
 }
@@ -52,23 +72,24 @@ func (r removedOn) newest(b slotFill, j *rules.StandardEvaluator) time.Time {
 	if len(r.values) == 0 {
 		return at
 	}
-	add := func(owner, key string, has bool) {
-		if v, ok := r.values[owner][key]; ok && !has && v.at.After(at) {
+	add := func(owner, key, instance string, has bool) {
+		if v, ok := r.values[owner][key][instance]; ok && !has && v.at.After(at) {
 			at = v.at
 		}
 	}
 	for _, x := range j.SystemReads() {
 		_, has := b.fill.System[x.Key]
-		add(r.system, x.Key, has)
+		add(r.system, x.Key, "", has)
 	}
 	for _, x := range j.Reads() {
-		_, has := b.values[x.Slot].Values[x.Key]
-		add(b.members[x.Slot].componentID, x.Key, has || len(b.values[x.Slot].Instances[x.Key]) > 0)
+		for _, i := range j.RemovedOf(b.fill, x) {
+			add(b.members[x.Slot].componentID, x.Key, i, false)
+		}
 	}
 	for _, m := range b.listed {
 		for _, k := range append(readKeys(j.ListReads(), m.slot), readKeys(j.MemberReads(), "")...) {
 			_, has := m.values[k]
-			add(m.componentID, k, has)
+			add(m.componentID, k, "", has)
 		}
 	}
 	return at
@@ -84,7 +105,7 @@ func removedOf(ctx context.Context, q querier, owners, keys, typeIDs []string) (
 	if len(owners) == 0 || len(keys)+len(typeIDs) == 0 {
 		return nil, nil
 	}
-	rows, err := q.Query(ctx, `select v.owner_id::text, t.name, v.type_id::text, isfinite(v.lost_at), case when isfinite(v.lost_at) then v.lost_at else now() end
+	rows, err := q.Query(ctx, `select v.owner_id::text, t.name, v.instance, v.type_id::text, isfinite(v.lost_at), case when isfinite(v.lost_at) then v.lost_at else now() end
 		from value_lost v cross join lateral (select coalesce((select m.name from metric_type m where m.id = v.metric_type_id),
 			(select p.name from property_type p where p.id = v.property_type_id)) as name) t
 		where v.owner_id = any($1::uuid[]) and v.lost_at > '-infinity' and (t.name = any($2::text[]) or v.type_id = any($3::uuid[]))`, owners, keys, typeIDs)
@@ -94,19 +115,22 @@ func removedOf(ctx context.Context, q querier, owners, keys, typeIDs []string) (
 	defer rows.Close()
 	out := removedValues{}
 	for rows.Next() {
-		var owner, key string
+		var owner, key, instance string
 		var v removedValue
 		var settled bool
-		if err := rows.Scan(&owner, &key, &v.typeID, &settled, &v.at); err != nil {
+		if err := rows.Scan(&owner, &key, &instance, &v.typeID, &settled, &v.at); err != nil {
 			return nil, err
 		}
 		if !settled {
 			v.at = notSettled
 		}
 		if out[owner] == nil {
-			out[owner] = map[string]removedValue{}
+			out[owner] = map[string]map[string]removedValue{}
 		}
-		out[owner][key] = v
+		if out[owner][key] == nil {
+			out[owner][key] = map[string]removedValue{}
+		}
+		out[owner][key][instance] = v
 	}
 	return out, rows.Err()
 }
@@ -156,34 +180,36 @@ func ownInstances(own map[string]string) map[string]map[string]string {
 // Else a value that goes missing later, for a reason that is no link's, would still
 // be taken for removed. has is the values read, by owner, key and instance.
 func takeBack(ctx context.Context, tx pgx.Tx, removed removedValues, has map[string]map[string]map[string]string) error {
-	var owners, types []string
+	var owners, types, instances []string
 	var at []time.Time
 	for owner, keys := range removed {
-		for key, v := range keys {
-			// One not settled yet was lost after what was read here.
-			if len(has[owner][key]) > 0 && v.at != notSettled {
-				owners, types, at = append(owners, owner), append(types, v.typeID), append(at, v.at)
+		for key, vs := range keys {
+			for i, v := range vs {
+				// One not settled yet was lost after what was read here.
+				if _, ok := has[owner][key][i]; ok && v.at != notSettled {
+					owners, types, instances, at = append(owners, owner), append(types, v.typeID), append(instances, i), append(at, v.at)
+				}
 			}
 		}
 	}
-	return takeBackTypes(ctx, tx, owners, types, at)
+	return takeBackTypes(ctx, tx, owners, types, instances, at)
 }
 
 // takeBackTypes is takeBack by type id. A row another write changed since, or holds,
 // is left as it is: a link that ends now says so itself. A calculated value that is
 // over keeps its row, which says so of the old one.
-func takeBackTypes(ctx context.Context, tx pgx.Tx, owners, types []string, at []time.Time) error {
+func takeBackTypes(ctx context.Context, tx pgx.Tx, owners, types, instances []string, at []time.Time) error {
 	if len(owners) == 0 {
 		return nil
 	}
-	const back = `with back as (select v.owner_id, v.type_id from value_lost v
-			join unnest($1::uuid[], $2::uuid[], $3::timestamptz[]) k(o, t, at) on v.owner_id = k.o and v.type_id = k.t and v.lost_at = k.at
-			order by 1, 2 for update of v skip locked)`
+	const back = `with back as (select v.owner_id, v.type_id, v.instance from value_lost v
+			join unnest($1::uuid[], $2::uuid[], $3::text[], $4::timestamptz[]) k(o, t, i, at) on v.owner_id = k.o and v.type_id = k.t and v.instance = k.i and v.lost_at = k.at
+			order by 1, 2, 3 for update of v skip locked)`
 	for _, sql := range []string{
-		back + ` delete from value_lost v using back b where v.owner_id = b.owner_id and v.type_id = b.type_id and v.ended_through is null`,
-		back + ` update value_lost v set lost_at = '-infinity' from back b where v.owner_id = b.owner_id and v.type_id = b.type_id and v.ended_through is not null`,
+		back + ` delete from value_lost v using back b where v.owner_id = b.owner_id and v.type_id = b.type_id and v.instance = b.instance and v.ended_through is null`,
+		back + ` update value_lost v set lost_at = '-infinity' from back b where v.owner_id = b.owner_id and v.type_id = b.type_id and v.instance = b.instance and v.ended_through is not null`,
 	} {
-		if _, err := tx.Exec(ctx, sql, owners, types, at); err != nil {
+		if _, err := tx.Exec(ctx, sql, owners, types, instances, at); err != nil {
 			return fmt.Errorf("storage: take back a removed value: %w", err)
 		}
 	}
@@ -242,9 +268,12 @@ func removedInputs(ctx context.Context, tx pgx.Tx, members []string, typed []rul
 	}
 	out := removedValues{}
 	for owner, keys := range byName {
-		out[owner] = map[string]removedValue{}
-		for _, v := range keys {
-			out[owner][v.typeID] = v
+		out[owner] = map[string]map[string]removedValue{}
+		for _, at := range keys {
+			for _, v := range at { // all of one type
+				out[owner][v.typeID] = at
+				break
+			}
 		}
 	}
 	return out, nil
@@ -261,7 +290,13 @@ func (r removedValues) of(members []calcMember) removedValues {
 	return out
 }
 
-func (r removedValues) lost(owner, key string) bool {
-	_, ok := r[owner][key]
-	return ok
+// lost is the instances an input reads that an owner lost: the one it names, or any.
+func (r removedValues) lost(owner string, in rules.TypedInput) []string {
+	if _, ok := r[owner][in.KeyID][in.Instance]; in.Instance != "" {
+		if ok {
+			return []string{in.Instance}
+		}
+		return nil
+	}
+	return slices.Sorted(maps.Keys(r[owner][in.KeyID]))
 }

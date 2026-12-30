@@ -241,6 +241,14 @@ type indexRef struct {
 	routeSlot string
 }
 
+// of is the instance named, on a binding.
+func (x indexRef) of(b map[string]SlotMember) string {
+	if x.routeSlot != "" {
+		return b[x.routeSlot].RouteInstance
+	}
+	return x.constant
+}
+
 // indexRefOf reads an index node: a string constant, or
 // slot.<name>.route_instance (slot["<name>"] too).
 func indexRefOf(n ast.Node) (indexRef, bool) {
@@ -665,15 +673,15 @@ func (j *StandardEvaluator) HasClear() bool { return j.clearProg != nil }
 
 // SlotMember is one slot's member as a evaluation binds it: who it is, the
 // declarations in force for it, and its current values of the keys the rule
-// reads: Values at the empty instance, Instances by instance. Lost is the keys
-// whose value was removed (left.go).
+// reads: Values at the empty instance, Instances by instance. Lost is what was
+// removed, by key and instance (left.go).
 type SlotMember struct {
 	Member        string
 	ExpectedInput string
 	RouteInstance string
 	Values        map[string]string
 	Instances     map[string]map[string]string
-	Lost          map[string]bool
+	Lost          map[string]map[string]bool
 }
 
 // Missing names why a binding does not apply: a slot the rule reads with no
@@ -710,25 +718,19 @@ func (j *StandardEvaluator) MissingFill(f Fill) string {
 	}
 	for _, r := range j.reads {
 		m := b[r.Slot]
-		if m.lost(r) {
-			continue
-		}
 		if r.Instanced {
-			if len(m.Instances[r.Key]) == 0 {
-				return fmt.Sprintf("slot %s's member reports no %s", r.Slot, r.Key)
-			}
 			for _, ix := range j.indexes[r] {
-				inst := ix.constant
-				if ix.routeSlot != "" {
-					inst = b[ix.routeSlot].RouteInstance
-				}
-				if _, ok := m.Instances[r.Key][inst]; !ok {
+				inst := ix.of(b)
+				if _, ok := m.Instances[r.Key][inst]; !ok && !m.Lost[r.Key][inst] {
+					if len(m.Instances[r.Key]) == 0 {
+						return fmt.Sprintf("slot %s's member reports no %s", r.Slot, r.Key)
+					}
 					return fmt.Sprintf("slot %s's member reports no %s for %s", r.Slot, r.Key, inst)
 				}
 			}
 			continue
 		}
-		if _, ok := m.Values[r.Key]; !ok {
+		if _, ok := m.Values[r.Key]; !ok && !m.Lost[r.Key][""] {
 			return fmt.Sprintf("slot %s's member reports no %s", r.Slot, r.Key)
 		}
 	}
@@ -820,8 +822,8 @@ func (j *StandardEvaluator) input(f Fill, vars map[string]float64) (any, error) 
 	}
 	for _, r := range j.reads {
 		m := b[r.Slot]
-		if m.lost(r) {
-			continue
+		if _, ok := m.Values[r.Key]; !ok && !r.Instanced {
+			continue // removed, so nothing reads it
 		}
 		fv := slots.Field(j.slotField[r.Slot]).Field(j.keyField[r])
 		if r.Instanced {

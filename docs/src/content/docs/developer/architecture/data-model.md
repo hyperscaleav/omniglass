@@ -745,6 +745,7 @@ telemetry: {
   }
   value_lost: {
     shape: sql_table
+    instance: text {constraint: primary_key}
     owner_id: uuid {constraint: primary_key}
     type_id: uuid {constraint: primary_key}
     component_id: uuid {constraint: foreign_key}

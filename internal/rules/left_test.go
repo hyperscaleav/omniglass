@@ -51,7 +51,7 @@ func TestARuleIsEvaluatedOnWhatIsLeft(t *testing.T) {
 		if c.down {
 			m.Effect = effectOutage
 		}
-		f := Fill{Members: map[string]SlotMember{"seat": {Member: "codec", ExpectedInput: "hdmi", Values: map[string]string{"mode": "test"}, Lost: lost}},
+		f := Fill{Members: map[string]SlotMember{"seat": {Member: "codec", ExpectedInput: "hdmi", Values: map[string]string{"mode": "test"}, Lost: map[string]map[string]bool{"state": {"": true}}}},
 			All: []ListMember{m}, SystemLost: lost}
 		action, needed, applies, err := j.DecideLeft(f, nil)
 		if err != nil || !applies || action != c.want || needed != c.needed {
@@ -206,5 +206,35 @@ func TestASlotsCountsKeepAMemberWhoseValueWasRemoved(t *testing.T) {
 		{ID: "a", Member: "a", Effect: effectOutage, Lost: map[string]bool{"state": true}}}}}}
 	if action, applies, err := j.DecideFill(f, nil); action != Fire || !applies || err != nil {
 		t.Errorf("%v, applies %v, %v; want it to fire on the member that is down", action, applies, err)
+	}
+}
+
+// One instance of a key is removed and another is not: only what reads the one is
+// unknown, and one that is missing for another reason still holds the rule.
+func TestAnInstanceIsRemovedOnItsOwn(t *testing.T) {
+	const one, two, route = `slot.seat["state"]["1"] == "bad"`, `slot.seat["state"]["2"] == "bad"`, `slot.seat["state"][slot.seat.route_instance] == "bad"`
+	for _, c := range []struct {
+		fire, left string
+		want       Action
+		needed     bool
+		applies    bool
+	}{
+		{one, "bad", Fire, false, true},
+		{two, "bad", Clear, true, true},
+		{route, "bad", Clear, true, true},
+		{one + " || " + two, "bad", Fire, false, true},
+		{one + " || " + two, "ok", Clear, true, true},
+		{one + " && " + two, "ok", Clear, false, true},
+		{one + " || " + `slot.seat["state"]["3"] == "bad"`, "bad", Hold, false, false},
+	} {
+		j, err := CompileStandard(leftSpec, c.fire, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := Fill{Members: map[string]SlotMember{"seat": {Member: "pdu", RouteInstance: "2",
+			Instances: map[string]map[string]string{"state": {"1": c.left}}, Lost: map[string]map[string]bool{"state": {"2": true}}}}}
+		if action, needed, applies, err := j.DecideLeft(f, nil); action != c.want || needed != c.needed || applies != c.applies || err != nil {
+			t.Errorf("%s with 1 %s: %v, needed %v, applies %v, %v; want %v, %v, %v", c.fire, c.left, action, needed, applies, err, c.want, c.needed, c.applies)
+		}
 	}
 }

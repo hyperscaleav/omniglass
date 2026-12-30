@@ -621,8 +621,9 @@ pins a rule version is a later additive widening.
 <SchemaTable
   table="value_lost"
   notes={{
-    owner_id: 'The component or system that lost its last value of the type',
+    owner_id: 'The component or system that lost its last value of the type at that instance',
     type_id: 'The metric or property type',
+    instance: 'The instance of the type, empty for a value that names none',
     said_at: 'The time of the last value it had',
     lost_at: 'When it was lost; infinity until the rules look again, and -infinity for a calculated value that has come back',
     ended_through: 'For a calculated value: up to when the values are over; one worked out later counts',

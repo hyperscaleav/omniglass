@@ -52,12 +52,15 @@ func (l leftOf) run(in any, lost map[string]bool) (out any, known bool, err erro
 
 // The names of what a rule reads, for leftOf.
 func slotReadName(slot, key string) string { return "slot\x00" + slot + "\x00" + key }
-func systemReadName(key string) string     { return "system\x00" + key }
-func inputReadName(alias string) string    { return "input\x00" + alias }
+func (x indexRef) readName(read string) string {
+	return read + "\x00" + x.constant + "\x00" + x.routeSlot
+}
+func systemReadName(key string) string  { return "system\x00" + key }
+func inputReadName(alias string) string { return "input\x00" + alias }
 
 // criteriaRead names the key a node of a system rule's criteria reads on one member or
 // on the system, "" when it reads none. A list leaves out what it has no value of.
-func criteriaRead(n ast.Node, _ map[ast.Node]ast.Node) string {
+func criteriaRead(n ast.Node, parents map[ast.Node]ast.Node) string {
 	m, ok := n.(*ast.MemberNode)
 	if !ok {
 		return ""
@@ -75,7 +78,13 @@ func criteriaRead(n ast.Node, _ map[ast.Node]ast.Node) string {
 		id, ok := x.Node.(*ast.IdentifierNode)
 		name, named := x.Property.(*ast.StringNode)
 		if ok && named && id.Value == "slot" {
-			return slotReadName(name.Value, key.Value)
+			read := slotReadName(name.Value, key.Value)
+			if at, ok := parents[n].(*ast.MemberNode); ok && at.Node == n {
+				if ix, ok := indexRefOf(at.Property); ok {
+					return ix.readName(read)
+				}
+			}
+			return read
 		}
 	}
 	return ""
@@ -135,8 +144,17 @@ func (j *StandardEvaluator) lostReads(f Fill) map[string]bool {
 		out[name] = true
 	}
 	for _, r := range j.reads {
-		if f.Members[r.Slot].lost(r) {
-			add(slotReadName(r.Slot, r.Key))
+		read := slotReadName(r.Slot, r.Key)
+		if !r.Instanced {
+			if len(j.RemovedOf(f, r)) > 0 {
+				add(read)
+			}
+			continue
+		}
+		for _, ix := range j.indexes[r] {
+			if slices.Contains(j.RemovedOf(f, r), ix.of(f.Members)) {
+				add(ix.readName(read))
+			}
 		}
 	}
 	for _, r := range j.systemReads {
@@ -147,13 +165,27 @@ func (j *StandardEvaluator) lostReads(f Fill) map[string]bool {
 	return out
 }
 
-// lost is whether a member's value of a key was removed.
-func (m SlotMember) lost(r SlotRead) bool {
-	if r.Instanced {
-		return len(m.Instances[r.Key]) == 0 && m.Lost[r.Key]
+// RemovedOf is the instances a read of one member needs whose value was removed, the
+// empty one for a read that names none.
+func (j *StandardEvaluator) RemovedOf(f Fill, r SlotRead) []string {
+	m := f.Members[r.Slot]
+	if len(m.Lost[r.Key]) == 0 {
+		return nil
 	}
-	_, has := m.Values[r.Key]
-	return !has && m.Lost[r.Key]
+	if !r.Instanced {
+		if _, has := m.Values[r.Key]; !has && m.Lost[r.Key][""] {
+			return []string{""}
+		}
+		return nil
+	}
+	var out []string
+	for _, ix := range j.indexes[r] {
+		inst := ix.of(f.Members)
+		if _, has := m.Instances[r.Key][inst]; !has && m.Lost[r.Key][inst] {
+			out = append(out, inst)
+		}
+	}
+	return out
 }
 
 // decideLeft decides a fill some of whose values were removed. The rule fires when

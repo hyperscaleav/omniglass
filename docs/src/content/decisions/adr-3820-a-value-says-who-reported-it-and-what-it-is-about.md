@@ -43,7 +43,7 @@ refs: [3820, 3624, 3739, 3760, 3778, 3889, 3773, 3840, 3879, 3987, 1282, 2865]
      component are two sources, and one ending leaves the other's value standing.
      **Amended (#4369):** a calc rule and a system rule read by this too. Before, they went on with the ended
      record's value. The change that ends a link, or deletes a service, now writes down in `value_lost` each
-     type the owner has no value of any more. Working the loss out
+     type the owner has no value of any more, by instance: outlet 3 can be lost while outlet 1 is not. Working the loss out
      later, from the rows of ended links, was turned down. A purge or a delete takes those rows away, and an old
      ended link would be blamed for a value that is missing for another reason. A calculated value stays stored,
      and `ended_through` says up to when it is over.

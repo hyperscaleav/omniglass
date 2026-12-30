@@ -19,7 +19,7 @@ import (
 // is an SQL expression: the service it names, its owner, its type and its time.
 func notOverSQL(managedBy, owner, typeID, at string) string {
 	return fmt.Sprintf(`not exists (select 1 from value_lost vl where %s is null
-		and vl.owner_id = %s and vl.type_id = %s and vl.ended_through >= %s)`, managedBy, owner, typeID, at)
+		and vl.owner_id = %s and vl.type_id = %s and vl.instance = '' and vl.ended_through >= %s)`, managedBy, owner, typeID, at)
 }
 
 // seriesStandsSQL is whether a metric series' (an alias) sample at a time (an
@@ -94,8 +94,8 @@ func standingRowSQL(kind, without, only string) string {
 			(` + from + ` and p.record_id is null and ` + rowStandsSQL("p", kind) + order + `)) p` + order
 }
 
-// noteLost writes down what the owners of a kind lose with a service: each type
-// it gave them a value of that nothing gives them now. record is the record whose
+// noteLost writes down what the owners of a kind lose with a service: each instance of
+// a type it gave them a value of that nothing gives them now. record is the record whose
 // link just ended, or "" for a service about to be deleted, which takes all it
 // reported with it. A component's rules pass over what an endpoint it no longer has
 // once read (liveInstanceSQL), so that is nothing they are given. The time of the loss is set when the rules look again
@@ -127,27 +127,23 @@ func (p *PG) noteLost(ctx context.Context, tx pgx.Tx, kind string, owners []stri
 			"(select k.name from property_type k where k.id = p.property_type_id)", "$5::text[]") + ")"
 	}
 	const said = `upstream_component_id = $2::uuid and (nullif($3, '') is null or x.record_id is null or x.record_id = nullif($3, '')::uuid)`
-	if _, err := tx.Exec(ctx, `insert into value_lost (`+kind+`_id, metric_type_id, property_type_id, said_at)
-		select g.owner_id, g.metric_type_id, null::uuid, g.ts from (
-			select x.owner_id, x.metric_type_id, max(n.ts) as ts from metric_series x cross join lateral (`+metricNewestSQL("x.id", days)+`) n
+	if _, err := tx.Exec(ctx, `insert into value_lost (`+kind+`_id, metric_type_id, property_type_id, instance, said_at)
+		select g.owner_id, g.metric_type_id, null::uuid, g.instance, g.ts from (
+			select x.owner_id, x.metric_type_id, x.instance, max(n.ts) as ts from metric_series x cross join lateral (`+metricNewestSQL("x.id", days)+`) n
 			where x.owner_id = any($1::uuid[]) and x.owner_kind = '`+kind+`' and x.provenance = 'observed' and x.`+said+`
-			group by 1, 2) g
+			group by 1, 2, 3) g
 		where not exists (select 1 from metric_series s cross join lateral (`+metricNewestSQL("s.id", days)+`) n
-			where s.owner_id = g.owner_id and s.metric_type_id = g.metric_type_id and s.provenance in ('observed', 'calculated')
+			where s.owner_id = g.owner_id and s.metric_type_id = g.metric_type_id and s.instance = g.instance and s.provenance in ('observed', 'calculated')
 				and `+others+` and `+seriesStandsSQL("s", "n.ts")+` and `+liveSample+`)
 		union all
-		select g.owner_id, null, g.property_type_id, g.ts from (
-			select k.owner_id, k.property_type_id, max(n.ts) as ts
+		select d.owner_id, null, d.property_type_id, d.instance, d.ts from (
+			select k.owner_id, k.property_type_id, k.instance, n.ts
 			from (select distinct o.owner_id, o.property_type_id, o.instance from property_observed o
 				where o.owner_id = any($1::uuid[]) and o.provenance = 'observed' and o.observer like $2::text || '/%') k
 			cross join lateral (select x.ts from property x where x.`+kind+`_id = k.owner_id and x.property_type_id = k.property_type_id
-				and x.instance = k.instance and x.provenance = 'observed' and x.`+said+` order by x.ts desc, x.id desc limit 1) n
-			group by 1, 2) g
-		where not exists (select 1 from (select g.owner_id, g.property_type_id, i.instance from (
-				select distinct o.instance from property_observed o where o.owner_id = g.owner_id and o.property_type_id = g.property_type_id
-				union select '') i) d
-			cross join lateral (`+standingRowSQL(kind, without, liveRow)+`) n)
-		on conflict (owner_id, type_id) do update set said_at = excluded.said_at, lost_at = 'infinity'`, args...); err != nil {
+				and x.instance = k.instance and x.provenance = 'observed' and x.`+said+` order by x.ts desc, x.id desc limit 1) n) d
+		where not exists (`+standingRowSQL(kind, without, liveRow)+`)
+		on conflict (owner_id, type_id, instance) do update set said_at = excluded.said_at, lost_at = 'infinity'`, args...); err != nil {
 		return fmt.Errorf("storage: note what was lost with a link: %w", err)
 	}
 	return nil
@@ -164,12 +160,12 @@ func settleLost(ctx context.Context, tx pgx.Tx, owners []string) error {
 	return nil
 }
 
-// foundAgain takes back what noteLost wrote of the types a record gives its
+// foundAgain takes back what noteLost wrote of what a record gives its
 // owner a value of, as it is linked. A calculated value that is over stays over.
 func foundAgain(ctx context.Context, tx pgx.Tx, owner, record string) error {
 	if _, err := tx.Exec(ctx, `delete from value_lost v where v.owner_id = $1::uuid and v.ended_through is null
-		and (exists (select 1 from metric_series s where s.owner_id = v.owner_id and s.metric_type_id = v.metric_type_id and s.record_id = $2::uuid)
-			or exists (select 1 from property p where p.record_id = $2::uuid and p.property_type_id = v.property_type_id
+		and (exists (select 1 from metric_series s where s.owner_id = v.owner_id and s.metric_type_id = v.metric_type_id and s.instance = v.instance and s.record_id = $2::uuid)
+			or exists (select 1 from property p where p.record_id = $2::uuid and p.property_type_id = v.property_type_id and p.instance = v.instance
 				and coalesce(p.component_id, p.system_id) = v.owner_id))`, owner, record); err != nil {
 		return fmt.Errorf("storage: take back what a link gives again: %w", err)
 	}
@@ -205,7 +201,7 @@ func (p *PG) endCalcValues(ctx context.Context, tx pgx.Tx, r CalcRule, owners []
 	rows, err := tx.Query(ctx, `insert into value_lost as v (`+r.OwnerKind+`_id, `+typeCol+`, said_at, ended_through)
 		select l.owner, $2::uuid, n.ts, n.ts from unnest($1::uuid[]) l(owner) cross join lateral (`+newest+`) n(ts) where n.ts is not null
 		order by l.owner
-		on conflict (owner_id, type_id) do update set said_at = excluded.said_at, lost_at = 'infinity', ended_through = excluded.ended_through
+		on conflict (owner_id, type_id, instance) do update set said_at = excluded.said_at, lost_at = 'infinity', ended_through = excluded.ended_through
 			where v.ended_through is null or v.ended_through < excluded.ended_through
 		returning owner_id::text`, held, r.outputID)
 	if err != nil {

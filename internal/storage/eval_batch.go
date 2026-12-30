@@ -1622,8 +1622,8 @@ func (pf *calcPrefetch) print(t calcTier, owner string, e CalcRule) string {
 			continue
 		}
 		for _, c := range comps {
-			if pf.removed.lost(c, in.KeyID) {
-				fmt.Fprintf(&b, "%s/%s removed;", c, in.KeyID)
+			for _, i := range pf.removed.lost(c, in) {
+				fmt.Fprintf(&b, "%s/%s/%s removed;", c, in.KeyID, i)
 			}
 			for _, row := range pf.inputs[calcInputKey{owner: c, keyID: in.KeyID, instance: in.Instance, one: in.Instance != ""}] {
 				fmt.Fprintf(&b, "%s/%s/%s=%s:%v:%v;", c, in.KeyID, row.instance, row.raw, row.seen.Before(cutoff), row.writer != "")

@@ -776,7 +776,7 @@ func fillsOf(j *rules.StandardEvaluator, slots map[string]*ruleSlot, values map[
 		b.values = map[string]rules.SlotMember{}
 		for s, m := range b.members {
 			sm := rules.SlotMember{Member: m.name, ExpectedInput: slots[s].expected, RouteInstance: m.route,
-				Values: map[string]string{}, Instances: map[string]map[string]string{}, Lost: lost.of(m.componentID)}
+				Values: map[string]string{}, Instances: map[string]map[string]string{}, Lost: lost.instances(m.componentID)}
 			for _, r := range j.Reads() {
 				if r.Slot != s {
 					continue
