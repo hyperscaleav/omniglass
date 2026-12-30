@@ -130,15 +130,8 @@ func (p *PG) CreateComponentDependency(ctx context.Context, actorID, component s
 	if err != nil {
 		return nil, err
 	}
-	// The proposal source's lock first, as createConnection takes it.
-	if err := lockAdvisory(ctx, tx, "dependency_proposal:"+SourceSwitchTables); err != nil {
-		return nil, err
-	}
 	after, err := insertHostLink(ctx, tx, actorID, dep.ID, up.ID)
 	if err != nil {
-		return nil, err
-	}
-	if err := withdrawDeclaredProposals(ctx, tx, linkShape{ComponentID: dep.ID, UpstreamID: up.ID, Kind: DependencyHost}, ""); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {

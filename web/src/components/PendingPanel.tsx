@@ -73,21 +73,21 @@ export default function PendingPanel(props: { row: ShownRow; ofOne: boolean; d: 
           <Show when={a() && linkedNow(a()!)}><Row k="Linked now"><LinkedNow item={a()!} wheres={props.wheres} /></Row></Show>
           <Show when={r().record}><Row k="Record"><span class="break-all font-data">{r().record}</span></Row></Show>
           <Show when={r().what}>{(w) => <Row k="Reported as">{w()}</Row>}</Show>
-          <Show when={a()}>
-            {(x) => (
+          <Show when={a()?.matched_on}>
+            {(on) => (
               <Row k="Matched on">
-                {x().matched_on.field} <span class="font-data">{x().matched_on.value}</span>
-                <Show when={(x().matched_on.components ?? []).length > 0}><span class="text-muted">, on <For each={x().matched_on.components ?? []}>{(c, i) => <>{i() > 0 ? ", " : ""}<ThingLink {...c} /></>}</For></span></Show>
+                {on().field} <span class="font-data">{on().value}</span>
+                <Show when={(on().components ?? []).length > 0}><span class="text-muted">, on <For each={on().components ?? []}>{(c, i) => <>{i() > 0 ? ", " : ""}<ThingLink {...c} /></>}</For></span></Show>
               </Row>
             )}
           </Show>
           <Show when={a()?.kind === "ambiguous_match" && !picks()}>
             <Row k="Matches" hint="Approving links it to this one, and rejecting turns it down for all of them.">{a()!.more ? `more than ${a()!.found - 1}` : a()!.found} things</Row>
           </Show>
-          <Show when={a()?.proposed_at ?? r().proposal?.proposed_at}>{(at) => <Row k="Pending since"><Time iso={at()} now={props.now} /></Row>}</Show>
-          <Show when={a()}><Row k="Comes through">{toSystem() ? "Values" : "Values and commands"}</Row></Show>
+          <Show when={a()?.proposed_at}>{(at) => <Row k="Pending since"><Time iso={at()} now={props.now} /></Row>}</Show>
+          <Show when={a() && !a()!.connection}><Row k="Comes through">{toSystem() ? "Values" : "Values and commands"}</Row></Show>
         </dl>
-        <Show when={r().proposal}>{(p) => <PendingEvidence proposal={p()} />}</Show>
+        <Show when={a()?.connection}>{(c) => <PendingEvidence connection={c()} />}</Show>
         <Show when={a()}>{(x) => <div class="flex flex-col text-xs"><ItemNotes item={x()} chosen={chosen()} ofOne={props.ofOne} /></div>}</Show>
       </div>
     </Drawer>

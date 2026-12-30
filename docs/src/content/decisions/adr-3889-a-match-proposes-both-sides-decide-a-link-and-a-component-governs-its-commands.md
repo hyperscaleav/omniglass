@@ -80,3 +80,5 @@ refs: [3889, 3764, 3633, 3753, 3760, 3761, 1282]
   component of their own, then reboot the display through it); a different rule for each kind of link.
 - **Amended by [ADR-4036](/developer/architecture/decisions/adr-4036/):** the word is pending, not waiting, and what is pending on a
   service is on its Relationships tab, not at the top of its page.
+- **Amended by [ADR-4167](/developer/architecture/decisions/adr-4167/):** a connection a switch proposes takes the same
+  rights, and also takes them on both ends of a connection that approving it ends.

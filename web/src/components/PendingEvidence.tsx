@@ -1,13 +1,13 @@
 import { For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import Tooltip from "./ui/Tooltip";
-import { disagreeing, evidenceWords, type Proposal } from "../lib/dependencies";
+import { disagreeing, evidenceWords, type ProposedConnection } from "../lib/approvals";
 
 // PendingEvidence is what a proposed connection rests on (#2875): the network switch's
 // table entries that say what is plugged into its port, and the other ports its tables
 // name when they disagree.
-export default function PendingEvidence(props: { proposal: Proposal }): JSX.Element {
-  const p = () => props.proposal;
+export default function PendingEvidence(props: { connection: ProposedConnection }): JSX.Element {
+  const p = () => props.connection;
   return (
     <section data-testid="proposal-evidence" class="flex flex-col gap-1.5 text-xs">
       <ul class="flex flex-col gap-1">

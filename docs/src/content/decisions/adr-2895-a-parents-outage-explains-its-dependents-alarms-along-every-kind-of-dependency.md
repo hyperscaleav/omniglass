@@ -119,6 +119,8 @@ refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927, 3
   ([ADR-2875](/developer/architecture/decisions/adr-2875/));
   proposing `signal` edges from routing data (a decoder's subscribed stream, a DSP's channel map)
   is the declared discovery rules of #3087, so `dependency_proposal` keeps its three kinds until then.
+  **Amended (#4167):** the table is now `connection_proposal`, and its kinds are the connection kinds
+  ([ADR-4167](/developer/architecture/decisions/adr-4167/)).
 - **Rejected:** `function` or `service` as the kind's name (`signal` is AV's word for what flows);
   a role that changes behavior (one rule for every role keeps the correlation one function). **Amended (#3752):** the
   role `control` now does: it explains no alarm ([ADR-3752](/developer/architecture/decisions/adr-3752/)).

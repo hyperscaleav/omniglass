@@ -203,7 +203,7 @@ func TestTheAPISaysEveryKindAndProtocolOfTheCatalog(t *testing.T) {
 	for _, c := range []struct {
 		schema, field string
 		want          []string
-	}{{"RelationshipBody", "kind", kinds}, {"CreateRelationshipInputBody", "kind", kinds}, {"PortEndBody", "kind", kinds}, {"CarriedBody", "protocol", protocols}} {
+	}{{"RelationshipBody", "kind", kinds}, {"CreateRelationshipInputBody", "kind", kinds}, {"PortEndBody", "kind", kinds}, {"ProposedConnBody", "kind", kinds}, {"EndedConnectionBody", "kind", kinds}, {"CarriedBody", "protocol", protocols}} {
 		var got []string
 		for _, v := range doc.Components.Schemas[c.schema].Properties[c.field].Enum {
 			got = append(got, fmt.Sprint(v))

@@ -96,7 +96,6 @@ const panelReads: Table = {
   "/components/{id}/simulation": gone,
   "/components/{id}/dependencies": gone,
   "/components/{id}/ports": gone,
-  "/dependency-proposals": gone,
   "/approvals": { approvals: [] },
   "/views/components/{id}/event-rules": gone,
   "/event-rules": gone,
