@@ -577,4 +577,29 @@ func auditWriterRuling(ctx context.Context, log *slog.Logger, gw *storage.PG) {
 		log.Warn("a stored endpoint has no target its outpost can dial, so its reachability never reads; edit its params",
 			"endpoint", v.Endpoint, "transport", v.Transport, "fix", v.Problem)
 	}
+	named, err := gw.StoredEndpointSecretsByName(ctx)
+	if err != nil {
+		log.Warn("endpoint secret audit failed", "error", err.Error())
+		return
+	}
+	if len(named) > 0 {
+		log.Warn("stored endpoints hold only the name of their secret, so they are not sent it; pick each secret again",
+			"inputs", len(named), "first", firstNamedSecrets(named))
+	}
+}
+
+// namedSecretsShown is how many of them the start-up warning names.
+const namedSecretsShown = 5
+
+// firstNamedSecrets writes the first few endpoint inputs that hold a secret by
+// name, so one warning covers them all however many there are.
+func firstNamedSecrets(named []storage.EndpointSecretByName) string {
+	var out []string
+	for _, s := range named[:min(len(named), namedSecretsShown)] {
+		out = append(out, fmt.Sprintf("%s %s=%s", s.Endpoint, s.Input, s.Name))
+	}
+	if more := len(named) - len(out); more > 0 {
+		out = append(out, fmt.Sprintf("and %d more", more))
+	}
+	return strings.Join(out, ", ")
 }

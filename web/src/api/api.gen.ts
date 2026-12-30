@@ -4347,7 +4347,7 @@ export type CreateDriverInputBody = {
 };
 
 /**
- * The inputs the driver's spec declares (host, port, credentials as secret reference names); required ones must be supplied, defaults fill the rest
+ * The inputs the driver's spec declares (host, port, a secret by name or id); required ones must be supplied, defaults fill the rest. A secret must apply to the component: it is owned by the component, one of its parents, its location or the platform. A name takes the nearest one, and the endpoint keeps that exact secret
  */
 export type CreateEndpointInputBodyInputs = {[key: string]: string | number};
 
@@ -4358,7 +4358,7 @@ export type CreateEndpointInputBody = {
   component?: string;
   /** Attach this driver (by name or id): the spec derives the transport and params, and the endpoint's tasks derive from the spec's functions */
   driver?: string;
-  /** The inputs the driver's spec declares (host, port, credentials as secret reference names); required ones must be supplied, defaults fill the rest */
+  /** The inputs the driver's spec declares (host, port, a secret by name or id); required ones must be supplied, defaults fill the rest. A secret must apply to the component: it is owned by the component, one of its parents, its location or the platform. A name takes the nearest one, and the endpoint keeps that exact secret */
   inputs?: CreateEndpointInputBodyInputs;
   /**
      * What an operator reads in lists (Control processor). Settable here because the name is derived from the transport, so it says how the device is reached and never what the connection is for
@@ -6668,6 +6668,28 @@ export const EndpointBodyCollectedBy = {
   none: 'none',
 } as const;
 
+/**
+ * ready: the endpoint uses it. deleted: the secret was deleted. does_not_apply: the component, its parents, its location and the platform do not hold it, as after a move. pick_again: the endpoint holds a name and no secret. In every state but ready no secret is sent, and the input takes a new one
+ */
+export type EndpointSecretBodyState = typeof EndpointSecretBodyState[keyof typeof EndpointSecretBodyState];
+
+
+export const EndpointSecretBodyState = {
+  ready: 'ready',
+  deleted: 'deleted',
+  does_not_apply: 'does_not_apply',
+  pick_again: 'pick_again',
+} as const;
+
+export type EndpointSecretBody = {
+  /** The driver input the secret fills */
+  input: string;
+  /** The secret's name; absent once the secret is deleted */
+  name?: string;
+  /** ready: the endpoint uses it. deleted: the secret was deleted. does_not_apply: the component, its parents, its location and the platform do not hold it, as after a move. pick_again: the endpoint holds a name and no secret. In every state but ready no secret is sent, and the input takes a new one */
+  state: EndpointSecretBodyState;
+};
+
 export type WebhookRefusedBody = {
   /** When the latest was refused, flushed once per tick */
   at: string;
@@ -6719,7 +6741,7 @@ export type EndpointBody = {
   driver_id?: string;
   /** The endpoint's uuid, the stable handle; <component>/<name> is the address an operator types */
   id: string;
-  /** The effective inputs supplied at attach, defaults baked; secret inputs are reference names, never values */
+  /** The effective inputs supplied at attach, defaults baked. A secret input is the secret's name, never its value; it is left out when the endpoint cannot use its secret, and secrets says why */
   inputs?: unknown;
   /** The friendly string an operator reads, and the only identity string an operator types here: the name is derived from the transport. Absent when unset, and a surface with none renders the name verbatim */
   label?: string;
@@ -6737,6 +6759,11 @@ export type EndpointBody = {
   pinned_to_server: boolean;
   /** Who collects the endpoint, and where that came from: its own pin, else the deepest binding up its component tree, else the deepest up its location tree, else the platform binding, else the server by default. Absent for a webhook, which the server receives and no outpost collects */
   placement?: PlacementBody;
+  /**
+     * Each secret input of a driver-attached endpoint, with the secret it holds
+     * @nullable
+     */
+  secrets?: EndpointSecretBody[] | null;
   /** The transport name (the wire this endpoint speaks over), from the built-in transports */
   transport: string;
   /** A webhook endpoint's own block (#1024): where a sender posts, the scheme that checks it, and what the scheme has refused; absent on every other transport, and on a list */
@@ -10672,14 +10699,14 @@ export type PlanLimitRefusal = {
 };
 
 /**
- * The driver's inputs the attach would send; a secret input holds the secret's NAME, never its value.
+ * The driver's inputs the attach would send; a secret input names the platform's secret, never its value.
  */
 export type SimPlannedEndpointBodyInputs = {[key: string]: string};
 
 export type SimPlannedEndpointBody = {
   /** The driver the endpoint would attach; empty for a reachability probe. */
   driver?: string;
-  /** The driver's inputs the attach would send; a secret input holds the secret's NAME, never its value. */
+  /** The driver's inputs the attach would send; a secret input names the platform's secret, never its value. */
   inputs?: SimPlannedEndpointBodyInputs;
   /** The host:port a reachability probe would reach; empty for a driver attach. */
   target?: string;
@@ -11262,7 +11289,7 @@ export type PollRunBody = {
 };
 
 /**
- * The inputs an attach would take (host, port, a secret by name); a secret must be one you may bind (secret:bind), since a preview hands it to the target
+ * The inputs an attach would take (host, port, a secret by name or id); a secret must be one you may bind (secret:bind), since a preview hands it to the target
  */
 export type PreviewDriverInputBodyInputs = {[key: string]: string};
 
@@ -11271,7 +11298,7 @@ export type PreviewDriverInputBody = {
   readonly $schema?: string;
   /** A stored driver to preview, by name; or give spec */
   driver?: string;
-  /** The inputs an attach would take (host, port, a secret by name); a secret must be one you may bind (secret:bind), since a preview hands it to the target */
+  /** The inputs an attach would take (host, port, a secret by name or id); a secret must be one you may bind (secret:bind), since a preview hands it to the target */
   inputs?: PreviewDriverInputBodyInputs;
   /** The outpost that runs the preview, by name: the one that reaches the target */
   outpost: string;
@@ -14148,14 +14175,14 @@ export type UpdateDriverInputBody = {
 };
 
 /**
- * A driver-attached endpoint's inputs, edited in place (#1061): the host, the port, an attached secret's reference name, any input the driver declares. Merged over the stored inputs and validated against the driver; a value it refuses is a 400 naming the input. Changing where a credential is sent needs the caller to hold secret:bind on it, a 403 naming secret:bind without it
+ * A driver-attached endpoint's inputs, edited in place (#1061): the host, the port, an attached secret by name or id, any input the driver declares. Merged over the stored inputs and validated against the driver; a secret left out, or sent as the name the endpoint shows, stays the same secret, and an id moves it to another of that name; a value it refuses is a 400 naming the input. Changing where a credential is sent needs the caller to hold secret:bind on it, a 403 naming secret:bind without it
  */
 export type UpdateEndpointInputBodyInputs = {[key: string]: string | number};
 
 export type UpdateEndpointInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** A driver-attached endpoint's inputs, edited in place (#1061): the host, the port, an attached secret's reference name, any input the driver declares. Merged over the stored inputs and validated against the driver; a value it refuses is a 400 naming the input. Changing where a credential is sent needs the caller to hold secret:bind on it, a 403 naming secret:bind without it */
+  /** A driver-attached endpoint's inputs, edited in place (#1061): the host, the port, an attached secret by name or id, any input the driver declares. Merged over the stored inputs and validated against the driver; a secret left out, or sent as the name the endpoint shows, stays the same secret, and an id moves it to another of that name; a value it refuses is a 400 naming the input. Changing where a credential is sent needs the caller to hold secret:bind on it, a 403 naming secret:bind without it */
   inputs?: UpdateEndpointInputBodyInputs;
   /**
      * A new label; an empty string clears it, and the surface falls back to the derived name. Omit to leave it alone
@@ -23761,7 +23788,7 @@ export const getCreateEndpointUrl = () => {
 }
 
 /**
- * Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component: a component the caller cannot read answers the 422 a component that does not exist gets, and one it can read but not attach to is a 403 naming endpoint:create. The server checks who may use a simulated address (127.60.0.0/16): one that is not available to the caller is a 403, for a bare probe too, and says no more than that. A driver attach can aim at a simulated address the caller may use. If another component's attach on the same outpost already targets it, the answer is a 409 naming the address. It names the holder only when the caller can read that component. So two adds at once never land one simulated address twice. Sharing an address with another component takes endpoint:create on that component, and simulation:update on it when the caller holds that on the one the endpoint is for. Admission: a driver attach adds its poll tasks' samples at their cadence, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the attach would exceed it. A bare probe endpoint is not admitted. Gated by endpoint:create. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
+ * Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret. The endpoint keeps the exact secret picked, and it must be one that applies to the component: one that does not, one that does not exist and one the caller cannot read are the same 422, and one it can read but not bind a 403. The create scope cascades through the owning component: a component the caller cannot read answers the 422 a component that does not exist gets, and one it can read but not attach to is a 403 naming endpoint:create. The server checks who may use a simulated address (127.60.0.0/16): one that is not available to the caller is a 403, for a bare probe too, and says no more than that. A driver attach can aim at a simulated address the caller may use. If another component's attach on the same outpost already targets it, the answer is a 409 naming the address. It names the holder only when the caller can read that component. So two adds at once never land one simulated address twice. Sharing an address with another component takes endpoint:create on that component, and simulation:update on it when the caller holds that on the one the endpoint is for. Admission: a driver attach adds its poll tasks' samples at their cadence, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the attach would exceed it. A bare probe endpoint is not admitted. Gated by endpoint:create. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
  * @summary Create an endpoint
  */
 export const createEndpoint = async (createEndpointInputBody: NonReadonly<CreateEndpointInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createEndpointResponse> => {

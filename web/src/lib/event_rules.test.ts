@@ -28,6 +28,7 @@ import {
 } from "./event_rules";
 import { uuidFor } from "./testids";
 import { ago, freezeClock } from "../testing/clock";
+import { marked, reply } from "../testing/server";
 
 const reach: EventRule = {
   id: uuidFor("rule-reachability-lost"), name: "reachability-lost", label: "Reachability lost",
@@ -46,7 +47,7 @@ const hot: EventRule = {
 };
 
 function jsonResponse(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  return status >= 400 ? reply(body, status) : new Response(JSON.stringify(status < 300 ? marked(body) : body), { status, headers: { "Content-Type": "application/json" } });
 }
 
 describe("reading a rule in words", () => {

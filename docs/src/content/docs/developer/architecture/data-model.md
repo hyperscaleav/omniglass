@@ -744,6 +744,16 @@ telemetry: {
     shape: sql_table
     batch_id: text {constraint: primary_key}
   }
+  value_lost: {
+    shape: sql_table
+    instance: text {constraint: primary_key}
+    owner_id: uuid {constraint: primary_key}
+    type_id: uuid {constraint: primary_key}
+    component_id: uuid {constraint: foreign_key}
+    metric_type_id: uuid {constraint: foreign_key}
+    property_type_id: uuid {constraint: foreign_key}
+    system_id: uuid {constraint: foreign_key}
+  }
 }
 
 collection: {
@@ -1400,6 +1410,10 @@ telemetry.system_event_rule_state.rule_id -> telemetry.system_event_rule.id
 telemetry.system_event_rule_state.system_id -> fleet.system.id
 telemetry.system_event_rule_variable_read.binding_id -> telemetry.system_event_rule_binding.id
 telemetry.system_event_rule_variable_read.rule_id -> telemetry.system_event_rule.id
+telemetry.value_lost.component_id -> fleet.component.id
+telemetry.value_lost.metric_type_id -> telemetry.metric_type.id
+telemetry.value_lost.property_type_id -> telemetry.property_type.id
+telemetry.value_lost.system_id -> fleet.system.id
 ```
 
 <!-- erd:end -->

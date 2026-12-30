@@ -5,6 +5,7 @@ import TimelineOverlay from "./TimelineOverlay";
 import { CursorProvider, createCursor } from "../lib/cursor";
 import type { TimeRange } from "../lib/time_range";
 import { ago as agoMs, freezeClock, FROZEN_NOW } from "../testing/clock";
+import { marked } from "../testing/server";
 
 // The Properties and Metrics lanes' defaults and picks (#3061): a lane starts
 // on the keys the running drivers star (#3161), Pick offers what changed in
@@ -31,7 +32,7 @@ const ago = (m: number) => agoMs(m * MIN);
 const hour: TimeRange = { kind: "preset", preset: "1h" };
 
 function stub() {
-  const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
+  const json = (b: unknown) => new Response(JSON.stringify(marked(b)), { status: 200, headers: { "content-type": "application/json" } });
   const prop = (k: string) => ({ property_type_name: k, label: k === "input" ? "Input Source" : undefined, property_type_id: k, data_type: "string", from_contract: true, is_set: false, required: false });
   const series: Record<string, unknown> = {
     // A real change: it differs from the value carried in.

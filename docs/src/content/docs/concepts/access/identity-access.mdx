@@ -595,7 +595,7 @@ edit, and takes `system:update` or `component:update` over it.
 What was there before the create keeps its own check:
 
 - **A parent system** needs `system:create` that reaches it.
-- **A secret** an attach names needs `secret:bind`, checked at the same time as the table.
+- **A secret** an attach picks needs `secret:bind`, checked at the same time as the table.
 - **A component whose driver matches records to components and systems** needs `component:update` and
   `system:update` over the location and everything below it, since it can propose links to what is there.
 - **A component that exists already** can't be named in a slot of a create. Assign it afterwards, with

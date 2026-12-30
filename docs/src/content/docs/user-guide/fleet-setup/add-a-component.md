@@ -46,7 +46,7 @@ form (advanced)**.
 4. **Credentials.** Each secret the driver needs is **picked** from the secrets of that kind you can
    read, never typed by name. A missing one is created in place: type its label and choose
    **Create a secret**, or **New secret**, and the secret form opens with the kind already set. The
-   endpoint keeps the secret's name; its value stays sealed on the server.
+   endpoint keeps that exact secret, even when another has the same name; its value stays sealed on the server.
 5. **Test.** **Create and test** creates the component and its endpoint, then the outpost runs each
    of the driver's polls at once and shows every value it read, or the real reason it could not. A
    refused login points you back to **Credentials**; anything else (no answer, the wrong port, an

@@ -220,7 +220,8 @@ other. It holds the identity and target, the driver (a link into its drawer) and
 availability strip with its uptime, the reach ladder with each rung's last result and time, the
 session and any reasons the gate is held, the parameters and inputs with where each value came
 from (set on this endpoint, the driver's default, or derived from inputs), the **names** of the
-secrets it is bound to (never a value), whether it is an out-of-band management path, and each
+secrets it keeps (never a value; one marked **deleted**, **does not apply** or **pick again** is not
+sent, so edit the endpoint and pick one), whether it is an out-of-band management path, and each
 poll with its interval, what it last read, and the **Test** that runs it now. The long
 sections fold under a one-line summary.
 
@@ -256,8 +257,9 @@ sections fold under a one-line summary.
 
   - **Attach a driver**: pick a **driver** (only drivers whose declarative spec exists are
     offered) and fill the **inputs** its spec declares: a host, a port with its default
-    pre-filled, credentials as **secret references** (the name of a secret of the declared
-    shape, never a value). The spec derives the transport, the target, and the endpoint's
+    pre-filled, credentials as **secret references** (the name or the id of a secret of the
+    declared shape, never a value). A name takes the nearest secret of that name to the component, and
+    the endpoint keeps that exact one. The spec derives the transport, the target, and the endpoint's
     tasks: a poll task per poll function, a standing listen task per listener. The
     [Drivers](/admin-guide/catalog/drivers/) page shows each spec's menu before you attach it.
 
@@ -279,7 +281,7 @@ sections fold under a one-line summary.
   own instead. An endpoint pinned to the server or to an outpost can go back to inheriting by picking
   **Use what it inherits** again. It also changes where it
   connects: a bare probe's **target**, or an attached driver's **inputs** (its host, its port, the
-  name of the secret it authenticates with), edited in place and checked against the driver, with
+  secret it authenticates with, by name or id), edited in place and checked against the driver, with
   no re-attach. The transport (and so the name) is fixed at creation.
 - With `endpoint:delete`, deleting an endpoint removes it and **cascades its derived task**.
 - Deleting an endpoint also clears, at once, the alarms on the values only it observed, each

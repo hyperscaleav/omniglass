@@ -274,6 +274,15 @@ func NewHandler(gw storage.Gateway, opts ...Option) http.Handler {
 		sub.Use(captureClientMeta(o.trustedProxies))
 		api := humachi.New(sub, apiConfig())
 		registerRoutes(api, gw, o.settingsSvc, o)
+		// The router's own refusals are problem answers too: the console takes
+		// any other error as not the server's (#4398).
+		refuse := func(status int, detail string) http.HandlerFunc {
+			return func(w http.ResponseWriter, req *http.Request) {
+				_ = huma.WriteErr(api, humachi.NewContext(&huma.Operation{}, req, w), status, detail)
+			}
+		}
+		sub.NotFound(refuse(http.StatusNotFound, "no such route"))
+		sub.MethodNotAllowed(refuse(http.StatusMethodNotAllowed, "this route does not take that method"))
 	})
 
 	// The operator console SPA is nested under /web/* (namespaces stay explicit:

@@ -68,7 +68,9 @@ export default function LocationZoom() {
           missing={missing()}
           ambiguous={ambiguous()}
           pending={view.isPending}
-          error={view.isError ? describeError(view.error) : null}
+          // With the location on screen, its own body reports the failed read.
+          error={view.isError && !location() ? describeError(view.error) : null}
+          loaded={!!view.data}
           retrying={view.isFetching}
           onRetry={() => void view.refetch()}
         >

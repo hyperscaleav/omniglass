@@ -503,7 +503,24 @@ window or on a value's age, and a calc rule over a window. Half a history would 
 on the current value does not wait.
 
 **When you end a relationship**, the past stays where it is and new values have no subject again. An alarm
-that stood on the record's value alone clears, and says `link_ended` as its reason.
+on the record's value clears, and says `link_ended` as its reason. That holds for an alarm on
+the component's own value, on a [value worked out](/concepts/rules/calculations/) from it, and on the system.
+A calc rule that looks back over a window still counts what the record sent while it was linked, until that is
+[older than the window](/concepts/rules/calculations/#windowed-inputs).
+
+A rule may read more than the record's value. It is then evaluated again on what is left. Say a system's rule
+fires when a component is down or when the record says the system is off. The relationship ends while the
+component is down: the alarm stays open. The component comes back: the alarm closes, though the record's value
+is still gone. If the rule needs both, the alarm closes when the relationship ends. When a rule reads one
+value of the system or of one component, a value that is gone never makes it fire: "the state is not good" is
+not true just because there is no state. If a value the rule reads is missing for another reason, such as an endpoint that went away, the rule waits for it.
+
+A rule that reads a [list of components](/concepts/rules/expressions/) leaves the unlinked one out and works from
+the rest. The average of three sensors becomes the average of two. A rule such as "fewer than 2 displays
+are on" can open an alarm because you unlinked one: there really is one fewer that says so.
+A rule can also read one component by its number in the list, such as the second one. If the list is now too short
+to have a second one, the alarm closes, unless another part of the rule still fires. If another component in the
+list also lost its value for a different reason, such as an endpoint that went away, the rule waits for that one.
 
 **When you purge an ended relationship**, you say it was never true. The values that came through it leave the
 component and go back to the record, with their history. Link the record to the right component, and that one
@@ -512,7 +529,7 @@ clear. Alarms already closed stay in the history as they were
 ([#3987](https://github.com/hyperscaleav/omniglass/issues/3987)).
 
 **Two records can be about one component.** Each is a source of its own. End one relationship, and the other
-record's value is the current one.
+record's value is the current one, for the component and for every rule that reads it.
 
 **A record nobody ever linked** leaves the [unmatched list](#unmatched-records) after seven quiet days, but
 its history stays. It goes, with everything it sent, once the service has not reported it for as long

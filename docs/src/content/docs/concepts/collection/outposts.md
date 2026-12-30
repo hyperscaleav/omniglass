@@ -53,7 +53,7 @@ Its flags, the privileges each needs and how to run it are on
 
 The **worklist** is everything placed on the outpost, resolved by the server: each task with its
 driver function baked (its request, schedule and emits, each emit's lane fixed at attach), its
-driver's `session` block and ladder, its inputs, and the secrets that cascade onto its component
+driver's `session` block and ladder, its inputs, and the secrets it holds
 ([ADR-0135](/developer/architecture/decisions/adr-0135/)). The
 outpost never sees a driver spec, and keeps no endpoint config apart from its last worklist.
 
@@ -108,8 +108,8 @@ that changes an outpost's worklist **nudges** that outpost, and it pulls at once
 - **The write announces, in its transaction.** It issues a Postgres `NOTIFY` naming each outpost it
   touched, which Postgres delivers only on commit, once per outpost. The writers are an endpoint's
   create, edit, `:retry` or delete (an edit that moves an endpoint names both outposts); a driver
-  change to its spec; a secret's create, delete or field edit (the outposts of every endpoint whose
-  inputs name it and whose component it covers); a network link made or ended; a component
+  change to its spec; a secret's delete or field edit (the outposts of every endpoint that holds it and
+  whose component it covers); a network link made or ended; a component
   rename or move; a location moved to a new parent; and a change to `collection.report_seconds`, which
   every worklist carries. A label-only edit nudges nothing.
 - **The server forwards it.** The bus holds one listening database connection, outside the pool, and
@@ -269,8 +269,8 @@ the run's budget another (504), and a run past the operator queue's cap is refus
 
 ### Credentials at the edge
 
-The server resolves an endpoint's secrets down the cascade into the worklist, so device secrets
-travel to the outpost, confined to the components placed on it. The outpost holds them in memory only
+The server puts the exact secrets an endpoint holds into the worklist, each only while it applies to the
+endpoint's component, so device secrets travel to the outpost, confined to the components placed on it. The outpost holds them in memory only
 and never writes them; a rotated secret moves the connection fingerprint and recycles the session
 ([ADR-0158](/developer/architecture/decisions/adr-0158/)).
 

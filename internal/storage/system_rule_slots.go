@@ -287,6 +287,7 @@ func (p *PG) addMetricMemberValues(ctx context.Context, q txQuerier, out map[str
 		cross join lateral (`+metricNewestSQL("s.id", days)+`) n
 		where s.owner_kind = 'component' and s.owner_id = any($1::uuid[]) and t.name = any($2::text[])
 		  and `+liveInstanceSQL("s.instance", "s.source", "s.upstream_component_id", "s.record_id", "n.ts", "'component'", "s.owner_id", "$3::text[]", "t.name", "$4::text[]")+`
+		  and `+notOverSQL("s.upstream_component_id", "s.owner_id", "s.metric_type_id", "n.ts")+`
 		order by s.owner_id, t.name, s.instance, n.ts desc`, componentIDs, metrics, transportNames(), nativeKeys())
 	if err != nil {
 		return fmt.Errorf("storage: member metric values: %w", err)
@@ -324,6 +325,7 @@ func propertyMemberValues(ctx context.Context, q txQuerier, componentIDs, keys [
 		  -- a live observer and instance only (ADR-2877): a retired endpoint's
 		  -- last reading is no current value
 		  and (p.provenance <> 'observed' or `+liveInstanceSQL("p.instance", "p.source", "p.upstream_component_id", "p.record_id", "p.ts", "'component'", "p.component_id", "$3::text[]", "t.name", "$4::text[]")+`)
+		  and `+notOverSQL("p.upstream_component_id", "p.component_id", "p.property_type_id", "p.ts")+`
 		order by p.component_id, t.name, p.instance, p.ts desc, p.id desc`, componentIDs, keys, transportNames(), nativeKeys())
 	if err != nil {
 		return nil, fmt.Errorf("storage: member values: %w", err)
@@ -422,20 +424,10 @@ func readsAlarms(rs []evaluatedRule) bool {
 	return false
 }
 
-// stillManagesSQL is the managing service (an SQL expression, null for
-// none) while it has a live relationship to the system, else an empty string.
-// A system keeps the last value a service gave it after their relationship
-// ends, and a rule still reads it, but the service is no longer named. $3 is
-// whether the caller names managing components at all: one that does not skips the look.
-func stillManagesSQL(by, system string) string {
-	return `case when $3 and exists (select 1 from ` + recordRows + ` o where o.ended_at is null
-		and o.upstream_component_id = ` + by + ` and o.downstream_system_id = ` + system + `) then ` + by + `::text else '' end`
-}
-
 // systemOwnValues reads systems' own current values of the keys given: each
 // property's newest observed or calculated value and each metric's newest
 // sample, at the empty instance, by system and key. A system calc rule's
-// output is one (#3655).
+// output is one (#3655). A value counts while its link stands (#4369).
 func (p *PG) systemOwnValues(ctx context.Context, q txQuerier, systemIDs, props, metrics []string) (map[string]map[string]string, error) {
 	out := map[string]map[string]string{}
 	if len(systemIDs) == 0 {
@@ -450,11 +442,9 @@ func (p *PG) systemOwnValues(ctx context.Context, q txQuerier, systemIDs, props,
 	}
 	if len(props) > 0 {
 		rows, err := q.Query(ctx, `
-			select n.system_id::text, n.name, n.value #>> '{}', `+stillManagesSQL("n.upstream_component_id", "n.system_id")+`
-			from (select distinct on (p.system_id, t.name) p.system_id, t.name, p.value, p.upstream_component_id
-				from property p join property_type_in_effect() t on t.id = p.property_type_id
-				where p.system_id = any($1::uuid[]) and t.name = any($2::text[]) and p.instance = '' and p.provenance in ('observed', 'calculated')
-				order by p.system_id, t.name, p.ts desc, p.id desc) n`, systemIDs, props, sink != nil)
+			select n.owner_id::text, t.name, n.value #>> '{}', coalesce(n.upstream_component_id::text, '')
+			from (`+newestStandingSQL(rules.OwnerSystem, `select p.* from unnest($1::uuid[]) s(id) cross join property_type_in_effect() t
+				cross join lateral (`+newestPropertySQL("system_id", "s.id", "t.id", "''")+`) p where t.name = any($2::text[])`)+`) n join property_type t on t.id = n.property_type_id`, systemIDs, props)
 		if err != nil {
 			return nil, fmt.Errorf("storage: system values: %w", err)
 		}
@@ -481,11 +471,12 @@ func (p *PG) systemOwnValues(ctx context.Context, q txQuerier, systemIDs, props,
 			return nil, err
 		}
 		rows, err := q.Query(ctx, `
-			select s.owner_id::text, t.name, n.value::text, `+stillManagesSQL("s.upstream_component_id", "s.owner_id")+`
+			select s.owner_id::text, t.name, n.value::text, coalesce(s.upstream_component_id::text, '')
 			from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 			cross join lateral (`+metricNewestSQL("s.id", days)+`) n
 			where s.owner_kind = 'system' and s.owner_id = any($1::uuid[]) and t.name = any($2::text[]) and s.instance = ''
-			order by s.owner_id, t.name, n.ts`, systemIDs, metrics, sink != nil)
+				and `+seriesStandsSQL("s", "n.ts")+`
+			order by s.owner_id, t.name, n.ts`, systemIDs, metrics)
 		if err != nil {
 			return nil, fmt.Errorf("storage: system metric values: %w", err)
 		}
@@ -551,6 +542,9 @@ type slotFill struct {
 	alarms bool
 	// missing is why the fill does not apply ("" when it does).
 	missing string
+	// lostAt is when the last of the values it reads that were removed was; zero
+	// when none was.
+	lostAt time.Time
 	// managers are the managing components behind the values the fill read
 	// (#3633), set by the evaluation that read them.
 	managers []string
@@ -647,7 +641,7 @@ func (b slotFill) alarmSlots(j *rules.StandardEvaluator, vars map[string]float64
 
 // listMembers is a slot's members as a list read sees them, each with its
 // current values of keys.
-func listMembers(s *ruleSlot, keys []string, values map[string]map[string]map[string]string) []rules.ListMember {
+func listMembers(s *ruleSlot, keys []string, values map[string]map[string]map[string]string, lost removedOn) []rules.ListMember {
 	out := make([]rules.ListMember, len(s.members))
 	for i, m := range s.members {
 		lm := rules.ListMember{ID: m.componentID, Member: m.name, Slot: s.name, Effect: m.effect, Kind: m.kind, Presence: m.presence}
@@ -659,6 +653,7 @@ func listMembers(s *ruleSlot, keys []string, values map[string]map[string]map[st
 				lm.Values[k] = v
 			}
 		}
+		lm.Lost = lost.of(m.componentID)
 		out[i] = lm
 	}
 	return out
@@ -686,13 +681,13 @@ func sortedSlots(slots map[string]*ruleSlot) []*ruleSlot {
 
 // wholeFill is what a rule reads besides the slots it reads one member at a
 // time: each slot it names whole, the lists over the system, and the system's
-// own values. why is set when a slot it names whole has no member or is not
+// own values, and which of those were removed. why is set when a slot it names whole has no member or is not
 // in use.
-func wholeFill(j *rules.StandardEvaluator, slots map[string]*ruleSlot, values map[string]map[string]map[string]string, system map[string]string) (f rules.Fill, listed []listedMember, why string) {
-	f = rules.Fill{Slots: map[string]rules.SlotState{}, System: system}
+func wholeFill(j *rules.StandardEvaluator, slots map[string]*ruleSlot, values map[string]map[string]map[string]string, system map[string]string, lost removedOn) (f rules.Fill, listed []listedMember, why string) {
+	f = rules.Fill{Slots: map[string]rules.SlotState{}, System: system, SystemLost: lost.of(lost.system)}
 	all := readKeys(j.MemberReads(), "")
 	add := func(s *ruleSlot) {
-		for i, m := range listMembers(s, append(readKeys(j.ListReads(), s.name), all...), values) {
+		for i, m := range listMembers(s, append(readKeys(j.ListReads(), s.name), all...), values, lost) {
 			listed = append(listed, listedMember{s.name, s.members[i], m.Values})
 		}
 	}
@@ -704,7 +699,7 @@ func wholeFill(j *rules.StandardEvaluator, slots map[string]*ruleSlot, values ma
 			}
 			continue
 		}
-		f.Slots[n] = rules.SlotState{Name: n, Quorum: s.quorum, Members: listMembers(s, readKeys(j.ListReads(), n), values)}
+		f.Slots[n] = rules.SlotState{Name: n, Quorum: s.quorum, Members: listMembers(s, readKeys(j.ListReads(), n), values, lost)}
 		if !j.ReadsLists() {
 			add(s)
 		}
@@ -713,7 +708,7 @@ func wholeFill(j *rules.StandardEvaluator, slots map[string]*ruleSlot, values ma
 		return f, listed, why
 	}
 	for _, s := range sortedSlots(slots) {
-		ms := listMembers(s, all, values)
+		ms := listMembers(s, all, values, lost)
 		f.All = append(f.All, ms...)
 		switch {
 		case s.name == noSlot:
@@ -742,8 +737,8 @@ func unusable(name string, s *ruleSlot, ok bool) string {
 // that way. A slot the rule names that is empty or not in use leaves one fill
 // with nothing to evaluate (gone). Each fill carries the slots and lists the
 // rule reads whole and the system's own values.
-func fillsOf(j *rules.StandardEvaluator, slots map[string]*ruleSlot, values map[string]map[string]map[string]string, system map[string]string) []slotFill {
-	base, listed, why := wholeFill(j, slots, values, system)
+func fillsOf(j *rules.StandardEvaluator, slots map[string]*ruleSlot, values map[string]map[string]map[string]string, system map[string]string, lost removedOn) []slotFill {
+	base, listed, why := wholeFill(j, slots, values, system, lost)
 	valued := len(j.ListReads())+len(j.MemberReads()) > 0
 	first := slotFill{members: map[string]ruleMember{}, missing: why, gone: why != ""}
 	for _, n := range append(j.SlotsRead(), j.ListSlots()...) {
@@ -781,7 +776,7 @@ func fillsOf(j *rules.StandardEvaluator, slots map[string]*ruleSlot, values map[
 		b.values = map[string]rules.SlotMember{}
 		for s, m := range b.members {
 			sm := rules.SlotMember{Member: m.name, ExpectedInput: slots[s].expected, RouteInstance: m.route,
-				Values: map[string]string{}, Instances: map[string]map[string]string{}}
+				Values: map[string]string{}, Instances: map[string]map[string]string{}, Lost: lost.instances(m.componentID)}
 			for _, r := range j.Reads() {
 				if r.Slot != s {
 					continue
@@ -801,6 +796,9 @@ func fillsOf(j *rules.StandardEvaluator, slots map[string]*ruleSlot, values map[
 		b.fill.Members = b.values
 		if b.missing == "" {
 			b.missing = j.MissingFill(b.fill)
+		}
+		if b.missing == "" {
+			b.lostAt = lost.newest(*b, j)
 		}
 	}
 	return out
