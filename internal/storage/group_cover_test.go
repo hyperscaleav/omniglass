@@ -18,10 +18,10 @@ import (
 // something other than the cover.
 func coversAny([]string) bool { return true }
 
-// The grants a member or a provider group mapping is judged by are the ones the
+// The grants a member or a provider group mapping is checked by are the ones the
 // write lands on: a grant to the group that is still landing is waited for, then
 // counted, and a refusal writes nothing.
-func TestAGroupIsJudgedByTheGrantsItHasWhenTheWriteLands(t *testing.T) {
+func TestAGroupIsCheckedByTheGrantsItHasWhenTheWriteLands(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -96,7 +96,7 @@ func TestAGroupIsJudgedByTheGrantsItHasWhenTheWriteLands(t *testing.T) {
 			t.Fatalf("commit grant: %v", err)
 		}
 		if err := <-done; !errors.Is(err, storage.ErrGroupGrantsExceed) {
-			t.Errorf("%s: the write judged against the grant = %v, want ErrGroupGrantsExceed", tc.rows, err)
+			t.Errorf("%s: the write checked against the grant = %v, want ErrGroupGrantsExceed", tc.rows, err)
 		}
 		var n int
 		if err := probe.QueryRow(ctx, `select count(*) from `+tc.rows+` where group_id = $1`, g.ID).Scan(&n); err != nil {

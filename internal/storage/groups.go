@@ -304,7 +304,7 @@ func (p *PG) DeleteGroup(ctx context.Context, actorID, groupRef string, action s
 // AddGroupMember adds a user to a group, audited and idempotent (re-adding
 // an existing member is a no-op). Requires an all-scope grant, checked before
 // either reference resolves: the group by uuid or name, the user by uuid,
-// username, or a machine user's name (#1133). covers judges the group's grants
+// username, or a machine user's name (#1133). covers checks the group's grants
 // (admitToGroup); a group it refuses is ErrGroupGrantsExceed.
 func (p *PG) AddGroupMember(ctx context.Context, actorID, groupRef, userRef string, action scope.Set, covers RoleCover) error {
 	if !action.All {
