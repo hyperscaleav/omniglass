@@ -1,5 +1,5 @@
 import type { Approval } from "./approvals";
-import type { Dependencies, Proposal } from "./dependencies";
+import type { Dependencies } from "./dependencies";
 import { naturalCompare } from "./instance_groups";
 import { joinRows, joinedBy, joinedWords, type Joined } from "./joined";
 import { buildPredicate, type Chip, type FilterKey } from "./predicate";
@@ -30,7 +30,6 @@ export type GridRow = Omit<Joined, "other"> & {
   // What approving it links the record to, when this page settles it.
   choice?: string;
   approval?: Approval;
-  proposal?: Proposal;
   unmatched?: UnmatchedRecord;
 };
 
@@ -40,7 +39,6 @@ export type GridSource = {
   relationships?: Relationship[];
   dependencies?: Dependencies;
   approvals?: Approval[];
-  proposals?: Proposal[];
   unmatched?: UnmatchedRecord[];
 };
 
@@ -50,31 +48,23 @@ function linkedRow(j: Joined): GridRow {
   return { ...j, state: "linked", kind: j.other.kind === "system" ? "system" : "component" };
 }
 
-// A pending record, from this page's side. On its service's page the row is what it
+// A pending item, from this page's side. Of a proposed connection the row is the other
+// end, with the port it is on.
+//
+// A pending record is seen two ways. On its service's page the row is what it
 // would link to; on the page of a thing it would link to, the row is the service.
 function approvalRow(a: Approval, page: { kind: SubjectKind; id: string }): GridRow {
   const base = { ...BARE, key: `pending:${a.id}`, state: "pending" as const, record: a.subject.name, what: a.subject.label, approval: a };
+  if (a.connection) {
+    const up = a.upstream?.id !== page.id;
+    return { ...base, record: "", what: undefined, kind: "component", other: up ? a.upstream : a.choices?.[0], choice: a.choices?.[0]?.id, ...joinedBy(a.connection.kind, up ? "up" : "down", a.connection.upstream_port), relies: up };
+  }
   if (page.kind === "component" && a.upstream?.id === page.id) {
     const only = a.kind === "ambiguous_match" ? undefined : a.choices?.[0];
     const kind = a.choices?.[0]?.kind ?? (a.permissions?.some((p) => p.permission === "system:update") ? "system" : "component");
     return { ...base, verb: "manages", way: "manages", kind: kind as GridKind, other: only, choice: only?.id };
   }
   return { ...base, verb: "managed by", way: "manages", relies: true, kind: "component", other: a.upstream, choice: page.id };
-}
-
-// A connection discovery proposes, from this page's side.
-function proposalRow(p: Proposal, id: string): GridRow {
-  const up = p.component_id === id;
-  return {
-    ...BARE,
-    key: `pending:${p.id}`,
-    state: "pending",
-    kind: "component",
-    other: up ? { kind: "component", id: p.upstream_id, name: p.upstream } : { kind: "component", id: p.component_id, name: p.component },
-    ...joinedBy(p.kind, up ? "up" : "down", p.upstream_port),
-    relies: up,
-    proposal: p,
-  };
 }
 
 const unmatchedRow = (u: UnmatchedRecord): GridRow => ({
@@ -95,7 +85,6 @@ export function gridRows(s: GridSource): GridRow[] {
   return [
     ...joinRows(s.kind, s.id, s.relationships, s.dependencies).map(linkedRow),
     ...(s.approvals ?? []).map((a) => approvalRow(a, s)),
-    ...(s.proposals ?? []).map((p) => proposalRow(p, s.id)),
     ...(s.unmatched ?? []).map(unmatchedRow),
   ];
 }
@@ -235,7 +224,7 @@ const statuses = (r: ShownRow): string[] => (r.state === "linked" ? ["linked", .
 const distinct = (all: (string | undefined)[]) => [...new Set(all.filter((x): x is string => !!x))].sort();
 const texts = (r: ShownRow): string[] => {
   const u = r.unmatched;
-  return distinct([r.label, r.other?.name, r.what, r.record, joinedWords(r), r.cable, r.carries, r.approval?.matched_on.value, u?.key, u?.match?.matched_on.value, ...(u ? whatItIs(u) : []), ...(r.approval?.choices ?? []).flatMap((c) => [c.name, c.label])]);
+  return distinct([r.label, r.other?.name, r.what, r.record, joinedWords(r), r.cable, r.carries, r.approval?.matched_on?.value, u?.key, u?.match?.matched_on.value, ...(u ? whatItIs(u) : []), ...(r.approval?.choices ?? []).flatMap((c) => [c.name, c.label])]);
 };
 
 // What the chips filter on. A plain word is looked for in all a row says of itself.
@@ -265,5 +254,3 @@ export function countRows(rows: GridRow[]): Record<(typeof COUNTS)[number]["plac
   const n = (i: number) => shown.filter(buildPredicate(FILTER_KEYS, [...COUNTS[i]!.chips])).length;
   return { systems: n(0), components: n(1), pending: n(2), unmatched: n(3) };
 }
-
-export const pendingCount = (approvals: Approval[] | undefined, proposals: Proposal[] | undefined): number => (approvals?.length ?? 0) + (proposals?.length ?? 0);

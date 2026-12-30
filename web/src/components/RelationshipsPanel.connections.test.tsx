@@ -2,7 +2,8 @@ import { describe, it, expect } from "vitest";
 import { tipOf } from "../test-tip";
 import { render, fireEvent, waitFor, within, screen } from "../testing/render";
 import RelationshipsPanel from "./RelationshipsPanel";
-import { type Dependencies, type Dependency, type Proposal } from "../lib/dependencies";
+import { type Approval, type ProposedConnection } from "../lib/approvals";
+import { type Dependencies, type Dependency } from "../lib/dependencies";
 import { type Relationship } from "../lib/relationships";
 import { type Component as Comp } from "../lib/components";
 import { type FleetView } from "../lib/fleet";
@@ -72,18 +73,17 @@ const fleet = {
   ],
 } as unknown as FleetView;
 
-type State = { rels: Relationship[]; deps: Dependencies; proposals: Proposal[] };
+type State = { rels: Relationship[]; deps: Dependencies; approvals: Approval[] };
 
-async function mount(opts: { rels?: Relationship[]; deps?: Dependencies; fleetView?: FleetView; fleet?: string[]; canUpdate?: boolean; canDecide?: boolean; holdBy?: string; holder?: { component?: string; component_label?: string }; proposals?: Proposal[]; routes?: (state: State) => Table } = {}) {
-  const state: State = { rels: opts.rels ?? cables, deps: opts.deps ?? hosts, proposals: opts.proposals ?? [] };
+async function mount(opts: { rels?: Relationship[]; deps?: Dependencies; fleetView?: FleetView; fleet?: string[]; canUpdate?: boolean; canDecide?: boolean; holdBy?: string; holder?: { component?: string; component_label?: string }; approvals?: Approval[]; routes?: (state: State) => Table } = {}) {
+  const state: State = { rels: opts.rels ?? cables, deps: opts.deps ?? hosts, approvals: opts.approvals ?? [] };
   const server = serve({
     "/components/{name}/dependencies": () => state.deps,
-    "/dependency-proposals": () => ({ proposals: state.proposals }),
     "/components": { components: comps },
     "/components/{name}/relationships": () => ({ relationships: state.rels }),
     "/systems": { systems: [] },
     "/locations": { locations: [] },
-    "/approvals": { approvals: [] },
+    "/approvals": () => ({ approvals: state.approvals }),
     "/components/{name}/unmatched": { component: "bar-a", records: [] },
     "/products": { products: [] },
     "/component-types": { component_types: [] },
@@ -482,94 +482,108 @@ describe("the connections on a Relationships tab", () => {
     ]);
   });
 
-  const proposal = (over: Partial<Proposal> = {}): Proposal =>
+  // The bar on the switch's port ge1, as the switch proposes it.
+  const pendingOn = (over: Partial<Approval> = {}, connection: Partial<ProposedConnection> = {}): Approval =>
     ({
-      id: uuidFor("prop-1"),
-      component: "bar-a",
-      component_id: BAR,
-      upstream: "switch-1",
-      upstream_id: SWITCH,
-      kind: "network-link",
-      upstream_port: "ge1",
-      source: "switch-tables",
-      state: "open",
-      evidence: [
-        { table: "lldpRemTable", row: "0.1.1", field: "lldpRemSysName", value: "bar-a", port: "ge1" },
-        { table: "dot1qTpFdbTable", row: "1.2.0.0.0.0.1", field: "dot1qTpFdbAddress", value: "02:00:00:00:00:01", port: "ge1" },
-      ],
+      id: "proposed_connection~1~x", kind: "proposed_connection", subject: { kind: "port", name: "ge1" }, upstream: { kind: "component", id: SWITCH, name: "switch-1", label: "Core switch" },
+      choices: [{ kind: "component", id: BAR, name: "bar-a", label: "Video bar A" }], found: 1, more: false, current_hidden: false, can_approve: true, permissions: [], missing: [], locations: [],
       proposed_at: new Date(now).toISOString(),
-      observed_at: new Date(now).toISOString(),
+      connection: {
+        kind: "network-link", upstream_port: "ge1", ends: [], also_proposed: [],
+        evidence: [
+          { table: "lldpRemTable", row: "0.1.1", field: "lldpRemSysName", value: "bar-a", port: "ge1" },
+          { table: "dot1qTpFdbTable", row: "1.2.0.0.0.0.1", field: "dot1qTpFdbAddress", value: "02:00:00:00:00:01", port: "ge1" },
+        ],
+        ...connection,
+      },
       ...over,
-    }) as Proposal;
+    }) as Approval;
 
-  it("lists an open proposal as pending, with its evidence in its panel", async () => {
-    const q = await mount({ proposals: [proposal()] });
+  it("lists a proposed connection as pending, with its evidence in its panel", async () => {
+    const q = await mount({ approvals: [pendingOn()] });
     const [first] = rows(q);
     expect([flat(cell(first!, "Name")), said(first!), flat(cell(first!, "Status"))]).toEqual(["Core switch", "Connected to Core switch, port ge1. Network link", "pending"]);
     const panel = within(await open(q, "Core switch", /^Connected to/, "pending-panel"));
     expect(panel.getByText(/names itself bar-a/)).toBeTruthy();
     expect(panel.getByText(/learned this component's MAC address 02:00:00:00:00:01 on ge1/)).toBeTruthy();
+    // It is no record a match looked up.
+    expect(panel.queryByText("Matched on")).toBeNull();
   });
 
   it("flags an entry that puts the component on another port", async () => {
-    const p = proposal();
-    p.evidence![1].port = "ge4";
-    const q = await mount({ proposals: [p] });
+    const q = await mount({ approvals: [pendingOn({}, { evidence: [{ table: "dot1qTpFdbTable", row: "r", field: "dot1qTpFdbAddress", value: "m", port: "ge4" }] })] });
     expect(within(await open(q, "Core switch", /^Connected to/, "pending-panel")).getByTestId("proposal-disagrees").textContent).toContain("ge4");
   });
 
-  it("approves a proposal from the list, and the link it records takes its place", async () => {
-    const recorded = conn("switch-1", "bar-a", "network-link", "ge1", { port_state: "up" });
+  it("says in its panel which connection a move ends, and what the reader is missing", async () => {
+    const missing = [{ end: "upstream" as const, permission: "command:issue" as const, on: { kind: "component", id: SWITCH, name: "switch-1", label: "Core switch" } }];
+    const q = await mount({ approvals: [pendingOn({ can_approve: false, missing: missing as Approval["missing"] }, { ends: [{ relationship_id: uuidFor("old"), kind: "network-link", upstream_port: "ge7" }] })] });
+    expect(q.queryByRole("checkbox")).toBeNull();
+    const panel = await open(q, "Core switch", /^Connected to/, "pending-panel");
+    expect(within(panel).getByTestId("approval-ends").textContent).toContain("on port ge7");
+    expect(within(panel).getByTestId("approval-missing").textContent).toBe("Missing command:issue on Core switch");
+    expect(screen.queryByRole("button", { name: /^(Approve|Reject)$/ })).toBeNull();
+  });
+
+  // Rows are picked and approved from the list too, with no panel open.
+  it("says on the row's status what a move ends and what else is proposed on the port", async () => {
     const q = await mount({
-      proposals: [proposal()],
+      approvals: [pendingOn({}, { ends: [{ relationship_id: uuidFor("old"), kind: "network-link", upstream_port: "ge7" }], also_proposed: [{ kind: "component", id: PANEL, name: "panel-1", label: "Touch panel" }] })],
+    });
+    const tip = await tipOf(cell(rows(q)[0]!, "Status").querySelector(".badge")!);
+    expect(tip).toContain("Ends: connected to, on port ge7");
+    expect(tip).toContain("One device on this port, also proposed: Touch panel");
+  });
+
+  it("approves one from the list, and the connection takes its place", async () => {
+    const made = conn("switch-1", "bar-a", "network-link", "ge1", { port_state: "up" });
+    const q = await mount({
+      approvals: [pendingOn()],
       routes: (state) => ({
-        "POST /dependency-proposals/{id}:accept": () => {
-          state.proposals = [];
-          state.rels = [...cables, recorded];
-          return { proposal: { ...proposal(), state: "accepted" }, relationship: recorded };
+        "POST /approvals:approve": () => {
+          state.approvals = [];
+          state.rels = [...cables, made];
+          return { results: [{ id: pendingOn().id, outcome: "approved", relationship_id: made.id }] };
         },
       }),
     });
     fireEvent.click(q.getByRole("checkbox", { name: "Pick Core switch" }));
     fireEvent.click(q.getByRole("button", { name: "Approve 1" }));
-    await waitFor(() => expect(q.server.callsTo("POST", `/dependency-proposals/${uuidFor("prop-1")}:accept`)).toHaveLength(1));
+    await waitFor(() => expect(q.server.callsTo("POST", "/approvals:approve").map((c) => c.body)).toEqual([{ items: [{ id: pendingOn().id, choice: BAR }] }]));
     await waitFor(() => expect(lineOf(q, "Core switch", /^Connected to Core switch, port ge1\./).getAttribute("data-state")).toBe("linked"));
   });
 
-  it("rejects a proposal from its panel, recording nothing", async () => {
+  it("rejects one from its panel, making nothing", async () => {
     const q = await mount({
-      proposals: [proposal()],
+      approvals: [pendingOn()],
       routes: (state) => ({
-        "POST /dependency-proposals/{id}:dismiss": () => {
-          state.proposals = [];
-          return { ...proposal(), state: "dismissed" };
+        "POST /approvals:reject": () => {
+          state.approvals = [];
+          return { results: [{ id: pendingOn().id, outcome: "rejected" }] };
         },
       }),
     });
     await open(q, "Core switch", /^Connected to/, "pending-panel");
     fireEvent.click(inPanel("Reject"));
-    await waitFor(() => expect(q.server.callsTo("POST", `/dependency-proposals/${uuidFor("prop-1")}:dismiss`)).toHaveLength(1));
+    await waitFor(() => expect(q.server.callsTo("POST", "/approvals:reject")).toHaveLength(1));
     await waitFor(() => expect(screen.queryByTestId("pending-panel")).toBeNull());
     expect(rows(q)).toHaveLength(4);
   });
 
-  it("shows a refused decision in place and keeps the proposal", async () => {
+  it("shows a refused decision in place and keeps the row", async () => {
     const q = await mount({
-      proposals: [proposal()],
-      routes: () => ({
-        "POST /dependency-proposals/{id}:accept": reply({ status: 403, title: "Forbidden", detail: "outside your component:update scope" }, 403),
-      }),
+      approvals: [pendingOn()],
+      routes: () => ({ "POST /approvals:approve": { results: [{ id: pendingOn().id, outcome: "refused", status: 403, reason: "you need command:issue on switch-1" }] } }),
     });
     const panel = await open(q, "Core switch", /^Connected to/, "pending-panel");
     fireEvent.click(inPanel("Approve"));
-    await waitFor(() => expect(within(panel).getByRole("status").textContent).toContain("Not allowed"));
+    await waitFor(() => expect(within(panel).getByRole("status").textContent).toContain("you need command:issue on switch-1"));
     expect(rows(q)).toHaveLength(5);
   });
 
-  it("shows proposals read-only to a viewer who cannot decide them", async () => {
-    const q = await mount({ canUpdate: false, canDecide: false, proposals: [proposal()] });
-    expect(q.queryByRole("checkbox")).toBeNull();
-    await open(q, "Core switch", /^Connected to/, "pending-panel");
-    expect(screen.queryByRole("button", { name: /^(Approve|Reject)/ })).toBeNull();
+  it("asks for nothing pending for a reader who may update no component", async () => {
+    const q = await mount({ canUpdate: false, canDecide: false, approvals: [pendingOn()] });
+    expect(rows(q)).toHaveLength(4);
+    expect(q.server.callsTo("GET", "/approvals")).toHaveLength(0);
   });
 });

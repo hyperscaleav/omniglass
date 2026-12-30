@@ -150,25 +150,6 @@ func TestAConnectionTakesRightsOnBothEndsToMakeAndEitherToEnd(t *testing.T) {
 	}
 }
 
-// Approving a proposed connection makes it, so it takes the same rights.
-func TestAcceptingAProposalTakesTheRightsOfMakingTheConnection(t *testing.T) {
-	t.Parallel()
-	r := newConnRig(t, "sw", "cam")
-	id := scalar(t, r.conn, `insert into dependency_proposal (component_id, upstream_id, kind, port, source)
-		values ('`+r.ids["cam"]+`', '`+r.ids["sw"]+`', 'path', 'ge1', 'switch-tables') returning id::text`)
-	sc := storage.RelationshipScopes{ComponentRead: r.all, ComponentUpdate: r.only("cam"), ComponentCommand: r.only("cam")}
-	_, _, err := r.gw.AcceptDependencyProposal(r.ctx, r.actor, id, sc)
-	var rights *storage.LinkRightsError
-	if !errors.As(err, &rights) || len(rights.Missing) != 2 {
-		t.Fatalf("accept with no rights on the switch = %v, want both of them named", err)
-	}
-	same(t, "connections", r.live(t))
-	p, made, err := r.gw.AcceptDependencyProposal(r.ctx, r.actor, id, storagetest.LinkScopes(r.all))
-	if err != nil || p.State != storage.ProposalAccepted || made.By != relationship.ByProposal || made.Kind != connection.KindNetworkLink {
-		t.Fatalf("accept = %+v, %+v, %v; want a network link made by a proposal", p, made, err)
-	}
-}
-
 // A reader sees the name and the port of what feeds a component they can open,
 // and nothing else of it. What a component feeds that they cannot open is left
 // out.
@@ -284,7 +265,7 @@ func TestConnectionsThatWereThereGainTheirHistory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	mustExec(t, r.conn, `insert into dependency_proposal (component_id, upstream_id, kind, port, source, state, decided_at) values ($1::uuid, $2::uuid, 'path', 'ge2', 'switch-tables', 'accepted', now())`, r.ids["bar"], r.ids["sw"])
+	mustExec(t, r.conn, `insert into connection_proposal (from_component_id, from_port, to_component_id, kind, source, state, decided_at) values ($1::uuid, 'ge2', $2::uuid, 'network-link', 'switch-tables', 'approved', now())`, r.ids["sw"], r.ids["bar"])
 	if err := storagetest.Disconnect(r.ctx, r.gw, r.actor, "bar", connection.KindPowerCord, "pdu", r.all); err != nil {
 		t.Fatal(err)
 	}

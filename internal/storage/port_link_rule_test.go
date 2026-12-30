@@ -188,14 +188,11 @@ func TestAnApprovedMoveJudgesTheOldPortAgain(t *testing.T) {
 	if n := open(); n != 1 {
 		t.Fatalf("ge2 down with speaker-1 on it holds %d port alarms, want 1", n)
 	}
-	var id string
-	if err := conn.QueryRow(f.ctx, `insert into dependency_proposal (component_id, upstream_id, kind, port, source)
-		values ($1::uuid, $2::uuid, 'path', 'ge3', 'switch-tables') returning id::text`,
-		f.comps["speaker-1"], f.comps["switch-1"]).Scan(&id); err != nil {
+	if err := storagetest.ProposeNetworkLink(f.ctx, conn, f.comps["switch-1"], "ge3", f.comps["speaker-1"]); err != nil {
 		t.Fatal(err)
 	}
-	if _, d, err := f.gw.AcceptDependencyProposal(f.ctx, "", id, storagetest.LinkScopes(f.all)); err != nil || d.UpstreamInstance != "ge3" {
-		t.Fatalf("accept the move = %+v %v, want the edge on ge3", d, err)
+	if _, err := storagetest.ApproveNetworkLink(f.ctx, f.gw, "", "ge3", f.comps["speaker-1"]); err != nil {
+		t.Fatalf("approve the move: %v", err)
 	}
 	if n := open(); n != 0 {
 		t.Errorf("speaker-1 moved off ge2, yet %d port alarms stay open on it", n)

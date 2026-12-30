@@ -189,7 +189,6 @@ function world(r: Reads = {}): Table {
     "/outposts": { outposts: [] },
     "/components/{name}/reachability": { component: "mic-1", endpoints: [] },
     "/components/{name}/simulation": { component: "mic-1", surfaces: [] },
-    "/dependency-proposals": { proposals: [] },
     "POST /views:run": { results: [], cursor: "" },
     "/views:watch": idleWatch,
     ...r.over,
