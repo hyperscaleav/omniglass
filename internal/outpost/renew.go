@@ -18,6 +18,9 @@ import (
 var (
 	renewCheckEvery = time.Hour
 	endedCheckEvery = time.Minute
+	// saveRetryEvery is how soon a renewed certificate the folder would not take
+	// is offered to it again.
+	saveRetryEvery = time.Minute
 )
 
 // KeepRenewed renews the outpost's certificate over its own connection until ctx
@@ -27,10 +30,25 @@ var (
 // An outage can outlast the certificate. The connection cannot renew it then, and
 // the token the outpost was started with gets another for the same key.
 func KeepRenewed(ctx context.Context, id *identity.Identity, nc *nats.Conn, logger *slog.Logger) {
+	// unsaved is a renewal the folder would not take. It is said once, when it
+	// happens, and again when it is saved, not at every try between.
+	unsaved := false
 	for {
 		wait := renewCheckEvery
-		if busca.RenewDue(id.Certificate().Leaf, time.Now()) {
-			if err := renewOrEnroll(ctx, id, nc); err != nil {
+		if unsaved {
+			if err := id.SaveHeld(); err != nil {
+				wait = saveRetryEvery
+			} else {
+				unsaved = false
+				logger.Info("saved the outpost's renewed certificate", "facility", "enrollment")
+			}
+		}
+		if !unsaved && busca.RenewDue(id.Certificate().Leaf, time.Now()) {
+			if err := renewOrEnroll(ctx, id, nc); errors.Is(err, identity.ErrUnsaved) {
+				logger.Warn("renewed the outpost's certificate but could not save it, it will try again", "facility", "enrollment",
+					"ends", id.Certificate().Leaf.NotAfter, "error", err.Error())
+				unsaved, wait = true, saveRetryEvery
+			} else if err != nil {
 				logger.Warn("the outpost's certificate was not renewed, it will try again", "facility", "enrollment",
 					"ends", id.Certificate().Leaf.NotAfter, "error", err.Error())
 				if !id.Usable(time.Now()) && !errors.Is(err, identity.ErrRefused) {

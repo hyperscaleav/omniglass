@@ -35,6 +35,10 @@ import (
 // sign, as opposed to one that failed and may work later.
 var ErrRefused = errors.New("outpost: certificate refused")
 
+// ErrUnsaved is a certificate the server signed and the outpost holds, that its
+// folder would not take. SaveHeld offers it again.
+var ErrUnsaved = errors.New("outpost: the certificate is held but not saved")
+
 // ErrNone is a folder that holds no certificate to sign in with.
 var ErrNone = errors.New("outpost: no certificate is kept")
 
@@ -70,6 +74,8 @@ type Identity struct {
 	mu   sync.Mutex
 	kept file
 	cert *tls.Certificate
+	// unsaved is a kept the folder would not take: a restart would not find it.
+	unsaved bool
 }
 
 // Open is the identity of the outpost called name for the enrollment token with
@@ -288,7 +294,22 @@ func (i *Identity) KeepWhere(natsURL string, caPEM []byte) error {
 	if err := i.save(next); err != nil {
 		return err
 	}
-	i.kept = next
+	i.kept, i.unsaved = next, false
+	return nil
+}
+
+// SaveHeld saves a certificate the folder would not take when it came (#1250),
+// so a restart finds it. It does nothing when what is held is saved.
+func (i *Identity) SaveHeld() error {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if !i.unsaved {
+		return nil
+	}
+	if err := i.save(i.kept); err != nil {
+		return fmt.Errorf("%w: %w", ErrUnsaved, err)
+	}
+	i.unsaved = false
 	return nil
 }
 
@@ -349,10 +370,15 @@ func (i *Identity) ask(ctx context.Context, nc *nats.Conn, subject, secret strin
 	defer i.mu.Unlock()
 	next := i.kept
 	next.Certificate = reply.Certificate
-	// Held even if it cannot be kept: the outpost runs on, and the caller says
-	// that a restart would not find it.
+	// Held even if it cannot be kept: the outpost runs on, and SaveHeld offers
+	// it to the folder again.
 	i.cert, i.kept = cert, next
-	return i.save(next)
+	if err := i.save(next); err != nil {
+		i.unsaved = true
+		return fmt.Errorf("%w: %w", ErrUnsaved, err)
+	}
+	i.unsaved = false
+	return nil
 }
 
 // Forget removes the identities of this outpost's earlier tokens. Another

@@ -269,6 +269,58 @@ func TestARunningOutpostRenewsItsCertificate(t *testing.T) {
 	pullsWork(t, again)
 }
 
+// TestARenewalThatCouldNotBeSavedIsSavedLater: a renewal the folder would not
+// take (a full disk, a folder made read-only) is held, and saved once it can be,
+// so a restart does not go back to the old certificate.
+func TestARenewalThatCouldNotBeSavedIsSavedLater(t *testing.T) {
+	// Serial: it shortens the retry wait.
+	wait := saveRetryEvery
+	saveRetryEvery = 20 * time.Millisecond
+	defer func() { saveRetryEvery = wait }()
+	f := newSpoolFixture(t)
+	cfg := signInFor(t, f, "token-1", t.TempDir())
+	if _, err := SignIn(f.ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	aged(t, f, cfg.IdentityDir, 65*day)
+	creds, err := SignIn(f.ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nc, err := connectBus(creds, "edge-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer nc.Close()
+	if err := os.Chmod(cfg.IdentityDir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(cfg.IdentityDir, 0o700) }()
+	ctx, stop := context.WithCancel(f.ctx)
+	defer stop()
+	go KeepRenewed(ctx, creds.Identity, nc, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	for end := time.Now().Add(20 * time.Second); time.Until(creds.Identity.Certificate().Leaf.NotAfter) < 80*day; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the certificate was never renewed")
+		}
+	}
+	time.Sleep(100 * time.Millisecond) // a few retries that fail
+	if err := os.Chmod(cfg.IdentityDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	noToken := cfg
+	noToken.Token, noToken.ServerURL = "", "http://127.0.0.1:1"
+	for end := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		again, err := SignIn(f.ctx, noToken)
+		if err == nil && time.Until(again.Identity.Certificate().Leaf.NotAfter) > 80*day {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("the renewed certificate was never saved (%v)", err)
+		}
+	}
+}
+
 // TestAnOutpostAwayPastItsCertificatesEnd: with its token still in its settings
 // it gets a new certificate over its own key. Without the token it says to
 // enroll it again.
