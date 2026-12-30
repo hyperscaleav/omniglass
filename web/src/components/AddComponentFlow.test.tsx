@@ -22,7 +22,7 @@ import { revalidated } from "../lib/read";
 
 const C_NEW = uuidFor("c-new");
 const E_NEW = uuidFor("e-new");
-const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 
 const types: ComponentType[] = [
   { id: uuidFor("ct-device"), name: "device", label: "Device", namespace: "builtin", official: true, forked: false, stem: "device" },
@@ -74,7 +74,7 @@ let fake!: Server;
 // What the API answers the flow: the catalogs its pickers read, the system's slots,
 // the simulator's plan, and the writes it makes. `calls` lists the writes, each as
 // its method, path and body, in the order the flow made them.
-function stub(opts: { pollFails?: { status: number; detail: string }; endpointRefusedOnce?: boolean; endpointLost?: boolean; addressTaken?: boolean; hiddenOccupants?: boolean; presentation?: string; bindings?: unknown[] } = {}) {
+function stub(opts: { pollFails?: { status: number; detail: string }; endpointRefusedOnce?: boolean; endpointLost?: boolean; addressTaken?: boolean; hiddenOccupants?: boolean; presentation?: string; bindings?: unknown[]; as?: Me } = {}) {
   const log: string[] = [];
   let endpoints: unknown[] = [];
   let created = false;
@@ -89,7 +89,7 @@ function stub(opts: { pollFails?: { status: number; detail: string }; endpointRe
     return b.name ? { name: b.name, label: "", rule: "" } : { name: "display-3", ordinal: 3, label: "Display 3", rule: "" };
   };
   const server = serve({
-    "/auth/me": me,
+    "/auth/me": opts.as ?? me,
     "/auth/status": { bootstrapped: true, lab: true, presentation: opts.presentation ?? "lab", sso_providers: [] },
     "/products": { products },
     "/component-types": { component_types: types },
@@ -235,6 +235,13 @@ describe("AddComponentFlow", () => {
       expect(screen.queryByTestId("simulated-device")).toBeNull();
       expect(screen.queryByRole("button", { name: "Use a simulated component" })).toBeNull();
     }
+  });
+
+  // The outposts list takes a fleet-wide grant (#4376).
+  it("asks for no outpost list when the person has no fleet-wide outpost read", async () => {
+    const calls = stub({ as: { ...me, permissions: ["*:read", "component:create", "endpoint:create"], fleet_permissions: [] } });
+    await mount("/components/add");
+    expect(calls.server.callsTo("GET", "/outposts")).toEqual([]);
   });
 
   it("offers products by name, type and vendor", async () => {

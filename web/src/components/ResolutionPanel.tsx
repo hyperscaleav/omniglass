@@ -1,5 +1,6 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
+import { can, useMe } from "../lib/auth";
 import { useRead } from "../lib/read";
 import { componentSystemsQuery, type Member } from "../lib/members";
 import { effectivePlacementQuery } from "../lib/placement";
@@ -37,6 +38,7 @@ function KindChip(props: { kind: ValueKind }): JSX.Element {
 
 export default function ResolutionPanel(props: { component: string }): JSX.Element {
   const [forSystem, setForSystem] = createSignal("");
+  const me = useMe();
 
   const memberships = useRead(componentSystemsQuery, () => [props.component] as const, { refetchOnFocus: false });
   const tags = useRead(effectiveTagsQuery, () => [props.component, forSystem()] as const, { refetchOnFocus: false });
@@ -44,7 +46,8 @@ export default function ResolutionPanel(props: { component: string }): JSX.Eleme
   // system band from the PRIMARY membership and the secret cascade has no system
   // band at all, so neither reads again when the selector moves.
   const variables = useRead(effectiveVariablesQuery, () => [props.component] as const, { refetchOnFocus: false });
-  const secrets = useRead(effectiveSecretsQuery, () => [props.component] as const, { refetchOnFocus: false });
+  // The viewer floor does not carry secret:read (#4376).
+  const secrets = useRead(effectiveSecretsQuery, () => can(me.data, "secret", "read") && ([props.component] as const), { refetchOnFocus: false });
   // Which outpost collects it (#3514): a location or a component names one, the
   // nearest wins, and there is no system band.
   const placement = useRead(effectivePlacementQuery, () => [props.component] as const, { refetchOnFocus: false });

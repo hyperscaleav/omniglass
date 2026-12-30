@@ -64,7 +64,7 @@ import { bucketPhrase, createPen, nameBucket, penIncomplete } from "../lib/nameg
 import { nameRefused, useLabelDraft } from "../lib/labeldraft";
 import { pathTo } from "../lib/treeselect";
 import { createFormActions } from "../lib/formactions";
-import { can, useMe } from "../lib/auth";
+import { can, canFleet, useMe } from "../lib/auth";
 import { NoAnswerError } from "../api/client";
 import { describeError } from "../lib/format";
 import { entityLabel } from "../lib/entities";
@@ -122,7 +122,8 @@ export default function AddComponentFlow(): JSX.Element {
   const systems = useRead(systemsQuery);
   const locations = useRead(locationsQuery);
   const locationTypes = useRead(locationTypesQuery);
-  const outposts = useRead(outpostsQuery);
+  // The list takes a fleet-wide outpost:read (#4376).
+  const outposts = useRead(outpostsQuery, () => canFleet(me.data, "outpost", "read") && ([] as const));
   // A showcase (#3225) hides the lab's simulator: the flow offers no simulated component.
   const showcase = useShowcase();
   const mayReadSim = () => can(me.data, "simulation", "read") && !showcase();

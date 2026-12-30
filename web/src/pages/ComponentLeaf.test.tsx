@@ -32,7 +32,7 @@ vi.mock("../lib/alarms", async (orig) => {
 // collection card states the distinction plainly: a stale sample under a
 // healthy outpost blames the component or the path, never collection.
 
-const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 
 const view: FleetView = {
   locations: [
