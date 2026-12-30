@@ -1105,7 +1105,15 @@ func compileBound(ctx context.Context, tx pgx.Tx, systemID string, slotNames []s
 func (p *PG) evaluateFill(ctx context.Context, tx pgx.Tx, sys ownerRef, r evaluatedRule, b slotFill, identity string, h heldFill, vars map[string]float64, now time.Time) error {
 	action, needed := rules.Hold, false
 	if b.missing == "" {
+		var askErr error
+		b.fill.Missing = func() (had bool) {
+			had, askErr = hadValuesOf(ctx, tx, r.evaluate.QuietInLists(b.fill))
+			return had
+		}
 		a, n, _, err := r.evaluate.DecideLeft(b.fill, vars)
+		if askErr != nil {
+			return askErr
+		}
 		if err != nil {
 			slog.Warn("system event rule could not evaluate a fill", "facility", "rules", "rule", r.Name, "system", sys.ID, "error", err.Error())
 			b.lostAt = time.Time{} // nothing was decided

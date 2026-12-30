@@ -122,7 +122,7 @@ func TestACalculatedValueIsWorkedOutOnWhatIsLeft(t *testing.T) {
 		if c.owner == OwnerComponent {
 			ms = members[:1]
 		}
-		out, known, err := p.ReduceLeft(make([]any, 2), ms, nil, []bool{true, false})
+		out, known, err := p.ReduceLeft(make([]any, 2), ms, nil, []bool{true, false}, nil)
 		if err != nil || known != (c.want != nil) || out != c.want {
 			t.Errorf("%s: %v, known %v, %v; want %v", c.expr, out, known, err, c.want)
 		}
@@ -156,7 +156,7 @@ func TestARemovedValueIsUnknownHoweverTheMemberIsReached(t *testing.T) {
 				t.Errorf("%s: %v", source, err)
 				continue
 			}
-			if out, known, err := p.ReduceLeft(make([]any, 2), none, nil, []bool{true, false}); known || err != nil {
+			if out, known, err := p.ReduceLeft(make([]any, 2), none, nil, []bool{true, false}, nil); known || err != nil {
 				t.Errorf("%s: %v, known %v, %v; want unknown", source, out, known, err)
 			}
 			if out, err := p.ReduceSystem(some); out != 0.0 || err != nil {
@@ -301,9 +301,79 @@ func TestAPlaceNobodyIsLeftInIsUnknown(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		out, known, err := p.ReduceLeft(make([]any, 1), c.members, nil, []bool{false})
+		out, known, err := p.ReduceLeft(make([]any, 1), c.members, nil, []bool{false}, nil)
 		if out != c.want || known != (c.want != nil) || (err != nil) != c.fails {
 			t.Errorf("%s: %v, known %v, %v; want %v", c.expr, out, known, err, c.want)
+		}
+	}
+}
+
+// A part of a rule that fails to run is settled by a removed value only when that is why
+// it fails. A member that had a value and has none now, for no reason of a link's, keeps
+// the rule waiting, whatever another one lost. One that never had it is no reason.
+func TestARemovedValueSettlesNoOtherMissingOne(t *testing.T) {
+	member := func(id string, values map[string]string, lost map[string]bool) ListMember {
+		return ListMember{ID: id, Member: id, Slot: "seat", Values: values, Lost: lost}
+	}
+	a, quiet := member("a", map[string]string{"state": "ok"}, nil), member("b", nil, nil)
+	gone := member("c", nil, map[string]bool{"state": true})
+	for _, c := range []struct {
+		name, fire string
+		fails      bool // without the quiet one's value it can't run
+	}{
+		{"index", `members[1]["state"] == "bad"`, true},
+		{"index behind a removed value", `system["state"] == "bad" || members[1]["state"] == "bad"`, true},
+		{"let", `let v = members[1]["state"]; v == "bad"`, true},
+		{"filter", `filter(members, #["state"] == "bad")[0].name == "b"`, true},
+		{"unslotted", `unslotted[1]["state"] == "bad"`, true},
+		{"slots", `slots[0].members[1]["state"] == "bad"`, true},
+		{"count", `count(members, #["state"] == "bad") > 0`, false},
+		{"any", `any(slots, any(.members, #["state"] == "bad"))`, false},
+	} {
+		j, err := CompileStandard(leftSpec, c.fire, "")
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		for _, had := range []bool{true, false} {
+			ms := []ListMember{a, quiet, gone}
+			f := Fill{All: ms, Unslotted: ms, InUse: []SlotState{{Name: "seat", Members: ms}}, SystemLost: map[string]bool{"state": true},
+				Missing: func() bool { return had }}
+			if q := j.QuietInLists(f); len(q) != 1 || q[0] != (MemberKey{"b", "state"}) {
+				t.Errorf("%s: %v is quiet, want b's state", c.name, q)
+			}
+			action, _, _, err := j.DecideLeft(f, nil)
+			if want := had && c.fails; (action == Hold) != want || (err != nil) != want {
+				t.Errorf("%s, the quiet one had a value %v: %v, %v; want it to wait %v", c.name, had, action, err, want)
+			}
+		}
+	}
+	// A slot's members wait for any that is quiet, whatever it had.
+	j, err := CompileStandard(leftSpec, `slot.seat.members[1]["state"] == "bad"`, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if action, applies, err := j.DecideFill(Fill{Slots: map[string]SlotState{"seat": {Name: "seat", Members: []ListMember{a, quiet, gone}}}}, nil); action != Hold || applies || err != nil {
+		t.Errorf("slot members: %v, applies %v, %v; want it to wait", action, applies, err)
+	}
+
+	in := []TypedInput{{Alias: "a", Key: "a", ValueType: ValueNumber}}
+	calc := func(id string, lost bool, v ...any) CalcMember {
+		m := CalcMember{ID: id, Name: id, Values: [][]any{v}, Record: []any{nil}, Lost: []bool{lost}}
+		if len(v) > 0 {
+			m.Record[0] = v[0]
+		}
+		return m
+	}
+	for _, expr := range []string{`a[1] + 0.0`, `filter(members, .value.a > 5)[0].value.a`, `let v = filter(members, .has.a)[1]; v.value.a`} {
+		p, err := CompileCalc(OwnerSystem, in, CalcReduce{Expr: expr}, ValueNumber)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, had := range []bool{true, false} {
+			out, known, err := p.ReduceLeft(make([]any, 1), []CalcMember{calc("a", false, 5.0), calc("b", false), calc("c", true)}, nil, []bool{false}, func() bool { return had })
+			if out != nil || known || (err != nil) != had {
+				t.Errorf("%s, the quiet one had a value %v: %v, known %v, %v", expr, had, out, known, err)
+			}
 		}
 	}
 }

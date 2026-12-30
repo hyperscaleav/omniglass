@@ -846,6 +846,179 @@ func TestTheUpgradeKeepsAnAlarmADeletedEndpointRaised(t *testing.T) {
 	}
 }
 
+// The endpoint said the same all along, so its value was written before the service's
+// and seen after it. It has the last word, and the alarm stands on it.
+func TestTheUpgradeGoesByWhenAValueWasLastSeen(t *testing.T) {
+	t.Parallel()
+	raw, err := db.FS.ReadFile("migrations/" + endedLinksFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, _, _ := strings.Cut(string(raw), "-- migrate:down")
+	for _, last := range []string{"endpoint", "service"} {
+		t.Run("last seen from the "+last, func(t *testing.T) {
+			t.Parallel()
+			r := newEndedRig(t)
+			r.seat()
+			own := func(at time.Time) {
+				_, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: r.next(), Writer: storage.PushWriter(), Properties: []storage.PropertySampleWrite{{
+					OwnerKind: "component", OwnerID: r.ids["codec-2"], Key: "power-state", Value: "off", Source: "snmp", TS: at}}})
+				r.must(err)
+			}
+			own(r.hour(0).Add(-time.Hour))
+			r.sends("cloud", sent{"a", "on", 2, r.hour(0)})
+			r.hand("a", "codec-2")
+			r.sends("cloud", sent{"a", "on", 2, r.hour(0).Add(time.Second)})
+			r.settled()
+			r.soon()
+			_, err := r.conn.Exec(r.ctx, `update manages_relationship set ended_at = now()`)
+			r.must(err)
+			own(r.at.Add(-100 * time.Millisecond))
+			r.systemAlarm("room", `slot.seat["power-state"] == "off"`)
+			r.settled()
+			r.wantAlarm("its own endpoint says it is off", true)
+			if n := r.count(`select count(*) from property where component_id = $1 and source = 'snmp'`, r.ids["codec-2"]); n != 1 {
+				t.Fatalf("%d rows of the endpoint's, want the one of when it first said so", n)
+			}
+			if last == "service" {
+				_, err = r.conn.Exec(r.ctx, `update property_observed set observed_at = now() + interval '1 second' where observer like '%/push'`)
+				r.must(err)
+			}
+			r.soon()
+			_, err = r.conn.Exec(r.ctx, `delete from endpoint where component = $1::uuid`, r.ids["codec-2"])
+			r.must(err)
+			_, err = r.conn.Exec(r.ctx, up)
+			r.must(err)
+			r.must(r.gw.SettleRecordValues(r.ctx))
+			r.settled()
+			if last == "service" {
+				r.wantEnded("upgraded")
+				return
+			}
+			r.wantAlarm("upgraded", true)
+		})
+	}
+}
+
+// seat puts codec-2 in the room's one seat, with an endpoint of its own.
+func (r *endedRig) seat() {
+	r.t.Helper()
+	_, err := r.gw.SetSystemSlot(r.ctx, "", "system", "room", storage.SystemSlotSpec{Name: "seat", Label: "Seat", Quorum: new(0)})
+	r.must(err)
+	r.must(r.gw.AssignSlot(r.ctx, "", "room", "seat", "codec-2", all, all, all, all))
+	_, err = r.conn.Exec(r.ctx, `insert into endpoint (name, transport, component, params) values ('snmp','snmp',$1::uuid,'{}'::jsonb)`, r.ids["codec-2"])
+	r.must(err)
+}
+
+// look has the room's rules and its calculated values looked at again.
+func (r *endedRig) look() {
+	r.t.Helper()
+	r.settled()
+	_, err := r.conn.Exec(r.ctx, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict do nothing`, r.ids["room"])
+	r.must(err)
+	r.settled()
+}
+
+// offCalc is a number worked out on the room from what its members say of p, their
+// power state.
+func (r *endedRig) offCalc(expr string) {
+	r.t.Helper()
+	_, err := r.gw.CreateMetricType(r.ctx, "", storage.MetricTypeSpec{Name: "trouble", DataType: "float"})
+	r.must(err)
+	_, err = r.gw.CreateCalcRule(r.ctx, "", storage.CalcRuleSpec{ComponentRead: all, Name: "trouble", OwnerKind: rules.OwnerSystem,
+		Inputs: []rules.CalcInput{{Alias: "p", Key: "power-state"}}, Reduce: rules.CalcReduce{Expr: expr}, OutputKey: "trouble"}, all)
+	r.must(err)
+	r.must(r.gw.BindCalcRuleEverywhere(r.ctx, rules.OwnerSystem, "trouble"))
+}
+
+// An alarm stands on a component whose own endpoint is deleted. No link had to do
+// with that, so the rule waits, whatever link of another component ended long ago or
+// ends just now. A component that never said anything of the value is not missing it.
+func TestAnEndedLinkSettlesNoOtherMissingValue(t *testing.T) {
+	t.Parallel()
+	for name, fire := range map[string]string{
+		"index":  `members[1]["power-state"] == "off"`,
+		"let":    `let v = members[1]["power-state"]; v == "off"`,
+		"filter": `filter(members, #["power-state"] == "off")[0].name startsWith "codec"`,
+		"calc":   "",
+	} {
+		for _, c := range []struct {
+			name           string
+			link, own, old bool // the link is ended; the endpoint is deleted; the link long before
+			open           bool
+		}{
+			{"no link", false, true, false, true},
+			{"an old ended link", true, true, true, true},
+			{"both at once", true, true, false, true},
+			{"the link alone", true, false, false, false},
+		} {
+			t.Run(name+"/"+c.name, func(t *testing.T) {
+				t.Parallel()
+				r := newEndedRig(t)
+				_, err := r.conn.Exec(r.ctx, `insert into component (name, product_id) select n, product_id from component, unnest(array['codec-9', 'screen']) n where name = 'codec-2'`)
+				r.must(err)
+				for _, n := range []string{"codec-9", "screen"} {
+					var id string
+					r.must(r.conn.QueryRow(r.ctx, `select id::text from component where name = $1`, n).Scan(&id))
+					r.ids[n] = id
+				}
+				_, err = r.gw.SetSystemSlot(r.ctx, "", "system", "room", storage.SystemSlotSpec{Name: "seats", Label: "Seats", Quorum: new(0)})
+				r.must(err)
+				for _, n := range []string{"codec-1", "codec-2", "codec-9", "screen"} {
+					if n != "codec-2" {
+						r.must(r.gw.AddMember(r.ctx, "", "room", n, all, all, all, all))
+					}
+					r.must(r.gw.AssignSlot(r.ctx, "", "room", "seats", n, all, all, all, all))
+				}
+				for _, n := range []string{"codec-1", "codec-2"} {
+					_, err = r.conn.Exec(r.ctx, `insert into endpoint (name, transport, component, params) values ('snmp','snmp',$1::uuid,'{}'::jsonb)`, r.ids[n])
+					r.must(err)
+				}
+				own := func(n, v string) {
+					r.soon()
+					r.must(r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.ids[n],
+						Key: "power-state", Value: v, Source: "snmp", TS: r.at.Add(-100 * time.Millisecond)}}))
+				}
+				if fire == "" {
+					r.offCalc(`filter(members, .value.p == "off")[0].name startsWith "codec" ? 1.0 : 0.0`)
+				}
+				if c.link {
+					r.sends("cloud", sent{"b", "on", 1, r.hour(0)})
+					r.hand("b", "codec-9")
+					r.sends("cloud", sent{"b", "on", 1, r.hour(0).Add(time.Second)})
+				}
+				if c.old {
+					r.end("b", "codec-9")
+				}
+				own("codec-1", "on")
+				if c.own {
+					own("codec-2", "off")
+				} else { // the one that is off is the one linked, second of the two that say
+					r.soon()
+					r.sends("cloud", sent{"b", "off", 1, r.at.Add(-100 * time.Millisecond)})
+				}
+				if fire != "" {
+					r.systemAlarm("room", fire)
+				} else {
+					r.systemAlarm("room", `system["trouble"] > 0`)
+				}
+				r.look()
+				r.wantAlarm("one is off", true)
+				if c.own {
+					_, err = r.conn.Exec(r.ctx, `delete from endpoint where component = $1::uuid`, r.ids["codec-2"])
+					r.must(err)
+				}
+				if c.link && !c.old {
+					r.end("b", "codec-9")
+				}
+				own("codec-1", "on")
+				r.look()
+				r.wantAlarm("it says nothing now", c.open)
+			})
+		}
+	}
+}
+
 // says gives the room a value of its own.
 func (r *endedRig) says(count float64) {
 	r.t.Helper()

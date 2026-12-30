@@ -312,11 +312,12 @@ func (p *PG) heldByLeft(ctx context.Context, only string) (looked []lookedAgain,
 		}
 	}
 	// When a value was last seen from a service that says nothing here now goes
-	// with it.
-	rows, err = p.pool.Query(ctx, `with stamps as (delete from property_observed o where o.owner_id = any($2::uuid[]) and o.provenance = 'observed'
-				and o.observer ~ '^[0-9a-f-]{36}/' and not exists (select 1 from property p where (p.component_id = o.component_id or p.system_id = o.system_id)
-					and p.property_type_id = o.property_type_id and p.instance = o.instance
-					and p.upstream_component_id::text = split_part(o.observer, '/', 1)))
+	// with it. Each time held is one probe of its own series (saidBySQL).
+	rows, err = p.pool.Query(ctx, `with gone as materialized (select o.owner_id, o.property_type_id, o.instance, o.observer from property_observed o
+				where o.owner_id = any($2::uuid[]) and o.provenance = 'observed' and o.observer ~ '^[0-9a-f-]{36}/'
+					and `+saidBySQL(rules.OwnerComponent)+` is null and `+saidBySQL(rules.OwnerSystem)+` is null),
+			stamps as (delete from property_observed o using gone g where o.owner_id = g.owner_id and o.property_type_id = g.property_type_id
+				and o.instance = g.instance and o.provenance = 'observed' and o.observer = g.observer)
 		select distinct h.rule_id::text, h.component_id::text, h.instance from (select * from `+heldRulesSQL()+` f(rule_id, component_id, instance)
 			union select rule_id, component_id, instance from component_event_rule_state) h
 		where h.component_id = any($1::uuid[]) order by 1, 2, 3`, comps, left)
@@ -330,6 +331,15 @@ func (p *PG) heldByLeft(ctx context.Context, only string) (looked []lookedAgain,
 		return nil, nil, fmt.Errorf("storage: read what rules hold on a record that left: %w", err)
 	}
 	return looked, held, nil
+}
+
+// saidBySQL is one row that a last seen time o's service said of o's owner, of the
+// kind, in o's series, null when none is left. As a value of its own with a limit it
+// is always a probe of that series: as a "not exists" Postgres may read the whole
+// table, or all the owner ever said, once for each time a link or a value ends.
+func saidBySQL(kind string) string {
+	return `(select p.id from property p where p.` + kind + `_id = o.` + kind + `_id and p.property_type_id = o.property_type_id and p.instance = o.instance
+		and p.upstream_component_id::text = split_part(o.observer, '/', 1) order by p.ts desc limit 1)`
 }
 
 // evaluationWait is how long waitOutEvaluations waits before it leaves the look

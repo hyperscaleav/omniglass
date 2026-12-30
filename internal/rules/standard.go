@@ -783,7 +783,7 @@ func (j *StandardEvaluator) DecideFill(f Fill, vars map[string]float64) (action 
 
 // DecideLeft is DecideFill, and whether a Clear is for want of a value that was
 // removed: the rule could not be shown to fire without it, or a list it reads went
-// on without the member. Pure.
+// on without the member. Pure, but for Fill.Missing.
 func (j *StandardEvaluator) DecideLeft(f Fill, vars map[string]float64) (action Action, needed, applies bool, err error) {
 	if j.MissingFill(f) != "" {
 		return Hold, false, false, nil
@@ -797,7 +797,7 @@ func (j *StandardEvaluator) DecideLeft(f Fill, vars map[string]float64) (action 
 		action, err = j.decide(in)
 	}
 	if len(lost) > 0 || err != nil && j.shortened(f) {
-		action, needed, err = j.decideLeft(in, lost, j.shortened(f))
+		action, needed, err = j.decideLeft(in, lost, whyItFails(j.shortened(f), f.Missing))
 	}
 	return action, needed || action == Clear && err == nil && j.shortened(f), true, err
 }

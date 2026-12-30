@@ -9,7 +9,7 @@
 -- that was made before it. So a record that is still linked and never said the value
 -- does not hide the loss. What a component's own
 -- endpoint read, before that endpoint was deleted, is nothing it has now. It counts
--- all the same when it is the later of the two, since an alarm may stand on it. Then it has their rules
+-- all the same when it was seen the later of the two, since an alarm may stand on it. Then it has their rules
 -- look again, which the server does within seconds of starting, as
 -- 20261229031935 asks for the same.
 CREATE TEMPORARY TABLE ended_link ON COMMIT DROP AS
@@ -62,8 +62,11 @@ WITH transport (name) AS (
       AND (x.record_id = o.record_id OR (o.record_id IS NULL AND x.created_at <= o.ts))))
     AND NOT (o.provenance = 'observed' AND o.upstream_component_id IS NULL AND o.source IN (SELECT name FROM transport)
       AND e.component_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.endpoint n WHERE n.component = e.component_id AND n.name = o.source)
-      AND o.ts < (SELECT max(m.ts) FROM public.property m WHERE m.component_id = e.component_id AND m.property_type_id = s.property_type_id AND m.instance = s.instance
-        AND m.upstream_component_id = e.service)))
+      -- A row says when its value was first written. When it was last seen is beside it.
+      AND greatest(o.ts, (SELECT t.observed_at FROM public.property_observed t WHERE t.owner_id = e.owner_id AND t.property_type_id = s.property_type_id
+          AND t.instance = s.instance AND t.provenance = 'observed' AND t.observer = o.source))
+        < greatest(s.observed_at, (SELECT max(m.ts) FROM public.property m WHERE m.component_id = e.component_id AND m.property_type_id = s.property_type_id
+          AND m.instance = s.instance AND m.upstream_component_id = e.service))))
 )
 INSERT INTO public.value_lost (component_id, system_id, metric_type_id, property_type_id, instance, said_at)
 SELECT component_id, system_id, metric_type_id, property_type_id, instance, now() FROM lost

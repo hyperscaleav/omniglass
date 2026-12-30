@@ -519,7 +519,8 @@ A rule that reads a [list of components](/concepts/rules/expressions/) leaves th
 the rest. The average of three sensors becomes the average of two. A rule such as "fewer than 2 displays
 are on" can open an alarm because you unlinked one: there really is one fewer that says so.
 A rule can also read one component by its number in the list, such as the second one. If the list is now too short
-to have a second one, the alarm closes, unless another part of the rule still fires.
+to have a second one, the alarm closes, unless another part of the rule still fires. If another component in the
+list also lost its value for a different reason, such as an endpoint that went away, the rule waits for that one.
 
 **When you purge an ended relationship**, you say it was never true. The values that came through it leave the
 component and go back to the record, with their history. Link the record to the right component, and that one

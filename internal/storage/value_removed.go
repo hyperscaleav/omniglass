@@ -246,6 +246,51 @@ func (p *PG) standsOnWhatIsLeft(ctx context.Context, tx pgx.Tx, sys ownerRef, r 
 	return false, nil
 }
 
+// hadValuesOf is hadValues by the name of the key, of each at no instance.
+func hadValuesOf(ctx context.Context, q querier, quiet []rules.MemberKey) (bool, error) {
+	if len(quiet) == 0 {
+		return false, nil
+	}
+	ids, keys := make([]string, len(quiet)), make([]string, len(quiet))
+	for i, k := range quiet {
+		ids[i], keys[i] = k.ID, k.Key
+	}
+	rows, err := q.Query(ctx, `select k.id, t.id::text from unnest($1::text[], $2::text[]) k(id, key)
+		join (select id, name from metric_type_in_effect() union all select id, name from property_type_in_effect()) t on t.name = k.key`, ids, keys)
+	if err != nil {
+		return false, fmt.Errorf("storage: read the types of values that are missing: %w", err)
+	}
+	var owners, types []string
+	var id, typ string
+	if _, err := pgx.ForEachRow(rows, []any{&id, &typ}, func() error {
+		owners, types = append(owners, id), append(types, typ)
+		return nil
+	}); err != nil {
+		return false, fmt.Errorf("storage: read the types of values that are missing: %w", err)
+	}
+	return hadValues(ctx, q, owners, types, make([]string, len(owners)))
+}
+
+// hadValues is whether any of some owners ever had a value of a type, given one by one.
+// They have none now, which no removal explains, so the value went missing. An owner
+// that never had one is missing nothing. Each is a probe or two of its own series.
+func hadValues(ctx context.Context, q querier, owners, types, instances []string) (had bool, err error) {
+	if len(owners) == 0 {
+		return false, nil
+	}
+	err = q.QueryRow(ctx, `select exists (select 1 from unnest($1::uuid[], $2::uuid[], $3::text[]) k(owner, type, instance)
+		where (select s.id from metric_series s where s.owner_id = k.owner and s.metric_type_id = k.type and s.instance = k.instance
+				and s.provenance in ('observed', 'calculated') limit 1) is not null
+			or (select p.id from property p where p.component_id = k.owner and p.property_type_id = k.type and p.instance = k.instance
+				and p.provenance in ('observed', 'calculated') order by p.ts desc limit 1) is not null
+			or (select p.id from property p where p.system_id = k.owner and p.property_type_id = k.type and p.instance = k.instance
+				and p.provenance in ('observed', 'calculated') order by p.ts desc limit 1) is not null)`, owners, types, instances).Scan(&had)
+	if err != nil {
+		return false, fmt.Errorf("storage: read whether a missing value was ever there: %w", err)
+	}
+	return had, nil
+}
+
 // calcRemoved is what was removed of the inputs a calc rule reads on its members, by
 // member and by key id, since that is what an input is told by. A batch read it for
 // all its owners at once.

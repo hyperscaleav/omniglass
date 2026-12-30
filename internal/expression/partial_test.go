@@ -67,7 +67,7 @@ func TestAPartialResultHoldsWhateverTheUnknownSays(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", c.src, err)
 		}
-		out, known, err := p.Run(c.in, func(r string) bool { return slices.Contains(c.unknown, r) }, false)
+		out, known, err := p.Run(c.in, func(r string) bool { return slices.Contains(c.unknown, r) }, nil)
 		if err != nil {
 			t.Errorf("%s: %v", c.src, err)
 			continue
@@ -104,10 +104,42 @@ func TestAPartialWithNothingUnknownIsTheExpression(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, known, err := split.Run(in, func(string) bool { return false }, false)
+			got, known, err := split.Run(in, func(string) bool { return false }, nil)
 			if err != nil || !known || got != want {
 				t.Errorf("%s on %+v: %v (known %v, %v), want %v", src, in, got, known, err, want)
 			}
+		}
+	}
+}
+
+// What a part that fails to run means is the caller's to say, and it is asked only
+// when one does.
+func TestAPartThatFailsMeansWhatTheCallerSays(t *testing.T) {
+	env := MustEnv[partialEnv](Bool, WithBuiltins(CriteriaBuiltins()...))
+	in := partialEnv{L: []float64{1}}
+	for _, c := range []struct {
+		src          string
+		onFail       OnFail
+		known, fails bool
+		asked        bool
+	}{
+		{"l[1] > 0", Fails, false, true, true},
+		{"l[1] > 0", Unknown, false, false, true},
+		{"l[1] > 0", Waits, false, true, true},
+		// a is unknown, and may be what keeps l[1] from being run.
+		{"a && l[1] > 0", Fails, false, false, true},
+		{"a && l[1] > 0", Unknown, false, false, true},
+		{"a && l[1] > 0", Waits, false, true, true},
+		{"l[0] > 0", Waits, true, false, false},
+	} {
+		p, err := NewPartial(c.src, env, readNames)
+		if err != nil {
+			t.Fatal(err)
+		}
+		asked := false
+		_, known, err := p.Run(in, func(r string) bool { return r == "a" }, func() OnFail { asked = true; return c.onFail })
+		if known != c.known || (err != nil) != c.fails || asked != c.asked {
+			t.Errorf("%s, %v: known %v, %v, asked %v", c.src, c.onFail, known, err, asked)
 		}
 	}
 }

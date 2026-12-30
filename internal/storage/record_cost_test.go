@@ -501,3 +501,56 @@ func TestQueryCostOfDeletingAServiceWithRecords(t *testing.T) {
 		}
 	}
 }
+
+// Once a link has ended, or a value worked out behind one, what was last seen from
+// a service that says nothing here now is let go of. That is asked of the few
+// times the owner holds, never of all that it or any other component ever said (#4369).
+func TestQueryCostOfLettingGoOfLastSeenTimes(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name:         "look again at a component whose link ended, beside 100 changes an item of others and 100 of its own",
+		LogEveryPlan: true,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw, _ := serviceOfRecords(t, db, 2, 2)
+			db.Exec(t, `insert into component (name, product_id) select 'other-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source)
+				select now() - n * interval '1 minute', 'component', c.id, (select id from property_type where name = 'call-state'), '', to_jsonb(n::text), 'observed', 'http'
+				from component c, generate_series(1, 100) n where c.name like 'other-%'`)
+			// What codec-1 says of itself is another key.
+			db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source)
+				select now() - n * interval '1 minute', 'component', c.id, (select id from property_type where name = 'power-state'), '', to_jsonb(n::text), 'observed', 'http'
+				from component c, generate_series(1, $1::int * 100) n where c.name = 'codec-1'`, items)
+			db.Exec(t, `insert into property_observed (component_id, property_type_id, instance, provenance, observer, observed_at)
+				select c.id, (select id from property_type where name = 'call-state'), '', 'observed', 'http', now() from component c where c.name like 'other-%'`)
+			// Nothing codec-2's service said is left. What it said of codec-1 is.
+			db.Exec(t, `update manages_relationship set ended_at = now()`)
+			db.Exec(t, `delete from property where component_id = (select id from component where name = 'codec-2')`)
+			db.Exec(t, `analyze`)
+			db.Exec(t, `insert into record_value_move (lane, component_id) select 'rules', id from component where name in ('codec-1', 'codec-2')`)
+			return func() error { return gw.SettleRecordValues(context.Background()) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var one, two, others int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) filter (where c.name = 'codec-1'), count(*) filter (where c.name = 'codec-2'), count(*) filter (where c.name like 'other-%')
+				from property_observed o join component c on c.id = o.component_id`).Scan(&one, &two, &others); err != nil {
+				t.Fatal(err)
+			}
+			if one != 1 || two != 0 || others != items {
+				t.Errorf("%d, %d and %d last seen times are left, want 1, 0 and %d", one, two, others, items)
+			}
+		},
+	})
+	checked := false
+	for sql, c := range r.Large.Costs {
+		if !strings.Contains(sql, "delete from property_observed") {
+			continue
+		}
+		checked = true
+		if c.Read < 0 || c.Read > 500 {
+			t.Errorf("letting go of the times read %d rows beside a history of %d, want under 500\n%s", c.Read, r.Large.Items*200, c.Plan)
+		}
+	}
+	if !checked {
+		t.Fatal("no time was let go of: the test proves nothing")
+	}
+}

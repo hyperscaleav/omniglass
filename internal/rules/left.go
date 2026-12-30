@@ -41,14 +41,14 @@ func newLeft(raw string, env expression.Env, read func(ast.Node, map[ast.Node]as
 	})
 }
 
-// run evaluates the expression with the reads in lost unknown. short is whether a list
-// went on without a member, as expression.Partial takes it.
-func (l leftOf) run(in any, lost map[string]bool, short bool) (out any, known bool, err error) {
+// run evaluates the expression with the reads in lost unknown. onFail is what a part of
+// it that fails to run means (whyItFails).
+func (l leftOf) run(in any, lost map[string]bool, onFail func() expression.OnFail) (out any, known bool, err error) {
 	p, err := l()
 	if err != nil {
 		return nil, false, err
 	}
-	return p.Run(in, func(r string) bool { return lost[r] }, short)
+	return p.Run(in, func(r string) bool { return lost[r] }, onFail)
 }
 
 // The names of what a rule reads, for leftOf.
@@ -138,6 +138,45 @@ func inputRead(aliases []string, env reflect.Type) func(ast.Node, map[ast.Node]a
 func (m ListMember) leavesOut(key string) bool {
 	_, has := m.Values[key]
 	return !has && m.Lost[key]
+}
+
+// whyItFails is what it means that a part of a rule fails to run on what is left. When a
+// list went on without a member that lost its value, that is why. Unless a member of it
+// is missing a value for another reason: no link settles that, and the rule waits.
+func whyItFails(short bool, missing func() bool) func() expression.OnFail {
+	return sync.OnceValue(func() expression.OnFail {
+		switch {
+		case missing != nil && missing():
+			return expression.Waits
+		case short:
+			return expression.Unknown
+		}
+		return expression.Fails
+	})
+}
+
+// MemberKey is a key of one member of a list, by the caller's own id of the member.
+type MemberKey struct{ ID, Key string }
+
+// QuietInLists is what the members of the rule's lists have no value of, and lost to no
+// removal. Most never had one: a list over a system holds components of every kind.
+func (j *StandardEvaluator) QuietInLists(f Fill) []MemberKey {
+	var out []MemberKey
+	add := func(rs []SlotRead, slot string, ms []ListMember) {
+		for _, r := range rs {
+			for _, m := range ms {
+				if _, has := m.Values[r.Key]; r.Slot == slot && !has && !m.Lost[r.Key] {
+					out = append(out, MemberKey{m.ID, r.Key})
+				}
+			}
+		}
+	}
+	add(j.memberReads, ListMembers, f.All)
+	add(j.memberReads, ListUnslotted, f.Unslotted)
+	for _, s := range f.InUse {
+		add(j.memberReads, slotsMembersSource, s.Members)
+	}
+	return out
 }
 
 // memberDrops is whether a calc rule's members go on without one that lost each
@@ -252,13 +291,13 @@ func (j *StandardEvaluator) RemovedOf(f Fill, r SlotRead) []string {
 }
 
 // decideLeft decides a fill some of whose values were removed: those in lost, and those
-// of the members a list went on without, when it is short. The rule fires when
+// of the members a list went on without. onFail is whyItFails. The rule fires when
 // what is left shows it does. When it can't be shown without a removed value, the
 // cause is gone and it clears. Else what is left shows it does not fire, and its
 // clear criteria decide, unless they need a removed value, when it clears too.
 // needed is whether it clears for want of a removed value.
-func (j *StandardEvaluator) decideLeft(in any, lost map[string]bool, short bool) (action Action, needed bool, err error) {
-	fires, known, err := j.fireLeft.run(in, lost, short)
+func (j *StandardEvaluator) decideLeft(in any, lost map[string]bool, onFail func() expression.OnFail) (action Action, needed bool, err error) {
+	fires, known, err := j.fireLeft.run(in, lost, onFail)
 	if err != nil {
 		return Hold, false, err
 	}
@@ -270,7 +309,7 @@ func (j *StandardEvaluator) decideLeft(in any, lost map[string]bool, short bool)
 	case j.clearLeft == nil:
 		return Clear, false, nil
 	}
-	clears, known, err := j.clearLeft.run(in, lost, short)
+	clears, known, err := j.clearLeft.run(in, lost, onFail)
 	if err != nil {
 		return Hold, false, err
 	}
@@ -282,9 +321,9 @@ func (j *StandardEvaluator) decideLeft(in any, lost map[string]bool, short bool)
 
 // ReduceLeft works out a calc rule's output on what is left, when the inputs that
 // have no value lost it with a link: lost is whether input i did. known is false
-// when the output needs one of them, or a member that members went on without. The rest is as Reduce, or as ReduceSystemVars
-// for a system's rule.
-func (c *CalcProgram) ReduceLeft(own []any, members []CalcMember, vars map[string]float64, lost []bool) (out any, known bool, err error) {
+// when the output needs one of them, or a member that a list went on without. missing is
+// Fill.Missing. The rest is as Reduce, or as ReduceSystemVars for a system's rule.
+func (c *CalcProgram) ReduceLeft(own []any, members []CalcMember, vars map[string]float64, lost []bool, missing func() bool) (out any, known bool, err error) {
 	if err := c.checkVars(vars); err != nil {
 		return nil, false, err
 	}
@@ -303,16 +342,14 @@ func (c *CalcProgram) ReduceLeft(own []any, members []CalcMember, vars map[strin
 	if err != nil {
 		return nil, false, err
 	}
-	stay, err := c.staying(slices.Clone(members))
-	if err != nil {
-		return nil, false, err
-	}
-	short := len(stay) < len(members)
-	v, known, err := c.left.run(in.Interface(), names, short)
+	// A member that lost a value is in no list of that input's values, and may be left
+	// out of members too.
+	onFail := whyItFails(c.ownerKind == OwnerSystem && slices.ContainsFunc(members, func(m CalcMember) bool { return slices.Contains(m.Lost, true) }), missing)
+	v, known, err := c.left.run(in.Interface(), names, onFail)
 	if err != nil || !known {
 		return nil, false, err
 	}
-	if out, err = c.finish(v, nil); err != nil && short {
+	if out, err = c.finish(v, nil); err != nil && onFail() == expression.Unknown {
 		return nil, false, nil // no number comes of the members left
 	}
 	return out, err == nil, err

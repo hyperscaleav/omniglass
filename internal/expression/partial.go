@@ -144,13 +144,30 @@ func (v nameVisitor) Visit(node *ast.Node) {
 
 // Run evaluates the expression on input, a value of the site's env struct type,
 // with the reads unknown is true of left out. known is false when the result needs
-// one of them. short is whether a list it reads went on without some of its items: a
-// part that then fails to run (it reads the second of a list of one) is unknown too.
-func (p *Partial) Run(input any, unknown func(read string) bool, short bool) (out any, known bool, err error) {
-	return p.run(p.root, input, unknown, short)
+// one of them. onFail says what a part that fails to run means; nil is Fails. It is
+// asked only when one does.
+func (p *Partial) Run(input any, unknown func(read string) bool, onFail func() OnFail) (out any, known bool, err error) {
+	if onFail == nil {
+		onFail = func() OnFail { return Fails }
+	}
+	return p.run(p.root, input, unknown, onFail)
 }
 
-func (p *Partial) run(n *part, input any, unknown func(string) bool, short bool) (any, bool, error) {
+// OnFail is what it means that a part of an expression fails to run, as one does that
+// reads the second of a list of one.
+type OnFail int
+
+const (
+	// Fails is a fault of the expression: the whole of it fails, but for what an
+	// unknown side of an and or an or may have kept from being run.
+	Fails OnFail = iota
+	// Unknown is that a list went on without some of its items: the part is unknown.
+	Unknown
+	// Waits is that an item is not there yet: the whole fails, unknown side or not.
+	Waits
+)
+
+func (p *Partial) run(n *part, input any, unknown func(string) bool, onFail func() OnFail) (any, bool, error) {
 	if n.op == "" {
 		if slices.ContainsFunc(n.reads, unknown) {
 			return nil, false, nil
@@ -160,12 +177,12 @@ func (p *Partial) run(n *part, input any, unknown func(string) bool, short bool)
 			return nil, false, err
 		}
 		out, err := prog.Run(input)
-		if e := (*Error)(nil); short && errors.As(err, &e) && e.Phase == PhaseRun {
+		if e := (*Error)(nil); errors.As(err, &e) && e.Phase == PhaseRun && onFail() == Unknown {
 			return nil, false, nil
 		}
 		return out, err == nil, err
 	}
-	first, known, err := p.run(n.kids[0], input, unknown, short)
+	first, known, err := p.run(n.kids[0], input, unknown, onFail)
 	if err != nil {
 		return nil, false, err
 	}
@@ -178,20 +195,23 @@ func (p *Partial) run(n *part, input any, unknown func(string) bool, short bool)
 		case !known:
 			return nil, false, nil
 		case yes:
-			return p.run(n.kids[1], input, unknown, short)
+			return p.run(n.kids[1], input, unknown, onFail)
 		}
-		return p.run(n.kids[2], input, unknown, short)
+		return p.run(n.kids[2], input, unknown, onFail)
 	}
 	decides := n.op == "or" // the side that settles it alone
 	if known && yes == decides {
 		return decides, true, nil
 	}
-	second, too, err := p.run(n.kids[1], input, unknown, short)
+	second, too, err := p.run(n.kids[1], input, unknown, onFail)
 	if known {
 		return second, too, err
 	}
 	// The first side may be what makes the second safe to run, so what fails here
-	// says no more than that the answer is unknown.
+	// says no more than that the answer is unknown, unless it waits for an item.
+	if err != nil && onFail() == Waits {
+		return nil, false, err
+	}
 	if yes, _ = second.(bool); err == nil && too && yes == decides {
 		return decides, true, nil
 	}

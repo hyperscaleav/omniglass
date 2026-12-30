@@ -159,7 +159,9 @@ func (s SlotState) Healthy() int {
 // slot that is empty or on the choice not taken is absent), the lists over
 // the whole system (All, Unslotted and InUse, the slots in use, an empty one
 // among them), and the system's own values (System), with the keys whose value
-// was removed (SystemLost).
+// was removed (SystemLost). Missing is whether a member of a list had a value of what
+// the rule reads there (QuietInLists) and has none now, for another reason than a
+// removal. It is asked only when a part of the rule fails to run; nil is no.
 type Fill struct {
 	Members    map[string]SlotMember
 	Slots      map[string]SlotState
@@ -168,6 +170,7 @@ type Fill struct {
 	InUse      []SlotState
 	System     map[string]string
 	SystemLost map[string]bool
+	Missing    func() bool
 }
 
 // slotSource names a slot's members list as a source of member records;

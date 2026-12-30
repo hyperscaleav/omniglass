@@ -1191,7 +1191,25 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 		if owner.kind == rules.OwnerComponent {
 			read[0].Values = values // with its windows and folds, which are read apart
 		}
-		v, known, err := prog.ReduceLeft(own, read, vars, lost)
+		var askErr error
+		v, known, err := prog.ReduceLeft(own, read, vars, lost, func() (had bool) {
+			if owner.kind != rules.OwnerSystem {
+				return false // it has no list of members
+			}
+			var ids, types, instances []string
+			for _, m := range read {
+				for i, in := range typed {
+					if !in.Folded() && m.Record[i] == nil && !m.Lost[i] {
+						ids, types, instances = append(ids, m.ID), append(types, in.KeyID), append(instances, in.Instance)
+					}
+				}
+			}
+			had, askErr = hadValues(ctx, tx, ids, types, instances)
+			return had
+		})
+		if askErr != nil {
+			return calcOutcome{}, askErr
+		}
 		switch {
 		case err != nil:
 			out.err = err.Error()
