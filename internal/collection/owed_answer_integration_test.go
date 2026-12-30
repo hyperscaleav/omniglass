@@ -22,10 +22,10 @@ import (
 // that does not name its line, arriving after that line's exchange gave up,
 // must never be charged to the next one (#4253).
 
-// A late answer is one the component sends only when a later line reaches it,
-// so no case depends on how fast the host is, only on a prompt answer landing
-// within the timeout.
-const owedTimeout = time.Second
+// A late answer is one the component sends only when a later line reaches it.
+// The one case that needs an answer to land between an exchange's two timeouts
+// is timed, with half a timeout to spare on each side.
+const owedTimeout = 2 * time.Second
 
 // owedExpired outlasts a debt, which lasts two timeouts (owedWindow).
 const owedExpired = 3 * owedTimeout
@@ -112,7 +112,7 @@ type component func(lines <-chan string, send func(string))
 // after the outpost gave up, while the next line waits. No line reads
 // another's answer.
 func init() {
-	late := owedTimeout * 13 / 10
+	late := owedTimeout * 3 / 2
 	turns := []turn{}
 	for i, answer := range []string{"OK 0", "-ERR 1", "-ERR 2", "OK 3", "OK 4", "-ERR 5", "OK 6", "OK 7"} {
 		want := answer
@@ -399,7 +399,8 @@ func TestALostAnswerCostsOneExchange(t *testing.T) {
 				if got, err := send(t.Context(), "GET", ack); outcome(got, err) != "OK" {
 					t.Fatalf("poll %d = %q, %v", i, got, err)
 				}
-				if took := time.Since(sent); i > 0 && took >= owedTimeout/2 {
+				// An exchange still holding a line waits out its timeout.
+				if took := time.Since(sent); i > 0 && took >= owedTimeout {
 					t.Fatalf("poll %d after a lost answer took %s", i, took)
 				}
 			}
@@ -472,5 +473,63 @@ func TestASilentPollIsStillLearnedBesideResends(t *testing.T) {
 	for range 2 {
 		poll()
 		refused()
+	}
+}
+
+// scripted answers the nth line it reads with says[n].
+func scripted(says ...[]string) component {
+	return func(lines <-chan string, send func(string)) {
+		n := 0
+		for range lines {
+			if n < len(says) {
+				for _, answer := range says[n] {
+					send(answer)
+				}
+			}
+			n++
+		}
+	}
+}
+
+// A line that answers again after one silence is owed again the next time it
+// is late, so its late refusal is not charged to the line behind it (#4253).
+func TestALineThatAnswersAgainIsOwedAgain(t *testing.T) {
+	t.Parallel()
+	anyLine := driver.AnyLine()
+	type step struct {
+		line  string
+		shape *driver.Reply
+		want  string
+	}
+	for name, c := range map[string]struct {
+		says  [][]string
+		steps []step
+	}{
+		"any line shape": {
+			says:  [][]string{nil, {"OK"}, nil, {"-ERR late", "OK"}},
+			steps: []step{{"POLL", anyLine, "lost"}, {"POLL", anyLine, "OK"}, {"POLL", anyLine, "lost"}, {"SET", ack, "OK"}},
+		},
+		// Its late answer does not fit the waiting line, so it is its own.
+		"a late answer of another shape": {
+			says:  [][]string{nil, {"PWR=1", "OK"}, nil, {"-ERR late", "OK"}},
+			steps: []step{{"POLL", power, "lost"}, {"SET", ack, "OK"}, {"POLL", power, "lost"}, {"SET", ack, "OK"}},
+		},
+		// A held refusal shows the component does answer this line.
+		"a held refusal": {
+			says:  [][]string{nil, nil, {"-ERR either"}, nil, {"-ERR late", "OK"}},
+			steps: []step{{"SET", ack, "lost"}, {"POLL", ack, "lost"}, {"SET", ack, "lost"}, {"SET", ack, "lost"}, {"GO", ack, "OK"}},
+		},
+	} {
+		for transport, open := range owedTransports {
+			t.Run(name+"/"+transport, func(t *testing.T) {
+				t.Parallel()
+				send := open(t, scripted(c.says...))
+				for i, st := range c.steps {
+					if got, err := send(t.Context(), st.line, st.shape); outcome(got, err) != st.want {
+						t.Fatalf("line %d %s read %q (%v), want %q", i, st.line, outcome(got, err), err, st.want)
+					}
+				}
+			})
+		}
 	}
 }

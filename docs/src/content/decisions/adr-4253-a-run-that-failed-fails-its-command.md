@@ -38,4 +38,6 @@ refs: [4253, 2877, 1630]
 - **Late answer limits:** an answer more than twice the timeout late is taken for a later line's. A
   late success is taken when the next line's own answer does not come within its two timeouts. A
   component that ignores a poll leaves the first refusal after it unanswered, and so does one that
-  ignores it now and then, each time.
+  ignores it now and then, each time. On udp, the second answer to a re-sent command does not show
+  that the first was a late poll's, so that poll, late again before it is next answered, can have its
+  answer taken for the line behind it.

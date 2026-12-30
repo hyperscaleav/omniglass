@@ -424,7 +424,9 @@ func (c *DatagramConn) answer(want *datagramAsk, ans lineAnswer) bool {
 
 // Exchange sends one line and waits for its reply, re-sending it up to
 // retries more times; the attempts share the timeout equally, so a lost
-// datagram costs its share and the exchange never outlasts the timeout. A
+// datagram costs its share and the sends never outlast the timeout. An
+// exchange holding a line that may be an earlier one's (owedAnswers) then
+// waits one more timeout. A
 // reply matching the error shape fails it with the component's text, and
 // one the driver declares terminal fails it with a refusal retrying cannot
 // fix; neither is retried, nor is the host's report of an unreachable port.

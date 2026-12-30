@@ -111,16 +111,24 @@ func (o *owedAnswers) forget() {
 // coming.
 func (o *owedAnswers) hold(ask string, held *atomic.Pointer[heldAnswer], reply *driver.Reply, line string, claimed bool, owedTo string, owed, resent bool, timeout time.Duration) bool {
 	if reply.IsAny() {
+		o.answered(ask)
 		return false
 	}
 	if reply == nil {
-		if owed && !claimed {
-			o.add(owedTo, nil, 1, time.Now().Add(owedWindow*timeout))
+		if !claimed {
+			o.answered(ask)
+			if owed {
+				o.add(owedTo, nil, 1, time.Now().Add(owedWindow*timeout))
+			}
 		}
 		return false
 	}
 	refused := !reply.Accepts(line)
 	if refused && (claimed || !reply.Fails(line)) {
+		// It cannot be this line's, so it is the one it paid off.
+		if owed {
+			o.answered(owedTo)
+		}
 		return false
 	}
 	// A second line shows the first was the earlier exchange's, unless this
@@ -143,9 +151,7 @@ func (o *owedAnswers) hold(ask string, held *atomic.Pointer[heldAnswer], reply *
 func (o *owedAnswers) giveUp(ask string, held *atomic.Pointer[heldAnswer], reply *driver.Reply, sends int, timeout time.Duration) (line string, holding, success bool) {
 	if h := held.Load(); h != nil {
 		o.forget()
-		if !h.refused {
-			o.answered(ask)
-		}
+		o.answered(ask) // the component spoke, so it does not ignore this line
 		return h.line, true, !h.refused
 	}
 	o.mu.Lock()
