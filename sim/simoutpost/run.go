@@ -245,12 +245,14 @@ func Run(ctx context.Context, cfg Config) error {
 		}
 		lastRefused = msg
 	}
+	hand := handMeetings{base: cfg.World.Calendar()}
 	pull := func() {
 		list, err := pullList(nc, cfg.Name, caps, push.names())
 		if err != nil {
 			log.Warn("component list pull failed", "error", err)
 			return
 		}
+		hand.apply(list.Meetings, engine, push.own)
 		components := list.Components
 		snaps, skips := plan(components, profileFor, cfg.World)
 		for _, s := range skips {

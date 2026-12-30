@@ -53,6 +53,9 @@ func (f fakeStore) WorklistChanges(context.Context) (<-chan string, error) { ret
 func (f fakeStore) PusherSimImpairments(context.Context, []string) (map[string]impair.Impairment, error) {
 	return nil, nil
 }
+func (f fakeStore) SimMeetings(context.Context, time.Duration) ([]storage.SimMeeting, error) {
+	return nil, nil
+}
 func (f fakeStore) OutpostSimWebhooks(context.Context, string) (map[string]storage.SimWebhook, error) {
 	return nil, nil
 }
