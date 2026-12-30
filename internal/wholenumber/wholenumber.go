@@ -1,0 +1,79 @@
+// Package wholenumber holds the one rule for a whole number too large to work
+// with. A JSON number read into a Go `any` is a float64, as it is in a browser
+// and in a rule, and that holds every whole number only up to Limit. A larger
+// one changes without a word (#4420, #4231).
+package wholenumber
+
+import (
+	"bytes"
+	"encoding/json"
+	"regexp"
+	"strconv"
+)
+
+// Limit is the largest whole number a float64 holds with no neighbor sharing
+// its spelling, the console's limit too (web/src/lib/whole_number.ts).
+const Limit = 1<<53 - 1
+
+// long matches a run of digits long enough to pass Limit, so a document
+// without one is not read a second time.
+var long = regexp.MustCompile(`[0-9]{16}`)
+
+// MayHold reports whether a JSON document could hold a number past Limit.
+func MayHold(doc []byte) bool { return long.Match(doc) }
+
+// TooLarge reports a whole number past Limit, either side of zero. A number
+// written with a point or an exponent is a decimal and is never too large.
+func TooLarge(n string) bool {
+	digits := n
+	if len(digits) > 0 && digits[0] == '-' {
+		digits = digits[1:]
+	}
+	if digits == "" {
+		return false
+	}
+	for _, c := range []byte(digits) {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	v, err := strconv.ParseInt(digits, 10, 64)
+	return err != nil || v > Limit
+}
+
+// Decode is json.Unmarshal into an any, except that a whole number past Limit
+// stays a json.Number, which marshals digit for digit. Every other number is a
+// float64 as before, and what Unmarshal refuses is refused.
+func Decode(doc []byte) (any, error) {
+	var v any
+	if err := json.Unmarshal(doc, &v); err != nil || !MayHold(doc) {
+		return v, err
+	}
+	d := json.NewDecoder(bytes.NewReader(doc))
+	d.UseNumber()
+	if err := d.Decode(&v); err != nil {
+		return nil, err
+	}
+	return narrow(v), nil
+}
+
+// narrow makes every number that is not too large the float64 Unmarshal gives.
+func narrow(v any) any {
+	switch t := v.(type) {
+	case json.Number:
+		if TooLarge(t.String()) {
+			return t
+		}
+		f, _ := t.Float64() // Unmarshal already read it
+		return f
+	case map[string]any:
+		for k, e := range t {
+			t[k] = narrow(e)
+		}
+	case []any:
+		for i, e := range t {
+			t[i] = narrow(e)
+		}
+	}
+	return v
+}

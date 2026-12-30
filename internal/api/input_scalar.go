@@ -7,6 +7,8 @@ import (
 	"strconv"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/hyperscaleav/omniglass/internal/wholenumber"
 )
 
 // inputScalar is one driver input value on an endpoint create or update body
@@ -34,6 +36,12 @@ func (s *inputScalar) UnmarshalJSON(b []byte) error {
 			return err
 		}
 		*s = inputScalar(str)
+		return nil
+	}
+	// The input is stored as text, so a whole number too large for a float64
+	// keeps the digits it was sent with.
+	if wholenumber.TooLarge(string(b)) {
+		*s = inputScalar(b)
 		return nil
 	}
 	var n float64
