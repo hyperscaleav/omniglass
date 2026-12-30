@@ -57,13 +57,13 @@ omniglass variable delete poll-interval
 
 ### `omniglass variable list`
 
-List variables (admin directory)
+List variables
 
 ```
 omniglass variable list
 ```
 
-Lists every variable. Requires an all-scope read. Gated by variable:read.
+Lists the variables whose owner is in the caller's variable read scope, the way the secrets list does: a location, system or component grant reaches the variables set on that tier at and below it, and a platform variable shows only to a read over everything. A row never names an owner the caller may not read (its tier's read scope). Gated by variable:read.
 
 Example:
 

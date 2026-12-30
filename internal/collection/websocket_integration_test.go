@@ -545,6 +545,9 @@ func TestWebSocketUnshapedExchangeTakesTheFirstUnclaimedFrame(t *testing.T) {
 	if !errors.Is(err, collection.ErrNoAnswer) {
 		t.Fatalf("a shaped timeout = %v, want no answer", err)
 	}
+	if !collection.AnswerLost(err) {
+		t.Fatalf("a shaped timeout = %v, want its answer marked lost", err)
+	}
 	select {
 	case <-conn.Done():
 		t.Fatalf("a shaped timeout recycled the connection: %v", conn.Err())

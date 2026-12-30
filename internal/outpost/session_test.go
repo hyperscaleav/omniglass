@@ -494,7 +494,7 @@ func TestExecuteDeliveryOverTheHeldSession(t *testing.T) {
 	runner := &collection.Runner{Line: throwaway}
 	d := collection.CommandDelivery{ID: 9, CommandType: "set-input", Transport: "tcp", Target: "10.0.0.5:51325",
 		EndpointID: "ep-1", Line: "SET INPUT hdmi2", Reply: &driver.Reply{Prefix: "INPUT "}}
-	reply, out := executeDelivery(t.Context(), runner, d, m)
+	reply, out, _ := executeDelivery(t.Context(), runner, d, m)
 	if out != "" || reply != "INPUT hdmi2" {
 		t.Fatalf("held actuation = %q, %q", reply, out)
 	}
@@ -510,7 +510,7 @@ func TestExecuteDeliveryOverTheHeldSession(t *testing.T) {
 	}
 
 	d.EndpointID = "ep-unheld"
-	if _, out := executeDelivery(t.Context(), runner, d, m); out != "" {
+	if _, out, _ := executeDelivery(t.Context(), runner, d, m); out != "" {
 		t.Fatalf("fallback actuation failed: %s", out)
 	}
 	if len(throwaway.sent) != 1 {
@@ -530,7 +530,7 @@ func TestExecuteDeliveryCarriesTheRefusal(t *testing.T) {
 	log.waitFor(t, "l1", collection.SessionUp)
 	d := collection.CommandDelivery{ID: 10, CommandType: "set-input", Transport: "tcp", Target: "10.0.0.5:51325",
 		EndpointID: "ep-1", Line: "SET INPUT bogus", Reply: &driver.Reply{Prefix: "INPUT ", Error: &driver.Match{Prefix: "-ERR"}}}
-	reply, out := executeDelivery(t.Context(), &collection.Runner{Line: &lineRecorder{}}, d, m)
+	reply, out, _ := executeDelivery(t.Context(), &collection.Runner{Line: &lineRecorder{}}, d, m)
 	if reply != "-ERR unknown command: SET INPUT bogus" || !strings.Contains(out, "-ERR unknown command") {
 		t.Fatalf("refused command reported reply %q, outcome %q; want the device's text in both", reply, out)
 	}
@@ -543,7 +543,7 @@ func TestExecuteDeliveryOverTLSNeverDialsAThrowaway(t *testing.T) {
 	throwaway := &lineRecorder{}
 	d := collection.CommandDelivery{ID: 11, CommandType: "set-input", Transport: "tls", Target: "10.0.0.5:51326",
 		EndpointID: "ep-unheld", Line: "SET INPUT hdmi2", Reply: &driver.Reply{Prefix: "INPUT "}}
-	_, out := executeDelivery(t.Context(), &collection.Runner{Line: throwaway}, d, nil)
+	_, out, _ := executeDelivery(t.Context(), &collection.Runner{Line: throwaway}, d, nil)
 	if !strings.Contains(out, "ride only a held session") {
 		t.Fatalf("an unheld tls command = %q, want a refusal: it rides only a held session", out)
 	}

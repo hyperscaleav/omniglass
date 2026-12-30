@@ -10,14 +10,27 @@ value (a macro), owned at one scope and resolved down the [cascade](/concepts/va
 same way, but shown in the clear because it is not sensitive. The model underneath is [config
 and credentials](/concepts/values/variables/).
 
-**Values > Variables** (with `variable:read`) is the directory of every
-[variable](/concepts/values/variables/). Each row shows its name under its **label** where it has one, a
+**Values > Variables** (with `variable:read`) lists the
+[variables](/concepts/values/variables/) you may read. Each row shows its name under its **label** where it has one, a
 **type badge** (`string`, `int`, `float`, `bool`, `json`), a **scope** label (Platform, or the
 location / system / component it attaches to), and the **value in the clear** (no mask, no reveal).
 The list reads in label order, with the variables that carry none at the end, and a variable with no
 label reads as its name exactly.
 
 ::screenshot{#variables}
+
+What you see follows your grant, the same way as on [secrets](/admin-guide/values/secrets/):
+
+| Your grant | You see the variables set on |
+|---|---|
+| Everything | every location, system and component, and the platform |
+| A location | that location and the locations below it |
+| A system | that system and the systems below it |
+| A component | that component and the components below it |
+
+A location grant does not list the variables set on the systems and components placed there, and you
+cannot create one on them. **New variable** still offers those tiers, and saving is refused. To give
+everything at a location one value, set it on the location.
 
 - **New variable** (with `variable:create`) opens a create **drawer**: give it a **name** (lowercase
   letters, digits, and hyphens, no dots and no underscores, unique per owner, and what the cascade

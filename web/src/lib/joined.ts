@@ -64,6 +64,12 @@ const OUTAGES: Record<string, Outage> = {
   "speaker-wire": NO_SIGNAL,
 };
 
+// What the page of the one fed from adds, for a kind whose port alarm is explained by what
+// is plugged into it (the connected-component-down rule).
+const DARK_PORT: Record<string, (need: string) => string> = {
+  "network-link": (need) => ` If something else takes ${need} down, such as lost power, it is shown as the cause of the dark port too.`,
+};
+
 const kindOf = (name: string | undefined) => CONNECTION_KINDS.find((k) => k.name === name);
 
 // joinedBy is how a way of being joined reads from one side, in the catalog's words for
@@ -72,7 +78,7 @@ export function joinedBy(kind: string | undefined, side: Side, port?: string, pr
   const k = kindOf(kind);
   const at = port ? `${k?.portWord ?? "port"} ${port}` : "";
   const says = OUTAGES[kind ?? ""];
-  const hint = says && ((other: string) => (side === "up" ? says("this component", other, at) : says(other, "this component", at)));
+  const hint = says && ((other: string) => (side === "up" ? says("this component", other, at) : says(other, "this component", at) + ((at && DARK_PORT[kind ?? ""]?.(other)) || "")));
   const way = { way: kind ?? "", port: port ?? "", poe: protocols.includes("poe") };
   if (kind === "host") return { ...way, verb: side === "up" ? "hosted by" : "hosts", on: "", port: "", hint, cable: "", carries: "" };
   const own = k?.portWord === "outlet" ? "from" : "on";

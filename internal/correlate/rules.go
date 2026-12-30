@@ -26,7 +26,9 @@ const NoticeGap = 5 * time.Minute
 
 // Rule is a correlation rule (#4174, ADR-4174) as the chooser reads it: a
 // related event, on a component the event's component depends on, caused the
-// event. Storage hands the chooser the rules that are on. The rule's other
+// event. A Downstream rule looks the other way (#4166): the related event is on
+// a component that depends on the event's, at the very port the event is about,
+// and it counts only when something else caused it. Storage hands the chooser the rules that are on. The rule's other
 // fields, and the values nothing reads yet, are storage's to refuse.
 type Rule struct {
 	// ID and Name are the rule's; the name orders the rules, so an answer never
@@ -41,9 +43,14 @@ type Rule struct {
 	Effect string
 	// Protocols is what the relationship between the two may carry.
 	Protocols []string
-	// SamePort is whether the related alarm must be about the port the
-	// relationship comes from.
+	// SamePort is whether the alarm on the component that provides must be about
+	// the port the relationship comes from: the related alarm, or the event's own
+	// on a Downstream rule, where it always holds.
 	SamePort bool
+	// Downstream is whether the related alarm is on a component that depends on
+	// the event's, and Caused whether that alarm must have a cause of its own that
+	// is not the event's alarm. The two go together.
+	Downstream, Caused bool
 	// TimeLimit is the longest time between the two events.
 	TimeLimit time.Duration
 }
@@ -61,13 +68,14 @@ const (
 	MissRelationship Miss = "relationship"
 	MissRelated      Miss = "related_event"
 	MissEffect       Miss = "alarm_effect"
+	MissCaused       Miss = "caused"
 	MissPort         Miss = "same_port"
 	MissTime         Miss = "time_limit"
 	MissLoop         Miss = "loop"
 )
 
 // Misses is every way a rule can miss, in the order it is checked.
-var Misses = []Miss{MissOff, MissEvent, MissRelationship, MissRelated, MissEffect, MissPort, MissTime, MissLoop}
+var Misses = []Miss{MissOff, MissEvent, MissRelationship, MissRelated, MissEffect, MissCaused, MissPort, MissTime, MissLoop}
 
 // misses is the first thing about a that keeps it from being the rule's related
 // event along e, but for time and place in the chain. A port that is not known,
@@ -78,7 +86,7 @@ func (r Rule) misses(a Alarm, e Edge) Miss {
 		return MissRelated
 	case r.Effect != "" && a.Effect != r.Effect:
 		return MissEffect
-	case r.SamePort && (a.Instance == "" || a.Instance != e.Port):
+	case r.SamePort && !r.Downstream && (a.Instance == "" || a.Instance != e.Port):
 		return MissPort
 	}
 	return ""
@@ -86,11 +94,13 @@ func (r Rule) misses(a Alarm, e Edge) Miss {
 
 // Verdict is what one rule says of an alarm: the first thing that did not fit,
 // "" when all of it does. Where the rule found a relationship, Edge is the one
-// it came closest along; where it found the related event there, Alarm is it.
+// it came closest along and Via the component at its other end; where it found
+// the related event there, Alarm is it.
 type Verdict struct {
 	Rule  string
 	Miss  Miss
 	Alarm string
+	Via   string
 	Edge  Edge
 }
 
@@ -107,9 +117,9 @@ func Explain(x Alarm, r Round) []Verdict {
 		if x.Key == "" || rule.Event != x.Key {
 			v.Miss = MissEvent
 		} else {
-			g.offered(x, rule.ID, func(miss Miss, alarm string, e Edge) {
+			g.offered(x, rule.ID, func(miss Miss, alarm, via string, e Edge) {
 				if closer(miss, v.Miss) {
-					v.Miss, v.Alarm, v.Edge = miss, "", e
+					v.Miss, v.Alarm, v.Via, v.Edge = miss, "", via, e
 					// An alarm on another value is not the related event.
 					if miss != MissRelated {
 						v.Alarm = alarm

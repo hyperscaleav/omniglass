@@ -251,7 +251,7 @@ describe("the one form, editing", () => {
     expect(within(form).getByText(/Renaming needs the rename permission/)).toBeTruthy();
   });
 
-  it("saves in the ruled order, update then move then rename, all addressed by uuid", async () => {
+  it("saves in the ruled order, move then rename then update, all addressed by uuid", async () => {
     const { slot } = await mount("location", uuidFor("ef-room"));
     const form = await screen.findByTestId("entity-form");
     slot().begin();
@@ -266,11 +266,32 @@ describe("the one form, editing", () => {
     fireEvent.input(within(form).getByLabelText("Label"), { target: { value: "Huddle 2" } });
     await slot().save();
     expect(calls).toEqual([
-      `update:${uuidFor("ef-room")}`,
       `move:${uuidFor("ef-room")}:${uuidFor("ef-hq")}`,
       `rename:${uuidFor("ef-room")}:huddle-2`,
+      `update:${uuidFor("ef-room")}`,
     ]);
     expect(slot().editing()).toBe(false);
+  });
+});
+
+describe("a place picked back after a half-saved save (#4184)", () => {
+  it("is sent, though the page still reads the old row", async () => {
+    const locations = await import("../lib/locations");
+    const { slot } = await mount("location", uuidFor("ef-room"));
+    const form = await screen.findByTestId("entity-form");
+    slot().begin();
+    flush();
+    const par = await within(form).findByLabelText("Parent");
+    await waitFor(() => expect(treeValue(par)).toBe("West Building"));
+    await pickTree(par, "Headquarters");
+    fireEvent.input(within(form).getByDisplayValue("huddle-room"), { target: { value: "huddle-2" } });
+    vi.mocked(locations.renameLocation).mockRejectedValueOnce(new Error("refused"));
+    await slot().save().catch(() => {});
+    calls.length = 0;
+    fireEvent.input(within(form).getByDisplayValue("huddle-2"), { target: { value: "huddle-room" } });
+    await pickTree(par, "West Building");
+    await slot().save().catch(() => {});
+    expect(calls).toEqual([`move:${uuidFor("ef-room")}:${uuidFor("ef-west")}`]);
   });
 });
 
@@ -415,6 +436,41 @@ describe("a component's memberships, editable from its own face (#767)", () => {
     fireEvent.change(await within(form).findByRole("combobox", { name: "Primary system" }), { target: { value: gamma } });
     await slot().save();
     expect(writes()).toEqual([{ method: "POST", path: `/systems/${gamma}/members/${comp}:setPrimary` }]);
+  });
+
+  it("sends the old primary picked back after a lost answer the page could not read past (#4184)", async () => {
+    let down = false;
+    let lose = true;
+    const held = [member(alpha, "alpha", true), member(gamma, "gamma", false)];
+    const { slot, writes } = await mountComponent(owner, held, {
+      ...memberWrites(),
+      "/components/{name}/memberships": () => {
+        if (down) throw new TypeError("network error");
+        return { memberships: held };
+      },
+      "POST /systems/{name}/members/{component}:setPrimary": (req: Req) => {
+        held.splice(0, held.length, ...held.map((m) => ({ ...m, primary: m.system_id === req.params.name })));
+        if (lose) {
+          lose = false;
+          down = true;
+          throw new TypeError("network error");
+        }
+        return reply(null, 204);
+      },
+    });
+    const form = await screen.findByTestId("entity-form");
+    slot().begin();
+    flush();
+    const primary = await within(form).findByRole("combobox", { name: "Primary system" });
+    fireEvent.change(primary, { target: { value: gamma } });
+    await slot().save().catch(() => {});
+    fireEvent.change(primary, { target: { value: alpha } });
+    // Still unreachable: the Save stops, and does not close as saved.
+    await slot().save().catch(() => {});
+    expect(slot().editing()).toBe(true);
+    down = false;
+    await slot().save();
+    expect(writes().at(-1)).toEqual({ method: "POST", path: `/systems/${alpha}/members/${comp}:setPrimary` });
   });
 
   it("removing a chip staged as primary removes it and promotes nothing", async () => {
@@ -651,6 +707,54 @@ describe("Move to... on a component's and a system's edit face (#1804)", () => {
     await waitFor(() => expect(slot().dirty()).toBe(false));
     await slot().save();
     expect(calls().some((c) => c.path.includes("/members/"))).toBe(false);
+  });
+
+  it("a move that gets no answer keeps the staged membership changes (#4184)", async () => {
+    const { slot } = await mountKind("component", mover, {
+      ...moveWrites(),
+      "POST /components/{name}:move": () => {
+        throw new TypeError("network error");
+      },
+    });
+    const form = await screen.findByTestId("entity-form");
+    slot().begin();
+    flush();
+    await pickInPicker(await within(form).findByRole("combobox", { name: "Also serves..." }), "Beta");
+    fireEvent.click(await within(form).findByRole("button", { name: "Move to..." }));
+    await pickInPicker(within(form).getByRole("combobox", { name: "Destination" }), "Boardroom B");
+    fireEvent.click(within(form).getByRole("button", { name: "Move" }));
+    await within(form).findByRole("alert");
+    await waitFor(() => expect(revalidated()).toContain("component-systems"));
+    expect(slot().dirty()).toBe(true);
+  });
+
+  it("a system staged and then joined by a half-done move shows once (#4184)", async () => {
+    let held = [{ component: "mic", component_id: comp, component_health: "healthy", primary: true, system: "alpha", system_id: alpha, system_count: 1 }];
+    const { slot } = await mountKind("component", mover, {
+      "/components/{name}/memberships": () => ({ memberships: held }),
+      "PUT /systems/{name}/members/{component}": () => {
+        held = [...held, { ...held[0], primary: false, system: "beta", system_id: beta }];
+        return reply(null, 204);
+      },
+      "POST /systems/{name}/members/{component}:setPrimary": () => {
+        held = held.map((m) => ({ ...m, primary: m.system_id === beta }));
+        return reply(null, 204);
+      },
+      "DELETE /systems/{name}/members/{component}": () => reply({ title: "Conflict", status: 409, detail: "not now" }, 409),
+    });
+    const form = await screen.findByTestId("entity-form");
+    slot().begin();
+    flush();
+    await pickInPicker(await within(form).findByRole("combobox", { name: "Also serves..." }), "Beta");
+    fireEvent.click(await within(form).findByRole("button", { name: "Move to..." }));
+    fireEvent.click(within(form).getByRole("radio", { name: "Another system" }));
+    await pickInPicker(within(form).getByRole("combobox", { name: "Destination" }), "Beta");
+    fireEvent.click(within(form).getByRole("button", { name: "Move" }));
+    await within(form).findByRole("alert");
+    await waitFor(() => expect(within(form).getAllByRole("button", { name: "Remove Beta" })).toHaveLength(1));
+    // Taking it off takes it off: nothing staged is left under it.
+    fireEvent.click(within(form).getByRole("button", { name: "Remove Beta" }));
+    expect(within(form).queryByRole("button", { name: "Remove Beta" })).toBeNull();
   });
 
   it("is withheld without <kind>:move", async () => {
@@ -1141,5 +1245,154 @@ describe("a save that lands in part (#4182)", () => {
     fireEvent.input(label, { target: { value: "Huddle Room" } });
     await slot().save();
     expect(bodies).toEqual([{ label: "B" }, { label: "Huddle Room" }]);
+  });
+});
+
+describe("a save that is refused part way (#4184)", () => {
+  const ID = uuidFor("rs-comp");
+  type Row = { name: string; label: string; taken: Set<string>; refuseLabel: boolean; loseRename: boolean; loseLabel: boolean; down: boolean };
+
+  // A component the fake server keeps: what it accepts, the next read shows.
+  async function face(over: Partial<Row> = {}) {
+    const row: Row = { name: "mic", label: "Before", taken: new Set(["spare"]), refuseLabel: false, loseRename: false, loseLabel: false, down: false, ...over };
+    const conflict = (detail: string) => reply({ title: "Conflict", status: 409, detail }, 409);
+    const server = serve({
+      ...panels,
+      "/auth/me": owner,
+      "/components": () => {
+        if (row.down) throw new TypeError("network error");
+        return { components: [{ id: ID, name: row.name, label: row.label, product: "generic-device", actions: ["create", "update", "delete"] }] };
+      },
+      "/components/{name}/memberships": { memberships: [] },
+      "/systems": { systems: [] },
+      "/locations": { locations: [] },
+      "/products": { products: [] },
+      "/tags": { tags: [] },
+      "PATCH /components/{name}": (req: Req) => {
+        if (row.refuseLabel) return conflict("that label is taken");
+        row.label = (req.body as { label: string }).label;
+        if (row.loseLabel) {
+          // Stored, the answer lost, and the network gone for the read too.
+          row.loseLabel = false;
+          row.down = true;
+          throw new TypeError("network error");
+        }
+        return {};
+      },
+      "POST /components/{name}:rename": (req: Req) => {
+        const to = (req.body as { name: string }).name;
+        if (row.taken.has(to)) return conflict("component name already exists");
+        row.name = to;
+        if (row.loseRename) {
+          row.loseRename = false;
+          throw new TypeError("network error");
+        }
+        return {};
+      },
+    });
+    window.history.pushState({}, "", "/x");
+    let slot!: BladeEdit;
+    render(() => {
+      slot = createEditSlot();
+      return <BladesContext value={createBladeController()}><SignedIn><EntityForm kind="component" id={ID} slot={slot} host="page" /></SignedIn></BladesContext>;
+    });
+    await server.settle();
+    const form = await screen.findByTestId("entity-form");
+    slot.begin();
+    flush();
+    const type = (field: "name" | "label", value: string) =>
+      fireEvent.input(field === "label" ? within(form).getByLabelText("Label") : within(form).getByDisplayValue(typed), { target: { value } });
+    let typed = row.name;
+    const rename = (value: string) => { type("name", value); typed = value; };
+    const save = async () => {
+      await slot.save().catch(() => {});
+      await server.settle();
+    };
+    const writes = () => server.calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${JSON.stringify(c.body)}`);
+    return { row, server, slot: () => slot, rename, relabel: (v: string) => type("label", v), save, writes };
+  }
+
+  for (const [what, typeBack] of [["name", "mic"], ["label", "Before"]] as const) {
+    it(`sends the old ${what} typed back after a lost answer the page could not read past`, async () => {
+      const f = await face({ loseLabel: true });
+      f.rename("desk-mic");
+      f.relabel("After");
+      await f.save();
+      f.row.down = false;
+      if (what === "name") f.rename(typeBack);
+      else f.relabel(typeBack);
+      await f.save();
+      expect(f.row[what]).toBe(typeBack);
+    });
+  }
+
+  for (const [what, typeBack] of [["name", "mic"], ["label", "Before"]] as const) {
+    it(`sends the old ${what} once the network returns, after two Saves that got nowhere (#4184)`, async () => {
+      const f = await face({ loseLabel: true });
+      f.rename("desk-mic");
+      f.relabel("After");
+      await f.save();
+      if (what === "name") f.rename(typeBack);
+      else f.relabel(typeBack);
+      await f.save();
+      expect(f.slot().editing()).toBe(true);
+      f.row.down = false;
+      await f.save();
+      expect(f.row[what]).toBe(typeBack);
+    });
+  }
+
+  it("leaves the label as it was when the rename is refused", async () => {
+    const f = await face();
+    f.relabel("After");
+    f.rename("spare");
+    await f.save();
+    expect(f.writes()).toEqual(['POST {"name":"spare"}']);
+    expect(f.row.label).toBe("Before");
+    expect(f.slot().saveError()).toBe("component name already exists");
+    f.slot().cancel();
+    expect(f.row.label).toBe("Before");
+  });
+
+  it("says the name was saved when the label is then refused, and sends only the label next", async () => {
+    const f = await face({ refuseLabel: true });
+    f.relabel("After");
+    f.rename("desk-mic");
+    await f.save();
+    expect(f.slot().saveError()).toBe("Saved the new name, but the server refused the label: that label is taken");
+    f.row.refuseLabel = false;
+    f.server.calls.length = 0;
+    await f.save();
+    expect(f.writes()).toEqual(['PATCH {"label":"After"}']);
+    expect(f.slot().editing()).toBe(false);
+  });
+
+  it("does not rename again when the answer to the rename was lost", async () => {
+    const f = await face({ loseRename: true });
+    f.relabel("After");
+    f.rename("desk-mic");
+    await f.save();
+    f.server.calls.length = 0;
+    await f.save();
+    expect(f.writes()).toEqual(['PATCH {"label":"After"}']);
+    expect(f.slot().editing()).toBe(false);
+  });
+
+  it("renames back when the old name is typed again after a lost answer", async () => {
+    const f = await face({ loseRename: true });
+    f.rename("desk-mic");
+    await f.save();
+    f.rename("mic");
+    await f.save();
+    expect(f.row.name).toBe("mic");
+  });
+
+  // The properties panel saves before the form does, through the same Save.
+  it("says the properties were saved when the rename is then refused", async () => {
+    const f = await face();
+    f.slot().onSave(async (step) => { await step(Promise.resolve()); });
+    f.rename("spare");
+    await f.save();
+    expect(f.slot().saveError()).toBe("Saved the properties, but the server refused the new name: component name already exists");
   });
 });
