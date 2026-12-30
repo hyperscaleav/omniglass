@@ -1034,7 +1034,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
     setExprOk((s) => { s[side] = undefined; });
     const next = expression ? toExpression(d, side, dataType()) : toBuilder(d, side);
     setD((s) => { Object.assign(s, { fireExpr: next.fireExpr, fireOp: next.fireOp, fireValue: next.fireValue, fireKept: next.fireKept,
-      clearExpr: next.clearExpr, clearWhole: next.clearWhole, fireStored: next.fireStored, clearStored: next.clearStored, clearOp: next.clearOp, clearValue: next.clearValue, clearKept: next.clearKept }); });
+      clearExpr: next.clearExpr, clearOp: next.clearOp, clearValue: next.clearValue, clearKept: next.clearKept }); });
   };
   const apart = createMemo(() => instancesApart(d, instanceWords().one));
   const About = (q: { side: "fire" | "clear" }) => (

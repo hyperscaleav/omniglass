@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  changedBody, createBody, draftFromRule, instancesApart, lowerShort, previewBody, toBuilder, toExpression, updateBody, validateDraft,
+  changedBody, createBody, draftFromRule, instancesApart, lowerShort, previewBody, toBuilder, toExpression, updateBody, validateDraft, withLane,
   type EventRule, type RuleCriteriaInput, type RuleDraft, type RuleLane,
 } from "./event_rules";
 
@@ -234,5 +234,73 @@ describe("a spelling that could mean something else stays an expression", () => 
     ["a sum", "metric", "value > 40 + 2"],
   ])("%s", (_, lane, text) => {
     expect(draftFromRule(rule(lane, text)).fireExpr).toBe(text);
+  });
+});
+
+// Whatever was clicked in between, a form that shows what it loaded writes the
+// stored text (#4449).
+describe("clicks that end where they started keep the stored text", () => {
+  type Click = (d: RuleDraft) => RuleDraft;
+  const flip = (side: "fire" | "clear"): Click => (d) =>
+    (side === "fire" ? d.fireExpr : d.clearExpr) === null ? toExpression(d, side) : toBuilder(d, side);
+  const reads: Click = (d) => ({ ...withLane(withLane({ ...d, instance: "" }, "other", d.lane), "k", d.lane), instance: d.instance });
+  const instance: Click = (d) => ({ ...d, instance: d.instance });
+  const opposite: Click = (d) => ({ ...d, clearMode: "custom" });
+  const away: Record<string, Click[]> = {
+    "Reads there and back": [reads],
+    "the fire switch once": [flip("fire")],
+    "the clear switch once": [flip("clear")],
+    "both switches twice": [flip("fire"), flip("clear"), flip("clear"), flip("fire")],
+    "a switch, then Reads": [flip("fire"), flip("clear"), reads],
+    "Reads, then the switches": [reads, flip("fire"), flip("clear")],
+    "instance there and back": [(d) => ({ ...d, instance: "9" }), instance],
+    "the opposite there and back": [(d) => ({ ...d, clearMode: "opposite" }), opposite],
+  };
+  const pairs: [string, string, string][] = [
+    ["spelled by hand", "value > 40", "value < 35"],
+    ["a clear on every instance with an end space", on("3", "value > 90.0"), "value < 60.0 "],
+    ["a clear on every instance", on("3", "value > 90.0"), "value < 60.0"],
+    ["a clear on another instance", on("3", "value>90"), on("4", "value < 60")],
+    ["both on one instance", on("3", "value > 90 "), on("3", " value < 60")],
+  ];
+  it.each(pairs.flatMap(([shape, fire, clear]) => Object.entries(away).map(([name, clicks]) => [shape, name, fire, clear, clicks] as const)))(
+    "%s: %s",
+    (_, __, fire, clear, clicks) => {
+      const r = rule("metric", fire, clear);
+      const loaded = draftFromRule(r);
+      const d = clicks.reduce((x, click) => click(x), loaded);
+      let back: RuleDraft = { ...d, instance: loaded.instance };
+      // Boxes that cannot hold the clear are empty: the form refuses them, and
+      // the switch brings the clear back.
+      if (back.clearExpr === null && back.clearKept !== null) {
+        expect(validateDraft(back, r.name).clearValue).toBeTruthy();
+        back = toExpression(back, "clear");
+      }
+      expect(updateBody(back, r)).toEqual({});
+      const body = createBody(back);
+      expect([stored(body.fire_criteria, "metric"), stored(body.clear_criteria, "metric")]).toEqual([fire, clear]);
+    },
+  );
+});
+
+describe("a clear that names instance itself is saved as typed", () => {
+  it.each([
+    'instance == "2" && value < 60.0',
+    'instance != "1"',
+    'instance == "2" && (value < 60.0)',
+  ])("%s", (typed) => {
+    for (const clear of ["value < 60.0", on("1", "value < 60.0"), undefined]) {
+      const r = rule("metric", on("1", "value > 90.0"), clear);
+      const d = { ...draftFromRule(r), clearMode: "custom" as const, clearExpr: typed };
+      expect(updateBody(d, r).clear_criteria).toEqual({ expr: typed });
+      expect(createBody(d).clear_criteria).toEqual({ expr: typed });
+    }
+  });
+
+  it("keeps a stored wrapper around a clear that names instance inside it", () => {
+    const clear = on("3", 'instance != "4"');
+    const r = rule("metric", on("3", "value > 90.0"), clear);
+    expect(createBody(draftFromRule(r)).clear_criteria).toEqual({ expr: clear });
+    expect(updateBody(draftFromRule(r), r)).toEqual({});
   });
 });
