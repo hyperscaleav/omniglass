@@ -512,17 +512,16 @@ func (c *wsConn) deliver(f wsFrame, armed *lineAsk, pre bool) *lineAsk {
 		return armed
 	}
 	claimed := c.in != nil && c.in.Claim(msg)
-	var until time.Time
-	owed := false
-	if !claimed {
-		until, owed = c.owed.take(f.text)
-	}
 	if armed != nil && armed.abandoned() {
 		armed = nil
 	}
+	owedTo, owed := "", false
+	if !claimed {
+		owedTo, owed = c.owed.take(f.text, armed != nil && !pre)
+	}
 	if a := armed; a != nil && !pre {
 		switch {
-		case c.owed.hold(a.held, a.reply, f.text, claimed, owed, until):
+		case c.owed.hold(a.line, a.held, a.reply, f.text, claimed, owedTo, owed, false, a.timeout):
 		case (a.reply != nil && a.reply.Accepts(f.text)) || (a.reply == nil && !claimed):
 			a.answer <- lineAnswer{line: f.text} // buffered: never blocks
 			return nil
@@ -617,6 +616,8 @@ func (c *wsConn) Exchange(ctx context.Context, frame string, reply *driver.Reply
 		}
 		return a.line, nil
 	}
+	graced := false
+wait:
 	select {
 	case a := <-ask.answer:
 		return settle(a)
@@ -631,16 +632,25 @@ func (c *wsConn) Exchange(ctx context.Context, frame string, reply *driver.Reply
 	case <-ctx.Done():
 		if reply != nil {
 			close(ask.gone)
-			c.owed.giveUp(ask.held, reply, timeout)
+			c.owed.abandon(frame, reply, 1, timeout)
 			return "", lostAnswer{fmt.Errorf("collection: websocket %s: %w", c.target, ctx.Err())}
 		}
 		c.fail(fmt.Errorf("exchange abandoned (%v); connection recycled", ctx.Err()))
 		return "", lostAnswer{fmt.Errorf("collection: websocket %s: %w", c.target, ctx.Err())}
 	case <-t.C:
 		if reply != nil {
+			// A held line may be an earlier one's: one more timeout for another.
+			if !graced && ask.held.Load() != nil {
+				graced = true
+				t.Reset(timeout)
+				goto wait
+			}
 			close(ask.gone)
-			if line, ok := c.owed.giveUp(ask.held, reply, timeout); ok {
-				return line, nil
+			switch got, holding, success := c.owed.giveUp(frame, ask.held, reply, 1, timeout); {
+			case success:
+				return got, nil
+			case holding:
+				return "", &unsureAnswer{target: "websocket " + c.target, request: snippet([]byte(frame), nil), line: snippet([]byte(got), nil)}
 			}
 			return "", lostAnswer{fmt.Errorf("collection: websocket %s: %s got no answer within %s: %w", c.target, snippet([]byte(frame), nil), timeout, ErrNoAnswer)}
 		}

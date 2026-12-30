@@ -272,7 +272,8 @@ When nobody can know whether it ran, what is observed still decides it. That cov
 
 - the request went out and no answer came back;
 - the answer was a redirect, a 502 or a 504, or a success too long to read;
-- a refusal that may answer an earlier line on the same connection, which gave up waiting;
+- a refusal that may answer an earlier line on the same connection, which gave up waiting. The
+  command's record quotes it;
 - the outpost was handed the command before and does not remember it (it restarted before it
   reported), so this failure says nothing about the first try;
 - the outpost runs an older patch release that does not say which of these happened.

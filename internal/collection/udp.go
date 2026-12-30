@@ -79,6 +79,10 @@ type datagramAsk struct {
 	reply  *driver.Reply
 	answer chan lineAnswer
 	held   atomic.Pointer[heldAnswer]
+	// line and timeout are what was sent and how long it is given.
+	line    string
+	timeout time.Duration
+	resent  atomic.Bool
 }
 
 // datagramGhost is an answered exchange whose surplus replies may still be
@@ -381,14 +385,13 @@ func (c *DatagramConn) route(line string) {
 	}
 	a := c.armed
 	c.mu.Unlock()
-	var until time.Time
-	owed := false
+	owedTo, owed := "", false
 	if !claimed {
-		until, owed = c.owed.take(line)
+		owedTo, owed = c.owed.take(line, a != nil)
 	}
 	if a != nil {
 		switch {
-		case c.owed.hold(&a.held, a.reply, line, claimed, owed, until):
+		case c.owed.hold(a.line, &a.held, a.reply, line, claimed, owedTo, owed, a.resent.Load(), a.timeout):
 		case (a.reply != nil && a.reply.Accepts(line)) || (a.reply == nil && !claimed):
 			if c.answer(a, lineAnswer{line: line}) {
 				return
@@ -439,7 +442,7 @@ func (c *DatagramConn) Exchange(ctx context.Context, line string, reply *driver.
 		return DatagramAnswer{}, fmt.Errorf("collection: udp %s: %w", c.cfg.Target, c.cause())
 	default:
 	}
-	ask := &datagramAsk{reply: reply, answer: make(chan lineAnswer, 1)}
+	ask := &datagramAsk{line: line, reply: reply, timeout: timeout, answer: make(chan lineAnswer, 1)}
 	c.mu.Lock()
 	c.armed = ask
 	c.mu.Unlock()
@@ -455,6 +458,9 @@ func (c *DatagramConn) Exchange(ctx context.Context, line string, reply *driver.
 	first := time.Now()
 	for attempt := 1; attempt <= retries+1; attempt++ {
 		sent := time.Now()
+		if attempt > 1 {
+			ask.resent.Store(true)
+		}
 		if _, err := c.conn.WriteToUDP(payload, c.peerAddr()); err != nil {
 			// A retry that cannot be sent leaves the earlier sends unanswered.
 			return DatagramAnswer{}, lostIf(attempt > 1, fmt.Errorf("collection: udp send %s: %w", c.cfg.Target, err))
@@ -480,30 +486,33 @@ func (c *DatagramConn) Exchange(ctx context.Context, line string, reply *driver.
 			return DatagramAnswer{}, lostAnswer{fmt.Errorf("collection: udp %s: %w", c.cfg.Target, c.cause())}
 		case <-ctx.Done():
 			t.Stop()
-			c.owe(ask, attempt, timeout)
+			c.owed.abandon(line, reply, attempt, timeout)
 			return DatagramAnswer{}, lostAnswer{fmt.Errorf("collection: udp %s: %w", c.cfg.Target, ctx.Err())}
 		case <-t.C:
 		}
 	}
-	if held, ok := c.owe(ask, retries+1, timeout); ok {
+	// A held line may be an earlier exchange's: one more timeout for another.
+	if ask.held.Load() != nil {
+		t := time.NewTimer(timeout)
+		defer t.Stop()
+		select {
+		case a := <-ask.answer:
+			return c.settle(line, a, DatagramAnswer{Line: a.line, RTT: time.Since(first), Attempts: retries + 1})
+		case <-c.done:
+			return DatagramAnswer{}, lostAnswer{fmt.Errorf("collection: udp %s: %w", c.cfg.Target, c.cause())}
+		case <-ctx.Done():
+			c.owed.abandon(line, reply, retries+1, timeout)
+			return DatagramAnswer{}, lostAnswer{fmt.Errorf("collection: udp %s: %w", c.cfg.Target, ctx.Err())}
+		case <-t.C:
+		}
+	}
+	switch held, holding, success := c.owed.giveUp(line, &ask.held, reply, retries+1, timeout); {
+	case success:
 		return c.settle(line, lineAnswer{line: held}, DatagramAnswer{Line: held, RTT: time.Since(first), Attempts: retries + 1})
+	case holding:
+		return DatagramAnswer{}, &unsureAnswer{target: "udp " + c.cfg.Target, request: line, line: held}
 	}
 	return DatagramAnswer{}, &datagramTimeout{target: c.cfg.Target, line: line, timeout: timeout, attempts: retries + 1}
-}
-
-// owe records that each of an unanswered exchange's sends may still be
-// answered, and returns the held success it may take (owedAnswers.giveUp).
-// After a held line none of them outlasts the debt that line paid off.
-func (c *DatagramConn) owe(ask *datagramAsk, sends int, timeout time.Duration) (string, bool) {
-	line, ok := c.owed.giveUp(&ask.held, ask.reply, timeout)
-	until := time.Now().Add(owedWindow * timeout)
-	if h := ask.held.Load(); h != nil {
-		until = h.until
-	}
-	for range sends - 1 {
-		c.owed.add(ask.reply, until)
-	}
-	return line, ok
 }
 
 // learn takes an answered exchange's timing: a send answered at once is a

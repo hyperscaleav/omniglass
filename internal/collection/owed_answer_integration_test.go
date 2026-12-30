@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -35,6 +36,7 @@ type turn struct {
 	answer string        // empty: the component says nothing
 	late   int           // send the answer when the line this many turns on arrives
 	wait   time.Duration // a pause before sending
+	after  time.Duration // send the answer this long after the line arrives
 	want   string        // the answer; "lost"; "refused: <line>"; "" for any
 }
 
@@ -103,11 +105,35 @@ var owedCases = map[string][]turn{
 	},
 }
 
+// component answers the lines one connection sends it.
+type component func(lines <-chan string, send func(string))
+
+// The chain of a component that is always a little late: each answer lands
+// after the outpost gave up, while the next line waits. No line reads
+// another's answer.
+func init() {
+	late := owedTimeout * 13 / 10
+	turns := []turn{}
+	for i, answer := range []string{"OK 0", "-ERR 1", "-ERR 2", "OK 3", "OK 4", "-ERR 5", "OK 6", "OK 7"} {
+		want := answer
+		if i%2 == 0 {
+			want = "lost" // nothing is owed before it, so it waits one timeout
+		} else if strings.HasPrefix(answer, "-ERR") {
+			want = "refused: " + answer
+		}
+		turns = append(turns, turn{shape: ack, answer: answer, after: late, want: want})
+	}
+	owedCases["a component that is always a little late"] = turns
+}
+
 type exchange func(ctx context.Context, line string, shape *driver.Reply) (string, error)
 
 // serve answers lines one at a time and in order from the script, keyed by
 // the line: what it still owes goes out before the line just read is answered.
 func serve(turns []turn, lines <-chan string, send func(string)) {
+	var mu sync.Mutex
+	write := send
+	send = func(s string) { mu.Lock(); defer mu.Unlock(); write(s) }
 	var owed []int
 	for line := range lines {
 		i := int(line[len(line)-1] - '0')
@@ -116,6 +142,9 @@ func serve(turns []turn, lines <-chan string, send func(string)) {
 			owed = owed[1:]
 		}
 		switch {
+		case turns[i].after > 0:
+			answer := turns[i].answer
+			time.AfterFunc(turns[i].after, func() { send(answer) })
 		case turns[i].late > 0:
 			owed = append(owed, i)
 		case turns[i].answer != "":
@@ -124,7 +153,7 @@ func serve(turns []turn, lines <-chan string, send func(string)) {
 	}
 }
 
-func lineComponent(t *testing.T, turns []turn) string {
+func lineComponent(t *testing.T, script component) string {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -137,7 +166,7 @@ func lineComponent(t *testing.T, turns []turn) string {
 			return
 		}
 		lines := make(chan string, 16)
-		go serve(turns, lines, func(s string) { _, _ = c.Write([]byte(s + "\r\n")) })
+		go script(lines, func(s string) { _, _ = c.Write([]byte(s + "\r\n")) })
 		sc := bufio.NewScanner(c)
 		for sc.Scan() {
 			lines <- strings.TrimSpace(sc.Text())
@@ -160,14 +189,14 @@ func held(t *testing.T, d collection.StagedDialer, target string) exchange {
 	}
 }
 
-var owedTransports = map[string]func(t *testing.T, turns []turn) exchange{
-	"tcp": func(t *testing.T, turns []turn) exchange {
-		return held(t, collection.NewLineSessionDialer(), lineComponent(t, turns))
+var owedTransports = map[string]func(t *testing.T, script component) exchange{
+	"tcp": func(t *testing.T, script component) exchange {
+		return held(t, collection.NewLineSessionDialer(), lineComponent(t, script))
 	},
-	"telnet": func(t *testing.T, turns []turn) exchange {
-		return held(t, collection.NewTelnetSessionDialer(), lineComponent(t, turns))
+	"telnet": func(t *testing.T, script component) exchange {
+		return held(t, collection.NewTelnetSessionDialer(), lineComponent(t, script))
 	},
-	"udp": func(t *testing.T, turns []turn) exchange {
+	"udp": func(t *testing.T, script component) exchange {
 		pc, err := net.ListenPacket("udp", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)
@@ -186,7 +215,7 @@ var owedTransports = map[string]func(t *testing.T, turns []turn) exchange{
 				}
 				if !started {
 					from, started = a, true
-					go serve(turns, lines, func(s string) { _, _ = pc.WriteTo([]byte(s), from) })
+					go script(lines, func(s string) { _, _ = pc.WriteTo([]byte(s), from) })
 				}
 				lines <- strings.TrimSpace(string(buf[:n]))
 			}
@@ -201,14 +230,14 @@ var owedTransports = map[string]func(t *testing.T, turns []turn) exchange{
 			return ans.Line, err
 		}
 	},
-	"websocket": func(t *testing.T, turns []turn) exchange {
+	"websocket": func(t *testing.T, script component) exchange {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			c, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
 			if err != nil {
 				return
 			}
 			lines := make(chan string, 16)
-			go serve(turns, lines, func(s string) { _ = c.WriteMessage(websocket.TextMessage, []byte(s)) })
+			go script(lines, func(s string) { _ = c.WriteMessage(websocket.TextMessage, []byte(s)) })
 			for {
 				_, b, err := c.ReadMessage()
 				if err != nil {
@@ -233,20 +262,11 @@ func TestALateAnswerIsNotChargedToTheNextLine(t *testing.T) {
 		for name, turns := range owedCases {
 			t.Run(transport+"/"+name, func(t *testing.T) {
 				t.Parallel()
-				send := open(t, turns)
+				send := open(t, func(lines <-chan string, write func(string)) { serve(turns, lines, write) })
 				for i, step := range turns {
 					time.Sleep(step.wait)
 					got, err := send(t.Context(), "LINE "+string(rune('0'+i)), step.shape)
-					var refused *collection.RefusedError
-					switch {
-					case errors.As(err, &refused):
-						got = "refused: " + refused.Line
-					case collection.AnswerLost(err):
-						got = "lost"
-					case err != nil:
-						got = err.Error()
-					}
-					if got != step.want {
+					if got = outcome(got, err); got != step.want {
 						t.Fatalf("line %d read %q (%v), want %q", i, got, err, step.want)
 					}
 				}
@@ -297,5 +317,160 @@ func TestALostUDPExchangeWithRetriesStopsCosting(t *testing.T) {
 	// it held.
 	if ans.Attempts == 3 {
 		t.Fatal("the fifth exchange after the loss still waited its whole timeout")
+	}
+}
+
+func outcome(got string, err error) string {
+	var refused *collection.RefusedError
+	switch {
+	case errors.As(err, &refused):
+		return "refused: " + refused.Line
+	case collection.AnswerLost(err):
+		return "lost"
+	case err != nil:
+		return err.Error()
+	}
+	return got
+}
+
+// byWord answers each line by what it says: POLL and LOST get nothing, SET is
+// refused at once, anything else succeeds.
+func byWord(lines <-chan string, send func(string)) {
+	for line := range lines {
+		switch {
+		case strings.HasPrefix(line, "SET"):
+			send("-ERR busy")
+		case !strings.HasPrefix(line, "POLL") && !strings.HasPrefix(line, "LOST"):
+			send("OK")
+		}
+	}
+}
+
+// unsure fails unless the exchange was left open with the component's words.
+func unsure(t *testing.T, got string, err error) {
+	t.Helper()
+	if outcome(got, err) != "lost" || !strings.Contains(err.Error(), "-ERR busy") || strings.Contains(err.Error(), "got no answer") {
+		t.Fatalf("a refusal that may be an earlier line's = %q, %v; want it unanswered, saying -ERR busy", got, err)
+	}
+}
+
+// A poll the component never answers costs one command its certainty, not
+// every one after it (#4253).
+func TestASilentPollDoesNotHideRefusals(t *testing.T) {
+	t.Parallel()
+	for transport, open := range owedTransports {
+		t.Run(transport, func(t *testing.T) {
+			t.Parallel()
+			send := open(t, byWord)
+			poll := func() {
+				if got, err := send(t.Context(), "POLL", ack); outcome(got, err) != "lost" {
+					t.Fatalf("the silent poll = %q, %v", got, err)
+				}
+			}
+			refused := func() {
+				if got, err := send(t.Context(), "SET", ack); outcome(got, err) != "refused: -ERR busy" {
+					t.Fatalf("a refused command beside a silent poll = %q, %v", got, err)
+				}
+			}
+			poll()
+			got, err := send(t.Context(), "SET", ack)
+			unsure(t, got, err)
+			poll()
+			refused()
+			poll()
+			refused()
+			refused()
+		})
+	}
+}
+
+// One lost answer slows the next exchange, and none after it (#4253).
+func TestALostAnswerCostsOneExchange(t *testing.T) {
+	t.Parallel()
+	for transport, open := range owedTransports {
+		t.Run(transport, func(t *testing.T) {
+			t.Parallel()
+			send := open(t, byWord)
+			if got, err := send(t.Context(), "LOST", ack); outcome(got, err) != "lost" {
+				t.Fatalf("the lost exchange = %q, %v", got, err)
+			}
+			for i := range 5 {
+				sent := time.Now()
+				if got, err := send(t.Context(), "GET", ack); outcome(got, err) != "OK" {
+					t.Fatalf("poll %d = %q, %v", i, got, err)
+				}
+				if took := time.Since(sent); i > 0 && took >= owedTimeout/2 {
+					t.Fatalf("poll %d after a lost answer took %s", i, took)
+				}
+			}
+		})
+	}
+}
+
+// A refusal just after a lost answer may be either line's; the next is certain.
+func TestARefusalAfterALostAnswer(t *testing.T) {
+	t.Parallel()
+	for transport, open := range owedTransports {
+		t.Run(transport, func(t *testing.T) {
+			t.Parallel()
+			send := open(t, byWord)
+			if got, err := send(t.Context(), "LOST", ack); outcome(got, err) != "lost" {
+				t.Fatalf("the lost exchange = %q, %v", got, err)
+			}
+			got, err := send(t.Context(), "SET", ack)
+			unsure(t, got, err)
+			if got, err := send(t.Context(), "SET", ack); outcome(got, err) != "refused: -ERR busy" {
+				t.Fatalf("the next refusal = %q, %v", got, err)
+			}
+		})
+	}
+}
+
+// A re-sent command draws one refusal per send, which proves nothing about the
+// silent poll whose debt the first paid off.
+func TestASilentPollIsStillLearnedBesideResends(t *testing.T) {
+	t.Parallel()
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pc.Close() })
+	go func() {
+		buf := make([]byte, 64)
+		for {
+			n, from, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			if strings.HasPrefix(string(buf[:n]), "SET") {
+				_, _ = pc.WriteTo([]byte("-ERR busy"), from)
+			}
+		}
+	}()
+	c, err := collection.ListenDatagram(collection.DatagramConfig{Target: pc.LocalAddr().String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	send := func(line string) (string, error) {
+		ans, err := c.Exchange(t.Context(), line, ack, owedTimeout, 2)
+		return ans.Line, err
+	}
+	refused := func() {
+		if got, err := send("SET"); outcome(got, err) != "refused: -ERR busy" {
+			t.Fatalf("a refused command beside a silent poll = %q, %v", got, err)
+		}
+	}
+	poll := func() {
+		if got, err := send("POLL"); outcome(got, err) != "lost" {
+			t.Fatalf("the silent poll = %q, %v", got, err)
+		}
+	}
+	poll()
+	got, err := send("SET")
+	unsure(t, got, err)
+	for range 2 {
+		poll()
+		refused()
 	}
 }

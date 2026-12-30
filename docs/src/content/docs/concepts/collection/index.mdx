@@ -324,11 +324,13 @@ A shaped request that gets no answer in time fails only itself and keeps the con
 one recycles it, since its late reply would answer the next ask. A driver whose protocol mixes pushes
 with answers declares its reply shapes.
 
-A late answer need not say which line it answers, so the connection remembers that one is owed, for
-twice the timeout. The next line that could be it is not proof for the request now waiting, which
-waits for a second one. With no second line by its timeout, a success is taken and a refusal is not:
-the request reads as unanswered. UDP and websocket sessions do the same. A websocket answer that
-carries its request's id is never confused. Commands ride the held session too, falling back to a throwaway
+A late answer need not say which line it answers. So when a request hears nothing, the connection
+remembers that an answer is owed, for twice the timeout. The next line that could be it is not proof
+for the request now waiting, which waits one more timeout for a second one. With no second line, a
+success is taken and a refusal is not: the request reads as unanswered and quotes what the component
+said. After that quiet nothing is owed. A request the component ignores twice running leaves nothing
+owed until it is answered. UDP and websocket sessions do the same. A websocket answer that carries
+its request's id is never confused. Commands ride the held session too, falling back to a throwaway
 connection only when none is held.
 
 ### Auth and rejection

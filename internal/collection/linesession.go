@@ -298,18 +298,17 @@ func (r *reader) complete() {
 	line, pre := trimLine(string(r.carry)), r.carryPre
 	r.carry, r.carryPre = r.carry[:0], false
 	claimed := r.c.in != nil && r.c.in.Claim(driver.LineMessage(line))
-	var until time.Time
-	owed := false
-	if !claimed {
-		until, owed = r.c.owed.take(line)
-	}
 	if r.armed != nil && r.armed.abandoned() {
 		r.armed = nil
+	}
+	owedTo, owed := "", false
+	if !claimed {
+		owedTo, owed = r.c.owed.take(line, r.armed != nil && !pre)
 	}
 	if a := r.armed; a != nil && !pre {
 		switch {
 		// It may be the earlier line's: keep waiting for another.
-		case r.c.owed.hold(a.held, a.reply, line, claimed, owed, until):
+		case r.c.owed.hold(a.line, a.held, a.reply, line, claimed, owedTo, owed, false, a.timeout):
 		case (a.reply != nil && a.reply.Accepts(line)) || (a.reply == nil && !claimed):
 			a.answer <- lineAnswer{line: line} // buffered: never blocks
 			r.armed = nil
@@ -450,6 +449,8 @@ func (c *lineConn) Exchange(ctx context.Context, line string, reply *driver.Repl
 	_ = c.c.SetReadDeadline(time.Now())
 	t := time.NewTimer(timeout)
 	defer t.Stop()
+	graced := false
+wait:
 	select {
 	case a := <-ask.answer:
 		if a.err != nil {
@@ -464,7 +465,7 @@ func (c *lineConn) Exchange(ctx context.Context, line string, reply *driver.Repl
 	case <-ctx.Done():
 		if reply != nil {
 			close(ask.gone) // shaped: the connection is kept, its answer owed
-			c.owed.giveUp(ask.held, reply, timeout)
+			c.owed.abandon(line, reply, 1, timeout)
 			return "", lostAnswer{fmt.Errorf("collection: line session %s: %w", c.target, ctx.Err())}
 		}
 		// The caller gave up (its deadline or a cancel), not the device:
@@ -474,9 +475,18 @@ func (c *lineConn) Exchange(ctx context.Context, line string, reply *driver.Repl
 		return "", lostAnswer{fmt.Errorf("collection: line session %s: %w", c.target, ctx.Err())}
 	case <-t.C:
 		if reply != nil {
+			// A held line may be an earlier one's: one more timeout for another.
+			if !graced && ask.held.Load() != nil {
+				graced = true
+				t.Reset(timeout)
+				goto wait
+			}
 			close(ask.gone)
-			if line, ok := c.owed.giveUp(ask.held, reply, timeout); ok {
-				return line, nil
+			switch got, holding, success := c.owed.giveUp(line, ask.held, reply, 1, timeout); {
+			case success:
+				return got, nil
+			case holding:
+				return "", &unsureAnswer{target: "line session " + c.target, request: line, line: got}
 			}
 			return "", lostAnswer{fmt.Errorf("collection: line session %s: %q got no answer within %s: %w", c.target, line, timeout, ErrNoAnswer)}
 		}

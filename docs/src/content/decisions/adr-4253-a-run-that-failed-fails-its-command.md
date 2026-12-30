@@ -27,10 +27,15 @@ refs: [4253, 2877, 1630]
   says the request was not carried out. An older outpost's real refusal is left to the reading until
   it is updated.
 - **Late answers:** before this decision a late error line was only noted. Now it decides an outcome,
-  so a line connection (tcp, telnet, udp, websocket) remembers each answer it gave up on. The next
-  line that could be it is held, and the exchange waits for a second. Alone at the timeout, a held
-  success is taken and a held refusal is unanswered. The debt lasts twice the timeout, and passing it
-  on never extends it. A fresh connection per timeout was not used: it costs the sign-in and the
-  pushes a held session carries, and a udp endpoint with a fixed listen port gets the late datagram
-  on the new socket anyway. Two limits remain: an answer later than that is taken for the next
-  line's, and a late success is taken when the next line's own answer does not come in time.
+  so a line connection (tcp, telnet, udp, websocket) remembers an answer owed by each line that heard
+  nothing, for twice the timeout. The next line that could be it is held, and the exchange waits one
+  more timeout for a second. With none, a held success is taken and a held refusal is unanswered, with
+  the component's words; after that quiet nothing is owed, so one lost answer costs one exchange. A
+  line that hears nothing twice running leaves nothing owed, so a poll the component ignores does not
+  cast doubt on every command after it. A fresh connection per timeout was not used: it costs the
+  sign-in and the pushes a held session carries, and a udp endpoint with a fixed listen port gets the
+  late datagram on the new socket anyway.
+- **Late answer limits:** an answer more than twice the timeout late is taken for a later line's. A
+  late success is taken when the next line's own answer does not come within its two timeouts. A
+  component that ignores a poll leaves the first refusal after it unanswered, and so does one that
+  ignores it now and then, each time.
