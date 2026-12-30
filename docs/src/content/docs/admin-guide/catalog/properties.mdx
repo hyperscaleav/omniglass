@@ -123,7 +123,7 @@ the classifier behind them differs.
 
 Property edits are **batched with the entity's edit**, not saved per property. Click **Edit** and
 each property becomes a **stacked cell**: a name row with a right-aligned **Override** switch, and a
-value row below it. The blade's **Save changes** commits every property you touched alongside the
+value row below it. The blade's **Save** commits every property you touched alongside the
 rest of the detail, and **Cancel** discards them.
 
 - **The Override switch is the choice.** With the switch **off** the property inherits the resolved
@@ -136,7 +136,7 @@ rest of the detail, and **Cancel** discards them.
   rather than failing on a second write.
 - **A bool reads as a word, overrides as a toggle.** Inherited, a bool shows the resolved word
   (`true` / `false`) muted, not a switch you appear to have set; override on gives a real editable
-  toggle. A bool with no value shows `false` once you override it, and **Save changes** stores that
+  toggle. A bool with no value shows `false` once you override it, and **Save** stores that
   `false`.
 - **A required property must be filled.** A property the contract marks **required** carries a red
   **`*`** by its name, stays overridden, and cannot be switched off until it holds a value. The red
