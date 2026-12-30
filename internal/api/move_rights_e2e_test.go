@@ -278,6 +278,38 @@ func TestAMoveThatAddsNoRightIsAllowed(t *testing.T) {
 	move(all, "/locations/floor", "parent", "there-b")
 }
 
+// The create form's preview answers as the create does, and a batch as one
+// create, naming the row.
+func TestADraftAndABatchAnswerAsTheCreateDoesOnJoiningASystem(t *testing.T) {
+	t.Parallel()
+	r := newMoveRights(t)
+	r.system("suite", "here-b", "")
+	r.component("rack", "there-b", "", "")
+	tok := r.user("maker", r.at("deploy", "location", "there"), r.at("admin", "system", "suite"))
+	even := r.user("even", r.at("deploy", "location", "there"), r.at("deploy", "system", "suite"))
+	for _, body := range []map[string]any{
+		{"name": "joins", "product": "generic-device", "location": "there-b", "system": "suite"},
+		{"name": "joins", "product": "generic-device", "parent": "rack", "system": "suite"},
+	} {
+		draft, said := r.c.send(tok, http.MethodPost, "/components:renderLabel", body)
+		create, why := r.c.send(tok, http.MethodPost, "/components", body)
+		if create != http.StatusForbidden || draft != create || problemDetail(t, said) != problemDetail(t, why) {
+			t.Errorf("%v: the draft answers %d %s, the create %d %s, want the same 403", body, draft, said, create, why)
+		}
+		r.c.do(even, http.MethodPost, "/components:renderLabel", body, http.StatusOK)
+	}
+	alone := map[string]any{"name": "alone", "product": "generic-device", "location": "there-b"}
+	joins := map[string]any{"name": "joins", "product": "generic-device", "location": "there-b", "system": "suite"}
+	code, out := r.c.send(tok, http.MethodPost, "/components:batchCreate", map[string]any{"requests": []any{alone, joins}})
+	if code != http.StatusForbidden || !strings.Contains(string(out), "rights you do not hold") || !strings.Contains(string(out), "requests[1]") {
+		t.Errorf("batch: %d %s, want the 403 of the second row", code, out)
+	}
+	if r.seen(r.owner, "/components/alone") {
+		t.Error("a refused batch made its first row")
+	}
+	r.c.do(even, http.MethodPost, "/components:batchCreate", map[string]any{"requests": []any{alone, joins}}, http.StatusCreated)
+}
+
 // Joining a system is a change of access whether or not the component has a
 // location of its own (ADR-4464).
 func TestJoiningASystemGivesNobodyARight(t *testing.T) {

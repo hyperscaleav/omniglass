@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/jackc/pgx/v5"
@@ -17,7 +18,8 @@ import (
 // when the caller would hold a right over anything that moves that they do not
 // hold now. TestEveryWriteThatChangesAPlaceIsWatched holds each such write to
 // it. Making a row in a place moves nothing, so a create does not ask, but for
-// a component made inside a system: joining the system is a change of access.
+// a component made in a system: joining the system is a change of access, and
+// newJoins asks for it.
 
 // ErrPlaceRights is a move that would give the caller rights over what moves.
 // It names no row and no permission: some of what comes along may be out of
@@ -195,4 +197,99 @@ func movesWith(ctx context.Context, tx pgx.Tx, table scopeTable, ids []string) (
 		return nil, fmt.Errorf("storage: read what moves: %w", err)
 	}
 	return out, nil
+}
+
+// newJoins are the components one write makes in a system, each asked about once
+// all are made: a batch asks the same few questions however many rows it has.
+type newJoins struct {
+	made []newJoin
+	row  int // the row of the request being made, for a batch
+}
+
+// newJoin is a component being made: where it is put, by its parent and its own
+// location, and the system it joins.
+type newJoin struct {
+	parentID, locationID *string
+	systemID             string
+	row                  int // set by joining
+}
+
+// joining notes, before the write, that it makes a component in a system. The
+// write then has to call refuseGains before it commits.
+func (n *newJoins) joining(j newJoin) {
+	j.row = n.row
+	n.made = append(n.made, j)
+}
+
+// refuseGains refuses the write when joining its system gives the caller a right
+// over a component they would not hold where it was put. It says which row did.
+func (n *newJoins) refuseGains(ctx context.Context, tx pgx.Tx) (int, error) {
+	if len(n.made) == 0 {
+		return 0, nil
+	}
+	rights, err := placeRightsOf(ctx)
+	if err != nil || gainsNothing(rights) {
+		return 0, err
+	}
+	if err := noJIT(ctx, tx); err != nil {
+		return 0, err
+	}
+	return gainsByJoining(ctx, tx, n.made)
+}
+
+// gainsByJoining is that check with nothing written, so a draft asks it too. A
+// new component is reached through what it is inside, through its location, or
+// through its system; it answers ErrPlaceRights and the row of the first that
+// some right reaches through its system alone.
+func gainsByJoining(ctx context.Context, q querier, joins []newJoin) (int, error) {
+	rights, err := placeRightsOf(ctx)
+	if err != nil {
+		return 0, err
+	}
+	var systems, locations, parents, unplaced []string
+	for _, j := range joins {
+		systems = append(systems, j.systemID)
+		if j.locationID != nil {
+			locations = append(locations, *j.locationID)
+		}
+		if j.parentID != nil {
+			parents = append(parents, *j.parentID)
+			if j.locationID == nil {
+				unplaced = append(unplaced, *j.parentID)
+			}
+		}
+	}
+	first := len(joins)
+	for _, set := range rights.Components {
+		var through, placed, inside, sits map[string]bool
+		for _, ask := range []struct {
+			into  *map[string]bool
+			table scopeTable
+			ids   []string
+			set   scope.Set
+		}{
+			{&through, systemTable, systems, scope.Set{LocationIDs: set.LocationIDs}},
+			{&placed, locationTable, locations, scope.Set{IDs: set.LocationIDs}},
+			// A role on what is under a component, and not on it, reaches a new one there.
+			{&inside, componentTable, parents, scope.Set{IDs: set.IDs}},
+			// With no location of its own, it sits where the outer one does.
+			{&sits, componentTable, unplaced, scope.Set{LocationIDs: set.LocationIDs, SystemIDs: set.SystemIDs}},
+		} {
+			if *ask.into, err = inScopeIDs(ctx, q, ask.table, slices.Compact(slices.Sorted(slices.Values(ask.ids))), ask.set); err != nil {
+				return 0, err
+			}
+		}
+		for i, j := range joins[:first] {
+			held := j.locationID != nil && placed[*j.locationID] ||
+				j.parentID != nil && (inside[*j.parentID] || j.locationID == nil && sits[*j.parentID])
+			if !held && (through[j.systemID] || slices.Contains(set.SystemIDs, j.systemID)) {
+				first = i
+				break
+			}
+		}
+	}
+	if first < len(joins) {
+		return joins[first].row, ErrPlaceRights
+	}
+	return 0, nil
 }

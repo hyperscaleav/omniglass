@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -117,7 +118,8 @@ func placeFuncs(t *testing.T, dir string, writeSQL []*regexp.Regexp) map[string]
 
 // unwatched is each function that changes a place with no watch around the
 // write, and each function that writes at all. A function that does not watch
-// passes the duty to every function that calls it.
+// passes the duty to every function that calls it, and one that notes the new
+// component it puts in a system passes them the duty to call refuseGains.
 func unwatched(funcs map[string]*placeFunc, allowed map[string]string) (wrong, writers map[string]string) {
 	wrong, writers = map[string]string{}, map[string]string{}
 	seen := map[string]bool{}
@@ -141,6 +143,16 @@ func unwatched(funcs map[string]*placeFunc, allowed map[string]string) (wrong, w
 			return
 		}
 		seen[name] = true
+		// A new component joins its system: it is noted before the write, and each
+		// function that calls this one asks about all it noted.
+		if noted := fn.calls["joining"]; len(noted) > 0 && !slices.ContainsFunc(writes, func(w token.Pos) bool { return w < noted[0] }) {
+			for caller, c := range funcs {
+				if at, asks := c.calls[name], c.calls["refuseGains"]; len(at) > 0 && (len(asks) == 0 || asks[0] < at[len(at)-1]) {
+					wrong[caller] = c.at + ": it does not call refuseGains after " + name
+				}
+			}
+			return
+		}
 		called := false
 		for caller, c := range funcs {
 			if at := c.calls[name]; len(at) > 0 && caller != name {
@@ -186,7 +198,7 @@ func TestEveryWriteThatChangesAPlaceIsWatched(t *testing.T) {
 func TestThePlaceGuardFindsAWriteThatDoesNotAsk(t *testing.T) {
 	t.Parallel()
 	wrong, _ := unwatched(placeFuncs(t, "testdata/placeguard", placeWriteSQL), nil)
-	for _, name := range []string{"unasked", "outside", "callsHelper", "spliced", "joins"} {
+	for _, name := range []string{"unasked", "outside", "callsHelper", "spliced", "joins", "makesUnasked"} {
 		if wrong[name] == "" {
 			t.Errorf("the guard misses %s", name)
 		}

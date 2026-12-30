@@ -3,6 +3,8 @@ package storage_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -329,5 +331,97 @@ func TestEveryWriterThatChangesAPlaceTakesItsLocksInOrder(t *testing.T) {
 	} {
 		counter.Reset()
 		w.holdToOrder(t, counter, gw)
+	}
+}
+
+// Whether joining its system gives the caller a right is asked of a component
+// before it is there (gainsByJoining). The answer is the one its place gives
+// once made: reached in the system, and not out of it.
+func TestJoiningAsAComponentIsMadeAnswersAsItsPlaceDoes(t *testing.T) {
+	t.Parallel()
+	r := newPlaceRig(t)
+	r.system("suite", "here-b", "")
+	r.system("inner", "", "suite")
+	r.system("loose", "", "")
+	r.component("rack", "there-b", "", "")
+	r.component("shelf", "", "rack", "")
+	r.component("card", "", "", "suite")
+	at := func(kind string) scope.Set {
+		return map[string]scope.Set{
+			"here":           {LocationIDs: []string{r.ids["here"]}},
+			"there":          {LocationIDs: []string{r.ids["there"]}},
+			"suite":          {SystemIDs: []string{r.ids["suite"]}},
+			"suite, there":   {SystemIDs: []string{r.ids["suite"]}, LocationIDs: []string{r.ids["there-b"]}},
+			"loose, rack":    {SystemIDs: []string{r.ids["loose"]}, IDs: []string{r.ids["rack"]}},
+			"suite, in rack": {SystemIDs: []string{r.ids["suite"]}, IDs: []string{r.ids["rack"]}, ExcludeRootIDs: []string{r.ids["rack"]}},
+			"suite, rack":    {SystemIDs: []string{r.ids["suite"]}, SelfIDs: []string{r.ids["rack"]}},
+		}[kind]
+	}
+	n, refused := 0, 0
+	for _, kind := range []string{"here", "there", "suite", "suite, there", "loose, rack", "suite, in rack", "suite, rack"} {
+		ctx := withRights(r.ctx, scope.Rights{Components: []scope.Set{at(kind)}})
+		for _, place := range [][2]string{{"", ""}, {"here-b", ""}, {"there-b", ""}, {"", "rack"}, {"", "shelf"}, {"", "card"}, {"here-b", "rack"}, {"there-b", "card"}} {
+			for _, system := range []string{"suite", "inner", "loose"} {
+				create := func(ctx context.Context, name, system string) (string, error) {
+					n++
+					c, err := r.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: fmt.Sprintf("%s-%d", name, n), LocationName: nameOrNil(place[0]),
+						ParentName: nameOrNil(place[1]), SystemName: nameOrNil(system)}, all, all, all, all, all)
+					if err != nil {
+						return "", err
+					}
+					return c.ID, nil
+				}
+				out, err := create(r.ctx, "out", "")
+				r.must(err)
+				in, err := create(r.ctx, "in", system)
+				r.must(err)
+				reached, err := r.gw.InScopeIDs(r.ctx, "component", []string{out, in}, at(kind))
+				r.must(err)
+				_, err = create(ctx, "asks", system)
+				if err != nil && !errors.Is(err, storage.ErrPlaceRights) {
+					t.Fatal(err)
+				}
+				if gains := reached[in] && !reached[out]; gains != (err != nil) {
+					t.Errorf("a right on %s, a component at %q in %s: it gains %v and the create answers %v", kind, place, system, gains, err)
+				}
+				if err != nil {
+					refused++
+				}
+			}
+		}
+	}
+	if refused < 20 {
+		t.Errorf("only %d creates were refused: the cases no longer try the check", refused)
+	}
+}
+
+// A batch asks once for all its rows, each in a system of its own.
+func TestABatchAsksOnceWhetherItsSystemsGiveARight(t *testing.T) {
+	t.Parallel()
+	r := newPlaceRig(t)
+	ctx := withRights(r.ctx, over(r.ids["here"]))
+	statements := func(rows int) int {
+		specs := make([]storage.ComponentSpec, rows)
+		for i := range specs {
+			name := fmt.Sprintf("s-%d-%d", rows, i)
+			r.system(name, "here-b", "")
+			specs[i] = storage.ComponentSpec{Name: "c-" + name, LocationName: nameOrNil("here-b"), SystemName: &name}
+		}
+		counter := querycount.New()
+		gw, err := storage.NewPG(r.ctx, r.dsn, storage.WithQueryTracer(counter))
+		r.must(err)
+		defer gw.Close()
+		_, err = gw.BatchCreateComponents(ctx, "", specs, all, all, all, all, all, false)
+		r.must(err)
+		n := 0
+		for _, sql := range counter.Statements() {
+			if strings.Contains(sql, "as (select id from system where") || strings.Contains(sql, "subx where not is_root") {
+				n++
+			}
+		}
+		return n
+	}
+	if few, many := statements(2), statements(12); few != many || few == 0 {
+		t.Errorf("the check ran %d statements for 2 rows and %d for 12", few, many)
 	}
 }

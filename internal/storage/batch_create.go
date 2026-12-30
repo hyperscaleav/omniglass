@@ -88,9 +88,19 @@ func (p *PG) BatchCreateSystems(ctx context.Context, actorID string, specs []Sys
 }
 
 // BatchCreateComponents is CreateComponent for each spec, in order, in one
-// transaction.
+// transaction. Whether joining a system gives the caller a right is asked once,
+// after the last row (newJoins).
 func (p *PG) BatchCreateComponents(ctx context.Context, actorID string, specs []ComponentSpec, read, create, locationRead, systemRead, systemUpdate scope.Set, validateOnly bool) ([]*Component, error) {
+	ctx = placeRightsGiven(ctx, read, create, locationRead, systemRead, systemUpdate)
+	joins := &newJoins{}
 	return batchCreate(ctx, p, "components", specs, validateOnly, func(ctx context.Context, tx pgx.Tx, s ComponentSpec) (*Component, error) {
-		return p.createComponentTx(ctx, tx, actorID, s, read, create, locationRead, systemRead, systemUpdate)
-	}, nil)
+		c, err := p.createComponentTx(ctx, tx, actorID, s, read, create, locationRead, systemRead, systemUpdate, joins)
+		joins.row++
+		return c, err
+	}, func(ctx context.Context, tx pgx.Tx) error {
+		if row, err := joins.refuseGains(ctx, tx); err != nil {
+			return &BatchError{Index: row, Err: err}
+		}
+		return nil
+	})
 }

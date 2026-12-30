@@ -98,10 +98,8 @@ func TestAComponentCreateBindsOnlyAPlacementItCanRead(t *testing.T) {
 // claims about the fleet the caller is handed.
 //
 // The pair this drives (system:read covering the row, system:update not) is not
-// exotic, it is the ordinary shape today: applicableKinds("system") is
-// {"system"} alone (internal/scope/scope.go) and the cross-tier expansion is
-// unbuilt (#10), so a location-scoped deploy grant beside the all-scoped viewer
-// floor a real user carries resolves to exactly it. Answering
+// exotic: a role that updates systems at one location, beside Viewer over
+// everything, resolves to exactly it for a system anywhere else. Answering
 // ErrSystemNotFound there tells a caller that a row it can GET does not exist.
 func TestTheSystemBindSaysWhichAuthorityIsMissing(t *testing.T) {
 	t.Parallel()
@@ -290,9 +288,8 @@ func TestTheDraftAndTheCreateRefuseTheSamePlacement(t *testing.T) {
 // same set, so the two cannot disagree about a refusal.
 //
 // The pairing this drives is the ordinary one, not an exotic fixture:
-// applicableKinds("system") is {"system"} alone and the cross-tier expansion is
-// unbuilt (#10), so a location-scoped deploy grant beside the all-scoped viewer
-// floor resolves to exactly "reads every system, updates none". Resolving the
+// a role that updates systems at one location, beside Viewer over everything,
+// reads a system anywhere else and does not update it. Resolving the
 // draft's system in the READ set alone served that caller a preview, assembled
 // from the system's own type label, for a create the platform then refused.
 func TestTheDraftResolvesTheSystemInTheScopeTheBindRequires(t *testing.T) {

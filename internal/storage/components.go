@@ -519,8 +519,13 @@ func (p *PG) CreateComponent(ctx context.Context, actorID string, spec Component
 		return nil, fmt.Errorf("storage: begin create component: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	c, err := p.createComponentTx(ctx, tx, actorID, spec, read, create, locationRead, systemRead, systemUpdate)
+	ctx = placeRightsGiven(ctx, read, create, locationRead, systemRead, systemUpdate)
+	joins := &newJoins{}
+	c, err := p.createComponentTx(ctx, tx, actorID, spec, read, create, locationRead, systemRead, systemUpdate, joins)
 	if err != nil {
+		return nil, err
+	}
+	if _, err := joins.refuseGains(ctx, tx); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -546,9 +551,10 @@ func resolveComponentParent(ctx context.Context, q querier, ref string, read, wr
 }
 
 // createComponentTx is CreateComponent inside a transaction the caller owns, so a composite write (adding
-// a simulated system) can create it alongside the rest and commit once.
-func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, spec ComponentSpec, read, create, locationRead, systemRead, systemUpdate scope.Set) (*Component, error) {
-	ctx = placeRightsGiven(ctx, read, create, locationRead, systemRead, systemUpdate)
+// a simulated system) can create it alongside the rest and commit once. joins
+// takes the system it is made in: the owner of the transaction calls refuseGains
+// before it commits.
+func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, spec ComponentSpec, read, create, locationRead, systemRead, systemUpdate scope.Set, joins *newJoins) (*Component, error) {
 
 	// An operator-typed name is validated now, before any other resolve, so a
 	// bad slug fails fast (the existing behavior). A generated name is
@@ -651,15 +657,15 @@ func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, s
 	// A service that matches records has a scope from the moment it is made, so
 	// its placement is held still until the guard below has read it. So is the
 	// place of the system it is made in, for a caller who could gain by it.
-	joins := false
+	gains := false
 	if spec.SystemName != nil {
 		rights, err := placeRightsOf(ctx)
 		if err != nil {
 			return nil, err
 		}
-		joins = !gainsNothing(rights)
+		gains = !gainsNothing(rights)
 	}
-	if matches || joins {
+	if matches || gains {
 		if err := lockPlacementWrite(ctx, tx); err != nil {
 			return nil, err
 		}
@@ -729,14 +735,8 @@ func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, s
 	// above, c.ID from the insert just returned). Re-read so the returned
 	// component carries the primary it just gained.
 	if spec.SystemName != nil {
-		watch, err := watchPlaces(ctx, tx, componentTable, c.ID)
-		if err != nil {
-			return nil, err
-		}
+		joins.joining(newJoin{parentID: parentID, locationID: locationID, systemID: sysID})
 		if _, err := addMemberTx(ctx, tx, sysID, c.ID); err != nil {
-			return nil, err
-		}
-		if err := watch.gained(ctx, tx); err != nil {
 			return nil, err
 		}
 		if c, err = scanComponent(tx.QueryRow(ctx,
