@@ -804,7 +804,8 @@ rule says what it is about.
   nothing behind it, however severe its alarm. A rule of your own names its own related event and effect.
   Among several at one distance, one that opened more than five minutes before the others wins. Closer than
   that, a component that stopped answering wins over a port. The alarm on the port a component is plugged into
-  is the last choice: it is the root only when the search finds no other cause, however far away. An upstream whose alarm is itself caused passes its
+  is the last choice: it is the root only when the search finds no other cause, however far away. That holds while
+  the shipped `connected-component-down` rule is on. With it off, the port is weighed like any other cause. An upstream whose alarm is itself caused passes its
   own root on, so when a PDU takes down a switch and the switch takes down a display, both alarms name
   the PDU's. A shipped rule speaks of the shipped keys: an alarm on a key of your own with the same name is
   not one it covers.

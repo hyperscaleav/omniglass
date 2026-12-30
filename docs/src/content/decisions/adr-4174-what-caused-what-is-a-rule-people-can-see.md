@@ -39,7 +39,7 @@ refs: [4174, 2895, 3737, 3752, 3869, 4196, 3635, 3638, 4166, 4197, 4198]
      component's own id decides. In a real loop of dependencies, the alarm that opened first stays the root.
      **Amended (#4166):** what a dark port is under does not hang on the order, unless the connections loop,
      and the alarm on the port a component is plugged into gives way to any other cause the walk finds, however much
-     nearer the port is
+     nearer the port is, while the rule `connected-component-down` is on
      ([ADR-4166](/developer/architecture/decisions/adr-4166/)).
 - **How it is read:** a server keeps the rules that are on in memory, already made into the one statement that
   reads a round's alarms. That statement also reads a number that goes up with every write to the rules.

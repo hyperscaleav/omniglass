@@ -3,7 +3,7 @@ title: "A dark port's cause is found from the wiring alone"
 date: 2026-12-30
 status: Accepted
 summary: "A power strip that loses power is one root alarm, and the switch ports facing what it fed are under it. What caused a dark port is found again from nothing each time, in an order that says nothing of which alarm opened first. An answer that keeps undoing itself leaves the port on its own, and people are told."
-refs: [4166, 4174, 3752, 3637, 4165]
+refs: [4166, 4174, 3752, 3637, 3638, 4165]
 ---
 
 - **Date:** 2026-12-30 | **Status:** Accepted | **Pages:** [alarms and actions](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms), [alarms](/user-guide/daily-work/alarms/#one-outage-not-a-storm), [rules and severity](/admin-guide/automation/rules/#correlation-rules)
@@ -17,6 +17,8 @@ refs: [4166, 4174, 3752, 3637, 4165]
      [ADR-4174](/developer/architecture/decisions/adr-4174/) does for a key nothing reads.
   3. **For this rule, a dead power feed does not count while another shows no outage.** (Architect,
      2026-12-30.) The component's own alarm still goes under the dead strip, until
+     [#3638](https://github.com/hyperscaleav/omniglass/issues/3638). A second feed that is dead but that nothing
+     reports counts as live, so the port keeps an alarm of its own, until
      [#3637](https://github.com/hyperscaleav/omniglass/issues/3637). Both power protocols of the connection
      catalog count as a feed, `ac_power` and `poe`. No connection stores `poe` today, so in practice a feed is
      an AC connection. A feed is out when it shows an outage, or when it has feeds of its own and all of them are
