@@ -12,6 +12,7 @@ import (
 	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
 
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/nettest"
 )
@@ -60,6 +61,7 @@ func TestAReadingListsTheCommandsRunBeforeIt(t *testing.T) {
 // commandServer is a server that hands out deliver and ran on every pull, and
 // keeps each pull and each report it was sent.
 type commandServer struct {
+	ca      []byte
 	nc      *nats.Conn
 	reply   collection.CommandPullReply
 	pulls   chan string
@@ -70,7 +72,11 @@ type commandServer struct {
 
 func newCommandServer(t *testing.T, outpost string) *commandServer {
 	t.Helper()
-	ns, err := server.NewServer(&server.Options{Host: "127.0.0.1", Port: -1, NoLog: true, NoSigs: true})
+	ca, err := busca.New(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ns, err := server.NewServer(&server.Options{Host: "127.0.0.1", Port: -1, NoLog: true, NoSigs: true, TLS: true, TLSHandshakeFirst: true, TLSConfig: ca.ServerTLS(time.Now)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,12 +85,12 @@ func newCommandServer(t *testing.T, outpost string) *commandServer {
 	if !ns.ReadyForConnections(5 * time.Second) {
 		t.Fatal("nats-server not ready")
 	}
-	nc, err := nats.Connect(ns.ClientURL())
+	nc, err := nats.Connect(ns.ClientURL(), busca.Trust(ca.CertPEM()))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(nc.Close)
-	s := &commandServer{nc: nc, pulls: make(chan string, 4), reports: make(chan collection.CommandStatus, 4)}
+	s := &commandServer{nc: nc, ca: ca.CertPEM(), pulls: make(chan string, 4), reports: make(chan collection.CommandStatus, 4)}
 	if _, err := nc.Subscribe(collection.CommandSubject(outpost), func(m *nats.Msg) {
 		if s.answering != nil {
 			s.answering()
@@ -183,7 +189,7 @@ func TestARestartedOutpostLearnsItsRunsBeforeItConnects(t *testing.T) {
 	go func() {
 		defer close(done)
 		_, _ = Run(ctx, Config{Name: name, HeartbeatEvery: time.Second, KeepDefaultLogger: true, SkipProcessFigures: true,
-			Credentials: &Credentials{NatsURL: s.nc.ConnectedUrl()}})
+			Credentials: &Credentials{NatsURL: s.nc.ConnectedUrl(), CACert: s.ca}})
 	}()
 	t.Cleanup(func() { cancel(); <-done })
 	select {
