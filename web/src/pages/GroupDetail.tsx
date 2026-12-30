@@ -203,22 +203,27 @@ export function GroupDetail(props: { id: string }) {
         // right to send them (#4385).
         const self = me.data?.user.id;
         const myRow = [...people.kept, ...people.removes].find((m) => m.id === self);
-        // A membership single sign-on brought goes with the provider group.
-        const sso = myRow && "source" in myRow && myRow.source === "idp";
+        // A membership single sign-on brought goes with its provider's last
+        // mapping here. A new mapping is the configured provider's, taken to be
+        // theirs.
+        const issuer = myRow && "source" in myRow && myRow.source === "idp" ? myRow.issuer : undefined;
+        const leavesNone = maps.adds.length === 0 && !maps.kept.some((m) => m.issuer === issuer);
         await grantCommit(step, async (owner, removeGrants, addGrants) => {
           // An owner grant and a provider group may not meet on the way, so a
           // swap of the two takes away first, whoever saves it.
           const swap = (owner.removed && maps.adds.length > 0) || (owner.added && maps.removes.length > 0);
           const grantsLast = !!myRow && !swap;
           await removeMembers(people.removes.filter((m) => m.id !== self));
-          if (!(grantsLast && sso)) await removeMappings();
+          // For a saver single sign-on brought in, a mapping removal waits for
+          // the new mapping; one that would take them out waits for the grants.
+          const mappingsAt = !grantsLast || issuer === undefined ? "first" : leavesNone ? "last" : "added";
+          if (mappingsAt === "first") await removeMappings();
           if (!grantsLast) await removeGrants();
           await addPeople();
           await addGrants();
-          if (grantsLast) {
-            await removeGrants();
-            if (sso) await removeMappings();
-          }
+          if (mappingsAt === "added") await removeMappings();
+          if (grantsLast) await removeGrants();
+          if (mappingsAt === "last") await removeMappings();
           // Leaving the group takes their rights with it: last of all. Never
           // part of a swap, so this holds there too.
           await removeMembers(people.removes.filter((m) => m.id === self));

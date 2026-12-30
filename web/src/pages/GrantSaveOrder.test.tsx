@@ -65,7 +65,7 @@ function fake(start: Partial<Held>, saver?: "user" | "group", sso = false, as = 
     "/auth/me": as ? { ...me, user: { id: as, kind: "person" } } : me,
     "/user-groups": () => ({ groups: [summary] }),
     "/user-groups/{group}": () => summary,
-    "/user-groups/{group}/members": () => ({ members: held.members.map((n) => ({ user_id: uuidFor(`u-${n}`), name: n, kind: "person", source: sso && n === "ann" ? "idp" : "local" })) }),
+    "/user-groups/{group}/members": () => ({ members: held.members.map((n) => ({ user_id: uuidFor(`u-${n}`), name: n, kind: "person", source: sso && n === "ann" ? "idp" : "local", issuer: sso && n === "ann" ? ISSUER : undefined })) }),
     "POST /user-groups/{group}/members": write("POST", "members", (req) => personName((req.body as { user_id: string }).user_id)),
     "DELETE /user-groups/{group}/members/{user}": write("DELETE", "members", (req) => personName(req.params.user)),
     "/user-groups/{group}/idp-mappings": () => ({ mappings: held.mappings.map((v) => ({ id: uuidFor(`map-${v}`), claim_value: v, issuer: ISSUER })) }),
@@ -400,6 +400,20 @@ describe("a Save that changes the saver's own access adds first (#4385)", () => 
     await save(f.server);
     expect(f.writes).toEqual(["POST grants operator", "DELETE grants viewer", "DELETE mappings old"]);
     expect({ closed: closed(), held: f.held }).toEqual({ closed: true, held: { members: [], mappings: [], grants: ["admin", "operator"] } });
+  });
+
+  // The new mapping keeps them in, so removing the old one takes nothing: it
+  // goes while they still hold the right to remove it.
+  it("swaps an SSO member's mapping and their only grant in one Save", async () => {
+    const f = fake({ members: ["ann"], mappings: ["old"], grants: ["admin"] }, "group", true);
+    await open("group", f.server);
+    removeRow("old");
+    addMapping("new");
+    removeGrant("admin");
+    addGrant("operator");
+    await save(f.server);
+    expect(f.writes).toEqual(["POST mappings new", "POST grants operator", "DELETE mappings old", "DELETE grants admin"]);
+    expect({ closed: closed(), held: f.held }).toEqual({ closed: true, held: { members: ["ann"], mappings: ["new"], grants: ["operator"] } });
   });
 
   // An owner grant and a provider group take away first, but leaving the group
