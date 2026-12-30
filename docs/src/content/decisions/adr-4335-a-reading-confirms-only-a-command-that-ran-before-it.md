@@ -13,7 +13,8 @@ refs: [4335, 4348, 4249, 4253, 141, 2891]
   sends, with each reading, the ids of the commands it had run before the reading started. An outpost
   that did not run it can also confirm it, and there the server decides: its reading counts when it
   arrives after the run report and inside the window. An outpost from an older patch release sends no
-  ids, and its commands settle by the server's order alone.
+  ids. A command it ran settles by the server's order alone: on a matching reading that arrives after
+  the report, or on a value that changed to match after the command was issued, once the report is in.
 - **Context:** a component often shows the asked-for value already, so a match proves nothing by
   itself. A reading taken before a command and held back by a lost link settled it, and a command
   nobody ran settled on the old value when its window closed. Having the outpost send the time of its

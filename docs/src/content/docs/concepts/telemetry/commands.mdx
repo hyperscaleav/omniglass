@@ -277,11 +277,17 @@ asked for, so a match alone proves nothing. Two things must be true
   outpost sends, with each reading, the ids of the commands it had run before the reading started. A
   reading of its own that leaves the command out was taken before the run and never settles it, even
   when a lost link holds it back until after the report. A reading that arrives before the report is
-  remembered, and the report settles the command.
+  remembered, and the report settles the command. A value the component pushes to that outpost is
+  different today: it lists a command from the moment the outpost starts to send it, because the
+  change can arrive before the component's answer does.
 
 An outpost that did not run the command cannot list it. Its reading counts when it reaches the server
-after the report. The server never compares the outpost's clock with its own. An outpost from an older
-patch release sends no ids, so its readings count the same way.
+after the report. The server never compares the outpost's clock with its own.
+
+An outpost from an older patch release sends no ids. For a command it ran, the report also settles on
+a matching value the server already has, if the value changed to it after the command was issued. So
+a change that lands between the two can settle it, whichever outpost read it. A command type with a
+settle delay needs a complete table read past the delay instead.
 
 **A run that failed fails the command.** A command is `failed` at once, with the error as its
 reason, when we know it did not run or the component itself said no: the connection was refused, the
@@ -486,5 +492,6 @@ neither reply nor error.
 - **Heartbeat-paced delivery.** An outpost pulls its command queue once a heartbeat, so a settle window shorter than the heartbeat can time a command out before any outpost takes it. Tracked in [#1635](https://github.com/hyperscaleav/omniglass/issues/1635).
 - **Commands are not pruned.** The `command` table is not aged out; a terminal command stays until retention gains a command lane. Tracked in [#1684](https://github.com/hyperscaleav/omniglass/issues/1684).
 - **A second outpost's old reading can settle a command.** An outpost that did not run the command cannot say whether its reading came before the run. One it took before, and held back through a lost link, settles the command if it arrives after the report and inside the window. Tracked in [#4475](https://github.com/hyperscaleav/omniglass/issues/4475).
+- **A value pushed while a command is being sent can settle it.** If the component pushes its old value again after the outpost starts to send, and that value is the one asked for, the command settles once the outpost reports that it ran.
 - **A state the driver has no word for does not stop a settle.** A row that reports such a state can settle a command on its last reading.
 - **A port that stops reporting is still accepted.** A port that once had a PoE reading is accepted after it stops reporting one.
