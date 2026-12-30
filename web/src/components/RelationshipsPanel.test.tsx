@@ -129,7 +129,11 @@ async function mount(opts: {
     "/auth/me": admin,
     "/components/{name}/dependencies": { component: "x", upstreams: [], dependents: [] },
     "/components/{name}/reachability": { component: "x", endpoints: [] },
-    "/views/fleet": { locations: [], systems: opts.fleet ?? [] },
+    // The fleet view names the same locations, and the same systems at them.
+    "/views/fleet": {
+      locations: (opts.locations ?? []).map((l) => ({ id: l.id, name: l.name, label: l.label, parent: l.parent_id })),
+      systems: opts.fleet ?? (opts.systems ?? []).map((s) => ({ id: s.id, name: s.name, label: s.label, location: s.location_id, dots: [] })),
+    },
     // The health of the ones asked for that the reader may read.
     [HEALTHS]: (req: Req) => ({ components: asked(req.query).filter((id) => opts.health?.[id]).map((component) => ({ component, health: opts.health![component] })) }),
     "/approvals": { approvals: opts.approvals ?? [] },
@@ -167,7 +171,11 @@ const heads = (q: { getAllByRole: Mounted["getAllByRole"] }) => q.getAllByRole("
 const cells = (el: Element) => [...el.querySelectorAll("[role=gridcell]")].map(flat);
 const headsOf = (el: Element) => [...el.closest("[role=treegrid]")!.querySelectorAll("[role=columnheader]")].map(flat);
 const cell = (el: Element, col: string) => cells(el)[headsOf(el).indexOf(col)];
-const how = (el: Element) => cell(el, "Relationship") ?? headsOf(el)[0]!.toLowerCase();
+// The words of the connection, which its icon says to a screen reader and on its tip.
+const said = (el: Element) => el.querySelector("[role=gridcell] [data-way]")?.getAttribute("aria-label");
+const how = (el: Element) => said(el) ?? headsOf(el)[0]!.toLowerCase();
+// The small text under a name that says where the thing is, when the page is elsewhere.
+const under = (el: Element) => el.querySelector("[data-testid=row-location]")?.textContent ?? "";
 const things = (q: { getByTestId: (id: string) => HTMLElement }) => [...q.getByTestId("relationships").querySelectorAll("[role=row][data-key]")];
 const names = (q: Mounted) => things(q).map((r) => cells(r)[0]!);
 // Enough other rows to search among.
@@ -217,13 +225,13 @@ describe("RelationshipsPanel", () => {
       expect(heads(q)).toEqual(["Manages", "Record", "Status"]);
       cleanup();
       const mixed = await mount({ rels: { relationships: [codec, booked("cal-1", "annex", "Annex", { upstream_id: PLATFORM })] } });
-      expect(heads(mixed)).toEqual(["Name", "Relationship", "Record", "Status"]);
-      expect(things(mixed).map(how)).toEqual(["schedules", "manages"]);
+      expect(heads(mixed)).toEqual(["Name", "Connection", "Record", "Status"]);
+      expect(things(mixed).map(how)).toEqual(["Schedules Annex", "Manages Codec 1"]);
     });
 
     it("says it from this page's side, as the API words it", async () => {
       const q = await mount({ id: CODEC, rels: { relationships: [codec] } });
-      expect(how(row(q, codec))).toBe("managed by");
+      expect(how(row(q, codec))).toBe("Managed by UCC Platform");
     });
 
     it("has a column only for what some row has", async () => {
@@ -231,14 +239,17 @@ describe("RelationshipsPanel", () => {
       const hq = { id: uuidFor("hq"), name: "hq", label: "Headquarters" } as unknown as Location;
       const placed = components.map((c) => (c.id === PLATFORM ? { ...c, location_id: hq.id } : c));
       const q = await mount({ id: CODEC, rels: { relationships: [live] }, components: placed, locations: [hq], health: { [PLATFORM]: "healthy" } });
-      expect(heads(q)).toEqual(["Name", "Location", "Relationship", "Record", "Status"]);
-      expect(cells(row(q, live))).toEqual(["UCC Platform", "Headquarters", "managed by", "dev-42", "healthy"]);
+      // Where it is has no column: it is under the name, and the codec is somewhere else.
+      expect(heads(q)).toEqual(["Name", "Connection", "Record", "Status"]);
+      expect(cells(row(q, live))).toEqual(["UCC Platform", "", "dev-42", "healthy"]);
+      expect(under(row(q, live))).toBe("Headquarters");
       // What comes through is in the side panel, with room to say it.
       expect(flat(within(await openPanel(q, live)).getByTestId("related-line"))).toBe("Managed by UCC Platform. Values and commands come through.");
       cleanup();
       window.history.replaceState(null, "", "/");
       const nowhere = await mount({ id: CODEC, rels: { relationships: [live] } });
-      expect(heads(nowhere)).toEqual(["Name", "Relationship", "Record", "Status"]);
+      expect(heads(nowhere)).toEqual(["Name", "Connection", "Record", "Status"]);
+      expect(under(row(nowhere, live))).toBe("");
     });
 
     it("says how a thing is, unknown only when nothing has observed it, and nothing when the reader may not read it", async () => {
@@ -429,8 +440,8 @@ describe("RelationshipsPanel", () => {
       const q = await mount({ rels: { relationships: [codec, boardroom, ...others] }, components: components.map((c) => (c.id === CODEC ? inRoom : c)), unmatched: inbox(annex) });
       chip(q, "kind:=component");
       await waitFor(() => expect(things(q)).toHaveLength(1));
-      // A component found on its own says where it is, which its system says in the tree.
-      expect(cell(row(q, codec), "Location")).toBe("Boardroom A");
+      // A component found on its own, where the page is, shows no location, as in the tree.
+      expect(under(row(q, codec))).toBe("");
       expect(q.getByTestId("filter-count").textContent).toBe("1 of 9");
       expect(JSON.parse(new URLSearchParams(window.location.search).get("chips")!)).toEqual([{ key: "kind", op: "eq", values: ["component"] }]);
       fireEvent.click(q.getByRole("button", { name: "remove" }));
@@ -490,10 +501,19 @@ describe("RelationshipsPanel", () => {
       const rels = bars.map((b, i) => rel(`dev-${i}`, { downstream: b.name, downstream_id: b.id, downstream_label: b.label }));
       const q = await mount({ rels: { relationships: rels }, systems: [...systems, ...huddles], components: [...components, ...bars], locations: [campus, ...sites] });
       // Neither system is linked itself, so each heads its component with no status.
-      expect(things(q).map((r) => [cells(r)[0], cell(r, "Location"), cell(r, "Status")])).toEqual([["Huddle 11 component", "Campus / Hq", ""], ["Huddle 11 component", "Campus / Regional 01", ""]]);
+      expect(things(q).map((r) => [cells(r)[0], under(r), cell(r, "Status")])).toEqual([["Huddle 11 component", "Hq", ""], ["Huddle 11 component", "Regional 01", ""]]);
       type(q, "conferencing");
-      expect(cell(row(q, rels[0]!), "Location")).toBe("Campus / Hq / Huddle 1");
-      expect(cell(row(q, rels[1]!), "Location")).toBe("Campus / Regional 01 / Huddle 1");
+      // A filtered list is flat, so each component says where it is.
+      expect([under(row(q, rels[0]!)), under(row(q, rels[1]!))]).toEqual(["Hq", "Regional 01"]);
+    });
+
+    it("still says where two systems are when each is named for its location", async () => {
+      const sites = ["Hq", "Regional 01"].map((label) => ({ id: uuidFor(label), name: label.toLowerCase().replace(" ", "-"), label }) as unknown as Location);
+      const rooms = sites.map((site) => ({ id: uuidFor(`room-${site.name}`), name: `room-${site.name}`, label: "Huddle 1", parent_id: site.id }) as unknown as Location);
+      const huddles = rooms.map((room) => ({ ...systems[0]!, id: uuidFor(`h-${room.name}`), name: `h-${room.name}`, label: "Huddle 1", location_id: room.id }));
+      const rels = huddles.map((s) => onSystem(`zr-${s.name}`, s.name, s.label));
+      const q = await mount({ rels: { relationships: rels }, systems: [...systems, ...huddles], locations: [...sites, ...rooms] });
+      expect(things(q).map(under)).toEqual(["Hq / Huddle 1", "Regional 01 / Huddle 1"]);
     });
 
     it("tells the path in the side panel, where there is room for all of it", async () => {
@@ -507,12 +527,12 @@ describe("RelationshipsPanel", () => {
     it("words a booking from each side, with only values coming through", async () => {
       const room = booked("cal-boardroom-a", "boardroom-a", "Boardroom A");
       const q = await mount({ id: BOOKING, rels: { relationships: [room] } });
-      expect(how(row(q, room))).toBe("schedules");
+      expect(how(row(q, room))).toBe("Schedules Boardroom A");
       expect(flat(within(await openPanel(q, room)).getByTestId("related-line"))).toContain("Values come through.");
       cleanup();
       window.history.replaceState(null, "", "/");
       const onRoom = await mount({ kind: "system", systemRels: { relationships: [room, onSystem("zr-boardroom-a", "boardroom-a")] } });
-      expect(things(onRoom).map(how)).toEqual(["scheduled by", "managed by"]);
+      expect(things(onRoom).map(how)).toEqual(["Scheduled by Booking Calendar", "Managed by ucc-platform"]);
     });
 
     it("puts what this one relies on first, then the rest, and a thing joined in two ways on a row for each (#4036)", async () => {
@@ -521,9 +541,9 @@ describe("RelationshipsPanel", () => {
       const books = rel("cal-42", { type: "schedules", upstream_verb: "schedules", downstream_verb: "scheduled by", downstream_label: "Codec 1", key: "room-calendar-id" });
       const q = await mount({ rels: { relationships: [books, runs, up] } });
       expect(things(q).map((r) => [cells(r)[0]!.replace("not reported yet", ""), how(r), cell(r, "Record")])).toEqual([
-        ["Outer Platform", "managed by", "dev-1"],
-        ["Codec 1", "manages", "dev-42"],
-        ["Codec 1", "schedules", "cal-42"],
+        ["Outer Platform", "Managed by Outer Platform", "dev-1"],
+        ["Codec 1", "Manages Codec 1", "dev-42"],
+        ["Codec 1", "Schedules Codec 1", "cal-42"],
       ]);
     });
 
@@ -551,7 +571,7 @@ describe("RelationshipsPanel", () => {
     it("is one row for the managing component, and the panel says how they are joined and links the thing's page", async () => {
       const q = await mount({ id: CODEC, rels: { relationships: [managed] } });
       expect(things(q)).toHaveLength(1);
-      expect(how(row(q, managed))).toBe("managed by");
+      expect(how(row(q, managed))).toMatch(/^Managed by /);
       // The name is not a second target: the link to its page is in the panel.
       expect(within(row(q, managed)).queryByRole("link")).toBeNull();
       const panel = await openPanel(q, managed);
@@ -686,7 +706,7 @@ describe("RelationshipsPanel", () => {
     it("names the managing component first, with a badge for how it is joined", async () => {
       const q = await mount({ kind: "system", id: SYS, systemRels: { relationships: [managed] } });
       expect(flat(row(q, managed))).toMatch(/^ucc-platform/);
-      expect(how(row(q, managed))).toBe("managed by");
+      expect(how(row(q, managed))).toMatch(/^Managed by /);
       // The managing component is a link in the panel, beside the thing this page is.
       await openPanel(q, managed);
       expect(screen.getByTestId("related-manager").getAttribute("href")).toBe(`/components/${PLATFORM}?tab=relationships`);
@@ -728,21 +748,57 @@ describe("RelationshipsPanel", () => {
       expect(things(q).map((r) => [cells(r)[0]!.replace("not reported yet", ""), cell(r, "Record")])).toEqual([["Boardroom A", "zr-boardroom-a"], ["Huddle North", "zr-huddle-north"], ["Codec 1", "dev-42, zr-9"]]);
     });
 
+    it("shows no location for a thing where this page is, and the nearest one for a thing elsewhere", async () => {
+      const campus = { id: uuidFor("campus"), name: "campus", label: "Campus" } as unknown as Location;
+      const sites = ["Lobby", "Vault"].map((label) => ({ id: uuidFor(label), name: label.toLowerCase(), label, parent_id: campus.id }) as unknown as Location);
+      const at = (name: string, site: Location) => components.map((c) => (c.name === name ? { ...c, location_id: site.id } : c)).find((c) => c.name === name)!;
+      const moved = [at("ucc-platform", sites[0]!), at("codec-1", sites[0]!), at("panel-1", sites[1]!)];
+      const all = components.map((c) => moved.find((p) => p.id === c.id) ?? c);
+      const near = rel("dev-1", { downstream_label: "Codec 1" });
+      const far = rel("dev-2", { downstream: "panel-1", downstream_id: uuidFor("panel-1"), downstream_label: "Panel 1" });
+      const q = await mount({ rels: { relationships: [near, far] }, components: all, locations: [campus, ...sites] });
+      expect([under(row(q, near)), under(row(q, far))]).toEqual(["", "Vault"]);
+      fireEvent.keyDown(document.body, { key: "Tab" });
+      within(row(q, far)).getByTestId("row-location").focus();
+      expect((await screen.findByRole("tooltip")).textContent).toBe("Campus / Vault");
+    });
+
+    it("says where a component under a system is only when that is not where the system is", async () => {
+      const campus = { id: uuidFor("campus"), name: "campus", label: "Campus" } as unknown as Location;
+      const sites = ["Lobby", "Vault"].map((label) => ({ id: uuidFor(label), name: label.toLowerCase(), label, parent_id: campus.id }) as unknown as Location);
+      const [lobby, vault] = sites as [Location, Location];
+      const inLobby = systems.map((s) => (s.name === "boardroom-a" ? { ...s, location_id: lobby.id, location: lobby.name } : s));
+      // The page itself is in the Vault, so a row under the system is held to the system, not the page.
+      const all = components.map((c) => {
+        if (c.name === "ucc-platform") return { ...c, location_id: vault.id };
+        if (c.name === "codec-1") return { ...c, location_id: vault.id, system: "boardroom-a", system_id: uuidFor("boardroom-a"), system_count: 1 };
+        if (c.name === "panel-1") return { ...c, location_id: lobby.id, system: "boardroom-a", system_id: uuidFor("boardroom-a"), system_count: 1 };
+        return c;
+      });
+      const away = rel("dev-1", { downstream_label: "Codec 1" });
+      const home = rel("dev-2", { downstream: "panel-1", downstream_id: uuidFor("panel-1"), downstream_label: "Panel 1" });
+      const q = await mount({ rels: { relationships: [away, home] }, components: all, systems: inLobby, locations: [campus, ...sites] });
+      fold(q, "Boardroom A");
+      expect([under(row(q, away)), under(row(q, home))]).toEqual(["Vault", ""]);
+      fireEvent.keyDown(document.body, { key: "Tab" });
+      within(row(q, away)).getByTestId("row-location").focus();
+      expect((await screen.findByRole("tooltip")).textContent).toBe("Campus / Vault");
+    });
+
     it("orders systems as a person counts, Huddle 2 before Huddle 10", async () => {
       const huddles = ["Huddle 2", "Huddle 10", "Huddle 1"].map((label) => onSystem(label, label.toLowerCase().replace(" ", "-"), label));
       const q = await mount({ rels: { relationships: huddles } });
       expect(names(q).map((n) => /Huddle \d+/.exec(n)?.[0])).toEqual(["Huddle 1", "Huddle 2", "Huddle 10"]);
     });
 
-    it("says where a system is in a column, and under its name where there is no room for one", async () => {
+    it("says where a system is under its name, with the whole path on the tip", async () => {
       const room = { id: uuidFor("room-12-01"), name: "hq-tower-12-01", label: "Hq Tower 12 01" } as unknown as Location;
       const placed = systems.map((s) => (s.name === "boardroom-a" ? { ...s, label: "Curie", location_id: room.id, location: room.name } : s));
       const curie = onSystem("zr-boardroom-a", "boardroom-a", "Curie");
       const q = await mount({ systems: placed, locations: [room], rels: { relationships: [curie] } });
-      expect(cell(row(q, curie), "Location")).toBe("Hq Tower 12 01");
-      expect(within(row(q, curie)).getByTestId("under").textContent).toBe("manages · Hq Tower 12 01");
+      expect(under(row(q, curie))).toBe("Hq Tower 12 01");
       // A tip lies over the row above its own, which stays there to be clicked.
-      const cut = within(row(q, curie)).getAllByText("Hq Tower 12 01").at(-1)!.closest(".truncate")!;
+      const cut = within(row(q, curie)).getByTestId("row-location");
       fireEvent.pointerEnter(cut, { pointerType: "mouse" });
       fireEvent.pointerMove(cut, { pointerType: "mouse" });
       expect((await screen.findByRole("tooltip")).className).toContain("tip-through");
@@ -1353,7 +1409,7 @@ describe("RelationshipsPanel", () => {
       const byRoom = rel("zr-9", { key: "ucc-room-id", last_reported_at: ago(90) });
       const q = await mount({ id: CODEC, rels: { relationships: [managed, byRoom] } });
       expect(things(q)).toHaveLength(1);
-      expect(how(row(q, managed))).toBe("managed by");
+      expect(how(row(q, managed))).toMatch(/^Managed by /);
       const panel = await openPanel(q, managed);
       expect(within(panel).getByTestId(`related-rel-${managed.id}`).textContent).toContain("dev-42");
       expect(within(panel).getByTestId(`related-rel-${byRoom.id}`).textContent).toContain("zr-9");
@@ -1371,9 +1427,9 @@ describe("RelationshipsPanel", () => {
       });
       const lines = things(q);
       expect(lines).toHaveLength(2);
-      // The location column tells them apart; the name column stays the name.
-      expect(cell(lines[0]!, "Location")).toContain("codec-1");
-      expect(cell(lines[1]!, "Location")).toContain("codec-2");
+      // The line under the name tells them apart; the name stays the name.
+      expect(under(lines[0]!)).toContain("codec-1");
+      expect(under(lines[1]!)).toContain("codec-2");
       for (const l of lines) expect(cells(l)[0]).toBe("Codec 1");
     });
 
@@ -1553,7 +1609,7 @@ describe("RelationshipsPanel", () => {
     it("on a candidate's own page, is the platform that would manage it, and says the record fits another too", async () => {
       let sent: unknown;
       const q = await mount({ id: CODEC, approvals: [approvalOf("dev-9", ["codec-1", "panel-1"])], routes: { [APPROVE]: (req: Req) => ((sent = req.body), { results: [{ id: "item-dev-9", outcome: "approved" }] }) } });
-      expect([names(q), how(things(q)[0]!)]).toEqual([["UCC Platform"], "managed by"]);
+      expect([names(q), how(things(q)[0]!)]).toEqual([["UCC Platform"], "Managed by UCC Platform"]);
       fireEvent.click(things(q)[0]!);
       expect(flat(await screen.findByTestId("pending-panel"))).toContain("Matches2 things");
       expect(await tipOf(within(screen.getByRole("dialog")).getByRole("button", { name: "More about Matches" }))).toBe("Approving links it to this one, and rejecting turns it down for all of them.");
@@ -1684,7 +1740,7 @@ describe("RelationshipsPanel", () => {
       expect(alert.textContent).toContain("Could not read its relationships");
       fail = false;
       fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
-      await waitFor(() => expect(things(q).map(how)).toEqual(["managed by"]));
+      await waitFor(() => expect(things(q).map(how)).toEqual(["Managed by UCC Platform"]));
       expect(q.queryByRole("alert")).toBeNull();
     });
   });

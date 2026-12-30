@@ -30,7 +30,12 @@ test.describe("a component's Relationships tab", () => {
       // With something it relies on, the tab has a list to filter (#4036).
       const up = await page.request.post("/api/v1/components", { data: { name: `e2e-dep-up-${Date.now()}`, product: "generic-device" } });
       expect(up.ok()).toBeTruthy();
-      expect((await page.request.post("/api/v1/relationships", { data: { type: "connection", kind: "network-link", upstream: (await up.json()).id, downstream_kind: "component", downstream: id } })).ok()).toBeTruthy();
+      const upMade = (await up.json()) as { id: string; name: string };
+      expect((await page.request.post("/api/v1/relationships", { data: { type: "connection", kind: "network-link", upstream: upMade.id, downstream_kind: "component", downstream: id } })).ok()).toBeTruthy();
+      // It is somewhere with a long name, which a phone has to show whole (#4407).
+      const site = `e2e-loc-${Date.now()}`;
+      expect((await page.request.post("/api/v1/locations", { data: { name: site, label: "Divisible Conference Room On The North Side", location_type: "campus" } })).ok()).toBeTruthy();
+      expect((await page.request.post(`/api/v1/components/${upMade.name}:move`, { data: { location: site } })).ok()).toBeTruthy();
       await page.goto(`/web/components/${id}?tab=relationships`);
 
       const add = page.getByRole("button", { name: "Add relationship" });
@@ -47,9 +52,12 @@ test.describe("a component's Relationships tab", () => {
       };
       await inside(filter, add);
       // How the two are joined is in sight without scrolling sideways.
-      const how = (await card.getByText("connected to", { exact: true }).filter({ visible: true }).boundingBox())!;
+      const how = (await card.locator('[data-way="network-link"]').filter({ visible: true }).boundingBox())!;
       const box = (await card.boundingBox())!;
       expect(how.x + how.width).toBeLessThanOrEqual(box.x + box.width);
+      const where = card.getByTestId("row-location").first();
+      await expect(where).toBeVisible();
+      expect(await where.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
       if (view.oneLine) {
         const h = (await filter.boundingBox())!;
         const b = (await add.boundingBox())!;

@@ -3,6 +3,7 @@ import { canFleet, useMe } from "../lib/auth";
 import type { JSX } from "@solidjs/web";
 
 import AlsoIn from "./AlsoIn";
+import ConnectionIcon, { pointsSomewhere } from "./ConnectionIcon";
 import FilterBar from "./FilterBar";
 import HealthBadge from "./HealthBadge";
 import InfoTip from "./InfoTip";
@@ -12,31 +13,35 @@ import { INDENT_VARS, TREE_HEAD, TREE_ROW, TREE_SELECTED, TreeChevron, guides, i
 import Menu from "./ui/Menu";
 import Tooltip from "./ui/Tooltip";
 import Truncate from "./ui/Truncate";
-import { ChevronDown, CircleCheck, Info } from "./icons";
+import { ArrowLeft, ArrowRight, ChevronDown, CircleCheck, Info, Zap } from "./icons";
 import { KIND_HINTS } from "../lib/approvals";
 import type { Decisions } from "../lib/decisions";
 import { evidenceWords } from "../lib/dependencies";
 import { entityLabel } from "../lib/entities";
 import { fmtCount, rel } from "../lib/format";
-import { joinedWords } from "../lib/joined";
+import { fullWords, joinedWords } from "../lib/joined";
 import type { Chip } from "../lib/predicate";
 import { FILTER_KEYS, childLineKey, orderShown, relationshipTree, type ShownRow, type TreeNode, type TreeSystem } from "../lib/relationship_tree";
+import type { Nearest } from "../lib/relationship_location";
 import { matchOutcome } from "../lib/service_records";
 import { createTreeKeys } from "../lib/tree_keys";
 
 // RelationshipTree draws what a Relationships tab lists (#4036), as Explore draws the
 // fleet and by the same parts (TreeRow): one line for each thing, every line the same
 // height, and on a platform the systems with what of each is linked here folded under
-// them. Only a system says where it is, since what is under it is there too.
+// them. A thing somewhere else than the page says its nearest location under its name; what
+// is under a system is held to the system's location in place of the page's.
 //
 // Status is one column: how a linked thing is, or that it is pending or unmatched. What a
 // match compared, since when it waits and what comes through are on the status's tip and
 // in the side panel a row opens. Only what needs a person is filled in, so sixty healthy
 // rows stay quiet. A thing whose health the reader may not read has no status.
 //
-// The words for how things are joined are a column only where rows differ in them; where
-// every row is managed, the header says so once. Chips narrow the list as they do
-// Explore's, which then is flat, each row with its place.
+// How two things are joined is one column: an icon for the kind, an arrow toward the end
+// that is fed, and the port, with the words on the icon's tip and for a screen reader
+// (#4412). Where no cable is listed and every row reads the same, as on a platform, the
+// header says it once instead. Chips narrow the list as they do Explore's, which then is
+// flat.
 
 // How many top rows show at first, and how many more each press adds.
 export const TOP_ROWS = 50;
@@ -64,19 +69,17 @@ export type RelationshipTreeProps = {
   now: number;
 };
 
-// What a connection is and what it carries, in one cell: "Network link: Network, PoE".
-const connectionWords = (r: Pick<ShownRow, "cable" | "carries">): string => (r.carries ? `${r.cable}: ${r.carries}` : r.cable);
 const capital = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 
-type Cols = { name: string; location: boolean; relationship: boolean; connection: boolean; record: boolean; pick: boolean; fold: boolean };
+type Cols = { name: string; connection: boolean; record: boolean; pick: boolean; fold: boolean; located: boolean };
 
-// Three widths of one grid: a page, a side panel (which drops the record and what a
-// connection is, both in the row's own panel) and a phone (the name and the status, the rest on a second line).
+// Three widths of one grid: a page, a side panel (which drops the record, in the row's
+// own panel) and a phone (the name and the status, the rest on a second line).
 function gridStyle(k: Cols): JSX.CSSProperties {
   const tracks = (...xs: (string | false)[]) => xs.filter(Boolean).join(" ");
   return {
-    "--wide": tracks("minmax(0,1fr)", k.location && (k.relationship ? "17rem" : "15rem"), k.relationship && "12rem", k.connection && "13rem", k.record && "12.5rem", "7rem"),
-    "--panel": tracks("minmax(0,1fr)", k.location && "10rem", k.relationship && "12rem", "7rem"),
+    "--wide": tracks("minmax(0,1fr)", k.connection && "11rem", k.record && "12.5rem", "7rem"),
+    "--panel": tracks("minmax(0,1fr)", k.connection && "9rem", "7rem"),
     "--phone": "minmax(0,1fr) 6rem",
   } as JSX.CSSProperties;
 }
@@ -88,7 +91,7 @@ const CHIP = "flex-none rounded border border-warning/40 px-1.5 text-[11px] lead
 // A line of the tree: a row, or a system that is here for the components under it.
 // A component in two systems is two lines of one row: the line's key is its own, and
 // also names the other systems.
-type Line = { key: string; depth: number; node?: TreeNode; row?: ShownRow; parent?: string; also?: string[] };
+type Line = { key: string; depth: number; node?: TreeNode; row?: ShownRow; parent?: string; also?: string[]; nearest?: Nearest };
 
 export default function RelationshipTree(props: RelationshipTreeProps): JSX.Element {
   const nodes = createMemo(() => relationshipTree(props.rows, props.systemsOf));
@@ -112,7 +115,7 @@ export default function RelationshipTree(props: RelationshipTreeProps): JSX.Elem
   const lines = createMemo((): Line[] =>
     top()
       .slice(0, limit())
-      .flatMap((l) => [l, ...(l.node && open().has(l.key) ? l.node.children.map((row): Line => ({ key: childLineKey(l.key, row), depth: 1, row, parent: l.key, also: l.node!.also[row.key] })) : [])]),
+      .flatMap((l) => [l, ...(l.node && open().has(l.key) ? l.node.children.map((row): Line => ({ key: childLineKey(l.key, row), depth: 1, row, parent: l.key, also: l.node!.also[row.key], nearest: l.node!.under[row.key] })) : [])]),
   );
   // The lines are made again on every read, so <For> runs over their keys: a row, its
   // focus and its open menu all survive a poll.
@@ -121,16 +124,17 @@ export default function RelationshipTree(props: RelationshipTreeProps): JSX.Elem
 
   const cols = createMemo((): Cols => {
     const joined = props.rows.filter((r) => r.verb).map(joinedWords);
-    const same = joined.length > 1 && new Set(joined).size === 1;
+    const cabled = props.rows.some((r) => r.cable);
+    const same = !cabled && joined.length > 1 && new Set(joined).size === 1;
     return {
       name: same ? capital(joined[0]!) : "Name",
-      location: props.rows.some((r) => r.where),
-      relationship: joined.length > 0 && !same,
-      connection: props.rows.some((r) => r.cable),
+      connection: joined.length > 0 && !same,
       // The record is in the row's own panel, so it gives its room to the connections.
-      record: props.rows.some((r) => r.record) && !props.rows.some((r) => r.cable),
+      record: props.rows.some((r) => r.record) && !cabled,
       pick: props.rows.some(props.decidable),
       fold: folds() && !props.filter,
+      // A location takes a second line, so every row of such a list is the taller one.
+      located: props.rows.some((r) => r.nearest) || nodes().some((n) => n.nearest || Object.values(n.under).some(Boolean)),
     };
   });
 
@@ -188,9 +192,7 @@ export default function RelationshipTree(props: RelationshipTreeProps): JSX.Elem
             {cols().name}
             <InfoTip text={props.hint} label="Relationships" />
           </span>
-          <Show when={cols().location}><span role="columnheader" class={NOT_PHONE}>Location</span></Show>
-          <Show when={cols().relationship}><span role="columnheader" class={NOT_PHONE}>Relationship</span></Show>
-          <Show when={cols().connection}><span role="columnheader" class={ON_PAGE}>Connection</span></Show>
+          <Show when={cols().connection}><span role="columnheader" class={NOT_PHONE}>Connection</span></Show>
           <Show when={cols().record}><span role="columnheader" class={ON_PAGE}>Record</span></Show>
           <span role="columnheader">Status</span>
         </div>
@@ -256,9 +258,9 @@ function TreeLine(props: {
   // In a side panel the name and what needs a look have the room, before the count.
   const marked = () => (l().node?.pending.length ?? 0) + (l().node?.unhealthy.length ?? 0) > 0;
   const pending = () => r()?.state === "pending";
-  // What is under a system is where the system is.
-  const where = () => (l().depth > 0 ? "" : (r()?.where ?? l().node!.where));
-  const how = () => (props.cols.relationship && r()?.verb ? joinedWords(r()!) : "");
+  // A row under a system says where it is only when that is not where the system is.
+  const nearest = () => (l().depth > 0 ? l().nearest : r() ? r()!.nearest : l().node!.nearest);
+  const joinedRow = () => (props.cols.connection && r()?.verb ? r() : undefined);
   const picked = () => pending() && props.tree.d.picked(r()!);
   return (
     <div
@@ -271,7 +273,7 @@ function TreeLine(props: {
       aria-expanded={under().length > 0 ? (props.open ? "true" : "false") : undefined}
       aria-selected={pending() ? (picked() ? "true" : "false") : undefined}
       tabindex={props.tabbable ? 0 : -1}
-      class={[`${GRID} ${INDENT_VARS} h-9 @max-[40rem]:h-auto @max-[40rem]:min-h-12 @max-[40rem]:py-1.5 ${TREE_ROW}`, { [TREE_SELECTED]: picked() }]}
+      class={[`${GRID} ${INDENT_VARS} ${props.cols.located ? "h-11" : "h-9"} @max-[40rem]:h-auto @max-[40rem]:min-h-12 @max-[40rem]:py-1.5 ${TREE_ROW}`, { [TREE_SELECTED]: picked() }]}
       style={guides(l().depth)}
       onFocus={props.onFocus}
       onKeyDown={props.onKeyDown}
@@ -312,28 +314,47 @@ function TreeLine(props: {
             <Inside of={l().node?.pending} word="pending" />
             <Show when={!props.open}><Inside of={l().node?.unhealthy} word="not healthy" /></Show>
           </span>
-          <Show when={how() || where()}>
-            <span data-testid="under" class="hidden min-w-0 items-center text-xs text-muted @max-[40rem]:flex">
-              <Show when={how()}><span class="flex-none whitespace-pre">{how()}{where() ? " · " : ""}</span></Show>
-              <Show when={where()}><Truncate through start class="min-w-0" text={where()} /></Show>
+          <Show when={nearest() || joinedRow()}>
+            <span data-testid="under" class={["min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-[14px] text-muted", nearest() ? "flex" : "hidden @max-[40rem]:flex"]}>
+              {/* A phone has no Connection column, so its mark leads this line. */}
+              <Show when={joinedRow()}>{(row) => <span class="hidden flex-none @max-[40rem]:flex"><ConnectionMark row={row()} tabbable={props.tabbable} /></span>}</Show>
+              <Show when={nearest()}>
+                {(p) => (
+                  <Tooltip through as="span" data-testid="row-location" tabIndex={props.tabbable ? 0 : -1} class="min-w-0 truncate @max-[40rem]:whitespace-normal @max-[40rem]:break-words" content={p().path}>
+                    {p().name}
+                  </Tooltip>
+                )}
+              </Show>
             </span>
           </Show>
         </span>
       </span>
-      <Show when={props.cols.location}>
-        <span role="gridcell" class={`flex min-w-0 items-center pr-4 text-[13px] text-muted ${NOT_PHONE}`}><Show when={where()}><Truncate through start class="min-w-0 leading-5" text={where()} /></Show></span>
-      </Show>
-      <Show when={props.cols.relationship}>
-        <span role="gridcell" class={`flex min-w-0 items-center pr-4 text-[13px] text-base-content/75 ${NOT_PHONE}`}><Show when={r()?.verb}><Truncate through class="min-w-0 leading-5" text={joinedWords(r()!)} /></Show></span>
-      </Show>
       <Show when={props.cols.connection}>
-        <span role="gridcell" class={`flex min-w-0 items-center pr-4 text-[13px] text-base-content/75 ${ON_PAGE}`}><Show when={r()?.cable}><Truncate through class="min-w-0 leading-5" text={connectionWords(r()!)} /></Show></span>
+        <span role="gridcell" class={`flex min-w-0 items-center pr-4 ${NOT_PHONE}`}><Show when={joinedRow()}>{(row) => <ConnectionMark row={row()} tabbable={props.tabbable} />}</Show></span>
       </Show>
       <Show when={props.cols.record}>
         <span role="gridcell" class={`min-w-0 pr-4 ${ON_PAGE}`}><Truncate through class="font-data text-xs text-faint" text={r()?.record} /></span>
       </Show>
       <span role="gridcell" class="flex min-w-0 items-center"><Show when={r()}>{(row) => <Status row={row()} now={props.tree.now} />}</Show></span>
     </div>
+  );
+}
+
+// How a row is joined, as a picture: the kind, an arrow toward the end that is fed, the
+// port, and a bolt where the port gives power. It reads as one image with the full words,
+// which its tip shows; the row with the focus has it as the next tab stop.
+function ConnectionMark(props: { row: ShownRow; tabbable: boolean }): JSX.Element {
+  const words = () => fullWords(props.row, props.row.label);
+  const arrow = () => (pointsSomewhere(props.row.way) ? (props.row.relies ? "in" : "out") : undefined);
+  return (
+    <Tooltip through as="span" role="img" aria-label={words()} tabIndex={props.tabbable ? 0 : -1} data-way={props.row.way} data-arrow={arrow()} class="-mx-1 flex min-w-0 items-center gap-1.5 rounded-sm px-1 py-0.5 text-muted" content={words()}>
+      <ConnectionIcon way={props.row.way} />
+      <span class="grid w-3 flex-none place-items-center">
+        <Show when={arrow()}>{(a) => <Show when={a() === "out"} fallback={<ArrowLeft size={12} />}><ArrowRight size={12} /></Show>}</Show>
+      </span>
+      <Show when={props.row.port}><span class="min-w-0 truncate font-data text-xs">{props.row.port}</span></Show>
+      <Show when={props.row.poe}><span data-poe class="flex-none"><Zap size={11} /></span></Show>
+    </Tooltip>
   );
 }
 
