@@ -367,7 +367,14 @@ func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, acti
 	// Its platform component goes with it (#1625), once the outpost row that
 	// names it is gone.
 	if componentID != nil {
-		if err := noteServiceGone(ctx, tx, *componentID); err != nil {
+		// Its row before the values its links gave (Locking).
+		if _, err := tx.Exec(ctx, `select 1 from component where id = $1 for update`, *componentID); err != nil {
+			return fmt.Errorf("storage: lock outpost %q's platform component for delete: %w", name, err)
+		}
+		if err := lockLostWithService(ctx, tx, *componentID); err != nil {
+			return err
+		}
+		if err := p.noteServiceGone(ctx, tx, *componentID); err != nil {
 			return err
 		}
 		c, err := scanComponent(tx.QueryRow(ctx, `delete from component where id = $1 returning `+componentCols, *componentID))
@@ -650,8 +657,8 @@ func (p *PG) OutpostWorklist(ctx context.Context, name string) (Worklist, error)
 			}
 		}
 		// A driver task's secret inputs travel with it: the spec says which
-		// inputs are secret, the endpoint's inputs say which secret row each
-		// references, and the unseal below turns the references into fields.
+		// inputs are secret, the endpoint's inputs hold each secret's id, and
+		// the unseal below turns the ids into fields.
 		// The reachability probe (a bare spec) carries only the credential its
 		// rung sends: snmp's get carries the community (#821); every other
 		// probe carries none.
@@ -699,10 +706,10 @@ func (p *PG) OutpostWorklist(ctx context.Context, name string) (Worklist, error)
 	}
 	// Resolve every (reference, component) pair in one statement after the
 	// row scan (one connection at a time, #1581), each pair once however many
-	// tasks share it. Delivery is confined to a secret that CASCADES ONTO the
-	// endpoint's own component (outpostSecrets). A reference that resolves to
-	// nothing deliverable is delivered as absence: the outpost lands a
-	// collection-failed naming the missing credential.
+	// tasks share it. Only a secret that still applies to the endpoint's own
+	// component is sent (outpostSecrets). A reference with no secret to send is
+	// delivered as absence: the outpost lands a collection-failed naming the
+	// missing credential.
 	var secretRefs []outpostSecretRef
 	secretAt := map[outpostSecretRef]int{}
 	for _, refs := range pending {
@@ -724,9 +731,9 @@ func (p *PG) OutpostWorklist(ctx context.Context, name string) (Worklist, error)
 	}
 	for idx, refs := range pending {
 		for _, r := range refs {
-			// Absence is deliverable: a reference that resolves to nothing this
-			// component owns, or to more than one candidate, rides as an absent
-			// credential and the outpost lands a collection-failed naming it.
+			// Absence is deliverable: a secret that was deleted, or no longer
+			// applies to this component, rides as an absent credential and the
+			// outpost lands a collection-failed naming it.
 			got := resolved[secretAt[outpostSecretRef{r.ref, r.componentID}]]
 			if got.err != nil {
 				continue

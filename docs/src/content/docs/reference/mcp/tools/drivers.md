@@ -100,7 +100,7 @@ Runs a driver spec's polls once through the outpost named, against the target it
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `driver` | string | no | A stored driver to preview, by name; or give spec |
-| `inputs` | object | no | The inputs an attach would take (host, port, a secret by name); a secret must be one you may bind (secret:bind), since a preview hands it to the target |
+| `inputs` | object | no | The inputs an attach would take (host, port, a secret by name or id); a secret must be one you may bind (secret:bind), since a preview hands it to the target |
 | `outpost` | string | yes | The outpost that runs the preview, by name: the one that reaches the target |
 | `polls` | array | no | The polls to run, by name; absent runs every poll |
 | `spec` | any | no | A driver spec to preview inline, unsaved; or give driver |

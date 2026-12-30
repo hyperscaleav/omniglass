@@ -70,7 +70,7 @@ type previewDriverInput struct {
 		Outpost        string            `json:"outpost" doc:"The outpost that runs the preview, by name: the one that reaches the target" example:"edge-hq"`
 		Driver         string            `json:"driver,omitempty" doc:"A stored driver to preview, by name; or give spec"`
 		Spec           json.RawMessage   `json:"spec,omitempty" doc:"A driver spec to preview inline, unsaved; or give driver"`
-		Inputs         map[string]string `json:"inputs,omitempty" doc:"The inputs an attach would take (host, port, a secret by name); a secret must be one you may bind (secret:bind), since a preview hands it to the target"`
+		Inputs         map[string]string `json:"inputs,omitempty" doc:"The inputs an attach would take (host, port, a secret by name or id); a secret must be one you may bind (secret:bind), since a preview hands it to the target"`
 		Polls          []string          `json:"polls,omitempty" doc:"The polls to run, by name; absent runs every poll"`
 		TimeoutSeconds int               `json:"timeout_seconds,omitempty" minimum:"1" maximum:"30" doc:"How long the outpost may take for the whole preview (default 15, at most 30)"`
 	}

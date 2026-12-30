@@ -134,7 +134,7 @@ export default function AlarmsPanel(props: { component: string; canUpdate: boole
       <Show
         when={active().length}
         fallback={
-          <Show when={!q.isLoading}>
+          <Show when={!q.isLoading && !(q.error && q.data === undefined)}>
             <p class="rounded-box border border-dashed border-base-300 px-3 py-4 text-center text-[12px] text-faint">
               {q.data?.health === "unknown"
                 ? "No alarm is active, but nothing has been collected from this component yet, so its own health is unknown."

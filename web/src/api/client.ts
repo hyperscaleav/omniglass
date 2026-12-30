@@ -24,6 +24,11 @@ export function clearToken(): void {
 const origin = typeof globalThis.location !== "undefined" ? globalThis.location.origin : "";
 const BASE_URL = `${origin}/api/v1`;
 
+// isRefusal: the server said no to this read. A 404 is how it hides a row.
+export function isRefusal(err: unknown): boolean {
+  return [403, 404].includes((err as { status?: number } | null | undefined)?.status ?? 0);
+}
+
 // A refusal (403) is an answer, not a fault: the person is signed in and the server
 // said no. The data layer throws the response body, so a caller tells a refusal
 // from a failure with isDenied (a Huma problem body carries status 403 already;
@@ -111,22 +116,78 @@ function deedOf(method: string, url: string, body: BodyInit | null | undefined):
   return SENDS.test(path) ? "sent" : "saved";
 }
 
-// The server marks its own errors: problem JSON that names the status and one
-// of the API's own schemas.
+// The server marks its JSON: a $schema naming one of the API's own schemas,
+// on every answer that has a body, and in an error the status too.
+async function marked(reply: Response): Promise<{ status?: unknown } | null> {
+  const body = (await reply
+    .clone()
+    .json()
+    .catch((e: unknown) => {
+      // Called off mid-reply: that is the caller's doing, not a lost answer.
+      if ((e as { name?: string } | null)?.name === "AbortError") throw e;
+      return null;
+    })) as { status?: unknown; $schema?: unknown } | null;
+  return typeof body?.$schema === "string" && body.$schema.includes("/api/v1/schemas/") ? body : null;
+}
 async function ownRefusal(reply: Response): Promise<boolean> {
   if (!reply.headers.get("Content-Type")?.startsWith("application/problem+json")) return false;
-  const body = (await reply.clone().json().catch(() => null)) as { status?: unknown; $schema?: unknown } | null;
-  return body?.status === reply.status && typeof body.$schema === "string" && body.$schema.includes("/api/v1/schemas/");
+  return (await marked(reply))?.status === reply.status;
 }
 
+// ownSuccess says a 2xx is the server's: no content, the event stream the
+// request asked for, or JSON with the server's mark. A proxy answers 200 too,
+// with a sign-in page or JSON of its own.
+async function ownSuccess(reply: Response, request: Request): Promise<boolean> {
+  if (reply.status === 204) return true;
+  const type = reply.headers.get("Content-Type") ?? "";
+  if (type.startsWith("text/event-stream")) return request.headers.get("Accept") === "text/event-stream";
+  return type.startsWith("application/json") && (await marked(reply)) !== null;
+}
+
+// RedirectedAnswer is the loss of a write that was redirected. Sign-in and
+// sign-out read it, and ask who is signed in instead (lib/auth).
+export class RedirectedAnswer extends Error {
+  constructor() {
+    super("a write that was redirected");
+  }
+}
+const SIGNS_IN_OR_OUT = /\/auth\/(login|guest|logout)$/;
+
+// brokenOff says a body never finished arriving.
+const brokenOff = (reply: Response) =>
+  reply
+    .clone()
+    .text()
+    .then(
+      () => false,
+      (e: unknown) => {
+        if ((e as { name?: string } | null)?.name === "AbortError") throw e;
+        return true;
+      },
+    );
+
 // fromServer turns a reply that is not the server's own into a lost answer
-// (#4212). An error from 500 up, and a 408, is a refusal only with the server's
-// mark: a proxy's page says nothing about what the server did. A success is JSON,
-// an event stream or has no content; a proxy's sign-in page answers 200 too.
-async function fromServer(reply: Response): Promise<Response> {
-  if (reply.status === 408 || reply.status >= 500) {
+// (#4212, #4398, #4462). An error is a refusal only as a JSON problem answer
+// with the server's mark: an empty one or a proxy's page says nothing about what
+// the server did. A success needs the mark too. The server never redirects a
+// write, so what answers a redirected one (a GET the browser made in its place)
+// is not its answer.
+async function fromServer(reply: Response, request: Request): Promise<Response> {
+  const path = new URL(request.url).pathname;
+  if (reply.redirected && request.method !== "GET" && request.method !== "HEAD") {
+    // A 307 or 308 carries the write through, so these still hear a refusal.
+    // A 303 has the browser ask with a GET instead, which gets a 404 or a 405.
+    const heard = SIGNS_IN_OR_OUT.test(path) && reply.status >= 400 && ![404, 405].includes(reply.status);
+    if (heard && (await ownRefusal(reply))) return reply;
+    throw new RedirectedAnswer();
+  }
+  if (reply.status >= 400) {
     if (await ownRefusal(reply)) return reply;
-  } else if (!reply.ok || reply.status === 204 || reply.status === 205 || /json|text\/event-stream/.test(reply.headers.get("Content-Type") ?? "")) {
+  } else if (!reply.ok || (await ownSuccess(reply, request))) {
+    return reply;
+  } else if (/\/auth\/guest$/.test(path) && (await brokenOff(reply))) {
+    // A guest's cookie comes with the head, so this may have signed in: the
+    // caller goes on to ask who is (lib/auth).
     return reply;
   }
   throw new Error(`a ${reply.status} that is not the server's own`);
@@ -275,11 +336,12 @@ async function send(url: string, init: RequestInit): Promise<{ request: Request;
     }
     if (!passes && !again && unasked()) return { request, response: notDone() };
     const at = gateTurn();
-    const token = getToken();
+    // cookieOnly asks as the cookie's holder, leaving a stored token alone.
+    const token = (init as { cookieOnly?: boolean }).cookieOnly ? "" : getToken();
     // A sign-in goes out with no token: a stored one stays for the other tabs
     // until the server takes the sign-in (lib/auth).
     if (token && !/^\/auth\/(login|guest)$/.test(url)) request.headers.set("Authorization", `Bearer ${token}`);
-    const reply = globalThis.fetch(request).then(fromServer);
+    const reply = globalThis.fetch(request).then((r) => fromServer(r, request));
     if (!again) track(reply, deed, passes);
     const ask = answered(reply, url, init);
     if (passes) return { request, response: await ask };
@@ -320,7 +382,7 @@ function textOf(response: Response, url: string, init: RequestInit, passes: bool
 
 // sendRaw is send for a caller that reads the response itself, a streamed one
 // included (omnibot's :run event stream).
-export function sendRaw(url: string, init: RequestInit): Promise<Response> {
+export function sendRaw(url: string, init: RequestInit & { cookieOnly?: boolean }): Promise<Response> {
   return counted(async () => (await send(url, init)).response);
 }
 

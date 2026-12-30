@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { acknowledgeAlarm, alarmDuration, alarmDurationText, alarmOwner, alarmOwnerHref, alarmOwnerName, memberWords, slotNameWords, slotWords, snoozeAlarm, unsnoozeAlarm } from "./alarms";
+import { marked } from "../testing/server";
 
 describe("how long an alarm was raised (#2426)", () => {
   const raised = "2026-11-23T10:00:00Z";
@@ -59,7 +60,7 @@ describe("an alarm's writes go to its owner's routes (#3200)", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const req = input as Request;
       hits.push(`${req.method} ${decodeURIComponent(new URL(req.url).pathname)}`);
-      return new Response(JSON.stringify({ id: "a" }), { status: 200, headers: { "Content-Type": "application/json" } });
+      return new Response(JSON.stringify(marked({ id: "a" })), { status: 200, headers: { "Content-Type": "application/json" } });
     });
   };
   it("acknowledges, snoozes and unsnoozes a system's alarm on the system routes", async () => {

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/api"
@@ -319,6 +320,7 @@ func (c *apiClient) send(tok, method, path string, body any) (int, []byte) {
 	}
 	defer resp.Body.Close()
 	out, _ := io.ReadAll(resp.Body)
+	assertMarkedProblem(c.t, resp, out)
 	return resp.StatusCode, out
 }
 
@@ -351,7 +353,26 @@ func (c *apiClient) do(tok, method, path string, body any, want int) []byte {
 	if resp.StatusCode != want {
 		c.t.Fatalf("%s %s = %d, want %d (body %s)", method, path, resp.StatusCode, want, out)
 	}
+	assertMarkedProblem(c.t, resp, out)
 	return out
+}
+
+// assertMarkedProblem holds every refusal a test provokes to the one shape the
+// console takes as the server's (#4398): a JSON problem answer with the schema
+// mark and the status. Any other reads there as a lost answer.
+func assertMarkedProblem(t *testing.T, resp *http.Response, body []byte) {
+	t.Helper()
+	if resp.StatusCode < http.StatusBadRequest {
+		return
+	}
+	var got struct {
+		Schema string `json:"$schema"`
+		Status int    `json:"status"`
+	}
+	_ = json.Unmarshal(body, &got)
+	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/problem+json") || got.Status != resp.StatusCode || !strings.Contains(got.Schema, "/api/v1/schemas/") {
+		t.Errorf("%s %s: %d %q %s, want a marked problem", resp.Request.Method, resp.Request.URL.Path, resp.StatusCode, resp.Header.Get("Content-Type"), body)
+	}
 }
 
 func (c *apiClient) create(tok string, r locReq, want int) {
