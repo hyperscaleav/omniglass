@@ -754,6 +754,28 @@ describe("RelationshipsPanel", () => {
       expect((await screen.findByRole("tooltip")).textContent).toBe("Campus / Vault");
     });
 
+    it("says where a component under a system is only when that is not where the system is", async () => {
+      const campus = { id: uuidFor("campus"), name: "campus", label: "Campus" } as unknown as Location;
+      const sites = ["Lobby", "Vault"].map((label) => ({ id: uuidFor(label), name: label.toLowerCase(), label, parent_id: campus.id }) as unknown as Location);
+      const [lobby, vault] = sites as [Location, Location];
+      const inLobby = systems.map((s) => (s.name === "boardroom-a" ? { ...s, location_id: lobby.id, location: lobby.name } : s));
+      // The page itself is in the Vault, so a row under the system is held to the system, not the page.
+      const all = components.map((c) => {
+        if (c.name === "ucc-platform") return { ...c, location_id: vault.id };
+        if (c.name === "codec-1") return { ...c, location_id: vault.id, system: "boardroom-a", system_id: uuidFor("boardroom-a"), system_count: 1 };
+        if (c.name === "panel-1") return { ...c, location_id: lobby.id, system: "boardroom-a", system_id: uuidFor("boardroom-a"), system_count: 1 };
+        return c;
+      });
+      const away = rel("dev-1", { downstream_label: "Codec 1" });
+      const home = rel("dev-2", { downstream: "panel-1", downstream_id: uuidFor("panel-1"), downstream_label: "Panel 1" });
+      const q = await mount({ rels: { relationships: [away, home] }, components: all, systems: inLobby, locations: [campus, ...sites] });
+      fold(q, "Boardroom A");
+      expect([under(row(q, away)), under(row(q, home))]).toEqual(["Vault", ""]);
+      fireEvent.keyDown(document.body, { key: "Tab" });
+      within(row(q, away)).getByTestId("row-location").focus();
+      expect((await screen.findByRole("tooltip")).textContent).toBe("Campus / Vault");
+    });
+
     it("orders systems as a person counts, Huddle 2 before Huddle 10", async () => {
       const huddles = ["Huddle 2", "Huddle 10", "Huddle 1"].map((label) => onSystem(label, label.toLowerCase().replace(" ", "-"), label));
       const q = await mount({ rels: { relationships: huddles } });

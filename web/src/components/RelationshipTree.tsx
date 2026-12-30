@@ -22,6 +22,7 @@ import { fmtCount, rel } from "../lib/format";
 import { fullWords, joinedWords } from "../lib/joined";
 import type { Chip } from "../lib/predicate";
 import { FILTER_KEYS, childLineKey, orderShown, relationshipTree, type ShownRow, type TreeNode, type TreeSystem } from "../lib/relationship_tree";
+import type { Nearest } from "../lib/relationship_location";
 import { matchOutcome } from "../lib/service_records";
 import { createTreeKeys } from "../lib/tree_keys";
 
@@ -29,7 +30,7 @@ import { createTreeKeys } from "../lib/tree_keys";
 // fleet and by the same parts (TreeRow): one line for each thing, every line the same
 // height, and on a platform the systems with what of each is linked here folded under
 // them. A thing somewhere else than the page says its nearest location under its name; what
-// is under a system says none, even when it is elsewhere (the filtered, flat list says it).
+// is under a system is held to the system's location in place of the page's.
 //
 // Status is one column: how a linked thing is, or that it is pending or unmatched. What a
 // match compared, since when it waits and what comes through are on the status's tip and
@@ -90,7 +91,7 @@ const CHIP = "flex-none rounded border border-warning/40 px-1.5 text-[11px] lead
 // A line of the tree: a row, or a system that is here for the components under it.
 // A component in two systems is two lines of one row: the line's key is its own, and
 // also names the other systems.
-type Line = { key: string; depth: number; node?: TreeNode; row?: ShownRow; parent?: string; also?: string[] };
+type Line = { key: string; depth: number; node?: TreeNode; row?: ShownRow; parent?: string; also?: string[]; nearest?: Nearest };
 
 export default function RelationshipTree(props: RelationshipTreeProps): JSX.Element {
   const nodes = createMemo(() => relationshipTree(props.rows, props.systemsOf));
@@ -114,7 +115,7 @@ export default function RelationshipTree(props: RelationshipTreeProps): JSX.Elem
   const lines = createMemo((): Line[] =>
     top()
       .slice(0, limit())
-      .flatMap((l) => [l, ...(l.node && open().has(l.key) ? l.node.children.map((row): Line => ({ key: childLineKey(l.key, row), depth: 1, row, parent: l.key, also: l.node!.also[row.key] })) : [])]),
+      .flatMap((l) => [l, ...(l.node && open().has(l.key) ? l.node.children.map((row): Line => ({ key: childLineKey(l.key, row), depth: 1, row, parent: l.key, also: l.node!.also[row.key], nearest: l.node!.under[row.key] })) : [])]),
   );
   // The lines are made again on every read, so <For> runs over their keys: a row, its
   // focus and its open menu all survive a poll.
@@ -133,7 +134,7 @@ export default function RelationshipTree(props: RelationshipTreeProps): JSX.Elem
       pick: props.rows.some(props.decidable),
       fold: folds() && !props.filter,
       // A location takes a second line, so every row of such a list is the taller one.
-      located: props.rows.some((r) => r.nearest) || nodes().some((n) => n.nearest),
+      located: props.rows.some((r) => r.nearest) || nodes().some((n) => n.nearest || Object.values(n.under).some(Boolean)),
     };
   });
 
@@ -257,8 +258,8 @@ function TreeLine(props: {
   // In a side panel the name and what needs a look have the room, before the count.
   const marked = () => (l().node?.pending.length ?? 0) + (l().node?.unhealthy.length ?? 0) > 0;
   const pending = () => r()?.state === "pending";
-  // A row under a system says no location. It can be elsewhere; the filtered list says so.
-  const nearest = () => (l().depth > 0 ? undefined : r() ? r()!.nearest : l().node!.nearest);
+  // A row under a system says where it is only when that is not where the system is.
+  const nearest = () => (l().depth > 0 ? l().nearest : r() ? r()!.nearest : l().node!.nearest);
   const joinedRow = () => (props.cols.connection && r()?.verb ? r() : undefined);
   const picked = () => pending() && props.tree.d.picked(r()!);
   return (

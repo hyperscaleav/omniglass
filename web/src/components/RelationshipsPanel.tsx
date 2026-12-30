@@ -221,7 +221,7 @@ export default function RelationshipsPanel(props: {
     const label = named(r) || r.what || r.record;
     const where = (r.other && wheres().get(r.other.id)) ?? "";
     const alike = r.other && (where === r.other.name || where.endsWith(` (${r.other.name})`)) ? r.other.name : "";
-    return { ...r, label, where, nearest: r.other && nearestAt()(r.other, label, alike), health: r.other && health(r.other.id), also: alsoIn(r) };
+    return { ...r, label, where, nearest: r.other && nearestAt()(r.other, label, alike), inSystem: (system) => r.other && nearestAt()(r.other, label, alike, { kind: "system", id: system }), health: r.other && health(r.other.id), also: alsoIn(r) };
   };
   const shownLinked = createMemo(() => orderShown(linked().map(asShown)));
   const shownPending = createMemo(() => pending().map(asShown));

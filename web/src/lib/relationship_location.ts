@@ -25,7 +25,8 @@ export function nearestOf(at: PathStep[], here: PathStep[], label: string, alike
   return { name: `${name} (${alike})`, path: `${pathText(at)} (${alike})` };
 }
 
-export type NearestFinder = (thing: { kind: string; id: string }, label: string, alike?: string) => Nearest | undefined;
+// from is what the thing is read against in place of the page: the system a row is folded under.
+export type NearestFinder = (thing: { kind: string; id: string }, label: string, alike?: string, from?: { kind: string; id: string }) => Nearest | undefined;
 
 // nearestFinder reads where each related thing is against where the page's own is. It says
 // nothing until both reads have answered, so no location shows and then goes.
@@ -34,5 +35,5 @@ export function nearestFinder(view: FleetView | undefined, components: ReadonlyM
   const pathOfThing = (t: { kind: string; id: string }) =>
     t.kind === "system" ? systemPath(view, t.id) : componentPath(view, components.get(t.id), components.get(t.id)?.system_id);
   const here = pathOfThing(page);
-  return (thing, label, alike) => (thing.id ? nearestOf(pathOfThing(thing), here, label, alike) : undefined);
+  return (thing, label, alike, from) => (thing.id ? nearestOf(pathOfThing(thing), from ? pathOfThing(from) : here, label, alike) : undefined);
 }

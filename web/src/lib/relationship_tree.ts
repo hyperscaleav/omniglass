@@ -103,8 +103,9 @@ export function gridRows(s: GridSource): GridRow[] {
 // A row as the list shows it. label is what its name reads. where is its whole path, and
 // nearest what the list says of it under the name, when the page is somewhere else. health is undefined when
 // the reader may not read it, and "unknown" when nothing has observed the thing.
-// also is the other systems a component is in, beside the one where says.
-export type ShownRow = GridRow & { label: string; where: string; nearest?: Nearest; health?: string; also?: string[] };
+// also is the other systems a component is in, beside the one where says. inSystem is what a row
+// folded under a system says under its name, read against that system and not the page.
+export type ShownRow = GridRow & { label: string; where: string; nearest?: Nearest; health?: string; also?: string[]; inSystem?: (system: string) => Nearest | undefined };
 
 const byText = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const RANK: Record<GridState, number> = { pending: 0, unmatched: 1, linked: 2 };
@@ -153,6 +154,8 @@ export type TreeNode = {
   // For a child that is in other systems too, those systems by label, by the child's
   // row key. A shared component is one link, drawn under each system it is in.
   also: Record<string, string[]>;
+  // By child row, what it says under its name in this system.
+  under: Record<string, Nearest | undefined>;
   // What inside it needs a look, by name: what is pending, which is a row of its own at
   // the top, and what is folded here and not healthy.
   pending: string[];
@@ -172,7 +175,7 @@ export const childLineKey = (head: string, row: ShownRow): string => `${head}>${
 // comes last. What this page relies on is never folded: it is not one of its own.
 // systemsOf answers for one component by ID, from a read made once.
 export function relationshipTree(rows: ShownRow[], systemsOf: (componentId: string) => TreeSystem[]): TreeNode[] {
-  const node = (r: ShownRow): TreeNode => ({ key: r.key, label: r.label, where: r.where, nearest: r.nearest, row: r, children: [], also: {}, pending: [], unhealthy: [] });
+  const node = (r: ShownRow): TreeNode => ({ key: r.key, label: r.label, where: r.where, nearest: r.nearest, row: r, children: [], also: {}, under: {}, pending: [], unhealthy: [] });
   const nodes = orderShown(rows).map(node);
   // The row each system's components fold under: its link when it has one, else what
   // is pending for it. A system joined in two ways still has a row for each.
@@ -202,11 +205,12 @@ export function relationshipTree(rows: ShownRow[], systemsOf: (componentId: stri
       for (const at of headed.length > 0 ? headed : all) {
         let head = heads.get(at.id);
         if (!head) {
-          head = { key: `system:${at.id}`, label: at.label, where: at.where, nearest: at.nearest, children: [], also: {}, pending: [], unhealthy: [] };
+          head = { key: `system:${at.id}`, label: at.label, where: at.where, nearest: at.nearest, children: [], also: {}, under: {}, pending: [], unhealthy: [] };
           heads.set(at.id, head);
           systems.push(head);
         }
         head.children.push(r);
+        head.under[r.key] = r.inSystem?.(at.id);
         const others = all.filter((s) => s.id !== at.id).map((s) => s.label);
         if (others.length > 0) head.also[r.key] = others;
         if (TROUBLE.has(r.health ?? "")) head.unhealthy.push(r.label);

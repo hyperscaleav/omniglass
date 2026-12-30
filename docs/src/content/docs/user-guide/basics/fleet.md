@@ -628,7 +628,8 @@ here folded under it. Click the arrow to open it. A folded system says how many 
 them are. The arrow keys move through the list, and open and close a system.
 
 Under a name is the nearest location, only when the thing is somewhere else than this page. A platform has no
-location, so its rows each say where they are. **Record** is the ID a platform knows the thing by. A column shows
+location, so its rows each say where they are. A component folded under a system says it only when that is
+not where the system is. **Record** is the ID a platform knows the thing by. A column shows
 only when some row has something for it.
 
 **To find something**, type in the filter, as in Explore. You can narrow by status, kind, relationship, location or

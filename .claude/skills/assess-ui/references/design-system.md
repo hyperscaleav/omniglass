@@ -214,7 +214,8 @@ an operator page.
   keeps every one of them: nothing is readable by hovering only.
 - **Say where a thing is only when it is somewhere else (#4412).** In a list on a component's or system's page,
   the nearest location sits in small text under the name only when it differs from the page's, with the whole
-  path on the tip. A page with no location shows each row's. It cuts at the end, never to the last letters, and
+  path on the tip. A page with no location shows each row's. A row folded under a system is
+  held to the system's location in place of the page's. It cuts at the end, never to the last letters, and
   a list with any such line draws every row taller (`h-11`), so rows stay even.
 - **The word is pending (#4036).** It is what a link is until someone approves it, in the console, the API, the
   CLI and the docs. No other word for it.
