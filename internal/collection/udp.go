@@ -435,7 +435,13 @@ func (c *DatagramConn) Exchange(ctx context.Context, line string, reply *driver.
 	c.mu.Lock()
 	c.armed = ask
 	c.mu.Unlock()
+	sends := 0
 	defer func() {
+		// Each send may be answered, so one sent again leaves an answer owed
+		// whatever came back.
+		if sends > 1 {
+			c.owed.owe(timeout)
+		}
 		c.mu.Lock()
 		if c.armed == ask {
 			c.armed = nil
@@ -449,8 +455,12 @@ func (c *DatagramConn) Exchange(ctx context.Context, line string, reply *driver.
 		sent := time.Now()
 		if _, err := c.conn.WriteToUDP(payload, c.peerAddr()); err != nil {
 			// A retry that cannot be sent leaves the earlier sends unanswered.
+			if attempt > 1 {
+				c.owed.owe(timeout)
+			}
 			return DatagramAnswer{}, lostIf(attempt > 1, fmt.Errorf("collection: udp send %s: %w", c.cfg.Target, err))
 		}
+		sends++
 		t := time.NewTimer(share)
 		select {
 		case a := <-ask.answer:
@@ -513,18 +523,18 @@ func (c *DatagramConn) settle(line string, a lineAnswer, ans DatagramAnswer, tim
 	if a.refused {
 		refused = c.owed.refusal(line, a.line, false, timeout)
 	}
+	// An earlier send may have run with its reply lost, so a refusal of a
+	// later one proves nothing (#4253).
+	if a.refused && ans.Attempts > 1 && !AnswerLost(refused) {
+		refused = lostAnswer{refused}
+	}
 	if terr := c.cfg.Terminal.classify(a.line); terr != nil {
 		return DatagramAnswer{}, lostIf(AnswerLost(refused), terr)
 	}
 	if a.refused {
 		// The component's refusal is still its answer: its round trip
 		// comes back beside the refusal.
-		err := refused
-		if ans.Attempts > 1 && !AnswerLost(err) {
-			// An earlier send may have run with its reply lost (#4253).
-			err = lostAnswer{err}
-		}
-		return ans, err
+		return ans, refused
 	}
 	return ans, nil
 }

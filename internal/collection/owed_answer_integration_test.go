@@ -472,3 +472,69 @@ func TestACorrelatedRefusalIsNeverDoubted(t *testing.T) {
 		t.Fatalf("answer = %q, %v, want a certain refusal", got, err)
 	}
 }
+
+// A slow udp component is sent a poll again and answers both, inside the
+// timeout. The second answer is not the next command's (#4253).
+func TestASecondUDPAnswerDecidesNoCommand(t *testing.T) {
+	t.Parallel()
+	// 1.8, 2.5 and 3.2 s of a 5 s timeout.
+	for _, percent := range []time.Duration{36, 50, 64} {
+		delay := owedTimeout * percent / 100
+		t.Run(delay.String(), func(t *testing.T) {
+			t.Parallel()
+			conn := udpAt(t, func(line string, send func(string)) bool {
+				answer := "OK"
+				if line == "GET" {
+					answer = "-ERR no such thing"
+				}
+				time.AfterFunc(delay, func() { send(answer) })
+				return false
+			})
+			_, _ = conn.Exchange(t.Context(), "GET", ack, owedTimeout, 2)
+			for range 2 {
+				// A command is sent once.
+				got, err := conn.Exchange(t.Context(), "SET", ack, owedTimeout, 0)
+				if out := outcome(got.Line, err); out != "lost" && out != "OK" {
+					t.Fatalf("SET read %q (%v), want it left to the reading", out, err)
+				}
+			}
+		})
+	}
+}
+
+// The udp row of the rule: a line sent more than once may be answered more
+// than once, so one is owed whatever came back.
+func TestEveryCellOfAResentUDPLine(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ says, want string }{
+		"success":       {"OK", "OK"},
+		"refusal":       {"-ERR no", "lost"}, // an earlier send may have run
+		"terminal line": {"-ERR LOCKED", "lost terminal"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var says atomic.Int32
+			conn := udpAt(t, func(line string, send func(string)) bool {
+				switch {
+				case line == "PROBE":
+					send("-ERR next")
+				case says.Add(1) > 1: // the first datagram is lost
+					send(c.says)
+				}
+				return false
+			})
+			got, err := conn.Exchange(t.Context(), "SAY", ack, owedTimeout, 1)
+			if out := outcome(got.Line, err); out != c.want {
+				t.Fatalf("SAY read %q (%v), want %q", out, err, c.want)
+			}
+			var refused *collection.RefusedError
+			if errors.As(err, &refused) && refused.Earlier {
+				t.Fatalf("nothing was owed before SAY, yet its refusal is doubted: %v", err)
+			}
+			probe, err := conn.Exchange(t.Context(), "PROBE", ack, owedTimeout, 0)
+			if out := outcome(probe.Line, err); out != unsure {
+				t.Fatalf("PROBE read %q (%v), want %q", out, err, unsure)
+			}
+		})
+	}
+}

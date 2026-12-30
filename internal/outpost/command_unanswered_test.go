@@ -173,13 +173,14 @@ func TestAFailureOnARedeliveryIsUnanswered(t *testing.T) {
 // its reply lost, so a refusal of the second says nothing about it.
 func TestARefusedUDPResendIsUnanswered(t *testing.T) {
 	t.Parallel()
-	peer := newComponent(t, func(string) []string { return []string{"-ERR busy"} })
-	m := newDatagramManager(t, newCapture())
-	m.reconcile([]collection.TaskSpec{udpPollTask("p1", "ep-1", udpParams(peer.addr()))})
-	runner := &collection.Runner{}
-	d := collection.CommandDelivery{ID: 1, Transport: "udp", EndpointID: "ep-1", Line: "SET INPUT dp1", Retries: 2,
-		Reply: &driver.Reply{Prefix: "INPUT ", Error: &driver.Match{Prefix: "-ERR"}}}
 	for name, lostFirst := range map[string]bool{"a resend": true, "the first send": false} {
+		// A socket each: a line sent again leaves an answer owed on it.
+		peer := newComponent(t, func(string) []string { return []string{"-ERR busy"} })
+		m := newDatagramManager(t, newCapture())
+		m.reconcile([]collection.TaskSpec{udpPollTask("p1", "ep-1", udpParams(peer.addr()))})
+		runner := &collection.Runner{}
+		d := collection.CommandDelivery{ID: 1, Transport: "udp", EndpointID: "ep-1", Line: "SET INPUT dp1", Retries: 2,
+			Reply: &driver.Reply{Prefix: "INPUT ", Error: &driver.Match{Prefix: "-ERR"}}}
 		base := peer.requests.Load()
 		peer.set(func(string) []string { return []string{"-ERR busy"} }, func(n int32) bool { return lostFirst && n == base+1 })
 		reply, out, lost := executeDelivery(t.Context(), runner, d, m)

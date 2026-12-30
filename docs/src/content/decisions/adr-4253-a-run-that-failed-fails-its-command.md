@@ -31,13 +31,16 @@ refs: [4253, 2877, 1630]
   timeout, after any request that ends with none. A refusal that arrives meanwhile is still a refusal,
   but the command is left unanswered, with the component's words. Nothing is held, waited for or sent
   again, and what is owed ends only with time or a new connection. The outpost starts its fast reads
-  for an unanswered command as for one that ran. Holding the doubtful line and waiting for a second
+  for an unanswered command as for one that ran. A udp line sent more than once may be answered
+  more than once, so it leaves one owed whatever came back. Holding the doubtful line and waiting for a second
   one was built and dropped: each rule it needed (which line pays which debt, when to stop waiting,
   which silent request to forget) failed a command that ran. A fresh connection per timeout was not
   used: it costs the sign-in and the pushes a held session carries, and a udp endpoint with a fixed
   listen port gets the same address back.
-- **Late answer limits:** an answer more than twice the timeout late is taken for a later
-  request's, and a late success that reaches the next request is taken as its answer, as before. A
-  component that leaves a request unanswered more often than every two timeouts (a poll it ignores)
-  always has one owed, so on that connection no refusal is certain: a refused command whose value
-  already matches then settles ([#4253](https://github.com/hyperscaleav/omniglass/issues/4253)).
+- **Late answer limits:** a component that always answers later than the endpoint's timeout has
+  its answers slip by one for good, so a command that ran can read failed with its neighbour's
+  refusal: the timeout must be longer than the component takes. While refusals keep coming (one
+  refused poll every timeout is enough, and so is a poll it ignores), one lost answer keeps the doubt
+  open until the connection is replaced, and a refused command whose value already matches reads
+  done, as before this decision. A late success that reaches the next request is taken as its answer,
+  as before. Both limits are [#4463](https://github.com/hyperscaleav/omniglass/issues/4463).
