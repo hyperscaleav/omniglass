@@ -359,7 +359,8 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   System changes you have not saved yet are still waiting after a move. A move to another system can
   contradict one: you were removing that system, or had chosen another as primary. That change is
   dropped, and a line under **Move to...** names it (**Dropped by the move: removing Lab AV.**). The
-  line stays through further moves, until you make that change again.
+  line stays only while the form differs from it. Once the change is true again, whoever made it, the
+  line goes for good.
   The server's refusal (a cycle, a destination outside your scope, rights you don't hold, a full slot, a taken name at the
   destination) shows under the picker and leaves the panel open to try another destination. A move
   can rename an entity the platform named, since its name is unique within its placement; the page

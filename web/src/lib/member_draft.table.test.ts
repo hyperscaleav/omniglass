@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { draftMember, memberOutcome, noMemberDraft, planMembershipChanges, type Member, type MemberClick, type MemberDraft } from "./members";
+import { draftMember, stillDropped, memberOutcome, noMemberDraft, planMembershipChanges, type Member, type MemberClick, type MemberDraft } from "./members";
 
 // Every order of taking a system off, putting it back, making it primary and
 // taking an add back (#4397): what the form shows is what Save sends. These are
@@ -105,4 +105,19 @@ describe("what a component's systems field shows is what Save sends (#4397)", ()
     expect(out.gone.map((g) => g.system)).toEqual(gone);
   });
 
+});
+
+describe("a dropped change is said only while the form differs from it (#4397)", () => {
+  const shown = (primary: string, ...ids: string[]) => ({ primary, chips: ids.map((id) => ({ id })) });
+  it.each([
+    ["primary, another is primary", "primary", shown("a", "a", "b"), true],
+    ["primary, none is primary", "primary", shown("", "a", "b"), true],
+    ["primary, its system is gone", "primary", shown("a", "a"), true],
+    ["primary, it is primary", "primary", shown("b", "a", "b"), false],
+    ["removal, the system still shows", "removal", shown("a", "a", "b"), true],
+    ["removal, it shows as primary", "removal", shown("b", "b"), true],
+    ["removal, it no longer shows", "removal", shown("a", "a"), false],
+  ] as const)("%s", (_, change, now, said) => {
+    expect(stillDropped([{ change, system: "b" }], now).length).toBe(said ? 1 : 0);
+  });
 });

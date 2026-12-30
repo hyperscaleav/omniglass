@@ -98,6 +98,8 @@ async function mount(stored: Sys[]) {
   await within(form).findByRole("combobox", { name: "Also serves..." });
   // Someone else takes the component out of a system.
   const takenOut = (s: Sys) => { held = held.filter((h) => h !== s); if (primary === s) primary = undefined; promoteSole(); };
+  // Someone else gives the role to another system.
+  const madePrimary = (s: Sys) => { if (!held.includes(s)) held = [...held, s]; primary = s; };
   const gone = () => within(form).queryByTestId("systems-gone")?.textContent ?? "";
   const primarySelect = () => within(form).getByRole("combobox", { name: "Primary system" }) as HTMLSelectElement;
   const chips = () => within(form).queryAllByRole("button", { name: /^Remove / }).map((b) => (b.closest(".badge") as HTMLElement).textContent!.trim());
@@ -106,7 +108,7 @@ async function mount(stored: Sys[]) {
   const main = (s: Sys) => fireEvent.change(primarySelect(), { target: { value: id(s) } });
   const move = async (to: Sys | "room") => {
     fireEvent.click(within(form).getByRole("button", { name: "Move to..." }));
-    if (to !== "room") fireEvent.click(within(form).getByRole("radio", { name: "Another system" }));
+    fireEvent.click(within(form).getByRole("radio", { name: to === "room" ? "Another location" : "Another system" }));
     await pickInPicker(within(form).getByRole("combobox", { name: "Destination" }), to === "room" ? "Room 9" : names[to]);
     fireEvent.click(within(form).getByRole("button", { name: "Move" }));
     await server.settle();
@@ -119,7 +121,7 @@ async function mount(stored: Sys[]) {
     return writes;
   };
   const note = () => within(form).queryByTestId("move-dropped")?.textContent ?? "";
-  return { slot, chips, press, also, main, move, save, note, gone, takenOut, refuse, settle: () => server.settle(), held: () => [...held].sort(), primary: () => primary };
+  return { slot, chips, press, also, main, move, save, note, gone, takenOut, madePrimary, refuse, settle: () => server.settle(), held: () => [...held].sort(), primary: () => primary };
 }
 
 describe("a system taken off and put back (#4397)", () => {
@@ -288,6 +290,85 @@ describe("what a move dropped stays said (#4397)", () => {
     await f.move("beta");
     expect(f.note()).toContain("removing Beta");
     f.press("beta");
+    expect(f.note()).toBe("");
+  });
+});
+
+// A line is shown only while what the form shows still differs from what was
+// dropped, and once it stops differing it is gone for good (#4397). One test per
+// cell: the change dropped, by how it stops differing.
+describe("a dropped line, by how what it names comes to be", () => {
+  const droppedPrimary = async () => {
+    const f = await mount(["alpha", "beta"]);
+    await f.also("gamma");
+    f.main("gamma");
+    await f.move("beta");
+    expect(f.note()).toBe("Dropped by the move: making Gamma primary.");
+    return f;
+  };
+  const droppedRemoval = async () => {
+    const f = await mount(["alpha", "beta", "delta"]);
+    f.press("beta");
+    await f.move("beta");
+    expect(f.note()).toBe("Dropped by the move: removing Beta.");
+    return f;
+  };
+
+  it("primary, chosen again: gone, and stays gone after another choice", async () => {
+    const f = await droppedPrimary();
+    f.main("gamma");
+    expect(f.note()).toBe("");
+    f.main("beta");
+    expect(f.note()).toBe("");
+  });
+
+  it("primary, by a later move: gone, and stays gone after moving on", async () => {
+    const f = await droppedPrimary();
+    await f.move("gamma");
+    expect(f.note()).toBe("");
+    await f.move("delta");
+    expect(f.note()).toBe("");
+  });
+
+  it("primary, by someone else: gone once the form reads it", async () => {
+    const f = await droppedPrimary();
+    f.madePrimary("alpha");
+    await f.move("room");
+    expect(f.note()).toBe("Dropped by the move: making Gamma primary.");
+    f.madePrimary("gamma");
+    await f.move("room");
+    expect(f.note()).toBe("");
+  });
+
+  it("primary, handed over by default: gone, and stays gone once taken back", async () => {
+    const f = await droppedPrimary();
+    f.press("beta");
+    expect(f.chips()).toEqual(["Gammaprimarynew"]);
+    expect(f.note()).toBe("");
+    await f.also("beta");
+    expect(f.note()).toBe("");
+  });
+
+  it("removal, made again: gone, and stays gone once taken back", async () => {
+    const f = await droppedRemoval();
+    f.press("beta");
+    expect(f.note()).toBe("");
+    await f.also("beta");
+    expect(f.note()).toBe("");
+  });
+
+  it("removal, by a later move: gone, and stays gone after moving back", async () => {
+    const f = await droppedRemoval();
+    await f.move("gamma");
+    expect(f.note()).toBe("");
+    await f.move("beta");
+    expect(f.note()).toBe("");
+  });
+
+  it("removal, by someone else: gone once the form reads it", async () => {
+    const f = await droppedRemoval();
+    f.takenOut("beta");
+    await f.move("room");
     expect(f.note()).toBe("");
   });
 });

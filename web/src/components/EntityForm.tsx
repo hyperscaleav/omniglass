@@ -27,7 +27,7 @@ import { entityLabel } from "../lib/entities";
 import { listSystems, systemsQuery, updateSystem, renameSystem, checkSystemRename, type NameCheck } from "../lib/systems";
 import { fleetViewQuery } from "../lib/fleet";
 import { SYSTEM_SLOTS_PREFIX } from "../lib/system_slots";
-import { MEMBERSHIP_KEYS, applyMembershipSteps, bindableSystemNodes, componentSystems, componentSystemsQuery, memberOutcome, planMembershipChanges, draftMember, draftAfterMove, type Dropped, type MemberClick, type MemberDraft, type MembershipStep } from "../lib/members";
+import { MEMBERSHIP_KEYS, applyMembershipSteps, bindableSystemNodes, componentSystems, componentSystemsQuery, memberOutcome, stillDropped, planMembershipChanges, draftMember, draftAfterMove, type Dropped, type MemberClick, type MemberDraft, type MembershipStep } from "../lib/members";
 import { listLocations, locationsQuery, updateLocation, moveLocation, renameLocation, checkLocationRename } from "../lib/locations";
 import { listComponents, componentsQuery, updateComponent, renameComponent, resetComponentName, checkComponentRename } from "../lib/components";
 import { standardsQuery } from "../lib/standards";
@@ -273,10 +273,6 @@ export default function EntityForm(props: {
     unsure.amend((m) => ("list" in m ? clicked<{ id: string }, { id: string }>({ id }, wants, (a, b) => a.id === b.id)(m) : m));
   const clickMember = (c: MemberClick) => {
     clickSystem(c.system, c.click === "add" || c.click === "primary");
-    // A change made again is no longer a dropped one. Its note goes here, not by
-    // what still waits, which a stored write clears.
-    const again = c.click === "primary" ? "primary" : c.click === "remove" ? "removal" : undefined;
-    if (again) setDropped((had) => had.filter((d) => d.change !== again || d.system !== c.system));
     putDraft(draftMember(memberDraft(), c, new Set(memberList().flatMap((m) => m.system_id ?? []))));
   };
   const droppedWords = (d: Dropped) => {
@@ -284,11 +280,18 @@ export default function EntityForm(props: {
     const name = hit ? entityLabel(hit) : d.system;
     return `Dropped by the move: ${d.change === "removal" ? `removing ${name}` : `making ${name} primary`}.`;
   };
-  // A move's notes, less a removal the component's systems no longer call for.
-  const notes = createMemo(() => dropped().filter((d) => d.change === "primary" || memberList().some((m) => m.system_id === d.system)));
   // A later move adds to what an earlier one dropped; it does not replace it.
   const addDropped = (more: Dropped[]) =>
     setDropped((had) => [...had.filter((d) => !more.some((m) => m.change === d.change && m.system === d.system)), ...more]);
+  // A move's line lasts while the form differs from what was dropped (#4397).
+  createEffect(
+    () => (memberships.data ? { had: dropped(), shown: memberOutcome(memberList(), memberDraft()) } : undefined),
+    (now) => {
+      if (!now) return;
+      const left = stillDropped(now.had, now.shown);
+      if (left.length !== now.had.length) setDropped(left);
+    },
+  );
   // A choice about a system the component is no longer in (#4397).
   const gone = createMemo(() => (memberships.data ? memberOutcome(memberList(), memberDraft()).gone : []));
   const goneWords = (d: Dropped) => {
@@ -715,9 +718,9 @@ export default function EntityForm(props: {
                     addDropped(gone);
                   }}
                 />
-                <Show when={notes().length > 0}>
+                <Show when={dropped().length > 0}>
                   <div role="status" data-testid="move-dropped" class="text-xs text-warning">
-                    <For each={notes()}>{(d) => <p>{droppedWords(d)}</p>}</For>
+                    <For each={dropped()}>{(d) => <p>{droppedWords(d)}</p>}</For>
                   </div>
                 </Show>
               </Show>

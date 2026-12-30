@@ -197,6 +197,13 @@ export function memberOutcome(current: Member[], d: MemberDraft) {
 // A change that could not be kept.
 export type Dropped = { change: "primary" | "removal"; system: string };
 
+// stillDropped keeps the dropped changes the form still differs from: a primary
+// while another system (or none) is shown as primary, a removal while the system
+// still shows. A line that stops differing is forgotten by the caller, for good.
+export function stillDropped(dropped: Dropped[], shown: { chips: { id: string }[]; primary: string }): Dropped[] {
+  return dropped.filter((d) => (d.change === "primary" ? shown.primary !== d.system : shown.chips.some((c) => c.id === d.system)));
+}
+
 // draftAfterMove is what is left of the draft once a move has put the component
 // into `to`, made it primary, and left the systems in `left`; `from` was the
 // primary before it. A change the move did is done. A removal of the system

@@ -21,6 +21,10 @@ const comp = uuidFor("el-comp");
 const actions = ["create", "update", "delete"];
 const member = (system_id: string, primary: boolean) => ({ component: "mic", component_id: comp, component_health: "healthy", primary, system: system_id, system_id, system_count: 2 });
 
+const SEVERITIES = [
+  { id: uuidFor("el-sev-i"), name: "info", label: "Info", rank: 1, color: "info", health_effect: "none" },
+  { id: uuidFor("el-sev-w"), name: "warning", label: "Warning", rank: 2, color: "warning", health_effect: "degraded" },
+];
 const routes: Table = {
   "/auth/me": owner,
   "/components": { components: [{ id: comp, name: "mic", label: "Mic", product: "generic-device", location_id: room, system_id: sys, actions }] },
@@ -174,12 +178,14 @@ describe("a page opened from an edit link (#4377)", () => {
     ["location", "Service hours", "work-hours"],
     ["system", "Service hours", "work-hours"],
     ["component", "Outpost", "edge-a"],
+    ["component", "Alarm severity", "warning"],
   ] as const) {
     it(`${kind}: a picked ${menu} still asks`, async () => {
       const server = serve({
         ...routes,
         "/outposts": { outposts: [{ id: uuidFor("el-op"), name: "edge-a", label: "Edge A" }] },
         "/schedules": { schedules: [{ id: uuidFor("el-sc"), name: "work-hours", label: "Work hours" }] },
+        "/severity-levels": { severity_levels: SEVERITIES },
       });
       window.history.pushState({}, "", "/x?edit=1");
       render(() => (
@@ -197,6 +203,30 @@ describe("a page opened from an edit link (#4377)", () => {
       fireEvent.change(select, { target: { value: was } });
       expect(anyUnsaved()).toBe(false);
     });
+  }
+
+  // Every other menu the page draws, with each of its lists held back in turn.
+  for (const kind of Object.keys(lists) as ConfigureKind[]) {
+    for (const list of ["/severity-levels", "/outposts", "/schedules", "/tags", "/endpoints"]) {
+      it(`${kind}: every menu passed over while ${list} loads asks nothing`, async () => {
+        const full: Table = { ...routes, "/severity-levels": { severity_levels: SEVERITIES } };
+        let release = () => {};
+        const gate = new Promise<void>((r) => (release = r));
+        const server = serve({ ...full, [list]: async () => (await gate, full[list]) });
+        window.history.pushState({}, "", "/x?edit=1");
+        render(() => (
+          <BladesContext value={createBladeController()}>
+            <SignedIn><ConfigureFace kind={kind} id={id[kind]} /></SignedIn>
+          </BladesContext>
+        ));
+        await editing();
+        await restAnswered(server);
+        passOver();
+        release();
+        await server.settle();
+        expect(anyUnsaved()).toBe(false);
+      });
+    }
   }
 
   it("component: a removed system still asks", async () => {
