@@ -1,0 +1,35 @@
+title: A calc rule preview keeps each component's own setting
+description: One meeting room touch panel has its own expression for a calc rule. Change the rule and preview it, and that panel keeps its own value, the same as after you save.
+setup:
+  - post: /metric-types
+    body: { name: screen-score, data_type: float, label: Screen score }
+  - post: /calc-rules
+    body: { name: screen-score, inputs: [{ alias: t, key: tcp-connect-time }], reduce: { expr: "max(t) * 0.0 + 10.0" }, output_key: screen-score }
+  - post: /calc-rules/local/screen-score/bindings
+    body: { component: hq-mr86-1-touch-control-1 }
+  - post: /calc-rules/local/screen-score/bindings
+    body: { component: hq-mr75-1-touch-control-1, reduce: { expr: "max(t) * 0.0 + 90.0" } }
+ready:
+  goto: /calc-rules?open=screen-score
+  wait: { selector: 'section[aria-label="State"] li:has-text("90")', timeout: 120000 }
+steps:
+  - goto: /calc-rules?open=screen-score
+    caption: This rule gives two touch panels a score of 10. One has its own setting, 90.
+    hold: 1500
+  - cli:
+      run: |-
+        omniglass calc-rule preview --name screen-score --reduce '{"expr":"max(t) * 0.0 + 20.0"}' | grep -E '"(owner|value)"'
+      shows: "90"
+    caption: Preview a change to 20. The panel with its own setting stays at 90.
+    poster: true
+    hold: 3000
+  - cli:
+      run: |-
+        omniglass calc-rule update screen-score --reduce '{"expr":"max(t) * 0.0 + 20.0"}' | grep expr
+      shows: "20.0"
+    caption: Now save the change.
+  - goto: /calc-rules?open=screen-score
+    caption: The rule is saved.
+  - wait: { selector: 'section[aria-label="State"] li:has-text("20")', timeout: 60000 }
+    caption: It matches the preview, 20 on one and 90 on the other.
+    hold: 3000
