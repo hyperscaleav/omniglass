@@ -1,0 +1,28 @@
+title: A card no longer claims there is no outpost
+description: A person who may not read outposts opens a component that an outpost collects.
+setup:
+  - post: /outposts
+    body: { name: lobby-outpost }
+  - post: /components
+    body: { name: lobby-sign, label: Lobby sign, product: generic-device, location: hq }
+  - post: /endpoints
+    body: { transport: icmp, component: lobby-sign, outpost: lobby-outpost, params: { target: 127.0.0.1 } }
+steps:
+  - goto: /
+    caption: The console, signed in as the owner. The owner sees everything.
+  - click: { role: button, name: Sign out }
+    caption: Sign out, to look again as someone who sees only one site.
+  - type: { target: '#login-username', text: viewer-hq }
+    caption: This person may read the headquarters, and nothing else.
+  - type: { target: '#login-password', text: dev }
+    caption: Sign in.
+  - click: { role: button, name: Sign in, exact: true }
+    caption: They may not read the list of outposts.
+  - wait: { text: 'Welcome, viewer-hq' }
+    caption: Now open a component that an outpost collects.
+  - goto: /components/lobby-sign
+    caption: Its ping is set to lobby-outpost, which has not sent a sample yet.
+  - wait: { selector: '[data-testid="collection-icmp"]:has-text("no sample yet")' }
+    caption: It says no sample yet. Before, it said no outpost was collecting it.
+    poster: true
+    hold: 2500
