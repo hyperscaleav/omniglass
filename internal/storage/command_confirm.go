@@ -198,7 +198,6 @@ func (p *PG) confirmCommands(ctx context.Context, q txQuerier, readings []comman
 		if i < 0 {
 			continue
 		}
-		r := readings[i]
 		if c.gate.through() && !c.metric {
 			instance, _ := observerSeries(c.series)
 			seen, err := throughSeen(ctx, q, &CommandType{TargetPropertyType: c.key}, c.ownerKind, c.arc, instance, c.gate.Through, c.id)
@@ -211,12 +210,12 @@ func (p *PG) confirmCommands(ctx context.Context, q txQuerier, readings []comman
 		}
 		// The row lock orders this against the report: whichever comes second
 		// sees the other's stamp.
-		at := r.at
-		if at.IsZero() || at.After(now) {
-			at = now
+		at, err := p.confirmedTime(ctx, q, c, readings[i], now)
+		if err != nil {
+			return err
 		}
 		var ran bool
-		err := q.QueryRow(ctx, `update command set confirmed_at = $2 where id = $1 and status = 'issued' returning executed_at is not null`, c.id, at).Scan(&ran)
+		err = q.QueryRow(ctx, `update command set confirmed_at = $2 where id = $1 and status = 'issued' returning executed_at is not null`, c.id, at).Scan(&ran)
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
 		}
@@ -233,8 +232,33 @@ func (p *PG) confirmCommands(ctx context.Context, q txQuerier, readings []comman
 	return nil
 }
 
-// confirmedOutcome is a command settled by a reading of its intended value
-// taken at.
+// confirmedTime is the time a command shows for the value that confirmed it:
+// the stored row's by observedAsOf's rule (#4242), or the reading's own when a
+// later one in its batch already replaced it.
+func (p *PG) confirmedTime(ctx context.Context, q querier, c openCommand, r commandReading, now time.Time) (time.Time, error) {
+	ct := &CommandType{TargetPropertyType: c.key}
+	if c.metric {
+		ct = &CommandType{TargetMetricType: c.key}
+	}
+	intended := &CurrentValue{Value: c.intended, TS: c.issued}
+	stored, err := p.judgedObservation(ctx, q, ct, c.ownerKind, c.arc, c.series, intended, &observationReads{on: map[string]*CurrentValue{}})
+	if err != nil {
+		return time.Time{}, err
+	}
+	if stored == nil || !sameValue(stored.Value, c.intended) {
+		if r.at.IsZero() || r.at.After(now) {
+			return now, nil
+		}
+		return r.at, nil
+	}
+	if stored, err = observedAsOf(ctx, q, ct, c.ownerKind, c.arc, c.id, c.issued, now, stored); err != nil {
+		return time.Time{}, err
+	}
+	return stored.TS, nil
+}
+
+// confirmedOutcome is a command settled by a reading of its intended value,
+// shown at at (confirmedTime).
 func confirmedOutcome(intended json.RawMessage, at time.Time) settlementOutcome {
 	return settlementOutcome{status: "settled", by: SettledByObservation, observed: &CurrentValue{Value: intended, TS: at},
 		reason: fmt.Sprintf("observed %s, the intended value", valueText(intended))}

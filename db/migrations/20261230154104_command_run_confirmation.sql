@@ -7,8 +7,9 @@
 -- out was taken before the run. It is empty when the report cannot say the
 -- command ran, so only a reading that arrives after the report counts, and
 -- null for a command with no report, or one an outpost that sends no ids ran.
--- confirmed_at is when the reading that confirmed the command was taken, for
--- one that arrived before the report did: the report settles the command on it.
+-- confirmed_at is the time a command shows for the value that confirmed it. A
+-- reading that arrives before the report sets it, and the report settles the
+-- command on it.
 ALTER TABLE public.command ADD COLUMN IF NOT EXISTS run_listed_by text;
 ALTER TABLE public.command ADD COLUMN IF NOT EXISTS confirmed_at timestamp with time zone;
 

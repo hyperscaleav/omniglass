@@ -277,7 +277,10 @@ func TestALateOrRepeatedReportChangesNothing(t *testing.T) {
 				id := r.send(t)
 				r.closeWindow(t, id)
 				r.report(t, id, "ran", listed)
-				if got, reason, _ := commandEnd(t, r.conn, id); got != "timed-out" || !strings.Contains(reason, "only after its") {
+				r.sweep(t)
+				// A table row says first that no read confirmed it.
+				why := map[string]string{"table row": "not confirmed by a complete read", "polled value": "only after its"}[kind]
+				if got, reason, _ := commandEnd(t, r.conn, id); got != "timed-out" || !strings.Contains(reason, why) {
 					t.Fatalf("new outpost %v: a report after the window: %s (%s), want timed-out saying so", listed, got, reason)
 				}
 

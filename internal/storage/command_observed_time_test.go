@@ -163,6 +163,13 @@ func (r *settleRig) age(t *testing.T) {
 	mustExec(t, r.conn, `update property_observed set observed_at = observed_at - interval '1 hour'`)
 }
 
+// reportRun stamps command id as run now, so a reading that lands from here on
+// may settle it.
+func (r *settleRig) reportRun(t *testing.T, id int64) {
+	t.Helper()
+	mustExec(t, r.conn, `update command set executed_at = now() where id = $1`, id)
+}
+
 // expire moves command id back past its settle window.
 func (r *settleRig) expire(t *testing.T, id int64) {
 	t.Helper()
@@ -195,6 +202,7 @@ func TestAnUnchangedValueWithNoTableKeepsItsTime(t *testing.T) {
 			r.push(t, "rx-1", "hdmi1")
 			r.age(t)
 			id := r.issueOwnerLevel(t, tc.ask)
+			r.reportRun(t, id)
 			r.push(t, "rx-1", "hdmi1")
 			r.expire(t, id)
 			row, _ := r.times(t, "rx-1")
@@ -212,6 +220,7 @@ func TestAnUnchangedEndpointValueKeepsItsTime(t *testing.T) {
 	r.poll(t, "hdmi1")
 	r.age(t)
 	id := r.issueQueued(t, "hdmi1")
+	r.reportRun(t, id)
 	r.poll(t, "hdmi1")
 	r.expire(t, id)
 	row, _ := r.times(t, "")
@@ -252,6 +261,7 @@ func TestAnUnchangedManagedValueKeepsItsTime(t *testing.T) {
 	r.exec(t, `update property_observed set observed_at = observed_at - interval '1 hour'`)
 	cmd := r.mustIssue(t, "set-device-mute", `"true"`, "")
 	r.pull(t, "outpost-a")
+	r.exec(t, `update command set executed_at = now() where id = $1`, cmd.ID)
 	mute()
 	r.exec(t, `update command set ts = ts - interval '1 minute' where id = $1`, cmd.ID)
 	r.exec(t, `update property set ts = ts - interval '1 minute' where command_id = $1`, cmd.ID)
@@ -383,11 +393,17 @@ func TestAChangeFromAFastOutpostClockIsNotShownAfterTheSettle(t *testing.T) {
 
 // A plain value has no arrival the server recorded, so with a read since issue
 // or without one it keeps the old time, never later than the command's issue.
+// With no read since, the old value settles nothing, however new its clock
+// makes it look (#4335).
 func TestAPlainValueFromAFastOutpostClockKeepsTheOldTime(t *testing.T) {
 	t.Parallel()
 	for _, d := range aheadBy {
 		for _, since := range []bool{false, true} {
-			for ask, status := range map[string]string{"hdmi1": "settled", "hdmi3": "failed"} {
+			agrees := "timed-out"
+			if since {
+				agrees = "settled"
+			}
+			for ask, status := range map[string]string{"hdmi1": agrees, "hdmi3": "failed"} {
 				t.Run(fmt.Sprintf("%s/read-since=%v/%s", d, since, status), func(t *testing.T) {
 					t.Parallel()
 					r := newSettleRig(t, "")
@@ -397,8 +413,9 @@ func TestAPlainValueFromAFastOutpostClockKeepsTheOldTime(t *testing.T) {
 					mustExec(t, r.conn, `update property set ts = ts + $1::interval where provenance = 'observed'`, move)
 					mustExec(t, r.conn, `update property_observed set observed_at = observed_at + $1::interval`, move)
 					id := r.issueOwnerLevel(t, ask)
+					r.reportRun(t, id)
 					if since {
-						mustExec(t, r.conn, `update property_observed set observed_at = observed_at + interval '20 seconds'`)
+						r.push(t, "rx-1", "hdmi1")
 					}
 					var issued time.Time
 					if err := r.conn.QueryRow(r.ctx, `select ts from command where id = $1`, id).Scan(&issued); err != nil {
@@ -406,9 +423,9 @@ func TestAPlainValueFromAFastOutpostClockKeepsTheOldTime(t *testing.T) {
 					}
 					r.expire(t, id)
 					row, _ := r.times(t, "rx-1")
-					// Only a row that looks newer than the command settles it at
-					// issue; any other is judged once expire has aged it a minute.
-					if status == "failed" || d < time.Minute {
+					// The read settles it as it lands; any other is judged once
+					// expire has aged it a minute.
+					if status != "settled" {
 						issued = issued.Add(-time.Minute)
 					}
 
@@ -449,8 +466,8 @@ func TestTheTimeComesFromTheEndpointThatSaidTheValue(t *testing.T) {
 	wantObserved(t, status, "failed", at, before)
 }
 
-// A command type with no settle delay waits out its window instead of a table
-// read, and an unchanged table value it ends on was still read again since.
+// A command type with no settle delay settles on any read after its run, and an
+// unchanged table value it settles on was still read again since.
 func TestAnUnchangedTableValueWithNoSettleDelayShowsTheTimeOfTheLaterRead(t *testing.T) {
 	t.Parallel()
 	r := newGateRig(t)
@@ -458,11 +475,11 @@ func TestAnUnchangedTableValueWithNoSettleDelayShowsTheTimeOfTheLaterRead(t *tes
 	r.confirm(t, "2", before)
 	r.observe(t, "2", "on", before)
 	r.exec(t, `update command_type set settle_after_seconds = null where name = 'set-outlet'`)
-	id, issued := r.issue(t, "set-outlet", `{"outlet": 2, "state": "on"}`, 100*time.Second)
+	id, _ := r.issue(t, "set-outlet", `{"outlet": 2, "state": "on"}`, 60*time.Second)
 	r.exec(t, `update command set dispatched_at = executed_at where id = $1`, id)
-	at2 := issued.Add(30 * time.Second)
-	read(t, r, "2", at2)
+	taken := time.Now().Add(-5 * time.Second).Truncate(time.Microsecond)
+	r.walk(t, "2", "on", taken)
 
 	status, at := observedAt(t, r.gw, r.dsn, id)
-	wantObserved(t, status, "settled", at, at2.Add(-time.Second))
+	wantObserved(t, status, "settled", at, taken)
 }

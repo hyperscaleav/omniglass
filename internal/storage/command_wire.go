@@ -766,7 +766,11 @@ func (p *PG) recordExecution(ctx context.Context, outpost string, commandID int6
 			// Nothing in the report decides it, so a reading does: one that
 			// listed the command and came first (#4335), or, from an outpost
 			// that sends no ids, what is observed already (#4348).
-			return p.settleOnReport(ctx, sp, commandID, ownerKind, arc, commandType, confirmed != nil && insideWindow(issued, window, now), confirmed, now)
+			// Past the window no reading can, and the sweep ends it.
+			if !insideWindow(issued, window, now) {
+				return nil
+			}
+			return p.settleOnReport(ctx, sp, commandID, ownerKind, arc, commandType, confirmed, now)
 		}
 		o.reason = mask(o.reason)
 		return recordOutcome(ctx, sp, commandID, *o, now)
@@ -799,17 +803,17 @@ func (p *PG) recordExecution(ctx context.Context, outpost string, commandID int6
 // settleOnReport judges a command its report leaves to a reading, now that it
 // is known to have run: settled on the reading that confirmed it before the
 // report arrived, else judged on what is observed.
-func (p *PG) settleOnReport(ctx context.Context, q txQuerier, commandID int64, ownerKind, arc, commandType string, confirmed bool, at *time.Time, now time.Time) error {
+func (p *PG) settleOnReport(ctx context.Context, q txQuerier, commandID int64, ownerKind, arc, commandType string, confirmed *time.Time, now time.Time) error {
 	ct, err := scanCommandType(q.QueryRow(ctx, `select `+commandTypeCols+` from command_type where id = (select command_type_id from command where id = $1)`, commandID))
 	if err != nil {
 		return fmt.Errorf("storage: command type %s: %w", commandType, err)
 	}
-	if confirmed {
+	if confirmed != nil {
 		intended, err := p.commandIntendedValue(ctx, q, ct, commandID)
 		if err != nil || intended == nil {
 			return err
 		}
-		return recordOutcome(ctx, q, commandID, confirmedOutcome(intended.Value, *at), now)
+		return recordOutcome(ctx, q, commandID, confirmedOutcome(intended.Value, *confirmed), now)
 	}
 	pending, err := p.pendingCommands(ctx, q, `select c.id, `+commandSeriesSQL+` from command c where c.id = $1 and c.status = 'issued'`, commandID)
 	if err != nil {

@@ -292,9 +292,18 @@ func (p *PG) commandVerdict(ctx context.Context, q querier, ct *CommandType, own
 			return "", "", err
 		}
 	}
-	// A report that came too late is the reason, before what a gate missed.
-	late := why != "" && ran != nil && !insideWindow(issued, ct.SettleWindowSeconds, *ran)
-	if verdict == SettlementSettled || late {
+	// Which came first, the command or the value, is the server's to say, by the
+	// order it stored them: an outpost's clock may be wrong either way.
+	if gate.empty() && ct.TargetPropertyType != "" && observed != nil && sameValue(observed.Value, intended.Value) && insideWindow(issued, ct.SettleWindowSeconds, now) {
+		since, err := landedSince(ctx, q, ct, ownerKind, arc, pc.id, observed)
+		if err != nil {
+			return "", "", err
+		}
+		if verdict = SettlementPending; since {
+			verdict = SettlementSettled
+		}
+	}
+	if verdict == SettlementSettled {
 		verdict, why = provenVerdict(issued, ran, listed, ct.SettleWindowSeconds, now)
 	}
 	return verdict, why, nil
