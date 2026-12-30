@@ -454,34 +454,51 @@ it("draws an empty value as a value, beside the gaps and the shared slice", asyn
   expect(slices(share)).toHaveLength(3);
 });
 
-const quietWatch = () =>
-  new Response(new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode('event: mark\ndata: {"cursor":"boot.1"}\n\n')) }), { status: 200, headers: { "content-type": "text/event-stream" } });
+// openWatch is a stream that says where it stands and then what the test sends.
+function openWatch() {
+  let out: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const say = (event: string, data: unknown) => out!.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+  const open = () =>
+    new Response(new ReadableStream<Uint8Array>({ start: (c) => { out = c; say("mark", { cursor: "boot.1" }); } }), { status: 200, headers: { "content-type": "text/event-stream" } });
+  return { open, say };
+}
 
 // #4433: the value is checked again and is the same, so nothing is stored and
-// its component:<id> topic is not named. Ten minutes on, the server holds a
-// check five seconds old; the row must not read ten minutes.
-it("does not show an old age for a value that is still checked", async () => {
+// its component:<id> topic is not named. The stream says it was checked, the
+// row reads its time again, and when the checks stop the age grows.
+it("keeps the age fresh while a value is checked, and lets it grow when the checks stop", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
-    let clock = 0;
+    let checkedAt = -5;
     const checked = (url: string) =>
       url.includes("/properties") && !url.includes("/property-types")
-        ? { properties: [{ property_type_name: "input", property_type_id: "p", data_type: "string", label: "Input", value: "usbc", observed_at: at(clock - 5), is_set: false, from_contract: true, required: false }] }
+        ? { properties: [{ property_type_name: "input", property_type_id: "p", data_type: "string", label: "Input", value: "usbc", observed_at: at(checkedAt), is_set: false, from_contract: true, required: false }] }
         : facts(url);
     const s = widgetServer(history, checked);
-    // The topic stream opens, says where it stands, and names nothing: a server
-    // with no change to report. (A stream that says nothing at all is taken for
-    // a broken one, and the page reads again on a slow timer.)
+    const watch = openWatch();
+    const asked: string[] = [];
     const fetched = globalThis.fetch;
-    vi.stubGlobal("fetch", (req: Request) => (req.url.includes("/views:watch") ? Promise.resolve(quietWatch()) : fetched(req)));
+    vi.stubGlobal("fetch", (req: Request) => {
+      if (!req.url.includes("/views:watch")) return fetched(req);
+      asked.push(new URL(req.url).searchParams.get("observed") ?? "");
+      return Promise.resolve(watch.open());
+    });
     const r = render(() => <PropertyTimeline binding={{ ...binding, refs: ["amp"] }} options={{}} hub={s.hub} />);
     const row = () => r.getAllByTestId("property-row")[0].textContent;
     await vi.waitFor(() => expect(row()).toContain("seen 5s ago"));
     // A stream that has just opened reads once more; let that pass first.
     await vi.advanceTimersByTimeAsync(5_000);
-    clock = 600;
+    const topics = asked.at(-1)!.split(",").filter(Boolean);
+    expect(topics.length).toBeGreaterThan(0);
+
+    checkedAt = 595;
     await vi.advanceTimersByTimeAsync(600_000);
-    expect(row()).not.toContain("seen 10m ago");
+    for (const topic of topics) watch.say("observed", { topic, kind: "component", id: topic.split(":")[1] });
+    await vi.waitFor(() => expect(row()).toMatch(/seen \d+s ago/));
+
+    // Nothing checks it now: the age counts from the last check.
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(row()).toContain("seen 10m ago");
   } finally {
     vi.useRealTimers();
   }

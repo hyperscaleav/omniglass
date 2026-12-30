@@ -441,6 +441,7 @@ type viewResetEvent struct {
 type watchViewsInput struct {
 	Bindings        string `query:"bindings" maxLength:"32768" doc:"The bindings followed, as a JSON array: each the body of a /views:run binding plus its cursor (the result's cursor it resumes after; unset follows from now). Give bindings, topics, or both"`
 	Topics          string `query:"topics" maxLength:"8192" doc:"The entities whose changes the stream names, comma separated, each kind:ref (a component or a system by name, uuid or dotted address, or an outpost by name; at most 32). A changed event says one moved: refetch its route. Give bindings, topics, or both"`
+	Observed        string `query:"observed" maxLength:"8192" doc:"Which of the component and system topics the stream also says were checked again, comma separated, spelled as in topics. An observed event means a value was read again, changed or not: refetch what shows its age"`
 	TopicsCursor    string `query:"topics_cursor" maxLength:"64" doc:"The position the topics resume after: the last event id the client received. Unset, Last-Event-ID; unset too, the topics follow from now"`
 	DurationSeconds int    `query:"duration_seconds" minimum:"1" maximum:"900" doc:"Ends the stream after this many seconds, for a script or the CLI reading a bounded tail. Unset, or past it, the stream ends at its 900 second lifetime, and the client reconnects from its position"`
 	LastEventID     string `header:"Last-Event-ID" maxLength:"64" doc:"The last event id the client received, sent by an EventSource on reconnect: every binding resumes from it or its own cursor, whichever is later, and the topics from it"`
@@ -700,6 +701,10 @@ func registerViewRunRoutes(api huma.API, a *authenticator, gw storage.Gateway, l
 		if err != nil {
 			return nil, huma.Error422UnprocessableEntity(err.Error(), &huma.ErrorDetail{Message: err.Error(), Location: "query.topics"})
 		}
+		observed, err := parseObserved(in.Observed, topics)
+		if err != nil {
+			return nil, huma.Error422UnprocessableEntity(err.Error(), &huma.ErrorDetail{Message: err.Error(), Location: "query.observed"})
+		}
 		hub := gw.ViewTail()
 		if hub == nil {
 			return nil, huma.Error503ServiceUnavailable("this server has no live tail")
@@ -724,6 +729,12 @@ func registerViewRunRoutes(api huma.API, a *authenticator, gw storage.Gateway, l
 		defer func() {
 			if !opened {
 				release()
+			}
+		}()
+		unwatch := func() {}
+		defer func() {
+			if !opened {
+				unwatch()
 			}
 		}()
 		now := hub.Cursor()
@@ -755,7 +766,8 @@ func registerViewRunRoutes(api huma.API, a *authenticator, gw storage.Gateway, l
 				return nil, viewReadErr(ctx, log, err)
 			}
 			goneTopics = gone
-			follow = &topicMatch{byOwner: byOwner}
+			follow = &topicMatch{byOwner: byOwner, observed: observed}
+			unwatch = hub.WatchObserved(follow.watched())
 			// The topics resume from the client's position; one this boot's
 			// tail cannot order (another boot's, or malformed) may have missed
 			// changes, so it resets. No position follows from now.
@@ -790,6 +802,7 @@ func registerViewRunRoutes(api huma.API, a *authenticator, gw storage.Gateway, l
 		return &huma.StreamResponse{Body: func(hctx huma.Context) {
 			defer watches.release(user)
 			defer release()
+			defer unwatch()
 			defer startSSE(hctx, "no-store")()
 			w := newSSEWriter(hctx.BodyWriter())
 			stands := func() bool { return a.callerStands(ctx) }
@@ -896,12 +909,20 @@ func streamViews(ctx context.Context, hub *tail.Hub, w *sseWriter, s viewStream,
 		every = changeTopicEvery
 	}
 	co := newChangeCoalescer(every)
+	checks := newChangeCoalescer(observedTopicEvery)
 	sent := cursor
 	var rows []viewTailBindingBody
 	// flush sends the notices due at now (every one when force is set), then
 	// the rows read. The last event carries the stream's position as its id
 	// unless a notice still waits.
 	flush := func(force bool) error {
+		// A check-time notice carries no id and holds none back: it waits long,
+		// and one a reconnect loses is sent again at the next check.
+		for _, ev := range checks.due(time.Now(), force) {
+			if err := w.send("", "observed", viewObservedEvent{Topic: ev.Topic, Kind: ev.Kind, ID: ev.ID}); err != nil {
+				return err
+			}
+		}
 		ready := co.due(time.Now(), force)
 		waiting := co.holding()
 		for i, ev := range ready {
@@ -978,6 +999,9 @@ func streamViews(ctx context.Context, hub *tail.Hub, w *sseWriter, s viewStream,
 				for _, ev := range s.topics.changes(commits, seqs) {
 					co.add(ev)
 				}
+				for _, ev := range s.topics.checks(commits, seqs) {
+					checks.add(ev)
+				}
 			}
 			cursor = next
 			if err := flush(false); err != nil {
@@ -987,7 +1011,11 @@ func streamViews(ctx context.Context, hub *tail.Hub, w *sseWriter, s viewStream,
 		}
 		var due <-chan time.Time
 		var dueTimer *time.Timer
-		if at := co.next(); !at.IsZero() {
+		at := co.next()
+		if c := checks.next(); !c.IsZero() && (at.IsZero() || c.Before(at)) {
+			at = c
+		}
+		if !at.IsZero() {
 			dueTimer = time.NewTimer(time.Until(at))
 			due = dueTimer.C
 		}
@@ -1040,7 +1068,7 @@ func hubCursor(hub *tail.Hub, seq uint64) string {
 	return fmt.Sprintf("%s.%d", boot, seq)
 }
 
-// viewWatchSchema publishes the stream's three events in the spec, the shape
+// viewWatchSchema publishes the stream's events in the spec, the shape
 // Huma's sse package gives a stream: an array of the possible messages.
 func viewWatchSchema(api huma.API) *huma.Schema {
 	reg := api.OpenAPI().Components.Schemas
@@ -1066,6 +1094,7 @@ func viewWatchSchema(api huma.API) *huma.Schema {
 			msg("rows", viewRowsEvent{}, "rows"),
 			msg("changed", viewChangedEvent{}, "changed"),
 			msg("gone", viewGoneEvent{}, "gone"),
+			msg("observed", viewObservedEvent{}, "observed"),
 		}}},
 	}
 }

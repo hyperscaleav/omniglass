@@ -371,6 +371,9 @@ func (s *Server) subscribe() error {
 	}
 	s.subs = append(s.subs, wl, hb, cq, cs)
 
+	if err := s.subscribeObserved(); err != nil {
+		return err
+	}
 	if err := s.subscribeSim(); err != nil {
 		return err
 	}

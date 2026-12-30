@@ -409,8 +409,12 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 	// seen. A calc rule's write is no observation and lands every row.
 	if transitionOnly {
 		managedBy, _ := w.managedBy().(string)
-		if err := stampObserved(ctx, tx, observedSeriesOf(evs, arcs, stamps, managedBy), provenance); err != nil {
+		owners, err := stampObserved(ctx, tx, observedSeriesOf(evs, arcs, stamps, managedBy), provenance)
+		if err != nil {
 			return 0, err
+		}
+		if len(owners) > 0 {
+			p.afterCommit(ctx, tx, func() { p.observedCommitted(owners) }, false)
 		}
 	}
 	return coalesced, eval.stampJudged(ctx, tx)

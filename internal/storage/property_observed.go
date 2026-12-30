@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/internal/tail"
 )
 
 // observedEvery is how long a series' stamp stands before a batch that
@@ -98,9 +100,12 @@ func observedSeriesOf(evs []PropertySampleWrite, arcs []string, stamps []time.Ti
 // under the series locks the transition guard holds. A series stamped within
 // observedEvery of this observation, or later, is left as it is, so a series
 // costs at most one row write per window however often it is read.
-func stampObserved(ctx context.Context, tx pgx.Tx, series []observedSeries, provenance string) error {
+//
+// It returns the components and systems whose stamp it wrote, what a live page
+// is told was checked again (#4433).
+func stampObserved(ctx context.Context, tx pgx.Tx, series []observedSeries, provenance string) ([]ObservedOwner, error) {
 	if len(series) == 0 {
-		return nil
+		return nil, nil
 	}
 	kinds := make([]string, len(series))
 	arcs := make([]string, len(series))
@@ -111,7 +116,7 @@ func stampObserved(ctx context.Context, tx pgx.Tx, series []observedSeries, prov
 	for i, s := range series {
 		kinds[i], arcs[i], keys[i], instances[i], observers[i], ats[i] = s.kind, s.arc, s.key, s.instance, s.observer, s.at
 	}
-	if _, err := tx.Exec(ctx, `insert into property_observed
+	rows, err := tx.Query(ctx, `insert into property_observed
 			(component_id, system_id, location_id, outpost_id, record_id, property_type_id, instance, provenance, observer, observed_at)
 		select case when u.kind = 'component' then u.arc::uuid end, case when u.kind = 'system' then u.arc::uuid end,
 			case when u.kind = 'location' then u.arc::uuid end, case when u.kind = 'outpost' then u.arc::uuid end,
@@ -122,11 +127,60 @@ func stampObserved(ctx context.Context, tx pgx.Tx, series []observedSeries, prov
 		join property_type_in_effect() pt on pt.name = u.key
 		order by u.ord
 		on conflict (owner_id, property_type_id, instance, provenance, observer) do update set observed_at = excluded.observed_at
-		where property_observed.observed_at < excluded.observed_at - $8::interval`,
-		kinds, arcs, keys, instances, observers, ats, provenance, observedEvery); err != nil {
-		return fmt.Errorf("storage: stamp observed properties: %w", err)
+		where property_observed.observed_at < excluded.observed_at - $8::interval
+		returning case when component_id is not null then 'component' when system_id is not null then 'system' else '' end,
+			coalesce(component_id, system_id)::text`,
+		kinds, arcs, keys, instances, observers, ats, provenance, observedEvery)
+	if err != nil {
+		return nil, fmt.Errorf("storage: stamp observed properties: %w", err)
 	}
-	return nil
+	seen := map[ObservedOwner]bool{}
+	var out []ObservedOwner
+	var kind string
+	var id *string
+	if _, err := pgx.ForEachRow(rows, []any{&kind, &id}, func() error {
+		if id == nil {
+			return nil
+		}
+		if o := (ObservedOwner{Kind: kind, ID: *id}); !seen[o] {
+			seen[o] = true
+			out = append(out, o)
+		}
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("storage: stamp observed properties: %w", err)
+	}
+	return out, nil
+}
+
+// ObservedOwner is a component or a system whose values a batch read again.
+type ObservedOwner struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
+}
+
+// RelayObserved hands the owners each committed batch read again to relay in
+// place of this server's own tail, so a server cluster can carry them to the
+// server a page is connected to (#4433). The bus sets it; relay delivers with
+// PublishObserved, here too.
+func (p *PG) RelayObserved(relay func([]ObservedOwner)) { p.observedRelay.Store(&relay) }
+
+// PublishObserved tells this server's live pages that the owners' values were
+// read again. Only owners a page follows land on the tail.
+func (p *PG) PublishObserved(owners []ObservedOwner) {
+	rows := make([]tail.Row, len(owners))
+	for i, o := range owners {
+		rows[i] = tail.Row{Lane: tail.LaneChange, OwnerKind: o.Kind, OwnerID: o.ID, Key: tail.ChangeObserved}
+	}
+	p.tail.PublishObserved(rows)
+}
+
+func (p *PG) observedCommitted(owners []ObservedOwner) {
+	if relay := p.observedRelay.Load(); relay != nil {
+		(*relay)(owners)
+		return
+	}
+	p.PublishObserved(owners)
 }
 
 // observedSince is when a series row was last observed, given its stamp and
