@@ -303,8 +303,9 @@ export function useLogout() {
         throw e;
       });
       if (sent && !sent.response.redirected) return sent.response.status === 204 || sent.response.status === 401;
-      // Redirected: signed out only if the server says nobody is signed in.
-      const { response } = await throughGate(() => api.GET("/auth/me"));
+      // Redirected: signed out only if the server says the cookie names nobody.
+      // A logout never ends a stored token, so it is not asked with one.
+      const response = await throughGate(() => sendRaw("/auth/me", { method: "GET", cookieOnly: true }));
       return response.status === 401;
     });
     if (over) await leave();

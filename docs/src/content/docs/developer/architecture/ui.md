@@ -70,9 +70,9 @@ from before this rule. So a proxy that answers a write with an empty 204 reads a
 
 ## A read that did not answer
 
-"None" is a claim about what the server holds, so only an answer makes it. While a read is out, a list
-or a panel says it is loading, and when it fails it says so instead. A person's panel, the Profile
-page's access cards and the system page also offer to read again.
+"None" is a claim about what the server holds, so only an answer makes it. The shared lists, a
+person's panel and the Profile page's access cards say they are loading while a read is out, and say
+so when it fails. A person's panel, those cards and the system page also offer to read again.
 
 ## When the session ends
 

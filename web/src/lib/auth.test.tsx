@@ -126,6 +126,23 @@ describe("a redirected sign-in or sign-out", () => {
     expect(getToken()).toBe("ogp_another_tabs");
   });
 
+  // A logout ends the cookie's session, never a stored token, so only the
+  // cookie says whether it went through.
+  it("asks by the cookie alone after a redirected sign-out", async () => {
+    for (const cookie of [false, true]) {
+      setToken("ogp_mine");
+      vi.restoreAllMocks();
+      vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+        const req = input as Request;
+        if (req.url.endsWith("/auth/logout")) return Promise.resolve(sentOn(null, 204));
+        // The token outlives a logout; a dead one says nothing of the cookie.
+        const byToken = !!req.headers.get("Authorization");
+        return Promise.resolve(byToken !== cookie ? jsonResponse(me, 200) : jsonResponse({ status: 401 }, 401));
+      });
+      expect(await renderHook(useLogout).result()).toBe(!cookie);
+    }
+  });
+
   it("still hears a wrong password through a 307", async () => {
     server("/auth/login", () => sentOn({ status: 401 }, 401), false);
     expect(await renderHook(useLogin).result("dev", "no")).toMatchObject({ ok: false, message: "Invalid username or password." });

@@ -327,7 +327,7 @@ function TargetBladeBody(p: { name: string }): JSX.Element {
               <Eyebrow label={`Used by${rules.data ? ` (${senders().length})` : ""}`} hint={TARGET_HINTS.usedBy} />
               <Show when={senders().length > 0} fallback={
                 <Show when={!rules.error} fallback={<LoadFailed what="action rules" error={rules.error} />}>
-                  <span class="text-[12px] text-faint">No action rule sends here.</span>
+                  <span class="text-[12px] text-faint">{rules.isPending ? "Loading…" : "No action rule sends here."}</span>
                 </Show>
               }>
                 <span class="flex flex-wrap gap-1.5" data-testid="target-used-by">

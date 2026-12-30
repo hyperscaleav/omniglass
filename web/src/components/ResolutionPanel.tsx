@@ -69,6 +69,8 @@ export default function ResolutionPanel(props: { component: string }): JSX.Eleme
   // The first of the value reads that failed: with no values, this cannot say
   // none reach the component (#4398).
   const failed = () => tags.error ?? variables.error ?? secrets.error ?? placement.error;
+  // Until all four have answered, it cannot say none reach it either.
+  const reading = () => tags.isPending || variables.isPending || secrets.isPending || placement.isPending;
   const groups = createMemo(() => (showPlatform() ? all() : all().filter((g) => !isPlatformSecret(g))));
   // The selector only governs the tag band, so it is offered only when a tag is
   // actually in play. Showing it above a list of variables would promise a
@@ -135,7 +137,7 @@ export default function ResolutionPanel(props: { component: string }): JSX.Eleme
         fallback={
           <Show when={!failed()}>
             <p class="rounded-box border border-dashed border-base-300 px-3 py-3 text-center text-[12px] text-faint">
-              {platformCount() > 0 ? "Only platform values apply." : "No values reach this component."}
+              {reading() ? "Loading…" : platformCount() > 0 ? "Only platform values apply." : "No values reach this component."}
             </p>
           </Show>
         }
