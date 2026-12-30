@@ -129,6 +129,26 @@ describe("changing one side leaves the other as stored (#4449)", () => {
     expect([d.clearExpr, d.clearValue, d.clearWhole]).toEqual([null, "instance", false]);
   });
 
+  it.each([
+    ["on every instance", "value < 60.0"],
+    ["spelled by hand", "value<60"],
+  ])("leaves a clear %s there when its number is changed in the builder", (_, clear) => {
+    const r = rule("metric", on("3", "value > 90.0"), clear);
+    const d = { ...toBuilder(draftFromRule(r), "clear"), clearValue: "55" };
+    expect(updateBody(d, r).clear_criteria).toEqual({ expr: "value < 55.0" });
+    expect(instancesApart(d, "outlet")).toEqual({ fire: "About outlet 3", clear: "About every outlet" });
+    expect(updateBody(toExpression(d, "clear"), r).clear_criteria).toEqual({ expr: "value < 55.0" });
+    expect(updateBody({ ...d, instance: "5" }, r).clear_criteria).toEqual({ expr: "value < 55.0" });
+  });
+
+  it("moves a broken clear with the instance when both sides had the same one", () => {
+    const r = { ...rule("metric", on("3", "value > 90.0"), on("3", "value < true")), criteria_error: { field: "clear_criteria", line: 1, column: 1, message: "no" } } as EventRule;
+    const d = draftFromRule(r);
+    expect([d.instance, d.clearExpr, d.clearWhole]).toEqual(["3", "value < true", false]);
+    const body = updateBody({ ...d, instance: "5", clearExpr: "value < 60.0" }, r);
+    expect([body.fire_criteria, body.clear_criteria]).toEqual([{ expr: on("5", "value > 90.0") }, { expr: on("5", "value < 60.0") }]);
+  });
+
   it("puts a comparison typed over an own side on the rule's instance, and keeps it there as an expression", () => {
     const r = rule("metric", on("3", "value > 90.0"), on("4", "value < 60.0"));
     const typed = { ...toBuilder(draftFromRule(r), "clear"), clearOp: "lt" as const, clearValue: "50" };
