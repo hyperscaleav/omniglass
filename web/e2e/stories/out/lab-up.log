@@ -1,0 +1,31 @@
+Starting your omniglass lab. The first run takes a few minutes; later ones, under one.
+The corporate world at 20 systems, 3 sites (an outpost each), with the training scene.
+
+  docker     running (Engine API 1.57, unix:///var/run/docker.sock, from the default socket)
+  capacity   20 systems: 3 sites, 107 components; about 4.3 GiB (Postgres's 3.9 GiB of shared buffers in it) and 0.2 cores of the 12.6 GiB and 3.2 cores this host can spare
+  image      omniglass:dev-870dd69 (built by make beside this binary)
+  network    ogwalk-23851-3c82dc_default (a private bridge; only the console is published)
+  database   Postgres is ready
+  seed       scenario corporate at 20 systems: 3 sites, 113 components, 4 pushers, 1 webhook senders, seeded in 30s, with the training scene
+  server     answering at http://127.0.0.1:32769/web
+  sign in    the login dev / dev works
+  outposts   3, one per site
+  sites      0 of 3 sites up; 3 of 107 simulated components up
+  sites      3 of 3 sites up; 104 of 107 simulated components up, 3 down by an injected fault
+
+Your omniglass lab is ready (it took 1m21s).
+
+  Console    http://127.0.0.1:32769/web
+  Sign in    user dev, password dev
+
+  Stop it    press Ctrl-C here. The lab is removed with its data.
+
+Where to go next: the guided walkthroughs, each recorded on this same lab,
+so every screen matches yours:
+  https://docs.omniglass.hyperscaleav.com/getting-started/walkthroughs/
+
+The lab is one Docker project; see it with: docker compose -p ogwalk-23851-3c82dc ps
+
+Stopping your lab (press Ctrl-C again to leave it for the next run to clean up).
+  removed    5 container(s) and the network ogwalk-23851-3c82dc_default
+Stopped, and its data removed with it (a throwaway lab).

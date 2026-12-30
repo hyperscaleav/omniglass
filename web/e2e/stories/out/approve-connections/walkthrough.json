@@ -1,0 +1,62 @@
+{
+  "id": "approve-connections",
+  "title": "Approve what a switch sees on its ports",
+  "description": "The connections a switch proposes are in Approvals, with the evidence, and are approved in one go.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "Approvals now lists what a switch sees on its ports, next to every other link that is pending.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "click",
+      "caption": "Show only the connections.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "wait",
+      "caption": "Each row says the port, the evidence and the component. This one is a move, so it says what it ends.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "click",
+      "caption": "Pick all five.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "click",
+      "caption": "Approve them together.",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "wait",
+      "caption": "All five are done. Each one was checked and made on its own.",
+      "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "goto",
+      "caption": "Open the switch.",
+      "still": "step-07.png"
+    },
+    {
+      "n": 8,
+      "kind": "wait",
+      "caption": "The codec moved from port 8 to port 3, and everything else is on its own port.",
+      "still": "step-08.png"
+    }
+  ],
+  "poster": "step-08.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 72.6,
+    "bytes": 849451,
+    "previewBytes": 586560
+  }
+}
