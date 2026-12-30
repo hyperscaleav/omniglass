@@ -79,6 +79,7 @@ import {
   draftFromRule,
   instancesApart,
   writtenAs,
+  opWas,
   emptyDraft,
   fireWords,
   judgedWords,
@@ -1037,6 +1038,9 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
       clearExpr: next.clearExpr, clearOp: next.clearOp, clearValue: next.clearValue, clearKept: next.clearKept }); });
   };
   const apart = createMemo(() => instancesApart(d, instanceWords().one));
+  const Was = (q: { side: "fire" | "clear" }) => (
+    <Show when={opWas(d, q.side)}>{(op) => <span data-testid={`${q.side}-was`} class="text-[11px] text-warning">Was "{op()}", which this reading cannot compare.</span>}</Show>
+  );
   const About = (q: { side: "fire" | "clear" }) => (
     <Show when={apart()?.[q.side]}>{(words) => <span data-testid={`${q.side}-about`} class="text-[11px] text-faint">{words()}</span>}</Show>
   );
@@ -1238,6 +1242,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
               />
             </div>
             {err("fireValue")}
+            <Was side="fire" />
             <Lowered side="fire" />
             <About side="fire" />
           </FieldRow>
@@ -1297,6 +1302,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
                 />
               </div>
               {err("clearValue")}
+              <Was side="clear" />
               <Lowered side="clear" />
               <About side="clear" />
             </FieldRow>

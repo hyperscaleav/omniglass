@@ -184,6 +184,9 @@ sits.
   component's own metrics and properties come first under **On** its name. Its **lane** decides how it
   compares: a property is text, compared only for equality; a metric is a number, compared any way.
   The comparison list beside the value offers exactly what the chosen key's lane allows, in words.
+  When you edit a rule, read another key and then come back to the one it had, both sides come back
+  as you left them, unless you changed a side on the way. If the other key cannot make your
+  comparison (a property has no **above**), the form shows another and says what it was.
 - **Fires when it reads**: the comparison and the value that open an alarm. The value is used exactly
   as typed: a property value with leading or trailing spaces is refused rather than trimmed (it would
   never match), and a metric value must be a plain decimal (`40`, `-2.5`). Beneath it the form shows

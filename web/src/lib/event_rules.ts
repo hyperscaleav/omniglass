@@ -281,6 +281,9 @@ export type RuleDraft = {
   // clearElsewhere marks a stored clear that named instances of its own, other
   // than fire's.
   clearElsewhere: boolean;
+  // away holds the sides while the draft reads another key than the stored
+  // rule's, to bring them back with it (see withLane).
+  away: Away | null;
   // The stored text of a comparison the boxes hold but would spell another
   // way, sent in their place while they are unchanged.
   fireStored: Stored | null;
@@ -331,7 +334,7 @@ export const GENERIC_CLEAR_EVENT_TYPE = "rule-cleared";
 export function emptyDraft(severity = ""): RuleDraft {
   return {
     name: "", label: "", description: "", sampleKey: "", lane: "property",
-    fireOp: "eq", fireValue: "", fireExpr: null, clearMode: "opposite", clearOp: "eq", clearValue: "", clearExpr: null, clearWhole: false, clearInside: false, clearElsewhere: false, fireStored: null, clearStored: null, loadedKey: "",
+    fireOp: "eq", fireValue: "", fireExpr: null, clearMode: "opposite", clearOp: "eq", clearValue: "", clearExpr: null, clearWhole: false, clearInside: false, clearElsewhere: false, away: null, fireStored: null, clearStored: null, loadedKey: "",
     fireBroken: false, clearBroken: false, fireKept: null, clearKept: null,
     fireSustain: "", clearSustain: "", severity, fireEventType: GENERIC_FIRE_EVENT_TYPE,
     clearEventType: GENERIC_CLEAR_EVENT_TYPE, message: "", enabled: true,
@@ -421,6 +424,7 @@ export function draftFromRule(r: EventRule): RuleDraft {
     // Also for a clear that opens as an expression: the switch can show it.
     clearStored: r.clear_criteria && !clearBroken ? storedAs(clearInner, r.sample_lane) : null,
     loadedKey: r.sample_key,
+    away: null,
     fireBroken,
     clearBroken,
     fireKept: null,
@@ -439,17 +443,73 @@ export function draftFromRule(r: EventRule): RuleDraft {
   };
 }
 
+// SideFields is what the form shows for one side.
+type SideFields = { op: RuleOp; value: string; expr: string | null; kept: string | null };
+
+// Away is, for each side, how it was when the draft left the stored rule's key
+// (before), and how the form showed it on arriving at the key it is on now
+// (left), null once changed by hand.
+export type Away = { lane: RuleLane; fire: { before: SideFields; left: SideFields | null }; clear: { before: SideFields; left: SideFields | null } };
+
+const sideFields = (d: RuleDraft, side: Side): SideFields =>
+  side === "fire"
+    ? { op: d.fireOp, value: d.fireValue, expr: d.fireExpr, kept: d.fireKept }
+    : { op: d.clearOp, value: d.clearValue, expr: d.clearExpr, kept: d.clearKept };
+
+// unchanged is whether two views of a side say the same: a press of the
+// expression switch, and the spelling it writes, change nothing.
+function unchanged(a: SideFields, b: SideFields): boolean {
+  const said = (s: SideFields) => {
+    const text = s.expr || s.kept;
+    const c = text ? boxes(text, "metric") ?? boxes(text, "property") : s;
+    return c ? `${c.op} ${DECIMAL.test(c.value) ? Number(c.value) : c.value}` : text;
+  };
+  // Boxes typed in over an expression they could not hold are a change too.
+  const typed = b.kept !== null && (a.op !== b.op || a.value !== b.value);
+  return !typed && said(a) === said(b);
+}
+
 // withLane moves a draft to a new sample key's lane, pulling any op the new
 // lane cannot evaluate back to eq (a metric's "above" means nothing to text).
+// Coming back to the stored rule's key brings each side back as it was left,
+// unless it was changed by hand on the way.
 export function withLane(d: RuleDraft, sampleKey: string, lane: RuleLane): RuleDraft {
   const ok = OPS_BY_LANE[lane];
-  return {
+  const next: RuleDraft = {
     ...d,
     sampleKey,
     lane,
     fireOp: ok.includes(d.fireOp) ? d.fireOp : "eq",
     clearOp: ok.includes(d.clearOp) ? d.clearOp : "eq",
   };
+  if (sampleKey === d.sampleKey || !d.loadedKey) return next;
+  const leaving = d.sampleKey === d.loadedKey;
+  const trip = (side: Side) => {
+    const was = leaving ? { before: sideFields(d, side), left: sideFields(d, side) } : d.away?.[side];
+    const same = !!was?.left && unchanged(was.left, sideFields(d, side));
+    return was && { before: was.before, left: same ? sideFields(next, side) : null };
+  };
+  const fire = trip("fire");
+  const clear = trip("clear");
+  if (!fire || !clear) return next;
+  if (sampleKey !== d.loadedKey) return { ...next, away: { lane: leaving ? d.lane : d.away!.lane, fire, clear } };
+  const f = fire.left && fire.before;
+  const c = clear.left && clear.before;
+  return {
+    ...next,
+    away: null,
+    ...(f ? { fireOp: f.op, fireValue: f.value, fireExpr: f.expr, fireKept: f.kept } : {}),
+    ...(c ? { clearOp: c.op, clearValue: c.value, clearExpr: c.expr, clearKept: c.kept } : {}),
+  };
+}
+
+// opWas is the comparison a side's boxes held on the stored rule's key, when
+// the key being read cannot make it: the boxes then show another one.
+export function opWas(d: Pick<RuleDraft, "away" | "lane" | "fireExpr" | "clearExpr">, side: Side): string | null {
+  const before = d.away?.[side].before;
+  const expr = side === "fire" ? d.fireExpr : d.clearExpr;
+  if (!before || before.expr !== null || expr !== null || OPS_BY_LANE[d.lane].includes(before.op)) return null;
+  return opLabel(before.op, d.away!.lane);
 }
 
 // A Go duration, as time.ParseDuration reads one: one or more number-unit
@@ -578,7 +638,7 @@ const sustainSent = (s: string) => sustainWords(sustainOut(s));
 const CRITERIA_FIELDS: (keyof RuleDraft)[] = [
   "sampleKey", "loadedKey", "lane", "instance",
   "fireOp", "fireValue", "fireExpr", "fireStored", "fireKept", "fireBroken",
-  "clearMode", "clearOp", "clearValue", "clearExpr", "clearWhole", "clearInside", "clearElsewhere", "clearStored", "clearKept", "clearBroken",
+  "clearMode", "clearOp", "clearValue", "clearExpr", "clearWhole", "clearInside", "clearElsewhere", "away", "clearStored", "clearKept", "clearBroken",
 ];
 const judged = (d: RuleDraft, dataType?: string) => ({
   sample_key: d.sampleKey,

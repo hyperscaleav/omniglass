@@ -518,6 +518,20 @@ describe("Rules page", () => {
     expect(body.clear_criteria).toEqual({ expr: 'instance == "4" && (value < 60.0)' });
   });
 
+  it("says what the comparison was while another kind is read, and brings it back with the key", async () => {
+    exprRoutes();
+    await mount(admin, [hot]);
+    fireEvent.click(screen.getByText(hot.label!));
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByLabelText("Fire value"));
+    expect(screen.queryByTestId("fire-was")).toBeNull();
+    await pickInPicker(screen.getByLabelText("Reads"), "Endpoint reachable");
+    expect((await screen.findByTestId("fire-was")).textContent).toBe('Was "above", which this reading cannot compare.');
+    await pickInPicker(screen.getByLabelText("Reads"), "Temperature");
+    await waitFor(() => expect(screen.queryByTestId("fire-was")).toBeNull());
+    expect((screen.getByTestId("fire-lowered").textContent)).toBe(hot.fire_criteria.expr);
+  });
+
   it("opens a rule whose criteria do not compile on the broken side as an expression, and saves it repaired", async () => {
     const reqs = exprRoutes();
     const door: EventRule = { ...reach, id: uuidFor("rule-door-ajar"), official: false, name: "door-ajar", label: "Door ajar", sample_key: "door-state",

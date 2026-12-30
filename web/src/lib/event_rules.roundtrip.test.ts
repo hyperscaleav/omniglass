@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  changedBody, createBody, draftFromRule, instancesApart, lowerShort, previewBody, toBuilder, toExpression, updateBody, validateDraft, withLane,
+  changedBody, createBody, draftFromRule, instancesApart, lowerShort, previewBody, toBuilder, toExpression, updateBody, validateDraft, withLane, opWas,
   type EventRule, type RuleCriteriaInput, type RuleDraft, type RuleLane,
 } from "./event_rules";
 
@@ -332,5 +332,77 @@ describe("a clear that names instance itself is saved as typed", () => {
     const r = rule("metric", on("3", "value > 90.0"), clear);
     expect(createBody(draftFromRule(r)).clear_criteria).toEqual({ expr: clear });
     expect(updateBody(draftFromRule(r), r)).toEqual({});
+  });
+});
+
+// Coming back to the key the rule reads brings each side back as it was left,
+// unless it was changed by hand on the way (#4449).
+describe("Reads away and back", () => {
+  type Click = (d: RuleDraft) => RuleDraft;
+  const reads = (key: string, lane: RuleLane): Click => (d) => withLane(d, key, lane);
+  const flip = (side: "fire" | "clear"): Click => (d) =>
+    (side === "fire" ? d.fireExpr : d.clearExpr) === null ? toExpression(d, side) : toBuilder(d, side);
+
+  const rules: [string, string, string][] = [
+    ["above and below", "value > 40.0", "value < 35.0"],
+    ["spelled by hand", "value>40", "(value < 35)"],
+    ["a clear on every instance", on("1", "value > 90.0"), "value >= 40.50"],
+    ["on one instance", on("1", "value >= 40.50"), on("1", "value<=35")],
+    ["an expression", "value > 40 || value < 2", "value <  35.0"],
+  ];
+  const trips: Record<string, Click[]> = {
+    "a state and back": [reads("state", "property"), reads("k", "metric")],
+    "another number and back": [reads("cpu", "metric"), reads("k", "metric")],
+    "both kinds and back": [reads("state", "property"), reads("cpu", "metric"), reads("text", "property"), reads("k", "metric")],
+    "the clear switch twice on another number": [reads("cpu", "metric"), flip("clear"), flip("clear"), reads("k", "metric")],
+    "both switches on a state": [reads("state", "property"), flip("fire"), flip("clear"), flip("fire"), flip("clear"), reads("k", "metric")],
+    "one switch on a state": [reads("state", "property"), flip("fire"), flip("clear"), reads("k", "metric")],
+  };
+  const settled = (d: RuleDraft, r: EventRule) => {
+    // The instance is picked again, as the form asks.
+    let back: RuleDraft = { ...d, instance: draftFromRule(r).instance };
+    // Boxes that cannot hold a side are empty until the switch brings it back.
+    if (back.fireExpr === null && back.fireKept !== null && validateDraft(back, r.name).fireValue) back = toExpression(back, "fire");
+    if (back.clearExpr === null && back.clearKept !== null && validateDraft(back, r.name).clearValue) back = toExpression(back, "clear");
+    expect(updateBody({ ...back, label: "New" }, r)).toEqual({ label: "New" });
+    const body = createBody(back);
+    expect([stored(body.fire_criteria, "metric"), stored(body.clear_criteria, "metric")]).toEqual([r.fire_criteria.expr, r.clear_criteria!.expr]);
+  };
+
+  it.each(rules.flatMap(([shape, fire, clear]) => Object.entries(trips).map(([name, clicks]) => [shape, name, fire, clear, clicks] as const)))(
+    "%s: %s",
+    (_, __, fire, clear, clicks) => {
+      const r = rule("metric", fire, clear);
+      settled(clicks.reduce((x, click) => click(x), draftFromRule(r)), r);
+    },
+  );
+
+  it.each(rules)("%s: clicks in any order", (_, fire, clear) => {
+    const r = rule("metric", fire, clear);
+    const clicks: Click[] = [
+      reads("state", "property"), reads("text", "property"), reads("cpu", "metric"), reads("k", "metric"),
+      flip("fire"), flip("clear"),
+      (d) => ({ ...d, instance: d.instance ? "" : "9" }),
+      (d) => ({ ...d, clearMode: d.clearMode === "custom" ? "opposite" : "custom" }),
+    ];
+    // A seeded walk, so a failure comes back.
+    let seed = 1;
+    const next = () => (seed = (seed * 48271) % 2147483647);
+    for (let run = 0; run < 2000; run++) {
+      let d = draftFromRule(r);
+      const walk = Array.from({ length: next() % 9 }, () => next() % clicks.length);
+      for (const i of walk) d = clicks[i](d);
+      settled({ ...reads("k", "metric")(d), clearMode: "custom" }, r);
+    }
+  });
+
+  it("keeps what was changed by hand on the other kind, and says what the comparison was", () => {
+    const r = rule("metric", "value > 40.0", "value < 35.0");
+    const away = withLane(draftFromRule(r), "state", "property");
+    expect([away.fireOp, opWas(away, "fire"), opWas(away, "clear")]).toEqual(["eq", "above", "below"]);
+    const back = withLane({ ...away, fireValue: "7" }, "k", "metric");
+    const body = createBody(back);
+    expect([stored(body.fire_criteria, "metric"), stored(body.clear_criteria, "metric")]).toEqual(["value == 7.0", "value < 35.0"]);
+    expect([opWas(back, "fire"), opWas(draftFromRule(r), "fire")]).toEqual([null, null]);
   });
 });
