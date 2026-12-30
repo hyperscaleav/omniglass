@@ -47,6 +47,8 @@ refs: [3820, 3624, 3739, 3760, 3778, 3889, 3773, 3840, 3879, 3987, 1282, 2865]
      later, from the rows of ended links, was turned down. A purge or a delete takes those rows away, and an old
      ended link would be blamed for a value that is missing for another reason. A calculated value stays stored,
      and `ended_through` says up to when it is over.
+     Two links of one owner that end at the same moment are taken one after the other, so the second one sees
+     that nothing is left. A service with live links is deleted with every other link held still.
      **Amended (#4369, architect ruling, 2026-12-29):** point 6 used to ask whether an alarm stood on the
      record's value alone. Now a system rule or a calc rule that read the value is evaluated again on what is
      left. If the rule still fires, the alarm stays open, and it closes when what is left recovers. If it does

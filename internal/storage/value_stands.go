@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 
@@ -108,12 +109,45 @@ func liveRowSQL(transports, native string) string {
 		"(select k.name from property_type k where k.id = p.property_type_id)", native) + ")"
 }
 
+// lostValuesLock is the lock every write shares that ends or makes a link, and that
+// a delete of a service with live links takes alone (Locking). Whether a link's end
+// leaves its owner without a value turns on the owner's other links, so two such
+// writes on one owner go one after the other. A delete can end the links of
+// thousands of owners at once, where a lock for each would fill Postgres' lock table.
+const lostValuesLock = "value_lost"
+
+// lockLostValues holds what the owners have and lose still, for a write that ends or
+// makes a link of theirs: no other write does until this one commits.
+func lockLostValues(ctx context.Context, tx pgx.Tx, owners ...string) error {
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock_shared(hashtextextended($1, 0))`, lostValuesLock); err != nil {
+		return fmt.Errorf("storage: share the lock on values lost: %w", err)
+	}
+	for _, owner := range slices.Compact(slices.Sorted(slices.Values(owners))) {
+		if err := lockAdvisory(ctx, tx, lostValuesLock+"/"+owner); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// lockLostWithService is lockLostValues for a delete of a service. One with no live
+// link, as most components are, takes nothing. The caller holds the service's
+// records, so no link of it is made meanwhile.
+func lockLostWithService(ctx context.Context, tx pgx.Tx, service string) error {
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))
+		where exists (select 1 from `+recordRows+` r where r.upstream_component_id = $2::uuid and r.ended_at is null)`, lostValuesLock, service); err != nil {
+		return fmt.Errorf("storage: hold the lock on values lost: %w", err)
+	}
+	return nil
+}
+
 // noteLost writes down what the owners of a kind lose with a service: each instance of
 // a type it gave them a value of that nothing gives them now. record is the record whose
 // link just ended, or "" for a service about to be deleted, which takes all it
 // reported with it. A component's rules pass over what an endpoint it no longer has
 // once read (liveInstanceSQL), so that is nothing they are given. The time of the loss is set when the rules look again
-// (settleLost), after which no evaluation can still read the value.
+// (settleLost), after which no evaluation can still read the value. The caller holds
+// the owners' values (lockLostValues, lockLostWithService).
 func (p *PG) noteLost(ctx context.Context, tx pgx.Tx, kind string, owners []string, service, record string) error {
 	if len(owners) == 0 {
 		return nil

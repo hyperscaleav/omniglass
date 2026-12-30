@@ -1,6 +1,7 @@
 package storage_test
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -1334,6 +1335,98 @@ func TestADeletedEndpointsReadingHoldsUpNoCalculatedValue(t *testing.T) {
 					}
 				})
 			}
+		}
+	}
+}
+
+// Two services give one owner the same value, and both links go at the same moment:
+// each is ended, or goes with its service. Neither write sees the other's, so each
+// could take the value for one the other link still gives. One of them must see that
+// nothing is left.
+func TestTwoLinksGoneAtOnceLeaveNoAlarm(t *testing.T) {
+	t.Parallel()
+	for i, deletes := range []int{0, 0, 1, 2} {
+		system := i%2 == 1
+		for _, c := range endedCases {
+			t.Run(fmt.Sprintf("%s/system=%v/deletes=%d", c.name, system, deletes), func(t *testing.T) {
+				t.Parallel()
+				r := newEndedRig(t)
+				r.startRig.at("ucc", "platform", "")
+				kind, owner := "component", "codec-1"
+				if system {
+					kind, owner = "system", "room"
+					r.systemAlarm("room", c.system)
+				} else {
+					r.calcAlarm(c)
+				}
+				var acts []func() error
+				for i, service := range []string{"cloud", "ucc"} {
+					record := fmt.Sprintf("d%d", i)
+					r.sends(service, sent{record, "idle", 1, r.hour(0)})
+					rel, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: service, DownstreamKind: kind,
+						Downstream: owner, Key: "ucc-device-id", Value: record}, allRelScopes())
+					r.must(err)
+					acts = append(acts, func() error {
+						if i < deletes {
+							return r.gw.DeleteComponent(r.ctx, "", service, all, all, storage.Edits{Components: all, Systems: all})
+						}
+						return r.gw.EndRelationship(r.ctx, "", rel.ID, allRelScopes())
+					})
+					r.soon()
+					r.sends(service, sent{record, "off", 90, r.at.Add(-100 * time.Millisecond)})
+				}
+				r.settled()
+				r.wantAlarm("both are linked", true)
+				// Each writes an audit row, so both are held at once.
+				release := r.blockedBy(`lock table audit_log in exclusive mode`, func() error {
+					errs := make(chan error, 2)
+					for _, act := range acts {
+						go func() { errs <- act() }()
+					}
+					return errors.Join(<-errs, <-errs)
+				})
+				r.inFlight(2)
+				r.must(release())
+				r.settled()
+				r.wantEnded("both links are gone")
+			})
+		}
+	}
+}
+
+// One link of an owner ends at the moment another that gives the same value is made.
+// The value stands, so whichever goes first, nothing is written down as lost.
+func TestALinkMadeAsAnotherEndsLosesNothing(t *testing.T) {
+	t.Parallel()
+	r := newEndedRig(t)
+	r.startRig.at("ucc", "platform", "")
+	r.sends("cloud", sent{"d0", "off", 90, r.hour(0)})
+	r.sends("ucc", sent{"d1", "off", 90, r.hour(0)})
+	rel := r.hand("d0", "codec-1")
+	release := r.blockedBy(`lock table audit_log in exclusive mode`, func() error {
+		errs := make(chan error, 2)
+		go func() { errs <- r.gw.EndRelationship(r.ctx, "", rel.ID, allRelScopes()) }()
+		go func() {
+			_, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "ucc", DownstreamKind: "component",
+				Downstream: "codec-1", Key: "ucc-device-id", Value: "d1"}, allRelScopes())
+			errs <- err
+		}()
+		return errors.Join(<-errs, <-errs)
+	})
+	r.inFlight(2)
+	r.must(release())
+	r.settled()
+	if n := r.count(`select count(*) from value_lost`); n != 0 {
+		t.Errorf("%d values are written down as lost, want none", n)
+	}
+}
+
+// inFlight waits until n writes are held up at once.
+func (r *endedRig) inFlight(n int) {
+	r.t.Helper()
+	for deadline := time.Now().Add(20 * time.Second); r.count(`select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`) < n; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			r.t.Fatalf("%d writes were never in flight at once", n)
 		}
 	}
 }

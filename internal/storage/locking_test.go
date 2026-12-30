@@ -44,6 +44,7 @@ var lockSteps = []lockStep{
 	{6, "a record", regexp.MustCompile(`(?s)from (unmatched_record|service_record).*for (update|no key update)`), nil},
 	{7, "a relationship's row", regexp.MustCompile(`(?s)from (manages|schedules)_relationship.*for (update|no key update)( of r)?\s*$`), nil},
 	{7, "a relationship's row", regexp.MustCompile(`(?s)from manages_relationship r\s.*for key share of r`), nil},
+	{7, "what owners lose with a link", regexp.MustCompile(advisory), regexp.MustCompile(`^value_lost`)},
 	{8, "a system's evaluating lock", regexp.MustCompile(advisory), regexp.MustCompile(`^(standard-rules|system-event-rule):`)},
 	{8, "event rule rows", regexp.MustCompile(`(?s)from component_event_rule\s+where.*for (update|share)`), nil},
 	{9, "calc marks", regexp.MustCompile(`insert into component_calc_rule_pending`), nil},
@@ -142,20 +143,20 @@ func TestEveryWriterTakesItsLocksInOrder(t *testing.T) {
 		{"matching pass", []int{6}, on(func() error { _, err := r.gw.MatchRecords(r.ctx); return err })},
 		{"record prune", []int{6}, func() error { _, err := gw.PruneRecords(r.ctx, r.hour(-9000), 100); return err }},
 		{"record time to live", []int{6}, func() error { _, err := gw.PruneUnmatchedRecords(r.ctx, r.hour(-9000), 100); return err }},
-		{"approval of a first match", []int{4, 6}, on(func() error {
+		{"approval of a first match", []int{4, 6, 7}, on(func() error {
 			return r.approve(r.only("codec-3 fits d2").ID, "").Err
 		})},
 		{"approval of a move", []int{4, 5, 6, 7}, on(func() error {
 			return r.approve(r.only("d2 moves to codec-2").ID, "").Err
 		})},
-		{"outpost delete", []int{3, 4}, func() error { return gw.DeleteOutpost(r.ctx, "", "edge-x", all, all, allEdits, allSecrets) }},
+		{"outpost delete", []int{3, 4, 5, 7}, func() error { return gw.DeleteOutpost(r.ctx, "", "edge-x", all, all, allEdits, allSecrets) }},
 		{"link end", []int{4, 5, 6, 7, 8, 12}, func() error { return gw.EndRelationship(r.ctx, "", d1, allRelScopes()) }},
 		{"link purge", []int{4, 5, 6, 7}, func() error { return gw.PurgeRelationship(r.ctx, "", d1, allRelScopes()) }},
-		{"link create", []int{4, 6, 9, 11}, func() error {
+		{"link create", []int{4, 6, 7, 9, 11}, func() error {
 			_, err := gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "cloud", DownstreamKind: "component", Downstream: "codec-2", Key: "ucc-device-id", Value: "d1"}, allRelScopes())
 			return err
 		}},
-		{"service delete", []int{3, 4, 5}, func() error {
+		{"service delete", []int{3, 4, 5, 7}, func() error {
 			return gw.DeleteComponent(r.ctx, "", "cloud", all, all, storage.Edits{Components: all, Systems: all})
 		}},
 	}
@@ -272,7 +273,7 @@ func TestEveryWriterOfAServiceInASlotTakesItsLocksInOrder(t *testing.T) {
 			_, err := gw.UpdateSystem(r.ctx, "", "bare", storage.SystemPatch{StandardID: &std}, all, all)
 			return err
 		}},
-		{"service delete", []int{3, 4, 5}, func() error {
+		{"service delete", []int{3, 4, 5, 7}, func() error {
 			return gw.DeleteComponent(r.ctx, "", "ucc", all, all, storage.Edits{Components: all, Systems: all})
 		}},
 	} {

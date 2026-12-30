@@ -33,7 +33,9 @@ import (
 //  5. rows that others name: a component's, a product's, by id
 //  6. a record: its lock (recordLockKey), its unmatched_record row, its
 //     service_record row, then the loop lock (relationshipLoopLock)
-//  7. a relationship's row, by id
+//  7. a relationship's row, by id, then the lock on what owners lose with a link
+//     (lostValuesLock): shared for an end or a new link, which then takes each
+//     owner's (lockLostValues), alone for a delete of a service that has live links
 //  8. a system's evaluating lock and its rules' (evaluateSystemRules says their
 //     own order), then event rule rows, by id
 //  9. calc marks (component_calc_rule_pending), by rule and owner
@@ -91,13 +93,13 @@ import (
 //
 // # Who takes what
 //
-//	component delete        1, 2, 3, 4, 5 for update
-//	outpost delete          3, then 4 for its platform component
+//	component delete        1, 2, 3, 4, 5 for update, 7 when it has live links
+//	outpost delete          3, then 4, 5 for update and 7 for its platform component
 //	rule create, edit       1, 5 (what it binds), 8, 11, 12, 13
 //	rule bind, unbind       1, 5, 8, 11, 12, 13
 //	landing                 4 shared, 6 (a record not seen before), 9, 10, its rows, 11
 //	link end                4, 5 key share, 6, 7, 8, 12, 13
-//	link create             2 for a system, 4, 6
+//	link create             2 for a system, 4, 6, 7
 //	link purge              4, 5 key share, 6, 7
 //	matching pass           6
 //	record presence         9, 10, 11

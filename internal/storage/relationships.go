@@ -629,6 +629,9 @@ func insertRecordRelationship(ctx context.Context, tx pgx.Tx, t relationship.Typ
 			return "", ErrRelationshipCycle
 		}
 	}
+	if err := lockLostValues(ctx, tx, downID); err != nil {
+		return "", err
+	}
 	start := spec.start
 	if start.IsZero() {
 		if start, err = linkStart(ctx, tx, t.Name, upID, keyID, spec.Value, downID); err != nil {
@@ -800,6 +803,9 @@ func (p *PG) endRelationship(ctx context.Context, actorID, id string, sc Relatio
 func (p *PG) endLockedRelationship(ctx context.Context, tx pgx.Tx, actorID string, before *Relationship, at time.Time, keepsFill bool) error {
 	if before.EndedAt != nil {
 		return ErrRelationshipEnded
+	}
+	if err := lockLostValues(ctx, tx, before.DownstreamID); err != nil {
+		return err
 	}
 	if err := p.payDueStreaks(ctx, tx, before); err != nil {
 		return err
