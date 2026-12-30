@@ -75,11 +75,15 @@ type CalcSample struct {
 // CalcMember is one slot-bound member of a system as a system rule reads
 // it: its id and name, its values of each input in the rule's order (one per
 // instance, under the instance rules), and its own value of each input (its
-// aggregate instance's; nil when it has none), which its record carries.
+// aggregate instance's; nil when it has none), which its record carries. Lost,
+// when set, is whether that own value was removed (left.go). Shorter, when set, is
+// whether any of its values was, so that the input's list goes on without it.
 type CalcMember struct {
 	ID, Name string
 	Values   [][]any
 	Record   []any
+	Lost     []bool
+	Shorter  []bool
 }
 
 // ReduceSystem computes a system rule's output from its members: each input
@@ -108,6 +112,17 @@ func (c *CalcProgram) ReduceSystemVars(own []any, members []CalcMember, vars map
 	if err := c.checkVars(vars); err != nil {
 		return nil, err
 	}
+	in, err := c.systemInput(own, members, vars, nil)
+	if err != nil {
+		return nil, err
+	}
+	return c.finish(c.Program.Run(in.Interface()))
+}
+
+// systemInput is a system rule's environment. lost, when set, is whether each
+// input's value was removed: it may then have none.
+func (c *CalcProgram) systemInput(own []any, members []CalcMember, vars map[string]float64, lost []bool) (reflect.Value, error) {
+	in := reflect.New(c.envType).Elem()
 	members = slices.Clone(members)
 	slices.SortFunc(members, func(a, b CalcMember) int {
 		if n := strings.Compare(a.Name, b.Name); n != 0 {
@@ -118,7 +133,7 @@ func (c *CalcProgram) ReduceSystemVars(own []any, members []CalcMember, vars map
 	lists := make([][]any, len(c.inputs))
 	for _, m := range members {
 		if len(m.Values) != len(c.inputs) || (m.Record != nil && len(m.Record) != len(c.inputs)) {
-			return nil, fmt.Errorf("member %s has %d inputs, the rule reads %d", m.ID, len(m.Values), len(c.inputs))
+			return in, fmt.Errorf("member %s has %d inputs, the rule reads %d", m.ID, len(m.Values), len(c.inputs))
 		}
 		for i, in := range c.inputs {
 			if !in.Folded() {
@@ -131,12 +146,15 @@ func (c *CalcProgram) ReduceSystemVars(own []any, members []CalcMember, vars map
 			lists[i] = []any{own[i]}
 		}
 	}
-	if err := c.checkLists(lists); err != nil {
-		return nil, err
+	if err := c.checkLists(lists, lost); err != nil {
+		return in, err
 	}
-	in := reflect.New(c.envType).Elem()
 	if err := c.bindLists(in, lists); err != nil {
-		return nil, err
+		return in, err
+	}
+	members, err := c.staying(members)
+	if err != nil {
+		return in, err
 	}
 	recs := in.Field(len(c.inputs))
 	rec := recs.Type().Elem()
@@ -157,7 +175,7 @@ func (c *CalcProgram) ReduceSystemVars(own []any, members []CalcMember, vars map
 				continue
 			}
 			if !valueIs(in.ValueType, m.Record[i]) {
-				return nil, fmt.Errorf("input %s: %v is not a %s", in.Alias, m.Record[i], in.ValueType)
+				return reflect.Value{}, fmt.Errorf("input %s: %v is not a %s", in.Alias, m.Record[i], in.ValueType)
 			}
 			r.Field(2).Field(f).Set(reflect.ValueOf(m.Record[i]))
 			r.Field(3).Field(f).SetBool(true)
@@ -166,7 +184,7 @@ func (c *CalcProgram) ReduceSystemVars(own []any, members []CalcMember, vars map
 	}
 	recs.Set(list)
 	in.Field(len(c.inputs) + 1).Set(reflect.ValueOf(vars))
-	return c.finish(c.Program.Run(in.Interface()))
+	return in, nil
 }
 
 // Reduce computes a component rule's output from its inputs' current
@@ -186,18 +204,27 @@ func (c *CalcProgram) ReduceVars(values [][]any, vars map[string]float64) (any, 
 	if err := c.checkVars(vars); err != nil {
 		return nil, err
 	}
-	if len(values) != len(c.inputs) {
-		return nil, fmt.Errorf("%d inputs given, the rule reads %d", len(values), len(c.inputs))
-	}
-	if err := c.checkLists(values); err != nil {
+	in, err := c.input(values, vars, nil)
+	if err != nil {
 		return nil, err
 	}
+	return c.finish(c.Program.Run(in.Interface()))
+}
+
+// input is a component rule's environment, lost as systemInput takes it.
+func (c *CalcProgram) input(values [][]any, vars map[string]float64, lost []bool) (reflect.Value, error) {
 	in := reflect.New(c.envType).Elem()
+	if len(values) != len(c.inputs) {
+		return in, fmt.Errorf("%d inputs given, the rule reads %d", len(values), len(c.inputs))
+	}
+	if err := c.checkLists(values, lost); err != nil {
+		return in, err
+	}
 	if err := c.bindLists(in, values); err != nil {
-		return nil, err
+		return in, err
 	}
 	in.Field(len(c.inputs)).Set(reflect.ValueOf(vars))
-	return c.finish(c.Program.Run(in.Interface()))
+	return in, nil
 }
 
 // checkVars refuses a variable the reduce reads that the owner does not
@@ -209,11 +236,14 @@ func (c *CalcProgram) checkVars(vars map[string]float64) error {
 	return nil
 }
 
-// checkLists refuses an input with no value (missing) and a value of the
-// wrong type.
-func (c *CalcProgram) checkLists(lists [][]any) error {
+// checkLists refuses an input with no value (missing), but one lost says was
+// removed, and a value of the wrong type.
+func (c *CalcProgram) checkLists(lists [][]any, lost []bool) error {
 	for i, vs := range lists {
 		if len(vs) == 0 {
+			if lost != nil && lost[i] {
+				continue
+			}
 			return &MissingInputError{Alias: c.inputs[i].Alias, Key: c.inputs[i].Name()}
 		}
 		if c.inputs[i].Folded() {
@@ -241,6 +271,9 @@ func (c *CalcProgram) checkLists(lists [][]any) error {
 // bindLists sets each input's list field (the env's first fields, in order).
 func (c *CalcProgram) bindLists(in reflect.Value, lists [][]any) error {
 	for i, vs := range lists {
+		if len(vs) == 0 {
+			continue // removed, so nothing reads it
+		}
 		f := in.Field(i)
 		if c.inputs[i].Folded() {
 			f.Set(reflect.ValueOf(vs[0]))
