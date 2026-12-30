@@ -1,0 +1,26 @@
+title: A number too large to keep is refused, not changed
+description: The server names the field and the limit instead of saving a different number, and the CLI sends the digits you typed.
+steps:
+  - goto: /variables
+    caption: A variable can hold a number. Some IDs are very long ones.
+  - cli:
+      run: omniglass variable create --name serial --owner-kind platform --value-type int --value 9007199254740993
+      shows: "too large to keep exactly"
+      exits: 1
+      lines: 8
+    caption: It used to save one less than you typed. Now it says no.
+  - cli:
+      run: omniglass variable create --name ids --owner-kind platform --value-type json --value '{"ids":[1,9007199254740993]}'
+      shows: "body.value.ids[1]"
+      exits: 1
+      lines: 8
+    caption: Inside a list or an object, it names the exact spot.
+  - cli:
+      run: omniglass variable create --name top-serial --owner-kind platform --value-type int --value 9007199254740991
+      shows: "9007199254740991"
+      lines: 12
+    caption: The largest number it can keep is saved as typed.
+  - reload: true
+    caption: Reload the list.
+  - wait: { text: top-serial }
+    caption: Only the good number is here, digit for digit.
