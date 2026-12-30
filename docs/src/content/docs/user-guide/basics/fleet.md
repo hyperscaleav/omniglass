@@ -605,28 +605,31 @@ Anyone else may have something hidden from them, so theirs reads **No relationsh
 | **unmatched** | A record this component reports that is linked to nothing yet |
 | **healthy**, **degraded**, **outage**, **unknown** | It is linked, and this is how the other one is doing |
 
-**Relationship** says how the two are joined, from this component's side, with the outlet, the port or the role
-after it:
+**Connection** shows how the two are joined: an icon, an arrow, and the port or outlet.
 
-| Relationship | What it means |
-|---|---|
-| **managed by**, **manages** | A platform reports on the other one, and may pass commands on to it |
-| **scheduled by**, **schedules** | A booking service reports the bookings of a system |
-| **powered by**, **powers** | One powers the other, from an outlet |
-| **connected to** | A cable joins the two, such as a network link or an HDMI cable, at a port when one is named |
-| **hosted by**, **hosts** | One runs on the other, such as a panel paired to a codec |
+| Icon | Relationship | What it means |
+|---|---|---|
+| gear | **managed by**, **manages** | A platform reports on the other one, and may pass commands on to it |
+| calendar | **scheduled by**, **schedules** | A booking service reports the bookings of a system |
+| plug | **powered by**, **powers** | One powers the other, from an outlet |
+| connected boxes, screen, speaker or sliders | **connected to** | A network link, HDMI cable, speaker wire or RS-232 cable joins the two |
+| server | **hosted by**, **hosts** | One runs on the other, such as a panel paired to a codec |
+
+The arrow points right when this one feeds the other, and left when the other feeds this one. An RS-232 cable
+has no arrow. Hover or focus the cell to read it in words.
 
 What is pending comes first, then what is unmatched, then what this component relies on, then the rest. What is
 plugged into a switch or a PDU runs in the order of its ports or outlets, so port 2 comes before port 10. A thing
-joined in two ways has a row for each. When every row is joined the same way, as on a platform, the heading says so
-once: **Manages**.
+joined in two ways has a row for each. When every row is joined the same way and no cable is listed, as on a
+platform, the heading says so once: **Manages**.
 
 **On a platform the list is a tree**, like Explore's. Each system is a row, with the components of it that are linked
 here folded under it. Click the arrow to open it. A folded system says how many components it holds, and **1 pending** or **2 not healthy** when some of
 them are. The arrow keys move through the list, and open and close a system.
 
-The other columns are the location (the whole path) and the **Record** (the ID a platform knows the thing by). A
-column shows only when some row has something for it. On a phone the location is under the name.
+Under a name is the nearest location, only when the thing is somewhere else than this page. A platform has no
+location, so its rows each say where they are. **Record** is the ID a platform knows the thing by. A column shows
+only when some row has something for it.
 
 **To find something**, type in the filter, as in Explore. You can narrow by status, kind, relationship, location or
 record. The list is then flat, and each row says where it is.
@@ -698,10 +701,10 @@ system's name shows only if you can read the system. The CLI lists the same with
 
 ### What it is connected to
 
-When a display goes dark, you want to know what feeds it. Its **Relationships** tab says so: **powered by, outlet 3**
-beside the PDU, **connected to, port ge2** beside the switch. **Connection** says what the cable is and what it
-carries, such as **Network link: Network, PoE**. PoE shows while the switch says that the port is giving power. The
-other end reads the same link from its side: **powers, from outlet 3** on the PDU's page.
+When a display goes dark, you want to know what feeds it. Its **Relationships** tab says so: an arrow pointing
+left, with a plug and `3` beside the PDU, and a network icon and `ge2` beside the switch. Hover one to read it:
+**Powered by pdu-1, outlet 3. Power cord: AC power**. A bolt shows while the switch says that the port is giving
+power (PoE). The other end reads the same link from its side, with the arrow pointing right.
 
 When what a component needs stops answering, that one is named as the cause, so "the switch is down, which holds these
 six components" reads off the switch's page. An RS-232 control link is the exception: it carries commands, not a

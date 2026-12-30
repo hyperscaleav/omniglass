@@ -206,6 +206,16 @@ an operator page.
   them. It is the same tree as Explore's: both take the arrow keys from `lib/tree_keys.ts` and the row, header,
   guide lines and folding arrow from `components/TreeRow.tsx`, and each keeps its own columns. What you can do to a row
   is in its side panel. A list like this is not a table with a tab for each state.
+- **How two things are joined is a picture and a port (#4412).** `ConnectionIcon` holds the one table of an icon
+  for each way (every kind in the connection catalog, plus manages, schedules and host); a test fails when a
+  catalog kind has none. Icons differ by shape and take the quiet text color, never a status color. The cell is the
+  icon, an arrow only where one end feeds the other (right: this one feeds it; left: it is fed), the port, and a
+  bolt for a port that gives power. The full words are the tip and the cell's accessible name, and the side panel
+  keeps every one of them: nothing is readable by hovering only.
+- **Say where a thing is only when it is somewhere else (#4412).** In a list on a component's or system's page,
+  the nearest location sits in small text under the name only when it differs from the page's, with the whole
+  path on the tip. A page with no location shows each row's. It cuts at the end, never to the last letters, and
+  a list with any such line draws every row taller (`h-11`), so rows stay even.
 - **The word is pending (#4036).** It is what a link is until someone approves it, in the console, the API, the
   CLI and the docs. No other word for it.
 - **A tab rail is one line at every width (#4036).** `TabRail` never wraps: on a phone the tabs scroll

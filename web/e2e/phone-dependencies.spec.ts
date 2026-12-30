@@ -47,7 +47,7 @@ test.describe("a component's Relationships tab", () => {
       };
       await inside(filter, add);
       // How the two are joined is in sight without scrolling sideways.
-      const how = (await card.getByText("connected to", { exact: true }).filter({ visible: true }).boundingBox())!;
+      const how = (await card.locator('[data-way="network-link"]').filter({ visible: true }).boundingBox())!;
       const box = (await card.boundingBox())!;
       expect(how.x + how.width).toBeLessThanOrEqual(box.x + box.width);
       if (view.oneLine) {

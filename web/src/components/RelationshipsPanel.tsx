@@ -30,6 +30,7 @@ import { endingWords, joinedSentence } from "../lib/joined";
 import type { RelationshipFilter } from "../lib/relationship_filter";
 import { FILTER_KEYS, gridRows, orderShown, type GridRow, type ShownRow, type TreeSystem } from "../lib/relationship_tree";
 import { createLooseRecords } from "../lib/loose_records";
+import { nearestFinder } from "../lib/relationship_location";
 import { can, canFleet, useMe } from "../lib/auth";
 import { componentsQuery } from "../lib/components";
 import { systemsQuery } from "../lib/systems";
@@ -88,7 +89,7 @@ import { endRelationship, mayUpdateEnd, refusalWords, unmatchedRecordsQuery, typ
 
 const HINT: Record<SubjectKind, string> = {
   component:
-    "What this component is linked to, and what it could be. A system holds the components of it that are linked here, and counts only those. Pending waits for someone to approve it. Unmatched is a record linked to nothing. Connection is what joins the two, and what it carries. Record is the ID a managing component knows a thing by.",
+    "What this component is linked to, and what it could be. A system holds the components of it that are linked here, and counts only those. Pending waits for someone to approve it. Unmatched is a record linked to nothing. Connection is how the two are joined: an arrow points right when this one feeds the other and left when the other feeds this one, and a bolt is a port that gives power. A location under a name means it is somewhere else. Record is the ID a managing component knows a thing by.",
   system:
     "What manages or schedules this system, and what could. Pending waits for someone to approve it. Record is the ID the component knows this system by.",
 };
@@ -193,6 +194,8 @@ export default function RelationshipsPanel(props: {
     }
     return wherePaths([...things.values()].map((t) => ({ key: t.id, label: entityLabel(t), name: t.name, path: whereChain(t) })));
   });
+  // Each location, said only where it is not where this page's subject is (#4412).
+  const nearestAt = createMemo(() => nearestFinder(fleet.data, components.data && componentById(), of()));
   // The systems each component is in, from the one read of the fleet: every membership
   // of every system the reader may open, not only the primary one. Made once, so a row
   // looks its component up. A platform is no system here, as it is not in Explore.
@@ -200,7 +203,7 @@ export default function RelationshipsPanel(props: {
     const found = new Map<string, TreeSystem[]>();
     for (const x of withoutPlatform(fleet.data?.systems ?? [], systems.data ?? [])) {
       const own = systemById().get(x.id);
-      const at: TreeSystem = { id: x.id, label: entityLabel(x), where: own ? wherePath(own, "system", systemById(), locationById()).join(" / ") : "" };
+      const at: TreeSystem = { id: x.id, label: entityLabel(x), where: own ? wherePath(own, "system", systemById(), locationById()).join(" / ") : "", nearest: nearestAt()({ kind: "system", id: x.id }, entityLabel(x)) };
       for (const d of x.dots ?? []) found.set(d.component, [...(found.get(d.component) ?? []), at]);
     }
     for (const list of found.values()) list.sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
@@ -213,7 +216,13 @@ export default function RelationshipsPanel(props: {
     const all = id ? (systemsByComponent().get(id) ?? []) : [];
     return all.length > 1 ? all.filter((x) => x.id !== primary).map((x) => x.label) : [];
   };
-  const asShown = (r: GridRow): ShownRow => ({ ...r, label: named(r) || r.what || r.record, where: (r.other && wheres().get(r.other.id)) ?? "", health: r.other && health(r.other.id), also: alsoIn(r) });
+  // Two that wherePaths had to tell apart by name add it under the name too.
+  const asShown = (r: GridRow): ShownRow => {
+    const label = named(r) || r.what || r.record;
+    const where = (r.other && wheres().get(r.other.id)) ?? "";
+    const alike = r.other && (where === r.other.name || where.endsWith(` (${r.other.name})`)) ? r.other.name : "";
+    return { ...r, label, where, nearest: r.other && nearestAt()(r.other, label, alike), health: r.other && health(r.other.id), also: alsoIn(r) };
+  };
   const shownLinked = createMemo(() => orderShown(linked().map(asShown)));
   const shownPending = createMemo(() => pending().map(asShown));
   const shownUnmatched = createMemo(() => unmatched().map(asShown));
@@ -224,7 +233,7 @@ export default function RelationshipsPanel(props: {
     const drawnIn = systemsByComponent().get(id);
     if (drawnIn) return drawnIn;
     const x = systemById().get(componentById().get(id)?.system_id ?? "");
-    return x ? [{ id: x.id, label: entityLabel(x), where: wherePath(x, "system", systemById(), locationById()).join(" / ") }] : [];
+    return x ? [{ id: x.id, label: entityLabel(x), where: wherePath(x, "system", systemById(), locationById()).join(" / "), nearest: nearestAt()({ kind: "system", id: x.id }, entityLabel(x)) }] : [];
   };
 
   // Whether the caller may end a row's relationships: it may update this page,
