@@ -1,0 +1,98 @@
+{
+  "id": "an-endpoint-keeps-its-secret",
+  "title": "An endpoint keeps its secret",
+  "description": "Pick a secret for an endpoint, then make another with the same name. The endpoint keeps the one you picked.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "A new component, with nothing to collect it.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "cli",
+      "caption": "Attach a driver, with its secret by name.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "cli",
+      "caption": "Make another secret with the same name.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "goto",
+      "caption": "Open the endpoint.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "click",
+      "caption": "It still shows its secret by name.",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "wait",
+      "caption": "This is the exact one you picked.",
+      "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "cli",
+      "caption": "Delete the secret it holds.",
+      "still": "step-07.png"
+    },
+    {
+      "n": 8,
+      "kind": "goto",
+      "caption": "Look again.",
+      "still": "step-08.png"
+    },
+    {
+      "n": 9,
+      "kind": "click",
+      "caption": "Open the endpoint.",
+      "still": "step-09.png"
+    },
+    {
+      "n": 10,
+      "kind": "wait",
+      "caption": "Its secret reads deleted. It never takes the other one.",
+      "still": "step-10.png"
+    },
+    {
+      "n": 11,
+      "kind": "click",
+      "caption": "Edit the endpoint.",
+      "still": "step-11.png"
+    },
+    {
+      "n": 12,
+      "kind": "type",
+      "caption": "Pick the other one yourself.",
+      "still": "step-12.png"
+    },
+    {
+      "n": 13,
+      "kind": "click",
+      "caption": "Save.",
+      "still": "step-13.png"
+    },
+    {
+      "n": 14,
+      "kind": "wait",
+      "caption": "Now it holds the secret on this component.",
+      "still": "step-14.png"
+    }
+  ],
+  "poster": "step-14.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 82.8,
+    "bytes": 1288153,
+    "previewBytes": 1008162
+  }
+}
