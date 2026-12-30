@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -291,6 +292,96 @@ func TestQueryCostOfMovingALocationFullOfComponents(t *testing.T) {
 				}
 			},
 		})
+	}
+}
+
+// What is placed under a location is what the database says is there, one row at
+// a time, for every way a component or a system gets its place.
+func TestWhatIsPlacedUnderALocationIsWhereEachRowSays(t *testing.T) {
+	t.Parallel()
+	r := newPlaceRig(t)
+	r.system("wing", "here-b", "")
+	r.system("closet", "", "wing")
+	r.system("annex", "there", "wing")
+	r.system("suite", "there", "")
+	r.system("adrift", "", "")
+	r.component("rack", "here-b", "", "")
+	r.component("card", "", "rack", "")
+	r.component("card-away", "there", "rack", "")
+	r.component("chip", "", "card-away", "")
+	r.component("amp", "", "", "closet")
+	r.component("amp-card", "", "amp", "")
+	r.component("amp-card-member", "", "amp", "wing")
+	r.component("card-member", "", "rack", "suite")
+	r.component("desk", "there", "", "wing")
+	r.component("tv", "", "", "annex")
+	r.component("shared", "", "", "suite")
+	_, err := r.conn.Exec(r.ctx, `insert into membership_relationship (downstream_system_id, upstream_component_id, is_primary, by) values ($1, $2, false, 'hand')`, r.ids["wing"], r.ids["shared"])
+	r.must(err)
+	r.component("loose", "", "", "adrift")
+	for _, at := range []string{"here", "here-b", "there", "there-b"} {
+		components, systems, err := storage.PlacedUnder(r.ctx, r.gw, r.ids[at])
+		r.must(err)
+		for table, got := range map[string][]string{"component": components, "system": systems} {
+			rows, err := r.conn.Query(r.ctx, `select id::text from `+table+` where location_within(`+table+`_place(id), $1) order by 1`, r.ids[at])
+			r.must(err)
+			want, err := pgx.CollectRows(rows, pgx.RowTo[string])
+			r.must(err)
+			slices.Sort(got)
+			if !slices.Equal(got, want) {
+				t.Errorf("%ss under %s: %v, want %v", table, at, got, want)
+			}
+		}
+	}
+}
+
+// A small location moves in a fleet that grows: finding what it brings along
+// reads what is in it, not the fleet.
+func TestQueryCostOfMovingASmallLocationInALargeFleet(t *testing.T) {
+	t.Parallel()
+	report := querycost.Check(t, querycost.Path{
+		Name:  "move a small location in a large fleet",
+		Items: 3000,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, gw := context.Background(), db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			at := map[string]string{}
+			for _, l := range [][3]string{{"here", "campus", ""}, {"there", "campus", ""}, {"tower", "building", "here"}, {"hut", "building", "here"}} {
+				loc, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: l[0], LocationType: l[1], ParentName: nameOrNil(l[2])}, all, all)
+				if err != nil {
+					t.Fatal(err)
+				}
+				at[l[0]] = loc.ID
+			}
+			// Ten to a system, half placed by it. The first system is in the hut.
+			db.Exec(t, `insert into system (name, location_id) select 's-' || n, case when n = 0 then $3::uuid else $2::uuid end from generate_series(0, $1::int / 10) n`, items, at["tower"], at["hut"])
+			db.Exec(t, `insert into component (name, product_id, location_id)
+				select 'c-' || n, (select id from product limit 1), case when n % 2 = 0 then s.location_id end from generate_series(1, $1::int) n join system s on s.name = 's-' || (n / 10)`, items)
+			db.Exec(t, `insert into membership_relationship (downstream_system_id, upstream_component_id, is_primary, by)
+				select s.id, c.id, true, 'hand' from generate_series(1, $1::int) n join component c on c.name = 'c-' || n join system s on s.name = 's-' || (n / 10)`, items)
+			db.Exec(t, `analyze`)
+			roots := []string{at["here"], at["there"]}
+			ctx = withRights(ctx, scope.Rights{MoveComponents: scope.Set{LocationIDs: roots}})
+			there := "there"
+			return func() error {
+				_, err := gw.MoveLocation(ctx, "", "hut", storage.LocationMove{ParentName: &there}, all, all)
+				return err
+			}
+		},
+	})
+	pages := func(r querycost.Run) (n int64) {
+		for _, c := range r.Costs {
+			if strings.Contains(c.SQL, "with recursive sub(id)") {
+				n += c.Pages
+			}
+		}
+		return n
+	}
+	small, large := pages(report.Small), pages(report.Large)
+	if small == 0 || large > 2*small {
+		t.Errorf("finding what a location brings along reads %d pages in a fleet of %d and %d in one of %d", small, report.Small.Items, large, report.Large.Items)
 	}
 }
 
