@@ -252,13 +252,17 @@ describe("the bodies a draft sends", () => {
     expect(updateBody(draftFromRule(hot), hot)).toEqual({});
   });
 
-  it("a grouped save of a rule with no custom clear does not restate the clear", () => {
+  // The form says "clears on the opposite", and someone else may have added a
+  // clear it has not read: the save says so, or the stored rule is their clear
+  // beside this fire. On a rule with no clear the server changes nothing for it.
+  it("a grouped save says the rule clears on the opposite, as the form shows it", () => {
     const d = draftFromRule(hot);
     expect(d.clearMode).not.toBe("custom");
-    const body = changedBody({ ...d, fireValue: "45" }, d, undefined, CRITERIA_TOGETHER);
-    expect(body.clear_negates).toBeUndefined();
-    expect(body.clear_criteria).toBeUndefined();
-    expect(body.fire_criteria).toEqual({ op: "gt", value: 45 });
+    expect(changedBody({ ...d, fireValue: "45" }, d, undefined, CRITERIA_TOGETHER)).toEqual({
+      sample_key: "temperature-c",
+      fire_criteria: { op: "gt", value: 45 },
+      clear_negates: true,
+    });
   });
 
   it("sends only the fields an edit changed", () => {

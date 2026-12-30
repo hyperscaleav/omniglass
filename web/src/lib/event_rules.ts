@@ -487,7 +487,8 @@ export function changedBody(d: RuleDraft, base: RuleDraft, dataType?: string, to
   if (reads.fire !== undefined || d.fireBroken) body.fire_criteria = now.fire;
   if (reads.clear !== undefined || (d.clearBroken && now.clear)) {
     if (now.clear) body.clear_criteria = now.clear;
-    else if (base.clearMode === "custom") body.clear_negates = true;
+    // Also when the base had no clear: see the test of a grouped save.
+    else body.clear_negates = true;
   }
   if (!sameSustain(d.fireSustain, base.fireSustain)) body.fire_sustain = sustainOut(d.fireSustain);
   if (!sameSustain(d.clearSustain, base.clearSustain)) body.clear_sustain = sustainOut(d.clearSustain);
