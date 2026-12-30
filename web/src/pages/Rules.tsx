@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, useContext } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, untrack, useContext } from "solid-js";
 import { hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { RULE_FIELD_LABELS } from "../lib/rule_words";
@@ -82,11 +82,12 @@ import {
   judgedWords,
   eventRulesQuery,
   ruleStateQuery,
+  listEventRules,
   lowerShort,
   opLabel,
   previewBody,
   readValue,
-  updateBody,
+  changedBody, ruleUnits,
   toBuilder,
   toExpression,
   updateEventRule,
@@ -103,6 +104,8 @@ import TierFilter from "../components/TierFilter";
 import type { Chip } from "../lib/predicate";
 import { withBase } from "../lib/base";
 import { createFormSave, whenGone } from "../lib/leave_guard";
+import { changedKeys, followServer } from "../lib/follow_server";
+import { toast } from "../components/ui/Toast";
 
 // Event rules (Catalog > Event rules, #921): both event rule catalogs on one
 // page (#3329, architect ruling), as Calc rules serves both calc tiers. A row's
@@ -312,6 +315,13 @@ export default function Rules(): JSX.Element {
   // The filter's chips, which the tier control reads and sets too.
   const [chips, setChips] = createSignal<Chip[]>([]);
   const editRow = () => findRow(all(), editing() ?? "");
+  // The row being edited is gone: someone else deleted it. Say so, since the
+  // drawer closes with it.
+  createEffect(() => (editing() ? editRow() : undefined), (now, was) => {
+    if (!was || now || !editing()) return;
+    setEditing(null);
+    toast({ tone: "error", title: `${entityLabel(was)} was deleted. Your changes were not saved.` });
+  });
   const backToBlade = (r: Row) => {
     setEditing(null);
     blades.push({ kind: r.tier === "system" ? "system-event-rule" : "rule", id: rowIdOf(r) });
@@ -370,7 +380,8 @@ export default function Rules(): JSX.Element {
   ];
 
   return (
-    <RulesUiContext value={{ openEdit: (id) => { blades.close(); setEditing(id); } }}>
+    // Held by uuid, so a rename by someone else does not close the drawer.
+    <RulesUiContext value={{ openEdit: (id) => { blades.close(); setEditing(findRow(all(), id)?.id ?? id); } }}>
       <div class="flex min-h-full flex-col gap-4">
         {/* The list decides once, at its first render, whether a link opens the create form, so it waits for who is signed in. */}
         <Show when={!me.isPending}>
@@ -434,30 +445,30 @@ export default function Rules(): JSX.Element {
           const gone = whenGone();
           return (
             <Drawer open={true} onClose={() => backToBlade(r())} title={<span>Edit {entityLabel(r())}</span>}>
-              {(() => {
-                const row = r();
-                return row.tier === "system"
-                  ? (
-                    <SystemEventRuleForm
-                      mode="edit"
-                      rule={row}
-                      onSaved={async (saved) => {
-                        await revalidated(SYSTEM_EVENT_RULES_KEY);
-                        if (!gone()) backToBlade({ ...saved, tier: "system" });
-                      }}
-                    />
-                  )
-                  : (
-                    <RuleForm
-                      mode="edit"
-                      rule={row}
-                      onSaved={async (saved) => {
-                        await revalidated(EVENT_RULES_KEY);
-                        if (!gone()) backToBlade({ ...saved, tier: "component" });
-                      }}
-                    />
-                  );
-              })()}
+              {/* The form is built once and fed the live row: built from the
+                  row, each read of the rules would empty it (#4239). */}
+              <Show
+                when={r().tier === "system"}
+                fallback={
+                  <RuleForm
+                    mode="edit"
+                    rule={r() as EventRule}
+                    onSaved={async (saved) => {
+                      await revalidated(EVENT_RULES_KEY);
+                      if (!gone()) backToBlade({ ...saved, tier: "component" });
+                    }}
+                  />
+                }
+              >
+                <SystemEventRuleForm
+                  mode="edit"
+                  rule={r() as SystemEventRule}
+                  onSaved={async (saved) => {
+                    await revalidated(SYSTEM_EVENT_RULES_KEY);
+                    if (!gone()) backToBlade({ ...saved, tier: "system" });
+                  }}
+                />
+              </Show>
             </Drawer>
           );
         }}
@@ -909,11 +920,19 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   });
   const [applyTo, setApplyTo] = createSignal<ApplyTo | null>(null);
   const applied = (): ApplyTo => applyTo() ?? applyChoices()[0]?.value ?? "none";
-  // The rule as the drawer opened on it, which a save compares with (#4182).
-  let opened = p.rule;
   const [d, setD] = createStore<RuleDraft>(
-    opened ? draftFromRule(opened) : { ...emptyDraft(), previewAt: p.prefill?.component ? { kind: "component", id: p.prefill.component } : null },
+    untrack<RuleDraft>(() => (p.rule ? draftFromRule(p.rule) : { ...emptyDraft(), previewAt: p.prefill?.component ? { kind: "component", id: p.prefill.component } : null })),
   );
+  // The preview's point is where to look, not part of the rule, so picking one
+  // neither counts as typing nor is lost when the rule is read again.
+  const load = (next: RuleDraft) => setD((s) => { Object.assign(s, { ...next, previewAt: s.previewAt }); });
+  const form = followServer({
+    row: () => p.rule,
+    fieldsOf: (r): RuleDraft => ({ ...draftFromRule(r), previewAt: null }),
+    units: () => ruleUnits(dataType()),
+    draft: () => ({ ...d, previewAt: null }),
+    load,
+  });
   const focus = createFieldFocus();
   let formEl: HTMLFormElement | undefined;
   // The expression editors render a fragment, so no ref reaches them: each is found
@@ -945,7 +964,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
     },
   );
 
-  const draftErrors = createMemo<DraftErrors>(() => validateDraft(d, p.rule?.name));
+  const draftErrors = createMemo<DraftErrors>(() => validateDraft(d, form.base?.name));
   // The server's check of each criterion written as an expression (undefined
   // until a check answers): a source that does not compile refuses the submit.
   const [exprOk, setExprOk] = createStore<{ fire?: boolean; clear?: boolean }>({});
@@ -1007,6 +1026,9 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   // A property's data type types its value (a bool property compares true or
   // false), which is how the builder's comparison lowers.
   const dataType = () => (d.lane === "property" ? properties.data?.find((x) => x.name === d.sampleKey)?.data_type : undefined);
+  // What a preview asks, and the rule it asks about: a memo, so a read that
+  // changes neither keeps the answer.
+  const previewAsked = createMemo(() => `${p.rule?.version}:${JSON.stringify(previewBody({ ...d, previewAt: null }, dataType(), p.rule))}`);
   const lowered = (side: "fire" | "clear") =>
     side === "fire"
       ? lowerShort(d.fireOp, readValue(d.fireValue, d.lane).value, d.lane, dataType())
@@ -1096,16 +1118,25 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         p.onSaved(saved);
         return;
       }
-      const was = opened!;
-      const to = d.name.trim();
-      const body = updateBody(d, was, dataType());
-      let saved = was;
+      const base = form.base!;
+      // The fields as this save took them; what is typed from here on is not in it.
+      const sent: RuleDraft = { ...d, previewAt: null };
+      const to = sent.name.trim();
+      const body = changedBody(sent, base, dataType(), "save");
+      const inPatch = changedKeys(base, sent, ruleUnits(dataType())).filter((k) => k !== "name");
+      // The writes go to the rule's name as it is now: someone else may have
+      // renamed it.
+      let saved = p.rule!;
       // A rename alone, or nothing at all, sends no PATCH.
       await saves.run(async (step) => {
-        if (hasChanges(body)) saved = await step(updateEventRule(was, body));
-        // What landed is what a retry compares with, should the rename fail.
-        opened = saved;
-        if (to !== was.name) saved = await step(renameEventRule(was, to));
+        if (hasChanges(body)) {
+          saved = await step(updateEventRule(saved, body));
+          form.landed(sent, inPatch);
+        }
+        if (to !== base.name) {
+          saved = await step(renameEventRule(saved, to));
+          form.landed(sent, ["name"]);
+        }
       });
       await revalidated(EVENT_RULES_KEY);
       p.onSaved(saved);
@@ -1351,14 +1382,21 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         hint={RULE_HINTS.preview}
         pointHint={RULE_HINTS.previewAt}
         ready={!!d.sampleKey && !errors().fireValue && !errors().fireExpr && !errors().clearValue && !errors().clearExpr && !exprBad()}
-        resetOn={() => JSON.stringify(previewBody({ ...d, previewAt: null }, dataType(), p.rule))}
+        resetOn={previewAsked}
         point={pointValue()}
         onPoint={setPoint}
         placeholder={p.rule ? "Where it is bound, or pick a product or component…" : "Every component, or pick a product or component…"}
-        run={async () => fromEventPreview(await previewEventRule(previewBody(d, dataType(), p.rule)), {
-          reads: readsLabel(), fireSustain: d.fireSustain, clearSustain: d.clearSustain,
-          where: (id) => { const c = componentById().get(id); return c ? placeOf(c) : ""; },
-        })}
+        run={async () => {
+          // Read again first: a save writes over what the server has now, which
+          // the page may not have read yet. A read that fails shows no preview.
+          const id = p.rule?.id;
+          const now = id ? (await listEventRules()).find((r) => r.id === id) : undefined;
+          if (id && !now) throw { detail: "This rule was deleted." };
+          return fromEventPreview(await previewEventRule(previewBody(d, dataType(), now, form.base)), {
+            reads: readsLabel(), fireSustain: d.fireSustain, clearSustain: d.clearSustain,
+            where: (id) => { const c = componentById().get(id); return c ? placeOf(c) : ""; },
+          });
+        }}
       />
     </form>
   );

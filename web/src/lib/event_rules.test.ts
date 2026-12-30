@@ -15,6 +15,7 @@ import {
   readValue,
   sustainWords,
   updateBody,
+  changedBody,
   updateEventRule,
   lowerShort,
   previewBody,
@@ -248,6 +249,19 @@ describe("the bodies a draft sends", () => {
 
   it("sends nothing for an edit that changes nothing", () => {
     expect(updateBody(draftFromRule(hot), hot)).toEqual({});
+  });
+
+  // The form says "clears on the opposite", and someone else may have added a
+  // clear it has not read: the save says so, or the stored rule is their clear
+  // beside this fire. On a rule with no clear the server changes nothing for it.
+  it("a grouped save says the rule clears on the opposite, as the form shows it", () => {
+    const d = draftFromRule(hot);
+    expect(d.clearMode).not.toBe("custom");
+    expect(changedBody({ ...d, fireValue: "45" }, d, undefined, "save")).toEqual({
+      sample_key: "temperature-c",
+      fire_criteria: { op: "gt", value: 45 },
+      clear_negates: true,
+    });
   });
 
   it("sends only the fields an edit changed", () => {

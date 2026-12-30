@@ -159,7 +159,12 @@ read that held the row, a failed save keeps the editor open with the server's re
 nothing drops typed text, a staged change or a running save without saying so, and a blade's fields hold
 still while its save is on the way. A page reads its data again each time its browser tab is come back
 to, so an editor never copies the stored rows into its draft and resets it when they change. A list
-editor keeps only the changes and lays them over the rows as they now read (`web/src/lib/staged.ts`). A changed route id
+editor keeps only the changes and lays them over the rows as they now read (`web/src/lib/staged.ts`). A
+form is built once and fed the live row, never built from it, or each read would build an empty one. An
+open form that can be read again under the person fills from the new row only while it still holds what the
+old row held (`web/src/lib/follow_server.ts`). Every form save follows one rule: it sends what the person
+changed since the form opened or last saved, compared with what the form held then, never with the
+server's newest. A changed route id
 keys a fresh Configure face, so one entity's half-typed edit never shows under another.
 
 One leave guard holds typed text and running saves (`web/src/lib/leave_guard.ts`), so a page writes none of its own.
