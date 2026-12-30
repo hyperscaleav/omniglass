@@ -626,11 +626,13 @@ function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; c
   const inherited = createMemo(() => props.user.grants.filter((g) => g.group_id));
 
   async function onSave(diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step, sent: SentGrant) {
-    for (const a of diff.adds) {
-      await step(sent({ op: "add", item: a }, createGrant(props.user.id, { role: a.role, scope_kind: a.scope_kind, scope_id: a.scope_kind === "all" ? undefined : a.scope_id, scope_op: a.scope_kind === "all" ? undefined : a.scope_op })), "the grants");
-    }
+    // Taken away first (#4385): a save that stops halfway has given this
+    // person nothing extra.
     for (const r of diff.removes) {
       await step(sent({ op: "remove", item: r }, revokeGrant(props.user.id, r.id)), "the grants");
+    }
+    for (const a of diff.adds) {
+      await step(sent({ op: "add", item: a }, createGrant(props.user.id, { role: a.role, scope_kind: a.scope_kind, scope_id: a.scope_kind === "all" ? undefined : a.scope_id, scope_op: a.scope_kind === "all" ? undefined : a.scope_op })), "the grants");
     }
   }
 

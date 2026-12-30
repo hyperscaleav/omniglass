@@ -152,6 +152,15 @@ change it says why and the panel stays open. If part of the save got through, it
 part, reads the grants again, and the next **Save** sends only the rest. A group's members and
 identity provider groups work the same way.
 
+**Save** takes away before it adds. It sends every removal first, then every addition, across a group's
+members, identity provider groups and grants. So you can swap a group's `owner` grant for a provider
+group, or the other way round, in one **Save**. And a **Save** that stops halfway has not added
+anything while something you removed is still there.
+
+One case needs two saves. If the grant you are replacing is the only thing that lets **you** give
+grants, its removal goes through first and the new grant is then refused. Add the new grant and
+**Save**, then remove the old one and **Save** again.
+
 A scope targets the entity by its internal id, so a grant survives a rename of that entity. One rule
 the server always holds: the **last owner grant cannot be revoked**, so the platform can never be
 locked out of administration.

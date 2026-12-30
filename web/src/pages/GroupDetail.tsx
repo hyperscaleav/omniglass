@@ -71,7 +71,7 @@ export function GroupDetail(props: { id: string }) {
   const [label, setLabel] = createSignal("");
   const [description, setDescription] = createSignal("");
   const [err, setErr] = createSignal<string | null>(null);
-  let grantCommit: (step?: Step) => Promise<void> = async () => {};
+  let grantCommit: (step?: Step, between?: () => Promise<void>) => Promise<void> = async (_step, between) => between?.();
   let grantCancel: () => void = () => {};
   let grantDirty: () => boolean = () => false;
 
@@ -187,10 +187,15 @@ export function GroupDetail(props: { id: string }) {
           done.push(() => setStagedMappings((s) => unstage(s, m, sameMapping)));
         };
         for (const m of people.removes) await member(unsure.sent({ list: "member", op: "remove", item: m }, removeGroupMember(props.id, m.id)), m);
-        for (const m of people.adds) await member(unsure.sent({ list: "member", op: "add", item: m }, addGroupMember(props.id, m.id)), m);
         for (const m of maps.removes) await mapping(unsure.sent({ list: "mapping", op: "remove", item: m }, deleteGroupMapping(props.id, m.id)), m);
-        for (const m of maps.adds) await mapping(unsure.sent({ list: "mapping", op: "add", item: m }, createGroupMapping(props.id, m.claim_value)), m);
-        await grantCommit(step);
+        // All that is taken away goes before anything is added (#4385): a
+        // provider group and an owner grant may not meet on the way, and a
+        // save that stops halfway has given nobody anything extra. The grant
+        // editor takes its own away, then calls back for the rest.
+        await grantCommit(step, async () => {
+          for (const m of people.adds) await member(unsure.sent({ list: "member", op: "add", item: m }, addGroupMember(props.id, m.id)), m);
+          for (const m of maps.adds) await mapping(unsure.sent({ list: "mapping", op: "add", item: m }, createGroupMapping(props.id, m.claim_value)), m);
+        });
       } catch (e) {
         // Show what is stored now. The slot says why beside Save (SaveError).
         await revalidated(GROUPS_KEY);
@@ -303,7 +308,7 @@ export function GroupDetail(props: { id: string }) {
 // the builder shows chips only (canGrant / canRevoke gated on `editing`); in edit
 // mode it goes live and binds its commit up, so the blade's Save applies the grant
 // diff as part of one edit session.
-function GroupGrantEditor(props: { id: string; editing: boolean; canGrant: boolean; canRevoke: boolean; onBind: (h: { commit: (step?: Step) => Promise<void>; cancel: () => void; dirty: () => boolean }) => void }) {
+function GroupGrantEditor(props: { id: string; editing: boolean; canGrant: boolean; canRevoke: boolean; onBind: (h: { commit: (step?: Step, between?: () => Promise<void>) => Promise<void>; cancel: () => void; dirty: () => boolean }) => void }) {
   const needTrees = () => props.canGrant || props.canRevoke;
   const grants = useRead(groupGrantsQuery, () => [props.id]);
   const roles = useRead(rolesQuery, () => props.canGrant && ([] as const));
@@ -313,12 +318,13 @@ function GroupGrantEditor(props: { id: string; editing: boolean; canGrant: boole
     list.filter((g) => g.id).map((g) => ({ id: g.id!, role: g.role, scope_kind: g.scope_kind as ScopeKind, scope_id: g.scope_id ?? undefined, scope_op: (g.scope_op as ScopeOp) || undefined }));
   const current = createMemo<ExistingGrant[]>(() => asGrants(grants.data ?? []));
 
-  async function onSave(diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step, sent: SentGrant) {
-    for (const a of diff.adds) {
-      await step(sent({ op: "add", item: a }, createGroupGrant(props.id, { role: a.role, scope_kind: a.scope_kind, scope_id: a.scope_kind === "all" ? undefined : a.scope_id, scope_op: a.scope_kind === "all" ? undefined : a.scope_op })), "the grants");
-    }
+  async function onSave(diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step, sent: SentGrant, between: () => Promise<void>) {
     for (const r of diff.removes) {
       await step(sent({ op: "remove", item: r }, revokeGroupGrant(props.id, r.id)), "the grants");
+    }
+    await between();
+    for (const a of diff.adds) {
+      await step(sent({ op: "add", item: a }, createGroupGrant(props.id, { role: a.role, scope_kind: a.scope_kind, scope_id: a.scope_kind === "all" ? undefined : a.scope_id, scope_op: a.scope_kind === "all" ? undefined : a.scope_op })), "the grants");
     }
   }
 

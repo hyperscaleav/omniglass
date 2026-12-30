@@ -1,0 +1,248 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, flush, render, screen, waitFor, within } from "../testing/render";
+import { Show } from "solid-js";
+import Groups from "./Groups";
+import Users from "./Users";
+import { useMe, type Me } from "../lib/auth";
+import { uuidFor } from "../lib/testids";
+import { reply, serve, type Req, type Server } from "../testing/server";
+
+// A Save sends what is taken away before what is added (#4385). The server
+// will not let a provider group and an owner grant meet, so the other order
+// refuses a swap whose end is allowed. And a Save that stops halfway must not
+// leave anyone holding more than they had, or than was asked for.
+
+afterEach(() => {
+  cleanup();
+  window.history.pushState({}, "", "/");
+});
+
+const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const G = uuidFor("g-hd");
+const U = uuidFor("u-ann");
+const ISSUER = "https://idp.example.com";
+const roles = ["owner", "viewer", "operator"].map((r) => ({ id: uuidFor(`r-${r}`), name: r, label: r, permissions: [] }));
+const roleName = (id: string) => roles.find((r) => r.id === id)!.name;
+const people = ["ann", "bob", "cat"].map((u) => ({ id: uuidFor(`u-${u}`), kind: "person", active: true, person: { username: u }, grants: [], groups: [] }));
+const personName = (id: string) => people.find((p) => p.id === id)!.person.username;
+
+type Held = { members: string[]; mappings: string[]; grants: string[] };
+type Lists = keyof Held;
+// One write the server does not take: refused, or lost before it arrives.
+type Fault = { method: "POST" | "DELETE"; list: Lists; how: "refused" | "lost" };
+
+const OWNER_GUARD = "a group an identity provider maps into may not carry an owner grant";
+
+function fake(start: Partial<Held>) {
+  const held: Held = { members: [], mappings: [], grants: [], ...start };
+  const writes: string[] = [];
+  const state: { fault?: Fault } = {};
+  const write = (method: "POST" | "DELETE", list: Lists, name: (req: Req) => string) => (req: Req) => {
+    const item = name(req);
+    const f = state.fault;
+    if (f && f.method === method && f.list === list) {
+      if (f.how === "lost") throw new TypeError("network error");
+      return reply({ detail: "Not allowed." }, 409);
+    }
+    // The server's owner guard, both ways round (ADR-2361 point 4).
+    if (method === "POST" && list === "mappings" && held.grants.includes("owner")) return reply({ detail: OWNER_GUARD }, 409);
+    if (method === "POST" && list === "grants" && item === "owner" && held.mappings.length) return reply({ detail: OWNER_GUARD }, 409);
+    writes.push(`${method} ${list} ${item}`);
+    held[list] = method === "POST" ? [...held[list], item] : held[list].filter((n) => n !== item);
+    return reply(method === "POST" ? {} : null, method === "POST" ? 201 : 204);
+  };
+  const grantRows = () => held.grants.map((r) => ({ id: uuidFor(`grant-${r}`), role: r, scope_kind: "all" }));
+  const grantOf = (id: string) => held.grants.find((r) => uuidFor(`grant-${r}`) === id)!;
+  const summary = { id: G, name: "help-desk", label: "Help Desk", member_count: 0, grant_count: 0 };
+  const user = () => ({ ...people[0], grants: grantRows() });
+  const server = serve({
+    "/auth/me": me,
+    "/user-groups": () => ({ groups: [summary] }),
+    "/user-groups/{group}": () => summary,
+    "/user-groups/{group}/members": () => ({ members: held.members.map((n) => ({ user_id: uuidFor(`u-${n}`), name: n, kind: "person", source: "manual" })) }),
+    "POST /user-groups/{group}/members": write("POST", "members", (req) => personName((req.body as { user_id: string }).user_id)),
+    "DELETE /user-groups/{group}/members/{user}": write("DELETE", "members", (req) => personName(req.params.user)),
+    "/user-groups/{group}/idp-mappings": () => ({ mappings: held.mappings.map((v) => ({ id: uuidFor(`map-${v}`), claim_value: v, issuer: ISSUER })) }),
+    "POST /user-groups/{group}/idp-mappings": write("POST", "mappings", (req) => (req.body as { claim_value: string }).claim_value),
+    "DELETE /user-groups/{group}/idp-mappings/{mapping}": write("DELETE", "mappings", (req) => held.mappings.find((v) => uuidFor(`map-${v}`) === req.params.mapping)!),
+    "/user-groups/{group}/grants": () => ({ grants: grantRows() }),
+    "POST /user-groups/{group}/grants": write("POST", "grants", (req) => roleName((req.body as { role: string }).role)),
+    "DELETE /user-groups/{group}/grants/{grant}": write("DELETE", "grants", (req) => grantOf(req.params.grant)),
+    "/users": () => ({ users: [user(), ...people.slice(1)] }),
+    "/users/{id}": () => user(),
+    "/users/{id}/identity-links": { links: [] },
+    "/users/{id}/sessions": { sessions: [] },
+    "POST /users/{id}/grants": write("POST", "grants", (req) => roleName((req.body as { role: string }).role)),
+    "DELETE /users/{id}/grants/{grant}": write("DELETE", "grants", (req) => grantOf(req.params.grant)),
+    "/roles": { roles, permission_universe: [] },
+    "/locations": { locations: [] },
+    "/location-types": { location_types: [] },
+    "/systems": { systems: [] },
+    "/components": { components: [] },
+  });
+  return { held, writes, state, server };
+}
+
+async function open(page: "group" | "user", server: Server) {
+  const Page = () => {
+    const who = useMe();
+    return <Show when={who.data}>{page === "group" ? <Groups /> : <Users />}</Show>;
+  };
+  window.history.pushState({}, "", `/?open=${page === "group" ? G : U}&edit=1`);
+  render(() => <Page />);
+  await server.settle();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeTruthy());
+}
+
+const blade = () => document.querySelector<HTMLElement>("aside[data-blade]")!;
+const save = async (server: Server) => {
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await server.settle();
+};
+const closed = () => screen.queryByRole("button", { name: "Save" }) === null;
+
+const addGrant = (role: string) => {
+  const box = screen.getByRole("combobox", { name: "Add a grant" });
+  for (const v of [role, "all"]) {
+    fireEvent.input(box, { target: { value: v } });
+    fireEvent.keyDown(box, { key: "Enter" });
+  }
+  flush();
+};
+const removeGrant = (role: string) => {
+  fireEvent.click(screen.getByRole("button", { name: `Remove ${role} @ all` }));
+  flush();
+};
+const addMember = (name: string) => {
+  const select = [...blade().querySelectorAll("select")].find((s) => s.options[0]?.textContent === "Add a member...")!;
+  fireEvent.change(select, { target: { value: uuidFor(`u-${name}`) } });
+  flush();
+  fireEvent.click(within(select.parentElement!).getByRole("button", { name: "Add" }));
+  flush();
+};
+const removeRow = (name: string) => {
+  let row = within(blade()).getByText(name, { selector: ".font-data" }).parentElement!;
+  while (!within(row).queryByRole("button", { name: "Remove" })) row = row.parentElement!;
+  fireEvent.click(within(row).getByRole("button", { name: "Remove" }));
+  flush();
+};
+const addMapping = (value: string) => {
+  const box = screen.getByPlaceholderText(/groups claim value/);
+  fireEvent.input(box, { target: { value } });
+  fireEvent.keyDown(box, { key: "Enter" });
+  flush();
+};
+
+// The page says why beside Save, or in a toast once the blade is gone.
+const says = (text: RegExp) => waitFor(() => expect(document.body.textContent).toMatch(text));
+
+describe("a group swaps an owner grant and a provider group in one Save (#4385)", () => {
+  it("takes the owner grant away, then adds the provider group", async () => {
+    const f = fake({ grants: ["owner"] });
+    await open("group", f.server);
+    removeGrant("owner");
+    addMapping("helpdesk");
+    await save(f.server);
+    expect(f.writes).toEqual(["DELETE grants owner", "POST mappings helpdesk"]);
+    expect(closed()).toBe(true);
+  });
+
+  it("takes the provider group away, then adds the owner grant", async () => {
+    const f = fake({ mappings: ["helpdesk"] });
+    await open("group", f.server);
+    removeRow("helpdesk");
+    addGrant("owner");
+    await save(f.server);
+    expect(f.writes).toEqual(["DELETE mappings helpdesk", "POST grants owner"]);
+    expect(closed()).toBe(true);
+  });
+
+  it("refuses a mix that ends with both, and says what was saved", async () => {
+    const f = fake({ grants: ["viewer"] });
+    await open("group", f.server);
+    removeGrant("viewer");
+    addGrant("owner");
+    addMapping("helpdesk");
+    await save(f.server);
+    expect(f.held).toEqual({ members: [], mappings: ["helpdesk"], grants: [] });
+    expect(closed()).toBe(false);
+    await says(/Saved the provider groups and part of the grants, but the server refused the rest: .*may not carry an owner grant/);
+  });
+});
+
+// Every kind of change at once: one of each taken away, one of each added.
+const everything = async () => {
+  const f = fake({ members: ["ann"], mappings: ["old"], grants: ["viewer"] });
+  await open("group", f.server);
+  removeRow("ann");
+  addMember("bob");
+  removeRow("old");
+  addMapping("new");
+  removeGrant("viewer");
+  addGrant("operator");
+  return f;
+};
+const asked: Held = { members: ["bob"], mappings: ["new"], grants: ["operator"] };
+
+describe("a group Save sends all it takes away before anything it adds (#4385)", () => {
+  it("sends the removals first", async () => {
+    const f = await everything();
+    await save(f.server);
+    expect(f.writes).toEqual([
+      "DELETE members ann", "DELETE mappings old", "DELETE grants viewer",
+      "POST members bob", "POST mappings new", "POST grants operator",
+    ]);
+    expect(f.held).toEqual(asked);
+  });
+
+  const faults: Fault[] = (["DELETE", "POST"] as const).flatMap((method) =>
+    (["members", "mappings", "grants"] as const).flatMap((list) =>
+      (["refused", "lost"] as const).map((how) => ({ method, list, how }))));
+
+  for (const fault of faults) {
+    it(`${fault.method} ${fault.list} ${fault.how}: nothing extra is held, and a second Save finishes`, async () => {
+      const f = await everything();
+      f.state.fault = fault;
+      await save(f.server);
+      expect(closed()).toBe(false);
+      // A removal that did not go through stops every addition.
+      if (fault.method === "DELETE") expect(f.writes.filter((w) => w.startsWith("POST"))).toEqual([]);
+      // Otherwise only what was asked for has been added.
+      else for (const list of ["members", "mappings", "grants"] as const) {
+        expect(f.held[list].filter((n) => !asked[list].includes(n))).toEqual([]);
+      }
+      f.state.fault = undefined;
+      await save(f.server);
+      expect({ closed: closed(), held: f.held }).toEqual({ closed: true, held: asked });
+    });
+  }
+});
+
+describe("a user's grants Save takes away before it adds (#4385)", () => {
+  const staged = async () => {
+    const f = fake({ grants: ["viewer"] });
+    await open("user", f.server);
+    removeGrant("viewer");
+    addGrant("operator");
+    return f;
+  };
+
+  it("sends the removal first", async () => {
+    const f = await staged();
+    await save(f.server);
+    expect(f.writes).toEqual(["DELETE grants viewer", "POST grants operator"]);
+  });
+
+  for (const how of ["refused", "lost"] as const) {
+    it(`a removal ${how} adds nothing, and a second Save finishes`, async () => {
+      const f = await staged();
+      f.state.fault = { method: "DELETE", list: "grants", how };
+      await save(f.server);
+      expect(f.held.grants).toEqual(["viewer"]);
+      expect(closed()).toBe(false);
+      f.state.fault = undefined;
+      await save(f.server);
+      expect({ closed: closed(), grants: f.held.grants }).toEqual({ closed: true, grants: ["operator"] });
+    });
+  }
+});
