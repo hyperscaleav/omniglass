@@ -581,6 +581,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
             hint={CALC_HINTS.previewSaved}
             ready={!bound.isPending}
             resetOn={() => [calcRowId(r()), r().version, bound.data?.bindings]}
+            stands={() => [calcRowId(r()), [r().version, bound.data?.bindings]]}
             placeholder={`Where it is bound, or pick ${r().owner_kind === "system" ? "a standard or system" : "a product or component"}…`}
             run={async (at) => fromCalcPreview(await previewCalcRule({ name: r().name, ...pointBody(at) }, r().owner_kind), r().owner_kind, !at)}
           />
@@ -975,6 +976,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
         hint={CALC_HINTS.preview}
         ready={valid()}
         resetOn={() => JSON.stringify(previewCalcBody(d, p.rule))}
+        stands={() => (p.rule ? [calcRowId(p.rule), p.rule.version] : undefined)}
         placeholder={p.rule ? `Where it is bound, or pick ${d.ownerKind === "system" ? "a standard or system" : "a product or component"}…` : `Every ${d.ownerKind} you can read, or pick one…`}
         run={async (at) => fromCalcPreview(await previewCalcRule({ ...previewCalcBody(d, p.rule), ...pointBody(at) }, d.ownerKind), d.ownerKind)}
       />

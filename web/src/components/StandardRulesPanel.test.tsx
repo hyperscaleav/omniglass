@@ -192,6 +192,15 @@ describe("a standard's rules (#3211)", () => {
     expect(within(out).getByText(/slot switcher is not declared/)).toBeInTheDocument();
   });
 
+  it("answers when a rule changed on the server after the page read it", async () => {
+    const server = await mount({ preview: {} });
+    server.set("/system-event-rules", { system_event_rules: rules.map((r) => ({ ...r, version: 99 })) });
+    await pickInPicker(screen.getByLabelText("Preview against system"), "Boardroom");
+    expect(await screen.findByTestId("rule-preview")).toBeInTheDocument();
+    await server.settle();
+    expect(screen.getByTestId("rule-preview")).toBeInTheDocument();
+  });
+
   it("names the child system a slot holds in the preview, as it names a component", async () => {
     const preview = { "no-picture": { bound: true, fills: [{ applies: true, would: "fire", slots: [{ slot: "halves", system: "half-a", system_id: uuidFor("half-a") }] }] } };
     await mount({ preview });

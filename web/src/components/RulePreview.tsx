@@ -80,6 +80,9 @@ export default function RulePreview(p: {
   // What the answer is about, beside the point: when its value changes, the
   // answer goes. A read that hands back an equal value keeps it.
   resetOn?: () => unknown;
+  // The saved rule asked about, and how it stands. A change to the same
+  // rule's standing while a preview is out drops the answer and says so.
+  stands?: () => readonly [id: string, at: unknown] | undefined;
   // A form that keeps the point in its draft passes it in; a blade does not.
   point?: string | null;
   onPoint?: (v: string | null) => void;
@@ -99,9 +102,26 @@ export default function RulePreview(p: {
   // The request whose answer may still be shown. A change to what was asked
   // about leaves it behind (#4459), and the button is ready again.
   let turn = 0;
-  createEffect(about, () => { turn++; setAnswer(null); setFailed(null); setBusy(false); }, { defer: true });
+  // How the rule stood when the request out now was made.
+  const stands = createMemo(() => { const s = p.stands?.(); return s ? { id: s[0], at: JSON.stringify(s[1]) } : undefined; });
+  let asked: ReturnType<typeof stands>;
+  let out = false;
+  const [moved, setMoved] = createSignal(false);
+  createEffect(about, () => {
+    const now = untrack(stands);
+    if (out && now && asked?.id === now.id && asked.at !== now.at) setMoved(true);
+    out = false;
+    turn++;
+    setAnswer(null);
+    setFailed(null);
+    setBusy(false);
+  }, { defer: true });
+  createEffect(point, () => { setMoved(false); }, { defer: true });
   async function run() {
     const mine = ++turn;
+    asked = untrack(stands);
+    out = true;
+    setMoved(false);
     setBusy(true);
     setFailed(null);
     try {
@@ -115,7 +135,7 @@ export default function RulePreview(p: {
       setAnswer(null);
       setFailed(describeError(e));
     } finally {
-      if (mine === turn) setBusy(false);
+      if (mine === turn) { out = false; setBusy(false); }
     }
   }
   return (
@@ -135,6 +155,7 @@ export default function RulePreview(p: {
           </Show>
         </div>
       </FieldRow>
+      <Show when={moved()}><p role="status" class="text-xs text-warning">The rule changed while the preview ran. Press Preview again.</p></Show>
       <Show when={failed()}>{(m) => <div role="alert" class="alert alert-error alert-soft text-sm"><span>{m()}</span></div>}</Show>
       <Show when={answer()}>{(a) => <PreviewAnswerView answer={a()} />}</Show>
     </section>

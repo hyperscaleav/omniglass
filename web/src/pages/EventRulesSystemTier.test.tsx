@@ -608,6 +608,45 @@ describe("a system rule's preview and what was typed (#4459)", () => {
     });
   }
 
+  const newer = () => ({ system_event_rules: [rule({ version: 99 }), ...rules.slice(1)] });
+  for (const where of ["editor", "blade"] as const) {
+    async function opened() {
+      let section: HTMLElement;
+      if (where === "editor") section = (await inEditor()).section;
+      else {
+        await mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture");
+        section = within(await blade()).getByRole("region", { name: "Preview" });
+      }
+      await current.settle();
+      const press = () => fireEvent.click(within(section).getByRole("button", { name: "Preview" }));
+      return { section, press };
+    }
+
+    it(`answers in the ${where} when the server's rule changed and the page has not read it`, async () => {
+      const { section, press } = await opened();
+      current.set("/system-event-rules", newer());
+      press();
+      await within(section).findByTestId("preview-result");
+      await current.settle();
+      expect(within(section).queryByTestId("preview-result")).toBeTruthy();
+    });
+
+    it(`says why in the ${where} when the page reads a changed rule while the preview is out`, async () => {
+      const h = heldEnd(answered);
+      const { section, press } = await opened();
+      current.set("POST /system-event-rules:preview", h.route);
+      press();
+      await waitFor(() => expect(h.asked()).toBe(true));
+      current.set("/system-event-rules", newer());
+      await revalidated(SYSTEM_EVENT_RULES_KEY);
+      await current.settle();
+      h.end("accepted");
+      await current.settle();
+      expect(within(section).queryByTestId("preview-result")).toBeNull();
+      expect(within(section).getByText("The rule changed while the preview ran. Press Preview again.")).toBeTruthy();
+    });
+  }
+
   for (const where of ["editor", "blade"] as const) {
     it(`keeps the ${where}'s answer while the rules are read again`, async () => {
       let section: HTMLElement;

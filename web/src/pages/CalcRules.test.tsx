@@ -1,7 +1,8 @@
 import { describe, it, expect, afterEach, beforeAll } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import CalcRules from "./CalcRules";
-import { type CalcRule, type CalcRuleState } from "../lib/calc_rules";
+import { revalidated } from "../lib/read";
+import { calcRulesQuery, type CalcRule, type CalcRuleState } from "../lib/calc_rules";
 import { type PropertyRow } from "../lib/properties";
 import { type MetricRow } from "../lib/metric_types";
 import { type Me } from "../lib/auth";
@@ -606,6 +607,57 @@ describe("the calc rule blade's preview (#4459)", () => {
     await waitFor(() => expect(button().disabled).toBe(false));
   });
 
+});
+
+describe("a calc rule's preview after the server's rule changed (#4459)", () => {
+  const newer = () => ({ calc_rules: [{ ...mean, owner_kind: undefined, version: 99 }] });
+  const nothing = { owners: [], owners_judged: 0, owners_total: 0, owner_cap: 200, truncated: false };
+  for (const where of ["editor", "blade"] as const) {
+    async function opened() {
+      routes(nothing);
+      await mount();
+      const server = current!;
+      fireEvent.click(screen.getByText("Room mean"));
+      let box = await waitFor(() => {
+        const el = document.querySelector("aside[data-blade]") as HTMLElement | null;
+        if (!el) throw new Error("no blade yet");
+        return el;
+      });
+      if (where === "editor") {
+        fireEvent.click(within(box).getByText("Edit"));
+        await waitFor(() => screen.getByText("Save rule"));
+        box = screen.getByText("Save rule").closest("[role=dialog]") as HTMLElement;
+      }
+      await server.settle();
+      const section = within(box).getByRole("region", { name: "Preview" });
+      const button = () => within(section).getByRole("button", { name: "Preview" }) as HTMLButtonElement;
+      await waitFor(() => expect(button().disabled).toBe(false));
+      return { server, section, button };
+    }
+
+    it(`answers in the ${where} when the page has not read the change`, async () => {
+      const { server, section, button } = await opened();
+      server.set("/system-calc-rules", newer());
+      fireEvent.click(button());
+      await within(section).findByTestId("preview-result");
+      await server.settle();
+      expect(within(section).queryByTestId("preview-result")).toBeTruthy();
+    });
+
+    it(`answers or says why in the ${where} when the page reads the change while the preview is out`, async () => {
+      const h = held();
+      const { server, section, button } = await opened();
+      server.set("POST /system-calc-rules:preview", h.route);
+      fireEvent.click(button());
+      await server.settle();
+      server.set("/system-calc-rules", newer());
+      await revalidated(calcRulesQuery.key);
+      await server.settle();
+      h.answer(new Response(JSON.stringify(nothing), { status: 200, headers: { "Content-Type": "application/json" } }));
+      await server.settle();
+      expect(within(section).queryByTestId("preview-result") ?? within(section).queryByText("The rule changed while the preview ran. Press Preview again.")).toBeTruthy();
+    });
+  }
 });
 
 describe("saving a calc rule (#4182)", () => {

@@ -1768,6 +1768,75 @@ describe("a rule's preview and what was typed (#4459)", () => {
     });
   }
 
+  const newer = () => ({ event_rules: [reach, { ...hot, version: (hot.version ?? 0) + 1 }] });
+  for (const where of ["editor", "blade"] as const) {
+    async function opened() {
+      const h = held();
+      exprRoutes();
+      extra["POST /event-rules:preview"] = h.route;
+      const { server } = await mount();
+      fireEvent.click(screen.getByText("Too hot"));
+      let box: HTMLElement = await blade();
+      if (where === "editor") {
+        fireEvent.click(within(box).getByText("Edit"));
+        await waitFor(() => screen.getByText("Save rule"));
+        box = screen.getByText("Save rule").closest("[role=dialog]") as HTMLElement;
+      }
+      await server.settle();
+      const section = within(box).getByRole("region", { name: "Preview" });
+      const press = () => fireEvent.click(within(section).getByRole("button", { name: "Preview" }));
+      const answer = () => h.answer(new Response(JSON.stringify(answered()), { status: 200, headers: { "Content-Type": "application/json" } }));
+      return { server, section, press, answer };
+    }
+
+    it(`answers in the ${where} when the server's rule changed and the page has not read it`, async () => {
+      const { server, section, press, answer } = await opened();
+      server.set("/event-rules", newer());
+      press();
+      answer();
+      await within(section).findByTestId("preview-result");
+      await server.settle();
+      expect(within(section).queryByTestId("preview-result")).toBeTruthy();
+    });
+
+    it(`says why in the ${where} when the page reads a changed rule while the preview is out`, async () => {
+      const { server, section, press, answer } = await opened();
+      press();
+      await server.settle();
+      server.set("/event-rules", newer());
+      await revalidated(EVENT_RULES_KEY);
+      await server.settle();
+      answer();
+      await server.settle();
+      expect(within(section).queryByTestId("preview-result")).toBeNull();
+      expect(within(section).getByText("The rule changed while the preview ran. Press Preview again.")).toBeTruthy();
+      server.set("POST /event-rules:preview", answered());
+      press();
+      await within(section).findByTestId("preview-result");
+      expect(within(section).queryByText("The rule changed while the preview ran. Press Preview again.")).toBeNull();
+    });
+  }
+
+  it("shows nothing for text typed while the rule was being read again for a preview", async () => {
+    const read = held();
+    exprRoutes();
+    extra["POST /event-rules:preview"] = () => answered();
+    const { server } = await mount();
+    fireEvent.click(screen.getByText("Too hot"));
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByText("Save rule"));
+    const section = within(screen.getByText("Save rule").closest("[role=dialog]") as HTMLElement).getByRole("region", { name: "Preview" });
+    await server.settle();
+    server.set("/event-rules", read.route);
+    fireEvent.click(within(section).getByRole("button", { name: "Preview" }));
+    fireEvent.input(screen.getByDisplayValue("40"), { target: { value: "41" } });
+    flush();
+    read.answer(new Response(JSON.stringify({ event_rules: [reach, hot] }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    await server.settle();
+    expect(within(section).queryByTestId("preview-result")).toBeNull();
+    expect(within(section).queryByText("The rule changed while the preview ran. Press Preview again.")).toBeNull();
+  });
+
   it("keeps the blade's answer while the rules are read again, and drops it when the rule changes", async () => {
     exprRoutes();
     const { server } = await mount();

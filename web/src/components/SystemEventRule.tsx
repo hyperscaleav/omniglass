@@ -323,6 +323,7 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
             hint={SYSTEM_RULE_HINTS.preview}
             ready={!bound.isPending}
             resetOn={() => [catalogAddress(r()), r().version, bound.data?.bindings]}
+            stands={() => [catalogAddress(r()), [r().version, bound.data?.bindings]]}
             placeholder="Where it is bound, or pick a standard or system…"
             run={async (at) => fromSystemEventPreview(await previewSystemEventRule(r(), asSystemPoint(at)), { atPoint: !!at })}
           />
@@ -596,6 +597,7 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
         hint={SYSTEM_RULE_HINTS.previewDraft}
         ready={!!draft().fire.trim()}
         resetOn={() => [p.rule?.version, draft().fire, draft().clear]}
+        stands={() => (p.rule ? [p.rule.id ?? "", p.rule.version] : undefined)}
         placeholder={p.rule ? "Where it is bound, or pick a standard or system…" : "Pick a standard or system…"}
         run={async (at) => {
           // Read again first: a save writes over what the server has now, which

@@ -854,6 +854,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
             pointHint={RULE_HINTS.previewAt}
             ready={!bound.isPending}
             resetOn={() => [catalogAddress(r()), r().version, bound.data?.bindings]}
+            stands={() => [catalogAddress(r()), [r().version, bound.data?.bindings]]}
             placeholder="Where it is bound, or pick a product or component…"
             run={async (at) => fromEventPreview(await previewEventRule({ name: r().name, ...pointBody(at) }), {
               reads: r().sample_key, fireSustain: r().fire_sustain, clearSustain: r().clear_sustain,
@@ -1389,6 +1390,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         pointHint={RULE_HINTS.previewAt}
         ready={!!d.sampleKey && !errors().fireValue && !errors().fireExpr && !errors().clearValue && !errors().clearExpr && !exprBad()}
         resetOn={previewAsked}
+        stands={() => (p.rule ? [p.rule.id, p.rule.version] : undefined)}
         point={pointValue()}
         onPoint={setPoint}
         placeholder={p.rule ? "Where it is bound, or pick a product or component…" : "Every component, or pick a product or component…"}
