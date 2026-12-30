@@ -47,6 +47,10 @@ export function typedSince<T extends object>(base: T, sent: T, now: T, units: Un
   return changedKeys(base, now, units).some((k) => since.has(k));
 }
 
+// unsavedIn is the one question leaving, Save and the notice all ask (#4404):
+// does the form hold something a save would send?
+export const unsavedIn = <T extends object>(base: T, now: T, units: Units<T> = []): boolean => changedKeys(base, now, units).length > 0;
+
 // readFields is rule 2. An untouched unit takes the server's values when they
 // are not the ones its base holds; else it keeps the draft as typed, so a read
 // that brings nothing new does not tidy a box being typed in.

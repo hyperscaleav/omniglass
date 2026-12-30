@@ -1,7 +1,8 @@
 import { bindingsQuery } from "../lib/rule_bindings";
 import RuleSeverity from "./RuleSeverity";
 import { hasChanges } from "../lib/changes";
-import { changedKeys, followServer, typedSince, type Units } from "../lib/follow_server";
+import { changedKeys, followServer, typedSince, unsavedIn, type Units } from "../lib/follow_server";
+import { useDrawerDraft } from "../lib/drawerdraft";
 import { RULE_FIELD_LABELS } from "../lib/rule_words";
 import SeverityOptions from "./SeverityOptions";
 import { For, Show, createMemo, createSignal, untrack, useContext } from "solid-js";
@@ -30,7 +31,8 @@ import { describeError, fmtTime, rel } from "../lib/format";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
 import { RulesUiContext } from "../lib/rules_ui";
-import RulePreview, { type PreviewPoint } from "./RulePreview";
+import { evaluatedAs } from "../lib/rule_preview";
+import RulePreview, { type PreviewPoint, RULE_MOVED } from "./RulePreview";
 import { fromSystemEventPreview } from "../lib/rule_preview";
 import { confirmDelete } from "../lib/confirm";
 import { entityNameError } from "../lib/names";
@@ -322,10 +324,20 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
             tier="system"
             hint={SYSTEM_RULE_HINTS.preview}
             ready={!bound.isPending}
-            resetOn={() => [catalogAddress(r()), r().version, bound.data?.bindings]}
-            stands={() => [catalogAddress(r()), [r().version, bound.data?.bindings]]}
+            resetOn={() => [catalogAddress(r()), evaluatedAs(r()), bound.data?.bindings]}
+            stands={() => [catalogAddress(r()), [evaluatedAs(r()), bound.data?.bindings]]}
             placeholder="Where it is bound, or pick a standard or system…"
-            run={async (at) => fromSystemEventPreview(await previewSystemEventRule(r(), asSystemPoint(at)), { atPoint: !!at })}
+            run={async (at) => {
+              const answer = fromSystemEventPreview(await previewSystemEventRule(r(), asSystemPoint(at)), { atPoint: !!at });
+              // It is the server's rule that was asked, so the page must be
+              // showing that one (#4459).
+              const now = (await listSystemEventRules()).find((x) => x.id === r().id);
+              if (now && evaluatedAs(now) !== evaluatedAs(r())) {
+                await revalidated(SYSTEM_EVENT_RULES_KEY);
+                throw RULE_MOVED;
+              }
+              return answer;
+            }}
           />
         </div>
       )}
@@ -440,6 +452,8 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
       setExplains(explains);
     },
   });
+  const notStored = () => !!form.base && unsavedIn(form.base, held(), UNITS);
+  useDrawerDraft().holds(notStored);
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   const nameErr = () => (name().trim() !== form.base?.name ? entityNameError(name().trim()) : undefined);
@@ -456,7 +470,7 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
   const [late, setLate] = createSignal(false);
   useFormActions().bind({
     tell: saves.tell,
-    note: () => (late() ? SAVED_REST : undefined),
+    note: () => (late() && notStored() ? SAVED_REST : undefined),
     submitLabel: p.mode === "create" ? "Create rule" : "Save rule",
     submitIcon: p.mode === "create" ? Plus : Save,
     submit: () => void submit(),
@@ -505,7 +519,7 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
       });
       await refresh();
       // More was typed: the drawer stays, with it unsaved (#4404).
-      if (!gone() && typedSince(form.base!, sent, held(), UNITS)) return setLate(true);
+      if (!gone() && notStored()) return setLate(true);
       await p.onSaved(saved);
     } catch (e) {
       setErr(describeError(e));
@@ -596,8 +610,8 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
         tier="system"
         hint={SYSTEM_RULE_HINTS.previewDraft}
         ready={!!draft().fire.trim()}
-        resetOn={() => [p.rule?.version, draft().fire, draft().clear]}
-        stands={() => (p.rule ? [p.rule.id ?? "", p.rule.version] : undefined)}
+        resetOn={() => [p.rule && evaluatedAs(p.rule), draft().fire, draft().clear]}
+        stands={() => (p.rule ? [p.rule.id ?? "", evaluatedAs(p.rule)] : undefined)}
         placeholder={p.rule ? "Where it is bound, or pick a standard or system…" : "Pick a standard or system…"}
         run={async (at) => {
           // Read again first: a save writes over what the server has now, which
@@ -605,10 +619,17 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
           const id = p.rule?.id;
           const now = id ? (await listSystemEventRules()).find((r) => r.id === id) : undefined;
           if (id && !now) throw { detail: "This rule was deleted." };
-          return fromSystemEventPreview(
+          const answer = fromSystemEventPreview(
             await previewSystemEventRule(now, asSystemPoint(at), { fire: draft().fire, clear: draft().clear }, form.base),
             { atPoint: !!at },
           );
+          // The answer is about the rule as it was just read; the page must be
+          // showing that one (#4459).
+          if (now && p.rule && evaluatedAs(now) !== evaluatedAs(p.rule)) {
+            await revalidated(SYSTEM_EVENT_RULES_KEY);
+            throw RULE_MOVED;
+          }
+          return answer;
         }}
       />
     </form>

@@ -36,6 +36,11 @@ export function parsePoint(v: string | null | undefined): PreviewPoint | null {
   return { kind: v.slice(0, i) as PreviewPoint["kind"], ref: v.slice(i + 1) };
 }
 
+// How long a preview may go unanswered before the button gives up.
+export const previewWait = { ms: 30_000 };
+// What a run throws when the rule is no longer the one on the page.
+export const RULE_MOVED = Symbol("rule moved");
+
 export const pointBody = (p: PreviewPoint | null): Record<string, string> => (p ? { [p.kind]: p.ref } : {});
 
 const byLabel = <T extends { name: string; label?: string }>(xs: readonly T[] | undefined) => [...(xs ?? [])].sort((a, b) => entityLabel(a).localeCompare(entityLabel(b)));
@@ -124,8 +129,10 @@ export default function RulePreview(p: {
     setMoved(false);
     setBusy(true);
     setFailed(null);
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const a = await p.run(parsePoint(untrack(point)));
+      const gaveUp = new Promise<never>((_, no) => (timer = setTimeout(() => no({ detail: "The preview got no answer. Press Preview again." }), previewWait.ms)));
+      const a = await Promise.race([p.run(parsePoint(untrack(point))), gaveUp]);
       if (mine !== turn) return;
       setAnswer(a);
       // The answer lands at the foot of a long blade or drawer: bring it up.
@@ -133,8 +140,10 @@ export default function RulePreview(p: {
     } catch (e) {
       if (mine !== turn) return;
       setAnswer(null);
-      setFailed(describeError(e));
+      if (e === RULE_MOVED) setMoved(true);
+      else setFailed(describeError(e));
     } finally {
+      clearTimeout(timer);
       if (mine === turn) { out = false; setBusy(false); }
     }
   }

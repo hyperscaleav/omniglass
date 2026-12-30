@@ -6,7 +6,7 @@ import { catalogRuleQuery } from "../lib/standard_rules";
 import { revalidate as refetch } from "@solidjs/router";
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, afterEach } from "vitest";
-import { render, fireEvent, screen, waitFor, within } from "../testing/render";
+import { render, fireEvent, flush, screen, waitFor, within } from "../testing/render";
 import StandardRulesPanel from "./StandardRulesPanel";
 import { type StandardRule } from "../lib/standard_rules";
 import { type Me } from "../lib/auth";
@@ -46,6 +46,7 @@ function previewOf(preview: Record<string, unknown>, name: string) {
   return { owners_judged: 1, owners_total: 1, owner_cap: 200, truncated: false, owners: [{ owner: "hq.boardroom", owner_id: "s1", fills: [], ...((preview[name] as object) ?? {}) }] };
 }
 
+let slot: ReturnType<typeof createEditSlot>;
 async function mount(opts: { me?: Me; editing?: boolean; official?: boolean; actions?: string[]; rules?: StandardRule[]; preview?: Record<string, unknown>; standardId?: string } = {}) {
   // The read's actions are the server's answer to what the caller may do here.
   const actions = opts.actions ?? ["bind"];
@@ -80,7 +81,7 @@ async function mount(opts: { me?: Me; editing?: boolean; official?: boolean; act
     "PATCH /system-event-rules/{namespace}/{name}/bindings/{binding}": {},
     "DELETE /system-event-rules/{namespace}/{name}/bindings/{binding}": () => reply(null, 204),
   });
-  const edit = createEditSlot();
+  const edit = (slot = createEditSlot());
   if (opts.editing) edit.begin();
   render(() => (
     <BladeEditContext value={edit}>
@@ -558,5 +559,57 @@ describe("typing around a standard rule's save (#4404)", () => {
     h.end("accepted");
     await server.settle();
     expect(screen.queryByText(/was added\. What you typed/)).toBeNull();
+  });
+});
+
+// The panel's own Save closes its rows, so it asks the same question (#4404).
+describe("the standard panel's Save over a rule row (#4404)", () => {
+  const type = (value: string) => fireEvent.input(screen.getByLabelText("Label for no-picture"), { target: { value } });
+  const openRow = async () => {
+    fireEvent.click(within(row("no-picture")).getByRole("button", { name: "Edit no-picture" }));
+    await screen.findByLabelText("Label for no-picture");
+  };
+  const ROWS = {
+    "an edited row": async () => {
+      await openRow();
+      type("Typed");
+      return () => (screen.getByLabelText("Label for no-picture") as HTMLInputElement).value === "Typed";
+    },
+    "a row typed into after its own save": async () => {
+      await openRow();
+      const h = heldEnd(() => ({}));
+      current.set("PATCH /system-event-rules/{namespace}/{name}", h.route);
+      type("Sent");
+      fireEvent.click(screen.getByRole("button", { name: "Save no-picture" }));
+      await waitFor(() => expect(h.asked()).toBe(true));
+      type("Sent and more");
+      h.end("accepted");
+      await current.settle();
+      return () => (screen.getByLabelText("Label for no-picture") as HTMLInputElement).value === "Sent and more";
+    },
+    "a new rule not added": async () => {
+      fireEvent.input(screen.getByLabelText("New rule name"), { target: { value: "no-sound" } });
+      return () => (screen.getByLabelText("New rule name") as HTMLInputElement).value === "no-sound";
+    },
+  };
+  let current: Awaited<ReturnType<typeof mount>>;
+  for (const [what, make] of Object.entries(ROWS)) {
+    it(`is refused over ${what}, which stays`, async () => {
+      current = await mount({ editing: true });
+      const stays = await make();
+      flush();
+      expect(slot.dirty()).toBe(true);
+      await expect(slot.save()).rejects.toMatchObject({ detail: "A rule row here is not saved. Save or cancel it, then press Save again." });
+      await current.settle();
+      expect(slot.editing()).toBe(true);
+      expect(stays()).toBe(true);
+    });
+  }
+
+  it("goes through with a row open and nothing changed in it", async () => {
+    current = await mount({ editing: true });
+    await openRow();
+    await slot.save();
+    expect(slot.editing()).toBe(false);
   });
 });

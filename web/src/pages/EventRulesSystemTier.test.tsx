@@ -560,6 +560,41 @@ describe("typing around a system rule's save (#4404)", () => {
     });
   }
 
+  // Nothing typed, or typing put back to what the form opened on: the DOM
+  // reads both as untouched, and the drawer must still ask.
+  const severity = () => [...screen.getByText("Save rule").closest("[role=dialog]")!.querySelectorAll("select")].find((x) => [...x.options].some((o) => o.value === "disaster"))!;
+  let opened = "";
+  const flip = () => {
+    const s = severity();
+    if (s.value !== "disaster") opened = s.value;
+    const next = s.value === "disaster" ? opened : "disaster";
+    fireEvent.focusIn(s);
+    fireEvent.pointerDown(s);
+    fireEvent.change(s, { target: { value: next } });
+  };
+  const LATE = {
+    "a field typed back to what it opened on": { before: () => { fireEvent.focusIn(label()); type("Sent"); }, during: () => type("No picture on the display") },
+    "a menu choice put back, with nothing typed": { before: () => flip(), during: () => flip() },
+  };
+
+  for (const [what, x] of Object.entries(LATE)) {
+    it(`asks before closing over ${what} after the notice`, async () => {
+      const h = heldEnd(() => rule({}));
+      await mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture");
+      fireEvent.click(within(await blade()).getByText("Edit"));
+      await waitFor(() => screen.getByText("Save rule"));
+      current.set("PATCH /system-event-rules/{namespace}/{name}", h.route);
+      x.before();
+      fireEvent.click(screen.getByText("Save rule").closest("button")!);
+      await waitFor(() => expect(h.asked()).toBe(true));
+      x.during();
+      h.end("accepted");
+      await screen.findByText(SAVED_REST);
+      fireEvent.click(within(screen.getByText("Save rule").closest("[role=dialog]") as HTMLElement).getByRole("button", { name: "Close" }));
+      expect(await screen.findByRole("alertdialog", { name: "Discard what you typed?" })).toBeTruthy();
+    });
+  }
+
   it("says what was typed during a create was not saved", async () => {
     const h = heldEnd(() => rule({ name: "new-one" }));
     await mount();
@@ -608,7 +643,7 @@ describe("a system rule's preview and what was typed (#4459)", () => {
     });
   }
 
-  const newer = () => ({ system_event_rules: [rule({ version: 99 }), ...rules.slice(1)] });
+  const newer = () => ({ system_event_rules: [rule({ version: 99, fire_criteria: { expr: "a == 2" } }), ...rules.slice(1)] });
   for (const where of ["editor", "blade"] as const) {
     async function opened() {
       let section: HTMLElement;
@@ -622,11 +657,20 @@ describe("a system rule's preview and what was typed (#4459)", () => {
       return { section, press };
     }
 
-    it(`answers in the ${where} when the server's rule changed and the page has not read it`, async () => {
+    it(`shows no answer in the ${where} about a rule the page is not showing`, async () => {
       const { section, press } = await opened();
       current.set("/system-event-rules", newer());
       press();
+      await within(section).findByText("The rule changed while the preview ran. Press Preview again.");
+      expect(within(section).queryByTestId("preview-result")).toBeNull();
+    });
+
+    it(`keeps the ${where}'s answer when only the rule's label changed`, async () => {
+      const { section, press } = await opened();
+      current.set("/system-event-rules", { system_event_rules: [rule({ version: 99, label: "Hotter" }), ...rules.slice(1)] });
+      press();
       await within(section).findByTestId("preview-result");
+      await revalidated(SYSTEM_EVENT_RULES_KEY);
       await current.settle();
       expect(within(section).queryByTestId("preview-result")).toBeTruthy();
     });

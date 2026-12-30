@@ -544,3 +544,40 @@ describe("a change the panel must not drop (#4404)", () => {
     expect(writes(server, "PUT")).toEqual([]);
   });
 });
+
+// Typed back to what it was opened on, over a value someone else cleared, then
+// refused: still not saved (#4404).
+describe("a typed back value whose save is refused (#4404)", () => {
+  for (const contract of [true, false]) {
+    it(`stays on a ${contract ? "contract" : "off contract"} row and is sent again`, async () => {
+      const room: EffectiveProperty = { property_type_name: "room.note", property_type_id: "room.note-id", label: "Note", data_type: "string", required: false, is_set: true, from_contract: contract, value: "old", set_value: "old" };
+      let rows: EffectiveProperty[] = [room];
+      let refuse = true;
+      const edit = createEditSlot();
+      const server = serve({
+        "/auth/me": owner,
+        "/components/{name}/properties": () => ({ component: "disp-1", properties: rows }),
+        "PUT /components/{name}/properties/{property}": () => (refuse ? new Response(JSON.stringify({ status: 422, detail: "refused" }), { status: 422, headers: { "Content-Type": "application/json" } }) : {}),
+      });
+      const r = render(() => <PropertiesPanel component="disp-1" edit={edit} />);
+      await server.settle();
+      edit.begin();
+      flush();
+      const input = () => within(r.getByText("Note").closest("[data-property]") as HTMLElement).getByRole("textbox") as HTMLInputElement;
+      fireEvent.input(input(), { target: { value: "new" } });
+      rows = contract ? [{ ...room, is_set: false, value: undefined, set_value: undefined }] : [];
+      await revalidated(ownerPropertiesKeys("component", "disp-1"));
+      await server.settle();
+      fireEvent.input(input(), { target: { value: "old" } });
+      flush();
+      expect(edit.dirty()).toBe(true);
+      await expect(edit.save()).rejects.toBeTruthy();
+      await server.settle();
+      expect(input().value).toBe("old");
+      expect(edit.dirty()).toBe(true);
+      refuse = false;
+      await edit.save();
+      expect(writes(server, "PUT").map((c) => c.body)).toEqual([{ value: "old" }, { value: "old" }]);
+    });
+  }
+});

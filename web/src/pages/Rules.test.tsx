@@ -1,3 +1,4 @@
+import { previewWait } from "../components/RulePreview";
 import { invalidateRuleReads } from "../components/RuleBindings";
 import { EVENT_RULES_KEY } from "../lib/event_rules";
 import { revalidated } from "../lib/read";
@@ -1692,6 +1693,44 @@ describe("typing around a rule's save (#4404)", () => {
     expect(writes.map((w) => w.body)).toEqual([{ label: "Sent" }, { label: "Sent and more" }]);
   });
 
+  // What a drawer closing now would lose, asked about by the same rule.
+  // Nothing typed, or typing put back to what the form opened on: the DOM
+  // reads both as untouched, and the drawer must still ask.
+  const flip = () => fireEvent.click(screen.getByText("Save rule").closest("[role=dialog]")!.querySelector<HTMLInputElement>("input.toggle-sm")!);
+  const LATE = {
+    "a field typed back to what it opened on": { before: () => { fireEvent.focusIn(label()); type("Sent"); }, during: () => type("Too hot") },
+    "a switch put back, with nothing typed": { before: () => flip(), during: () => flip() },
+  };
+
+  for (const [what, x] of Object.entries(LATE)) {
+    it(`asks before closing over ${what} after the notice`, async () => {
+      const writes: Write[] = [];
+      const h = heldEnd(() => ({ ...hot }));
+      extra = { "PATCH /event-rules/{namespace}/{name}": record(writes, () => h.route()) };
+      await mount();
+      fireEvent.click(screen.getByText("Too hot"));
+      fireEvent.click(within(await blade()).getByText("Edit"));
+      await waitFor(() => screen.getByText("Save rule"));
+      x.before();
+      fireEvent.click(screen.getByText("Save rule").closest("button")!);
+      await waitFor(() => expect(h.asked()).toBe(true));
+      x.during();
+      h.end("accepted");
+      await screen.findByText(SAVED_REST);
+      fireEvent.click(within(screen.getByText("Save rule").closest("[role=dialog]") as HTMLElement).getByRole("button", { name: "Close" }));
+      expect(await screen.findByRole("alertdialog", { name: "Discard what you typed?" })).toBeTruthy();
+    });
+  }
+
+  it("drops the notice once nothing is left unsaved", async () => {
+    const { h } = await openSaving();
+    type("Sent and more");
+    h.end("accepted");
+    await screen.findByText(SAVED_REST);
+    type("Sent");
+    await waitFor(() => expect(screen.queryByText(SAVED_REST)).toBeNull());
+  });
+
   it("closes when what was typed during the save was taken back", async () => {
     const { h } = await openSaving();
     type("Sent and more");
@@ -1768,7 +1807,8 @@ describe("a rule's preview and what was typed (#4459)", () => {
     });
   }
 
-  const newer = () => ({ event_rules: [reach, { ...hot, version: (hot.version ?? 0) + 1 }] });
+  const newer = () => ({ event_rules: [reach, { ...hot, version: (hot.version ?? 0) + 1, fire_criteria: { expr: "value > 1000.0" } }] });
+  const relabelled = () => ({ event_rules: [reach, { ...hot, version: (hot.version ?? 0) + 1, label: "Hotter" }] });
   for (const where of ["editor", "blade"] as const) {
     async function opened() {
       const h = held();
@@ -1789,14 +1829,36 @@ describe("a rule's preview and what was typed (#4459)", () => {
       return { server, section, press, answer };
     }
 
-    it(`answers in the ${where} when the server's rule changed and the page has not read it`, async () => {
+    it(`shows no answer in the ${where} about a rule the page is not showing`, async () => {
       const { server, section, press, answer } = await opened();
       server.set("/event-rules", newer());
       press();
       answer();
+      await within(section).findByText("The rule changed while the preview ran. Press Preview again.");
+      expect(within(section).queryByTestId("preview-result")).toBeNull();
+    });
+
+    it(`keeps the ${where}'s answer when only the rule's label changed`, async () => {
+      const { server, section, press, answer } = await opened();
+      server.set("/event-rules", relabelled());
+      press();
+      answer();
       await within(section).findByTestId("preview-result");
+      await revalidated(EVENT_RULES_KEY);
       await server.settle();
       expect(within(section).queryByTestId("preview-result")).toBeTruthy();
+    });
+
+    it(`gives up in the ${where} on an answer that never comes`, async () => {
+      previewWait.ms = 40;
+      try {
+        const { section, press } = await opened();
+        press();
+        await within(section).findByText("The preview got no answer. Press Preview again.");
+        expect((within(section).getByRole("button", { name: "Preview" }) as HTMLButtonElement).disabled).toBe(false);
+      } finally {
+        previewWait.ms = 30_000;
+      }
     });
 
     it(`says why in the ${where} when the page reads a changed rule while the preview is out`, async () => {
@@ -1851,7 +1913,7 @@ describe("a rule's preview and what was typed (#4459)", () => {
     };
     await reread({ ...hot, firing: 3 });
     expect(within(section).queryByTestId("preview-result")).toBeTruthy();
-    await reread({ ...hot, version: (hot.version ?? 0) + 1 });
+    await reread({ ...hot, version: (hot.version ?? 0) + 1, fire_criteria: { expr: "value > 1000.0" } });
     expect(within(section).queryByTestId("preview-result")).toBeNull();
   });
 
