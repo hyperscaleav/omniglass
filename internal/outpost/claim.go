@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -37,12 +38,30 @@ type Credentials struct {
 
 // Options are the NATS options that sign in with c, trusting its CA alone.
 func (c Credentials) Options() []nats.Option {
-	opts := []nats.Option{busca.Trust(c.CACert), nats.UserInfo(c.Username, c.Password)}
+	opts := []nats.Option{busca.Trust(c.CACert), nats.UserInfo(c.Username, c.Password),
+		// Without a handler the library prints each error on its own. A refused
+		// sign-in comes back at every try, and is told once by whoever connects.
+		nats.ErrorHandler(func(_ *nats.Conn, _ *nats.Subscription, err error) {
+			if !errors.Is(err, nats.ErrAuthorization) {
+				slog.Warn("the bus reported an error", "outpost", c.Username, "error", err)
+			}
+		})}
 	if c.Identity != nil {
 		opts = append(opts, busca.Present(c.Identity.Certificate))
 	}
 	return opts
 }
+
+// Refused is why the first connection with c failed, with what to do about it
+// when the server turned the sign-in away.
+func (c Credentials) Refused(err error) error {
+	if c.Identity == nil || !errors.Is(err, nats.ErrAuthorization) {
+		return err
+	}
+	return fmt.Errorf("%w: the server refused this outpost's certificate: %s", err, replacedAdvice)
+}
+
+const replacedAdvice = "if the outpost was enrolled again, start it with the new token"
 
 // ErrClaimRejected is a claim the server answered and refused (a wrong name
 // or token), as opposed to one that could not reach it.

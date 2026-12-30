@@ -128,6 +128,11 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	// Reconnect for as long as it runs: a server restart must not end it.
 	nc, err := nats.Connect(creds.NatsURL, append(creds.Options(),
+		nats.ReconnectErrHandler(func(_ *nats.Conn, err error) {
+			if errors.Is(err, nats.ErrAuthorization) {
+				log.Debug("the server refused the simulator's sign-in, the outpost beside it says why", "error", err.Error())
+			}
+		}),
 		nats.IgnoreAuthErrorAbort(),
 		nats.CustomInboxPrefix(collection.InboxPrefix(cfg.Name)),
 		nats.Name("omniglass-sim-"+cfg.Name),
@@ -135,7 +140,7 @@ func Run(ctx context.Context, cfg Config) error {
 		nats.ReconnectWait(2*time.Second),
 	)...)
 	if err != nil {
-		return fmt.Errorf("sim: connect bus at %s: %w", creds.NatsURL, err)
+		return fmt.Errorf("sim: connect bus at %s: %w", creds.NatsURL, creds.Refused(err))
 	}
 	defer nc.Close()
 	renewing, stopRenewing := context.WithCancel(ctx)

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -145,6 +146,14 @@ func TestARunningOutpostSaysWhenItWasReplaced(t *testing.T) {
 	}
 	relay := newBusRelay(t, f.srv.ClientURL())
 	creds.NatsURL = relay.url()
+	printed := make(chan string, 1)
+	real, r, w := os.Stderr, (*os.File)(nil), (*os.File)(nil)
+	if r, w, err = os.Pipe(); err != nil {
+		t.Fatal(err)
+	}
+	os.Stderr = w
+	go func() { b, _ := io.ReadAll(r); printed <- string(b) }()
+	defer func() { os.Stderr = real }()
 	nc, err := connectBus(creds, "edge-1")
 	if err != nil {
 		t.Fatal(err)
@@ -169,6 +178,14 @@ func TestARunningOutpostSaysWhenItWasReplaced(t *testing.T) {
 	}
 	if nc.IsConnected() || nc.IsClosed() {
 		t.Errorf("connected %t, closed %t: want neither, it keeps trying", nc.IsConnected(), nc.IsClosed())
+	}
+	os.Stderr = real
+	_ = w.Close()
+	if out := <-printed; strings.Contains(out, "authorization violation") {
+		t.Errorf("the library printed its own errors: %.200s", out)
+	}
+	if _, err := connectBus(creds, "edge-1"); err == nil || !strings.Contains(creds.Refused(err).Error(), advice) {
+		t.Errorf("started again: %v, want what to do", err)
 	}
 }
 
