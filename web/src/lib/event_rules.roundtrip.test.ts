@@ -159,7 +159,7 @@ describe("a harmless spelling opens in the builder and is kept", () => {
       // So does a preview of it, and so does one with no saved rule.
       expect(stored(previewBody(d).fire_criteria, "metric")).toBe(fire);
       // Someone else raised it since: the preview of this form still sends the stored text.
-      expect(stored(previewBody(d, undefined, rule("metric", fire.replace(text, "value > 70.0"), clear), d).fire_criteria!, "metric")).toBe(fire);
+      expect(stored(previewBody({ ...d, clearValue: "30" }, undefined, rule("metric", fire.replace(text, "value > 70.0"), clear), d).fire_criteria, "metric")).toBe(fire);
       // Typing the same number again is no change; another one is written the builder's way.
       expect(updateBody({ ...d, fireValue: `${box}${box.includes(".") ? "0" : ".0"}` }, r)).toEqual({});
       expect(stored(updateBody({ ...d, fireValue: "50" }, r).fire_criteria, "metric")).toBe(fire.startsWith("instance") ? on("3", "value > 50.0") : "value > 50.0");
