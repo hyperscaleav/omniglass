@@ -284,7 +284,7 @@ var componentConfig = scopedConfig[Component]{
 // all-scope-only bucket, so the delete is refused instead of cascaded (#528 owns
 // cascade). Its systems' rules read it whether it fills a slot or not (#3696), so
 // each is marked due while its memberships still say which they are.
-func (p *PG) beforeComponentDelete(ctx context.Context, tx pgx.Tx, actorID string, before *Component, edits Edits) error {
+func (p *PG) beforeComponentDelete(ctx context.Context, tx pgx.Tx, actorID string, before *Component, action scope.Set, edits Edits) error {
 	if err := refusePlatformComponent(ctx, tx, before.ID); err != nil {
 		return err
 	}
@@ -305,6 +305,10 @@ func (p *PG) beforeComponentDelete(ctx context.Context, tx pgx.Tx, actorID strin
 	}
 	if _, err := tx.Exec(ctx, `select 1 from component where id = $1 for update`, before.ID); err != nil {
 		return fmt.Errorf("storage: lock component %s for delete: %w", before.ID, err)
+	}
+	// Under the member-write lock, so no system it is in is missed.
+	if err := refuseShared(ctx, tx, []string{before.ID}, action); err != nil {
+		return err
 	}
 	if err := refuseHistoryOutside(ctx, tx, before.ID, edits); err != nil {
 		return err
@@ -421,7 +425,7 @@ func (p *PG) GetComponent(ctx context.Context, name string, read scope.Set) (*Co
 func (p *PG) DeleteComponent(ctx context.Context, actorID, name string, read, action scope.Set, edits Edits) error {
 	cfg := componentConfig
 	cfg.beforeDelete = func(ctx context.Context, p *PG, tx pgx.Tx, actorID string, before *Component) error {
-		return p.beforeComponentDelete(ctx, tx, actorID, before, edits)
+		return p.beforeComponentDelete(ctx, tx, actorID, before, action, edits)
 	}
 	// Its variables go with it, re-evaluating what they reached, which can
 	// cross a batch's locks: retried whole on a deadlock abort.
@@ -544,6 +548,7 @@ func resolveComponentParent(ctx context.Context, q querier, ref string, read, wr
 // createComponentTx is CreateComponent inside a transaction the caller owns, so a composite write (adding
 // a simulated system) can create it alongside the rest and commit once.
 func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, spec ComponentSpec, read, create, locationRead, systemRead, systemUpdate scope.Set) (*Component, error) {
+	ctx = placeRightsGiven(ctx, read, create, locationRead, systemRead, systemUpdate)
 
 	// An operator-typed name is validated now, before any other resolve, so a
 	// bad slug fails fast (the existing behavior). A generated name is
@@ -644,8 +649,17 @@ func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, s
 	}
 
 	// A service that matches records has a scope from the moment it is made, so
-	// its placement is held still until the guard below has read it.
-	if matches {
+	// its placement is held still until the guard below has read it. So is the
+	// place of the system it is made in, for a caller who could gain by it.
+	joins := false
+	if spec.SystemName != nil {
+		rights, err := placeRightsOf(ctx)
+		if err != nil {
+			return nil, err
+		}
+		joins = !gainsNothing(rights)
+	}
+	if matches || joins {
 		if err := lockPlacementWrite(ctx, tx); err != nil {
 			return nil, err
 		}
@@ -715,7 +729,14 @@ func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, s
 	// above, c.ID from the insert just returned). Re-read so the returned
 	// component carries the primary it just gained.
 	if spec.SystemName != nil {
+		watch, err := watchPlaces(ctx, tx, componentTable, c.ID)
+		if err != nil {
+			return nil, err
+		}
 		if _, err := addMemberTx(ctx, tx, sysID, c.ID); err != nil {
+			return nil, err
+		}
+		if err := watch.gained(ctx, tx); err != nil {
 			return nil, err
 		}
 		if c, err = scanComponent(tx.QueryRow(ctx,
@@ -1199,6 +1220,15 @@ func (p *PG) moveComponentOnce(ctx context.Context, actorID, name string, move C
 	if err != nil {
 		return nil, err
 	}
+	if !action.All {
+		brings, err := componentBrings(ctx, tx, before.ID)
+		if err != nil {
+			return nil, err
+		}
+		if err := refuseShared(ctx, tx, brings, action); err != nil {
+			return nil, err
+		}
+	}
 	watch, err := watchPlaces(ctx, tx, componentTable, before.ID)
 	if err != nil {
 		return nil, err
@@ -1249,6 +1279,9 @@ func (p *PG) moveComponentOnce(ctx context.Context, actorID, name string, move C
 		return nil, err
 	}
 	if err := watch.gained(ctx, tx); err != nil {
+		return nil, err
+	}
+	if err := requireRightAtNewPlace(ctx, tx, componentTable, after.ID, locationPatch, action); err != nil {
 		return nil, err
 	}
 	// A move re-mints the ordinal, which a rule reads, so a platform-owned

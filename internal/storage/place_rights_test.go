@@ -90,9 +90,12 @@ func TestAMoveCountsEverythingThatComesAlong(t *testing.T) {
 	r.system("closet", "", "wing")
 	r.component("amp", "", "", "closet")
 	r.component("card", "", "amp", "")
-	// A component inside amp with a location of its own: a grant that reaches
-	// amp reaches it too.
+	// Inside amp, with a location of its own: a role on a location reaches it
+	// there and not through amp, so it stays where it was and never counts.
 	r.component("panel", "here", "amp", "")
+	// In a system that moves and placed elsewhere: a role on where the system
+	// goes will reach it (ADR-4464).
+	r.component("desk", "here", "", "closet")
 	r.component("rack", "here-b", "", "")
 
 	name := func(s string) *string { return &s }
@@ -122,9 +125,9 @@ func TestAMoveCountsEverythingThatComesAlong(t *testing.T) {
 		move                           func(context.Context) error
 		locations, systems, components []string
 	}{
-		{"a system to a location", system, nil, []string{"wing", "closet"}, []string{"amp", "card", "panel"}},
-		{"a component to a location", component, nil, nil, []string{"amp", "card", "panel"}},
-		{"a location to another", building, []string{"here-b"}, []string{"wing", "closet"}, []string{"rack", "amp", "card", "panel"}},
+		{"a system to a location", system, nil, []string{"wing", "closet"}, []string{"amp", "card", "desk"}},
+		{"a component to a location", component, nil, nil, []string{"amp", "card"}},
+		{"a location to another", building, []string{"here-b"}, []string{"wing", "closet"}, []string{"rack", "amp", "card", "desk"}},
 	} {
 		there := []string{r.ids["there"]}
 		for _, missing := range append(append(append([]string{""}, c.locations...), c.systems...), c.components...) {
@@ -145,7 +148,7 @@ func TestAMoveCountsEverythingThatComesAlong(t *testing.T) {
 		ctx := withRights(r.ctx, scope.Rights{
 			Locations:  []scope.Set{{IDs: []string{r.ids["there"]}, SelfIDs: without([]string{"here-b"}, "")}},
 			Systems:    []scope.Set{{LocationIDs: []string{r.ids["there"]}, SelfIDs: without([]string{"wing", "closet"}, "")}},
-			Components: []scope.Set{{LocationIDs: []string{r.ids["there"]}, SelfIDs: without([]string{"amp", "card", "panel", "rack"}, "")}},
+			Components: []scope.Set{{LocationIDs: []string{r.ids["there"]}, SelfIDs: without([]string{"amp", "card", "desk", "rack"}, "")}},
 		})
 		r.must(c(ctx))
 	}
@@ -221,7 +224,7 @@ func TestTheMoveCheckCostsNothingToACallerWithEverything(t *testing.T) {
 	}
 	system := moves(r.ctx, "there")
 	moves(r.ctx, "here")
-	if n := moves(withRights(r.ctx, scope.Rights{}), "there"); n != system {
+	if n := moves(withRights(r.ctx, scope.Rights{MoveComponents: scope.Set{All: true}}), "there"); n != system {
 		t.Errorf("a caller with everything sent %d statements, want %d", n, system)
 	}
 	moves(r.ctx, "here")

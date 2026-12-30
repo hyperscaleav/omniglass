@@ -295,6 +295,10 @@ type Gateway interface {
 	// subtree/exclude-root logic the enforcement uses. It backs per-row UI action
 	// gating (one query per action scope answers a whole page).
 	InScopeIDs(ctx context.Context, resource string, ids []string, set scope.Set) (map[string]bool, error)
+	// SharedBeyondReach reports which of the components are in more than one
+	// system, with one of those outside set, the scope of the right to delete or
+	// move them: the delete and the move refuse these (ErrSharedComponent).
+	SharedBeyondReach(ctx context.Context, components []string, set scope.Set) (map[string]bool, error)
 	// ComponentNames answers each component id's current name, for a read that
 	// names the component a row came through by id (a log line's managed_by,
 	// #3739). It does no scope check: the caller scrubs the id it hands on, as

@@ -1499,6 +1499,12 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 			namePatch, ordinalPatch = &newName, &newOrdinal
 		}
 	}
+	if locationPatch != nil || (parentPatch != nil && before.LocationID == nil) {
+		// The components that take their place from it move too.
+		if err := refuseSharedAlong(ctx, tx, func() ([]string, []string, error) { return systemBrings(ctx, tx, before.ID) }); err != nil {
+			return nil, err
+		}
+	}
 	watch, err := watchPlaces(ctx, tx, systemTable, before.ID)
 	if err != nil {
 		return nil, err
@@ -1537,6 +1543,9 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 		return nil, err
 	}
 	if err := watch.gained(ctx, tx); err != nil {
+		return nil, err
+	}
+	if err := requireRightAtNewPlace(ctx, tx, systemTable, after.ID, locationPatch, action); err != nil {
 		return nil, err
 	}
 	// A relocate changes .LocationLabel, which a rule reads (#685). This was

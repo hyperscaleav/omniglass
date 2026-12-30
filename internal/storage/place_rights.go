@@ -16,7 +16,8 @@ import (
 // under, asks watchPlaces before it writes and gained after, and is refused
 // when the caller would hold a right over anything that moves that they do not
 // hold now. TestEveryWriteThatChangesAPlaceIsWatched holds each such write to
-// it. Making a row in a place moves nothing, so a create does not ask.
+// it. Making a row in a place moves nothing, so a create does not ask, but for
+// a component made inside a system: joining the system is a change of access.
 
 // ErrPlaceRights is a move that would give the caller rights over what moves.
 // It names no row and no permission: some of what comes along may be out of
@@ -53,7 +54,26 @@ func placeRightsGiven(ctx context.Context, given ...scope.Set) context.Context {
 // caller holds everything, or the row that is put in a place was made in the
 // same write.
 func withNoRightsToGain(ctx context.Context) context.Context {
-	return WithPlaceRights(ctx, func() (scope.Rights, error) { return scope.Rights{}, nil })
+	return WithPlaceRights(ctx, func() (scope.Rights, error) { return scope.Rights{MoveComponents: scope.Set{All: true}}, nil })
+}
+
+// placeRightsOf is what WithPlaceRights carried, and fails when nothing did.
+func placeRightsOf(ctx context.Context) (scope.Rights, error) {
+	resolve, ok := ctx.Value(placeRightsKey{}).(func() (scope.Rights, error))
+	if !ok {
+		slog.Error("a write that changes a place was called without its caller's rights; wrap the context with WithPlaceRights", "facility", "scope")
+		return scope.Rights{}, fmt.Errorf("%w: no rights to compare for a move", ErrScopeWiring)
+	}
+	rights, err := resolve()
+	if err != nil {
+		return scope.Rights{}, fmt.Errorf("storage: resolve the caller's rights for a move: %w", err)
+	}
+	return rights, nil
+}
+
+// gainsNothing reports whether no change of place can give the caller a right.
+func gainsNothing(rights scope.Rights) bool {
+	return len(rights.Locations)+len(rights.Systems)+len(rights.Components) == 0
 }
 
 // placeWatch is what a caller does not hold over what is about to move.
@@ -75,17 +95,12 @@ type lackedRight struct {
 // lock: a move of a whole campus is one person's rare write, and
 // TestQueryCostOfMovingALocationFullOfComponents measures it.
 func watchPlaces(ctx context.Context, tx pgx.Tx, table scopeTable, ids ...string) (*placeWatch, error) {
-	resolve, ok := ctx.Value(placeRightsKey{}).(func() (scope.Rights, error))
-	if !ok {
-		slog.Error("a write that changes a place was called without its caller's rights; wrap the context with WithPlaceRights", "facility", "scope", "table", table)
-		return nil, fmt.Errorf("%w: no rights to compare for a move", ErrScopeWiring)
-	}
-	rights, err := resolve()
+	rights, err := placeRightsOf(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("storage: resolve the caller's rights for a move: %w", err)
+		return nil, err
 	}
 	w := &placeWatch{}
-	if len(rights.Locations)+len(rights.Systems)+len(rights.Components) == 0 || len(ids) == 0 {
+	if gainsNothing(rights) || len(ids) == 0 {
 		return w, nil
 	}
 	// The scope reads are recursive walks Postgres prices high in a large fleet:
@@ -137,11 +152,11 @@ func (w *placeWatch) gained(ctx context.Context, tx pgx.Tx) error {
 
 // movesWith is every row a grant can come to reach, or stop reaching, when
 // the rows ids of table change place: they and what is inside them, the systems
-// placed in a location among them, and the components placed there or, with no
-// location of their own, by their primary system. It takes a component inside
-// another even where it has a location of its own, since a grant on the outer
-// one reaches it, which is where it differs from what a move brings a service
-// to match (match_scope.go).
+// placed in a location among them, and the components placed there or in any of
+// those systems, since a role on a system reaches the components in it. It takes
+// a system or a component inside another even where it has a location of its own,
+// since a grant on the outer one itself reaches it, which is where it differs
+// from what a move brings a service to match (match_scope.go).
 func movesWith(ctx context.Context, tx pgx.Tx, table scopeTable, ids []string) (map[scopeTable][]string, error) {
 	start := map[scopeTable][]string{locationTable: {}, systemTable: {}, componentTable: {}}
 	start[table] = ids
@@ -159,8 +174,8 @@ func movesWith(ctx context.Context, tx pgx.Tx, table scopeTable, ids []string) (
 			 union
 			 select c.id from component c join loc on c.location_id = loc.id
 			 union
-			 select c.id from sys join membership_relationship m on m.downstream_system_id = sys.id and m.is_primary
-				join component c on c.id = m.upstream_component_id and c.location_id is null)
+			 select m.upstream_component_id from sys join membership_relationship m on m.downstream_system_id = sys.id
+				where m.upstream_component_id is not null)
 			union
 			select c.id from component c join comp on c.parent_id = comp.id
 		)

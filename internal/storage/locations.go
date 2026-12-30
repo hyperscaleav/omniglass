@@ -1412,6 +1412,12 @@ func (p *PG) moveLocationOnce(ctx context.Context, actorID, name string, move Lo
 	if err != nil {
 		return nil, err
 	}
+	if !sameOptional(before.ParentID, parentID) {
+		// Everything placed in it goes along.
+		if err := refuseSharedAlong(ctx, tx, func() ([]string, []string, error) { return placedUnder(ctx, tx, before.ID) }); err != nil {
+			return nil, err
+		}
+	}
 	watch, err := watchPlaces(ctx, tx, locationTable, before.ID)
 	if err != nil {
 		return nil, err
