@@ -284,8 +284,12 @@ export default function EntityForm(props: {
   const addDropped = (more: Dropped[]) =>
     setDropped((had) => [...had.filter((d) => !more.some((m) => m.change === d.change && m.system === d.system)), ...more]);
   // A move's line lasts while the form differs from what was dropped (#4397).
+  // Only a list read since the move can say so: the one from before it, kept
+  // while the reread runs or after it fails, can agree with a choice the move
+  // did not keep.
+  const [moving, setMoving] = createSignal(false);
   createEffect(
-    () => (memberships.data ? { had: dropped(), shown: memberOutcome(memberList(), memberDraft()) } : undefined),
+    () => (memberships.data && !memberships.error && !moving() ? { had: dropped(), shown: memberOutcome(memberList(), memberDraft()) } : undefined),
     (now) => {
       if (!now) return;
       const left = stillDropped(now.had, now.shown);
@@ -682,6 +686,7 @@ export default function EntityForm(props: {
                   systems={props.kind === "component" ? moveSystemOptions() : undefined}
                   members={props.kind === "component" ? memberList() : undefined}
                   onMoved={async (moved) => {
+                    setMoving(true);
                     // A move to another system takes over what it did: those
                     // marks and drafts go, and the rest wait for Save (#4397).
                     // A move elsewhere leaves the memberships alone.
@@ -693,8 +698,10 @@ export default function EntityForm(props: {
                       addDropped(next.dropped);
                     }
                     await refresh();
+                    setMoving(false);
                   }}
                   onPartial={async (to) => {
+                    setMoving(true);
                     unsure.keep({ read: "move" });
                     // They chose it, so it is wanted, whether or not the read
                     // below works: a removal still unanswered gives way.
@@ -716,6 +723,7 @@ export default function EntityForm(props: {
                       setRemovedMembers((prev) => new Set([...prev].filter((id) => id !== now)));
                     }
                     addDropped(gone);
+                    setMoving(false);
                   }}
                 />
                 <Show when={dropped().length > 0}>

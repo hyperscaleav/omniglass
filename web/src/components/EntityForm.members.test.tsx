@@ -39,7 +39,7 @@ async function mount(stored: Sys[]) {
     "/auth/me": owner,
     "/systems": { systems: (Object.keys(names) as Sys[]).map((s) => ({ id: id(s), name: names[s], label: names[s], actions: ["update"] })) },
     "/components": () => ({ components: [{ id: comp, name: "mic", label: "Mic", product: "generic-device", system_id: primary && id(primary), actions: ["update"] }] }),
-    "/components/{name}/memberships": () => ({ memberships: held.map(member) }),
+    "/components/{name}/memberships": () => refused("read") ?? { memberships: held.map(member) },
     "PUT /systems/{name}/members/{component}": (req: Req) => {
       const s = sysOf(req.params.name);
       const no = refused(`add ${s}`);
@@ -100,6 +100,8 @@ async function mount(stored: Sys[]) {
   const takenOut = (s: Sys) => { held = held.filter((h) => h !== s); if (primary === s) primary = undefined; promoteSole(); };
   // Someone else gives the role to another system.
   const madePrimary = (s: Sys) => { if (!held.includes(s)) held = [...held, s]; primary = s; };
+  // No system holds the role, as after the primary one is taken out of three.
+  const noPrimary = () => { primary = undefined; };
   const gone = () => within(form).queryByTestId("systems-gone")?.textContent ?? "";
   const primarySelect = () => within(form).getByRole("combobox", { name: "Primary system" }) as HTMLSelectElement;
   const chips = () => within(form).queryAllByRole("button", { name: /^Remove / }).map((b) => (b.closest(".badge") as HTMLElement).textContent!.trim());
@@ -121,7 +123,7 @@ async function mount(stored: Sys[]) {
     return writes;
   };
   const note = () => within(form).queryByTestId("move-dropped")?.textContent ?? "";
-  return { slot, chips, press, also, main, move, save, note, gone, takenOut, madePrimary, refuse, settle: () => server.settle(), held: () => [...held].sort(), primary: () => primary };
+  return { slot, chips, press, also, main, move, save, note, gone, takenOut, madePrimary, noPrimary, refuse, settle: () => server.settle(), held: () => [...held].sort(), primary: () => primary };
 }
 
 describe("a system taken off and put back (#4397)", () => {
@@ -370,5 +372,31 @@ describe("a dropped line, by how what it names comes to be", () => {
     f.takenOut("beta");
     await f.move("room");
     expect(f.note()).toBe("");
+  });
+});
+
+// The lines are judged only against a list read after the move: the one from
+// before it can agree with a choice the move did not keep.
+describe("a dropped line and a list read before the move (#4397)", () => {
+  const chosenThenHandedOver = async () => {
+    const f = await mount(["alpha", "beta"]);
+    f.noPrimary();
+    await f.move("room");
+    f.main("beta");
+    f.press("alpha");
+    return f;
+  };
+
+  it("keeps the line when the move gives the role elsewhere", async () => {
+    const f = await chosenThenHandedOver();
+    await f.move("delta");
+    expect(f.note()).toBe("Dropped by the move: making Beta primary.");
+  });
+
+  it("keeps it while the list cannot be read", async () => {
+    const f = await chosenThenHandedOver();
+    f.refuse.add("read");
+    await f.move("delta");
+    expect(f.note()).toBe("Dropped by the move: making Beta primary.");
   });
 });
