@@ -5,7 +5,7 @@
 // held under 1% of the time is not listed: its slice is kept wide enough to
 // see, and the bar names every value on its hover, focus and tap. More than a
 // few such values share one hatched slice, so the others keep their room.
-import { For, Show } from "solid-js";
+import { For, Show, createMemo } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import KeyedFor from "../KeyedFor";
 import StateStrip from "../StateStrip";
@@ -52,20 +52,21 @@ function Hover(props: { words: string; children: JSX.Element }): JSX.Element {
 const times = (n: number) => (n === 1 ? "1 time" : `${n} times`);
 
 function Row(props: { row: PropertyRow; view: PropertyViewModel; words: PropertyWords; extras: RowExtras }): JSX.Element {
-  const shares = () => distribution(props.row.spans);
+  const shares = createMemo(() => distribution(props.row.spans));
   const tone = (v: string) => stateTone(props.words.color(props.row.key, v));
   // Held up to the present, not merely to the end of a range that is over.
   const last = (s: Share) =>
     s.last >= props.view.until ? "now" : `last ${rel(new Date(s.last).toISOString(), props.view.until)}`;
   const said = () => shares().map((s) => `${s.value} ${percent(s.share)}, ${times(s.times)}, ${last(s)}`);
-  const bar = () => {
-    const all = shares().map((s) => ({ value: s.value, weight: s.share, tone: brief(s.share) ? `${tone(s.value)} min-w-2` : tone(s.value) }));
-    const short = shares().filter((s) => brief(s.share));
-    if (short.length <= BRIEF_SLICES) return all;
+  const slice = (s: Share) => ({ value: s.value, weight: s.share, tone: brief(s.share) ? `${tone(s.value)} min-w-2` : tone(s.value) });
+  const bar = createMemo(() => {
+    const all = shares();
+    const short = all.filter((s) => brief(s.share));
+    if (short.length <= BRIEF_SLICES) return all.map(slice);
     const rest = { value: "", weight: short.reduce((n, s) => n + s.share, 0), tone: `${BUSY_TONE} min-w-2` };
-    return [...all.filter((_, i) => !brief(shares()[i].share)), rest];
-  };
-  const slice = (v: string) => bar().find((s) => s.value === v)?.tone ?? "";
+    return [...all.filter((s) => !brief(s.share)).map(slice), rest];
+  });
+  const tones = createMemo(() => new Map(bar().map((s) => [s.value, s.tone])));
   return (
     <li data-testid="property-row" class="flex min-w-0 flex-col gap-1 py-1.5 text-sm">
       <div class="flex items-center gap-x-3">
@@ -75,7 +76,7 @@ function Row(props: { row: PropertyRow; view: PropertyViewModel; words: Property
       </div>
       <Show when={shares().length} fallback={<span class="text-xs text-faint">No values</span>}>
         <Tooltip as="div" tabIndex={0} role="img" aria-label={said().join("; ")} content={<For each={said()}>{(line) => <span class="block">{line}</span>}</For>}>
-          <StateStrip segments={bar()} tone={slice} track="gap-px rounded-sm bg-base-content/10" height="h-3" />
+          <StateStrip segments={bar()} tone={(v) => tones().get(v) ?? ""} track="gap-px rounded-sm bg-base-content/10" height="h-3" />
         </Tooltip>
         <ul class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-0.5 text-xs">
           <KeyedFor each={shares().filter((s) => !brief(s.share))} by={(s) => s.value}>

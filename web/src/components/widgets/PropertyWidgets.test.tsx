@@ -6,6 +6,7 @@ import type { ViewBinding } from "../../lib/binding";
 import { factsFor, type ValueFacts } from "../../lib/value_facts";
 import PropertyDistribution from "./PropertyDistribution";
 import PropertyTimeline from "./PropertyTimeline";
+import { distribution } from "../../lib/property_series";
 
 // The console is served under /web, which a navigation has to keep.
 vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
@@ -25,6 +26,11 @@ const shown = (el: Element) => {
   return copy.textContent;
 };
 const change = (entity: string, value: string) => ({ property: [{ entity, key: "input", instance: "", ts: at(1), value }] });
+
+vi.mock("../../lib/property_series", async (real) => {
+  const actual = await real<typeof import("../../lib/property_series")>();
+  return { ...actual, distribution: vi.fn(actual.distribution) };
+});
 
 describe("PropertyTimeline", () => {
   it("draws a row per entity with its bands and latest value, and updates live", async () => {
@@ -123,6 +129,7 @@ describe("PropertyDistribution", () => {
 
   // Each widened slice takes room from the rest, so many of them share one.
   it("folds many values under 1% into one slice, so the long ones keep their room", async () => {
+    vi.mocked(distribution).mockClear();
     const points = Array.from({ length: 20 }, (_, i) => ({ ts: at(-200 + i / 20), value: `v${i}` }));
     const s = widgetServer(() =>
       result({ metric: undefined, property: [{ entity: AMP, key: "input", instance: "", carried_in: "hdmi1", points: [...points, { ts: at(-199), value: "hdmi1" }] }] }),
@@ -134,6 +141,8 @@ describe("PropertyDistribution", () => {
     expect(slices).toHaveLength(2);
     expect(slices.filter((el) => el.classList.contains("min-w-2"))).toHaveLength(1);
     expect(bar.getAttribute("aria-label")).toContain("v19 under 1%");
+    // Worked out per row, never per value: many values must not stall the page.
+    expect(vi.mocked(distribution).mock.calls.length).toBeLessThan(10);
   });
 
   it("says now only for a range that reaches the present", async () => {
