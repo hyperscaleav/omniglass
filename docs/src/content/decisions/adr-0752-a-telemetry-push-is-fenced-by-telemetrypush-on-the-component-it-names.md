@@ -27,6 +27,9 @@ refs: [752, 427, 1200]
      **Amended (#3633):** the system tier joined with #422 and left again: a push names the service
      component it comes from, and a relationship places each of its records. The fence is still this one
      check on that component, and no token decides where a record lands.
+     **Amended ([ADR-4464](/developer/architecture/decisions/adr-4464/)):** a role on a location or a system
+     now reaches the components there, so its `telemetry:push` pushes as each of them. The check on the
+     component the push names stays as it is.
   3. **Once per batch.** A batch has one owner, so the fence is one resolve per accepted request (a
      refusal costs a second, to pick its status), never per sample, and the instance check ([ADR-0456](/developer/architecture/decisions/adr-0456/))
      is one read of the owner's endpoint names, made only when a sample names an instance. A

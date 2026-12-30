@@ -98,9 +98,8 @@ endpoint's input, a notification target, the mail relay) takes `secret:bind` on 
 
 **Two axes decide who reaches a secret**
 ([ADR-0025](/developer/architecture/decisions/adr-0025/)).
-Placement scope gives locality: a field tech scoped to Singapore works the secrets set on Singapore
-and the locations below it, not one owned at `platform`, and not one set on a device there without a
-grant on that device. The per-secret `admin_sensitive` flag gives same-scope
+Placement scope gives locality: a field tech scoped to Singapore works the secrets set on Singapore,
+on the locations below it and on the components there, but not one owned at `platform`. The per-secret `admin_sensitive` flag gives same-scope
 sensitivity: when set, every action on that secret lifts to the `:admin` tier.
 
 - `secret` is a sensitive resource off the bare read floor: a viewer reads none, an operator holds a
