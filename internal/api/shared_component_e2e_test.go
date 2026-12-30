@@ -23,8 +23,8 @@ func newSharedComponent(t *testing.T) *moveRights {
 // What the refusals say: of the one component asked for, and of one that would
 // move along with something else.
 const (
-	noDeleteWords   = "this component is in more than one system, and you can't delete it"
-	noMoveWords     = "this component is in more than one system, and you can't move it"
+	noDeleteWords   = "this component is in more than one system, and you do not have the right to delete it"
+	noMoveWords     = "this component is in more than one system, and you do not have the right to move it"
 	comesAlongWords = "a component that would move too is in more than one system"
 )
 

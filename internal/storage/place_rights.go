@@ -221,6 +221,17 @@ func (n *newJoins) joining(j newJoin) {
 	n.made = append(n.made, j)
 }
 
+// lockJoins holds every place still for a write that makes a component in a
+// system, when its caller could gain by it, until the write commits. It comes
+// before any name is taken.
+func lockJoins(ctx context.Context, tx pgx.Tx) error {
+	rights, err := placeRightsOf(ctx)
+	if err != nil || gainsNothing(rights) {
+		return err
+	}
+	return lockPlacementWrite(ctx, tx)
+}
+
 // refuseGains refuses the write when joining its system gives the caller a right
 // over a component they would not hold where it was put. It says which row did.
 func (n *newJoins) refuseGains(ctx context.Context, tx pgx.Tx) (int, error) {

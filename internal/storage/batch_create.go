@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 
@@ -94,6 +95,12 @@ func (p *PG) BatchCreateComponents(ctx context.Context, actorID string, specs []
 	ctx = placeRightsGiven(ctx, read, create, locationRead, systemRead, systemUpdate)
 	joins := &newJoins{}
 	return batchCreate(ctx, p, "components", specs, validateOnly, func(ctx context.Context, tx pgx.Tx, s ComponentSpec) (*Component, error) {
+		if joins.row == 0 && slices.ContainsFunc(specs, func(s ComponentSpec) bool { return s.SystemName != nil }) {
+			// Before any row takes a name, as a move takes the two.
+			if err := lockJoins(ctx, tx); err != nil {
+				return nil, err
+			}
+		}
 		c, err := p.createComponentTx(ctx, tx, actorID, s, read, create, locationRead, systemRead, systemUpdate, joins)
 		joins.row++
 		return c, err

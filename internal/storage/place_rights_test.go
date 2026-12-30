@@ -425,3 +425,30 @@ func TestABatchAsksOnceWhetherItsSystemsGiveARight(t *testing.T) {
 		t.Errorf("the check ran %d statements for 2 rows and %d for 12", few, many)
 	}
 }
+
+// A batch takes the placement lock before any row's name lock, as a move does.
+// A row that joins a system may come after one that took a name, and a move
+// into that location waits on the name with the placement lock held.
+func TestABatchTakesThePlacementLockBeforeAnyName(t *testing.T) {
+	t.Parallel()
+	r := newPlaceRig(t)
+	r.system("room", "here-b", "")
+	counter := querycount.New()
+	gw, err := storage.NewPG(r.ctx, r.dsn, storage.WithQueryTracer(counter))
+	r.must(err)
+	t.Cleanup(gw.Close)
+	product, at, room := "generic-device", "here-b", "room"
+	counter.Reset()
+	_, err = gw.BatchCreateComponents(withRights(r.ctx, over(r.ids["here"])), "", []storage.ComponentSpec{
+		{ProductName: &product, LocationName: &at}, {ProductName: &product, LocationName: &at, SystemName: &room}}, all, all, all, all, all, false)
+	r.must(err)
+	var locks []string
+	for _, c := range counter.Calls() {
+		if strings.Contains(c.SQL, advisory) {
+			locks = append(locks, fmt.Sprint(c.Args...))
+		}
+	}
+	if len(locks) < 3 || !strings.Contains(locks[0], "label/") || !strings.Contains(locks[1], "placement/write") {
+		t.Errorf("the batch takes its locks in the order %q, want the label and the placement lock first", locks)
+	}
+}

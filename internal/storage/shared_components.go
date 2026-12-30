@@ -21,9 +21,9 @@ import (
 // ErrSharedMove are the same refusal for the one component the caller asked to
 // delete or move. None names a system: the caller may not be able to open it.
 var (
-	ErrSharedComponent = errors.New("a component that would move too is in more than one system, and you can't move it in all of them. Someone who holds that right on all of them can make this change")
-	ErrSharedDelete    = errors.New("this component is in more than one system, and you can't delete it in all of them. You can still take it out of your own system")
-	ErrSharedMove      = errors.New("this component is in more than one system, and you can't move it in all of them. You can still take it out of your own system")
+	ErrSharedComponent = errors.New("a component that would move too is in more than one system, and you do not have the right to move it on every one of them. Someone who does can make this change")
+	ErrSharedDelete    = errors.New("this component is in more than one system, and you do not have the right to delete it on every one of them. You can still take it out of your own system")
+	ErrSharedMove      = errors.New("this component is in more than one system, and you do not have the right to move it on every one of them. You can still take it out of your own system")
 )
 
 // ErrMoveBeyondReach is a move to a place the caller's right to move does not

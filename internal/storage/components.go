@@ -657,16 +657,13 @@ func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, s
 	// A service that matches records has a scope from the moment it is made, so
 	// its placement is held still until the guard below has read it. So is the
 	// place of the system it is made in, for a caller who could gain by it.
-	gains := false
-	if spec.SystemName != nil {
-		rights, err := placeRightsOf(ctx)
-		if err != nil {
+	if matches {
+		if err := lockPlacementWrite(ctx, tx); err != nil {
 			return nil, err
 		}
-		gains = !gainsNothing(rights)
 	}
-	if matches || gains {
-		if err := lockPlacementWrite(ctx, tx); err != nil {
+	if spec.SystemName != nil {
+		if err := lockJoins(ctx, tx); err != nil {
 			return nil, err
 		}
 	}
