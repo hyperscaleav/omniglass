@@ -1,0 +1,48 @@
+title: An endpoint keeps its secret
+description: Pick a secret for an endpoint, then make another with the same name. The endpoint keeps the one you picked.
+setup:
+  - post: /components
+    body: { name: story-switch, product: boreal-edge-55, location: hq }
+  - post: /secrets
+    body: { name: room-community, secret_type: snmp-community, owner_kind: platform, fields: { community: public } }
+steps:
+  - goto: /components/story-switch?tab=configure
+    caption: A new component, with nothing to collect it.
+  - cli:
+      run: >-
+        omniglass endpoint create --component story-switch --driver snmp-generic
+        --inputs '{"host":"10.20.4.61","community":"room-community"}'
+      shows: '"state": "ready"'
+      lines: 24
+    caption: Attach a driver, with its secret by name.
+  - cli:
+      run: >-
+        omniglass secret create --name room-community --secret-type snmp-community
+        --owner-kind component --owner story-switch --fields '{"community":"other"}'
+      shows: room-community
+    caption: Make another secret with the same name.
+  - goto: /components/story-switch?tab=configure
+    caption: Open the endpoint.
+  - click: '[aria-label^="Manage"]'
+    caption: It still shows its secret by name.
+  - wait: { selector: '[data-field="secrets"]:has-text("room-community")' }
+    caption: This is the exact one you picked.
+  - cli:
+      run: omniglass secret delete '$platform/room-community' && echo deleted
+      shows: deleted
+    caption: Delete the secret it holds.
+  - goto: /components/story-switch?tab=configure
+    caption: Look again.
+  - click: '[aria-label^="Manage"]'
+    caption: Open the endpoint.
+  - wait: { selector: '[data-field="secrets"]:has-text("deleted")' }
+    caption: Its secret reads deleted. It never takes the other one.
+  - click: 'button:has-text("Edit") >> nth=-1'
+    caption: Edit the endpoint.
+  - type: { target: '#edit-iface-input-community', text: room-community }
+    caption: Pick the other one yourself.
+  - click: 'button:has-text("Save") >> nth=-1'
+    caption: Save.
+  - wait: { selector: '[data-field="secrets"]:has-text("room-community"):not(:has-text("deleted"))' }
+    caption: Now it holds the secret on this component.
+    poster: true
