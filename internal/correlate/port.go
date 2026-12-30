@@ -1,0 +1,231 @@
+package correlate
+
+import (
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/connection"
+)
+
+// An alarm about a port and what is plugged into the port (#4166, ADR-4166). A
+// dark port explains the component on it, and the component's own outage
+// explains the dark port, so each could be the cause of the other. A Downstream
+// rule settles it one way: the component explains its port only when something
+// else explains the component. Three things keep one answer whichever of the two
+// opens first:
+//
+//   - a component takes the port as its cause only when nothing else is one
+//     (offered, portsOf);
+//   - an alarm about a port reads the very port it is about, and never a
+//     component that has no alarm of its own (plugged);
+//   - a round asks the components first, with the ports let go, and the ports
+//     after them (Decide, Recheck).
+
+// portID is a port of a component, for one value when key is set.
+type portID struct{ component, key, port string }
+
+// indexPorts indexes what the Downstream rules read. Without one it costs
+// nothing.
+func (g *graph) indexPorts(edges []Edge) {
+	for i, r := range g.rules {
+		if r.Downstream {
+			g.downstream = append(g.downstream, i)
+		}
+	}
+	if len(g.downstream) == 0 {
+		return
+	}
+	g.onPort, g.portAlarms = map[portID][]Edge{}, map[portID][]int{}
+	for _, e := range edges {
+		if e.Port != "" {
+			id := portID{component: e.Upstream, port: e.Port}
+			g.onPort[id] = append(g.onPort[id], e)
+		}
+	}
+	for i, a := range g.alarms {
+		if g.aboutPort(a) {
+			id := portID{a.Component, a.Key, a.Instance}
+			g.portAlarms[id] = append(g.portAlarms[id], i)
+		}
+	}
+}
+
+// aboutPort reports whether a Downstream rule can explain a.
+func (g *graph) aboutPort(a Alarm) bool {
+	return a.Instance != "" && slices.ContainsFunc(g.downstream, func(i int) bool { return g.rules[i].Event == a.Key })
+}
+
+// plugged is the alarms r offers as the cause of x, an alarm about a port: those
+// of the components plugged into that very port, each only when it has a cause
+// that is not x. It goes no further than those components, so one that is up
+// explains nothing.
+func (g *graph) plugged(x Alarm, r Rule, tell seen) []offer {
+	if x.Instance == "" {
+		return nil
+	}
+	var found []offer
+	self := map[string]bool{x.ID: true}
+	for _, e := range g.onPort[portID{component: x.Component, port: x.Instance}] {
+		if e.Dependent == x.Component || !r.along(e) {
+			continue
+		}
+		if tell != nil {
+			tell(MissRelated, "", e.Dependent, e)
+		}
+		for _, i := range g.byComp[e.Dependent] {
+			a := g.alarms[i]
+			if g.hidden[a.ID] {
+				continue
+			}
+			miss := r.misses(a, e)
+			if miss == "" {
+				switch {
+				case a.Root == "" || g.fedOtherwise(a, r):
+					miss = MissCaused
+				case a.Since.Add(r.TimeLimit).Before(x.Since),
+					x.Since.Add(min(NoticeGap, r.TimeLimit)).Before(a.Since), openedFirst(x, a.rootSince()):
+					miss = MissTime
+				case g.leads(a, self):
+					miss = MissLoop
+				default:
+					found = append(found, offer{alarm: a, first: hop{r.ID, e.Dependent, e}})
+				}
+			}
+			if tell != nil {
+				tell(miss, a.ID, e.Dependent, e)
+			}
+		}
+	}
+	return found
+}
+
+// powers is the protocols that feed a component, as the connection catalog has
+// them: each whose port says whether power flows.
+var powers = sync.OnceValue(func() map[string]bool {
+	out := map[string]bool{}
+	for _, p := range connection.Protocols() {
+		out[p.Name] = p.Fact == connection.FactPower
+	}
+	return out
+})
+
+// fedOtherwise reports whether a names a feed of its component as its cause
+// while another of the component's feeds shows no outage. A dead strip then says
+// nothing about why the component is down: the other one still fed it (#4166).
+// The outage of the other feed must not have come long after a, when it says
+// nothing of it either.
+func (g *graph) fedOtherwise(a Alarm, r Rule) bool {
+	if !powers()[a.Cause.Protocol] {
+		return false
+	}
+	return slices.ContainsFunc(g.up[a.Component], func(e Edge) bool {
+		cause := e.Upstream == a.Cause.Via && e.Protocol == a.Cause.Protocol && e.Port == a.Cause.Port
+		return powers()[e.Protocol] && !cause && !g.unpowered(e.Upstream, r, a.Since.Add(NoticeGap))
+	})
+}
+
+// unpowered reports whether a feed shows an outage by then, on it or on what
+// feeds it, as r's related event says one.
+func (g *graph) unpowered(feed string, r Rule, by time.Time) bool {
+	seen := map[string]bool{feed: true}
+	for todo := []string{feed}; len(todo) > 0; todo = todo[1:] {
+		if slices.ContainsFunc(g.byComp[todo[0]], func(i int) bool {
+			a := g.alarms[i]
+			return !g.hidden[a.ID] && r.misses(a, Edge{}) == "" && !by.Before(a.Since)
+		}) {
+			return true
+		}
+		for _, e := range g.up[todo[0]] {
+			if powers()[e.Protocol] && !seen[e.Upstream] {
+				seen[e.Upstream] = true
+				todo = append(todo, e.Upstream)
+			}
+		}
+	}
+	return false
+}
+
+// portsOf is the open alarms x could itself cause by a Downstream rule: those
+// about the ports x's component is plugged into. Nil for none.
+func (g *graph) portsOf(x Alarm) map[string]bool {
+	var out map[string]bool
+	for _, ri := range g.downstream {
+		r := g.rules[ri]
+		if r.misses(x, Edge{}) != "" {
+			continue
+		}
+		for _, e := range g.up[x.Component] {
+			if e.Port == "" || !r.along(e) {
+				continue
+			}
+			for _, i := range g.portAlarms[portID{e.Upstream, r.Event, e.Port}] {
+				if id := g.alarms[i].ID; !g.hidden[id] {
+					if out == nil {
+						out = map[string]bool{}
+					}
+					out[id] = true
+				}
+			}
+		}
+	}
+	return out
+}
+
+// leads reports whether a, or any alarm on the way up from it, is one of to. It
+// follows each alarm's cause as well as its root: a root is the end of a chain,
+// and says nothing of what the chain passed.
+func (g *graph) leads(a Alarm, to map[string]bool) bool {
+	if a.Root == "" {
+		return to[a.ID]
+	}
+	seen := map[string]bool{"": true}
+	for todo := []string{a.ID}; len(todo) > 0; todo = todo[1:] {
+		id := todo[0]
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		if to[id] {
+			return true
+		}
+		if i, ok := g.at[id]; ok && g.alarms[i].Root != "" {
+			todo = append(todo, g.alarms[i].Root, g.alarms[i].Cause.Alarm)
+		}
+	}
+	return false
+}
+
+// release lets go of each alarm about a port that a Downstream rule put where it
+// stands, and gives back what each was. The components are asked before their
+// ports are, so what a port was given before says nothing.
+func (g *graph) release(ports []int) map[int]Alarm {
+	was := map[int]Alarm{}
+	for _, i := range ports {
+		a := &g.alarms[i]
+		was[i] = *a
+		if slices.ContainsFunc(g.downstream, func(ri int) bool { return g.rules[ri].ID == a.Cause.Rule }) {
+			a.name(named{})
+		}
+	}
+	return was
+}
+
+// askPorts asks each alarm about a port for its root again and reports whether
+// one moved. One whose cause has closed since keeps the root it was under while
+// that is open: its end decides what becomes of it.
+func (g *graph) askPorts(ports []int, was map[int]Alarm, keep bool) bool {
+	moved := false
+	for _, i := range ports {
+		b := &g.alarms[i]
+		root, ok := g.root(*b)
+		if old := was[i]; !ok && keep && old.Root != "" && !g.moved(old.Root) {
+			if _, open := g.at[old.Cause.Alarm]; !open {
+				root = named{old.Root, old.NamedSince, old.Cause}
+			}
+		}
+		moved = moved || root.id != b.Named
+		b.name(root)
+	}
+	return moved
+}
