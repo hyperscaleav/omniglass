@@ -5,6 +5,7 @@ import { CursorProvider, createCursor } from "../lib/cursor";
 import type { TimeRange } from "../lib/time_range";
 import { uuidFor } from "../lib/testids";
 import { ago as agoMs, freezeClock, FROZEN_NOW } from "../testing/clock";
+import { marked } from "../testing/server";
 
 // The Timeline as the one time-ordered home (#3096, #2929): the overlay is all
 // of it. Lanes read the catalog's labels, a lane group with nothing in range
@@ -35,7 +36,7 @@ const ruleMetric = uuidFor("lane-rule-m");
 type Opts = { permissions?: string[]; fleet?: string[]; commands?: unknown[]; events?: unknown[]; members?: boolean; firstRecorded?: Record<string, string> };
 
 function stub(o: Opts = {}) {
-  const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
+  const json = (b: unknown) => new Response(JSON.stringify(marked(b)), { status: 200, headers: { "content-type": "application/json" } });
   const health = { owner: "x", owner_kind: "component", health: "healthy", carried_in: "healthy", slots: [], systems: [], transitions: [] };
   vi.stubGlobal(
     "fetch",
@@ -259,7 +260,7 @@ describe("TimelineOverlay as the one home", () => {
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const req = input instanceof Request ? input : new Request(String(input));
       const path = new URL(req.url).pathname.replace(/^\/api\/v1/, "");
-      const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
+      const json = (b: unknown) => new Response(JSON.stringify(marked(b)), { status: 200, headers: { "content-type": "application/json" } });
       if (path === "/endpoints") return json({ endpoints: [] });
       if (path === "/drivers") return json({ drivers: [] });
       if (path === "/auth/me") return json({ user: { id: "u-dev", kind: "person" }, person: { username: "dev" }, grants: [], permissions: ["*:*"] });

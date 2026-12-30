@@ -2,6 +2,7 @@ import { type Accessor, type Component, For, Show, createEffect, createMemo, cre
 import type { JSX } from "@solidjs/web";
 import { Dynamic } from "@solidjs/web";
 import { useMe, can } from "../lib/auth";
+import { revalidated } from "../lib/read";
 import { describeError } from "../lib/format";
 import { resolveFilterKeys, type Chip, type FilterKeys } from "../lib/predicate";
 import {
@@ -20,6 +21,7 @@ import Button from "./Button";
 import { useDrawerAddress } from "../lib/drawer_address";
 import { type BladeDef, BladesContext, createBladeController, useBladeEdit } from "../lib/blades";
 import Tooltip from "./ui/Tooltip";
+import { unread } from "../lib/unread";
 
 // TreeList: the one config-driven tree-list body (composing ListShell), which
 // Files is a config over. It owns the filter header (the faceted chip search),
@@ -279,9 +281,11 @@ export default function TreeList<N extends ListNode>(props: { config: ListConfig
     // judging a miss, so a fresh page load never flashes "not found" while
     // the query is still in flight.
     showFull(null);
-    setFocusMiss(!cfg.loading?.());
+    setFocusMiss(!cfg.loading?.() && !failed());
   });
 
+  // Nothing to show because the read failed (#4398).
+  const failed = () => unread(cfg.error?.(), index().all.length);
   const filtering = createMemo(() => chips().length > 0);
   const flatten = createMemo(() => !!cfg.flat || filtering() || viewMode() === "list");
   // cols() IS the ordered visible list (so reorder persists); render in that order.
@@ -314,7 +318,7 @@ export default function TreeList<N extends ListNode>(props: { config: ListConfig
   // row click writes it, and the address opens the root blade (and back). Nested
   // blades stay the stack's own. A node id is the row's API address here.
   const addr = useDrawerAddress({
-    exists: (id) => (index().byId.has(id) ? true : cfg.loading?.() ? undefined : false),
+    exists: (id) => (index().byId.has(id) ? true : cfg.loading?.() || failed() ? undefined : false),
     blades,
     rootRef: (id) => ({ kind: cfg.entity.name, id }),
   });
@@ -574,11 +578,13 @@ export default function TreeList<N extends ListNode>(props: { config: ListConfig
               <Show
                 when={rows().length}
                 fallback={
-                  <tr>
-                    <td colspan={visible().length + 2} class="py-8 text-center text-faint">
-                      No {cfg.entity.plural.toLowerCase()} match the filter.
-                    </td>
-                  </tr>
+                  <Show when={!failed()}>
+                    <tr>
+                      <td colspan={visible().length + 2} class="py-8 text-center text-faint">
+                        {cfg.loading?.() ? "Loading…" : `No ${cfg.entity.plural.toLowerCase()} match the filter.`}
+                      </td>
+                    </tr>
+                  </Show>
                 }
               >
                 <For each={rows()}>{(r) => <RowEl row={r} />}</For>
@@ -630,7 +636,8 @@ export default function TreeList<N extends ListNode>(props: { config: ListConfig
     <BladesContext value={blades}>
       <Show when={cfg.error?.()}>
         <div role="alert" class="alert alert-error alert-soft mb-4 text-sm">
-          <span>Could not load {cfg.entity.plural.toLowerCase()}: {describeError(cfg.error?.())}</span>
+          <span class="flex-1">Could not load {cfg.entity.plural.toLowerCase()}: {describeError(cfg.error?.())}</span>
+          <Button reads size="xs" onClick={() => void revalidated()}>Retry</Button>
         </div>
       </Show>
       <Show when={!focusMiss()} fallback={<FocusMissView />}>

@@ -18,6 +18,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/assistant/provider"
 	"github.com/hyperscaleav/omniglass/internal/bus"
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/clientaddr"
 	"github.com/hyperscaleav/omniglass/internal/clock"
@@ -248,7 +249,11 @@ func runServer(ctx context.Context, version string, lab bool, presentation strin
 	// shut down with the server.
 	warnIgnoredIngestPartitions(c, log)
 	notif := notifier.New(gw, egress.Options{})
-	busSrv, err := startBus(c, gw, serverComponentID, self.rec, log, version, notif)
+	ca, err := gw.EnsureBusCA(ctx)
+	if err != nil {
+		return err
+	}
+	busSrv, err := startBus(c, gw, ca, serverComponentID, self.rec, log, version, notif)
 	if err != nil {
 		return err
 	}
@@ -283,7 +288,7 @@ func runServer(ctx context.Context, version string, lab bool, presentation strin
 	// ADR-1647): a bracket a minute (a lab's faster), read as a sliding
 	// window on the Platform health page.
 	ring := closedloop.NewRing(api.NewSimLoopSource(busSrv, gw, loop.Cadence), time.Now, closedloop.RingSpan, loop.Every)
-	apiOpts := []api.Option{api.WithClosedLoopRing(ring), api.WithVersion(version), api.WithSecureCookies(c.SecureCookies), api.WithTrustedProxies(trust), api.WithNatsURL(natsURL), api.WithSettingsService(gw.Settings()), api.WithTelemetryPublisher(busSrv), api.WithSimHub(busSrv), api.WithOutpostRunner(busSrv), api.WithLab(lab), api.WithPresentation(presentation), api.WithRequestRecorder(self.rec)}
+	apiOpts := []api.Option{api.WithClosedLoopRing(ring), api.WithVersion(version), api.WithSecureCookies(c.SecureCookies), api.WithTrustedProxies(trust), api.WithNatsURL(natsURL), api.WithBusCA(busSrv.CACert()), api.WithSettingsService(gw.Settings()), api.WithTelemetryPublisher(busSrv), api.WithSimHub(busSrv), api.WithOutpostRunner(busSrv), api.WithLab(lab), api.WithPresentation(presentation), api.WithRequestRecorder(self.rec)}
 	// The deployment the capacity model sizes (#3281): what this server runs
 	// with, so the forecast reads the pool and the workers it has.
 	capDep := capacity.DefaultDeployment()
@@ -397,7 +402,7 @@ func serverComponent(ctx context.Context, gw serverComponenter, identity string,
 // nothing) and its pipeline figures recorded on rec. A "host:" or bare port
 // resolves through net.SplitHostPort; a parse failure is a config error
 // surfaced at boot.
-func startBus(c config.Config, gw *storage.PG, componentID string, rec *platformmetric.Recorder, log *slog.Logger, version string, notif *notifier.Notifier) (*bus.Server, error) {
+func startBus(c config.Config, gw *storage.PG, ca *busca.CA, componentID string, rec *platformmetric.Recorder, log *slog.Logger, version string, notif *notifier.Notifier) (*bus.Server, error) {
 	host, portStr, err := net.SplitHostPort(c.NatsAddr)
 	if err != nil {
 		return nil, err
@@ -420,7 +425,7 @@ func startBus(c config.Config, gw *storage.PG, componentID string, rec *platform
 	// The worklist pool and the landing pool are held under the database
 	// pool, keeping one connection spare (#1577, #3302).
 	return bus.New(bus.Config{
-		Host: host, Port: port, StoreDir: c.NatsStoreDir,
+		Host: host, Port: port, StoreDir: c.NatsStoreDir, CA: ca,
 		Release: version, DBPoolSize: gw.PoolSize(), PlatformComponentID: componentID, Metrics: rec,
 		NodeName: nodeName, Cluster: cluster, ClientAdvertise: c.BusClientAdvertise,
 		ClockJobs: clockJobs(gw, log, c.ServerName, version, c.DataDir, notif),
@@ -572,4 +577,29 @@ func auditWriterRuling(ctx context.Context, log *slog.Logger, gw *storage.PG) {
 		log.Warn("a stored endpoint has no target its outpost can dial, so its reachability never reads; edit its params",
 			"endpoint", v.Endpoint, "transport", v.Transport, "fix", v.Problem)
 	}
+	named, err := gw.StoredEndpointSecretsByName(ctx)
+	if err != nil {
+		log.Warn("endpoint secret audit failed", "error", err.Error())
+		return
+	}
+	if len(named) > 0 {
+		log.Warn("stored endpoints hold only the name of their secret, so they are not sent it; pick each secret again",
+			"inputs", len(named), "first", firstNamedSecrets(named))
+	}
+}
+
+// namedSecretsShown is how many of them the start-up warning names.
+const namedSecretsShown = 5
+
+// firstNamedSecrets writes the first few endpoint inputs that hold a secret by
+// name, so one warning covers them all however many there are.
+func firstNamedSecrets(named []storage.EndpointSecretByName) string {
+	var out []string
+	for _, s := range named[:min(len(named), namedSecretsShown)] {
+		out = append(out, fmt.Sprintf("%s %s=%s", s.Endpoint, s.Input, s.Name))
+	}
+	if more := len(named) - len(out); more > 0 {
+		out = append(out, fmt.Sprintf("and %d more", more))
+	}
+	return strings.Join(out, ", ")
 }

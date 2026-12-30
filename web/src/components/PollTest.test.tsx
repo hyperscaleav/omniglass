@@ -6,6 +6,7 @@ import { type Endpoint } from "../lib/endpoints";
 import { type Driver } from "../lib/drivers";
 import { uuidFor } from "../lib/testids";
 import { reply, serve, type Answer, type Req } from "../testing/server";
+import { marked } from "../testing/server";
 
 // An operator tests an endpoint's poll from the console (#2427): one button runs
 // a poll now and the result lands in place, whichever way it went. The fake
@@ -42,7 +43,7 @@ async function mount(opts: { me?: Me | null; ep?: Endpoint; polls?: string[]; au
 // The runs the app asked the outpost for.
 const runs = (server: { calls: { method: string }[] }) => server.calls.filter((c) => c.method === "POST");
 
-const json = (status: number, body: unknown) => new Response(JSON.stringify(status === 200 ? body : { $schema: "http://localhost/api/v1/schemas/ErrorModel.json", ...(body as object) }), { status, headers: { "Content-Type": status === 200 ? "application/json" : "application/problem+json" } });
+const json = (status: number, body: unknown) => new Response(JSON.stringify(status === 200 ? marked(body) : { $schema: "http://localhost/api/v1/schemas/ErrorModel.json", ...(body as object) }), { status, headers: { "Content-Type": status === 200 ? "application/json" : "application/problem+json" } });
 const run = (poll: string, over: Record<string, unknown> = {}) => ({
   endpoint: "http", component: "power-1", outpost: "edge-hq", stored: true, poll, took_ms: 3,
   samples: [

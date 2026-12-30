@@ -9,6 +9,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/bus"
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/outpost"
 	"github.com/hyperscaleav/omniglass/internal/scope"
@@ -109,13 +110,13 @@ func TestTelemetryRoundTrip(t *testing.T) {
 		t.Fatalf("start bus: %v", err)
 	}
 	defer srv.Shutdown()
-	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL())))
+	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL()), api.WithBusCA(srv.CACert())))
 	defer apiSrv.Close()
 
 	// HAPPY PATH: run outpost-a once with the REAL dialer. It pulls t-a, probes the
 	// live listener, and publishes the Event; the consumer binds owner disp-1 and
 	// writes tcp-open=open (a property since #1592).
-	if _, err := outpost.Run(ctx, outpost.Config{ServerURL: apiSrv.URL, Name: "outpost-a", Token: tokenA, Once: true}); err != nil {
+	if _, err := outpost.Run(ctx, outpost.Config{ServerURL: apiSrv.URL, Name: "outpost-a", Token: enrollment(t, tokenA, srv), Once: true}); err != nil {
 		t.Fatalf("outpost run: %v", err)
 	}
 	dp := waitProperty(t, ctx, gw, "disp-1", "tcp-open", "disp-1-tcp", func(d *storage.PropertySample) bool { return d != nil && d.Value == "open" })
@@ -127,7 +128,7 @@ func TestTelemetryRoundTrip(t *testing.T) {
 
 	// An outpost client to publish crafted Events (only its OWN telemetry subject).
 	permErrs := make(chan error, 16)
-	ncA, err := nats.Connect(srv.ClientURL(),
+	ncA, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()),
 		nats.UserInfo("outpost-a", tokenA),
 		nats.CustomInboxPrefix(collection.InboxPrefix("outpost-a")),
 		nats.ErrorHandler(func(_ *nats.Conn, _ *nats.Subscription, e error) { permErrs <- e }),
@@ -412,7 +413,7 @@ func TestOutpostTickLandsEveryGroupOverNATS(t *testing.T) {
 		t.Fatalf("start bus: %v", err)
 	}
 	defer srv.Shutdown()
-	ncA, err := nats.Connect(srv.ClientURL(),
+	ncA, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()),
 		nats.UserInfo("outpost-a", tokenA),
 		nats.CustomInboxPrefix(collection.InboxPrefix("outpost-a")),
 	)

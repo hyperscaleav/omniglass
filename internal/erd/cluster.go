@@ -58,7 +58,7 @@ var Subsystems = []Cluster{
 		// The switch to health from alarms alone (#3656): one row, kept only on
 		// an install upgraded from health worked out from slots.
 		"system_health_switch",
-		"component_event_rule_firing", "component_event_rule_binding", "component_event_rule_variable_read", "rule_reconcile_mark", "calc_fold_dirty",
+		"component_event_rule_firing", "component_event_rule_binding", "component_event_rule_variable_read", "rule_reconcile_mark", "calc_fold_dirty", "value_lost",
 		// Calc rules by tier (#3256): each catalog with its inputs, pending
 		// marks, state, kept fold hours, bindings and variable reads.
 		"component_calc_rule", "component_calc_rule_input", "component_calc_rule_pending", "component_calc_rule_state", "component_calc_rule_fold_hour",
@@ -151,6 +151,9 @@ var Subsystems = []Cluster{
 		// lab_mark is the one row omniglass lab writes into its own database
 		// (#1195), so a lab and a real deployment refuse each other's.
 		"lab_mark",
+		// bus_ca is the one certificate authority that encrypts the bus
+		// (#1250).
+		"bus_ca",
 	}},
 	{Name: "content", Tables: []string{
 		"blob", "file", "tag", "tag_binding",

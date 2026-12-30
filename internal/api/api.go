@@ -61,6 +61,7 @@ type options struct {
 	// natsURL is the address the outpost-claim reply hands back, so an outpost needs only
 	// the server URL to reach both the API and the bus.
 	natsURL     string
+	busCA       []byte
 	settingsSvc *settings.Service
 	// telemetryPub publishes an authorized push batch onto the ingest lane. Nil when
 	// the handler runs without a bus, and the push route then answers 503 rather
@@ -197,6 +198,11 @@ func WithOmnibotModel(p provider.Provider) Option { return func(o *options) { o.
 // WithNatsURL sets the advertised NATS URL returned by the outpost-claim exchange.
 func WithNatsURL(u string) Option { return func(o *options) { o.natsURL = u } }
 
+// WithBusCA sets the certificate of the CA outposts trust the bus by (#1250),
+// in PEM: the claim hands it back, and an enrollment token carries its
+// fingerprint.
+func WithBusCA(certPEM []byte) Option { return func(o *options) { o.busCA = certPEM } }
+
 // WithCommandWaitLimits bounds how many command issues may wait on their
 // outcome at once, in all and per user (a wait past either is a 429,
 // refused before anything is issued). Zero keeps a default.
@@ -268,6 +274,15 @@ func NewHandler(gw storage.Gateway, opts ...Option) http.Handler {
 		sub.Use(captureClientMeta(o.trustedProxies))
 		api := humachi.New(sub, apiConfig())
 		registerRoutes(api, gw, o.settingsSvc, o)
+		// The router's own refusals are problem answers too: the console takes
+		// any other error as not the server's (#4398).
+		refuse := func(status int, detail string) http.HandlerFunc {
+			return func(w http.ResponseWriter, req *http.Request) {
+				_ = huma.WriteErr(api, humachi.NewContext(&huma.Operation{}, req, w), status, detail)
+			}
+		}
+		sub.NotFound(refuse(http.StatusNotFound, "no such route"))
+		sub.MethodNotAllowed(refuse(http.StatusMethodNotAllowed, "this route does not take that method"))
 	})
 
 	// The operator console SPA is nested under /web/* (namespaces stay explicit:
@@ -603,7 +618,7 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	registerViewRunRoutes(api, a, gw, viewLog, watch)
 	registerPlatformSimulationView(api, a, gw, o.ring, viewLog)
 	registerCapacityRoutes(api, a, gw, adm, viewLog)
-	registerOutpostRoutes(api, a, gw, o.natsURL, o.version, o.simHub)
+	registerOutpostRoutes(api, a, gw, o.natsURL, o.busCA, o.version, o.simHub)
 	registerSecretRoutes(api, a, gw)
 	registerVariableRoutes(api, a, gw)
 	registerOutpostBindingRoutes(api, a, gw)

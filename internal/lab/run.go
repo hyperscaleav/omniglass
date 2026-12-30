@@ -127,6 +127,10 @@ func (r *Runner) Run(ctx context.Context, cfg Config) (*Lab, error) {
 	if cfg.Scale() != (cfg.ScaleRun != nil) {
 		return nil, errors.New("a scale lab's run needs its scale settings, and only a scale lab's does")
 	}
+	var err error
+	if cfg.Options, err = cfg.Options.withBusCA(start); err != nil {
+		return nil, err
+	}
 	spec, err := Plan(cfg.Options)
 	if err != nil {
 		return nil, err

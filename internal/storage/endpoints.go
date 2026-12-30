@@ -250,7 +250,8 @@ type Endpoint struct {
 	Params         []byte
 	// Driver and DriverID record the attachment that authored this endpoint
 	// (#813): nil for a bare probe endpoint. Inputs is the effective input set
-	// supplied at attach, defaults baked, secret inputs by reference name.
+	// supplied at attach, defaults baked, each secret input as the secret's id
+	// (#820). Secrets names those secrets; ShownInputs is what a person reads.
 	Driver   *string
 	DriverID *string
 	Inputs   []byte
@@ -266,6 +267,9 @@ type Endpoint struct {
 	// OutpostID above stay the pin.
 	// It is a read, not the endpoint's own state, so audit images leave it out.
 	Placement *Placement `json:"-"`
+	// Secrets is each secret input with the secret it holds, set by the reads
+	// (attachEndpointSecrets).
+	Secrets []EndpointSecret `json:",omitempty"`
 }
 
 // EndpointSpec is the create input. The endpoint is transport-named: its name
@@ -450,7 +454,7 @@ func endpointComponentID(ctx context.Context, q querier, ref *string, read, crea
 
 // loadEndpoint reads one endpoint by id with no scope check; callers layer
 // scope on top (via componentInScope).
-func loadEndpoint(ctx context.Context, q querier, id string) (*Endpoint, error) {
+func (p *PG) loadEndpoint(ctx context.Context, q querier, id string) (*Endpoint, error) {
 	it, err := scanEndpoint(q.QueryRow(ctx, `select `+endpointCols+` from endpoint where id = $1`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrEndpointNotFound
@@ -458,6 +462,9 @@ func loadEndpoint(ctx context.Context, q querier, id string) (*Endpoint, error) 
 		return nil, fmt.Errorf("storage: load endpoint %q: %w", id, err)
 	}
 	if err := attachEndpointPlacements(ctx, q, it); err != nil {
+		return nil, err
+	}
+	if err := p.attachEndpointSecrets(ctx, q, it); err != nil {
 		return nil, err
 	}
 	return it, nil
@@ -512,7 +519,15 @@ func (p *PG) ListEndpoints(ctx context.Context, read scope.Set) ([]Endpoint, err
 		it.Placement = &pl
 		out = append(out, it)
 	}
-	return out, rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	its := make([]*Endpoint, len(out))
+	for i := range out {
+		its[i] = &out[i]
+	}
+	return out, p.attachEndpointSecrets(ctx, p.pool, its...)
 }
 
 // GetEndpoint resolves an endpoint by reference (its uuid, or
@@ -523,7 +538,7 @@ func (p *PG) GetEndpoint(ctx context.Context, ref string, read scope.Set) (*Endp
 	if err != nil {
 		return nil, err
 	}
-	it, err := loadEndpoint(ctx, p.pool, id)
+	it, err := p.loadEndpoint(ctx, p.pool, id)
 	if err != nil {
 		return nil, err
 	}
@@ -594,7 +609,7 @@ func (p *PG) createEndpointTx(ctx context.Context, tx pgx.Tx, actorID string, sp
 	// derives the transport, the params, and (after the insert) the tasks.
 	var plan *attachPlan
 	if spec.Driver != nil {
-		plan, err = p.resolveAttach(ctx, tx, spec)
+		plan, err = p.resolveAttach(ctx, tx, spec, placeOfComponent(componentID))
 		if err != nil {
 			return nil, err
 		}
@@ -701,7 +716,10 @@ func (p *PG) createEndpointTx(ctx context.Context, tx pgx.Tx, actorID string, sp
 			return nil, err
 		}
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "create", "endpoint", it.ID, nil, it); err != nil {
+	if err := p.attachEndpointSecrets(ctx, tx, it); err != nil {
+		return nil, err
+	}
+	if err := writeAuditRes(ctx, tx, actorID, "create", "endpoint", it.ID, nil, it.auditImage()); err != nil {
 		return nil, err
 	}
 	// The endpoint brings in the event rules bound to its transport (#3249):
@@ -748,7 +766,7 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 		}
 	}
 
-	before, err := resolveEndpointScoped(ctx, tx, ref, read, action)
+	before, err := p.resolveEndpointScoped(ctx, tx, ref, read, action)
 	if err != nil {
 		return nil, err
 	}
@@ -759,7 +777,7 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 	if _, err := tx.Exec(ctx, `select 1 from endpoint where id = $1 for no key update`, before.ID); err != nil {
 		return nil, fmt.Errorf("storage: lock endpoint %q: %w", before.ID, err)
 	}
-	if before, err = loadEndpoint(ctx, tx, before.ID); err != nil {
+	if before, err = p.loadEndpoint(ctx, tx, before.ID); err != nil {
 		return nil, err
 	}
 	// A driver-attached endpoint's params are DERIVED from its inputs (its host
@@ -893,7 +911,10 @@ func (p *PG) UpdateEndpoint(ctx context.Context, actorID, ref string, patch Endp
 			return nil, err
 		}
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "update", "endpoint", after.ID, before, after); err != nil {
+	if err := p.attachEndpointSecrets(ctx, tx, after); err != nil {
+		return nil, err
+	}
+	if err := writeAuditRes(ctx, tx, actorID, "update", "endpoint", after.ID, before.auditImage(), after.auditImage()); err != nil {
 		return nil, err
 	}
 	if err := notifyWorklistChanged(ctx, tx, after.ID); err != nil {
@@ -1004,7 +1025,10 @@ func (p *PG) patchedConnection(ctx context.Context, tx pgx.Tx, before *Endpoint,
 		}
 		stored[k] = v
 	}
-	effective, err := p.resolveInputs(ctx, tx, d, sp, stored, SecretUse{Read: patch.SecretRead, Bind: patch.SecretBind, CanAdmin: patch.CanAdmin})
+	if err := keepSecrets(before, stored, patch.Inputs); err != nil {
+		return nil, nil, err
+	}
+	effective, err := p.resolveInputs(ctx, tx, d, sp, stored, placeOfComponent(before.ComponentID), SecretUse{Read: patch.SecretRead, Bind: patch.SecretBind, CanAdmin: patch.CanAdmin})
 	if err != nil {
 		if errors.Is(err, ErrAttachInvalid) {
 			return nil, nil, fmt.Errorf("%w: %s", ErrEndpointPatchInvalid, strings.TrimPrefix(err.Error(), ErrAttachInvalid.Error()+": "))
@@ -1079,7 +1103,7 @@ func (p *PG) RetryEndpoint(ctx context.Context, actorID, ref string, pin RetryPi
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	before, err := resolveEndpointScoped(ctx, tx, ref, read, action)
+	before, err := p.resolveEndpointScoped(ctx, tx, ref, read, action)
 	if err != nil {
 		return nil, err
 	}
@@ -1136,12 +1160,16 @@ func (p *PG) RetryEndpoint(ctx context.Context, actorID, ref string, pin RetryPi
 		HostKey     string `json:"host_key,omitempty"`
 		Certificate string `json:"certificate,omitempty"`
 	}
-	audited, prior := any(after), any(before)
+	if err := p.attachEndpointSecrets(ctx, tx, after); err != nil {
+		return nil, err
+	}
+	now, was := after.auditImage(), before.auditImage()
+	audited, prior := any(now), any(was)
 	switch {
 	case key != "" && transport.UsesTLS(before.Transport):
-		audited, prior = pinned{Endpoint: after, Certificate: key}, pinned{Endpoint: before, Certificate: replaced}
+		audited, prior = pinned{Endpoint: now, Certificate: key}, pinned{Endpoint: was, Certificate: replaced}
 	case key != "":
-		audited, prior = pinned{Endpoint: after, HostKey: key}, pinned{Endpoint: before, HostKey: replaced}
+		audited, prior = pinned{Endpoint: now, HostKey: key}, pinned{Endpoint: was, HostKey: replaced}
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "retry", "endpoint", after.ID, prior, audited); err != nil {
 		return nil, err
@@ -1387,7 +1415,7 @@ func (p *PG) DeleteEndpoint(ctx context.Context, actorID, ref string, read, acti
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	before, err := resolveEndpointScoped(ctx, tx, ref, read, action)
+	before, err := p.resolveEndpointScoped(ctx, tx, ref, read, action)
 	if err != nil {
 		return err
 	}
@@ -1419,7 +1447,7 @@ func (p *PG) DeleteEndpoint(ctx context.Context, actorID, ref string, read, acti
 	if _, err := tx.Exec(ctx, `delete from endpoint where id = $1`, before.ID); err != nil {
 		return mapEndpointWriteErr(err)
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "delete", "endpoint", before.ID, before, nil); err != nil {
+	if err := writeAuditRes(ctx, tx, actorID, "delete", "endpoint", before.ID, before.auditImage(), nil); err != nil {
 		return err
 	}
 	if before.ComponentID != nil {
@@ -1440,12 +1468,12 @@ func (p *PG) DeleteEndpoint(ctx context.Context, actorID, ref string, read, acti
 // ErrEndpointForbidden. A name resolves to the uuid first, inside the caller's
 // transaction, and the split then runs on the row that uuid loads: the same
 // checks, on the resolved resource, whichever spelling found it.
-func resolveEndpointScoped(ctx context.Context, q querier, ref string, read, action scope.Set) (*Endpoint, error) {
+func (p *PG) resolveEndpointScoped(ctx context.Context, q querier, ref string, read, action scope.Set) (*Endpoint, error) {
 	id, err := endpointIDByRef(ctx, q, ref, read)
 	if err != nil {
 		return nil, err
 	}
-	it, err := loadEndpoint(ctx, q, id)
+	it, err := p.loadEndpoint(ctx, q, id)
 	if err != nil {
 		return nil, err
 	}

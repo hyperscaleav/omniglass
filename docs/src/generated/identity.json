@@ -73,6 +73,12 @@
       "no_label": "no operator surface of its own: a blob is reached through the file that references it, and nothing renders a blob row for a label to appear on"
     },
     {
+      "table": "bus_ca",
+      "shape": "id only",
+      "reason": "the install's one bus certificate authority (#1250); nothing addresses it by name",
+      "labelled": false
+    },
+    {
       "table": "calc_fold_dirty",
       "shape": "id only",
       "reason": "a closed hour of an owner's key that changed after a fold kept it (#3103), keyed by owner, type and hour; the folds' invalidation, never named",
@@ -996,6 +1002,12 @@
     {
       "table": "users",
       "shape": "id only",
+      "labelled": false
+    },
+    {
+      "table": "value_lost",
+      "shape": "id only",
+      "reason": "a type an owner lost its last value of with a link (#4369), keyed by owner and type; the evaluators' record, never named",
       "labelled": false
     },
     {

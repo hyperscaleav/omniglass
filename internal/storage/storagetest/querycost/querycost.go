@@ -86,9 +86,9 @@ type DB struct {
 }
 
 // Gateway opens a gateway on the measured database. The path runs on it.
-func (d *DB) Gateway(t testing.TB) *storage.PG {
+func (d *DB) Gateway(t testing.TB, opts ...storage.Option) *storage.PG {
 	t.Helper()
-	gw, err := storage.NewPG(context.Background(), d.DSN, storage.WithQueryTracer(d.lock))
+	gw, err := storage.NewPG(context.Background(), d.DSN, append(opts, storage.WithQueryTracer(d.lock))...)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/bus"
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
@@ -84,7 +85,7 @@ func TestOutpostRoundTrip(t *testing.T) {
 
 	// Outpost A connects with its own credential.
 	permErrs := make(chan error, 16)
-	ncA, err := nats.Connect(url,
+	ncA, err := nats.Connect(url, busca.Trust(srv.CACert()),
 		nats.UserInfo("outpost-a", tokenA),
 		nats.CustomInboxPrefix(collection.InboxPrefix("outpost-a")),
 		nats.ErrorHandler(func(_ *nats.Conn, _ *nats.Subscription, e error) { permErrs <- e }),
@@ -137,7 +138,7 @@ func TestOutpostRoundTrip(t *testing.T) {
 	}
 
 	// Auth negative: a wrong password is rejected at connect.
-	bad, err := nats.Connect(url, nats.UserInfo("outpost-a", "wrong-token"), nats.MaxReconnects(0), nats.Timeout(2*time.Second))
+	bad, err := nats.Connect(url, busca.Trust(srv.CACert()), nats.UserInfo("outpost-a", "wrong-token"), nats.MaxReconnects(0), nats.Timeout(2*time.Second))
 	if err == nil {
 		bad.Close()
 		t.Fatalf("connect with wrong token: want rejection, got a connection")
@@ -191,7 +192,7 @@ func TestWorklistReplyConfusedDeputy(t *testing.T) {
 	defer srv.Shutdown()
 	url := srv.ClientURL()
 
-	ncA, err := nats.Connect(url,
+	ncA, err := nats.Connect(url, busca.Trust(srv.CACert()),
 		nats.UserInfo("outpost-a", tokenA),
 		nats.CustomInboxPrefix(collection.InboxPrefix("outpost-a")),
 	)

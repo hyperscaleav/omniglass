@@ -82,14 +82,14 @@ func TestTheBookingServiceLandsItsRecordsAndSaysWhenItGoesQuiet(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer busSrv.Shutdown()
-	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithTelemetryPublisher(busSrv), api.WithNatsURL(busSrv.ClientURL())))
+	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithTelemetryPublisher(busSrv), api.WithNatsURL(busSrv.ClientURL()), api.WithBusCA(busSrv.CACert())))
 	defer apiSrv.Close()
 
 	w := bookingWorld(map[string]string{name: "boardroom"})
 	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() {
-		done <- Run(runCtx, Config{ServerURL: apiSrv.URL, Name: "edge-s", Token: "sim-secret", World: w,
+		done <- Run(runCtx, Config{ServerURL: apiSrv.URL, Name: "edge-s", Token: enrollment(t, "sim-secret", busSrv), World: w,
 			Pushers: []Pusher{{Name: name, Profile: product, Token: tok}}, Poll: 100 * time.Millisecond, FlushEvery: 100 * time.Millisecond})
 	}()
 	defer func() {

@@ -89,16 +89,14 @@ func noteAnnounced(ctx context.Context, tx pgx.Tx, sql string, args ...any) erro
 	return nil
 }
 
-// secretUserOutpostsSQL selects the outposts of the endpoints that resolve secret
-// $2: an endpoint whose inputs name the secret and whose component the
-// secret's owner covers (the platform, the component or an ancestor, or a
-// location in the component's chain). It is a superset of the endpoints the
-// secret actually wins for, which costs a spare pull at most; a shadowed
-// endpoint's worklist does not change, but an announcement it did not need is
-// harmless where a missed one is a wait.
+// secretUserOutpostsSQL selects the outposts of the endpoints that hold secret $2
+// (by its id, #820) and whose component the secret applies to: the secret's
+// owner is the platform, the component or an ancestor, or a location in the
+// component's chain. A new secret is held by no endpoint yet, so creating one
+// announces nothing.
 var secretUserOutpostsSQL = `
 	with recursive s as (
-		select name, owner_kind, component_id, location_id from secret where id = $2
+		select id::text as id, owner_kind, component_id, location_id from secret where id = $2
 	), comps(id) as (
 		select component_id from s where owner_kind = 'component'
 		union select c.id from component c join comps on c.parent_id = comps.id
@@ -107,7 +105,7 @@ var secretUserOutpostsSQL = `
 		union select l.id from location l join locs on l.parent_id = locs.id
 	), hit as (
 		select e.id from endpoint e, s
-		where exists (select 1 from jsonb_each_text(e.inputs) i where i.value = s.name)
+		where exists (select 1 from jsonb_each_text(e.inputs) i where i.value = s.id)
 		  and (s.owner_kind = 'platform'
 		       or e.component in (select id from comps)
 		       or e.component in (select c.id from component c where c.location_id in (select id from locs)))

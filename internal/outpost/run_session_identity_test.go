@@ -104,9 +104,9 @@ func newGateStackWith(t *testing.T, ip, outpostName string, shape func(*spec.Spe
 		t.Fatal(err)
 	}
 	t.Cleanup(srv.Shutdown)
-	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL()), api.WithOutpostRunner(srv)))
+	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL()), api.WithBusCA(srv.CACert()), api.WithOutpostRunner(srv)))
 	t.Cleanup(apiSrv.Close)
-	s := &gateStack{t: t, ctx: ctx, gw: gw, all: all, ip: ip, apiURL: apiSrv.URL, token: token, panels: map[string]*sim.Component{}}
+	s := &gateStack{t: t, ctx: ctx, gw: gw, all: all, ip: ip, apiURL: apiSrv.URL, token: enrollment(t, token, srv), panels: map[string]*sim.Component{}}
 	for _, d := range engine.Components() {
 		s.panels[d.LoopbackIP.String()] = d
 	}

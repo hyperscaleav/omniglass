@@ -3159,13 +3159,14 @@ components:
           description: The outpost name the enrollment was minted for
           minLength: 1
           type: string
-        token:
-          description: The one-time enrollment token from outpost create, exchanged here for the outpost's NATS credential
-          minLength: 1
+        token_hash:
+          description: The SHA-256, in hex, of the enrollment token's secret (the part before the dot). The secret itself is never sent here, since this call may not be encrypted
+          maxLength: 64
+          minLength: 64
           type: string
       required:
         - name
-        - token
+        - token_hash
       type: object
     ClaimOutputBody:
       additionalProperties: false
@@ -3177,19 +3178,19 @@ components:
           format: uri
           readOnly: true
           type: string
+        ca_certificate:
+          description: The certificate, in PEM, of the certificate authority the outpost checks the bus by. The outpost trusts it only if it matches the fingerprint in its enrollment token
+          type: string
         nats_url:
           description: The NATS URL the outpost dials
           type: string
-        password:
-          description: The outpost's NATS password (its enrollment token)
-          type: string
         username:
-          description: The outpost's NATS username (its outpost name)
+          description: The outpost's NATS username (its outpost name). Its password is the secret in its enrollment token, which this reply never repeats
           type: string
       required:
         - nats_url
         - username
-        - password
+        - ca_certificate
       type: object
     CollectionSettings:
       additionalProperties: false
@@ -4630,7 +4631,7 @@ components:
             oneOf:
               - type: string
               - type: number
-          description: The inputs the driver's spec declares (host, port, credentials as secret reference names); required ones must be supplied, defaults fill the rest
+          description: "The inputs the driver's spec declares (host, port, a secret by name or id); required ones must be supplied, defaults fill the rest. A secret must apply to the component: it is owned by the component, one of its parents, its location or the platform. A name takes the nearest one, and the endpoint keeps that exact secret"
           type: object
         label:
           description: What an operator reads in lists (Control processor). Settable here because the name is derived from the transport, so it says how the device is reached and never what the connection is for
@@ -7602,7 +7603,7 @@ components:
           description: The endpoint's uuid, the stable handle; <component>/<name> is the address an operator types
           type: string
         inputs:
-          description: The effective inputs supplied at attach, defaults baked; secret inputs are reference names, never values
+          description: The effective inputs supplied at attach, defaults baked. A secret input is the secret's name, never its value; it is left out when the endpoint cannot use its secret, and secrets says why
         label:
           description: "The friendly string an operator reads, and the only identity string an operator types here: the name is derived from the transport. Absent when unset, and a surface with none renders the name verbatim"
           type: string
@@ -7626,6 +7627,13 @@ components:
         placement:
           $ref: "#/components/schemas/PlacementBody"
           description: "Who collects the endpoint, and where that came from: its own pin, else the deepest binding up its component tree, else the deepest up its location tree, else the platform binding, else the server by default. Absent for a webhook, which the server receives and no outpost collects"
+        secrets:
+          description: Each secret input of a driver-attached endpoint, with the secret it holds
+          items:
+            $ref: "#/components/schemas/EndpointSecretBody"
+          type:
+            - array
+            - "null"
         transport:
           description: The transport name (the wire this endpoint speaks over), from the built-in transports
           type: string
@@ -7660,6 +7668,27 @@ components:
         - sim_before
         - outpost
         - sim_after
+      type: object
+    EndpointSecretBody:
+      additionalProperties: false
+      properties:
+        input:
+          description: The driver input the secret fills
+          type: string
+        name:
+          description: The secret's name; absent once the secret is deleted
+          type: string
+        state:
+          description: "ready: the endpoint uses it. deleted: the secret was deleted. does_not_apply: the component, its parents, its location and the platform do not hold it, as after a move. pick_again: the endpoint holds a name and no secret. In every state but ready no secret is sent, and the input takes a new one"
+          enum:
+            - ready
+            - deleted
+            - does_not_apply
+            - pick_again
+          type: string
+      required:
+        - input
+        - state
       type: object
     EndpointWebhookBody:
       additionalProperties: false
@@ -7701,7 +7730,7 @@ components:
         name:
           type: string
         token:
-          description: The enrollment token, shown once. Hand it to the outpost deployment; the outpost presents it to claim its NATS credential.
+          description: The enrollment token, shown once. Start the outpost with it. It holds the outpost's secret and the fingerprint of the certificate authority the outpost is to trust.
           type: string
       required:
         - name
@@ -14090,7 +14119,7 @@ components:
         inputs:
           additionalProperties:
             type: string
-          description: The inputs an attach would take (host, port, a secret by name); a secret must be one you may bind (secret:bind), since a preview hands it to the target
+          description: The inputs an attach would take (host, port, a secret by name or id); a secret must be one you may bind (secret:bind), since a preview hands it to the target
           type: object
         outpost:
           description: "The outpost that runs the preview, by name: the one that reaches the target"
@@ -14388,11 +14417,11 @@ components:
           $ref: "#/components/schemas/ExprInput"
           description: Draft clear criteria, {expr}, previewed unsaved
         clear_negates:
-          description: Preview it clearing on the negation of its fire criteria, as an update's clear_negates saves it, in place of the clear criteria in force
+          description: Preview it clearing on the negation of its fire criteria, as an update's clear_negates saves it, in place of the rule's own clear criteria; a system's override stays
           type: boolean
         fire_criteria:
           $ref: "#/components/schemas/ExprInput"
-          description: Draft fire criteria, {expr}, previewed unsaved in place of those in force; required for a new rule
+          description: Draft fire criteria, {expr}, previewed unsaved in place of the rule's own; a system that overrides them keeps its override; required for a new rule
         name:
           description: "A saved rule to preview, by name: evaluated where its bindings reach unless a point is given, as those bindings make it on each system; absent for a new rule"
           type: string
@@ -18491,7 +18520,7 @@ components:
         inputs:
           additionalProperties:
             type: string
-          description: The driver's inputs the attach would send; a secret input holds the secret's NAME, never its value.
+          description: The driver's inputs the attach would send; a secret input names the platform's secret, never its value.
           type: object
         target:
           description: The host:port a reachability probe would reach; empty for a driver attach.
@@ -21426,7 +21455,7 @@ components:
             oneOf:
               - type: string
               - type: number
-          description: "A driver-attached endpoint's inputs, edited in place (#1061): the host, the port, an attached secret's reference name, any input the driver declares. Merged over the stored inputs and validated against the driver; a value it refuses is a 400 naming the input. Changing where a credential is sent needs the caller to hold secret:bind on it, a 403 naming secret:bind without it"
+          description: "A driver-attached endpoint's inputs, edited in place (#1061): the host, the port, an attached secret by name or id, any input the driver declares. Merged over the stored inputs and validated against the driver; a secret left out, or sent as the name the endpoint shows, stays the same secret, and an id moves it to another of that name; a value it refuses is a 400 naming the input. Changing where a credential is sent needs the caller to hold secret:bind on it, a 403 naming secret:bind without it"
           type: object
         label:
           description: A new label; an empty string clears it, and the surface falls back to the derived name. Omit to leave it alone
@@ -28790,7 +28819,7 @@ paths:
       x-omniglass-mcp: {}
       x-omniglass-permission: endpoint:read
     post:
-      description: "Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component: a component the caller cannot read answers the 422 a component that does not exist gets, and one it can read but not attach to is a 403 naming endpoint:create. The server checks who may use a simulated address (127.60.0.0/16): one that is not available to the caller is a 403, for a bare probe too, and says no more than that. A driver attach can aim at a simulated address the caller may use. If another component's attach on the same outpost already targets it, the answer is a 409 naming the address. It names the holder only when the caller can read that component. So two adds at once never land one simulated address twice. Sharing an address with another component takes endpoint:create on that component, and simulation:update on it when the caller holds that on the one the endpoint is for. Admission: a driver attach adds its poll tasks' samples at their cadence, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the attach would exceed it. A bare probe endpoint is not admitted. Gated by endpoint:create. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit."
+      description: "Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret. The endpoint keeps the exact secret picked, and it must be one that applies to the component: one that does not, one that does not exist and one the caller cannot read are the same 422, and one it can read but not bind a 403. The create scope cascades through the owning component: a component the caller cannot read answers the 422 a component that does not exist gets, and one it can read but not attach to is a 403 naming endpoint:create. The server checks who may use a simulated address (127.60.0.0/16): one that is not available to the caller is a 403, for a bare probe too, and says no more than that. A driver attach can aim at a simulated address the caller may use. If another component's attach on the same outpost already targets it, the answer is a 409 naming the address. It names the holder only when the caller can read that component. So two adds at once never land one simulated address twice. Sharing an address with another component takes endpoint:create on that component, and simulation:update on it when the caller holds that on the one the endpoint is for. Admission: a driver attach adds its poll tasks' samples at their cadence, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the attach would exceed it. A bare probe endpoint is not admitted. Gated by endpoint:create. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit."
       operationId: create-endpoint
       requestBody:
         content:
@@ -29426,7 +29455,7 @@ paths:
       x-omniglass-permission: rule:update
   /event-rules:preview:
     post:
-      description: "Evaluates a rule without writing anything, as the ingest would have with no sustains (each sample alone): a saved rule (name), any field the body gives standing in for its own, or a new one (sample_key and fire_criteria). It is evaluated at the point given (product, component, or transport: the series of the endpoints on it, as a binding there reaches them), else on the components the saved rule's bindings reach, else on every component, within the caller's component read. A saved rule is evaluated on each series by the criteria its bindings there put in force (each override field by field over the rule's own), the body's criteria standing in for those it gives; a series its bindings switch the rule off on is not evaluated, nor one whose criteria in force read window or age. Over each series of the key on those components, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have evaluated (a late sample older than one before it decides nothing), it answers per component the transitions it would have written and the series it would hold in force now. At most owner_cap components are evaluated, in id order, and a bound on the samples read stops it early a whole series at a time (owners_judged of owners_total, truncated past either). A point naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is evaluated alone. Gated by rule:read."
+      description: "Evaluates a rule without writing anything, as the ingest would have with no sustains (each sample alone): a saved rule (name), any field the body gives standing in for its own, as a save would, or a new one (sample_key and fire_criteria). It is evaluated at the point given (product, component, or transport: the series of the endpoints on it, as a binding there reaches them), else on the components the saved rule's bindings reach, else on every component, within the caller's component read. A saved rule is evaluated on each series by the criteria that would be in force there after a save: the body's criteria stand in for the rule's own, and each override its bindings set there stays on top, field by field; a series its bindings switch the rule off on is not evaluated, nor one whose criteria in force read window or age. Over each series of the key on those components, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have evaluated (a late sample older than one before it decides nothing), it answers per component the transitions it would have written and the series it would hold in force now. At most owner_cap components are evaluated, in id order, and a bound on the samples read stops it early a whole series at a time (owners_judged of owners_total, truncated past either). A point naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is evaluated alone. Gated by rule:read."
       operationId: preview-event-rule
       requestBody:
         content:
@@ -32449,7 +32478,7 @@ paths:
       x-omniglass-permission: simulation:update
   /outposts:claim:
     post:
-      description: "The outpost-facing exchange: an outpost presents its enrollment token and receives its NATS credential (url, username, password). Public (the token is the authentication); an invalid token is a 401."
+      description: "The outpost-facing exchange: an outpost presents the hash of its enrollment token's secret and receives the bus's address and the certificate authority to check it by. Neither side sends a secret. Public (the hash is the authentication); one that matches no outpost is a 401."
       operationId: claim-outpost
       requestBody:
         content:
@@ -32483,7 +32512,6 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
       summary: Claim an outpost identity in exchange for its NATS credential
-      x-omniglass-plaintext: true
   /platform/capacity:
     get:
       description: Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The evaluation queue's forecast is a range, this install's rules priced at the lowest and highest rates the evaluation bench saw, shown only when the cost model has passed its check on kinds of systems it was not fitted on; its single figure, headroom, scale action, where it fills, where it falls late and whether it is the bottleneck are read from the high end. Otherwise, and always for the database pool and the server CPU (#3612), the row carries forecast_withheld in place of the forecast, its headroom, where it fills and where it falls late, it is never the bottleneck by that forecast, and the systems one server holds and the server cores that lean on it are left out; its actual utilization and backlog stand. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.
@@ -36002,7 +36030,7 @@ paths:
       x-omniglass-permission: rule:update
   /system-event-rules:preview:
     post:
-      description: "Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of those in force, or a new rule (fire_criteria). It is evaluated at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system, within the caller's system:read (a system point that does not exist and one out of it are the same 422, as on every rule kind's preview). Per system, compiled against its slots (its standard's and its own), for each fill (one per member of a slot the rule reads one member at a time, else one for the whole system) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read, or a child system outside system:read, is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are evaluated, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read."
+      description: "Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of the rule's own as a save would leave them (a system whose bindings override a side keeps its override), or a new rule (fire_criteria). It is evaluated at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system, within the caller's system:read (a system point that does not exist and one out of it are the same 422, as on every rule kind's preview). Per system, compiled against its slots (its standard's and its own), for each fill (one per member of a slot the rule reads one member at a time, else one for the whole system) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read, or a child system outside system:read, is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are evaluated, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read."
       operationId: preview-system-event-rule
       requestBody:
         content:

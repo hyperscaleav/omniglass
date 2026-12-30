@@ -30,7 +30,7 @@ type HopRig struct {
 func NewHopRig(t *testing.T, maxBatches int) *HopRig {
 	t.Helper()
 	f := newSpoolFixture(t)
-	nc, err := connectBus(f.srv.ClientURL(), "edge-1", "token-1", "edge-1")
+	nc, err := connectBus(Credentials{NatsURL: f.srv.ClientURL(), Username: "edge-1", Password: "token-1", CACert: f.srv.CACert()}, "edge-1")
 	if err != nil {
 		t.Fatalf("connect as the outpost: %v", err)
 	}

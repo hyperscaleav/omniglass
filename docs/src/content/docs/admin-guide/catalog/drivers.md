@@ -69,7 +69,7 @@ list/get/create/update/delete` from the CLI (see the [CLI reference](/reference/
 
 A row without a spec is a **stub** and cannot be attached. Attaching happens on the component's own
 detail ([outposts and reachability](/user-guide/collection/outposts/)): the spec derives the endpoint and its
-tasks. The endpoint's inputs (the host, the port, an attached secret's name) then edit in place on its
+tasks. The endpoint's inputs (the host, the port, an attached secret by name or id) then edit in place on its
 blade or with `omniglass endpoint update <component>/<endpoint> --inputs ...`, checked against the
 spec's declared inputs, with no re-attach. Clearing an optional input restores its default; a required
 one cannot be cleared.
@@ -307,7 +307,7 @@ omniglass endpoint poll run hq-divisible-conference-1-main-display-1/http identi
 Validate needs only `driver:read`. A preview (`driver:preview`) answers with the samples each poll
 extracted, each emit that did not locate, and an excerpt of the raw answer to write the next extractor
 against, masked of the secret it used; a secret input must be one you may bind (`secret:bind`), since the preview
-hands it to the target you name. A preview runs a poll that is its own request (http, https, snmp, a
+hands it to the target you name. Give the secret's id, or its name when you can use only one secret of that name. A preview runs a poll that is its own request (http, https, snmp, a
 tcp line); a poll riding a held session (telnet, ssh, a websocket, a tls line, a login session) is
 attached first and run now (`endpoint:run`), which lands its samples and is refused, with the reason,
 while the endpoint is gated. A preview aimed at a device already attached takes its turn with that

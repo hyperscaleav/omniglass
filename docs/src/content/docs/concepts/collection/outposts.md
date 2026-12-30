@@ -53,7 +53,7 @@ Its flags, the privileges each needs and how to run it are on
 
 The **worklist** is everything placed on the outpost, resolved by the server: each task with its
 driver function baked (its request, schedule and emits, each emit's lane fixed at attach), its
-driver's `session` block and ladder, its inputs, and the secrets that cascade onto its component
+driver's `session` block and ladder, its inputs, and the secrets it holds
 ([ADR-0135](/developer/architecture/decisions/adr-0135/)). The
 outpost never sees a driver spec, and keeps no endpoint config apart from its last worklist.
 
@@ -108,8 +108,8 @@ that changes an outpost's worklist **nudges** that outpost, and it pulls at once
 - **The write announces, in its transaction.** It issues a Postgres `NOTIFY` naming each outpost it
   touched, which Postgres delivers only on commit, once per outpost. The writers are an endpoint's
   create, edit, `:retry` or delete (an edit that moves an endpoint names both outposts); a driver
-  change to its spec; a secret's create, delete or field edit (the outposts of every endpoint whose
-  inputs name it and whose component it covers); a network link made or ended; a component
+  change to its spec; a secret's delete or field edit (the outposts of every endpoint that holds it and
+  whose component it covers); a network link made or ended; a component
   rename or move; a location moved to a new parent; and a change to `collection.report_seconds`, which
   every worklist carries. A label-only edit nudges nothing.
 - **The server forwards it.** The bus holds one listening database connection, outside the pool, and
@@ -168,7 +168,8 @@ version in yellow as a reminder to put both on the same version when you can. It
 warning alarm, **Outpost version differs**, which clears when the versions match, or gives way to
 **Outpost upgrade required** if the two fall out of step.
 
-The credential is a shared secret: the enrollment token is exchanged for the outpost's bus password.
+The credential is a shared secret: the part of the enrollment token before the dot is the outpost's bus
+password. It is sent only inside the encrypted connection ([below](#an-encrypted-connection)).
 The decentralized nkey and JWT model is deferred
 ([ADR-0036](/developer/architecture/decisions/adr-0036/)).
 
@@ -268,8 +269,8 @@ the run's budget another (504), and a run past the operator queue's cap is refus
 
 ### Credentials at the edge
 
-The server resolves an endpoint's secrets down the cascade into the worklist, so device secrets
-travel to the outpost, confined to the components placed on it. The outpost holds them in memory only
+The server puts the exact secrets an endpoint holds into the worklist, each only while it applies to the
+endpoint's component, so device secrets travel to the outpost, confined to the components placed on it. The outpost holds them in memory only
 and never writes them; a rotated secret moves the connection fingerprint and recycles the session
 ([ADR-0158](/developer/architecture/decisions/adr-0158/)).
 
@@ -277,7 +278,29 @@ and never writes them; a rotated secret moves the connection fingerprint and rec
 
 An outpost is created server-side first. Pressing **Enroll** mints a per-outpost enrollment token
 (`POST /outposts/{name}:enroll`), and the outpost claims its identity on first connect
-(`POST /outposts:claim`), exchanging the token for its bus credential.
+(`POST /outposts:claim`). It sends the hash of the token's secret, never the secret, and is told where the
+bus is and which certificate authority to check it by.
+
+### An encrypted connection
+
+The bus carries device passwords, so everything on it is encrypted with TLS. There is nothing to set up and
+no way to turn it off ([ADR-1250](/developer/architecture/decisions/adr-1250/)).
+
+- **The server makes its own certificate authority (CA)** at its first start and keeps it in Postgres, its
+  private key sealed under the encryption key. Each server signs its own bus certificate with it, and renews
+  it before it ends.
+- **The outpost checks the server.** The part of the enrollment token after the dot is the CA's fingerprint.
+  An outpost trusts the CA with that fingerprint and no other, so a stranger who answers instead of
+  the server is refused, even when the claim itself ran over plain HTTP.
+- **The bus's address does not matter.** The check is of the CA, not of a host name, so the bus can sit
+  behind a load balancer or a tunnel. That hop has to pass TLS through, not end it.
+
+An outpost started with a token that does not name the server's CA stops and says to enroll it again. That
+happens after an upgrade from a release without TLS, and after the CA is
+[replaced](/deployment/production/#replacing-the-bus-ca). One already running when the CA is replaced logs the
+same advice and keeps trying. Either way the old tokens no longer sign in.
+
+An outpost also checks the certificate's dates, so its clock has to be right to within a day.
 
 ## Placement
 
@@ -589,7 +612,7 @@ so an outpost keeping its schedule logs nothing.
 - **One reply carries the whole worklist.** An outpost's worklist is capped by the bus's `max_payload` (1 MB), so one outpost can run only so much. Tracked in [#2606](https://github.com/hyperscaleav/omniglass/issues/2606).
 - **A command waits for the heartbeat.** The outpost pulls commands on its heartbeat, so a command can wait up to one heartbeat before it runs. Tracked in [#1635](https://github.com/hyperscaleav/omniglass/issues/1635).
 - **A killed boot's tail is uncounted.** Batches spooled when an outpost is killed never settle, and the loss read cannot say how many items they held. Tracked in [#1733](https://github.com/hyperscaleav/omniglass/issues/1733).
-- **Secrets travel unencrypted on the bus.** An endpoint's secrets ride the worklist over the bus, which does not use TLS, and the outpost holds them in memory. Tracked in [#1250](https://github.com/hyperscaleav/omniglass/issues/1250).
+- **An outpost signs in with a password.** It proves who it is with its token's secret, not a certificate of its own, and the token works until the outpost is enrolled again. It also holds its endpoints' secrets in memory unsealed. Tracked in [#1250](https://github.com/hyperscaleav/omniglass/issues/1250).
 - **Enrollment is per outpost.** Each outpost needs its own enrollment token; there is no shared token for a fleet. Tracked in [#1025](https://github.com/hyperscaleav/omniglass/issues/1025).
 - **Push listeners sit on one side.** A webhook is received only by the server; syslog, SNMP traps and shared-port tcp and udp listeners are not built. Tracked in [#1157](https://github.com/hyperscaleav/omniglass/issues/1157) and [#1158](https://github.com/hyperscaleav/omniglass/issues/1158).
 - **Command health can land on the wrong server in a cluster.** The server's engine runs on the holder of the `server-collection` lease, but command-queue figures are written by whichever server holds the separate `command-health` lease, so with more than one server they can land on a different server's component. Tracked in [#3263](https://github.com/hyperscaleav/omniglass/issues/3263).

@@ -197,6 +197,10 @@ type CalcProgram struct {
 	envType   reflect.Type // the expression's input struct
 	// vars are the variables the reduce reads, sorted (#3256).
 	vars []string
+	// left is the reduce for when an input's value was removed (left.go).
+	left leftOf
+	// drops is whether a member that lost input i is left out of members.
+	drops func() ([]bool, error)
 }
 
 // valueGoType is the Go type a value type binds as.
@@ -428,8 +432,12 @@ func CompileCalc(ownerKind string, inputs []TypedInput, reduce CalcReduce, outpu
 	if err != nil {
 		return nil, &CalcError{Field: "reduce.expr", Err: calcDiagnostic(err)}
 	}
+	aliases := make([]string, len(inputs))
+	for i, in := range inputs {
+		aliases[i] = in.Alias
+	}
 	return &CalcProgram{Env: env, Program: p, ownerKind: ownerKind, inputs: slices.Clone(inputs), output: output, envType: typ,
-		vars: variableNames(uses)}, nil
+		vars: variableNames(uses), left: newLeft(reduce.Expr, env, inputRead(aliases, typ)), drops: memberDrops(reduce.Expr, env, typ, aliases)}, nil
 }
 
 // Variables are the variables the reduce reads, sorted, each once (#3256).

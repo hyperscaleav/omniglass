@@ -156,8 +156,8 @@ The token is an ordinary agent token from then on.
 ### The outpost's credential
 
 An outpost is a machine user. An admin mints its enrollment token (`outpost:enroll`), and the
-outpost presents it to `POST /outposts:claim`, the one public route that takes a credential in its
-body, in exchange for its bus connection details. The embedded NATS server authenticates each
+outpost sends the hash of its secret to `POST /outposts:claim`, the one public route that takes a credential
+in its body, in exchange for its bus connection details. The embedded NATS server authenticates each
 connection in process and grants it publish and subscribe only on that outpost's own subjects, so an
 outpost cannot publish or pull as another
 ([ADR-0036](/developer/architecture/decisions/adr-0036/)).
@@ -165,7 +165,9 @@ What an outpost's batch may write is then held at the gateway: every row lands o
 task collects for, under the [writer class](/developer/architecture/storage/#every-key-has-one-writer) its keys
 admit.
 
-The enrollment token doubles as the outpost's bus password.
+The enrollment token has two parts. The part before the dot is the outpost's bus password, sent only over the
+encrypted bus. The part after it is the fingerprint of the certificate authority the outpost checks the
+server by ([an encrypted connection](/concepts/collection/outposts/#an-encrypted-connection)).
 
 ## Roles
 
@@ -593,7 +595,7 @@ edit, and takes `system:update` or `component:update` over it.
 What was there before the create keeps its own check:
 
 - **A parent system** needs `system:create` that reaches it.
-- **A secret** an attach names needs `secret:bind`, checked at the same time as the table.
+- **A secret** an attach picks needs `secret:bind`, checked at the same time as the table.
 - **A component whose driver matches records to components and systems** needs `component:update` and
   `system:update` over the location and everything below it, since it can propose links to what is there.
 - **A component that exists already** can't be named in a slot of a create. Assign it afterwards, with

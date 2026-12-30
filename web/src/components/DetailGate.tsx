@@ -14,6 +14,9 @@ export default function DetailGate(props: {
   missing: boolean;
   pending: boolean;
   error: string | null;
+  // The body has what it loaded before: a read that failed again keeps it,
+  // with the error above (#4398).
+  loaded?: boolean;
   retrying?: boolean;
   onRetry: () => void;
   ambiguous?: boolean;
@@ -40,7 +43,7 @@ export default function DetailGate(props: {
     >
       <Show when={!props.pending} fallback={<div data-testid="detail-pending" class="skeleton h-32 w-full" />}>
         <Show
-          when={!props.error}
+          when={!props.error || props.loaded}
           fallback={
             <div role="alert" class="alert alert-error alert-soft text-sm">
               <span class="flex-1">{props.error}</span>
@@ -48,6 +51,12 @@ export default function DetailGate(props: {
             </div>
           }
         >
+          <Show when={props.error}>
+            <div role="alert" class="alert alert-error alert-soft text-sm">
+              <span class="flex-1">{props.error}</span>
+              <Button reads size="xs" loading={props.retrying} onClick={() => props.onRetry()}>Retry</Button>
+            </div>
+          </Show>
           {props.children}
         </Show>
       </Show>

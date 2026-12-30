@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/hyperscaleav/omniglass/internal/bus"
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/delivery"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -248,7 +249,7 @@ func TestAReplyOutsideTheOutpostsInboxIsNeverHonored(t *testing.T) {
 	defer srv.Shutdown()
 	nc := r.connect(t, srv)
 
-	victim, err := nats.Connect(srv.ClientURL(), nats.Token(srv.InternalToken()))
+	victim, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), nats.Token(srv.InternalToken()))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,6 +16,7 @@ import { useRead } from "../lib/read";
 import { reachabilityQuery, endpointWord, pendingNotice, type ReachEndpoint } from "../lib/reachability";
 import Tooltip from "./ui/Tooltip";
 import { withBase } from "../lib/base";
+import LoadFailed from "./LoadFailed";
 
 // The Endpoints panel on the component detail: an endpoint belongs to its
 // component, so it surfaces here (not a top-level tab). One row per endpoint (an
@@ -194,11 +195,13 @@ export default function ReachabilityPanel(p: {
       <Show
         when={ifaces().length}
         fallback={
-          <div class="rounded-box border border-dashed border-base-300 px-3 py-4 text-center text-[12px] text-faint">
-            <Show when={q.isLoading} fallback="No endpoints on this component yet.">
-              Loading endpoints…
-            </Show>
-          </div>
+          <Show when={!q.error} fallback={<LoadFailed what="endpoints" error={q.error} />}>
+            <div class="rounded-box border border-dashed border-base-300 px-3 py-4 text-center text-[12px] text-faint">
+              <Show when={q.isLoading} fallback="No endpoints on this component yet.">
+                Loading endpoints…
+              </Show>
+            </div>
+          </Show>
         }
       >
         <div class="divide-y divide-base-300 overflow-hidden rounded-box border border-base-300">

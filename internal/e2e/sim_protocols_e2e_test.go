@@ -110,6 +110,7 @@ func TestOperatorMonitorsAndConfiguresSimulatedDevices(t *testing.T) {
 	if _, err := gw.SetEnrollmentToken(ctx, "", "edge-p", hex.EncodeToString(sum[:]), all); err != nil {
 		t.Fatal(err)
 	}
+	outpostTok = pinnedToken(t, dsn, outpostTok)
 	// The simulated products are a lab's (ADR-3250): write its catalog first.
 	if err := labcatalog.Seed(ctx, gw, ""); err != nil {
 		t.Fatalf("seed the lab catalog: %v", err)

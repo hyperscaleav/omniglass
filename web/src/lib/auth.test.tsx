@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook } from "../testing/render";
-import { useLogin, useTokenLogin, useLogout, useUpdateProfile, useChangePassword, can, dropUser, type Me } from "./auth";
+import { useLogin, useTokenLogin, useLogout, useUpdateProfile, useChangePassword, can, dropUser, type Me, useGuestLogin } from "./auth";
 import { noteReadOnly, readOnly } from "./read_only";
 import { getToken, setToken } from "../api/client";
+import { marked, reply } from "../testing/server";
 
 // can() is a pure UI hint over the flattened permissions. The server joins a
 // resource's actions into one string ("create,update,delete"), so can() must
@@ -63,11 +64,105 @@ describe("can", () => {
 // assert the request shape (no stale bearer rides along) and the localStorage
 // side effects without a server.
 function jsonResponse(body: unknown, status = 200): Response {
-  const payload = body === null ? null : JSON.stringify(body);
-  return new Response(payload, { status, headers: { "Content-Type": "application/json" } });
+  const payload = body === null ? null : JSON.stringify(status < 300 ? marked(body) : body);
+  return status >= 400 ? reply(body, status) : new Response(payload, { status, headers: { "Content-Type": "application/json" } });
 }
 
 const me = { user: { id: "p1", kind: "person" }, permissions: [], grants: [] };
+
+// A gateway may answer a sign-in or a sign-out with a redirect (#4398). A 307
+// carries the write through; a 303 asks something else in its place. Neither
+// says who is signed in, so the console asks.
+describe("a redirected sign-in or sign-out", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+  const sentOn = (body: unknown, status: number) => {
+    const r = jsonResponse(body, status);
+    Object.defineProperty(r, "redirected", { value: true });
+    return r;
+  };
+  const named = (username: string, read_only?: boolean) => ({ ...me, person: { username }, read_only });
+  const server = (path: string, answer: () => Response, signedIn: boolean, who: object = named("dev")) =>
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = (input as Request).url;
+      if (url.endsWith(path)) return Promise.resolve(answer());
+      if (url.endsWith("/auth/me")) return Promise.resolve(signedIn ? jsonResponse(who, 200) : jsonResponse({ status: 401 }, 401));
+      return Promise.resolve(jsonResponse({}, 404));
+    });
+
+  for (const [how, answer] of [["a 307 to the real 204", () => sentOn(null, 204)], ["a 303 to some other answer", () => sentOn({ ok: true }, 200)]] as const) {
+    it(`signs in after ${how} when the server says who`, async () => {
+      server("/auth/login", answer, true);
+      expect((await renderHook(useLogin).result("dev", "dev")).ok).toBe(true);
+    });
+
+    it(`does not sign in after ${how} when the server names nobody`, async () => {
+      server("/auth/login", answer, false);
+      expect((await renderHook(useLogin).result("dev", "dev")).ok).toBe(false);
+    });
+
+    it(`says signed out after ${how} only when the server does`, async () => {
+      server("/auth/logout", answer, false);
+      expect(await renderHook(useLogout).result()).toBe(true);
+      vi.restoreAllMocks();
+      server("/auth/logout", answer, true);
+      expect(await renderHook(useLogout).result()).toBe(false);
+    });
+  }
+
+  it("asks by the cookie alone, and keeps the stored token when the server names nobody", async () => {
+    setToken("ogp_another_tabs");
+    const sent: (string | null)[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const req = input as Request;
+      if (req.url.endsWith("/auth/login")) return Promise.resolve(sentOn({ ok: true }, 200));
+      sent.push(req.headers.get("Authorization"));
+      // The token is good; there is no cookie.
+      return Promise.resolve(req.headers.get("Authorization") ? jsonResponse(me, 200) : jsonResponse({ status: 401 }, 401));
+    });
+    expect((await renderHook(useLogin).result("dev", "dev")).ok).toBe(false);
+    expect(sent).toEqual([null]);
+    expect(getToken()).toBe("ogp_another_tabs");
+  });
+
+  // A logout ends the cookie's session, never a stored token, so only the
+  // cookie says whether it went through.
+  it("asks by the cookie alone after a redirected sign-out", async () => {
+    for (const cookie of [false, true]) {
+      setToken("ogp_mine");
+      vi.restoreAllMocks();
+      vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+        const req = input as Request;
+        if (req.url.endsWith("/auth/logout")) return Promise.resolve(sentOn(null, 204));
+        // The token outlives a logout; a dead one says nothing of the cookie.
+        const byToken = !!req.headers.get("Authorization");
+        return Promise.resolve(byToken !== cookie ? jsonResponse(me, 200) : jsonResponse({ status: 401 }, 401));
+      });
+      expect(await renderHook(useLogout).result()).toBe(!cookie);
+    }
+  });
+
+  // A redirect may hide a refusal: only the person who tried counts.
+  it("does not sign in as somebody else the cookie names", async () => {
+    server("/auth/login", () => sentOn({ ok: true }, 200), true);
+    expect(await renderHook(useLogin).result("viewer", "wrong")).toMatchObject({ ok: false, message: "Could not reach the server." });
+  });
+
+  it("signs a guest in after a redirect only when the cookie names the guest", async () => {
+    server("/auth/guest", () => sentOn(null, 204), true);
+    expect((await renderHook(useGuestLogin).result()).ok).toBe(false);
+    vi.restoreAllMocks();
+    server("/auth/guest", () => sentOn(null, 204), true, named("guest", true));
+    expect((await renderHook(useGuestLogin).result()).ok).toBe(true);
+  });
+
+  it("still hears a wrong password through a 307", async () => {
+    server("/auth/login", () => sentOn({ status: 401 }, 401), false);
+    expect(await renderHook(useLogin).result("dev", "no")).toMatchObject({ ok: false, message: "Invalid username or password." });
+  });
+});
 
 describe("auth hooks", () => {
   beforeEach(() => {

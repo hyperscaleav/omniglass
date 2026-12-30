@@ -76,8 +76,8 @@ function api(over: Record<string, unknown> = {}) {
   });
 }
 
-async function mountDrawer() {
-  const server = api();
+async function mountDrawer(over: Record<string, unknown> = {}) {
+  const server = api(over);
   const slot = createEditSlot();
   const blades = { pop: () => {} } as unknown as BladeController;
   const r = render(() => (
@@ -202,6 +202,13 @@ describe("EndpointDetail", () => {
     expect((document.querySelector('[data-field="parameters"]') as HTMLElement).textContent).toMatch(/derived from inputs/);
     const secrets = document.querySelector('[data-field="secrets"]') as HTMLElement;
     expect(within(secrets).getByText("sim-panel-login")).toBeTruthy();
+  });
+
+  it("marks a deleted secret where the inputs and the secrets are listed", async () => {
+    await mountDrawer({ "/endpoints": { endpoints: [{ ...ep, inputs: { host: "10.0.0.5", port: "22" }, secrets: [{ input: "login", state: "deleted" }] }] } });
+    for (const field of ["inputs", "secrets"]) {
+      expect(within(document.querySelector(`[data-field="${field}"]`) as HTMLElement).getByText("deleted")).toBeTruthy();
+    }
   });
 
   it("says the endpoint is out of band", async () => {
