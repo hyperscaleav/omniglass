@@ -616,6 +616,7 @@ function IdentityLinksSection(props: { id: string; linkable: boolean }) {
 // grants (from a group) render read-only below in both modes and drill to the group.
 function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; canRevoke: boolean; onBind: (h: { commit: (step?: Step) => Promise<void>; cancel: () => void; dirty: () => boolean }) => void }) {
   const blades = useBlades();
+  const me = useMe();
   const needTrees = () => props.canGrant || props.canRevoke;
   const roles = useRead(rolesQuery, () => props.canGrant && ([] as const));
   const scopes = useGrantScopes(needTrees);
@@ -628,12 +629,21 @@ function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; c
   const inherited = createMemo(() => props.user.grants.filter((g) => g.group_id));
 
   async function onSave(diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step, sent: SentGrant) {
-    for (const a of diff.adds) {
-      await step(sent({ op: "add", item: a }, createGrant(props.user.id, { role: a.role, scope_kind: a.scope_kind, scope_id: a.scope_kind === "all" ? undefined : a.scope_id, scope_op: a.scope_kind === "all" ? undefined : a.scope_op })), "the grants");
-    }
-    for (const r of diff.removes) {
-      await step(sent({ op: "remove", item: r }, revokeGrant(props.user.id, r.id)), "the grants");
-    }
+    const removes = async () => {
+      for (const r of diff.removes) {
+        await step(sent({ op: "remove", item: r }, revokeGrant(props.user.id, r.id)), "the grant removals");
+      }
+    };
+    const adds = async () => {
+      for (const a of diff.adds) {
+        await step(sent({ op: "add", item: a }, createGrant(props.user.id, { role: a.role, scope_kind: a.scope_kind, scope_id: a.scope_kind === "all" ? undefined : a.scope_id, scope_op: a.scope_kind === "all" ? undefined : a.scope_op })), "the grants");
+      }
+    };
+    // Taken away first (#4385): a save that stops halfway has given this person
+    // nothing extra. Not on your own page: removing the grant that lets you give
+    // grants would leave you unable to add its replacement.
+    const own = props.user.id === me.data?.user.id;
+    for (const send of own ? [adds, removes] : [removes, adds]) await send();
   }
 
   return (
