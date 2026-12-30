@@ -65,7 +65,17 @@ typed stays ([ADR-4194](/developer/architecture/decisions/adr-4194/)). Every req
 - **Other tabs follow.** The tabs share one stored value, `og-user`: who is signed in, or empty from a
   sign-out or the start of a sign-in until `/auth/me` has answered. Every request checks it first. Empty
   shuts the gate, somebody else's id loads the page fresh, and the same person's id opens the gate once
-  the server agrees. If the answer is lost, the gate stays shut.
+  the server agrees.
+- **A sign-in that changes nothing puts them back.** `og-attempt` lists the sign-ins still out. When the
+  last one gets no answer or a server error, the browser's cookie is the old one, so `og-unchanged`
+  opens the other tabs without asking the server, which may not be there. A tab whose own session the
+  server has refused stays shut. A stored token is cleared only once the server takes a sign-in: a token
+  sign-in that is refused or gets no answer puts the earlier one back, unless another tab has stored one
+  since. If the server took a sign-in and the read of who it was is lost, the other tabs stay shut.
+- **A tab says what another tab took.** Before it loads fresh for somebody else, a tab notes whether it
+  held typing (`lib/lost_typing`). The tab that starts a View as or Act as records it in
+  `og-started-as` before the others hear of it. After the load, if the same person started one, the tab
+  says that what was typed was not saved.
 
 Signing out on purpose opens no box. It counts as done only when the server answers `204`, or `401` for a
 session that was already over. The sign-in page and the box both draw `SignInForm`, so they always offer

@@ -13,7 +13,7 @@ import { type Context, createContext, onCleanup, useContext } from "solid-js";
 // typing.
 const TYPED = ["text", "password", "number", "email", "url", "tel", "date", "datetime-local", "time", "month", "week"];
 
-function field(t: EventTarget | null): HTMLElement | null {
+export function typedField(t: EventTarget | null): HTMLElement | null {
   if (!(t instanceof HTMLElement) || t.closest("[data-draft=kept]")) return null;
   if (t instanceof HTMLTextAreaElement) return t;
   if (t instanceof HTMLInputElement) return TYPED.includes(t.type) ? t : null;
@@ -21,10 +21,10 @@ function field(t: EventTarget | null): HTMLElement | null {
   return t.closest<HTMLElement>("[contenteditable]:not([contenteditable=false])");
 }
 
-const valueOf = (el: HTMLElement) =>
+export const fieldValue = (el: HTMLElement) =>
   el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : (el.textContent ?? "");
 
-const isEditor = (el: HTMLElement) => !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement);
+export const isEditor = (el: HTMLElement) => !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement);
 
 // A choice: what a person picks with no typing. An edit panel counts these too
 // (#4181); a New drawer does not. A picker's trigger is read by what it shows.
@@ -63,17 +63,17 @@ export function createDrawerDraft() {
     for (const one of group) if (!picked.has(one)) picked.set(one, chosenValue(one));
   };
   const onFocusIn = (e: Event) => {
-    const el = field(e.target);
-    if (el && !before.has(el)) before.set(el, valueOf(el));
+    const el = typedField(e.target);
+    if (el && !before.has(el)) before.set(el, fieldValue(el));
   };
   const onInput = (e: Event) => {
-    const el = field(e.target);
+    const el = typedField(e.target);
     if (!el || isEditor(el)) return;
     // Typed in with no focus first (a drop): compare with what it started as.
     if (!before.has(el)) before.set(el, (el as HTMLInputElement).defaultValue);
     typed.add(el);
   };
-  const changed = (el: HTMLElement) => el.isConnected && valueOf(el) !== before.get(el);
+  const changed = (el: HTMLElement) => el.isConnected && fieldValue(el) !== before.get(el);
   return {
     // Listens on the drawer's own element, so a popover portalled out of it (a
     // picker's search) is not counted.
