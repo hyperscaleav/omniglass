@@ -92,7 +92,6 @@ type StandardEvaluator struct {
 	listSlots                           []string
 	lists                               map[string]bool
 	readsAlarms                         bool
-	onList                              listLoss          // see lostOnList
 	aggField                            map[[2]string]int // (slot, aggregate) -> field index in its slot record
 	recField                            map[[2]string]int // (source, field) -> field index in its member record
 	recType                             map[string]reflect.Type
@@ -739,10 +738,7 @@ func (j *StandardEvaluator) MissingFill(f Fill) string {
 				continue
 			}
 			for _, m := range st.Members {
-				if loss, lost := j.lostOnList(m, r.Key); lost && loss != listWaits {
-					continue
-				}
-				if _, ok := m.Values[r.Key]; !ok {
+				if _, ok := m.Values[r.Key]; !ok && !m.leavesOut(r.Key) {
 					return fmt.Sprintf("slot %s's member %s reports no %s", st.Name, m.Member, r.Key)
 				}
 			}
@@ -784,7 +780,8 @@ func (j *StandardEvaluator) DecideFill(f Fill, vars map[string]float64) (action 
 }
 
 // DecideLeft is DecideFill, and whether a Clear is for want of a value that was
-// removed: the rule could not be shown to fire without it. Pure.
+// removed: the rule could not be shown to fire without it, or a list it reads went
+// on without the member. Pure.
 func (j *StandardEvaluator) DecideLeft(f Fill, vars map[string]float64) (action Action, needed, applies bool, err error) {
 	if j.MissingFill(f) != "" {
 		return Hold, false, false, nil
@@ -795,10 +792,10 @@ func (j *StandardEvaluator) DecideLeft(f Fill, vars map[string]float64) (action 
 	}
 	if lost := j.lostReads(f); len(lost) > 0 {
 		action, needed, err = j.decideLeft(in, lost)
-		return action, needed, true, err
+	} else {
+		action, err = j.decide(in)
 	}
-	action, err = j.decide(in)
-	return action, false, true, err
+	return action, needed || action == Clear && err == nil && j.shortened(f), true, err
 }
 
 // input is a fill as the criteria's environment. A value that was removed is left
@@ -930,7 +927,7 @@ func (j *StandardEvaluator) setLists(in reflect.Value, f Fill) error {
 
 // memberList is members as the records of a list: each one's own fields and
 // the keys rs reads on it (those whose Slot is slot). skipQuiet leaves out a
-// member with no value of one of them.
+// member with no value of one of them, whatever became of it.
 func (j *StandardEvaluator) memberList(source string, rs []SlotRead, slot string, ms []ListMember, skipQuiet bool) (reflect.Value, error) {
 	rt := j.recType[source]
 	list := reflect.MakeSlice(reflect.SliceOf(rt), 0, len(ms))
@@ -945,12 +942,8 @@ members:
 				continue
 			}
 			v, ok := m.Values[r.Key]
-			loss, lost := j.lostOnList(m, r.Key)
-			if !ok && (skipQuiet || lost && loss == listLeavesOut) {
+			if !ok && (skipQuiet || m.leavesOut(r.Key)) {
 				continue members
-			}
-			if lost {
-				continue
 			}
 			ev, err := typed(j.types[r.Key], v)
 			if err != nil {

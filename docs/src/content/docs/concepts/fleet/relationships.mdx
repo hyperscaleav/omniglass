@@ -513,6 +513,10 @@ is still gone. If the rule needs both, the alarm closes when the relationship en
 makes a rule fire, so "the state is not good" is not true just because there is no state. If a value the
 rule reads is missing for another reason, such as an endpoint that went away, the rule waits for it.
 
+A rule that reads a [list of components](/concepts/rules/expressions/) leaves the unlinked one out and works from
+the rest. The average of three sensors becomes the average of two. A rule such as "fewer than 2 displays
+are on" can open an alarm because you unlinked one: there really is one fewer that says so.
+
 **When you purge an ended relationship**, you say it was never true. The values that came through it leave the
 component and go back to the record, with their history. Link the record to the right component, and that one
 shows them all, from the time the wrong relationship started. Open alarms that stood only on those values

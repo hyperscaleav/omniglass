@@ -1108,6 +1108,7 @@ func (p *PG) evaluateFill(ctx context.Context, tx pgx.Tx, sys ownerRef, r evalua
 		a, n, _, err := r.evaluate.DecideLeft(b.fill, vars)
 		if err != nil {
 			slog.Warn("system event rule could not evaluate a fill", "facility", "rules", "rule", r.Name, "system", sys.ID, "error", err.Error())
+			b.lostAt = time.Time{} // nothing was decided
 		} else {
 			action, needed = a, n
 		}

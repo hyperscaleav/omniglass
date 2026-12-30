@@ -191,15 +191,15 @@ func takeBackTypes(ctx context.Context, tx pgx.Tx, owners, types []string, at []
 }
 
 // standsOnWhatIsLeft settles what a value's removal means for what a rule holds on a
-// fill. Decided to fire on what is left, it is written down as standing without the
-// value, so it clears later as any other does. Decided to clear for want of a value
+// fill. Decided to fire on what is left, or held by its clear, it is written down as
+// standing without the value, so it clears later as any other does. Decided to clear for want of a value
 // removed since it was last known to stand, it ends with the link (ends is true).
 func (p *PG) standsOnWhatIsLeft(ctx context.Context, tx pgx.Tx, sys ownerRef, r evaluatedRule, b slotFill, identity string, h heldFill, action rules.Action, needed bool) (ends bool, err error) {
 	if b.lostAt.IsZero() || h.alarmID == "" && !h.firing || b.lostAt.Before(h.stoodAt) {
 		return false, nil
 	}
-	if action != rules.Fire {
-		return action == rules.Clear && needed, nil
+	if action == rules.Clear {
+		return needed, nil
 	}
 	if !h.firing {
 		return false, nil

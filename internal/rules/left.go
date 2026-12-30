@@ -14,7 +14,7 @@ import (
 // was deleted, and nothing gives the value now. The rule is evaluated on what is
 // left. A part of it that needs the removed value is unknown, so it is never true
 // just because the value is gone, and the rest still counts
-// (expression.Partial). A value that is missing for any other reason is not
+// (expression.Partial). A list goes on without the member instead (leavesOut). A value that is missing for any other reason is not
 // removed, and the rule waits for it.
 
 // leftOf is an expression ready to be evaluated on what is left, split the first
@@ -51,14 +51,13 @@ func (l leftOf) run(in any, lost map[string]bool) (out any, known bool, err erro
 }
 
 // The names of what a rule reads, for leftOf.
-func slotReadName(slot, key string) string   { return "slot\x00" + slot + "\x00" + key }
-func systemReadName(key string) string       { return "system\x00" + key }
-func listReadName(source, key string) string { return "list\x00" + source + "\x00" + key }
-func inputReadName(alias string) string      { return "input\x00" + alias }
+func slotReadName(slot, key string) string { return "slot\x00" + slot + "\x00" + key }
+func systemReadName(key string) string     { return "system\x00" + key }
+func inputReadName(alias string) string    { return "input\x00" + alias }
 
-// criteriaRead names the key a node of a system rule's criteria reads, "" when it
-// reads none.
-func criteriaRead(n ast.Node, parents map[ast.Node]ast.Node) string {
+// criteriaRead names the key a node of a system rule's criteria reads on one member or
+// on the system, "" when it reads none. A list leaves out what it has no value of.
+func criteriaRead(n ast.Node, _ map[ast.Node]ast.Node) string {
 	m, ok := n.(*ast.MemberNode)
 	if !ok {
 		return ""
@@ -78,9 +77,6 @@ func criteriaRead(n ast.Node, parents map[ast.Node]ast.Node) string {
 		if ok && named && id.Value == "slot" {
 			return slotReadName(name.Value, key.Value)
 		}
-	}
-	if src := recordOf(m.Node, parents); src != "" {
-		return listReadName(src, key.Value)
 	}
 	return ""
 }
@@ -109,23 +105,27 @@ func inputRead(aliases []string) func(ast.Node, map[ast.Node]ast.Node) string {
 	}
 }
 
-// listLoss is what a rule does about a member of a list whose value was removed.
-type listLoss int
-
-const (
-	listWaits     listLoss = iota // as for any value that is missing
-	listLeavesOut                 // the list goes on without the member
-	listUnknown                   // what is asked of the list is unknown
-)
-
-// lostOnList is what a rule does about a removed value of a key it reads on a
-// member of a list. The one place that says so.
-func (j *StandardEvaluator) lostOnList(m ListMember, key string) (loss listLoss, lost bool) {
+// leavesOut is whether a list goes on without a member because its value of a key the
+// rule reads on that list was removed. It is never unknown (architect ruling,
+// 2026-12-30): an average of three is the average of the two left.
+func (m ListMember) leavesOut(key string) bool {
 	_, has := m.Values[key]
-	return j.onList, !has && m.Lost[key]
+	return !has && m.Lost[key]
 }
 
-// lostReads names every read of a fill whose value was removed.
+// shortened is whether a list the rule reads goes on without a member.
+func (j *StandardEvaluator) shortened(f Fill) bool {
+	short := func(rs []SlotRead, slot string, ms []ListMember) bool {
+		return slices.ContainsFunc(rs, func(r SlotRead) bool {
+			return r.Slot == slot && slices.ContainsFunc(ms, func(m ListMember) bool { return m.leavesOut(r.Key) })
+		})
+	}
+	return slices.ContainsFunc(j.listSlots, func(s string) bool { return short(j.listReads, s, f.Slots[s].Members) }) ||
+		short(j.memberReads, ListMembers, f.All) || short(j.memberReads, ListUnslotted, f.Unslotted) ||
+		slices.ContainsFunc(f.InUse, func(s SlotState) bool { return short(j.memberReads, slotsMembersSource, s.Members) })
+}
+
+// lostReads names every read of one member or of the system whose value was removed.
 func (j *StandardEvaluator) lostReads(f Fill) map[string]bool {
 	var out map[string]bool // few fills lost anything, and this runs on every one
 	add := func(name string) {
@@ -143,26 +143,6 @@ func (j *StandardEvaluator) lostReads(f Fill) map[string]bool {
 		if _, has := f.System[r.Key]; !has && f.SystemLost[r.Key] {
 			add(systemReadName(r.Key))
 		}
-	}
-	list := func(source string, rs []SlotRead, slot string, ms []ListMember) {
-		for _, r := range rs {
-			if r.Slot != slot {
-				continue
-			}
-			for _, m := range ms {
-				if loss, lost := j.lostOnList(m, r.Key); lost && loss == listUnknown {
-					add(listReadName(source, r.Key))
-				}
-			}
-		}
-	}
-	for _, s := range j.listSlots {
-		list(slotSource(s), j.listReads, s, f.Slots[s].Members)
-	}
-	list(ListMembers, j.memberReads, ListMembers, f.All)
-	list(ListUnslotted, j.memberReads, ListUnslotted, f.Unslotted)
-	for _, s := range f.InUse {
-		list(slotsMembersSource, j.memberReads, slotsMembersSource, s.Members)
 	}
 	return out
 }

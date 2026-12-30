@@ -56,7 +56,13 @@ refs: [3820, 3624, 3739, 3760, 3778, 3889, 3773, 3840, 3879, 3987, 1282, 2865]
      when the loss closes it, and as `resolved` when what is left recovers later: the firing's `kept_at` says when
      it was last seen to stand without the value. This is only for a value in `value_lost`. One that is missing
      for any other reason holds the rule as before, and so does a mix of the two, since the rule can't tell what
-     the missing one would say. A row in `value_lost` goes once anything gives the value again.
+     the missing one would say.
+     **Amended (#4369, architect ruling, 2026-12-30):** a rule that reads a list of components leaves out one whose
+     value went with its link, and works from the rest. It is never unknown. Treating the whole list as unknown was
+     turned down: an average over three would close its alarm while the two left are still hot. The cost is taken
+     on purpose: "fewer than 2 are OK" can open because one was unlinked. With every component unlinked the list
+     is empty, and is evaluated as a list over the whole system that nothing reports to always was: `any` is
+     false, `count` is 0, `all` is true. An alarm the shorter list closes says `link_ended`. A row in `value_lost` goes once anything gives the value again.
   9. **Deleting a service deletes everything it reported,** and the console, the API and the CLI say first how
      many components and systems lose history. It is a count with no names, since some may be outside what the
      person may read. That a person learns how many there are outside their access is accepted: leaving them out

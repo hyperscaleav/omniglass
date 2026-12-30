@@ -128,52 +128,83 @@ func TestACalculatedValueIsWorkedOutOnWhatIsLeft(t *testing.T) {
 	}
 }
 
-// The two ways a rule could treat a member of a list whose value was removed. Which
-// one it is has not been settled (#4369), so this says what each comes to and not
-// which is right. Until then such a rule waits.
-func TestAListWithARemovedValueUnderEachReading(t *testing.T) {
-	member := func(name string, values map[string]string) ListMember {
-		return ListMember{ID: name, Member: name, Slot: "seat", Values: values, Lost: map[string]bool{"state": true, "temp": true}}
+// A rule that reads a list leaves out a member whose value was removed, and works
+// from the rest. With none left the list is empty, as a list over a system where
+// nothing reports the value always was.
+func TestAListLeavesOutAMemberWhoseValueWasRemoved(t *testing.T) {
+	has := func(name, key, value string) ListMember {
+		return ListMember{ID: name, Member: name, Slot: "seat", Values: map[string]string{key: value}}
 	}
-	hot, ok := map[string]string{"temp": "40"}, map[string]string{"state": "ok"}
+	gone := func(name string) ListMember {
+		return ListMember{ID: name, Member: name, Slot: "seat", Lost: map[string]bool{"state": true, "temp": true}}
+	}
+	ms := func(m ...ListMember) []ListMember { return m }
+	const average = `sum(LIST, #["temp"]) / len(LIST) > 30`
 	for _, c := range []struct {
-		fire             string
-		members          []ListMember
-		leftOut, unknown Action
+		fire, clear string
+		members     []ListMember
+		want        Action
+		needed      bool // it clears because the value was removed
 	}{
-		{`sum(slot.seat.members, #["temp"]) / len(slot.seat.members) > 30`, []ListMember{member("a", hot), member("b", hot), member("c", nil)}, Fire, Clear},
-		{`count(slot.seat.members, #["state"] == "ok") < 2`, []ListMember{member("a", ok), member("b", nil)}, Fire, Clear},
-		{`sum(members, #["temp"]) / len(members) > 30`, []ListMember{member("a", hot), member("b", hot), member("c", nil)}, Fire, Clear},
-		{`count(members, #["state"] == "ok") < 2`, []ListMember{member("a", ok), member("b", nil)}, Fire, Clear},
+		{average, "", ms(has("a", "temp", "40"), has("b", "temp", "30"), gone("c")), Fire, false}, // 23 if c counted as 0
+		{average, "", ms(has("a", "temp", "20"), has("b", "temp", "30"), gone("c")), Clear, true},
+		{average, average, ms(has("a", "temp", "20"), gone("c")), Hold, false},
+		{`count(LIST, #["state"] == "ok") < 2`, "", ms(has("a", "state", "ok"), gone("b")), Fire, false},
+		{`count(LIST, #["state"] == "ok") < 2`, "", ms(has("a", "state", "ok"), has("b", "state", "ok"), gone("c")), Clear, true},
+		{`any(LIST, #["state"] == "bad")`, "", ms(has("a", "state", "bad"), gone("b")), Fire, false},
+		{`any(LIST, #["state"] == "bad")`, "", ms(has("a", "state", "ok"), gone("b")), Clear, true},
+		{`any(LIST, #["state"] != "ok")`, "", ms(has("a", "state", "ok"), gone("b")), Clear, true},
+		{`all(LIST, #["state"] == "bad")`, "", ms(has("a", "state", "bad"), gone("b")), Fire, false},
+		{`all(LIST, #["state"] == "bad")`, "", ms(has("a", "state", "ok"), gone("b")), Clear, true},
+		// The clear works from the rest too.
+		{`any(LIST, #["state"] == "bad")`, `all(LIST, #["state"] == "ok")`, ms(has("a", "state", "ok"), gone("b")), Clear, true},
+		// None left.
+		{average, "", ms(gone("a")), Clear, true},
+		{`any(LIST, #["state"] == "bad")`, "", ms(gone("a")), Clear, true},
+		{`count(LIST, #["state"] == "ok") < 2`, "", ms(gone("a")), Fire, false},
+		{`all(LIST, #["state"] == "bad")`, "", ms(gone("a")), Fire, false},
 	} {
-		for loss, want := range map[listLoss]Action{listLeavesOut: c.leftOut, listUnknown: c.unknown} {
-			j, err := CompileStandard(leftSpec, c.fire, "")
+		for _, list := range []string{"slot.seat.members", "members"} {
+			in := func(s string) string { return strings.ReplaceAll(s, "LIST", list) }
+			clear := in(c.clear)
+			if c.clear == average {
+				clear = in(`sum(LIST, #["temp"]) / len(LIST) < 10`)
+			}
+			j, err := CompileStandard(leftSpec, in(c.fire), clear)
 			if err != nil {
 				t.Fatal(err)
 			}
-			j.onList = loss
 			f := Fill{All: c.members, Slots: map[string]SlotState{"seat": {Name: "seat", Quorum: 2, Members: c.members}}}
-			if action, applies, err := j.DecideFill(f, nil); action != want || !applies || err != nil {
-				t.Errorf("%s under reading %d: %v, applies %v, %v; want %v", c.fire, loss, action, applies, err, want)
+			if action, needed, applies, err := j.DecideLeft(f, nil); action != c.want || needed != c.needed || !applies || err != nil {
+				t.Errorf("%s, clear %q, %d members: %v, needed %v, applies %v, %v; want %v, needed %v", in(c.fire), clear, len(c.members), action, needed, applies, err, c.want, c.needed)
 			}
 		}
 	}
 }
 
-// One test over a list that asks two things of a member. The member is down, and
-// the other value it is asked for was removed.
-func TestAListThatAlsoReadsAnAlarmUnderEachReading(t *testing.T) {
-	down := []ListMember{{ID: "a", Member: "a", Slot: "seat", Effect: effectOutage, Lost: map[string]bool{"state": true}}}
-	for _, loss := range []listLoss{listLeavesOut, listUnknown} {
-		j, err := CompileStandard(leftSpec, `any(slot.seat.members, .alarm_effect == "outage" || #["state"] == "bad")`, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		j.onList = loss
-		action, applies, err := j.DecideFill(Fill{Slots: map[string]SlotState{"seat": {Name: "seat", Members: down}}}, nil)
-		if err != nil || !applies {
-			t.Fatal(applies, err)
-		}
-		t.Logf("reading %d: %v", loss, action)
+// A member of a slot that has no value for any other reason holds the rule, though
+// another one's was removed.
+func TestAListWaitsForAValueNothingRemoved(t *testing.T) {
+	j, err := CompileStandard(leftSpec, `any(slot.seat.members, #["state"] == "bad")`, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := Fill{Slots: map[string]SlotState{"seat": {Name: "seat", Members: []ListMember{
+		{ID: "a", Member: "a", Lost: map[string]bool{"state": true}}, {ID: "b", Member: "late"}}}}}
+	if action, applies, err := j.DecideFill(f, nil); action != Hold || applies || err != nil || !strings.Contains(j.MissingFill(f), "late") {
+		t.Errorf("%v, applies %v, %v, %q; want it to wait for late", action, applies, err, j.MissingFill(f))
+	}
+}
+
+// How many work counts every member, with a value or not.
+func TestASlotsCountsKeepAMemberWhoseValueWasRemoved(t *testing.T) {
+	j, err := CompileStandard(leftSpec, `slot.seat.satisfying < slot.seat.quorum || any(slot.seat.members, #["state"] == "bad")`, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := Fill{Slots: map[string]SlotState{"seat": {Name: "seat", Quorum: 1, Members: []ListMember{
+		{ID: "a", Member: "a", Effect: effectOutage, Lost: map[string]bool{"state": true}}}}}}
+	if action, applies, err := j.DecideFill(f, nil); action != Fire || !applies || err != nil {
+		t.Errorf("%v, applies %v, %v; want it to fire on the member that is down", action, applies, err)
 	}
 }

@@ -906,3 +906,143 @@ func TestACalculatedValueGoesOnWithoutARemovedInput(t *testing.T) {
 		}
 	}
 }
+
+// A rule over a list of components leaves out one whose link ended, and works from
+// the rest. It may close an alarm, keep it, or open one.
+func TestARuleOverAListLeavesOutAnUnlinkedComponent(t *testing.T) {
+	t.Parallel()
+	type counts [3]float64 // what codec-1, codec-2 and codec-3 say; codec-3 is unlinked
+	const off = `#["power-state"] == "off"`
+	for name, c := range map[string]struct {
+		fire, clear   string
+		says          counts
+		before, after bool
+		reason        string
+	}{
+		"average goes down": {`sum(LIST, #["participant-count"]) / len(LIST) > 50`, "", counts{2, 2, 200}, true, false, "link_ended"},
+		"average goes up":   {`sum(LIST, #["participant-count"]) / len(LIST) > 50`, "", counts{90, 90, -90}, false, true, "open"},
+		"count opens":       {`count(LIST, #["power-state"] == "on") < 3`, "", counts{2, 2, 2}, false, true, "open"},
+		"count closes":      {`count(LIST, ` + off + `) > 0`, "", counts{2, 2, 90}, true, false, "link_ended"},
+		"any closes":        {`any(LIST, ` + off + `)`, "", counts{2, 2, 90}, true, false, "link_ended"},
+		"any stays":         {`any(LIST, ` + off + `)`, "", counts{90, 2, 90}, true, true, "open"},
+		"all stays":         {`all(LIST, ` + off + `)`, "", counts{90, 90, 90}, true, true, "open"},
+		"all opens":         {`all(LIST, ` + off + `)`, "", counts{90, 90, 2}, false, true, "open"},
+		"a clear over it":   {`any(LIST, ` + off + `)`, `all(LIST, #["power-state"] == "on")`, counts{2, 2, 90}, true, false, "link_ended"},
+	} {
+		for list, one := range map[string]bool{"slot.seat.members": false, "members": true} {
+			t.Run(name+"/"+list, func(t *testing.T) {
+				t.Parallel()
+				r := newEndedRig(t)
+				r.one = one
+				r.seats(c.says[:]...)
+				fire, clear := strings.ReplaceAll(c.fire, "LIST", list), strings.ReplaceAll(c.clear, "LIST", list)
+				spec := storage.SystemEventRuleSpec{Name: "room-in-trouble", FireCriteria: &fire, Severity: ptrStr("high"), FireEventType: ptrStr("rule-fired"),
+					Message: ptrStr("Trouble"), BindSystem: "room", ComponentRead: all, SystemRead: all, SystemUpdate: all, VariableRead: all}
+				if clear != "" {
+					spec.ClearCriteria = &clear
+				}
+				_, err := r.gw.CreateSystemEventRule(r.ctx, "", spec, all)
+				r.must(err)
+				r.settled()
+				r.onSystem("all are linked", c.before)
+				r.unlink("codec-3")
+				r.onSystem("codec-3 is unlinked", c.after)
+				r.closedAs(c.reason)
+				if name == "any stays" {
+					r.soon()
+					r.sends("cloud", sent{"codec-1", "on", 2, r.at})
+					r.settled()
+					r.onSystem("codec-1 is well again", false)
+					r.closedAs("resolved")
+				}
+			})
+		}
+	}
+}
+
+// One component's link ends while another is down. The alarm is about the one that
+// is down, so it stays, and closes when that one recovers.
+func TestAListsAlarmStaysWhileAnotherMemberIsDown(t *testing.T) {
+	t.Parallel()
+	for _, list := range []string{"slot.seat.members", "members"} {
+		t.Run(list, func(t *testing.T) {
+			t.Parallel()
+			r := newEndedRig(t)
+			r.seats(2, 2, 90)
+			// codec-2 is down by its own word, on a key the rule does not read.
+			_, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "is-down", SampleKey: "participant-count", Fire: exprCriteria(`value > 500`),
+				Severity: "disaster", FireEventType: "rule-fired"}, all)
+			r.must(err)
+			bindComponents(t, r.gw, "is-down", "codec-2")
+			count := func(v float64) {
+				r.soon()
+				r.sends("cloud", sent{"codec-2", "on", v, r.at})
+				r.settled()
+			}
+			count(900)
+			r.systemAlarm("room", strings.ReplaceAll(`any(LIST, .alarm_effect == "outage") || any(LIST, #["power-state"] == "off")`, "LIST", list))
+			r.settled()
+			r.onSystem("codec-2 is down and codec-3 is off", true)
+			r.unlink("codec-3")
+			r.onSystem("codec-2 is still down", true)
+			count(2)
+			r.onSystem("codec-2 is up again", false)
+			r.closedAs("resolved")
+		})
+	}
+}
+
+// A list whose every component was unlinked is empty. Nothing in it is off, and no
+// two of it are on.
+func TestAListWithEveryComponentUnlinkedIsEmpty(t *testing.T) {
+	t.Parallel()
+	raw, err := db.FS.ReadFile("migrations/" + endedLinksFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, _, _ := strings.Cut(string(raw), "-- migrate:down")
+	for fire, before := range map[string]bool{`any(LIST, #["power-state"] == "off")`: true, `count(LIST, #["power-state"] == "off") < 2`: false} {
+		for list, upgrade := range map[string]bool{"slot.seat.members": true, "members": false} {
+			t.Run(strings.ReplaceAll(fire, "LIST", list), func(t *testing.T) {
+				t.Parallel()
+				r := newEndedRig(t)
+				r.seats(90, 90)
+				r.systemAlarm("room", strings.ReplaceAll(fire, "LIST", list))
+				r.settled()
+				r.onSystem("both are off", before)
+				if upgrade { // the old server ended both and wrote down no loss
+					_, err := r.conn.Exec(r.ctx, `update manages_relationship set ended_at = now()`)
+					r.must(err)
+					_, err = r.conn.Exec(r.ctx, up)
+					r.must(err)
+					r.must(r.gw.SettleRecordValues(r.ctx))
+					r.settled()
+				} else {
+					r.unlink("codec-1")
+					r.unlink("codec-2")
+				}
+				r.onSystem("none is linked", !before)
+			})
+		}
+	}
+}
+
+// seats fills the room's seat with codec-1 and so on, each linked to a record of its
+// own name that reports a count, and that it is off when the count is over 50.
+func (r *endedRig) seats(counts ...float64) {
+	r.t.Helper()
+	_, err := r.gw.SetSystemSlot(r.ctx, "", "system", "room", storage.SystemSlotSpec{Name: "seat", Label: "Seat", Quorum: new(0)})
+	r.must(err)
+	for i, n := range counts {
+		name, state := fmt.Sprintf("codec-%d", i+1), "on"
+		if n > 50 {
+			state = "off"
+		}
+		r.must(r.gw.AssignSlot(r.ctx, "", "room", "seat", name, all, all, all, all))
+		r.sends("cloud", sent{name, state, n, r.hour(0)})
+		r.hand(name, name)
+		r.soon()
+		r.sends("cloud", sent{name, state, n, r.at.Add(-100 * time.Millisecond)})
+	}
+	r.settled()
+}
