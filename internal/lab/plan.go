@@ -358,9 +358,9 @@ type Options struct {
 	// moves what the simulated world reads, never the node's collection
 	// cadence or a timestamp Omniglass stamps.
 	SimClockOffset time.Duration
-	// TimeZone is the IANA zone the rooms of a scale lab keep (#4301), handed to
-	// the seed, which writes it into each site's world; empty leaves the
-	// scenario's own. TimeZoneNamed says the run named it, so the command that
+	// TimeZone is the one IANA zone every site of a scale lab is put on (#4301),
+	// handed to the seed, which writes it into each site's world; empty leaves
+	// each site its own. TimeZoneNamed says a flag named it, so the command that
 	// brings the lab back names it too.
 	TimeZone      string
 	TimeZoneNamed bool

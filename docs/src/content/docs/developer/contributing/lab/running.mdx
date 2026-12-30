@@ -424,31 +424,31 @@ of those into `omniglass:dev-<build id>` and `bin/omniglass`, so the lab starts 
 
 ## The clock its rooms keep
 
-The rooms hold meetings, so a lab has people in it only during its working day. That day is read on the
-clock of each site's outpost, which keeps one time zone:
+The rooms hold meetings, so a site has people in it only during its working day. Each site keeps the time zone
+of its own location, and so does its outpost:
 
-| Scenario | Booked meetings | Time zone |
-| --- | --- | --- |
-| `corporate` | 08:00 to 18:00, every day | this computer's |
-| `university` | the class timetable, on days classes run | `America/Denver` |
+| Scenario | Site | Booked meetings | Time zone |
+| --- | --- | --- | --- |
+| `corporate` | Headquarters | 08:00 to 18:00, every day | `America/New_York` |
+| `corporate` | Regional office | 08:00 to 18:00, every day | `America/Chicago` |
+| `corporate` | Branch office | 08:00 to 18:00, every day | `America/Los_Angeles` |
+| `university` | Every site | the class timetable, on days classes run | `America/Denver` |
 
-The lab prints the zone it chose when it is ready. To choose another, name it, or say `local` for this
-computer's:
+The time zone of your computer does not matter. If the people watching are somewhere else, put every site on
+their time zone, or say `local` for this computer's:
 
 ```bash
-omniglass lab run --time-zone America/New_York
+omniglass lab run --time-zone Europe/London
 omniglass lab run --scenario university --time-zone local
 ```
 
-`OMNIGLASS_LAB_TIME_ZONE` does the same for every lab you start from a shell. Daylight saving is followed.
-
-On a server, "this computer" is the server, and many servers keep UTC. Set the server's time zone, or name
-one, so the meetings fall in the day of the people who will watch.
+`OMNIGLASS_LAB_TIME_ZONE` does the same for every lab you start from a shell. The lab says which clock it
+keeps when it is ready. Daylight saving is followed.
 
 A kept lab may start in another zone than last time: its meetings move from then on, and its history stays
-as it was. Some computers, Windows ones among them, do not say which zone they keep. The lab then keeps the
-computer's hour today, or UTC when that is not a whole number of hours from UTC. It says which when it
-starts, and it will not follow a clock change, so name a zone there.
+as it was. With `local`, some computers, Windows ones among them, do not say which zone they keep. The lab
+then keeps the computer's hour today, or UTC when that is not a whole number of hours from UTC. It says which
+when it starts, and it will not follow a clock change, so name a zone there.
 
 ## Giving the owner a password
 

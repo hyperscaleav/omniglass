@@ -9,11 +9,14 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/calendar"
 )
 
-// TimeZoneEnv names the zone a scale lab's rooms keep (#4301): `lab run` reads
-// it when --time-zone is omitted, and hands the one it settled on to the seed in
-// it. It is a variable for the seed so an image from before it existed still
-// starts, in the zone it always kept.
+// TimeZoneEnv names one zone for every site of a scale lab (#4301), in place of
+// the sites' own: `lab run` reads it when --time-zone is omitted, and hands the
+// zone to the seed in it. It is a variable for the seed so an image from before it existed still
+// starts, in the zones it always kept.
 const TimeZoneEnv = "OMNIGLASS_LAB_TIME_ZONE"
+
+// LocalZone is how a run names the zone of the computer it runs on.
+const LocalZone = "local"
 
 // ZoneHost is what a computer says about its own time zone.
 type ZoneHost struct {

@@ -975,9 +975,13 @@ func (r *Runner) readyBanner(lab *Lab, cfg Config) {
 		r.say("  Sign in    user %s, password %s", user, password)
 	}
 	// An image that is not this binary's own (the warning above) may be too old to
-	// read the zone it was handed, so the lab does not claim one for it.
-	if cfg.TimeZone != "" && cfg.Image.Warning == "" {
-		r.say("  Clock      rooms keep %s time (--time-zone names another)", cfg.TimeZone)
+	// keep these zones, so the lab does not claim any for it.
+	if cfg.Scale() && cfg.Image.Warning == "" {
+		if cfg.TimeZone != "" {
+			r.say("  Clock      every site keeps %s time", cfg.TimeZone)
+		} else {
+			r.say("  Clock      each site keeps its own location's time (--time-zone puts them all on one)")
+		}
 	}
 	r.say("")
 	if lab.Spec.Public && cfg.PublicKeep {

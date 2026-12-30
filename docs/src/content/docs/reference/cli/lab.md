@@ -189,7 +189,7 @@ Docker is the only requirement. Only the console is published, on 127.0.0.1 (--l
 | `--scenario` | string | `corporate` | the world the lab seeds on its first run: corporate, university, empty (empty is a fresh install with no world) |
 | `--scene` | string | (none) | layer this scene onto the scenario's world (campus, training); the learner's lab (no --systems) carries its scenario's own (training on corporate, campus on university): the people, rules, faults to find and, on the default world, every collection method and worked telemetry |
 | `--systems` | int | `0` | how many systems a scale lab scenario resolves to; with none, the learner's lab at 20 systems with its scenario's own scene (training on corporate, campus on university), kept between runs. A size makes a scale lab: no scene unless --scene, throwaway unless --keep |
-| `--time-zone` | string | (none) | the time zone every room keeps, by IANA name (America/New_York), or local for this computer's (env OMNIGLASS_LAB_TIME_ZONE); its booked meetings fall in the working day there. Default: the scenario's own, which is this computer's for corporate and America/Denver for university |
+| `--time-zone` | string | (none) | put every site on this time zone, by IANA name (America/New_York), or local for this computer's (env OMNIGLASS_LAB_TIME_ZONE). Booked meetings fall in the working day there. With none, each site keeps its own location's time zone |
 
 ### `omniglass lab sandbox`
 

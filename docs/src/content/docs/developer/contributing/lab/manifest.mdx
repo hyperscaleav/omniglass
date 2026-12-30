@@ -187,9 +187,8 @@ instead (a satellite campus in another zone); the world each site's simulator lo
 rooms are read in. A name the zone database does not know is refused at load naming the field, as
 `time_zone` or `archetypes.satellite.time_zone`. Omitted, the zone is UTC, the clock a lab ran on before.
 `university` declares `America/Denver`, so a visitor's afternoon sees classes in session. `corporate`
-declares `local`: it stands in no city, so its rooms keep the zone of the computer the lab runs on, and its
-office hours fall in the working day of the person watching. `lab run --time-zone` names another zone for
-either ([the clock its rooms keep](/developer/contributing/lab/running/#the-clock-its-rooms-keep)). The
+declares one for each kind of site: New York for the headquarters, Chicago for a regional office, Los Angeles
+for a branch. `lab run --time-zone` puts every site of either on one zone ([the clock its rooms keep](/developer/contributing/lab/running/#the-clock-its-rooms-keep)). The
 speed tests always run on UTC, because their baselines were measured at 10:05 UTC with those rooms awake. What the knobs produce is the
 [lab calendar](/concepts/collection/simulation/#the-lab-calendar). The `lifecycle` block is optional too: its
 wave's shares add to 100, every standard of the scenario has a refresh cycle of two years or more (so

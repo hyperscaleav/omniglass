@@ -238,12 +238,12 @@
   {
    "key": "OMNIGLASS_LAB_TIME_ZONE",
    "scope": "cli",
-   "doc": "the IANA time zone (America/Denver) the rooms of omniglass lab run's lab keep when --time-zone is omitted, or local for this computer's; unset means the scenario's own, which for corporate is this computer's. lab run hands the zone it settled on to its seed one-off in it"
+   "doc": "one IANA time zone (America/Denver) for every site of omniglass lab run's lab when --time-zone is omitted, or local for this computer's; unset, each site keeps its own location's. lab run hands the zone to its seed one-off in it"
   },
   {
    "key": "TZ",
    "scope": "cli",
-   "doc": "the standard variable that names this computer's time zone; omniglass lab run reads it first to learn which zone a lab that keeps this computer's time is in"
+   "doc": "the standard variable that names this computer's time zone; omniglass lab run --time-zone local reads it first to learn that zone"
   },
   {
    "key": "OMNIGLASS_LAB_OUTPOST_TOKEN_HASH",

@@ -109,7 +109,7 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 	// The one world's scene (#2932, ADR-2863): a learner's lab carries it, a
 	// lab that measures does not.
 	cmd.Flags().StringVar(&scene, "scene", "", "layer this scene onto the scenario's world ("+strings.Join(labscenario.SceneNames(), ", ")+"); the learner's lab (no --systems) carries its scenario's own ("+lab.SceneDefaults()+"): the people, rules, faults to find and, on the default world, every collection method and worked telemetry")
-	cmd.Flags().StringVar(&timeZone, "time-zone", "", "the time zone every room keeps, by IANA name (America/New_York), or local for this computer's (env "+lab.TimeZoneEnv+"); its booked meetings fall in the working day there. Default: the scenario's own, which is this computer's for corporate and America/Denver for university")
+	cmd.Flags().StringVar(&timeZone, "time-zone", "", "put every site on this time zone, by IANA name (America/New_York), or local for this computer's (env "+lab.TimeZoneEnv+"). Booked meetings fall in the working day there. With none, each site keeps its own location's time zone")
 	cmd.Flags().StringVar(&presentation, "presentation", lab.PresentationLab, "how the lab's console renders: "+lab.PresentationLab+" (the lab banner and the simulator's surfaces show) or "+lab.PresentationShowcase+" (the same world with them hidden, to read as a real install)")
 	cmd.Flags().BoolVar(&plan, "plan", false, "print the scale lab scenario's resolved plan (sites, systems per standard, components per product) and exit, starting nothing")
 	cmd.Flags().StringVar(&image, "image", "", "run this omniglass image instead of the one this binary was built with (env OMNIGLASS_LAB_IMAGE); one that is not this binary's own build is warned about")
@@ -206,7 +206,7 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 			f.scene = lab.SceneFor(m.Name)
 		}
 	}
-	zone, zoneNote, err := labTimeZone(f.timeZone, config.Get(lab.TimeZoneEnv), m, lab.ThisHost(config.Get("TZ")))
+	zone, zoneNote, err := labTimeZone(f.timeZone, config.Get(lab.TimeZoneEnv), lab.ThisHost(config.Get("TZ")))
 	if err != nil {
 		return err
 	}
@@ -374,30 +374,29 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 	})
 }
 
-// labTimeZone is the zone a scale lab's rooms keep (#4301): the one the flag
-// names, else the variable's, else the scenario's own, which for a scenario that
-// names no place is this computer's. The note says when this computer's could
-// only be guessed at.
-func labTimeZone(flag, env string, m *labscenario.Manifest, host lab.ZoneHost) (zone, note string, err error) {
+// labTimeZone is the one zone a run puts every site on (#4301): the one the flag
+// names, else the variable's, else none, and each site keeps its own. The note
+// says when this computer's, asked for as local, could only be guessed at.
+func labTimeZone(flag, env string, host lab.ZoneHost) (zone, note string, err error) {
 	named, from := flag, "--time-zone"
 	if named == "" {
 		named, from = env, lab.TimeZoneEnv
 	}
-	switch {
-	case named == labscenario.LocalZone, named == "" && m.FollowsHost():
+	switch named {
+	case "":
+		return "", "", nil
+	case lab.LocalZone:
 		zone, note = host.Zone()
 		return zone, note, nil
-	case named == "":
-		return m.TimeZone.Name, "", nil
 	}
 	if _, err := calendar.LoadZone(named); err != nil {
-		return "", "", fmt.Errorf("%s: %w, or %s for this computer's", from, err, labscenario.LocalZone)
+		return "", "", fmt.Errorf("%s: %w, or %s for this computer's", from, err, lab.LocalZone)
 	}
 	return named, "", nil
 }
 
-// seededScenario is a shipped scenario in the zone lab run settled on and handed
-// its seed.
+// seededScenario is a shipped scenario, every site on the zone lab run handed its
+// seed when it named one.
 func seededScenario(name string) (*labscenario.Manifest, error) {
 	m, err := labscenario.Shipped(name)
 	if err != nil {

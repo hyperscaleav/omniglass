@@ -12,16 +12,16 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/world"
 )
 
-// A lab whose scenario names no place keeps this computer's zone, one that does
-// keeps its own, and a run may name another for either (#4301).
+// A lab's sites keep the clocks of their own places, whatever this computer's,
+// unless the run names one zone for them all (#4301).
 func TestLabRunSettlesTheTimeZone(t *testing.T) {
 	for _, tc := range []struct {
 		name, scenario, flag, env, tz string
 		want                          string
 		named                         bool
 	}{
-		{"corporate keeps this computer's", "corporate", "", "", "America/New_York", "America/New_York", false},
-		{"the university keeps its own", "university", "", "", "America/New_York", "America/Denver", false},
+		{"corporate's sites keep their own", "corporate", "", "", "Asia/Tokyo", "", false},
+		{"the university keeps its own", "university", "", "", "Asia/Tokyo", "", false},
 		{"a flag names one", "corporate", "Europe/Paris", "Asia/Tokyo", "America/New_York", "Europe/Paris", true},
 		{"the variable names one", "corporate", "", "UTC", "America/New_York", "UTC", false},
 		{"the university on this computer's", "university", "local", "", "America/New_York", "America/New_York", true},
@@ -56,7 +56,7 @@ func TestLabRunRefusesATimeZoneThatIsNone(t *testing.T) {
 // The seed writes the zone it is handed into every site's world, which is what
 // that site's outpost and the server read.
 func TestTheSeedWritesTheZoneIntoEverySitesWorld(t *testing.T) {
-	t.Setenv(lab.TimeZoneEnv, "America/New_York")
+	t.Setenv(lab.TimeZoneEnv, "Europe/Paris")
 	dir := t.TempDir()
 	if err := writeLabWorlds("corporate", 20, false, dir); err != nil {
 		t.Fatal(err)
@@ -68,7 +68,7 @@ func TestTheSeedWritesTheZoneIntoEverySitesWorld(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, s := range w.Sites {
-			if s.TimeZone != "America/New_York" {
+			if s.TimeZone != "Europe/Paris" {
 				t.Errorf("%s's outpost reads %s on %q", site.Name, s.Name, s.TimeZone)
 			}
 		}

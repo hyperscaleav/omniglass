@@ -37,9 +37,8 @@ type Manifest struct {
 	// the manifest declares (the calendar's hours, a timetable's periods and
 	// term dates, a problem's at) is read on that zone's clock, daylight saving
 	// included, so a lab shows its day when its place is awake. Empty is UTC,
-	// the clock a lab ran on before. An archetype may override it. LocalZone is a
-	// scenario with no place of its own (#4301): it keeps the zone of the computer
-	// the lab runs on, which InZone settles.
+	// the clock a lab ran on before. An archetype may override it, and a run may
+	// put every site on one zone (InZone).
 	TimeZone   Ref         `yaml:"time_zone"`
 	Sites      SiteBounds  `yaml:"sites"`
 	Standards  []Standard  `yaml:"standards"`
@@ -66,28 +65,23 @@ type Manifest struct {
 	Lifecycle *Lifecycle `yaml:"lifecycle"`
 }
 
-// LocalZone is the time_zone of a scenario that keeps the clock of wherever its
-// lab runs (#4301).
-const LocalZone = "local"
-
-// FollowsHost says whether the scenario keeps the zone of the computer its lab
-// runs on, and nothing has settled which that is.
-func (m *Manifest) FollowsHost() bool { return m != nil && m.TimeZone.Name == LocalZone }
-
-// InZone is the manifest with its home zone set to the IANA name zone, or m
-// itself for the empty name. An archetype that names a zone of its own keeps it.
+// InZone is the manifest with every site on the IANA zone named, the ones that
+// declare their own too, or m itself for the empty name (#4301).
 func (m *Manifest) InZone(zone string) *Manifest {
 	if m == nil || zone == "" {
 		return m
 	}
 	placed := *m
 	placed.TimeZone.Name = zone
+	placed.Archetypes = slices.Clone(m.Archetypes)
+	for i := range placed.Archetypes {
+		placed.Archetypes[i].TimeZone = Ref{}
+	}
 	return &placed
 }
 
 // ZoneOf is the IANA zone a site of the archetype keeps: the archetype's own
-// when it declares one, else the scenario's, else "" (UTC) (#3219). A scenario
-// that keeps the clock of where it runs is on UTC until InZone says where.
+// when it declares one, else the scenario's, else "" (UTC) (#3219).
 func (m *Manifest) ZoneOf(archetype string) string {
 	if m == nil {
 		return ""
@@ -96,9 +90,6 @@ func (m *Manifest) ZoneOf(archetype string) string {
 		if a.Name.Name == archetype && a.TimeZone.Name != "" {
 			return a.TimeZone.Name
 		}
-	}
-	if m.FollowsHost() {
-		return "UTC"
 	}
 	return m.TimeZone.Name
 }
