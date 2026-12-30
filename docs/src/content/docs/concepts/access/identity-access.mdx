@@ -92,9 +92,9 @@ through it once the provider refuses. Owners keep password sign-in as break-glas
 
 Provider groups map to Omniglass user groups so scoped grants follow the directory
 ([#2363](https://github.com/hyperscaleav/omniglass/issues/2363)): a groups-claim value keyed by issuer
-maps to a `user_group` (`/user-groups/{group}/idp-mappings`, gated `user_group`). The sign-in and each
-re-check refresh whose id_token carries the claim sync that issuer's `idp` memberships in their own
-transaction, audited. The owner guard refuses both a mapping to a group with an owner grant and an
+maps to a `user_group` (`/user-groups/{group}/idp-mappings`, gated `user_group`). Making a mapping takes the
+same rights as adding a member. The sign-in and each re-check refresh whose id_token carries the claim
+sync that issuer's `idp` memberships in their own transaction, audited. The owner guard refuses both a mapping to a group with an owner grant and an
 owner grant on a mapped group
 ([ADR-2363](/developer/architecture/decisions/adr-2363/)).
 
@@ -451,7 +451,16 @@ A grant is refused (403) unless the granter's own **all-scope** permissions cove
 No partial wildcard covers `>`, so an admin cannot grant owner, and a capability held only through a
 narrower grant cannot be conferred fleet-wide. The role measured is the exact row the grant stores,
 however the grant names it (by name, or by uuid), with what that row inherits; a role that names no
-row is refused (422) before anything is measured. Users, roles and grants are governed only by all-scope
+row is refused (422) before anything is measured.
+
+The same rule covers putting anyone in a [user group](#user-groups), because a member inherits every grant the
+group holds. Adding a member, or mapping an identity provider's group, is refused (403) when any of the group's
+grants gives rights the caller does not hold from grants over everything. The scope of the group's grant makes no
+difference, so an admin does not add to a group that holds owner at one location. The check runs in the
+write itself, with the group held still, so a grant that lands at the same moment is counted. Taking a member out
+needs only `user_group:update`.
+
+Users, roles and grants are governed only by all-scope
 grants: a scoped admin gets no IAM.
 
 Users, user groups and the audit log follow one rule: a read takes **one** grant that both covers the whole fleet
@@ -743,7 +752,8 @@ The audit row of each command names the person, the component and the platform i
 
 A **user group** is a set of users that holds grants. Every member inherits the group's grants
 through the same loader as their own, and a group grant is bounded by the same cover check as a
-direct one. Membership is static and flat, and each row carries a `source` (`local`, or `idp` with its
+direct one. Adding someone to a group takes the same rights as granting the group's roles directly
+([grants cannot exceed the granter](#grants-cannot-exceed-the-granter)). Membership is static and flat, and each row carries a `source` (`local`, or `idp` with its
 issuer when synced from a provider's groups claim). The `/user-groups` routes manage groups, members and
 grants, gated on `user_group`.
 

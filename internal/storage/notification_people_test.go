@@ -62,7 +62,7 @@ func newPeopleFixture(t *testing.T) *peopleFixture {
 		t.Fatal(err)
 	}
 	for _, u := range []string{"alice", "bob"} {
-		if err := gw.AddGroupMember(ctx, "", "on-call", u, f.all); err != nil {
+		if err := gw.AddGroupMember(ctx, "", "on-call", u, f.all, coversAny); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -170,7 +170,7 @@ func TestGroupMembershipIsReadAtTheTransition(t *testing.T) {
 	f.groupRule(t)
 	f.human(t, "carol", storage.GrantSpec{Role: "viewer", ScopeKind: "all"})
 	// carol joins after the rule was written, and alice leaves: no rule edited.
-	if err := f.gw.AddGroupMember(f.ctx, "", "on-call", "carol", f.all); err != nil {
+	if err := f.gw.AddGroupMember(f.ctx, "", "on-call", "carol", f.all, coversAny); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.gw.RemoveGroupMember(f.ctx, "", "on-call", "alice", f.all); err != nil {
@@ -242,7 +242,7 @@ func TestTheRecipientFilterCostDoesNotGrowWithTheGroup(t *testing.T) {
 			if _, err := gw.CreateGrant(ctx, "", pr.ID, storage.GrantSpec{Role: "viewer", ScopeKind: "all"}, all); err != nil {
 				t.Fatal(err)
 			}
-			if err := gw.AddGroupMember(ctx, "", "on-call", u, all); err != nil {
+			if err := gw.AddGroupMember(ctx, "", "on-call", u, all, coversAny); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -516,7 +516,7 @@ func TestALocationScopedReaderIsPagedForAComponentPlacedInItsLocation(t *testing
 		t.Fatal(err)
 	}
 	f.human(t, "tech-east", storage.GrantSpec{Role: "viewer", ScopeKind: "location", ScopeID: east.ID})
-	if err := f.gw.AddGroupMember(f.ctx, "", "on-call", "tech-east", f.all); err != nil {
+	if err := f.gw.AddGroupMember(f.ctx, "", "on-call", "tech-east", f.all, coversAny); err != nil {
 		t.Fatal(err)
 	}
 	for name, loc := range map[string]*string{"cam-east": &room.Name, "cam-west": &west.Name} {
