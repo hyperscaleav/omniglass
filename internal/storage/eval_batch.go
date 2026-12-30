@@ -1613,6 +1613,11 @@ func (pf *calcPrefetch) print(t calcTier, owner string, e CalcRule) string {
 	}
 	cutoff := time.Now().Add(-CalcStaleAfter)
 	for _, in := range typedInputs(e) {
+		for _, c := range comps {
+			for _, i := range pf.removed.lost(c, in) {
+				fmt.Fprintf(&b, "%s/%s/%s removed;", c, in.KeyID, i)
+			}
+		}
 		if in.Window > 0 {
 			// A window's samples, each by its time: one aging out, or one
 			// arriving, moves the print.
@@ -1622,9 +1627,6 @@ func (pf *calcPrefetch) print(t calcTier, owner string, e CalcRule) string {
 			continue
 		}
 		for _, c := range comps {
-			for _, i := range pf.removed.lost(c, in) {
-				fmt.Fprintf(&b, "%s/%s/%s removed;", c, in.KeyID, i)
-			}
 			for _, row := range pf.inputs[calcInputKey{owner: c, keyID: in.KeyID, instance: in.Instance, one: in.Instance != ""}] {
 				fmt.Fprintf(&b, "%s/%s/%s=%s:%v:%v;", c, in.KeyID, row.instance, row.raw, row.seen.Before(cutoff), row.writer != "")
 			}

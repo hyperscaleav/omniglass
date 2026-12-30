@@ -35,8 +35,8 @@ type removedOn struct {
 
 func (r removedValues) on(system string) removedOn { return removedOn{system, r} }
 
-// of is the keys whose value at no instance an owner lost, as a list or the system
-// reads them, nil when none.
+// of is the keys an owner lost the value of that names no instance, which is the one a
+// list or the system reads, nil when none.
 func (r removedOn) of(owner string) map[string]bool {
 	if len(r.values[owner]) == 0 {
 		return nil
@@ -163,7 +163,12 @@ func addValues(to, from map[string]map[string]map[string]string) {
 		if to[owner] == nil {
 			to[owner] = map[string]map[string]string{}
 		}
-		maps.Copy(to[owner], keys)
+		for key, at := range keys {
+			if to[owner][key] == nil {
+				to[owner][key] = make(map[string]string, len(at))
+			}
+			maps.Copy(to[owner][key], at)
+		}
 	}
 }
 

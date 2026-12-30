@@ -144,10 +144,16 @@ func (r *endedRig) calcAlarm(c endedCase) {
 // calcAlarmAt is calcAlarm on one instance of the key.
 func (r *endedRig) calcAlarmAt(c endedCase, instance string) {
 	r.t.Helper()
+	r.calcAlarmOn(c.calc, rules.CalcInput{Alias: "n", Key: c.key, Instance: instance})
+}
+
+// calcAlarmOn is an alarm on a number worked out on codec-1 from some inputs.
+func (r *endedRig) calcAlarmOn(calc string, inputs ...rules.CalcInput) {
+	r.t.Helper()
 	_, err := r.gw.CreateMetricType(r.ctx, "", storage.MetricTypeSpec{Name: "trouble", DataType: "float"})
 	r.must(err)
 	rule, err := r.gw.CreateCalcRule(r.ctx, "", storage.CalcRuleSpec{ComponentRead: all, Name: "trouble", OwnerKind: rules.OwnerComponent,
-		Inputs: []rules.CalcInput{{Alias: "n", Key: c.key, Instance: instance}}, Reduce: rules.CalcReduce{Expr: c.calc}, OutputKey: "trouble"}, all)
+		Inputs: inputs, Reduce: rules.CalcReduce{Expr: calc}, OutputKey: "trouble"}, all)
 	r.must(err)
 	_, err = r.gw.BindCalcRuleUnfit(r.ctx, "component", rule.Name, storage.CalcRulePoint{Component: "codec-1"}, storage.CalcRuleOverrides{})
 	r.must(err)
@@ -292,16 +298,7 @@ func TestAnAlarmAnotherValueHoldsUpStaysWhenALinkEnds(t *testing.T) {
 func TestAQuietRecordStillLinkedKeepsItsAlarm(t *testing.T) {
 	t.Parallel()
 	r := newEndedRig(t)
-	_, err := r.gw.CreateMetricType(r.ctx, "", storage.MetricTypeSpec{Name: "trouble", DataType: "float"})
-	r.must(err)
-	_, err = r.gw.CreateCalcRule(r.ctx, "", storage.CalcRuleSpec{ComponentRead: all, Name: "trouble", OwnerKind: rules.OwnerComponent,
-		Inputs: []rules.CalcInput{{Alias: "n", Key: "participant-count", Window: 60}}, Reduce: rules.CalcReduce{Expr: "max(n) > 50 ? 1.0 : 0.0"}, OutputKey: "trouble"}, all)
-	r.must(err)
-	_, err = r.gw.BindCalcRuleUnfit(r.ctx, "component", "trouble", storage.CalcRulePoint{Component: "codec-1"}, storage.CalcRuleOverrides{})
-	r.must(err)
-	_, err = r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "in-trouble", SampleKey: "trouble", Fire: exprCriteria(`value > 0`), Severity: "high", FireEventType: "rule-fired"}, all)
-	r.must(err)
-	bindComponents(t, r.gw, "in-trouble", "codec-1")
+	r.calcAlarmOn(`max(n) > 50 ? 1.0 : 0.0`, rules.CalcInput{Alias: "n", Key: "participant-count", Window: 60})
 	r.link(false, well("b"), troubled("a"))
 	r.wantAlarm("both linked, a troubled", true)
 	r.unlink("b")
@@ -309,6 +306,72 @@ func TestAQuietRecordStillLinkedKeepsItsAlarm(t *testing.T) {
 	r.clock(r.at.Add(10 * time.Minute))
 	r.settled()
 	r.wantAlarm("a still linked, only quiet", true)
+	r.unlink("a")
+	r.wantEnded("a ended, and was quiet before")
+}
+
+// A window still holds what an ended link gave until it runs out, which is not a
+// value come back. One that did come back, and then went quiet, no link took.
+func TestAWindowTellsAValueThatCameBackFromAnOldOne(t *testing.T) {
+	t.Parallel()
+	for _, back := range []bool{false, true} {
+		for _, c := range []endedCase{
+			{name: "property", key: "power-state", calc: `any(n, .value == "off") ? 1.0 : 0.0`},
+			{name: "metric", key: "participant-count", calc: `any(n, .value > 50) ? 1.0 : 0.0`},
+		} {
+			t.Run(fmt.Sprintf("%s/back=%v", c.name, back), func(t *testing.T) {
+				t.Parallel()
+				r := newEndedRig(t)
+				r.calcAlarmOn(c.calc, rules.CalcInput{Alias: "n", Key: c.key, Window: 60})
+				r.link(false, troubled("a"))
+				r.unlink("a")
+				r.wantAlarm("the window still holds what a said", true)
+				if back {
+					r.soon()
+					r.own("codec-1", "", "off", 90)
+					r.settled()
+				}
+				r.clock(r.at.Add(10 * time.Minute))
+				r.settled()
+				if back {
+					r.wantAlarm("its own value came back, and is only quiet", true)
+				} else {
+					r.wantEnded("the window ran out")
+				}
+			})
+		}
+	}
+}
+
+// Two inputs of one rule may read two instances of a key. Each is taken back.
+func TestEachInstanceARuleReadsIsTakenBack(t *testing.T) {
+	t.Parallel()
+	r := newEndedRig(t)
+	r.calcAlarmOn(`any(n, # > 50) || any(m, # > 50) ? 1.0 : 0.0`, rules.CalcInput{Alias: "n", Key: "participant-count", Instance: "1"},
+		rules.CalcInput{Alias: "m", Key: "participant-count", Instance: "3"})
+	for _, i := range []string{"1", "3"} {
+		r.must(landRecordsAt(r.ctx, r.gw, r.ids["cloud"], "cloud", r.next(), i, []sent{{"a", "off", 90, r.hour(0)}}))
+	}
+	r.hand("a", "codec-1")
+	r.settled()
+	r.unlink("a")
+	r.soon()
+	for _, i := range []string{"1", "3"} {
+		r.own("codec-1", i, "off", 90)
+	}
+	r.settled()
+	if n := r.count(`select count(*) from value_lost v join metric_type m on m.id = v.metric_type_id where m.name = 'participant-count'`); n != 0 {
+		t.Errorf("%d values are taken for removed, want none", n)
+	}
+}
+
+// own lands a component's own reading of both kinds, as the ingest does.
+func (r *endedRig) own(component, instance, state string, count float64) {
+	r.t.Helper()
+	_, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: r.next(), Writer: storage.PushWriter(),
+		Properties: []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.ids[component], Key: "power-state", Value: state, Source: "feed", Instance: instance, TS: r.at}},
+		Metrics:    []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.ids[component], Key: "participant-count", Value: count, Source: "feed", Instance: instance, TS: r.at}}})
+	r.must(err)
 }
 
 // Deleting the service takes what it reported with it, and ends its links.
@@ -1084,10 +1147,7 @@ func TestAnInstanceIsRemovedThoughAnotherOneIsLeft(t *testing.T) {
 				}
 				own := func() {
 					r.soon()
-					r.must(r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.ids[on],
-						Key: "power-state", Value: "on", Source: "feed", Instance: "1", TS: r.at}}))
-					r.must(r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.ids[on],
-						Key: "participant-count", Value: 2, Source: "feed", Instance: "1", TS: r.at}}))
+					r.own(on, "1", "on", 2)
 				}
 				own()
 				report := func(at time.Time) {

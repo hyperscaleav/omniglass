@@ -509,9 +509,9 @@ the component's own value, on a [value worked out](/concepts/rules/calculations/
 A rule may read more than the record's value. It is then evaluated again on what is left. Say a system's rule
 fires when a component is down or when the record says the system is off. The relationship ends while the
 component is down: the alarm stays open. The component comes back: the alarm closes, though the record's value
-is still gone. If the rule needs both, the alarm closes when the relationship ends. A value that is gone never
-makes a rule fire, so "the state is not good" is not true just because there is no state. If a value the
-rule reads is missing for another reason, such as an endpoint that went away, the rule waits for it.
+is still gone. If the rule needs both, the alarm closes when the relationship ends. When a rule reads one
+value of the system or of one component, a value that is gone never makes it fire: "the state is not good" is
+not true just because there is no state. If a value the rule reads is missing for another reason, such as an endpoint that went away, the rule waits for it.
 
 A rule that reads a [list of components](/concepts/rules/expressions/) leaves the unlinked one out and works from
 the rest. The average of three sensors becomes the average of two. A rule such as "fewer than 2 displays

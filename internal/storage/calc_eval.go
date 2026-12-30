@@ -1091,6 +1091,16 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 			if len(vs) == 0 {
 				none(i, false)
 			}
+			if plan.keep && len(removed.lost(owner.id, in)) > 0 {
+				// The window may still hold what the ended link gave, so whether a
+				// value came back is asked of the current one.
+				got, err := readCalcInput(context.WithValue(ctx, inputTimesKey{}, nil), tx, owner, in, false, plan.days)
+				var bad *calcValueError
+				if err != nil && !errors.As(err, &bad) {
+					return calcOutcome{}, err
+				}
+				addValues(back, map[string]map[string]map[string]string{owner.id: {in.KeyID: got.instances}})
+			}
 			continue
 		}
 		stale := false
