@@ -1045,7 +1045,9 @@ describe("the Relationships tab (#4036)", () => {
     id: uuidFor("cd-cord"), type: "connection", kind: "power-cord", by: "hand", upstream_kind: "component", upstream: "pdu-1", upstream_id: uuidFor("cd-pdu"), upstream_verb: "powers", upstream_instance: "", upstream_port: "3",
     downstream_kind: "component", downstream: "videobar-1", downstream_id: CID, downstream_verb: "powered by", carries: [{ protocol: "ac_power", direction: "forward", provider: "from" }], comes_through: [], presence: "live", created_at: iso(3600),
   };
-  const proposed = { id: "proposed_connection~1~x", kind: "proposed_connection", subject: { kind: "port", name: "ge1" }, upstream: { kind: "component", id: uuidFor("cd-sw"), name: "switch-1" }, choices: [{ kind: "component", id: CID, name: "videobar-1" }],
+  const proposed = {
+    id: "proposed_connection~1~x",
+    kind: "proposed_connection", subject: { kind: "port", name: "ge1" }, upstream: { kind: "component", id: uuidFor("cd-sw"), name: "switch-1" }, choices: [{ kind: "component", id: CID, name: "videobar-1" }],
     found: 1, can_approve: true, permissions: [], missing: [], locations: [], proposed_at: iso(60), connection: { kind: "network-link", upstream_port: "ge1", evidence: [], ends: [], also_proposed: [] } };
   const TAB = `/web/components/${CID}?tab=relationships`;
   const LISTS = [`/components/${CID}/relationships`, `/components/${CID}/dependencies`];
