@@ -37,6 +37,10 @@ cascade.
 - **Operators write, admins delete**: `variable:create,update` sits on the operator role, `delete` on
   admin and owner. A write at the `platform` rung also needs `platform:<action>` from
   a grant over the whole install.
+- **The list holds what you may read.** `GET /variables` follows the secrets list: a grant on a
+  location, system or component lists the variables set on that tier at and below it, and nothing set
+  on the other two. A `platform` variable is listed only to someone who reads variables over the whole
+  install. A row names its owner only to someone who may read that owner.
 - **One name the platform reads: `calc-window`.** A `json` variable of that name is the
   [default window](/concepts/rules/calculations/#the-default-window) a calc rule's fold reads when its
   input names `window: default`, `{"window": "month", "zone": "America/Denver"}`
@@ -176,6 +180,7 @@ row. The physical layout is on [storage](/developer/architecture/storage/).
 
 ## Limits today
 
+- **A location grant stops at locations.** It does not list, create or edit a variable or a secret set on a system or component placed there; that takes a grant on the system or component. Tracked in [#10](https://github.com/hyperscaleav/omniglass/issues/10).
 - **Variables in text.** The `$var:<name>` and `$sec:<name>.<field>` token parser exists (`internal/secret`), but no consumer splices a token, so a variable or secret cannot be written into an endpoint input, a driver argument or a property value. A property value cannot hold a source reference rather than a literal. Tracked in [#296](https://github.com/hyperscaleav/omniglass/issues/296).
 - **No secret lifecycle.** A secret is not refreshed, rotated or expired, and failed authentications do not mark it unhealthy; an operator rotates it by hand. Tracked in [#2615](https://github.com/hyperscaleav/omniglass/issues/2615) and [#1119](https://github.com/hyperscaleav/omniglass/issues/1119).
 - **Drift is advisory.** A declared value has no reconcile policy: drift is computed and shown, and nothing raises an alarm or re-issues the command. Tracked in [#1248](https://github.com/hyperscaleav/omniglass/issues/1248).

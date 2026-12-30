@@ -85,8 +85,8 @@ type updateVariableInput struct {
 	}
 }
 
-// registerVariableRoutes wires the variable surface: the all-scope admin
-// directory and scoped create/update/delete. Read rides the viewer floor; create
+// registerVariableRoutes wires the variable surface: the scoped list and
+// scoped create/update/delete. Read rides the viewer floor; create
 // and update are gated by variable:create / variable:update (granted to
 // operators), delete by variable:delete (admin, owner). A write at the platform
 // tier needs platform:<action> on top: an all-scoped operator reaches every
@@ -162,17 +162,27 @@ func registerVariableRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		OperationID: "list-variables",
 		Method:      http.MethodGet,
 		Path:        "/variables",
-		Summary:     "List variables (admin directory)",
-		Description: "Lists every variable. Requires an all-scope read. Gated by variable:read.",
+		Summary:     "List variables",
+		Description: "Lists the variables whose owner is in the caller's variable read scope, the way the secrets list does: a location, system or component grant reaches the variables set on that tier at and below it, and a platform variable shows only to a read over everything. A row never names an owner the caller may not read (its tier's read scope). Gated by variable:read.",
 	}, "variable", "read"), func(ctx context.Context, _ *struct{}) (*listVariablesOutput, error) {
 		vars, err := gw.ListVariables(ctx, a.scopeFor(ctx, "variable", "read"))
 		if err != nil {
 			return nil, mapVariableErr(err)
 		}
+		kinds, ids := make([]string, len(vars)), make([]*string, len(vars))
+		for i := range vars {
+			kinds[i], ids[i] = vars[i].OwnerKind, vars[i].OwnerID
+		}
+		rel, err := a.relatedReadsFor(ctx, gw, ownerRefs(kinds, ids))
+		if err != nil {
+			return nil, err
+		}
 		out := &listVariablesOutput{}
 		out.Body.Variables = make([]variableBody, 0, len(vars))
 		for i := range vars {
-			out.Body.Variables = append(out.Body.Variables, toVariableBody(&vars[i]))
+			b := toVariableBody(&vars[i])
+			rel.keepOwner(b.OwnerKind, &b.OwnerID, &b.OwnerName)
+			out.Body.Variables = append(out.Body.Variables, b)
 		}
 		return out, nil
 	})

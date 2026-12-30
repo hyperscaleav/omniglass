@@ -3402,3 +3402,39 @@ func TestQueryCostOfReadingAComponentsCalculatedValues(t *testing.T) {
 		},
 	})
 }
+
+// Someone whose role covers one location lists its variables while every other
+// location in the fleet has its own (#4228): the scope is in the one query.
+func TestQueryCostOfListingOneLocationsVariables(t *testing.T) {
+	t.Parallel()
+	const held = 20
+	querycost.Check(t, querycost.Path{
+		Name: "list one location's variables, among a fleet's",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			hq, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq", LocationType: "building"}, all, all)
+			if err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into location (name, location_type) select 'other-' || n, l.location_type from location l, generate_series(1, $1::int) n where l.name = 'hq'`, items)
+			db.Exec(t, `insert into variable (name, value_type, owner_kind, location_id, value) select 'v-' || n, 'int', 'location', l.id, '1' from location l, generate_series(1, $1::int) n where l.name = 'hq'`, held)
+			db.Exec(t, `insert into variable (name, value_type, owner_kind, location_id, value) select 'v', 'int', 'location', l.id, '1' from location l where l.name <> 'hq'`)
+			db.Exec(t, `analyze`)
+			read := scope.Set{IDs: []string{hq.ID}}
+			return func() error {
+				got, err := gw.ListVariables(ctx, read)
+				if err != nil {
+					return err
+				}
+				if len(got) != held {
+					return fmt.Errorf("listed %d variables, want %d", len(got), held)
+				}
+				return nil
+			}
+		},
+	})
+}

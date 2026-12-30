@@ -180,26 +180,34 @@ func (p *PG) createVariableOnce(ctx context.Context, actorID string, spec Variab
 	return v, nil
 }
 
-// ListVariables returns every variable (the admin directory), ordered by the
-// label an operator reads with the unlabelled last and the name breaking ties
-// (D4, #613); the cascade projection below is ordered by NAME instead, because
-// there the name is the cascade key that groups a winner with the candidates it
-// shadows rather than a display order. Requires an
-// all-scope read: a variable is owned across three trees plus a platform tier, so
-// slice-1 lists it only for the all-scope operator; the scoped, per-component view
-// is ResolveVariables. A non-all read is ErrVariableForbidden.
+// ListVariables returns the variables whose owner the read scope reaches, the
+// way ListSecrets does (#4228): the scope is part of the query, a root reaches
+// the owners of its own tier at and below it, and a platform variable shows
+// only to a read of everything. Rows are ordered by the label an operator reads
+// with the unlabelled last and the name breaking ties (D4, #613); the cascade
+// projection below is ordered by NAME instead, because there the name is the
+// cascade key that groups a winner with the candidates it shadows rather than a
+// display order.
 func (p *PG) ListVariables(ctx context.Context, read scope.Set) ([]Variable, error) {
-	if !read.All {
-		return nil, ErrVariableForbidden
-	}
-	rows, err := p.pool.Query(ctx, `
-		select `+variableColsQualified("v")+`,
+	sel := `
+		select ` + variableColsQualified("v") + `,
 		       coalesce(c.name, sy.name, l.name, '') as owner_name
 		from variable v
 		left join component c on v.component_id = c.id
 		left join system    sy on v.system_id   = sy.id
-		left join location  l on v.location_id  = l.id
-		order by v.label nulls last, v.name`)
+		left join location  l on v.location_id  = l.id`
+	// Both arms order the same way.
+	const order = ` order by v.label nulls last, v.name`
+	var rows pgx.Rows
+	var err error
+	if read.All {
+		rows, err = p.pool.Query(ctx, sel+order)
+	} else {
+		inclusive, excluded, selfIDs := arcScopeArgs(read)
+		rows, err = p.pool.Query(ctx,
+			arcScopeCTEs(1, 2)+sel+` where `+arcScopePredicate("v", 3)+order,
+			inclusive, excluded, selfIDs)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("storage: list variables: %w", err)
 	}

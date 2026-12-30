@@ -30,7 +30,7 @@ import {
 } from "../lib/variables";
 import { systemsQuery } from "../lib/systems";
 import { componentsQuery } from "../lib/components";
-import { useMe, can, canAtPlatform, platformTierGap, platformAuthorityHint } from "../lib/auth";
+import { useMe, can, canFleet, canAtPlatform, platformTierGap, platformAuthorityHint } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { entityNameError } from "../lib/names";
 import { createFieldFocus, type FormProblem } from "../lib/form_problems";
@@ -39,8 +39,8 @@ import { confirmDelete } from "../lib/confirm";
 
 // Variables: the macro directory on the FlatList surface. A variable is a typed,
 // plaintext free value owned at one scope (platform, or a location / system /
-// component) and resolved down the cascade; this page is the admin directory
-// (create, inspect, edit, delete). A variable reaches a component by being sourced
+// component) and resolved down the cascade; this page lists them
+// (create, inspect, edit, delete), holding what the caller may read. A variable reaches a component by being sourced
 // into a field; this directory manages the cells themselves.
 
 const OWNER_KINDS: OwnerKind[] = ["platform", "location", "system", "component"];
@@ -81,7 +81,8 @@ export default function Variables() {
           ],
           filterPlaceholder: "filter variables by name, type, scope…",
           columns,
-          empty: "No variables yet.",
+          // The list holds only what the caller may read (#4228).
+          empty: canFleet(me.data, "variable", "read") ? "No variables yet." : "No variables you can see.",
           rowId: (v) => v.id,
           rowLabel: entityLabel,
           blades: { registry: { variable: variableBlade }, rootKind: "variable" },

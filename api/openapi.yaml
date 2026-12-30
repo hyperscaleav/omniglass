@@ -39331,7 +39331,7 @@ paths:
       x-omniglass-permission: user:archive
   /variables:
     get:
-      description: Lists every variable. Requires an all-scope read. Gated by variable:read.
+      description: "Lists the variables whose owner is in the caller's variable read scope, the way the secrets list does: a location, system or component grant reaches the variables set on that tier at and below it, and a platform variable shows only to a read over everything. A row never names an owner the caller may not read (its tier's read scope). Gated by variable:read."
       operationId: list-variables
       responses:
         "200":
@@ -39346,7 +39346,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: List variables (admin directory)
+      summary: List variables
       x-omniglass-permission: variable:read
     post:
       description: Sets a variable at an owner scope. The value is validated against value_type; the optional label is what an operator reads instead of the name. An owner the caller cannot read (its read on the owner's tier) answers the 422 an owner that does not exist gets, and one it can read but may not create a variable on is a 403. Gated by variable:create, plus platform:create when owner_kind is platform (the install-wide tier). platform:create counts only from a grant over the whole install.
