@@ -1,0 +1,24 @@
+title: No provider group to add without single sign-on
+description: A user group on a server with no single sign-on still shows and removes what is mapped, and offers no new provider group.
+setup:
+  - post: /user-groups
+    body: { name: field-crew, label: Field Crew }
+  - post: /user-groups/field-crew/idp-mappings
+    body: { claim_value: av-support, issuer: https://login.example.com/tenant }
+steps:
+  - goto: /user-groups
+    caption: This server has no single sign-on set up.
+  - click: 'text=Field Crew'
+    caption: Open a user group.
+  - click: { role: button, name: Edit, exact: true }
+    caption: Edit it. There is no field to add a provider group.
+  - hover: { role: button, name: More about Identity provider groups }
+    caption: The hint says why.
+    poster: true
+    hold: 1500
+  - click: '[data-testid=idp-groups] button[aria-label=Remove]'
+    caption: A group already mapped can still be removed.
+  - click: { role: button, name: Save, exact: true }
+    caption: Save.
+  - wait: { text: No identity provider group maps here. }
+    caption: The mapping is gone.
