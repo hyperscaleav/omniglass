@@ -18,7 +18,7 @@ import { describeError } from "../lib/format";
 // server's refusal shows here, where the action was taken.
 export default function PlacementPanel(props: { kind: BindingOwner; id: string; canEdit: boolean }): JSX.Element {
   const outposts = useRead(outpostsQuery, () => props.canEdit && ([] as const));
-  const { own } = useOwnerPlacement(() => props.kind, () => props.id);
+  const { own, placement } = useOwnerPlacement(() => props.kind, () => props.id);
 
   const [choice, setChoice] = createSignal("");
   const seeded = () => (own() ? (own()!.outpost ?? SERVER_PIN) : "");
@@ -55,7 +55,9 @@ export default function PlacementPanel(props: { kind: BindingOwner; id: string; 
       <Show when={props.canEdit}>
         <div class="flex flex-wrap items-center gap-2">
           <select
-            data-draft="kept"
+            // Until both reads land, what it shows changes on its own, so a
+            // touch then is no baseline to compare with (#4377).
+            data-draft={outposts.data && placement() ? undefined : "kept"}
             aria-label="Outpost"
             class="select select-bordered select-sm min-w-0 flex-1"
             ref={bindSelectValue(picked, () => outposts.data)}

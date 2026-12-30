@@ -168,6 +168,37 @@ describe("a page opened from an edit link (#4377)", () => {
     });
   }
 
+  // A pick not yet applied is a change, and picking it back is not.
+  for (const [kind, menu, value] of [
+    ["location", "Outpost", "edge-a"],
+    ["location", "Service hours", "work-hours"],
+    ["system", "Service hours", "work-hours"],
+    ["component", "Outpost", "edge-a"],
+  ] as const) {
+    it(`${kind}: a picked ${menu} still asks`, async () => {
+      const server = serve({
+        ...routes,
+        "/outposts": { outposts: [{ id: uuidFor("el-op"), name: "edge-a", label: "Edge A" }] },
+        "/schedules": { schedules: [{ id: uuidFor("el-sc"), name: "work-hours", label: "Work hours" }] },
+      });
+      window.history.pushState({}, "", "/x?edit=1");
+      render(() => (
+        <BladesContext value={createBladeController()}>
+          <SignedIn><ConfigureFace kind={kind} id={id[kind]} /></SignedIn>
+        </BladesContext>
+      ));
+      await editing();
+      await server.settle();
+      const select = (await screen.findByRole("combobox", { name: menu })) as HTMLSelectElement;
+      const was = select.value;
+      fireEvent.focusIn(select);
+      fireEvent.change(select, { target: { value } });
+      expect(anyUnsaved()).toBe(true);
+      fireEvent.change(select, { target: { value: was } });
+      expect(anyUnsaved()).toBe(false);
+    });
+  }
+
   it("component: a removed system still asks", async () => {
     const { server } = open("component");
     await editing();

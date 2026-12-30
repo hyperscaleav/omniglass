@@ -50,7 +50,9 @@ export default function ServiceHoursPanel(props: { kind: OwnerKind; id: string; 
       <Show when={props.canEdit}>
         <div class="flex flex-wrap items-center gap-2">
           <select
-            data-draft="kept"
+            // Until both reads land, what it shows changes on its own, so a
+            // touch then is no baseline to compare with (#4377).
+            data-draft={schedules.data && effective() ? undefined : "kept"}
             aria-label="Service hours"
             class="select select-bordered select-sm min-w-0 flex-1"
             ref={bindSelectValue(picked, () => schedules.data)}
