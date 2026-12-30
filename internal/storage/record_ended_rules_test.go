@@ -83,17 +83,49 @@ func (r *endedRig) unlink(value string) {
 	r.settled()
 }
 
-// settled runs every evaluation until nothing is left to do.
+// settled does what a server does over and over, until no work is written down. A look
+// at the rules that was put off is done by the next pass (SettleRecordValues). And the
+// database clock, which stands still, is moved on once the real one has passed it: a
+// column default still reads the real one, so a mark made then would never be due.
 func (r *endedRig) settled() {
 	r.t.Helper()
-	for range 3 {
+	var left string
+	var err error
+	for round := 1; round <= 50; round++ {
+		if time.Now().After(r.stopped) {
+			r.soon()
+		}
+		storage.ExportWaitRecordValues(r.gw)
+		err = r.gw.SettleRecordValues(r.ctx) // one put off stays written down
 		r.looks()
 		if r.one {
 			r.must(r.gw.ExportEvaluateSystemRules(r.ctx, r.ids["room"], time.Now()))
-			continue
+		} else {
+			r.ticks()
 		}
-		r.ticks()
+		if left = r.left(); left == "" && err == nil && round >= 3 {
+			return
+		}
 	}
+	r.t.Fatalf("work is still left after 50 rounds: %s (%v)", left, err)
+}
+
+// left is the work written down that is due by now, on either clock, "" for none.
+func (r *endedRig) left() string {
+	r.t.Helper()
+	storage.ExportWaitRecordValues(r.gw)
+	now := r.stopped
+	if real := time.Now(); real.After(now) {
+		now = real
+	}
+	var left string
+	r.must(r.conn.QueryRow(r.ctx, `select coalesce(string_agg(n || ' ' || of, ', '), '') from (
+			select 'looks' as of, count(*) as n from record_value_move
+			union all select 'component calc rules', count(*) from component_calc_rule_pending where marked_at <= $1
+			union all select 'system calc rules', count(*) from system_calc_rule_pending where marked_at <= $1
+			union all select 'component event rules', count(*) from component_event_due where marked_at <= $1
+			union all select 'system event rules', count(*) from system_event_rule_due where marked_at <= $1 and not $2) x where n > 0`, now, r.one).Scan(&left))
+	return left
 }
 
 // alarms is how many alarms are open, whatever they are on.
@@ -401,6 +433,62 @@ func TestAnAlarmEndsWithTheServiceBehindItsValue(t *testing.T) {
 			r.must(r.gw.DeleteComponent(r.ctx, "", "cloud", all, all, storage.Edits{Components: all, Systems: all}))
 			r.settled()
 			r.wantEnded("service deleted")
+		})
+	}
+}
+
+// The database clock stands still while a test runs. On a slow host the real one
+// passes it, and work marked by the real one is then not due yet.
+func TestSettledKeepsUpWithTheRealClock(t *testing.T) {
+	t.Parallel()
+	r := newEndedRig(t)
+	r.calcAlarm(endedCases[0])
+	r.link(false, troubled("a"))
+	r.wantAlarm("linked", true)
+	time.Sleep(time.Until(r.at) + 10*time.Millisecond)
+	r.must(r.gw.DeleteComponent(r.ctx, "", "cloud", all, all, storage.Edits{Components: all, Systems: all}))
+	r.settled()
+	r.wantEnded("service deleted, the real clock ahead")
+}
+
+// Rules look again only once the evaluations in flight are done. When one takes too
+// long the look is put off, and the next pass does it: as the service goes, and
+// as the calculated value that stood on it ends.
+func TestALookPutOffByASlowEvaluationIsDoneByTheNextPass(t *testing.T) {
+	t.Parallel()
+	for _, late := range []string{"the service's own", "the calculated value's"} {
+		t.Run(late, func(t *testing.T) {
+			t.Parallel()
+			r := newEndedRig(t)
+			r.calcAlarm(endedCases[0])
+			r.link(false, troubled("a"))
+			r.wantAlarm("linked", true)
+			deleted := func() {
+				r.must(r.gw.DeleteComponent(r.ctx, "", "cloud", all, all, storage.Edits{Components: all, Systems: all}))
+				storage.ExportWaitRecordValues(r.gw)
+			}
+			if late == "the calculated value's" {
+				deleted()
+				deleted = func() {
+					_, err := r.gw.CalcTick(r.ctx)
+					r.must(err)
+					storage.ExportWaitRecordValues(r.gw)
+				}
+			}
+			tx, err := r.conn.Begin(r.ctx)
+			r.must(err)
+			// What an evaluation holds from its first statement on.
+			_, err = tx.Exec(r.ctx, `select 1 from component_event_rule for share`)
+			r.must(err)
+			storage.ExportEvaluationWait(r.gw, 50*time.Millisecond)
+			deleted()
+			r.must(tx.Commit(r.ctx))
+			storage.ExportEvaluationWait(r.gw, 0)
+			if n := r.count(`select count(*) from record_value_move where lane = 'rules'`); n != 1 || r.alarms() != 1 {
+				t.Fatalf("%d looks are put off and %d alarms open, want one of each: the test proves nothing", n, r.alarms())
+			}
+			r.settled()
+			r.wantEnded("the evaluation is over")
 		})
 	}
 }
