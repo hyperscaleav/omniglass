@@ -28,14 +28,21 @@ const (
 )
 
 // overrideShapes is which sides an owner overrides, or a request carries.
-var overrideShapes = []struct {
-	name        string
-	fire, clear bool
-}{{"nothing", false, false}, {"fire", true, false}, {"clear", false, true}, {"both", true, true}}
+var overrideShapes = []shape{{name: "nothing"}, {name: "fire", fire: true}, {name: "clear", clear: true},
+	{name: "both", fire: true, clear: true}}
+
+type shape struct {
+	name                 string
+	fire, clear, negates bool
+}
 
 func exprBody(format string, n int) map[string]any {
 	return map[string]any{"expr": fmt.Sprintf(format, n)}
 }
+
+// requestShapes is what a request carries: each override shape, and a clear set
+// back to the opposite of the fire criteria (clear_negates).
+var requestShapes = append(overrideShapes[:len(overrideShapes):len(overrideShapes)], shape{name: "a negated clear", negates: true})
 
 // steps renders what a rule did over the readings as "fire@0 clear@3": the
 // reading at which it went in or out of force.
@@ -65,7 +72,7 @@ func TestAPreviewKeepsAComponentsOverride(t *testing.T) {
 	n := 0
 	for _, level := range []string{"component", "product"} {
 		for _, over := range overrideShapes {
-			for _, sent := range overrideShapes {
+			for _, sent := range requestShapes {
 				n++
 				comp, rule := fmt.Sprintf("c-%d", n), fmt.Sprintf("r-%d", n)
 				t.Run(level+" overrides "+over.name+", request carries "+sent.name, func(t *testing.T) {
@@ -122,6 +129,9 @@ func TestAPreviewKeepsAComponentsOverride(t *testing.T) {
 					}
 					if sent.clear {
 						change["clear_criteria"] = exprBody(value, draftClear)
+					}
+					if sent.negates {
+						change["clear_negates"] = true
 					}
 					preview := func(point map[string]any) string {
 						t.Helper()
@@ -184,7 +194,7 @@ func TestAPreviewKeepsASystemsOverride(t *testing.T) {
 	n := 0
 	for _, level := range []string{"system", "standard"} {
 		for _, over := range overrideShapes {
-			for _, sent := range overrideShapes {
+			for _, sent := range requestShapes {
 				n++
 				std, room, comp, rule := fmt.Sprintf("std-%d", n), fmt.Sprintf("room-%d", n), fmt.Sprintf("p-%d", n), fmt.Sprintf("r-%d", n)
 				t.Run(level+" overrides "+over.name+", request carries "+sent.name, func(t *testing.T) {
@@ -231,6 +241,9 @@ func TestAPreviewKeepsASystemsOverride(t *testing.T) {
 					}
 					if sent.clear {
 						change["clear_criteria"] = exprBody(value, draftClear)
+					}
+					if sent.negates {
+						change["clear_negates"] = true
 					}
 					// A system preview reads the values as they are now, so it is
 					// asked once per reading.
