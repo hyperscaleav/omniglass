@@ -127,7 +127,6 @@ function world(w: World = {}): Table {
     "/command-types": { command_types: [] },
     "/event-rules": { event_rules: [] },
     "/calc-rules": { calc_rules: [] },
-    "/dependency-proposals": { proposals: [] },
     "/components/{name}:listTags": { tags: [] },
     "/components/{name}:previewDelete": { components_losing_history: 0, systems_losing_history: 0 },
     "/components/{name}/effective-tags": { tags: [] },
@@ -1046,9 +1045,12 @@ describe("the Relationships tab (#4036)", () => {
     id: uuidFor("cd-cord"), type: "connection", kind: "power-cord", by: "hand", upstream_kind: "component", upstream: "pdu-1", upstream_id: uuidFor("cd-pdu"), upstream_verb: "powers", upstream_instance: "", upstream_port: "3",
     downstream_kind: "component", downstream: "videobar-1", downstream_id: CID, downstream_verb: "powered by", carries: [{ protocol: "ac_power", direction: "forward", provider: "from" }], comes_through: [], presence: "live", created_at: iso(3600),
   };
-  const proposed = { id: uuidFor("cd-prop"), component: "videobar-1", component_id: CID, upstream: "switch-1", upstream_id: uuidFor("cd-sw"), kind: "network-link", upstream_port: "ge1", evidence: [], state: "open", proposed_at: iso(60) };
+  const proposed = {
+    id: "proposed_connection~1~x",
+    kind: "proposed_connection", subject: { kind: "port", name: "ge1" }, upstream: { kind: "component", id: uuidFor("cd-sw"), name: "switch-1" }, choices: [{ kind: "component", id: CID, name: "videobar-1" }],
+    found: 1, can_approve: true, permissions: [], missing: [], locations: [], proposed_at: iso(60), connection: { kind: "network-link", upstream_port: "ge1", evidence: [], ends: [], also_proposed: [] } };
   const TAB = `/web/components/${CID}?tab=relationships`;
-  const LISTS = [`/components/${CID}/relationships`, `/components/${CID}/dependencies`, "/dependency-proposals"];
+  const LISTS = [`/components/${CID}/relationships`, `/components/${CID}/dependencies`];
   const lost = { ...heard, value: "dev-lost" };
   // A platform: it manages a system and two components, and a PDU powers it. One of
   // its records is pending, and another matches nothing. The API's list has both.
@@ -1077,7 +1079,7 @@ describe("the Relationships tab (#4036)", () => {
     await mountPage(undefined, platform);
     for (const id of ["relationship-tree", "relationships", "leaf-rules"]) expect(screen.queryByTestId(id)).toBeNull();
     cleanup();
-    await mountPage(TAB, { ...platform, over: { ...platform.over, "/dependency-proposals": { proposals: [proposed] } } });
+    await mountPage(TAB, { ...platform, over: { ...platform.over, "/approvals": { approvals: [pending, proposed] } } });
     await waitFor(() => expect(states()).toEqual(["pending", "pending", "unmatched", "linked", "linked", "linked", "linked"]));
     expect(screen.getAllByTestId("relationship-tree")).toHaveLength(1);
     expect(railTab("Relationships (2)")).toBeTruthy();
@@ -1116,7 +1118,7 @@ describe("the Relationships tab (#4036)", () => {
   it("reads its lists when it opens, and only what is pending with the page, for the count on the tab", async () => {
     const { server } = await mountPage();
     const asked = () => server.calls.map((c) => c.path).filter((p) => [...LISTS, "/approvals"].includes(p));
-    expect(asked().sort()).toEqual(["/approvals", "/dependency-proposals"]);
+    expect(asked().sort()).toEqual(["/approvals"]);
     expect(server.callsTo("GET", "/approvals")[0]!.query).toBe(`?component=${CID}`);
     fireEvent.click(railTab("Relationships"));
     await server.settle();

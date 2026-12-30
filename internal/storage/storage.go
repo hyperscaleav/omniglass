@@ -1371,15 +1371,9 @@ type Gateway interface {
 	// connection (#3752, boot seed).
 	SeedConnectionCatalog(ctx context.Context, media []connection.Medium, protocols []connection.Protocol, kinds []connection.Kind) error
 	DeleteComponentDependency(ctx context.Context, actorID, component, kind, upstream string, read, update scope.Set) error
-	// Dependency proposals (#2875, ADR-2875): connections a discovery source
-	// found evidence for, listed within the caller's component read on both ends,
-	// accepted with the rights making the connection takes and dismissed at
-	// component:update on the dependent.
-	ListDependencyProposals(ctx context.Context, f DependencyProposalFilter, read scope.Set) ([]DependencyProposal, error)
-	AcceptDependencyProposal(ctx context.Context, actorID, id string, sc RelationshipScopes) (*DependencyProposal, *Relationship, error)
-	DismissDependencyProposal(ctx context.Context, actorID, id string, read, update scope.Set) (*DependencyProposal, error)
-	// DiscoverSwitchPorts is the server's discovery pass: every switch's
-	// tables reconciled into its open proposals.
+	// DiscoverSwitchPorts is the server's discovery pass (#2875, ADR-2875): every
+	// switch's tables reconciled into the connections it proposes, which are
+	// decided in Approvals (#4167).
 	DiscoverSwitchPorts(ctx context.Context, now time.Time) (DependencyDiscovery, error)
 
 	// The slot tier: a system's slots resolve from its standard (inherited) and its

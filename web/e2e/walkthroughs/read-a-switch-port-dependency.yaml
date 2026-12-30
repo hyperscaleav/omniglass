@@ -3,7 +3,7 @@
 # wiring rule, so the headquarters conference room's network switch already
 # lists what is plugged into each port. Discovery proposes only a neighbor that
 # is not recorded yet, so a lab with every wired port declared has nothing to
-# accept; the proposal flow is covered by the storage and discovery tests.
+# approve; the proposal flow is covered by the storage and discovery tests.
 title: Read what is plugged into a switch port
 description: Open a network switch and read, port by port, the components that hang off it.
 # The links are seeded with the fleet, so the page needs no wait beyond its load.

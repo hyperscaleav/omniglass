@@ -24,7 +24,7 @@ import { Plus, RefreshCw, Trash, resolveIcon } from "./icons";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { describeError, listOf } from "../lib/format";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
-import { APPROVALS_PREFIX, approvalsOnQuery, choiceOf, decideApprovals, mayApprove, missingOnService, type ApprovalResult } from "../lib/approvals";
+import { APPROVALS_PREFIX, approvalsOnQuery, choiceOf, decideApprovals, mayApprove, missingOnService } from "../lib/approvals";
 import { createDecisions } from "../lib/decisions";
 import { endingWords, joinedSentence } from "../lib/joined";
 import type { RelationshipFilter } from "../lib/relationship_filter";
@@ -43,7 +43,7 @@ import { wherePath } from "../lib/system_name";
 import { createOpenPanel } from "../lib/open_panel";
 import type { DetailHost } from "../lib/tabstate";
 import { confirmAction } from "../lib/confirm";
-import { dependenciesQuery, acceptProposal, dismissProposal, distantHolders, isHeldBy, portDown, proposalsQuery, refusalWords as dependencyRefusal, removeDependency, upstreamHolds, type Dependency } from "../lib/dependencies";
+import { dependenciesQuery, distantHolders, isHeldBy, portDown, refusalWords as dependencyRefusal, removeDependency, upstreamHolds, type Dependency } from "../lib/dependencies";
 import {
   carriesData,
   dataEnd,
@@ -122,13 +122,12 @@ export default function RelationshipsPanel(props: {
   // What is pending, which the page reads too, for the count on the tab. While this tab is
   // open it is this one that polls.
   const approvalsQ = useRead(approvalsOnQuery, () => props.canDecide && ([props.kind, props.id] as const), { refetchInterval: LEAF_POLL_MS });
-  const proposalsQ = useRead(proposalsQuery, () => isComponent() && ([props.id] as const), { refetchInterval: LEAF_POLL_MS });
   const undecided = () => (props.canDecide && approvalsQ.isPending ? undefined : (approvalsQ.data ?? []));
   const loose = createLooseRecords(() => (seesUnmatched() ? unmatchedQ.data && (unmatchedQ.data.records ?? []) : []), undecided);
   createEffect(() => (relsQ.data?.relationships ?? []).length + (unmatchedQ.data?.records ?? []).length > 0, (v) => { setLive(v); });
   // Nothing is drawn until every read has answered, so no row moves another.
   const reading = () =>
-    relsQ.isPending || (isComponent() && (depsQ.isPending || proposalsQ.isPending)) || (props.canDecide && approvalsQ.isPending) || (seesUnmatched() && unmatchedQ.isPending);
+    relsQ.isPending || (isComponent() && depsQ.isPending) || (props.canDecide && approvalsQ.isPending) || (seesUnmatched() && unmatchedQ.isPending);
   const rels = createMemo(() => (relsQ.data?.relationships ?? []).map((r) => panelRow(r, props.kind, props.id)));
 
   // The rows by what they are read from, so a poll of one works out only its own. The
@@ -138,9 +137,8 @@ export default function RelationshipsPanel(props: {
   const of = () => ({ kind: props.kind, id: props.id });
   const dependencies = createMemo(() => depsQ.data, same);
   const approvals = createMemo(() => approvalsQ.data, same);
-  const proposals = createMemo(() => proposalsQ.data, same);
   const linked = createMemo(() => gridRows({ ...of(), relationships: relsQ.data?.relationships, dependencies: dependencies() }));
-  const pending = createMemo(() => gridRows({ ...of(), approvals: approvals(), proposals: proposals() }));
+  const pending = createMemo(() => gridRows({ ...of(), approvals: approvals() }));
   const unmatched = createMemo(() => gridRows({ ...of(), unmatched: loose() }));
   const any = () => linked().length + pending().length + unmatched().length > 0;
   // The lists that name and place the other ends, and the view that has their health,
@@ -164,9 +162,9 @@ export default function RelationshipsPanel(props: {
   };
   const addressOf = (row: PanelRow) => whereChain(row.other).join(" ") || undefined;
 
-  // A relationship names the other end by its label; a host link or a proposal only by its name.
+  // A relationship names the other end by its label; a host link only by its name.
   const componentLabel = (id: string, name: string) => entityLabel(componentById().get(id) ?? { name });
-  const named = (r: GridRow) => (!r.other ? "" : r.edge || r.proposal ? componentLabel(r.other.id, r.other.name) : entityLabel(r.other));
+  const named = (r: GridRow) => (!r.other ? "" : r.edge ? componentLabel(r.other.id, r.other.name) : entityLabel(r.other));
   // The health of each thing, from the one read of the fleet: a system's own, or a dot's.
   // A component in no system there, such as a platform, has none in it, so those shown
   // here are asked for by name, all at once. One the reader may not read is in neither.
@@ -255,7 +253,7 @@ export default function RelationshipsPanel(props: {
   const [busy, setBusy] = createSignal(false);
 
   const refresh = () =>
-    revalidated([subjectRelationshipsQuery.keyFor(props.kind, props.id), unmatchedRecordsQuery.keyFor(props.id), APPROVALS_PREFIX, dependenciesQuery.keyFor(props.id), proposalsQuery.keyFor(props.id)]);
+    revalidated([subjectRelationshipsQuery.keyFor(props.kind, props.id), unmatchedRecordsQuery.keyFor(props.id), APPROVALS_PREFIX, dependenciesQuery.keyFor(props.id)]);
 
   async function endRow(row: PanelRow) {
     const upstream = entityLabel({ label: row.rel.upstream_label, name: row.rel.upstream });
@@ -392,30 +390,15 @@ export default function RelationshipsPanel(props: {
   const chips = createMemo(() => [...props.filter.chips(), ...(draft() ? [draft()!] : [])]);
   const view = createMemo(() => rows().filter(buildPredicate(FILTER_KEYS, chips())));
 
-  // Picking what is pending, among the rows the chips leave, and deciding it. A connection that
-  // discovery proposes is decided one at a time, by calls of its own.
-  const decidable = (r: ShownRow) => (r.approval ? r.approval.can_approve && (!r.choice || mayApprove(r.approval, r.choice)) : !!r.proposal && props.canDecide);
-  const itemId = (r: ShownRow) => r.approval?.id ?? r.proposal?.id ?? "";
+  // Picking what is pending, among the rows the chips leave, and deciding it.
+  const decidable = (r: ShownRow) => !!r.approval?.can_approve && (!r.choice || mayApprove(r.approval, r.choice));
   const d = createDecisions<ShownRow>({
     items: () => view().filter((r) => r.state === "pending"),
-    id: itemId,
+    id: (r) => r.approval!.id,
     mayPick: decidable,
-    mayApprove: (r, chosen) => (r.approval ? mayApprove(r.approval, r.choice ?? chosen) : true),
-    choiceOf: (r, chosen) => (r.approval ? choiceOf(r.approval, r.choice ?? chosen) : undefined),
-    send: async (which, batch) => {
-      const proposed = new Set((proposalsQ.data ?? []).map((p) => p.id));
-      const matches = batch.filter((x) => !proposed.has(x.id));
-      const out: ApprovalResult[] = matches.length > 0 ? await decideApprovals(which, matches) : [];
-      for (const x of batch.filter((b) => proposed.has(b.id))) {
-        try {
-          await (which === "approve" ? acceptProposal(x.id) : dismissProposal(x.id));
-          out.push({ id: x.id, outcome: which === "approve" ? "approved" : "rejected" });
-        } catch (e) {
-          out.push({ id: x.id, outcome: "refused", reason: dependencyRefusal(e) });
-        }
-      }
-      return out;
-    },
+    mayApprove: (r, chosen) => mayApprove(r.approval!, r.choice ?? chosen),
+    choiceOf: (r, chosen) => choiceOf(r.approval!, r.choice ?? chosen),
+    send: decideApprovals,
     decided: refresh,
   });
   // What the reader is missing on this component is said once, and not on each row.
@@ -459,7 +442,6 @@ export default function RelationshipsPanel(props: {
   const failures = () => [
     ...(relsQ.error ? [{ what: "relationships", error: relsQ.error, retry: () => void refresh() }] : []),
     ...(approvalsQ.error ? [{ what: "pending links", error: approvalsQ.error, retry: () => void refresh() }] : []),
-    ...(proposalsQ.error ? [{ what: "proposed connections", error: proposalsQ.error, retry: () => void refresh() }] : []),
     ...(unmatchedQ.error ? [{ what: "unmatched records", error: unmatchedQ.error, retry: () => void refresh() }] : []),
     ...(depsQ.error ? [{ what: "host", error: depsQ.error, retry: () => void revalidated(dependenciesQuery.keyFor(props.id)) }] : []),
   ];
