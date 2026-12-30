@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { draftMember, memberChips, noMemberDraft, planMembershipChanges, shownPrimary, type Member, type MemberClick, type MemberDraft } from "./members";
+import { draftMember, memberOutcome, noMemberDraft, planMembershipChanges, type Member, type MemberClick, type MemberDraft } from "./members";
 
 // Every order of taking a system off, putting it back, making it primary and
 // taking an add back (#4397): what the form shows is what Save sends. These are
@@ -10,8 +10,8 @@ const members = STORED.map((s, i) => ({ system_id: s, system: s, primary: i === 
 const clicks: MemberClick[] = ["a", "b", "e"].flatMap((system) => (["remove", "unadd", "add", "primary"] as const).map((click) => ({ click, system })));
 
 const shown = (d: MemberDraft) => {
-  const chips = memberChips(STORED, d.removed, d.added);
-  return { ids: chips.map((c) => c.id), chips, primary: shownPrimary(chips, d.primary, "a") };
+  const { chips, primary } = memberOutcome(members, d);
+  return { ids: chips.map((c) => c.id), chips, primary };
 };
 
 // The controls on the screen: X on a chip, Also serves for what has none, and
@@ -31,9 +31,17 @@ function saved(d: MemberDraft) {
   let primary = "a";
   const steps = planMembershipChanges(members, d.primary, d.removed, d.added);
   for (const s of steps) {
-    if (s.op === "add") held.push(s.system);
+    // The server: a first membership takes the role, a sole survivor gets it.
+    if (s.op === "add") {
+      if (!held.length) primary = s.system;
+      held.push(s.system);
+    }
     if (s.op === "setPrimary") primary = s.system;
-    if (s.op === "remove") held = held.filter((h) => h !== s.system);
+    if (s.op === "remove") {
+      held = held.filter((h) => h !== s.system);
+      if (primary === s.system) primary = held.length === 1 ? held[0] : "";
+      else if (!primary && held.length === 1) primary = held[0];
+    }
   }
   return { held, primary, steps };
 }
@@ -43,7 +51,7 @@ function check(d: MemberDraft, path: string) {
   expect(new Set(s.ids).size, `${path}: a system shows twice`).toBe(s.ids.length);
   const got = saved(d);
   expect([...got.held].sort(), `${path}: Save stores what shows`).toEqual([...s.ids].sort());
-  if (s.primary) expect(got.primary, `${path}: Save stores the primary that shows`).toBe(s.primary);
+  expect(got.primary, `${path}: Save stores the primary that shows`).toBe(s.primary);
   if (s.primary === "a" && [...s.ids].sort().join() === "a,b") expect(got.steps, `${path}: nothing changed, nothing sent`).toEqual([]);
 }
 
@@ -61,7 +69,9 @@ describe("what a component's systems field shows is what Save sends (#4397)", ()
         const next = draftMember(d, c, new Set(STORED));
         let kept = new Set(lost);
         if (c.click === "primary") kept = new Set();
-        if (c.click === "remove" && shown(d).primary === c.system) kept.add(c.system);
+        // It had the role: chosen, or stored. One the server would only hand it
+        // by default is not kept for it.
+        if (c.click === "remove" && shown(d).primary === c.system && (d.primary === c.system || c.system === "a")) kept.add(c.system);
         if (c.click === "add" && kept.has(c.system)) {
           expect(shown(next).primary, `${step}: put back, it is primary again`).toBe(c.system);
           // It holds the role now: a system that only had it by default does
@@ -74,4 +84,25 @@ describe("what a component's systems field shows is what Save sends (#4397)", ()
     walk(noMemberDraft(), "", new Set(), 0);
     expect(paths).toBeGreaterThan(1000);
   });
+
+  // The cases a single click table does not reach: what is stored is the
+  // start, and the draft outlived it.
+  const m = (system: string, primary = false) => ({ system_id: system, system, primary }) as Member;
+  const draft = (primary?: string, removed: string[] = [], added: string[] = []): MemberDraft => ({ primary, removed: new Set(removed), added: new Set(added) });
+  const cases: [string, Member[], MemberDraft, string[], string, string[]][] = [
+    ["a choice of a system someone else took away is gone", [m("a", true)], draft("b"), ["a"], "a", ["b"]],
+    ["a removal of one already gone is nothing", [m("a", true)], draft(undefined, ["b"]), ["a"], "a", []],
+    ["in no system, the first added takes the role", [], draft(undefined, [], ["a", "b"]), ["a", "b"], "a", []],
+    ["the one added after the primary is taken off", [m("a", true)], draft(undefined, ["a"], ["b"]), ["b"], "b", []],
+    ["two left with none chosen show none", [m("a", true), m("b"), m("c")], draft(undefined, ["a"]), ["b", "c"], "", []],
+    ["one left takes it", [m("a", true), m("b")], draft(undefined, ["a"]), ["b"], "b", []],
+    ["a chosen one that is being added stays", [m("a", true)], draft("b", [], ["b"]), ["a", "b"], "b", []],
+  ];
+  it.each(cases)("%s", (_, current, d, chips, primary, gone) => {
+    const out = memberOutcome(current, d);
+    expect(out.chips.map((c) => c.id)).toEqual(chips);
+    expect(out.primary).toBe(primary);
+    expect(out.gone.map((g) => g.system)).toEqual(gone);
+  });
+
 });

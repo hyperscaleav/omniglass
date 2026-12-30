@@ -130,6 +130,44 @@ describe("a page opened from an edit link (#4377)", () => {
     });
   }
 
+  // These two lists fill menus in panels beside the form. Tabbing onto the menu
+  // before they answer, then changing nothing, is no change.
+  for (const [kind, list, menu] of [
+    ["location", "/outposts", "Outpost"],
+    ["location", "/schedules", "Service hours"],
+    ["system", "/schedules", "Service hours"],
+  ] as const) {
+    it(`${kind}: ${menu} passed over while its list loads asks nothing`, async () => {
+      // Each already has one assigned here, so its menu takes a value once the
+      // list fills it.
+      const mine = { owner_kind: kind, owner_id: id[kind], owner_name: "it", winner: true };
+      const assigned = {
+        ...routes,
+        "/locations/{name}/effective-placement": { placement: { source: "assigned", outpost: "edge-a", from: { kind: "location", id: room, name: "room" } }, candidates: [{ ...mine, outpost: "edge-a" }] },
+        [`/${kind}s/{name}/effective-service-hours`]: { schedule: { id: uuidFor("el-sc"), name: "work-hours", label: "Work hours" }, source: { kind }, assigned_here: true, candidates: [{ ...mine, schedule: { id: uuidFor("el-sc"), name: "work-hours", label: "Work hours" } }] },
+      };
+      const answers: Table = {
+        "/outposts": { outposts: [{ id: uuidFor("el-op"), name: "edge-a", label: "Edge A" }] },
+        "/schedules": { schedules: [{ id: uuidFor("el-sc"), name: "work-hours", label: "Work hours" }] },
+      };
+      let release = () => {};
+      const gate = new Promise<void>((r) => (release = r));
+      const server = serve({ ...assigned, ...answers, [list]: async () => (await gate, answers[list]) });
+      window.history.pushState({}, "", "/x?edit=1");
+      render(() => (
+        <BladesContext value={createBladeController()}>
+          <SignedIn><ConfigureFace kind={kind} id={id[kind]} /></SignedIn>
+        </BladesContext>
+      ));
+      await editing();
+      const select = await screen.findByRole("combobox", { name: menu });
+      fireEvent.focusIn(select);
+      release();
+      await server.settle();
+      expect(anyUnsaved()).toBe(false);
+    });
+  }
+
   it("component: a removed system still asks", async () => {
     const { server } = open("component");
     await editing();

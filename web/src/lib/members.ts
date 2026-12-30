@@ -163,23 +163,38 @@ export function draftMember(d: MemberDraft, { click, system }: MemberClick, stor
   };
 }
 
-// The chips the field shows: the stored systems not taken out, then the added
-// ones that are not stored.
-export function memberChips(stored: string[], removed: ReadonlySet<string>, added: ReadonlySet<string>): { id: string; staged: boolean }[] {
-  return [
-    ...stored.filter((id) => !removed.has(id)).map((id) => ({ id, staged: false })),
-    ...[...added].filter((id) => !stored.includes(id)).map((id) => ({ id, staged: true })),
-  ];
+// memberOutcome is what Save will leave: the chips the field draws and the calls
+// Save makes come from here, so the two cannot disagree (#4397). The calls are
+// played over the memberships with the server's rules for the primary: a
+// component's first membership takes it, and a removal that leaves exactly one
+// hands it to that one. A chosen primary whose system the component is neither
+// in nor being added to is gone: it is not sent, and `gone` names it.
+export function memberOutcome(current: Member[], d: MemberDraft) {
+  // A system the reader may not open has no id; it still counts.
+  const key = (m: Member) => m.system_id ?? `closed:${m.system}`;
+  const stored = current.map(key);
+  const chosen = d.primary;
+  const gone: Dropped[] = chosen && !stored.includes(chosen) && !d.added.has(chosen) ? [{ change: "primary", system: chosen }] : [];
+  const draft: MemberDraft = gone.length ? { ...d, primary: undefined } : d;
+  let held = [...stored];
+  let primary: string | undefined = current.filter((m) => m.primary).map(key)[0];
+  for (const s of planMembershipChanges(current, draft.primary, draft.removed, draft.added)) {
+    if (s.op === "add") {
+      if (!held.length) primary = s.system;
+      if (!held.includes(s.system)) held.push(s.system);
+    } else if (s.op === "setPrimary") primary = s.system;
+    else if (s.op === "remove") {
+      held = held.filter((h) => h !== s.system);
+      if (primary === s.system) primary = undefined;
+      if (primary === undefined && held.length === 1) primary = held[0];
+    }
+  }
+  const ids = new Set(current.flatMap((m) => m.system_id ?? []));
+  const chips = held.filter((h) => !h.startsWith("closed:")).map((id) => ({ id, staged: !ids.has(id) }));
+  return { draft, chips, primary: primary ?? "", gone };
 }
 
-// The chip that reads "primary": the one chosen, else the stored primary, and
-// none once it has been taken off.
-export function shownPrimary(chips: { id: string }[], chosen: string | undefined, stored: string): string {
-  const want = chosen ?? stored;
-  return chips.some((c) => c.id === want) ? want : "";
-}
-
-// A waiting change a move could not keep.
+// A change that could not be kept.
 export type Dropped = { change: "primary" | "removal"; system: string };
 
 // draftAfterMove is what is left of the draft once a move has put the component

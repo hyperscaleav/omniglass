@@ -50,6 +50,7 @@ export default function ServiceHoursPanel(props: { kind: OwnerKind; id: string; 
       <Show when={props.canEdit}>
         <div class="flex flex-wrap items-center gap-2">
           <select
+            data-draft="kept"
             aria-label="Service hours"
             class="select select-bordered select-sm min-w-0 flex-1"
             ref={bindSelectValue(picked, () => schedules.data)}

@@ -198,7 +198,9 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   system and keeps the others (a shared component is in several), without touching the primary.
   **Primary system** chooses which of the component's systems is its default, and lists only systems it
   is in. A system you remove and add back before **Save** is left as it was, and if it was the
-  primary it still is. Moving the component from one system to another is not here: it is **Move to...** under
+  primary it still is. The chip marked primary is the one that will hold that role after **Save**, so the
+  first system added to a component in none is marked at once. If someone else takes the component out
+  of a system you had chosen as primary, the choice is dropped and the page says so. Moving the component from one system to another is not here: it is **Move to...** under
   Placement, below. **Save** applies the memberships with the rest of the edit; if the server refuses
   one (a system outside your `system:update` scope, or a slot the component still fills there), the
   reason shows at the top of the Configure body, under the tab rail, and the form stays in edit. Without `system:update` the
@@ -354,7 +356,8 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
     or one of its own children) is refused.
   System changes you have not saved yet are still waiting after a move. A move to another system can
   contradict one: you were removing that system, or had chosen another as primary. That change is
-  dropped, and a line under **Move to...** names it (**Dropped by the move: removing Lab AV.**).
+  dropped, and a line under **Move to...** names it (**Dropped by the move: removing Lab AV.**). The
+  line stays through further moves, until you make that change again.
   The server's refusal (a cycle, a destination outside your scope, rights you don't hold, a full slot, a taken name at the
   destination) shows under the picker and leaves the panel open to try another destination. A move
   can rename an entity the platform named, since its name is unique within its placement; the page

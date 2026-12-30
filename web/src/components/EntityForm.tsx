@@ -27,7 +27,7 @@ import { entityLabel } from "../lib/entities";
 import { listSystems, systemsQuery, updateSystem, renameSystem, checkSystemRename, type NameCheck } from "../lib/systems";
 import { fleetViewQuery } from "../lib/fleet";
 import { SYSTEM_SLOTS_PREFIX } from "../lib/system_slots";
-import { MEMBERSHIP_KEYS, applyMembershipSteps, bindableSystemNodes, componentSystems, componentSystemsQuery, planMembershipChanges, draftMember, draftAfterMove, type Dropped, type MemberClick, type MemberDraft, type MembershipStep } from "../lib/members";
+import { MEMBERSHIP_KEYS, applyMembershipSteps, bindableSystemNodes, componentSystems, componentSystemsQuery, memberOutcome, planMembershipChanges, draftMember, draftAfterMove, type Dropped, type MemberClick, type MemberDraft, type MembershipStep } from "../lib/members";
 import { listLocations, locationsQuery, updateLocation, moveLocation, renameLocation, checkLocationRename } from "../lib/locations";
 import { listComponents, componentsQuery, updateComponent, renameComponent, resetComponentName, checkComponentRename } from "../lib/components";
 import { standardsQuery } from "../lib/standards";
@@ -280,10 +280,28 @@ export default function EntityForm(props: {
     const name = hit ? entityLabel(hit) : d.system;
     return `Dropped by the move: ${d.change === "removal" ? `removing ${name}` : `making ${name} primary`}.`;
   };
+  // A move's notes, less any whose change has been made again since.
+  const notes = createMemo(() =>
+    dropped().filter((d) =>
+      d.change === "primary" ? primaryDraft() !== d.system : !removedMembers().has(d.system) && memberList().some((m) => m.system_id === d.system),
+    ),
+  );
+  // A later move adds to what an earlier one dropped; it does not replace it.
+  const addDropped = (more: Dropped[]) =>
+    setDropped((had) => [...had.filter((d) => !more.some((m) => m.change === d.change && m.system === d.system)), ...more]);
+  // A choice about a system the component is no longer in (#4397).
+  const gone = createMemo(() => (memberships.data ? memberOutcome(memberList(), memberDraft()).gone : []));
+  const goneWords = (d: Dropped) => {
+    const hit = (systems.data ?? []).find((s) => s.id === d.system);
+    return `Dropped: making ${hit ? entityLabel(hit) : d.system} primary. The component is no longer in it.`;
+  };
   // What the server has taken of a staged membership change is unstaged.
   const forget = (s: MembershipStep) => {
     const without = (set: ReadonlySet<string>) => new Set([...set].filter((id) => id !== s.system));
-    if (s.op === "add") setAddedMembers(without);
+    // An add the chosen primary waits on stays until a read shows it stored.
+    if (s.op === "add") {
+      if (primaryDraft() !== s.system || memberList().some((m) => m.system_id === s.system)) setAddedMembers(without);
+    }
     else if (s.op === "remove") {
       setRemovedMembers(without);
       if (primaryDraft() === "") setPrimaryDraft(undefined);
@@ -378,7 +396,8 @@ export default function EntityForm(props: {
       let held = memberList();
       let added = addedMembers();
       let removed = removedMembers();
-      let primary = primaryDraft();
+      // A choice the form has already dropped is not sent.
+      let primary: string | undefined = memberOutcome(memberList(), memberDraft()).draft.primary;
       // What got no answer is read again before anything is compared with it; a
       // read that fails stops the Save.
       const settle = async () => {
@@ -668,7 +687,7 @@ export default function EntityForm(props: {
                       unsure.amend((m) => (("list" in m && done.has(m.item.id)) || ("field" in m && m.field === "primary") ? undefined : m));
                       const next = draftAfterMove(memberDraft(), moved);
                       putDraft(next.draft);
-                      setDropped(next.dropped);
+                      addDropped(next.dropped);
                     }
                     await refresh();
                   }}
@@ -693,12 +712,12 @@ export default function EntityForm(props: {
                       setPrimaryDraft(undefined);
                       setRemovedMembers((prev) => new Set([...prev].filter((id) => id !== now)));
                     }
-                    setDropped(gone);
+                    addDropped(gone);
                   }}
                 />
-                <Show when={dropped().length > 0}>
+                <Show when={notes().length > 0}>
                   <div role="status" data-testid="move-dropped" class="text-xs text-warning">
-                    <For each={dropped()}>{(d) => <p>{droppedWords(d)}</p>}</For>
+                    <For each={notes()}>{(d) => <p>{droppedWords(d)}</p>}</For>
                   </div>
                 </Show>
               </Show>
@@ -746,7 +765,7 @@ export default function EntityForm(props: {
               systems={() => systems.data ?? []}
               writable={mayWriteMembership}
               why={membershipWhy}
-              primary={() => primaryDraft() ?? serverPrimary()}
+              primary={primaryDraft}
               onPrimary={(id) => clickMember({ click: "primary", system: id })}
               removed={removedMembers}
               onRemove={(id) => clickMember({ click: "remove", system: id })}
@@ -755,6 +774,11 @@ export default function EntityForm(props: {
               onUnadd={(id) => clickMember({ click: "unadd", system: id })}
               placeOf={(sy) => placeLabel(sy.location_id)}
             />
+            <Show when={slot.editing() && gone().length > 0}>
+              <div role="status" data-testid="systems-gone" class="text-xs text-warning">
+                <For each={gone()}>{(d) => <p>{goneWords(d)}</p>}</For>
+              </div>
+            </Show>
           </div>
         </Show>
 

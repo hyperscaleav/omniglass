@@ -26,6 +26,14 @@ async function mount(stored: Sys[]) {
   let held: Sys[] = [...stored];
   let primary: Sys | undefined = stored[0];
   const writes: string[] = [];
+  // Writes the server refuses once, by the words they are recorded under.
+  const refuse = new Set<string>();
+  // "lost ..." never arrives, so no answer comes back.
+  const refused = (what: string) => {
+    if (refuse.delete(`lost ${what}`)) throw new TypeError("network error");
+    return refuse.delete(what) ? reply({ detail: "Not now." }, 409) : undefined;
+  };
+  const promoteSole = () => { if (primary === undefined && held.length === 1) primary = held[0]; };
   const member = (s: Sys) => ({ component: "mic", component_id: comp, component_health: "healthy", primary: s === primary, system: names[s], system_id: id(s), system_count: held.length });
   const server = serve({
     "/auth/me": owner,
@@ -34,19 +42,27 @@ async function mount(stored: Sys[]) {
     "/components/{name}/memberships": () => ({ memberships: held.map(member) }),
     "PUT /systems/{name}/members/{component}": (req: Req) => {
       const s = sysOf(req.params.name);
+      const no = refused(`add ${s}`);
+      if (no) return no;
       writes.push(`add ${s}`);
+      // The server's rule: only a component's first membership takes the role.
+      if (!held.length) primary = s;
       if (!held.includes(s)) held = [...held, s];
-      primary ??= s;
       return reply(null, 204);
     },
     "DELETE /systems/{name}/members/{component}": (req: Req) => {
       const s = sysOf(req.params.name);
+      const no = refused(`remove ${s}`);
+      if (no) return no;
       writes.push(`remove ${s}`);
       held = held.filter((h) => h !== s);
       if (primary === s) primary = undefined;
+      promoteSole();
       return reply(null, 204);
     },
     "POST /systems/{name}/members/{component}:setPrimary": (req: Req) => {
+      const no = refused(`primary ${sysOf(req.params.name)}`);
+      if (no) return no;
       primary = sysOf(req.params.name);
       writes.push(`primary ${primary}`);
       return reply(null, 204);
@@ -80,6 +96,9 @@ async function mount(stored: Sys[]) {
   flush();
   const form = await screen.findByTestId("entity-form");
   await within(form).findByRole("combobox", { name: "Also serves..." });
+  // Someone else takes the component out of a system.
+  const takenOut = (s: Sys) => { held = held.filter((h) => h !== s); if (primary === s) primary = undefined; promoteSole(); };
+  const gone = () => within(form).queryByTestId("systems-gone")?.textContent ?? "";
   const primarySelect = () => within(form).getByRole("combobox", { name: "Primary system" }) as HTMLSelectElement;
   const chips = () => within(form).queryAllByRole("button", { name: /^Remove / }).map((b) => (b.closest(".badge") as HTMLElement).textContent!.trim());
   const press = (s: Sys) => fireEvent.click(within(form).getByRole("button", { name: `Remove ${names[s]}` }));
@@ -94,12 +113,13 @@ async function mount(stored: Sys[]) {
     writes.length = 0;
   };
   const save = async () => {
+    writes.length = 0;
     await slot.save();
     await server.settle();
     return writes;
   };
   const note = () => within(form).queryByTestId("move-dropped")?.textContent ?? "";
-  return { slot, chips, press, also, main, move, save, note, held: () => [...held].sort(), primary: () => primary };
+  return { slot, chips, press, also, main, move, save, note, gone, takenOut, refuse, settle: () => server.settle(), held: () => [...held].sort(), primary: () => primary };
 }
 
 describe("a system taken off and put back (#4397)", () => {
@@ -183,5 +203,78 @@ describe("waiting system changes across a move (#4397)", () => {
     expect(f.note()).toBe("");
     expect(f.slot.dirty()).toBe(false);
     expect(await f.save()).toEqual([]);
+  });
+});
+
+describe("a choice about a system that is gone (#4397)", () => {
+  it("is dropped and named once the form reads the systems again, and is not sent", async () => {
+    const f = await mount(["alpha", "beta"]);
+    f.main("beta");
+    f.takenOut("beta");
+    await f.move("room");
+    expect(f.chips()).toEqual(["Alphaprimary"]);
+    expect(f.gone()).toContain("making Beta primary");
+    expect(await f.save()).toEqual([]);
+    expect(f.held()).toEqual(["alpha"]);
+  });
+
+  it("does not come back on a second Save after a refused one", async () => {
+    const f = await mount(["alpha", "beta", "gamma"]);
+    f.main("beta");
+    f.press("gamma");
+    f.takenOut("beta");
+    f.refuse.add("primary beta");
+    f.refuse.add("add beta");
+    await expect(f.save()).rejects.toBeTruthy();
+    expect(f.gone()).toContain("making Beta primary");
+    f.refuse.clear();
+    expect(await f.save()).toEqual(["remove gamma"]);
+    expect(f.held()).toEqual(["alpha"]);
+  });
+});
+
+describe("the primary the server will pick is shown (#4397)", () => {
+  it("in no system, the first one added", async () => {
+    const f = await mount([]);
+    await f.also("alpha");
+    await f.also("beta");
+    expect(f.chips()).toEqual(["Alphaprimarynew", "Betanew"]);
+    await f.save();
+    expect(f.primary()).toBe("alpha");
+  });
+
+  it("the one added after the primary is taken off", async () => {
+    const f = await mount(["alpha"]);
+    f.press("alpha");
+    await f.also("beta");
+    expect(f.chips()).toEqual(["Betaprimarynew"]);
+    await f.save();
+    expect(f.primary()).toBe("beta");
+  });
+});
+
+describe("what a move dropped stays said (#4397)", () => {
+  for (const [step, name] of [["lost primary beta", "never made it primary"], ["remove alpha", "never left the old one"]] as const) {
+    it(`through a second press of Move, when the first ${name}`, async () => {
+      const f = await mount(["alpha", "beta", "gamma"]);
+      f.press("beta");
+      f.main("gamma");
+      f.refuse.add(step);
+      await f.move("beta");
+      expect(f.note()).toContain("removing Beta");
+      fireEvent.click(screen.getByRole("button", { name: "Move" }));
+      await f.settle();
+      expect(f.note()).toContain("removing Beta");
+      expect(f.note()).toContain("making Gamma primary");
+    });
+  }
+
+  it("until the change is made again", async () => {
+    const f = await mount(["alpha", "beta"]);
+    f.press("beta");
+    await f.move("beta");
+    expect(f.note()).toContain("removing Beta");
+    f.press("beta");
+    expect(f.note()).toBe("");
   });
 });

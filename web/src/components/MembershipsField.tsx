@@ -4,7 +4,7 @@ import BladeField, { EMPTY_VALUE } from "./BladeField";
 import Picker, { type PickerOption } from "./ui/Picker";
 import { X } from "./icons";
 import { entityLabel } from "../lib/entities";
-import { bindableSystemNodes, memberChips, shownPrimary, type Member } from "../lib/members";
+import { bindableSystemNodes, memberOutcome, type Member } from "../lib/members";
 import type { BladeEdit } from "../lib/blades";
 
 // MembershipsField (#767, #1804): a component's systems, on the component's own
@@ -43,8 +43,8 @@ export default function MembershipsField(props: {
   writable: () => boolean;
   // Why the field is read-only, shown beneath it while editing.
   why: () => string | undefined;
-  // The primary as drafted (the server's until the operator touches it).
-  primary: () => string;
+  // The primary the operator chose; undefined until they touch it.
+  primary: () => string | undefined;
   onPrimary: (systemID: string) => void;
   // Other memberships the operator has taken out, staged until Save.
   removed: () => ReadonlySet<string>;
@@ -63,20 +63,19 @@ export default function MembershipsField(props: {
     return hit ? entityLabel(hit) : id;
   };
 
-  // The memberships as drafted: the server's, less the ones taken out, plus the
-  // ones staged in. These are the chips and the only choices for primary.
-  const kept = () => props.members().filter((m): m is Member & { system_id: string } => !!m.system_id && !props.removed().has(m.system_id));
+  // The memberships as Save will leave them: these are the chips and the only
+  // choices for primary.
   const closed = createMemo(() => props.members().filter((m) => !m.system_id));
-  // A staged system the read now shows as stored is one chip, the stored one.
-  const chips = createMemo(() => {
-    const stored = props.members().flatMap((m) => (m.system_id ? [m.system_id] : []));
-    return memberChips(stored, props.removed(), props.added()).map((c) => {
-      const m = c.staged ? undefined : kept().find((k) => k.system_id === c.id);
+  const outcome = createMemo(() => memberOutcome(props.members(), { primary: props.primary(), removed: props.removed(), added: props.added() }));
+  const chips = createMemo(() =>
+    outcome().chips.map((c) => {
+      const m = c.staged ? undefined : props.members().find((k) => k.system_id === c.id);
       return { ...c, label: m ? labelOf(m) : sysLabel(c.id) };
-    });
-  });
-  // props.primary is already the chosen one or the stored one.
-  const primaryId = () => shownPrimary(chips(), props.primary(), "");
+    }),
+  );
+  const primaryId = () => (chips().some((c) => c.id === outcome().primary) ? outcome().primary : "");
+  // A system the reader may not open holds the role when the outcome says so.
+  const closedPrimary = (m: Member) => outcome().primary === `closed:${m.system}`;
   // What "Also serves..." offers: the systems the caller may write that the
   // component is not already in (or staged into).
   const alsoOptions = createMemo<PickerOption[]>(() => {
@@ -129,7 +128,7 @@ export default function MembershipsField(props: {
                     {(m) => (
                       <span class="badge badge-sm gap-1">
                         {labelOf(m)}
-                        <Show when={m.primary && !primaryId()}><span class="text-faint">primary</span></Show>
+                        <Show when={closedPrimary(m)}><span class="text-faint">primary</span></Show>
                       </span>
                     )}
                   </For>
@@ -171,7 +170,7 @@ export default function MembershipsField(props: {
                     value={primaryId()}
                     onChange={(e) => props.onPrimary(e.currentTarget.value)}
                   >
-                    <Show when={!primaryId() && closed().find((m) => m.primary)}>
+                    <Show when={closed().find(closedPrimary)}>
                       {(m) => <option value="" disabled selected>{labelOf(m())}</option>}
                     </Show>
                     <For each={chips()}>{(c) => <option value={c.id} selected={c.id === primaryId()}>{c.label}</option>}</For>
