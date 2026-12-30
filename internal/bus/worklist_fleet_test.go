@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/nats-io/nats.go"
@@ -53,7 +54,7 @@ func TestAFleetOfOutpostsPullingAtOnceIsServedByTheBoundedResponder(t *testing.T
 	defer srv.Shutdown()
 	conns := map[string]*nats.Conn{}
 	for name, token := range tokens {
-		nc, err := nats.Connect(srv.ClientURL(), nats.UserInfo(name, token), nats.CustomInboxPrefix(collection.InboxPrefix(name)))
+		nc, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), nats.UserInfo(name, token), nats.CustomInboxPrefix(collection.InboxPrefix(name)))
 		if err != nil {
 			t.Fatal(err)
 		}

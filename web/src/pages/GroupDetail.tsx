@@ -3,7 +3,7 @@ import { hasChanges, changedFields, createUnsure, fieldMarks, rebase, type Field
 import { createEffect, createMemo, createSignal, Show } from "solid-js";
 import { query, useSearchParams } from "@solidjs/router";
 import { revalidated, useRead } from "../lib/read";
-import GrantBuilder, { type SentGrant } from "../components/GrantBuilder";
+import GrantBuilder, { type SaveOrder, type SentGrant } from "../components/GrantBuilder";
 import { RelatedList } from "../components/DetailShell";
 import KVStacked from "../components/KVStacked";
 import { useBlades, useBladeEdit } from "../lib/blades";
@@ -24,6 +24,7 @@ import { useGrantScopes } from "../lib/grant_scope";
 import { firstParam } from "../lib/drawer_address";
 import { type ScopeKind, usersQuery, rolesQuery, userName, kindLabel } from "../lib/users";
 import { useMe, can } from "../lib/auth";
+import { useAuthStatus } from "../lib/authStatus";
 import { describeError } from "../lib/format";
 import LoadFailed from "../components/LoadFailed";
 import { confirmDelete } from "../lib/confirm";
@@ -59,6 +60,11 @@ export function GroupDetail(props: { id: string }) {
   const users = useRead(usersQuery, () => canManage() && ([] as const));
   const mappings = useRead(groupMappingsQuery, () => [props.id]);
 
+  // A new mapping takes the configured provider, so with none the server
+  // refuses it (#4477). A status not read says nothing, and the add stays.
+  const authStatus = useAuthStatus();
+  const noSSO = () => authStatus.data?.sso_providers?.length === 0;
+
   const editing = () => edit.editing();
   const canDrillMembers = () => blades.stack()[0]?.kind === "group";
 
@@ -72,7 +78,7 @@ export function GroupDetail(props: { id: string }) {
   const [label, setLabel] = createSignal("");
   const [description, setDescription] = createSignal("");
   const [err, setErr] = createSignal<string | null>(null);
-  let grantCommit: (step?: Step) => Promise<void> = async () => {};
+  let grantCommit: (step?: Step, order?: SaveOrder) => Promise<void> = async (_step, order) => order?.({ added: false, removed: false }, async () => {}, async () => {});
   let grantCancel: () => void = () => {};
   let grantDirty: () => boolean = () => false;
 
@@ -88,6 +94,8 @@ export function GroupDetail(props: { id: string }) {
   const unsure = createUnsure<Unknown>();
   createEffect(() => edit.editing(), (isEditing) => {
     if (isEditing) {
+      // Sign-on may have been set up since the console read it.
+      authStatus.refetch();
       unsure.clear();
       opened = { label: group.data?.label ?? "", description: group.data?.description ?? "" };
       setLabel(opened.label);
@@ -179,19 +187,66 @@ export function GroupDetail(props: { id: string }) {
         if (hasChanges(changed)) await step(unsure.sent(fieldMarks(opened, changed), updateGroup(props.id, changed)), Object.keys(changed).map((k) => `the ${k}`));
         // What landed is what a retry compares with, should a later step fail.
         Object.assign(opened, changed);
-        const member = async (write: Promise<unknown>, m: NewMember) => {
-          await step(write, "the members");
+        // A removal is named apart from its list: the additions may never go.
+        const member = async (write: Promise<unknown>, m: NewMember, part = "the members") => {
+          await step(write, part);
           done.push(() => setStagedMembers((s) => unstage(s, m, sameMember)));
         };
-        const mapping = async (write: Promise<unknown>, m: NewMapping) => {
-          await step(write, "the provider groups");
+        const mapping = async (write: Promise<unknown>, m: NewMapping, part = "the provider groups") => {
+          await step(write, part);
           done.push(() => setStagedMappings((s) => unstage(s, m, sameMapping)));
         };
-        for (const m of people.removes) await member(unsure.sent({ list: "member", op: "remove", item: m }, removeGroupMember(props.id, m.id)), m);
-        for (const m of people.adds) await member(unsure.sent({ list: "member", op: "add", item: m }, addGroupMember(props.id, m.id)), m);
-        for (const m of maps.removes) await mapping(unsure.sent({ list: "mapping", op: "remove", item: m }, deleteGroupMapping(props.id, m.id)), m);
-        for (const m of maps.adds) await mapping(unsure.sent({ list: "mapping", op: "add", item: m }, createGroupMapping(props.id, m.claim_value)), m);
-        await grantCommit(step);
+        const removeMembers = async (rows: MemberRow[]) => {
+          for (const m of rows) await member(unsure.sent({ list: "member", op: "remove", item: m }, removeGroupMember(props.id, m.id)), m, "the member removals");
+        };
+        const removeMappings = async () => {
+          for (const m of maps.removes) await mapping(unsure.sent({ list: "mapping", op: "remove", item: m }, deleteGroupMapping(props.id, m.id)), m, "the provider group removals");
+        };
+        const addPeople = async () => {
+          for (const m of people.adds) await member(unsure.sent({ list: "member", op: "add", item: m }, addGroupMember(props.id, m.id)), m);
+          for (const m of maps.adds) await mapping(unsure.sent({ list: "mapping", op: "add", item: m }, createGroupMapping(props.id, m.claim_value)), m);
+        };
+        // What cannot touch the saver's own access goes first: a save that
+        // stops halfway has given nobody anything extra. In a group they are
+        // in, what can touch it waits for the additions, or they would lose the
+        // right to send them (#4385).
+        const self = me.data?.user.id;
+        const myRow = [...people.kept, ...people.removes].find((m) => m.id === self);
+        // A membership single sign-on brought goes with its provider's last
+        // mapping here. A new mapping is the configured provider's, taken to be
+        // theirs.
+        const issuer = myRow && "source" in myRow && myRow.source === "idp" ? myRow.issuer : undefined;
+        const leavesNone = maps.adds.length === 0 && !maps.kept.some((m) => m.issuer === issuer);
+        await grantCommit(step, async (owner, removeGrants, addGrants) => {
+          // An owner grant and a provider group may not meet on the way, so
+          // that pair swaps removal first, whoever saves it.
+          const swap = (owner.removed && maps.adds.length > 0) || (owner.added && maps.removes.length > 0);
+          await removeMembers(people.removes.filter((m) => m.id !== self));
+          // In their own group, every other new grant goes in before anything
+          // of theirs goes.
+          if (swap && myRow) await addGrants(false);
+          // For a saver single sign-on brought in, a mapping removal waits for
+          // the new mapping; one that would take them out waits for the grants.
+          const mappingsAt = !myRow || swap || issuer === undefined ? "first" : leavesNone ? "last" : "added";
+          if (mappingsAt === "first") await removeMappings();
+          // The owner grant goes early only to make room for a provider group.
+          const ownerEarly = !!myRow && owner.removed && maps.adds.length > 0;
+          if (!myRow) await removeGrants();
+          else if (ownerEarly) await removeGrants(true);
+          await addPeople();
+          await addGrants(swap && myRow ? true : undefined);
+          if (mappingsAt === "added") await removeMappings();
+          if (myRow) await removeGrants(ownerEarly ? false : undefined);
+          if (mappingsAt === "last") await removeMappings();
+          // Leaving the group takes their rights with it: last of all. Never
+          // part of a swap, so this holds there too.
+          // A mapping removal that took an SSO member out has already done it.
+          const gone = leavesNone && maps.removes.some((m) => m.issuer === issuer);
+          for (const m of people.removes.filter((m) => m.id === self)) {
+            if (gone) done.push(() => setStagedMembers((s) => unstage(s, m, sameMember)));
+            else await removeMembers([m]);
+          }
+        });
       } catch (e) {
         // Show what is stored now. The slot says why beside Save (SaveError).
         await revalidated(GROUPS_KEY);
@@ -278,7 +333,7 @@ export function GroupDetail(props: { id: string }) {
         add={editing() ? { placeholder: "Add a member...", options: addable().map((p) => ({ id: p.id, label: userName(p) })), onAdd: addMember, canAdd: true } : undefined}
       />
 
-      <div class="flex flex-col gap-1.5">
+      <div class="flex flex-col gap-1.5" data-testid="idp-groups">
         <RelatedList
           label="Identity provider groups"
           items={mappingItems()}
@@ -288,7 +343,8 @@ export function GroupDetail(props: { id: string }) {
           onRetry={() => mappings.refetch()}
           loading={mappings.isPending}
           onRemove={editing() ? (item) => removeMapping(item) : undefined}
-          add={editing() ? { placeholder: "A groups claim value, e.g. av-support", onAdd: addMapping, canAdd: true } : undefined}
+          add={editing() ? { placeholder: "A groups claim value, e.g. av-support", onAdd: addMapping, canAdd: !noSSO() } : undefined}
+          hint={editing() && noSSO() ? "Single sign-on is not set up, so no provider group can be added." : undefined}
         />
         <p class="text-xs text-faint">
           A person who signs in with single sign-on joins this group when their provider's groups claim carries one of these
@@ -315,7 +371,7 @@ export function GroupDetail(props: { id: string }) {
 // the builder shows chips only (canGrant / canRevoke gated on `editing`); in edit
 // mode it goes live and binds its commit up, so the blade's Save applies the grant
 // diff as part of one edit session.
-function GroupGrantEditor(props: { id: string; editing: boolean; canGrant: boolean; canRevoke: boolean; onBind: (h: { commit: (step?: Step) => Promise<void>; cancel: () => void; dirty: () => boolean }) => void }) {
+function GroupGrantEditor(props: { id: string; editing: boolean; canGrant: boolean; canRevoke: boolean; onBind: (h: { commit: (step?: Step, order?: SaveOrder) => Promise<void>; cancel: () => void; dirty: () => boolean }) => void }) {
   const needTrees = () => props.canGrant || props.canRevoke;
   const grants = useRead(groupGrantsQuery, () => [props.id]);
   const roles = useRead(rolesQuery, () => props.canGrant && ([] as const));
@@ -325,13 +381,22 @@ function GroupGrantEditor(props: { id: string; editing: boolean; canGrant: boole
     list.filter((g) => g.id).map((g) => ({ id: g.id!, role: g.role, scope_kind: g.scope_kind as ScopeKind, scope_id: g.scope_id ?? undefined, scope_op: (g.scope_op as ScopeOp) || undefined }));
   const current = createMemo<ExistingGrant[]>(() => asGrants(grants.data ?? []));
 
-  async function onSave(diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step, sent: SentGrant) {
-    for (const a of diff.adds) {
-      await step(sent({ op: "add", item: a }, createGroupGrant(props.id, { role: a.role, scope_kind: a.scope_kind, scope_id: a.scope_kind === "all" ? undefined : a.scope_id, scope_op: a.scope_kind === "all" ? undefined : a.scope_op })), "the grants");
-    }
-    for (const r of diff.removes) {
-      await step(sent({ op: "remove", item: r }, revokeGroupGrant(props.id, r.id)), "the grants");
-    }
+  async function onSave(diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step, sent: SentGrant, order: SaveOrder) {
+    // A stored grant names its role; a staged one holds the picked role's id.
+    const isOwner = (g: GrantRef) => ((roles.data ?? []).find((r) => r.id === g.role)?.name ?? g.role) === "owner";
+    await order(
+      { added: diff.adds.some(isOwner), removed: diff.removes.some(isOwner) },
+      async (owners) => {
+        for (const r of diff.removes.filter((x) => owners === undefined || isOwner(x) === owners)) {
+          await step(sent({ op: "remove", item: r }, revokeGroupGrant(props.id, r.id)), "the grant removals");
+        }
+      },
+      async (owners) => {
+        for (const a of diff.adds.filter((x) => owners === undefined || isOwner(x) === owners)) {
+          await step(sent({ op: "add", item: a }, createGroupGrant(props.id, { role: a.role, scope_kind: a.scope_kind, scope_id: a.scope_kind === "all" ? undefined : a.scope_id, scope_op: a.scope_kind === "all" ? undefined : a.scope_op })), "the grants");
+        }
+      },
+    );
   }
 
   const unreadGrants = () => !!grants.error && !grants.data;

@@ -17,10 +17,8 @@ import (
 // or a component for a component calc rule, a standard or a system for a
 // system rule), else where the saved rule's bindings reach, else on every
 // owner of the kind. On each owner a saved rule reads as its bindings there
-// make it, field by field. For an event or system event rule the body's fields
-// stand in for the rule's own, with the bindings' overrides on top, as after a
-// save. A calc rule's preview still lets a given reduce replace an override
-// (#4467). An owner its bindings switch the rule off on is not evaluated. It
+// make it, field by field: the body's fields stand in for the rule's own, with
+// the bindings' overrides on top, as after a save. An owner its bindings switch the rule off on is not evaluated. It
 // answers one owner row per component or system evaluated, by the
 // owner's name and uuid, under one envelope: how many owners were evaluated of
 // how many, the cap and whether it bit. A row's other fields are what the

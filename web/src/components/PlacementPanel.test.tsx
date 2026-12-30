@@ -5,6 +5,7 @@ import PlacementLine from "./PlacementLine";
 import { reply, serve, type Req } from "../testing/server";
 import { uuidFor } from "../lib/testids";
 import { tipOf } from "../testing/tip";
+import { type Me } from "../lib/auth";
 
 const CAMPUS = uuidFor("pp-campus");
 const ROOM = uuidFor("pp-room");
@@ -32,9 +33,13 @@ const ownBinding = {
   ],
 };
 
-function mountLocation(opts: { answer?: unknown; canEdit?: boolean } = {}) {
+// The outposts list takes a fleet-wide grant (#4376).
+const person = (fleet: string[]): Me => ({ user: { id: "u1", kind: "person" }, person: { username: "p" }, permissions: ["*:read", "location:update"], fleet_permissions: fleet, grants: [] });
+
+function mountLocation(opts: { answer?: unknown; canEdit?: boolean; as?: Me } = {}) {
   let answer: unknown = opts.answer ?? { placement: { source: "default" }, candidates: [] };
   const server = serve({
+    "/auth/me": opts.as ?? person(["*:read"]),
     "/locations": { locations },
     "/outposts": outposts,
     "/locations/{name}/effective-placement": () => answer,
@@ -53,6 +58,13 @@ function mountLocation(opts: { answer?: unknown; canEdit?: boolean } = {}) {
 }
 
 describe("PlacementPanel on a location", () => {
+  it("asks for no outpost list when the editor has no fleet-wide outpost read", async () => {
+    const { server } = mountLocation({ as: person([]) });
+    await server.settle();
+    expect(server.callsTo("GET", "/outposts")).toEqual([]);
+    expect(screen.getByLabelText("Outpost")).toBeTruthy();
+  });
+
   it("says what an unbound location inherits, by the owner's display name", async () => {
     const { server } = mountLocation({ answer: inheritedFromCampus });
     await server.settle();
@@ -117,6 +129,7 @@ describe("PlacementPanel on a location", () => {
 describe("PlacementPanel on a component", () => {
   function mountComponent(canEdit = true) {
     const server = serve({
+      "/auth/me": person(["*:read"]),
       "/outposts": outposts,
       "/locations": { locations },
       "/components/{name}/effective-placement": inheritedFromCampus,

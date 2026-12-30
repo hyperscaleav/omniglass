@@ -1,5 +1,6 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
+import { can, useMe } from "../lib/auth";
 import { useRead } from "../lib/read";
 import { componentSystemsQuery, type Member } from "../lib/members";
 import { effectivePlacementQuery } from "../lib/placement";
@@ -38,6 +39,7 @@ function KindChip(props: { kind: ValueKind }): JSX.Element {
 
 export default function ResolutionPanel(props: { component: string }): JSX.Element {
   const [forSystem, setForSystem] = createSignal("");
+  const me = useMe();
 
   const memberships = useRead(componentSystemsQuery, () => [props.component] as const, { refetchOnFocus: false });
   const tags = useRead(effectiveTagsQuery, () => [props.component, forSystem()] as const, { refetchOnFocus: false });
@@ -45,7 +47,8 @@ export default function ResolutionPanel(props: { component: string }): JSX.Eleme
   // system band from the PRIMARY membership and the secret cascade has no system
   // band at all, so neither reads again when the selector moves.
   const variables = useRead(effectiveVariablesQuery, () => [props.component] as const, { refetchOnFocus: false });
-  const secrets = useRead(effectiveSecretsQuery, () => [props.component] as const, { refetchOnFocus: false });
+  // The viewer floor does not carry secret:read (#4376).
+  const secrets = useRead(effectiveSecretsQuery, () => can(me.data, "secret", "read") && ([props.component] as const), { refetchOnFocus: false });
   // Which outpost collects it (#3514): a location or a component names one, the
   // nearest wins, and there is no system band.
   const placement = useRead(effectivePlacementQuery, () => [props.component] as const, { refetchOnFocus: false });
@@ -71,8 +74,11 @@ export default function ResolutionPanel(props: { component: string }): JSX.Eleme
   const reads = [tags, variables, secrets, placement];
   const failed = () => reads.find((r) => r.error)?.error;
   const retry = () => reads.forEach((r) => r.error && r.refetch());
-  // Until all four have answered, it cannot say none reach it either.
-  const reading = () => tags.isPending || variables.isPending || secrets.isPending || placement.isPending;
+  // Until every read it sends has answered, it cannot say none reach it either.
+  // The secrets read is never sent without secret:read, so it stays pending.
+  const reading = () =>
+    tags.isPending || variables.isPending || placement.isPending ||
+    (secrets.isPending && (me.isPending || can(me.data, "secret", "read")));
   const groups = createMemo(() => (showPlatform() ? all() : all().filter((g) => !isPlatformSecret(g))));
   // The selector only governs the tag band, so it is offered only when a tag is
   // actually in play. Showing it above a list of variables would promise a
@@ -139,7 +145,7 @@ export default function ResolutionPanel(props: { component: string }): JSX.Eleme
         fallback={
           <Show when={!failed()}>
             <p class="rounded-box border border-dashed border-base-300 px-3 py-3 text-center text-[12px] text-faint">
-              {reading() ? "Loading…" : platformCount() > 0 ? "Only platform values apply." : "No values reach this component."}
+              {reading() ? "Loading…" : platformCount() > 0 ? "Only platform values apply." : can(me.data, "secret", "read") ? "No values reach this component." : "No values you can see reach this component."}
             </p>
           </Show>
         }

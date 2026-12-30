@@ -77,7 +77,9 @@ in Entra ID or Okta gets exactly the grants of its Omniglass group without anyon
 In a group's blade, **Edit** opens **Identity provider groups**: type a value of the provider's groups
 claim (the claim the `sso` setting `groups_claim` names, `groups` by default), press **Add**, and
 **Save**. The mapping is keyed by the provider's issuer, which the console fills in from the configured
-provider (the API's `POST /user-groups/{group}/idp-mappings` takes an `issuer` as well). Several values
+provider (the API's `POST /user-groups/{group}/idp-mappings` takes an `issuer` as well). With no single sign-on set up there is
+no field to add a value, and the **(i)** beside the heading says why; values already mapped still show and
+can be removed. Several values
 may map to one group, and one value to several groups. Mapping takes the same rights as adding a member: you must
 hold, over the whole fleet, the rights of every grant the group holds.
 
@@ -151,6 +153,26 @@ for removal that is already gone leaves the list. **Save** sends what is left, a
 change it says why and the panel stays open. If part of the save got through, it also says which
 part, reads the grants again, and the next **Save** sends only the rest. A group's members and
 identity provider groups work the same way.
+
+**Save** takes away before it adds. It sends every removal first, then every addition, across a group's
+members, identity provider groups and grants. So you can swap a group's `owner` grant for a provider
+group, or the other way round, in one **Save**. And a **Save** that stops halfway has not added
+anything while something you removed is still there.
+
+Your own access is the exception. A removal that could take away your right to finish waits until
+everything has been added: your grants on your own user page, and in a group you are in, the group's
+grants and your own membership, which goes last. So you can swap the only grant that lets you give
+grants without losing that right on the way. If your membership came from single sign-on, removing
+the last provider group takes you out of the group too, so it waits as well. Removing someone else still
+goes first. If one of your removals is then refused or gets no answer, both the old and the new stay
+for now, and the page says so.
+
+The server will not have an `owner` grant and a provider group at once, so that pair still swaps with
+the removal first, even in your own group. Every other new grant goes in before it, so add a
+replacement such as `admin` in the same **Save** and you keep the right to finish. With no
+replacement, if the `owner` grant is the only thing that lets you edit the group, its removal goes
+through, the provider group is then refused, and nothing after it is sent. Have someone else make
+that swap.
 
 A scope targets the entity by its internal id, so a grant survives a rename of that entity. One rule
 the server always holds: the **last owner grant cannot be revoked**, so the platform can never be

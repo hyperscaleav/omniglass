@@ -285,7 +285,9 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   const outpostNames = createMemo(() => [...new Set((reach.data?.endpoints ?? []).map((e) => e.outpost).filter((n): n is string => !!n))], {
     equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]),
   });
-  const outpostReads = useReads(outpostQuery, () => outpostNames().map((n) => [n] as const), { refetchInterval: LEAF_OUTPOST_POLL_MS });
+  // Only a fleet-wide outpost:read is admitted (#4376): a scoped grant carries the
+  // permission and is refused, so canFleet, not can.
+  const outpostReads = useReads(outpostQuery, () => canFleet(me.data, "outpost", "read") && outpostNames().map((n) => [n] as const), { refetchInterval: LEAF_OUTPOST_POLL_MS });
   const outpostByName = createMemo(() => new Map(outpostReads().filter((q) => q.data).map((q) => [q.data!.name, q.data!])));
   // The collection rows are kept by endpoint id, never by the objects a poll
   // hands back (each poll is fresh: last_seen moves), so a row's ladder
@@ -596,6 +598,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                                       "port-closed": "port closed (the host answered with an ICMP port-unreachable: nothing is listening on it)",
                                       rejected: "polls stopped",
                                       "session-down": "polls failing",
+                                      stale: "stale sample",
                                       unknown: "no sample yet",
                                       listening: "listening",
                                     }[state().kind]

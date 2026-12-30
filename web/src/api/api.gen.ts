@@ -2844,20 +2844,21 @@ export type ClaimOutpostInputBody = {
      */
   name: string;
   /**
-     * The one-time enrollment token from outpost create, exchanged here for the outpost's NATS credential
-     * @minLength 1
+     * The SHA-256, in hex, of the enrollment token's secret (the part before the dot). The secret itself is never sent here, since this call may not be encrypted
+     * @minLength 64
+     * @maxLength 64
      */
-  token: string;
+  token_hash: string;
 };
 
 export type ClaimOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /** The certificate, in PEM, of the certificate authority the outpost checks the bus by. The outpost trusts it only if it matches the fingerprint in its enrollment token */
+  ca_certificate: string;
   /** The NATS URL the outpost dials */
   nats_url: string;
-  /** The outpost's NATS password (its enrollment token) */
-  password: string;
-  /** The outpost's NATS username (its outpost name) */
+  /** The outpost's NATS username (its outpost name). Its password is the secret in its enrollment token, which this reply never repeats */
   username: string;
 };
 
@@ -6881,7 +6882,7 @@ export type EnrollOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   name: string;
-  /** The enrollment token, shown once. Hand it to the outpost deployment; the outpost presents it to claim its NATS credential. */
+  /** The enrollment token, shown once. Start the outpost with it. It holds the outpost's secret and the fingerprint of the certificate authority the outpost is to trust. */
   token: string;
 };
 
@@ -19202,7 +19203,7 @@ export const getPreviewCalcRuleUrl = () => {
 }
 
 /**
- * Computes a candidate calc rule now, with the reduce the tick runs, and writes nothing (a read-only transaction), on each component the caller may read that it would compute on: those a product or component given in the body reaches, else those a saved rule's bindings reach (name), else every component; a saved rule's own inputs, reduce and output stand in for any the body leaves out. For each owner it answers the value the rule would write, the output's current value and whether they differ, the inputs with no value, the members skipped and the instances left out as stale (named when the caller may read the component, else counted). An expression that reads one member's value by position (members[1].value.t, or an element of an input's list) over a system with a member the caller may not read is withheld on that system, its error counting the members out of scope; one that folds each input's list whole (avg(t), max(t)) shows the aggregate. A reduce that reads a variable (var["name"]) is withheld, the same way, on an owner outside the caller's variable read, so a preview never reads a variable's value back. A component rule previews the components holding one of its inputs, as the tick would mark them. The owners holding a current value of the output are computed first, so the cap never hides one, and the answer lists the owners holding a value or that the rule would write one on first, each by name. At most owner_cap owners are computed, and a bound on total input reads stops a preview over large systems early, a whole owner at a time (owners_judged of owners_total, truncated past either). The candidate is checked as a save would check it: a reduce that does not compile, a cycle in the key graph, an output a collection writes, health, or an output key another enabled rule writes where the point given (or a saved rule's bindings) could meet it, as a bind there would refuse, are each a 422, so the author learns before saving; given a saved rule's name it is evaluated as an edit of that rule. A point's name resolves in the caller's read scope: a name that does not exist and one the caller may not read are the same 422. A preview takes no lock a save waits on. Gated by rule:read.
+ * Computes a candidate calc rule now, with the reduce the tick runs, and writes nothing (a read-only transaction), on each component the caller may read that it would compute on: those a product or component given in the body reaches, else those a saved rule's bindings reach (name), else every component; a saved rule's own inputs, reduce and output stand in for any the body leaves out. A reduce in the body stands in for the rule's own: a binding that overrides the reduce keeps its override on the owners it reaches, as after a save. For each owner it answers the value the rule would write, the output's current value and whether they differ, the inputs with no value, the members skipped and the instances left out as stale (named when the caller may read the component, else counted). An expression that reads one member's value by position (members[1].value.t, or an element of an input's list) over a system with a member the caller may not read is withheld on that system, its error counting the members out of scope; one that folds each input's list whole (avg(t), max(t)) shows the aggregate. A reduce that reads a variable (var["name"]) is withheld, the same way, on an owner outside the caller's variable read, so a preview never reads a variable's value back. A component rule previews the components holding one of its inputs, as the tick would mark them. The owners holding a current value of the output are computed first, so the cap never hides one, and the answer lists the owners holding a value or that the rule would write one on first, each by name. At most owner_cap owners are computed, and a bound on total input reads stops a preview over large systems early, a whole owner at a time (owners_judged of owners_total, truncated past either). The candidate is checked as a save would check it: a reduce that does not compile, a cycle in the key graph, an output a collection writes, health, or an output key another enabled rule writes where the point given (or a saved rule's bindings) could meet it, as a bind there would refuse, are each a 422, so the author learns before saving; given a saved rule's name it is evaluated as an edit of that rule. A point's name resolves in the caller's read scope: a name that does not exist and one the caller may not read are the same 422. A preview takes no lock a save waits on. Gated by rule:read.
  * @summary Preview a calc rule
  */
 export const previewCalcRule = async (componentCalcPreviewInputBody: NonReadonly<ComponentCalcPreviewInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<previewCalcRuleResponse> => {
@@ -28954,7 +28955,7 @@ export const getClaimOutpostUrl = () => {
 }
 
 /**
- * The outpost-facing exchange: an outpost presents its enrollment token and receives its NATS credential (url, username, password). Public (the token is the authentication); an invalid token is a 401.
+ * The outpost-facing exchange: an outpost presents the hash of its enrollment token's secret and receives the bus's address and the certificate authority to check it by. Neither side sends a secret. Public (the hash is the authentication); one that matches no outpost is a 401.
  * @summary Claim an outpost identity in exchange for its NATS credential
  */
 export const claimOutpost = async (claimOutpostInputBody: NonReadonly<ClaimOutpostInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<claimOutpostResponse> => {
@@ -33144,7 +33145,7 @@ export const getPreviewSystemCalcRuleUrl = () => {
 }
 
 /**
- * Computes a candidate system calc rule now, with the reduce the tick runs, and writes nothing (a read-only transaction), on each system the caller may read that it would compute on: those a standard or system given in the body reaches, else those a saved rule's bindings reach (name), else every system; a saved rule's own inputs, reduce and output stand in for any the body leaves out. For each owner it answers the value the rule would write, the output's current value and whether they differ, the inputs with no value, the members skipped and the instances left out as stale (named when the caller may read the component, else counted). An expression that reads one member's value by position (members[1].value.t, or an element of an input's list) over a system with a member the caller may not read is withheld on that system, its error counting the members out of scope; one that folds each input's list whole (avg(t), max(t)) shows the aggregate. A reduce that reads a variable (var["name"]) is withheld, the same way, on an owner outside the caller's variable read, so a preview never reads a variable's value back. A component rule previews the components holding one of its inputs, as the tick would mark them. The owners holding a current value of the output are computed first, so the cap never hides one, and the answer lists the owners holding a value or that the rule would write one on first, each by name. At most owner_cap owners are computed, and a bound on total input reads stops a preview over large systems early, a whole owner at a time (owners_judged of owners_total, truncated past either). The candidate is checked as a save would check it: a reduce that does not compile, a cycle in the key graph, an output a collection writes, health, or an output key another enabled rule writes where the point given (or a saved rule's bindings) could meet it, as a bind there would refuse, are each a 422, so the author learns before saving; given a saved rule's name it is evaluated as an edit of that rule. A point's name resolves in the caller's read scope: a name that does not exist and one the caller may not read are the same 422. A preview takes no lock a save waits on. Gated by rule:read.
+ * Computes a candidate system calc rule now, with the reduce the tick runs, and writes nothing (a read-only transaction), on each system the caller may read that it would compute on: those a standard or system given in the body reaches, else those a saved rule's bindings reach (name), else every system; a saved rule's own inputs, reduce and output stand in for any the body leaves out. A reduce in the body stands in for the rule's own: a binding that overrides the reduce keeps its override on the owners it reaches, as after a save. For each owner it answers the value the rule would write, the output's current value and whether they differ, the inputs with no value, the members skipped and the instances left out as stale (named when the caller may read the component, else counted). An expression that reads one member's value by position (members[1].value.t, or an element of an input's list) over a system with a member the caller may not read is withheld on that system, its error counting the members out of scope; one that folds each input's list whole (avg(t), max(t)) shows the aggregate. A reduce that reads a variable (var["name"]) is withheld, the same way, on an owner outside the caller's variable read, so a preview never reads a variable's value back. A component rule previews the components holding one of its inputs, as the tick would mark them. The owners holding a current value of the output are computed first, so the cap never hides one, and the answer lists the owners holding a value or that the rule would write one on first, each by name. At most owner_cap owners are computed, and a bound on total input reads stops a preview over large systems early, a whole owner at a time (owners_judged of owners_total, truncated past either). The candidate is checked as a save would check it: a reduce that does not compile, a cycle in the key graph, an output a collection writes, health, or an output key another enabled rule writes where the point given (or a saved rule's bindings) could meet it, as a bind there would refuse, are each a 422, so the author learns before saving; given a saved rule's name it is evaluated as an edit of that rule. A point's name resolves in the caller's read scope: a name that does not exist and one the caller may not read are the same 422. A preview takes no lock a save waits on. Gated by rule:read.
  * @summary Preview a system calc rule
  */
 export const previewSystemCalcRule = async (systemCalcPreviewInputBody: NonReadonly<SystemCalcPreviewInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<previewSystemCalcRuleResponse> => {

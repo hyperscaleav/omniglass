@@ -39,6 +39,7 @@ const drivers: Driver[] = [
 
 async function mount(routes: Table = {}) {
   const server = serve({
+    "/auth/me": { user: { id: "u-root", kind: "person" }, permissions: [">"], fleet_permissions: [">"], grants: [] },
     "/transports": { transports },
     "/drivers": { drivers },
     "/components": { components: [{ id: uuidFor("amp-1"), name: "amp-1", label: "Amp 1" }] },
@@ -55,10 +56,18 @@ async function mount(routes: Table = {}) {
   await server.settle();
   // The form binds its primary action on the blade footer slot; invoke it the
   // way the footer button would.
-  return { submit: () => slot.primary?.()?.onClick() };
+  return { server, submit: () => slot.primary?.()?.onClick() };
 }
 
 describe("CreateEndpointForm", () => {
+  // The outposts list takes a fleet-wide grant (#4376): a location-scoped editor
+  // holds outpost:read through *:read, and the server still refuses them.
+  it("asks for no outpost list when the editor has no fleet-wide outpost read", async () => {
+    const { server } = await mount({ "/auth/me": { user: { id: "u-hq", kind: "person" }, permissions: ["*:read", "endpoint:create"], fleet_permissions: [], grants: [] } });
+    expect(server.callsTo("GET", "/outposts")).toEqual([]);
+    expect(screen.getByRole("option", { name: "The server (pinned)" })).toBeTruthy();
+  });
+
   it("probe mode posts a transport and no driver/inputs", async () => {
     const bodies: unknown[] = [];
     const { submit } = await mount({
@@ -230,7 +239,7 @@ describe("endpoint edit blade, driver-attached", () => {
     const server = serve({
       "/endpoints": { endpoints: [row] },
       "/drivers": { drivers: [telnet] },
-      "/auth/me": () => reply({ detail: "not signed in" }, 401),
+      "/auth/me": { user: { id: "op", kind: "person" }, permissions: ["*:read", "endpoint:update"], fleet_permissions: ["*:read"], grants: [] },
       "/components/{name}/reachability": { component: "panel-1", endpoints: [] },
       "/components/{name}/metrics": { metrics: [] },
       "/components/{name}/properties": { properties: [] },
@@ -434,8 +443,8 @@ describe("endpoint blade, held session", () => {
       layers: [{ layer: "ping", check: "icmp-reachable", value: "up", ts: now }], history: [],
     }],
   };
-  const operator: Me = { user: { id: "op", kind: "person" }, permissions: ["*:read", "endpoint:update", "endpoint:retry"], grants: [] };
-  const viewer: Me = { user: { id: "vw", kind: "person" }, permissions: ["*:read"], grants: [] };
+  const operator: Me = { user: { id: "op", kind: "person" }, permissions: ["*:read", "endpoint:update", "endpoint:retry"], fleet_permissions: ["*:read"], grants: [] };
+  const viewer: Me = { user: { id: "vw", kind: "person" }, permissions: ["*:read"], fleet_permissions: ["*:read"], grants: [] };
 
   async function mountHeld(me: Me) {
     const server = serve({
@@ -514,7 +523,7 @@ describe("endpoint blade, a probe's gate with no held session", () => {
       layers: [{ layer: "ping", check: "icmp-reachable", value: "up", ts: now }], history: [],
     }],
   };
-  const operator: Me = { user: { id: "op", kind: "person" }, permissions: ["*:read", "endpoint:update", "endpoint:retry"], grants: [] };
+  const operator: Me = { user: { id: "op", kind: "person" }, permissions: ["*:read", "endpoint:update", "endpoint:retry"], fleet_permissions: ["*:read"], grants: [] };
 
   it("reads the refusal and fixes the community in place", async () => {
     const server = serve({

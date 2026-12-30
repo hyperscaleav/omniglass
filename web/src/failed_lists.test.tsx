@@ -333,6 +333,7 @@ describe("a user group's lists", () => {
   const gid = uuidFor("g1");
   const group = { id: gid, name: "crew", label: "Crew" };
   const table: Table = {
+    "/auth/status": { bootstrapped: true, lab: false, guest_enabled: false, sso_providers: ["default"] },
     "/user-groups": { groups: [group] },
     "/user-groups/{group}": group,
     "/user-groups/{group}/members": { members: [] },

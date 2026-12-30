@@ -1,6 +1,7 @@
 import { For, Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
+import { canFleet, useMe } from "../lib/auth";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import PlacementLine, { useOwnerPlacement } from "./PlacementLine";
@@ -17,7 +18,9 @@ import { describeError } from "../lib/format";
 // otherwise. A write that moves endpoints holding secrets needs secret:bind; the
 // server's refusal shows here, where the action was taken.
 export default function PlacementPanel(props: { kind: BindingOwner; id: string; canEdit: boolean }): JSX.Element {
-  const outposts = useRead(outpostsQuery, () => props.canEdit && ([] as const));
+  // The list takes a fleet-wide outpost:read (#4376).
+  const me = useMe();
+  const outposts = useRead(outpostsQuery, () => props.canEdit && canFleet(me.data, "outpost", "read") && ([] as const));
   const { own } = useOwnerPlacement(() => props.kind, () => props.id);
 
   const [choice, setChoice] = createSignal("");
