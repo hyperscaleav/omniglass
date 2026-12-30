@@ -697,6 +697,7 @@ func (p *PG) recordExecution(ctx context.Context, outpost string, commandID int6
 		issued                                            time.Time
 		window                                            int
 		confirmed                                         *time.Time
+		changedBy                                         *string
 	)
 	// The confining stamp first: a report the outpost had no standing to make
 	// is refused before anything about the endpoint (its secrets included)
@@ -716,9 +717,9 @@ func (p *PG) recordExecution(ctx context.Context, outpost string, commandID int6
 			c.instance, (select name from command_type where id = c.command_type_id), c.dispatched_endpoint_id::text,
 			extract(epoch from c.executed_at - c.first_dispatched_at) * 1000, c.executed_at,
 			coalesce((select platform_component_id::text from outpost where name = $2), nullif($3, '')),
-			c.ts, (select settle_window_seconds from command_type where id = c.command_type_id), c.confirmed_at`,
+			c.ts, (select settle_window_seconds from command_type where id = c.command_type_id), c.confirmed_at, c.changed_by`,
 		commandID, outpost, p.serverComponentIDFor(outpost), listed, unanswered).Scan(&ownerKind, &arc, &instance, &commandType, &endpointID, &latencyMS, &executedAt, &platform,
-		&issued, &window, &confirmed)
+		&issued, &window, &confirmed, &changedBy)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrCommandNotDispatchedHere
 	}
@@ -770,7 +771,11 @@ func (p *PG) recordExecution(ctx context.Context, outpost string, commandID int6
 			if !insideWindow(issued, window, now) {
 				return nil
 			}
-			return p.settleOnReport(ctx, sp, commandID, ownerKind, arc, commandType, confirmed, now)
+			// A change to the intended value that the outpost reporting the run
+			// did not itself send: it would have listed the command. An older
+			// outpost's report settles on a stored change already (landedSince).
+			changed := (listed || unanswered) && changedBy != nil && *changedBy != outpost
+			return p.settleOnReport(ctx, sp, commandID, ownerKind, arc, commandType, confirmed, changed, now)
 		}
 		o.reason = mask(o.reason)
 		return recordOutcome(ctx, sp, commandID, *o, now)
@@ -802,8 +807,9 @@ func (p *PG) recordExecution(ctx context.Context, outpost string, commandID int6
 
 // settleOnReport judges a command its report leaves to a reading, now that it
 // is known to have run: settled on the reading that confirmed it before the
-// report arrived, else judged on what is observed.
-func (p *PG) settleOnReport(ctx context.Context, q txQuerier, commandID int64, ownerKind, arc, commandType string, confirmed *time.Time, now time.Time) error {
+// report arrived, else on a change to the intended value that arrived before it
+// (changed) and still holds, else judged on what is observed.
+func (p *PG) settleOnReport(ctx context.Context, q txQuerier, commandID int64, ownerKind, arc, commandType string, confirmed *time.Time, changed bool, now time.Time) error {
 	ct, err := scanCommandType(q.QueryRow(ctx, `select `+commandTypeCols+` from command_type where id = (select command_type_id from command where id = $1)`, commandID))
 	if err != nil {
 		return fmt.Errorf("storage: command type %s: %w", commandType, err)
@@ -818,6 +824,22 @@ func (p *PG) settleOnReport(ctx context.Context, q txQuerier, commandID int64, o
 	pending, err := p.pendingCommands(ctx, q, `select c.id, `+commandSeriesSQL+` from command c where c.id = $1 and c.status = 'issued'`, commandID)
 	if err != nil {
 		return fmt.Errorf("storage: series of command %d: %w", commandID, err)
+	}
+	if changed && len(pending) == 1 {
+		intended, err := p.commandIntendedValue(ctx, q, ct, commandID)
+		if err != nil || intended == nil {
+			return err
+		}
+		observed, err := p.judgedObservation(ctx, q, ct, ownerKind, arc, pending[0].instance, intended, newObservationReads())
+		if err != nil {
+			return err
+		}
+		if observed != nil && sameValue(observed.Value, intended.Value) {
+			if observed, err = observedAsOf(ctx, q, ct, ownerKind, arc, commandID, intended.TS, now, observed); err != nil {
+				return err
+			}
+			return recordOutcome(ctx, q, commandID, confirmedOutcome(intended.Value, observed.TS), now)
+		}
 	}
 	return p.judgeCommands(ctx, q, ct, ownerKind, arc, pending, now)
 }

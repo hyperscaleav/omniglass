@@ -334,6 +334,12 @@ func (p *PG) landBatch(ctx context.Context, b IngestBatch, isolate bool, drop ma
 		if err := p.lockGroups(ctx, bt, live); err != nil {
 			return err
 		}
+		// Before the rows land, and under the locks they take: whether a
+		// reading changes what a command waits on is read from what it replaces.
+		readings, err := p.batchReadingsOf(ctx, bt, b.Outpost, live)
+		if err != nil {
+			return err
+		}
 		if isolate {
 			n, err := p.landIsolated(ctx, bt, live, &res)
 			if err != nil {
@@ -367,7 +373,7 @@ func (p *PG) landBatch(ctx context.Context, b IngestBatch, isolate bool, drop ma
 		if err := recordTableReads(ctx, bt, tableReads(groups, res.Refused)); err != nil {
 			return err
 		}
-		if err := p.confirmOnBatch(ctx, bt, b.Outpost, groups, res.Refused); err != nil {
+		if err := p.confirmCommands(ctx, bt, readings); err != nil {
 			return err
 		}
 		if err := noteRecordsRead(ctx, bt, recordReads(groups, res.Refused)); err != nil {

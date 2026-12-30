@@ -284,6 +284,17 @@ asked for, so a match alone proves nothing. Two things must be true
 An outpost that did not run the command cannot list it. Its reading counts when it reaches the server
 after the report. The server never compares the outpost's clock with its own.
 
+**A new value can beat the report.** A component may send its new value once, by a webhook or
+through another outpost, before the outpost that ran the command has reported. Today the server
+keeps that change, and the report settles the command on it, when all of these are true:
+
+- the server had already handed the command to its outpost;
+- the value was something else before, so the reading changed it to the one asked for;
+- it did not come from the outpost that ran the command, which would have listed it;
+- the value still holds when the report arrives.
+
+A value that matched already is no proof, however often it is sent again.
+
 An outpost from an older patch release sends no ids. For a command it ran, the report also settles on
 a matching value the server already has, if the value changed to it after the command was issued. So
 a change that lands between the two can settle it, whichever outpost read it. A metric does not have
@@ -492,7 +503,11 @@ neither reply nor error.
 - **Operator and agent issue only.** A rule cannot issue a command as a step in an action rule's flow, and a command cannot run on a schedule. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344) and [#419](https://github.com/hyperscaleav/omniglass/issues/419).
 - **Heartbeat-paced delivery.** An outpost pulls its command queue once a heartbeat, so a settle window shorter than the heartbeat can time a command out before any outpost takes it. Tracked in [#1635](https://github.com/hyperscaleav/omniglass/issues/1635).
 - **Commands are not pruned.** The `command` table is not aged out; a terminal command stays until retention gains a command lane. Tracked in [#1684](https://github.com/hyperscaleav/omniglass/issues/1684).
-- **A second outpost's old reading can settle a command.** An outpost that did not run the command cannot say whether its reading came before the run. One it took before, and held back through a lost link, settles the command if it arrives after the report and inside the window. Tracked in [#4475](https://github.com/hyperscaleav/omniglass/issues/4475).
+- **A second outpost's old reading can settle a command.** An outpost that did not run the command cannot say whether its reading came before the run. One it took before, and held back through a lost link, settles the command if it arrives after the report and inside the window. So does one that arrives before the report, if it changes the value to the one asked for after the command was handed out. Tracked in [#4475](https://github.com/hyperscaleav/omniglass/issues/4475).
 - **A value pushed while a command is being sent can settle it.** If the component pushes its old value again after the outpost starts to send, and that value is the one asked for, the command settles once the outpost reports that it ran.
+- **A command that worked can time out when no new reading comes in time.** The command shows `timed-out`, with the reason that no reading taken after it ran showed the intended value. It happens when:
+  - the component speaks only when its value changes, and is asked for the value it already has. A longer window does not help. A poll of that value does.
+  - the window is much shorter than the time between reads, such as 2 seconds for a value read once an hour. A longer window helps.
+  - the value already matches and each read is slow for the window, such as 6 seconds in a 15 second window, or 4 seconds in a 5 second one. A read already under way when the command runs does not count, so there must be time for the next one. A longer window helps.
 - **A state the driver has no word for does not stop a settle.** A row that reports such a state can settle a command on its last reading.
 - **A port that stops reporting is still accepted.** A port that once had a PoE reading is accepted after it stops reporting one.

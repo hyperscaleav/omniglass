@@ -22,9 +22,12 @@ import (
 // after the report, by the server's clock.
 //
 // Nothing settles before the report. A listed reading that arrives first is
-// kept on the command (confirmed_at), and the report settles it. That is the
-// only write a reading costs, and only a reading that lists a command still
-// open costs it.
+// kept on the command (confirmed_at), and the report settles it. A push or
+// another outpost's reading cannot list the command, and may be sent only once,
+// so one that arrives first is kept too (changed_by), but only when it changed
+// the value to the intended one after the server handed the command out. A value
+// that matched already says nothing. Those are the only writes a reading costs,
+// at most once each for a command unless its value goes back and forth.
 
 // commandReading is one observed value a batch carried, changed or not, as a
 // command waiting on it is judged by.
@@ -52,6 +55,7 @@ type openCommand struct {
 	issued                      time.Time
 	window                      int
 	gate                        settleGate
+	sent                        *time.Time
 	ran                         *time.Time
 	listedBy                    string
 	confirmed                   bool
@@ -131,18 +135,99 @@ func (c openCommand) confirming(readings []commandReading, now time.Time) (confi
 	return confirmed, unreported
 }
 
-// ranUnlistedMeanwhile locks the command's row and reports whether an outpost
-// that sends no ids has reported running it since the batch began. Such an
-// outpost's report settles the command on the value already stored, which it
-// could not see while this batch was landing. If the report comes second it
-// waits for the lock, and then sees the value.
-func ranUnlistedMeanwhile(ctx context.Context, q querier, id int64) (bool, error) {
-	var ran bool
-	err := q.QueryRow(ctx, `select executed_at is not null and run_listed_by is null from command where id = $1 and status = 'issued' for update`, id).Scan(&ran)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return false, fmt.Errorf("storage: lock command %d: %w", id, err)
+// cycled reports whether reading i of a command with a through value (a reboot)
+// follows, in its own batch, one of its series that showed another value. The
+// value it comes back to is the one it had, so only the way there shows a
+// change. Pure.
+func (c openCommand) cycled(readings []commandReading, i int) bool {
+	return c.gate.through() && slices.ContainsFunc(readings[:i], func(r commandReading) bool {
+		return c.reads(r) && r.instance == readings[i].instance && r.source == readings[i].source &&
+			!sameValue(observedValue(r.value, c.dataType), c.intended)
+	})
+}
+
+// batchReadings is what a batch read of the keys commands target, taken before
+// its rows are written, and which commands it changes the value of.
+type batchReadings struct {
+	readings []commandReading
+	now      time.Time
+	// changes is, by command, that the value it is judged on did not match
+	// before this batch, though the server had handed the command out by then.
+	changes map[int64]bool
+	// waiting is whether any command was open. One issued since cannot have run
+	// before these readings were sent.
+	waiting bool
+}
+
+// readBeforeLanding reads the commands waiting on the batch's keys, and the
+// value each is judged on, before the batch's rows replace it. The caller holds
+// the locks its rows take, so no other batch changes a property in between.
+func (p *PG) readBeforeLanding(ctx context.Context, q txQuerier, readings []commandReading) (batchReadings, error) {
+	b := batchReadings{readings: readings, changes: map[int64]bool{}}
+	if len(readings) == 0 {
+		return b, nil
 	}
-	return ran, nil
+	var err error
+	if b.now, err = dbNow(ctx, q); err != nil {
+		return b, err
+	}
+	open, err := openCommandsOn(ctx, q, readings)
+	if err != nil {
+		return b, err
+	}
+	b.waiting = len(open) > 0
+	for _, c := range open {
+		if _, unreported := c.confirming(readings, b.now); unreported < 0 || c.sent == nil || c.sent.After(b.now) {
+			continue
+		}
+		held, err := p.judgedObservation(ctx, q, c.target(), c.ownerKind, c.arc, c.series, c.intent(), newObservationReads())
+		if err != nil {
+			return b, err
+		}
+		b.changes[c.id] = held == nil || !sameValue(held.Value, c.intended)
+	}
+	return b, nil
+}
+
+// target is the command's target, as the reads of it name one. Pure.
+func (c openCommand) target() *CommandType {
+	if c.metric {
+		return &CommandType{TargetMetricType: c.key}
+	}
+	return &CommandType{TargetPropertyType: c.key}
+}
+
+// intent is the value the command asked for, when it was issued. Pure.
+func (c openCommand) intent() *CurrentValue {
+	return &CurrentValue{Value: c.intended, TS: c.issued}
+}
+
+func newObservationReads() *observationReads {
+	return &observationReads{on: map[string]*CurrentValue{}}
+}
+
+// lockedRun is a command's report as its locked row holds it.
+type lockedRun struct {
+	reported bool
+	// unlisted is a report by an outpost that sends no ids.
+	unlisted bool
+	listedBy string
+}
+
+// lockRun locks the command's row and reads its report, which may have
+// committed since the batch began. That report could not see the value this
+// batch was landing. If the report comes second it waits for the lock, and then
+// sees the value.
+func lockRun(ctx context.Context, q querier, id int64) (r lockedRun, open bool, err error) {
+	err = q.QueryRow(ctx, `select executed_at is not null, executed_at is not null and run_listed_by is null, coalesce(run_listed_by, '')
+		from command where id = $1 and status = 'issued' for update`, id).Scan(&r.reported, &r.unlisted, &r.listedBy)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return r, false, nil
+	}
+	if err != nil {
+		return r, false, fmt.Errorf("storage: lock command %d: %w", id, err)
+	}
+	return r, true, nil
 }
 
 // observedValue reads an observed property's stored text as the typed value a
@@ -167,17 +252,14 @@ func insideWindow(issued time.Time, window int, at time.Time) bool {
 	return at.Before(issued.Add(time.Duration(window) * time.Second))
 }
 
-// confirmCommands settles the issued commands the readings confirm. It runs
-// once a batch, after its rows and table reads are down, and reads commands
-// only for a batch that carries a key some command type targets.
-func (p *PG) confirmCommands(ctx context.Context, q txQuerier, readings []commandReading) error {
-	if len(readings) == 0 {
+// confirmCommands settles the issued commands the batch's readings confirm. It
+// runs once a batch, after its rows and table reads are down, and only when a
+// command was waiting on one of its keys (readBeforeLanding).
+func (p *PG) confirmCommands(ctx context.Context, q txQuerier, b batchReadings) error {
+	if !b.waiting {
 		return nil
 	}
-	now, err := dbNow(ctx, q)
-	if err != nil {
-		return err
-	}
+	readings, now := b.readings, b.now
 	open, err := openCommandsOn(ctx, q, readings)
 	if err != nil {
 		return err
@@ -187,17 +269,29 @@ func (p *PG) confirmCommands(ctx context.Context, q txQuerier, readings []comman
 			continue
 		}
 		i, unreported := c.confirming(readings, now)
-		if i < 0 && unreported >= 0 {
-			ran, err := ranUnlistedMeanwhile(ctx, q, c.id)
+		early := false
+		if i < 0 {
+			if unreported < 0 {
+				continue
+			}
+			i = unreported
+			run, open, err := lockRun(ctx, q, c.id)
 			if err != nil {
 				return err
 			}
-			if ran {
-				i = unreported
+			// An older outpost's report that came meanwhile settles on any
+			// value that matches. Otherwise the reading must have changed the
+			// value, and not come from the outpost that reported the run.
+			if !open {
+				continue
 			}
-		}
-		if i < 0 {
-			continue
+			if !run.unlisted {
+				changed, handedOut := b.changes[c.id]
+				if !handedOut || (!changed && !c.cycled(readings, i)) || (run.reported && run.listedBy == readings[i].outpost) {
+					continue
+				}
+				early = !run.reported
+			}
 		}
 		if c.gate.through() && !c.metric {
 			instance, _ := observerSeries(c.series)
@@ -208,6 +302,14 @@ func (p *PG) confirmCommands(ctx context.Context, q txQuerier, readings []comman
 			if !seen {
 				continue
 			}
+		}
+		if early {
+			// Who changed it is kept, for the report to judge (settleOnReport):
+			// which outpost ran the command is known only then.
+			if _, err := q.Exec(ctx, `update command set changed_by = $2 where id = $1`, c.id, readings[i].outpost); err != nil {
+				return fmt.Errorf("storage: keep the change to command %d's target: %w", c.id, err)
+			}
+			continue
 		}
 		// The row lock orders this against the report: whichever comes second
 		// sees the other's stamp.
@@ -243,12 +345,8 @@ func (p *PG) confirmCommands(ctx context.Context, q txQuerier, readings []comman
 // the stored row's by observedAsOf's rule (#4242), or the reading's own when a
 // later one in its batch already replaced it.
 func (p *PG) confirmedTime(ctx context.Context, q querier, c openCommand, r commandReading, now time.Time) (time.Time, error) {
-	ct := &CommandType{TargetPropertyType: c.key}
-	if c.metric {
-		ct = &CommandType{TargetMetricType: c.key}
-	}
-	intended := &CurrentValue{Value: c.intended, TS: c.issued}
-	stored, err := p.judgedObservation(ctx, q, ct, c.ownerKind, c.arc, c.series, intended, &observationReads{on: map[string]*CurrentValue{}})
+	ct := c.target()
+	stored, err := p.judgedObservation(ctx, q, ct, c.ownerKind, c.arc, c.series, c.intent(), newObservationReads())
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -275,7 +373,7 @@ func confirmedOutcome(intended json.RawMessage, at time.Time) settlementOutcome 
 // keys $2 and whose settle window is still open.
 const openCommandsSQL = `select c.id, c.owner_kind, coalesce(c.component_id, c.system_id, c.location_id, c.outpost_id)::text,
 		coalesce(pt.name, mt.name), mt.id is not null, ` + commandSeriesSQL + `, c.ts, ct.settle_window_seconds,
-		c.settle_after_seconds, c.settle_through, c.executed_at, coalesce(c.run_listed_by, ''), c.confirmed_at is not null, coalesce(pt.data_type, ''),
+		c.settle_after_seconds, c.settle_through, c.first_dispatched_at, c.executed_at, coalesce(c.run_listed_by, ''), c.confirmed_at is not null, coalesce(pt.data_type, ''),
 		(select ` + declaredCurrentExpr + ` from property i where i.command_id = c.id order by i.id desc limit 1),
 		(select d.value from metric_declared d where d.command_id = c.id order by d.id desc limit 1)
 	from command c join command_type ct on ct.id = c.command_type_id
@@ -305,7 +403,7 @@ func openCommandsOn(ctx context.Context, q querier, readings []commandReading) (
 		var property []byte
 		var metric *float64
 		if err := rows.Scan(&c.id, &c.ownerKind, &c.arc, &c.key, &c.metric, &c.series, &c.issued, &c.window,
-			&c.gate.After, &c.gate.Through, &c.ran, &c.listedBy, &c.confirmed, &c.dataType, &property, &metric); err != nil {
+			&c.gate.After, &c.gate.Through, &c.sent, &c.ran, &c.listedBy, &c.confirmed, &c.dataType, &property, &metric); err != nil {
 			return nil, fmt.Errorf("storage: commands awaiting a reading: %w", err)
 		}
 		switch {
@@ -371,31 +469,41 @@ func (p *PG) readingsOf(ctx context.Context, q txQuerier, w KeyWriter, props []P
 	return out, nil
 }
 
-// confirmOnBatch is confirmCommands over what an ingest batch landed: every
-// group that was not refused, and what its services reported about others.
-func (p *PG) confirmOnBatch(ctx context.Context, bt *batchTx, outpost string, groups []landGroup, refused []GroupRefusal) error {
-	skip := make(map[int]bool, len(refused))
-	for _, r := range refused {
-		skip[r.Index] = true
-	}
+// batchReadingsOf is readBeforeLanding over what an ingest batch is about to
+// land: every group it admitted, and what its services reported about others.
+func (p *PG) batchReadingsOf(ctx context.Context, bt *batchTx, outpost string, groups []landGroup) (batchReadings, error) {
 	var all []commandReading
 	for _, g := range groups {
-		if skip[g.index] && !g.whole {
-			continue
-		}
 		read := commandReading{outpost: outpost, ran: g.CommandsRun}
 		own, err := p.readingsOf(ctx, bt, g.Writer, g.Properties, g.Metrics, read, g.TableRead)
 		if err != nil {
-			return err
+			return batchReadings{}, err
 		}
 		all = append(all, own...)
 		if f := g.Fanned; f != nil {
 			fanned, err := p.readingsOf(ctx, bt, f.Writer, f.Properties, f.Metrics, read, nil)
 			if err != nil {
-				return err
+				return batchReadings{}, err
 			}
 			all = append(all, fanned...)
 		}
 	}
-	return p.confirmCommands(ctx, bt, all)
+	return p.readBeforeLanding(ctx, bt, all)
+}
+
+// confirmingWrite is one writer's rows written outside an ingest batch, and
+// the commands they confirm.
+func (p *PG) confirmingWrite(ctx context.Context, q txQuerier, w KeyWriter, props []PropertySampleWrite, metrics []MetricSampleWrite, write func() error) error {
+	readings, err := p.readingsOf(ctx, q, w, props, metrics, commandReading{}, nil)
+	if err != nil {
+		return err
+	}
+	b, err := p.readBeforeLanding(ctx, q, readings)
+	if err != nil {
+		return err
+	}
+	if err := write(); err != nil {
+		return err
+	}
+	return p.confirmCommands(ctx, q, b)
 }

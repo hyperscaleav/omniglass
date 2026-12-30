@@ -68,14 +68,7 @@ func (p *PG) InsertPropertySamples(ctx context.Context, w KeyWriter, evs []Prope
 		return nil
 	}
 	return p.sampleWrite(ctx, "insert property samples", func(ctx context.Context, tx pgx.Tx) error {
-		if err := p.writePropertySamples(ctx, tx, w, evs, false); err != nil {
-			return err
-		}
-		readings, err := p.readingsOf(ctx, tx, w, evs, nil, commandReading{}, nil)
-		if err != nil {
-			return err
-		}
-		return p.confirmCommands(ctx, tx, readings)
+		return p.confirmingWrite(ctx, tx, w, evs, nil, func() error { return p.writePropertySamples(ctx, tx, w, evs, false) })
 	})
 }
 

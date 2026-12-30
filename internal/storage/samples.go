@@ -91,14 +91,7 @@ func (p *PG) InsertMetricSamples(ctx context.Context, w KeyWriter, evs []MetricS
 	}
 	write := func() error {
 		return p.sampleWrite(ctx, "insert samples", func(ctx context.Context, tx pgx.Tx) error {
-			if err := p.writeMetricSamples(ctx, tx, w, evs); err != nil {
-				return err
-			}
-			readings, err := p.readingsOf(ctx, tx, w, nil, evs, commandReading{}, nil)
-			if err != nil {
-				return err
-			}
-			return p.confirmCommands(ctx, tx, readings)
+			return p.confirmingWrite(ctx, tx, w, nil, evs, func() error { return p.writeMetricSamples(ctx, tx, w, evs) })
 		})
 	}
 	err := write()

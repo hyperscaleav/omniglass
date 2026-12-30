@@ -7226,6 +7226,11 @@
       "name": "confirmed_at",
       "type": "timestamp with time zone",
       "nullable": true
+     },
+     {
+      "name": "changed_by",
+      "type": "text",
+      "nullable": true
      }
     ],
     "checks": [
