@@ -26,13 +26,18 @@ refs: [3737, 2895, 3099, 3101, 3663, 3730, 3736, 3638, 3752, 3756]
   2. **Anything else stands alone.** It has its own line and people are told. This includes an alarm raised by
      hand, since no rule says what it is about. The key must be the shipped one: an operator's own key of the
      same name is not a cause.
+     **Amended (#4174):** an operator's own rule can link other keys too ([ADR-4174](/developer/architecture/decisions/adr-4174/)).
   3. **The outage must still be an outage.** Except for a port, the first alarm must be at a level that takes
      its component out, as before.
+     **Amended (#4174):** the shipped rules ask for this. An operator's own rule says what the first alarm must do to
+     its component, or leaves it out ([ADR-4174](/developer/architecture/decisions/adr-4174/)).
   4. **An alarm that opened more than five minutes before its root is not caused by it.** A component can be
      noticed a little before the switch that took it down, but not an hour before. This replaces "no time
      window". The time is compared with the root the alarm would name, not with the alarm next above it, so no
      alarm is shown under one that opened more than five minutes after it. An alarm whose root moves under
      one that opened too late for it stands alone and is told. A root that clears and fails again is a new outage.
+     **Amended (#4174):** the time is compared with the direct cause too, by the five minutes or the rule's time limit,
+     whichever is shorter ([ADR-4174](/developer/architecture/decisions/adr-4174/)).
   5. **A chain is causes end to end.** A PDU takes down a switch, which takes down a display, and all name the
      PDU. Each step must be a defined cause, so "no signal" passes nothing on by itself.
   6. **System alarms do not change.** They still take their root from their members' alarms, then from a rule
@@ -46,5 +51,7 @@ refs: [3737, 2895, 3099, 3101, 3663, 3730, 3736, 3638, 3752, 3756]
   [#3736](https://github.com/hyperscaleav/omniglass/issues/3736). Guessing from alarms that open close together: that is a correlation,
   not a cause. Comparing the time with the alarm next above: a chain could then show an alarm
   under a root that opened long after it.
+  **Amended (#4174):** the causes are rules an operator can add to, and the time is compared with both alarms
+  ([ADR-4174](/developer/architecture/decisions/adr-4174/)).
 - **Not changed here:** a component with two supplies or two paths, and a chain through a component that is
   still up, are [#3638](https://github.com/hyperscaleav/omniglass/issues/3638).
