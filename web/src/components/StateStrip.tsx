@@ -1,4 +1,4 @@
-import { Repeat, Show } from "solid-js";
+import { Repeat, Show, createMemo } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import Tooltip from "./ui/Tooltip";
 
@@ -45,6 +45,9 @@ export default function StateStrip(props: {
   // Telemetry list (#3094) draws on no track, a hairline between segments.
   track?: string;
 }) {
+  // A caller's `segments={build()}` is a getter, which builds the list again on
+  // every read: read it once.
+  const segments = createMemo(() => props.segments);
   return (
     // og-statestrip is a capture hook, not styling: the segment weights (and
     // the trailing hint) divide by the capture's own clock, so the shot
@@ -55,9 +58,9 @@ export default function StateStrip(props: {
         <Tooltip as="div" class={`flex ${props.height ?? "h-2"} flex-1 overflow-hidden ${props.track ?? "rounded-full bg-base-300"}`} content={props.title}>
           {/* By position, not by object: a caller's clock hands new segments on
               every tick, and a rebuilt one would drop its hover card. */}
-          <Repeat count={props.segments.length}>
+          <Repeat count={segments().length}>
             {(i) => {
-              const s = () => props.segments[i];
+              const s = () => segments()[i];
               return (
                 <Show
                   when={s()?.tip}

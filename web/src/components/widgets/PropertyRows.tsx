@@ -28,6 +28,8 @@ export default function PropertyRows(props: {
   // The server's clock, which an age is counted to.
   now: number;
   class: string;
+  // Rows that draw over one time axis are not indented, only their names.
+  flush?: boolean;
   row: (row: () => PropertyRow, extras: RowExtras) => JSX.Element;
 }): JSX.Element {
   const groups = createMemo(() => {
@@ -38,7 +40,7 @@ export default function PropertyRows(props: {
   return (
     <ul class={props.class}>
       <KeyedFor each={groups()} by={(g) => g.id}>
-        {(group, index) => <Group id={group().id} live={index() < FACTS_LIVE_DEVICES} rows={group().rows} kind={props.kind} words={props.words} now={props.now} row={props.row} />}
+        {(group, index) => <Group id={group().id} live={index() < FACTS_LIVE_DEVICES} rows={group().rows} kind={props.kind} words={props.words} now={props.now} flush={props.flush} row={props.row} />}
       </KeyedFor>
     </ul>
   );
@@ -53,6 +55,7 @@ function Group(props: {
   kind: "component" | "system";
   words: PropertyWords;
   now: number;
+  flush?: boolean;
   row: (row: () => PropertyRow, extras: RowExtras) => JSX.Element;
 }): JSX.Element {
   const [asked, setAsked] = createSignal(false);
@@ -75,10 +78,13 @@ function Group(props: {
     }
     return [...by.values()];
   });
+  const indent = (r: PropertyRow) => {
+    if (!props.flush) return grouped(r) ? "pl-3" : "";
+    return grouped(r) ? "pl-6" : headed() ? "pl-3" : "";
+  };
   const row = (r: () => PropertyRow) =>
     props.row(r, {
-      // Indented by the name alone, so every bar keeps the same time axis.
-      name: <span data-testid="property-name" class={["min-w-0 [overflow-wrap:anywhere]", grouped(r()) ? "pl-3 text-muted" : ""]}>{name(r())}</span>,
+      name: <span data-testid="property-name" class={["min-w-0 [overflow-wrap:anywhere]", indent(r()), grouped(r()) ? "text-muted" : ""]}>{name(r())}</span>,
       seen: <Seen facts={facts()} row={r()} now={props.now} lazy={!props.live} />,
       menu: <RowMenu facts={facts()} row={r()} kind={props.kind} label={`${r().label}, ${props.words.label(r().key)}`} />,
     });
@@ -87,12 +93,12 @@ function Group(props: {
       <Show when={headed()}>
         <span data-testid="property-group" class="min-w-0 pt-1 text-sm font-medium [overflow-wrap:anywhere]">{props.rows[0].name}</span>
       </Show>
-      <ul class={["flex min-w-0 flex-col divide-y divide-base-content/10", headed() ? "pl-3" : ""]}>
+      <ul class={["flex min-w-0 flex-col divide-y divide-base-content/10", headed() && !props.flush ? "pl-3" : ""]}>
         <KeyedFor each={entries()} by={(e) => e.id}>
           {(entry) => (
             <Show when={entry().grouped} fallback={row(() => entry().rows[0])}>
               <li data-testid="property-key-group" class="flex min-w-0 flex-col">
-                <span data-testid="property-key" class="pt-1.5 text-sm">{props.words.label(entry().key)}</span>
+                <span data-testid="property-key" class={["pt-1.5 text-sm", props.flush ? "pl-3" : ""]}>{props.words.label(entry().key)}</span>
                 <ul class="flex min-w-0 flex-col divide-y divide-base-content/10">
                   <KeyedFor each={entry().rows} by={(r) => r.id}>
                     {(r) => row(r)}

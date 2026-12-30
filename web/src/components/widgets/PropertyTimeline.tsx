@@ -1,6 +1,7 @@
 // The property timeline widget (#1832): a row per entity (and key and
 // instance) with its value bands over the window and its latest value. In a
-// narrow box the bands go under the other two. The rows share one time axis.
+// narrow box the bands go under the other two. The rows share one time axis:
+// every column but the name and the bar has one width, and no row is indented.
 import { Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import StateStrip from "../StateStrip";
@@ -13,6 +14,9 @@ import PropertyRows, { type RowExtras } from "./PropertyRows";
 import PropertyWidget, { type PropertyWords } from "./PropertyWidget";
 import type { WidgetProps } from "./ViewWidget";
 
+// One template for every row and for the axis labels under the bars.
+const COLUMNS = "@lg:grid-cols-[minmax(0,1fr)_minmax(0,4fr)_7.5rem_6.5rem_1.5rem]";
+
 export default function PropertyTimeline(props: WidgetProps<NoOptions>): JSX.Element {
   return (
     <PropertyWidget binding={props.binding} hub={props.hub}>
@@ -23,12 +27,15 @@ export default function PropertyTimeline(props: WidgetProps<NoOptions>): JSX.Ele
             kind={props.binding.kind as "component" | "system"}
             words={words}
             now={view().until}
+            flush
             class="flex min-w-0 flex-col gap-1"
             row={(row, extras) => <Row row={row()} view={view()} words={words} extras={extras} />}
           />
-          <div class="flex justify-between text-[10px] text-faint">
-            <span>{fmtTime(new Date(view().now - view().windowMs).toISOString())}</span>
-            <span>{props.binding.to ? fmtTime(new Date(view().now).toISOString()) : "now"}</span>
+          <div data-testid="property-axis" class={`grid grid-cols-1 gap-x-3 text-[10px] text-faint ${COLUMNS}`}>
+            <div class="flex justify-between @lg:col-start-2">
+              <span>{fmtTime(new Date(view().now - view().windowMs).toISOString())}</span>
+              <span>{props.binding.to ? fmtTime(new Date(view().now).toISOString()) : "now"}</span>
+            </div>
           </div>
         </div>
       )}
@@ -55,7 +62,7 @@ function Row(props: { row: PropertyRow; view: PropertyViewModel; words: Property
     ];
   };
   return (
-    <li data-testid="property-row" class="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 py-1.5 text-sm @lg:grid-cols-[minmax(3rem,1fr)_minmax(0,4fr)_minmax(4rem,auto)_6.5rem_auto]">
+    <li data-testid="property-row" class={`grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 py-1.5 text-sm ${COLUMNS}`}>
       {props.extras.name}
       <div class="order-last col-span-3 min-w-0 @lg:order-none @lg:col-span-1">
         <Show when={props.row.spans.length} fallback={<span class="text-xs text-faint">No values</span>}>
@@ -67,7 +74,7 @@ function Row(props: { row: PropertyRow; view: PropertyViewModel; words: Property
           />
         </Show>
       </div>
-      <span class="max-w-40 text-right font-data [overflow-wrap:anywhere]">{props.row.last ?? "-"}</span>
+      <span class="max-w-40 justify-self-end text-right font-data [overflow-wrap:anywhere]">{props.row.last ?? "-"}</span>
       <span class="order-last col-span-2 text-left @lg:order-none @lg:col-span-1 @lg:text-right">{props.extras.seen}</span>
       {props.extras.menu}
     </li>

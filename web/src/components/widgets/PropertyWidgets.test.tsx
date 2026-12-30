@@ -295,6 +295,34 @@ it("keeps the focus where it was when a device read on demand has no age", async
   expect(document.activeElement).toBe(ask);
 });
 
+it("gives every timeline bar one time axis: one grid for all rows, indented by the name alone", async () => {
+  const mixed = () =>
+    result({
+      metric: undefined,
+      property: [
+        { entity: AMP, key: "input", instance: "1", carried_in: "on", points: [] },
+        { entity: AMP, key: "input", instance: "2", carried_in: "a-very-long-value-that-wraps", points: [] },
+        { entity: DISPLAY, key: "input", instance: "", carried_in: "hdmi1", points: [] },
+      ],
+    });
+  const s = widgetServer(mixed, facts);
+  const r = render(() => <PropertyTimeline binding={binding} options={{}} hub={s.hub} />);
+  await waitFor(() => expect(r.getAllByTestId("property-row")).toHaveLength(3));
+  const rows = r.getAllByTestId("property-row");
+  // One template, with no column sized by what a row happens to say.
+  expect(new Set(rows.map((row) => row.className)).size).toBe(1);
+  const template = rows[0].className.match(/@lg:grid-cols-\S+/)![0];
+  expect(template).not.toContain("auto");
+  // Nothing around a row is indented; the name inside it is.
+  for (const row of rows) for (let el = row.parentElement; el && el !== r.container; el = el.parentElement) expect(el.className).not.toMatch(/(^| )pl-/);
+  expect(within(rows[0]).getByTestId("property-name").className).toContain("pl-3");
+  expect(within(rows[2]).getByTestId("property-name").className).not.toContain("pl-");
+  // The axis labels sit in the bars' column of the same grid.
+  const axis = r.getByTestId("property-axis");
+  expect(axis.className).toContain(template);
+  expect(axis.firstElementChild!.className).toContain("@lg:col-start-2");
+});
+
 it("opens History by the device's id, so two devices of one name stay apart", async () => {
   const twins = () =>
     result({
