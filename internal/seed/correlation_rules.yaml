@@ -53,7 +53,7 @@ correlation_rules:
 
   - name: connected-component-down
     label: Connected component down
-    description: A component stopped answering for a reason of its own, such as a power strip that lost power, so the switch port it is plugged into lost its link.
+    description: Something else, such as a power strip that lost power, made a component stop answering, so the switch port it is plugged into lost its link.
     event: { sample_key: link-state }
     related_event: { sample_key: endpoint-reachable, alarm_effect: outage, caused: true }
     relationship: { side: downstream, protocols: [network], same_port: true }
