@@ -43,6 +43,9 @@ interface Draft {
   unlisted: string;
   // Where a system or a component is placed.
   place: string;
+  // A location's dotted address. It is the one thing left that says where a
+  // location is when the reader cannot open its parent.
+  address: string;
 }
 
 export function scopeNodes(kind: ScopeKindTree, rows: ScopeRows): ScopeNode[] {
@@ -50,7 +53,7 @@ export function scopeNodes(kind: ScopeKindTree, rows: ScopeRows): ScopeNode[] {
   const placeOf = pathsIn(places);
   let drafts: Draft[];
   if (kind === "location") {
-    drafts = places.map((node, i) => ({ node, name: rows.locations[i].name, unlisted: "", place: "" }));
+    drafts = places.map((node, i) => ({ node, name: rows.locations[i].name, unlisted: "", place: "", address: rows.locations[i].path ?? "" }));
   } else {
     const list: PlacedRow[] = kind === "system" ? rows.systems : rows.components;
     const listed = new Set(list.map((r) => r.id));
@@ -59,14 +62,16 @@ export function scopeNodes(kind: ScopeKindTree, rows: ScopeRows): ScopeNode[] {
       name: r.name,
       unlisted: r.parent_id && listed.has(r.parent_id) ? "" : (r.parent_label || r.parent) ?? "",
       place: (r.location_id && placeOf(r.location_id).join(" / ")) || r.location_label || r.location || "",
+      address: "",
     }));
   }
 
   const pathOf = pathsIn(drafts.map((d) => d.node));
   const out = drafts.map((d) => {
     const under = pathOf(d.node.id).slice(0, -1).join(" / ") || d.unlisted;
-    // The ways to tell it apart, best first. The name comes last.
-    const says = [under, d.place, under && d.place ? `${under}, at ${d.place}` : "", d.name];
+    // The ways to tell it apart, best first. The last two are the row's own
+    // words, so they go after the label in brackets.
+    const says = [under, d.place, under && d.place ? `${under}, at ${d.place}` : "", d.address, d.name];
     return { d, under, says };
   });
 
@@ -87,7 +92,7 @@ export function scopeNodes(kind: ScopeKindTree, rows: ScopeRows): ScopeNode[] {
       if (at < 0) at = says.length - 1;
     }
     const tell = at < 0 ? "" : says[at];
-    const full = !tell ? label : at === says.length - 1 ? `${label} (${tell})` : `${tell} / ${label}`;
+    const full = !tell ? label : at >= says.length - 2 ? `${label} (${tell})` : `${tell} / ${label}`;
     return { ...d.node, alias: d.name, under, tell, full };
   });
 }

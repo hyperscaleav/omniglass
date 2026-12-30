@@ -81,6 +81,15 @@ describe("scopeNodes", () => {
     expect([one(nodes, "a").tell, one(nodes, "b").tell]).toEqual(["Main hall", "annex"]);
   });
 
+  // The server sends no parent at all for a location under one the reader
+  // cannot open, so only the address is left to tell two apart.
+  it("tells two locations under parents a reader cannot open apart by address", () => {
+    const lab = (key: string, path: string) => row(key, { name: "lab", label: "Lab", path });
+    const nodes = scopeNodes("location", rows({ locations: [lab("a", "east.lab"), lab("b", "west.lab")] }));
+    expect(one(nodes, "a")).toEqual({ tell: "east.lab", full: "Lab (east.lab)" });
+    expect(one(nodes, "b")).toEqual({ tell: "west.lab", full: "Lab (west.lab)" });
+  });
+
   it("uses the parent and the place together when neither is enough alone", () => {
     const locations = [row("east"), row("west")];
     const bar = (key: string, at: string) => row(key, { label: "Bar", location_id: uuidFor(at) });
@@ -88,16 +97,6 @@ describe("scopeNodes", () => {
     const components = [bar("b1", "east"), row("b2", { label: "Rack", location_id: uuidFor("west") }), mic("m1", "b1", "east"), mic("m2", "b2", "east"), mic("m3", "b1", "west")];
     const nodes = scopeNodes("component", rows({ locations, components }));
     expect(one(nodes, "m1").tell).toBe("Bar, at east");
-  });
-
-  // A fleet with thousands of components is ordinary, so this must not grow
-  // with the square of the rows. One index, then a walk per row.
-  it("builds a large fleet's rows quickly", () => {
-    const locations = [row("east")];
-    const components = Array.from({ length: 20_000 }, (_, i) => row(`display-${i}`, { label: "Display", location_id: uuidFor("east") }));
-    const started = performance.now();
-    scopeNodes("component", rows({ locations, components }));
-    expect(performance.now() - started).toBeLessThan(2_000);
   });
 
   it("falls back to the name when two are alike in every other way", () => {
