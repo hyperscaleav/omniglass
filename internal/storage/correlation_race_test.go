@@ -3,12 +3,15 @@ package storage_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
+	"github.com/hyperscaleav/omniglass/internal/correlate"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -220,5 +223,65 @@ func TestTheLimitCountsAnOperatorsRuleFurtherUp(t *testing.T) {
 	}
 	if under != storage.MaxCorrelationGroup || own != under {
 		t.Errorf("%d are grouped and %d counted, want %d of each", under, own, storage.MaxCorrelationGroup)
+	}
+}
+
+// Switching one rule off also moves alarms that other rules grouped: one further down
+// the chain gets a nearer root or none, and one that a second rule fits gets that
+// rule's cause. The preview lists them all, and that is what happens.
+func TestAPreviewListsTheAlarmsOtherRulesGrouped(t *testing.T) {
+	t.Parallel()
+	const own = "camera-lost-power"
+	for rule, want := range map[string]map[string]string{ // where each alarm the preview lists goes
+		own:             {"mid": "", "many-1": "mid"},
+		"upstream-down": {"many-1": "", "both": "strip-1"},
+	} {
+		t.Run(rule, func(t *testing.T) {
+			t.Parallel()
+			r := newCauseRig(t)
+			r.cameras(t, map[string]float64{"mid": -1, "both": -1})
+			r.many(t, 1, "mid", "network")
+			r.wire(t, "both < switch-1 "+connection.KindNetworkLink+" ge1")
+			if _, err := r.conn.Exec(r.ctx, `update correlation_rule set protocols = '{network}' where name = 'upstream-down'`); err != nil {
+				t.Fatal(err)
+			}
+			r.enable(t, "upstream-down", true)
+			r.own(t, powerRule(""))
+			open := map[string]*storage.Alarm{}
+			for _, name := range []string{"strip-1", "switch-1", "mid", "many-1", "both"} {
+				open[name] = r.down(t, name)
+			}
+			is := map[string]string{"strip-1": "", "switch-1": "", "mid": "strip-1", "many-1": "strip-1", "both": "switch-1"}
+			r.under(t, "as they opened", open, is)
+			listed := map[string]string{}
+			for _, m := range r.include(t, rule, false).Open.Moves {
+				listed[m.ComponentName] = ""
+				if m.To != nil {
+					listed[m.ComponentName] = m.To.ComponentName
+				}
+			}
+			if !maps.Equal(listed, want) {
+				t.Errorf("the preview lists %v, want %v", listed, want)
+			}
+			r.recheck(t)
+			maps.Copy(is, want)
+			r.under(t, "after the change", open, is)
+			if rule != own {
+				return
+			}
+			// Switched on again for new alarms only, the rule says why it leaves mid alone.
+			r.enable(t, own, true)
+			_, vs, err := r.gw.ExplainAlarm(r.ctx, open["mid"].ComponentID, open["mid"].ID, r.all)
+			if err != nil {
+				t.Fatal(err)
+			}
+			said := map[string]correlate.Miss{}
+			for _, v := range vs {
+				said[v.RuleName] = v.Failed
+			}
+			if said[own] != correlate.MissNewer {
+				t.Errorf("the rule says %q of an alarm older than it, want %q", said[own], correlate.MissNewer)
+			}
+		})
 	}
 }
