@@ -784,29 +784,43 @@ func (p *PG) recordRenderFault(ctx context.Context, id int64, endpointID string,
 		return fmt.Errorf("storage: begin render fault for command %d: %w", id, err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	var delivered int
-	err = tx.QueryRow(ctx, `update command set executed_at = now(), exec_error = $2, dispatched_endpoint_id = $3
-		where id = $1 and executed_at is null returning delivery_count`,
-		id, fault.Error(), endpointID).Scan(&delivered)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	var (
+		delivered                        int
+		ownerKind, arc, instance, ofType string
+	)
+	err = tx.QueryRow(ctx, `update command c set executed_at = now(), exec_error = $2, dispatched_endpoint_id = $3
+		where c.id = $1 and c.executed_at is null
+		returning c.delivery_count, c.owner_kind, coalesce(c.component_id, c.system_id, c.location_id, c.outpost_id)::text,
+			c.instance, (select name from command_type where id = c.command_type_id)`,
+		id, fault.Error(), endpointID).Scan(&delivered, &ownerKind, &arc, &instance, &ofType)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
 		return fmt.Errorf("storage: record render fault for command %d: %w", id, err)
 	}
-	stamped := err == nil
+	stored := storedText(fault.Error())
+	r := reportOutcome(stored)
+	o := &r
 	// Delivered before, it may have run then, so a command a reading can
 	// decide is left to it (#4253).
-	if stamped && delivered > 0 {
+	if delivered > 0 {
 		ff, err := fireAndForget(ctx, tx, id)
 		if err != nil {
 			return err
 		}
-		stamped = ff
+		if !ff {
+			if o, err = p.settleFromResponse(ctx, tx, id, ownerKind, arc, instance, ofType, endpointID, stored, ""); err != nil {
+				return fmt.Errorf("storage: judge the render fault of command %d: %w", id, err)
+			}
+		}
 	}
-	if stamped {
+	if o != nil {
 		now, err := dbNow(ctx, tx)
 		if err != nil {
 			return err
 		}
-		if err := recordOutcome(ctx, tx, id, reportOutcome(storedText(fault.Error())), now); err != nil {
+		if err := recordOutcome(ctx, tx, id, *o, now); err != nil {
 			return fmt.Errorf("storage: fail command %d on its render fault: %w", id, err)
 		}
 	}

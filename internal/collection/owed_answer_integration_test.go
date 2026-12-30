@@ -287,15 +287,15 @@ func TestALostUDPExchangeWithRetriesStopsCosting(t *testing.T) {
 	if _, err := c.Exchange(t.Context(), "LOST", ack, timeout, 2); !collection.AnswerLost(err) {
 		t.Fatalf("the lost exchange = %v", err)
 	}
-	var took time.Duration
+	var ans collection.DatagramAnswer
 	for range 5 {
-		sent := time.Now()
-		if ans, err := c.Exchange(t.Context(), "GET", ack, timeout, 2); err != nil || ans.Line != "OK" {
+		if ans, err = c.Exchange(t.Context(), "GET", ack, timeout, 2); err != nil || ans.Line != "OK" {
 			t.Fatalf("a prompt answer = %q, %v", ans.Line, err)
 		}
-		took = time.Since(sent)
 	}
-	if took >= timeout/2 {
-		t.Fatalf("the fifth exchange after the loss still took %s", took)
+	// An exchange still paying debts sends every retry before it takes what
+	// it held.
+	if ans.Attempts == 3 {
+		t.Fatal("the fifth exchange after the loss still waited its whole timeout")
 	}
 }

@@ -215,6 +215,35 @@ func TestASettleableCommandThatCannotRenderFails(t *testing.T) {
 	if status, reason, _ := commandEnd(t, r.conn, again.ID); status != "issued" {
 		t.Fatalf("unrenderable on a redelivery = %s (%q), want left to its reading", status, reason)
 	}
+
+	// One that settles from its reply has no reading to wait for.
+	if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "mute"}, all, all, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.gw.CreateDriver(r.ctx, "", storage.Driver{Name: "broken-reply", Label: "Broken reply", Version: "1.0.0", Spec: []byte(`{
+		"version": 1, "transport": "tcp",
+		"inputs": [{"name": "host", "kind": "string", "required": true}, {"name": "port", "kind": "number", "default": "4998"}],
+		"commands": [{"command_type": "set-input", "request": {"line": "SET INPUT ${arg.missing}"},
+			"settle": {"from": "response", "success": {"regex": "OK"}}}]}`)}); err != nil {
+		t.Fatal(err)
+	}
+	comp, drv = "mute", "broken-reply"
+	if _, err := r.gw.CreateEndpoint(r.ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
+		Inputs: map[string]string{"host": "10.20.4.62"}}, all); err != nil {
+		t.Fatal(err)
+	}
+	replied, err := r.gw.IssueCommand(r.ctx, r.actor, "component", "mute", "set-input", "", json.RawMessage(`"hdmi2"`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, r.conn, `update command set delivery_count = 1, first_dispatched_at = now() - interval '1 minute',
+		dispatched_at = now() - interval '1 minute' where id = $1`, replied.ID)
+	if _, err := r.gw.PendingOutpostCommands(r.ctx, "edge"); err != nil {
+		t.Fatal(err)
+	}
+	if status, reason, by := commandEnd(t, r.conn, replied.ID); status != "failed" || by != storage.SettledByReply || !strings.Contains(reason, "${arg.missing}") {
+		t.Fatalf("unrenderable, settling from its reply, on a redelivery = %s by %q (%q), want failed", status, by, reason)
+	}
 }
 
 // TestALostAnswerLeavesTheReadingToDecide (#4253): nobody knows whether a
