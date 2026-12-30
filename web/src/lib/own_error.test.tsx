@@ -67,14 +67,20 @@ describe.each(STATUSES)("an error answer of %i", (status) => {
   });
 });
 
-describe("a sign-in that was sent on", () => {
-  it("does not sign dev in for a wrong password sent on to a 405", async () => {
-    server("/auth/login", () => sentOn(bodies.nothing(405)));
+// A browser sent on by a 303 asks with a GET, which the server answers with a
+// marked 405, or a 404: neither is its answer to the sign-in.
+describe.each([
+  ["an empty 405", () => bodies.nothing(405)],
+  ["the server's own 405", () => bodies["a problem answer"](405)],
+  ["the server's own 404", () => bodies["a problem answer"](404)],
+])("a sign-in that was sent on to %s", (_, answer) => {
+  it("does not sign dev in for a wrong password", async () => {
+    server("/auth/login", () => sentOn(answer()));
     expect((await renderHook(useLogin).result("viewer", "wrong")).ok).toBe(false);
   });
 
-  it("opens for a guest who is in, sent on to itself", async () => {
-    server("/auth/guest", () => sentOn(bodies.nothing(405)), "guest");
+  it("opens for a guest who is in", async () => {
+    server("/auth/guest", () => sentOn(answer()), "guest");
     expect((await renderHook(useGuestLogin).result()).ok).toBe(true);
   });
 });

@@ -176,7 +176,9 @@ async function fromServer(reply: Response, request: Request): Promise<Response> 
   const path = new URL(request.url).pathname;
   if (reply.redirected && request.method !== "GET" && request.method !== "HEAD") {
     // A 307 or 308 carries the write through, so these still hear a refusal.
-    if (SIGNS_IN_OR_OUT.test(path) && reply.status >= 400 && (await ownRefusal(reply))) return reply;
+    // A 303 has the browser ask with a GET instead, which gets a 404 or a 405.
+    const heard = SIGNS_IN_OR_OUT.test(path) && reply.status >= 400 && ![404, 405].includes(reply.status);
+    if (heard && (await ownRefusal(reply))) return reply;
     throw new RedirectedAnswer();
   }
   if (reply.status >= 400) {
