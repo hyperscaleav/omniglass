@@ -14,6 +14,11 @@ export interface TreeNode {
   // Shown in its place in the tree but not choosable: a node a caller may not
   // pick still carries the nesting of the nodes beneath it.
   disabled?: boolean;
+  // For a list that can be searched: another word to match, what the node is
+  // inside, and what sets it apart from others with the same label.
+  alias?: string;
+  under?: string;
+  tell?: string;
 }
 
 export interface FlatOption {

@@ -8,7 +8,6 @@ import { RelatedList } from "../components/DetailShell";
 import KVStacked from "../components/KVStacked";
 import { useBlades, useBladeEdit } from "../lib/blades";
 import type { BladeDef } from "../lib/blades";
-import type { TreeNode } from "../lib/treeselect";
 import { mergeStaged, nothingStaged, stageAdd, stageRemove, unstage } from "../lib/staged";
 import type { ExistingGrant, GrantRef, ScopeOp } from "../lib/grantdraft";
 import {
@@ -20,11 +19,9 @@ import {
   createGroupGrant, revokeGroupGrant,
 } from "../lib/groups";
 import { useEditParam } from "../lib/editurl";
+import { useGrantScopes } from "../lib/grant_scope";
 import { firstParam } from "../lib/drawer_address";
 import { type ScopeKind, usersQuery, rolesQuery, userName, kindLabel } from "../lib/users";
-import { locationsQuery } from "../lib/locations";
-import { systemsQuery } from "../lib/systems";
-import { componentsQuery } from "../lib/components";
 import { useMe, can } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { confirmDelete } from "../lib/confirm";
@@ -265,24 +262,11 @@ function GroupGrantEditor(props: { id: string; editing: boolean; canGrant: boole
   const needTrees = () => props.canGrant || props.canRevoke;
   const grants = useRead(groupGrantsQuery, () => [props.id]);
   const roles = useRead(rolesQuery, () => props.canGrant && ([] as const));
-  const locations = useRead(locationsQuery, () => needTrees() && ([] as const));
-  const systems = useRead(systemsQuery, () => needTrees() && ([] as const));
-  const components = useRead(componentsQuery, () => needTrees() && ([] as const));
+  const scopes = useGrantScopes(needTrees);
 
-  const nameOf = createMemo(() => {
-    const m = new Map<string, string>();
-    for (const e of locations.data ?? []) m.set(e.id, e.name);
-    for (const e of systems.data ?? []) m.set(e.id, e.name);
-    for (const e of components.data ?? []) m.set(e.id, e.name);
-    return m;
-  });
   const current = createMemo<ExistingGrant[]>(() =>
     (grants.data ?? []).filter((g) => g.id).map((g) => ({ id: g.id!, role: g.role, scope_kind: g.scope_kind as ScopeKind, scope_id: g.scope_id ?? undefined, scope_op: (g.scope_op as ScopeOp) || undefined })),
   );
-  const entities = (kind: "location" | "system" | "component"): TreeNode[] => {
-    const list = kind === "location" ? locations.data ?? [] : kind === "system" ? systems.data ?? [] : components.data ?? [];
-    return list.map((e) => ({ id: e.id, value: e.id, label: e.name, parentId: e.parent, rank: 0 }));
-  };
 
   async function onSave(diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step) {
     for (const a of diff.adds) {
@@ -299,8 +283,8 @@ function GroupGrantEditor(props: { id: string; editing: boolean; canGrant: boole
       userId={props.id}
       current={current()}
       roles={(roles.data ?? []).map((r) => ({ id: r.id, name: r.name, label: entityLabel(r), title: [r.description, `Grants: ${(r.effective_permissions ?? r.permissions).join(", ")}`].filter(Boolean).join("\n\n") }))}
-      entities={entities}
-      scopeName={(id) => nameOf().get(id)}
+      entities={scopes.entities}
+      scopeName={scopes.scopeName}
       canGrant={props.editing && props.canGrant}
       canRevoke={props.editing && props.canRevoke}
       onSave={onSave}
