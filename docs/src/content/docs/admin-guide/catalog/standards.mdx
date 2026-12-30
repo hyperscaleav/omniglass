@@ -446,8 +446,9 @@ rules:
 **Preview before you bind.** `omniglass system-event-rule preview --name <rule> --system <room>` (or the
 standard's Rules panel, or the rule's blade on the **Event rules** page) evaluates the rule as the
 systems read now, writing nothing: at the system or standard given, else on the systems its bindings
-reach, each as the bindings reaching it make the rule (its own fields when none does), or with draft
-criteria in their place: what each slot's member reports and whether the rule would fire, clear or
+reach, each as the bindings reaching it make the rule (its own fields when none does). Draft criteria
+stand in for the rule's own, so a system that overrides a side keeps its override, as it does after a
+save. The answer shows what each slot's member reports and whether the rule would fire, clear or
 hold. The answer is one row per system, as every rule kind's preview answers; whether a binding
 reaches them is said once under the totals when every row agrees, and otherwise only on the rows a
 binding does not reach. A
