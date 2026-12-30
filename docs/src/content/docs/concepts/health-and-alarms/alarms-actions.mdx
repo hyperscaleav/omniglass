@@ -792,7 +792,8 @@ events. These rules ship:
 
 An admin can switch any of them off, and the choice survives an upgrade. An admin can also add rules
 ([correlation rules](/admin-guide/automation/rules/#correlation-rules)). One list serves the whole
-platform: a rule is not bound to a product or a component.
+platform: a rule is not bound to a product or a component. A rule can also carry `when`, an expression over the
+two components' types, products and values that narrows what its other fields picked.
 
 Anything no rule covers stands alone: it has a line of its own, and people are told. A worn lamp on a
 display behind a dead switch is still a worn lamp. An alarm raised by hand stands alone too, since no
@@ -881,6 +882,15 @@ rule says what it is about.
   management port is on that switch), the alarm that opened first stays the root: a new outage
   never takes in an alarm that its own root leads back to, so two alarms never name each other. In such a
   loop, which alarm opened first can also decide what a dark port is under.
+- **An open alarm goes by the rules it opened under.** Switching a rule on or off, changing it or deleting it is for the
+  alarms that open after that. One that is already open stays as it is, also when it is checked again. A person
+  can choose to include the open ones once a preview has shown what would happen to them
+  ([see what a change would do](/admin-guide/automation/rules/#see-what-a-change-would-do),
+  [ADR-4197](/developer/architecture/decisions/adr-4197/)). The values a `when` reads are saved as the alarm
+  opens, so a check a day later gives the same answer. An alarm that opened before any rule read a value has
+  none saved: a rule that reads one does not fit it.
+- **A rule of your own can group only so many.** An admin's rules put at most 200 alarms under one root, so a
+  rule that fits half the fleet cannot silence it. The next alarm stands alone and people are told.
 - **It stays its own row.** A caused alarm keeps its timeline, its acknowledgement and its
   health effect; nothing is lost. What changes is who is told: its notifications are written
   `suppressed` because it is caused by an upstream outage, the
@@ -921,9 +931,9 @@ rule says what it is about.
   connection carries and the port it comes from). A reader who may not open the cause's component sees its name
   and label, and not the rule. `GET /components/{name}/alarms/{id}:correlation` answers
   why an alarm is grouped. For one that stands alone it names each rule and the first thing that did not fit:
-  the rule is `off`, the alarm is about another `event`, no such `relationship` is there, no
+  the rule is `off`, it is `newer` than the alarm, the alarm is about another `event`, no such `relationship` is there, no
   `related_event` is open, its `alarm_effect` is too mild, it is not itself `caused` by something else, it is not the `same_port`, the `time_limit` has
-  passed, or the link would be a `loop`. It is evaluated from what you may open: a component you may not open is left out
+  passed, the link would be a `loop`, the rule's `when` is not true, or the root is at its `group_limit`. It is evaluated from what you may open: a component you may not open is left out
   before the rules are asked.
 - **Alarm reads carry it.** Every alarm read (a component's, a system's, the fleet queue, the API, the
   CLI) carries `caused` and `root_alarm` (its id, component and label, message and times). A reader who
@@ -1146,9 +1156,8 @@ with the targets it sends to and its opt-outs, and the `notification` delivery r
 
 ## Limits today
 
-- **A correlation rule reads two alarms and a dependency.** It has no condition of its own ([#4197](https://github.com/hyperscaleav/omniglass/issues/4197)), and it cannot name an event that no value stands behind or only show two alarms as related ([#4198](https://github.com/hyperscaleav/omniglass/issues/4198)).
+- **A correlation rule reads two alarms and a dependency.** It cannot name an event that no value stands behind or only show two alarms as related ([#4198](https://github.com/hyperscaleav/omniglass/issues/4198)).
 - **A check that failed is not tried again for the alarms below.** When the rules cannot be asked as an outage opens, the alarms already open below it stay on their own. Tracked in [#4413](https://github.com/hyperscaleav/omniglass/issues/4413).
-- **Nothing shows what a correlation rule would do before you switch it on or off.** So a switch moves no open alarm. One already grouped by a rule you switch off or delete stays grouped, and people are not told about it, until its cause clears or something else has it checked. Tracked in [#4197](https://github.com/hyperscaleav/omniglass/issues/4197).
 - **A second way up is not weighed.** A display with two power supplies is grouped under a PDU that failed in the last ten minutes even when the other still feeds it, and a display is grouped under a failed core switch even when the switch between them still answers. Tracked in [#3638](https://github.com/hyperscaleav/omniglass/issues/3638).
 - **A second power feed that is dead but not seen leaves an extra root.** A display has two power strips and both are dead, but nothing reports the second one. The display's switch port then keeps an alarm of its own beside the first strip's. Tracked in [#3637](https://github.com/hyperscaleav/omniglass/issues/3637).
 - **A port keeps its cause when a second power strip comes back.** A display's two strips both die, then one returns and the display stays dark. The display's switch port stays grouped under the other strip, and people are not told about it, until that strip is back too. A new connection does not have open alarms checked again either. Tracked in [#3638](https://github.com/hyperscaleav/omniglass/issues/3638).

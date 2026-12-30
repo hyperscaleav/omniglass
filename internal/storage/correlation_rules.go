@@ -218,8 +218,9 @@ func protocolNames() []string {
 // field nothing reads yet, a value that is no registered property or metric, a
 // protocol the connection catalog does not hold. It drops a protocol named
 // twice. in is the namespace the values resolve in: builtin for a shipped rule,
-// "" for the search path.
-func checkCorrelationRule(ctx context.Context, q querier, r *CorrelationRule, in string) error {
+// "" for the search path. fleet is whether it may look at what every component
+// reports (severalValues).
+func checkCorrelationRule(ctx context.Context, q querier, r *CorrelationRule, in string, fleet bool) error {
 	switch {
 	case r.Event.EventType != "", r.Related.EventType != "":
 		return invalidCorrelation("event_type is not read yet: name a sample_key")
@@ -272,7 +273,7 @@ func checkCorrelationRule(ctx context.Context, q querier, r *CorrelationRule, in
 		return invalidCorrelation("relationship: same_port needs %s about a port (%s)", about, strings.Join(keys, ", "))
 	}
 	r.When = strings.TrimSpace(r.When)
-	return checkCorrelationWhen(ctx, q, r.When)
+	return checkCorrelationWhen(ctx, q, r.When, fleet)
 }
 
 func correlationRuleArgs(r *CorrelationRule) []any {
@@ -294,7 +295,7 @@ func (p *PG) CreateCorrelationRule(ctx context.Context, actorID string, spec Cor
 	}
 	r := ruleOfSpec(spec)
 	return inRuleTx(ctx, p, "create", func(tx pgx.Tx) (*CorrelationRule, error) {
-		if err := checkCorrelationRule(ctx, tx, r, ""); err != nil {
+		if err := checkCorrelationRule(ctx, tx, r, "", true); err != nil {
 			return nil, err
 		}
 		var id string
@@ -351,7 +352,7 @@ func (p *PG) UpsertCorrelationRules(ctx context.Context, specs []CorrelationRule
 		}
 		r := ruleOfSpec(spec)
 		r.Official = true
-		if err := checkCorrelationRule(ctx, p.pool, r, NamespaceBuiltin); err != nil {
+		if err := checkCorrelationRule(ctx, p.pool, r, NamespaceBuiltin, true); err != nil {
 			return fmt.Errorf("storage: correlation rule %q: %w", spec.Name, err)
 		}
 		rules = append(rules, r)
@@ -475,11 +476,15 @@ func keepPastRule(ctx context.Context, tx pgx.Tx, before, after *CorrelationRule
 		from correlation_rule where id = $1::uuid`, before.ID, version); err != nil {
 		return fmt.Errorf("storage: keep correlation rule %q for the open alarms: %w", before.Name, err)
 	}
-	if !on {
-		return nil // switching one off always works
-	}
+	return nil
+}
+
+// checkPastRuleLimit refuses a change that switches a rule on, or changes one that
+// is on, while too many earlier forms are kept. Switching one off always works, so
+// does a change that takes in the open alarms, and so does the boot seed.
+func checkPastRuleLimit(ctx context.Context, q querier) error {
 	var kept int
-	if err := tx.QueryRow(ctx, `select count(*) from correlation_rule_past`).Scan(&kept); err != nil {
+	if err := q.QueryRow(ctx, `select count(*) from correlation_rule_past`).Scan(&kept); err != nil {
 		return fmt.Errorf("storage: count the earlier forms of the correlation rules: %w", err)
 	}
 	if kept > maxPastCorrelationRules {
@@ -488,13 +493,17 @@ func keepPastRule(ctx context.Context, tx pgx.Tx, before, after *CorrelationRule
 	return nil
 }
 
-// checkOwnRuleLimit refuses one more of an operator's rules than may be on.
-func checkOwnRuleLimit(ctx context.Context, tx pgx.Tx) error {
+// checkOwnRuleLimit refuses to switch on one more of an operator's rules than may
+// be on, as before becomes after.
+func checkOwnRuleLimit(ctx context.Context, q querier, before, after *CorrelationRule) error {
+	if before.Enabled || !after.Enabled || before.Official {
+		return nil
+	}
 	var on int
-	if err := tx.QueryRow(ctx, `select count(*) from correlation_rule where enabled and not official`).Scan(&on); err != nil {
+	if err := q.QueryRow(ctx, `select count(*) from correlation_rule where enabled and not official`).Scan(&on); err != nil {
 		return fmt.Errorf("storage: count the correlation rules that are on: %w", err)
 	}
-	if on > MaxOwnCorrelationRules {
+	if on >= MaxOwnCorrelationRules {
 		return fmt.Errorf("%w: at most %d rules of your own may be on at once. Switch one off first", ErrCorrelationRuleLimit, MaxOwnCorrelationRules)
 	}
 	return nil
@@ -581,9 +590,12 @@ func (p *PG) UpdateCorrelationRule(ctx context.Context, actorID, ref string, pat
 		// A switch is not held to what the rule says: turning one off must work
 		// even when a value it names is gone.
 		if says {
-			if err := checkCorrelationRule(ctx, tx, now, ""); err != nil {
+			if err := checkCorrelationRule(ctx, tx, now, "", true); err != nil {
 				return nil, err
 			}
+		}
+		if err := checkOwnRuleLimit(ctx, tx, before, now); err != nil {
+			return nil, err
 		}
 		finish, err := p.includeOpenAlarms(ctx, tx, before, now, include)
 		if err != nil {
@@ -592,16 +604,16 @@ func (p *PG) UpdateCorrelationRule(ctx context.Context, actorID, ref string, pat
 		if err := keepPastRule(ctx, tx, before, now, version, include.OpenAlarms); err != nil {
 			return nil, err
 		}
+		if now.Enabled && now.since == version {
+			if err := checkPastRuleLimit(ctx, tx); err != nil {
+				return nil, err
+			}
+		}
 		if _, err := tx.Exec(ctx, `update correlation_rule set label = $1, description = $2, event_sample_key = $3, related_sample_key = $4,
 				related_alarm_effect = $5, related_caused = $6, side = $7, protocols = $8, same_port = $9, time_limit = $10, cause = $11, "when" = $12,
 				enabled = $13, since = $14, updated_at = now()
 			where id = $15::uuid`, append(correlationRuleArgs(now)[1:], now.Enabled, now.since, before.ID)...); err != nil {
 			return nil, fmt.Errorf("storage: update correlation rule %q: %w", ref, err)
-		}
-		if now.Enabled && !before.Enabled && !before.Official {
-			if err := checkOwnRuleLimit(ctx, tx); err != nil {
-				return nil, err
-			}
 		}
 		if err := finish(); err != nil {
 			return nil, err

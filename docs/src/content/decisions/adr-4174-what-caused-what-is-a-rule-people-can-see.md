@@ -27,7 +27,8 @@ refs: [4174, 2895, 3737, 3752, 3869, 4196, 3635, 3638, 4166, 4197, 4198]
   5. **A key that nothing reads yet is refused, by name.** These are `when`, `event_type`, `caused`, the side
      `downstream`, and `cause: false`. Taken and ignored, one would link alarms its writer meant to keep apart.
      **Amended (#4166):** `caused` and the side `downstream` are read now, together
-     ([ADR-4166](/developer/architecture/decisions/adr-4166/)).
+     ([ADR-4166](/developer/architecture/decisions/adr-4166/)). **Amended (#4197):** `when` is read now
+     ([ADR-4197](/developer/architecture/decisions/adr-4197/)).
   6. **When a rule cannot be asked, there is no link.** An error or a read that takes too long leaves the
      alarm on its own, and people are told. An alarm must never be lost because a rule was slow.
   7. **The rest stays in code:** walking from one component to the next, passing through one that has no alarm,
@@ -51,3 +52,5 @@ refs: [4174, 2895, 3737, 3752, 3869, 4196, 3635, 3638, 4166, 4197, 4198]
   rule to a product, since a cause that holds for one display holds for all. Checking the open
   alarms, or only the ones a rule grouped, as soon as that rule is switched off, changed or deleted. The architect
   ruled on 2026-12-28 that a rule is previewed before it changes any open alarm, and the preview is [#4197](https://github.com/hyperscaleav/omniglass/issues/4197).
+  **Amended (#4197):** it is built, and an open alarm keeps to the rules it opened under
+  ([ADR-4197](/developer/architecture/decisions/adr-4197/)).

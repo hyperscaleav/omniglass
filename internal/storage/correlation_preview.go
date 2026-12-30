@@ -345,7 +345,8 @@ func (p *PG) includeOpenAlarms(ctx context.Context, tx pgx.Tx, before, after *Co
 // as read admits, and writes nothing. people is who it may name of those told, nil
 // for a reader who may not read notifications: it then says nothing of them.
 func (p *PG) PreviewCorrelationRule(ctx context.Context, change CorrelationRuleChange, read scope.Set, people *RecipientView) (*CorrelationRulePreview, error) {
-	tx, err := p.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	// Read-only, so Postgres itself refuses any write, and one moment for every read.
+	tx, err := p.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin preview: %w", err)
 	}
@@ -357,7 +358,7 @@ func (p *PG) PreviewCorrelationRule(ctx context.Context, change CorrelationRuleC
 	if change.New != nil {
 		after = ruleOfSpec(*change.New)
 		after.ID, after.Enabled = newRuleID, true
-		if err := checkCorrelationRule(ctx, tx, after, ""); err != nil {
+		if err := checkCorrelationRule(ctx, tx, after, "", read.All); err != nil {
 			return nil, err
 		}
 	} else {
@@ -371,8 +372,13 @@ func (p *PG) PreviewCorrelationRule(ctx context.Context, change CorrelationRuleC
 		}
 		if change.Delete {
 			after = nil
-		} else if says {
-			if err := checkCorrelationRule(ctx, tx, after, ""); err != nil {
+		} else {
+			if says {
+				if err := checkCorrelationRule(ctx, tx, after, "", read.All); err != nil {
+					return nil, err
+				}
+			}
+			if err := checkOwnRuleLimit(ctx, tx, before, after); err != nil {
 				return nil, err
 			}
 		}

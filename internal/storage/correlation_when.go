@@ -338,33 +338,34 @@ const factsSQL = `coalesce(a.correlation_facts::text, (select json_build_object(
 // a key that some component or driver reports by several parts and none reports as
 // one value. A key reported both ways is let through: a battery is one value on a
 // camera and two on a receiver with two packs, and on that one the rule does not
-// fit (rules.ErrValueSeveral).
-func severalValues(ctx context.Context, q querier, key string) (string, bool, error) {
+// fit (rules.ErrValueSeveral). It names only parts a driver declares, never one it
+// found on a component, and without fleet, for a reader who may not open every
+// component, it does not look at what components report at all.
+func severalValues(ctx context.Context, q querier, key string, fleet bool) (string, bool, error) {
 	var parts []string
 	var table, one bool
 	if err := q.QueryRow(ctx, `
 		with s as (
 			select o.owner_id, o.instance from property_observed o join property_type_in_effect() t on t.id = o.property_type_id
-				where t.name = $1 and o.component_id is not null
+				where $2 and t.name = $1 and o.component_id is not null
 			union
 			select m.owner_id, m.instance from metric_series m join metric_type_in_effect() t on t.id = m.metric_type_id
-				where t.name = $1 and m.owner_kind = 'component'
+				where $2 and t.name = $1 and m.owner_kind = 'component'
 		), named as (
 			select d.id, e.n from driver d, lateral (
 				select distinct substr(x #>> '{}', length($1) + 2, length(x #>> '{}') - length($1) - 2) as n
 				from (select jsonb_path_query(d.spec, '$.polls[*].emits[*].name') as x union select jsonb_path_query(d.spec, '$.listeners[*].emits[*].name')) l
 				where starts_with(x #>> '{}', $1 || '[')) e
 		), many as (
-			select instance as n from s where owner_id in (select owner_id from s group by owner_id having count(*) > 1 and not bool_or(instance = ''))
-			union
 			select n from named where id in (select id from named group by id having count(*) > 1)
 		)
 		select coalesce((select array_agg(n) from (select distinct n from many order by n limit 3) m), '{}'),
-			exists (select 1 from driver d where jsonb_path_exists(d.spec, '$.polls[*] ? ((`+pollReadsTable+`) || (`+pollReadsIdentifiedTable+`)).emits[*] ? (@.name == $k)', k.v)),
+			exists (select 1 from s group by owner_id having count(*) > 1 and not bool_or(instance = ''))
+				or exists (select 1 from driver d where jsonb_path_exists(d.spec, '$.polls[*] ? ((`+pollReadsTable+`) || (`+pollReadsIdentifiedTable+`)).emits[*] ? (@.name == $k)', k.v)),
 			exists (select 1 from s group by owner_id having count(*) = 1 or bool_or(instance = ''))
 				or exists (select 1 from driver d where jsonb_path_exists(d.spec, '$.polls[*] ? (!((`+pollReadsTable+`) || (`+pollReadsIdentifiedTable+`))).emits[*] ? (@.name == $k)', k.v)
 					or jsonb_path_exists(d.spec, '$.listeners[*].emits[*] ? (@.name == $k)', k.v))
-		from (select jsonb_build_object('k', $1::text) as v) k`, key).Scan(&parts, &table, &one); err != nil {
+		from (select jsonb_build_object('k', $1::text) as v) k`, key, fleet).Scan(&parts, &table, &one); err != nil {
 		return "", false, fmt.Errorf("storage: read the parts that report %q: %w", key, err)
 	}
 	if len(parts) == 0 {
@@ -376,8 +377,8 @@ func severalValues(ctx context.Context, q querier, key string) (string, bool, er
 }
 
 // checkCorrelationWhen compiles a when as it is written, and refuses one that
-// could not mean one thing.
-func checkCorrelationWhen(ctx context.Context, q querier, when string) error {
+// could not mean one thing. fleet is as severalValues has it.
+func checkCorrelationWhen(ctx context.Context, q querier, when string, fleet bool) error {
 	if strings.TrimSpace(when) == "" {
 		return nil
 	}
@@ -387,7 +388,7 @@ func checkCorrelationWhen(ctx context.Context, q querier, when string) error {
 	}
 	var failed error
 	_, err = rules.CompileCorrelation(rules.CorrelationEnvSpec{Property: catalog.Property, Metric: catalog.Metric, Several: func(key string) (string, bool) {
-		parts, several, err := severalValues(ctx, q, key)
+		parts, several, err := severalValues(ctx, q, key, fleet)
 		failed = errors.Join(failed, err)
 		return parts, several
 	}}, when)

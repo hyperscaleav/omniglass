@@ -43,12 +43,13 @@ func (p *PG) queueNotificationsMany(ctx context.Context, tx pgx.Tx, kind, transi
 
 // planNotifications is the rows queueNotificationsMany writes, writing none. With
 // apart, each alarm is taken to stand alone, so the rows are those people would get
-// if nothing caused it: what the preview of a correlation rule says (#4197).
+// if nothing caused it, and nothing is locked: what the preview of a correlation
+// rule says (#4197).
 func (p *PG) planNotifications(ctx context.Context, tx pgx.Tx, kind, transition string, asks []notifyAsk, apart bool) ([]notifyRow, error) {
 	if len(asks) == 0 {
 		return nil, nil
 	}
-	rs, err := rulesOn(ctx, tx, transition)
+	rs, err := rulesOn(ctx, tx, transition, !apart)
 	if err != nil || len(rs) == 0 {
 		return nil, err
 	}

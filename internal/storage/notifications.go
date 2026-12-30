@@ -358,18 +358,23 @@ func rowsFor(r queuedRule, status string, people map[string][]recipient) []queue
 // insert's check waits behind a DELETE that itself waits on a notification
 // row the tick holds across a slow send, and the transition waits up to the
 // send timeout. A plain update of those rows takes a lock KEY SHARE does not
-// conflict with, so only a delete or a key change skips anything.
-func rulesOn(ctx context.Context, q querier, transition string) ([]queuedRule, error) {
+// conflict with, so only a delete or a key change skips anything. Without hold it
+// takes no lock, for a caller that queues nothing.
+func rulesOn(ctx context.Context, q querier, transition string, hold bool) ([]queuedRule, error) {
+	holdRule, holdTarget := "for key share of r, t skip locked", "for key share skip locked"
+	if !hold {
+		holdRule, holdTarget = "", ""
+	}
 	rows, err := q.Query(ctx, `
 		with lockable_rule as (
 			select r.id from action_rule r
 			join notification_type t on t.id = coalesce(r.notification_type_id, (select id from notification_type where namespace = 'builtin' and name = $2))
 			where r.enabled and $1 = any(r.on_transitions)
-			for key share of r, t skip locked
+			`+holdRule+`
 		), lockable_target as (
 			select nt.id from notification_target nt
 			where nt.enabled and nt.id in (select art.target_id from action_rule_target art where art.rule_id in (select id from lockable_rule))
-			for key share skip locked
+			`+holdTarget+`
 		)
 		select r.id::text, r.name, r.when_expr, t.id::text, t.name, t.subject, t.text,
 			coalesce(array_agg(nt.id::text order by nt.name) filter (where nt.id is not null), '{}'),

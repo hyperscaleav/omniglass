@@ -453,6 +453,16 @@ func TestAPreviewTellsNothingOfWhatItsReaderMayNotSee(t *testing.T) {
 	if after := look(); !reflect.DeepEqual(before, after) {
 		t.Errorf("under a root they may not open: %+v, want %+v", after, before)
 	}
+	// Nor does a refusal tell how a component they may not open reports a value.
+	r.charge(t, "hidden-1", "left-cell", 0.5)
+	r.charge(t, "hidden-1", "right-cell", 0.5)
+	draft := powerRule(onBattery)
+	if _, err := r.gw.PreviewCorrelationRule(r.ctx, storage.CorrelationRuleChange{New: &draft}, part, nil); err != nil {
+		t.Errorf("a value only a hidden component reports by several parts = %v, want no word of it", err)
+	}
+	if _, err := r.gw.PreviewCorrelationRule(r.ctx, storage.CorrelationRuleChange{New: &draft}, r.all, nil); err == nil || strings.Contains(err.Error(), "cell\"") {
+		t.Errorf("for a reader of the whole fleet = %v, want it refused, naming no component's part", err)
+	}
 }
 
 // A rule that would group half the fleet stops at the limit. The rest stand alone
@@ -541,12 +551,47 @@ func TestSoManyRulesOfYourOwnMayBeOn(t *testing.T) {
 	if err := on(); !errors.Is(err, storage.ErrCorrelationRuleLimit) {
 		t.Errorf("one more = %v, want it refused", err)
 	}
+	if _, err := r.gw.PreviewCorrelationRule(r.ctx, switched(rule(storage.MaxOwnCorrelationRules), true), r.all, nil); !errors.Is(err, storage.ErrCorrelationRuleLimit) {
+		t.Errorf("a preview of one more = %v, want it refused as the change is", err)
+	}
 	r.enable(t, rule(0), false)
 	if err := on(); err != nil {
 		t.Errorf("with one off, one more = %v", err)
 	}
 	r.enable(t, "source-down", false)
 	r.enable(t, "source-down", true)
+}
+
+// The earlier forms kept for open alarms are bounded, also for a rule that is only
+// switched off and on. That stops no rule from being switched off, no change that
+// takes in the open alarms, and no server from starting.
+func TestSoManyEarlierFormsAreKept(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	r.own(t, powerRule(""))
+	turn := func(on bool, include storage.CorrelationInclude) error {
+		_, err := r.gw.UpdateCorrelationRule(r.ctx, "", "camera-lost-power", storage.CorrelationRulePatch{Enabled: &on}, include, r.all)
+		return err
+	}
+	var err error
+	for i := 0; i < 60 && err == nil; i++ {
+		if err := turn(false, storage.CorrelationInclude{}); err != nil {
+			t.Fatalf("switching it off = %v", err)
+		}
+		err = turn(true, storage.CorrelationInclude{})
+	}
+	if !errors.Is(err, storage.ErrCorrelationRuleLimit) {
+		t.Errorf("switched off and on 60 times = %v, want it refused in the end", err)
+	}
+	if err := r.gw.UpsertCorrelationRules(r.ctx, []storage.CorrelationRuleSpec{{Name: "source-down", Event: storage.CorrelationEvent{SampleKey: "signal-state"},
+		Related:      storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: "endpoint-reachable"}},
+		Relationship: storage.CorrelationRelationship{Side: "upstream", Protocols: []string{"network"}}, TimeLimit: time.Hour, Cause: true, Enabled: true}}); err != nil {
+		t.Errorf("a release that changes a shipped rule = %v, want the server to start", err)
+	}
+	mark := r.preview(t, switched("camera-lost-power", true), r.all).Mark
+	if err := turn(true, storage.CorrelationInclude{OpenAlarms: true, Preview: mark, Read: r.all}); err != nil {
+		t.Errorf("with the open alarms taken in = %v", err)
+	}
 }
 
 // A when that could mean two things, or nothing, is refused as it is saved.

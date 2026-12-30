@@ -633,9 +633,8 @@ omniglass correlation-rule list
 omniglass correlation-rule update builtin/upstream-down --enabled=false
 ```
 
-Switching a rule moves no open alarm. One it already grouped stays grouped, and quiet, until its cause
-clears or it is checked again for another reason. A shipped rule takes no other change. To add your own, name both events by the value they
-read, what the connection between the two components carries, and the longest time between the events:
+A shipped rule takes no other change. To change what one says, switch it off and create your own copy with
+the change. To add a rule, name both events by the value they read, what the connection between the two components carries, and the longest time between the events:
 
 ```bash
 omniglass correlation-rule create --name network-lost --label "Network lost" \
@@ -647,13 +646,81 @@ omniglass correlation-rule update network-lost --enabled
 ```
 
 This one says a component with no signal lost it because what gives it its network stopped answering. A
-new rule is off until you switch it on. The time limit is from one minute to seven days. Writing one takes
-`rule:create` on a grant over the whole install.
+new rule starts off, so you can see what it would do before it does it. The time limit is from one minute to
+seven days. Writing one takes `rule:create` on a grant over the whole install. At most 20 rules of your own can be on at once.
 
 A cause can also be on the other side of the connection: a component that depends on the one with the alarm.
 Such a rule says `"side":"downstream"`, and it needs `"caused":true` in the related event and
 `"same_port":true` in the relationship. It then explains an alarm about a port by the component plugged into that
 port, and only when something else took that component down.
+
+### Narrow a rule with an expression
+
+Some causes hold only some of the time. A camera with a battery keeps running when its outlet goes off, so
+the outlet did not stop it. Unless the battery was empty. `when` says so, in the same language as the
+[criteria of other rules](/concepts/rules/expressions/):
+
+```bash
+omniglass correlation-rule create --name battery-ran-out --label "Battery ran out" \
+  --event '{"sample_key":"endpoint-reachable"}' \
+  --related-event '{"sample_key":"endpoint-reachable","alarm_effect":"outage"}' \
+  --relationship '{"side":"upstream","protocols":["ac_power"]}' \
+  --time-limit 24h --cause \
+  --when 'event.value["battery-charge"] < 0.1'
+```
+
+A camera last read at 80% stands alone and people are told. One last read at 4% is grouped under the outlet.
+The shipped `upstream-down` covers power too, and does not ask about batteries. Switch it off, and copy it
+without `ac_power`, or it still groups both.
+
+`when` only narrows. The other fields pick the two alarms, and `when` can then say no. It reads:
+
+| It reads | What that is |
+|---|---|
+| `event`, `related_event` | The two sides. Each has `type`, `product`, `value["key"]` and `has["key"]`, whether it reported one |
+| `relationship` | `protocol`, and the port at each end: `event_port` and `related_event_port` |
+
+- **The values are those from when each alarm opened.** They are saved then, and a later reading changes nothing.
+- **A value from several parts must name one.** For a receiver with two battery packs, write
+  `event.value["battery-charge"]["1"]`.
+- **When in doubt, no link.** If a value is missing or the expression fails, the rule does not fit. The alarm
+  stands alone and people are told.
+
+### See what a change would do
+
+Preview a change before you make it. A preview changes nothing:
+
+```bash
+omniglass correlation-rule preview --name battery-ran-out --enabled
+omniglass correlation-rule preview --name battery-ran-out --time-limit 1h
+omniglass correlation-rule preview --name battery-ran-out --delete
+```
+
+It lists the open alarms that would be grouped, come apart or move, under which root, and who is told of each
+while it stands alone. It does the same for the alarms that cleared in the last seven days, by the connections there
+were at the time. You see only what you may read, and a preview never hints that there is more.
+
+Then make the change. **It is for new alarms only.** An alarm that is already open stays as it is, whether
+you switch a rule on, change it, switch it off or delete it:
+
+```bash
+omniglass correlation-rule update battery-ran-out --enabled
+```
+
+To include the open alarms, send the `preview` value from the preview's answer. What the preview
+listed is then what happens. If the alarms have changed since, nothing is changed and you preview again:
+
+```bash
+omniglass correlation-rule update battery-ran-out --enabled \
+  --include-open-alarms --preview 4b1f0c9d2a7e6f3358c1d0a9b7e2f416
+```
+
+Only someone who may read every component can include them, since the change can move alarms anywhere.
+
+### When a rule groups too much
+
+Your own rules can put at most 200 alarms under one root. After that an alarm stands alone, people are told, and the
+server logs it. Shipped rules have no such limit.
 
 To learn why an alarm was grouped, or why not, ask for its
 correlation: `omniglass component alarm correlation display-1 <alarm-id>`.
@@ -661,6 +728,7 @@ correlation: `omniglass component alarm correlation display-1 <alarm-id>`.
 ## Limits today
 
 - **Correlation rules are written outside the console.** There is no page for them, so use the CLI or the API. Tracked in [#3759](https://github.com/hyperscaleav/omniglass/issues/3759).
-- **Switching a correlation rule off does not split up alarms it already grouped.** That waits for a preview of what would change. Tracked in [#4197](https://github.com/hyperscaleav/omniglass/issues/4197).
+- **A correlation rule's preview lists component alarms only.** A system's own alarm follows the alarms of its members, so it can move too, and the preview does not list it. Tracked in [#4480](https://github.com/hyperscaleav/omniglass/issues/4480).
+- **A preview cannot see a host link that was removed.** Host links keep no history, so an alarm that cleared before the link went may read as standing alone. The preview says when a rule uses them. Tracked in [#3635](https://github.com/hyperscaleav/omniglass/issues/3635).
 - **Trend rules are written outside the console.** The console drawer does not edit a sample window, so a trend rule is written from the CLI or the API. Tracked in [#2315](https://github.com/hyperscaleav/omniglass/issues/2315).
 - **A product binding does not count a key another component sends.** Bind the rule to each component that gets the key instead. Tracked in [#3859](https://github.com/hyperscaleav/omniglass/issues/3859).
