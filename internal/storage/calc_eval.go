@@ -1019,7 +1019,7 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 	own := make([]any, len(typed))
 	read := make([]rules.CalcMember, len(members))
 	for j, m := range members {
-		read[j] = rules.CalcMember{ID: m.id, Name: m.name, Values: make([][]any, len(typed)), Record: make([]any, len(typed))}
+		read[j] = rules.CalcMember{ID: m.id, Name: m.name, Values: make([][]any, len(typed)), Record: make([]any, len(typed)), Lost: make([]bool, len(typed))}
 	}
 	removed, err := calcRemoved(ctx, tx, members, typed)
 	if err != nil {
@@ -1094,7 +1094,7 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 			if plan.keep && len(removed.lost(owner.id, in)) > 0 {
 				// The window may still hold what the ended link gave, so whether a
 				// value came back is asked of the current one.
-				got, err := readCalcInput(context.WithValue(ctx, inputTimesKey{}, nil), tx, owner, in, false, plan.days)
+				got, err := readCalcInput(context.WithValue(ctx, inputTimesKey{}, nil), tx, owner, in, calcReadLeft, plan.days)
 				var bad *calcValueError
 				if err != nil && !errors.As(err, &bad) {
 					return calcOutcome{}, err
@@ -1105,7 +1105,11 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 		}
 		stale := false
 		for j, m := range members {
-			got, err := readCalcInput(ctx, tx, calcOwner{kind: rules.OwnerComponent, id: m.id}, in, false, plan.days)
+			mode := calcReadAll
+			if len(removed.lost(m.id, in)) > 0 {
+				mode = calcReadLeft
+			}
+			got, err := readCalcInput(ctx, tx, calcOwner{kind: rules.OwnerComponent, id: m.id}, in, mode, plan.days)
 			if err != nil {
 				var bad *calcValueError
 				if errors.As(err, &bad) {
@@ -1124,6 +1128,9 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 			}
 			values[i] = append(values[i], got.values...)
 			read[j].Values[i], read[j].Record[i] = got.values, got.own
+			_, has := got.instances[in.Instance]
+			_, gone := removed[m.id][in.KeyID][in.Instance]
+			read[j].Lost[i] = gone && !has
 		}
 		if len(values[i]) == 0 {
 			none(i, stale)
@@ -1349,6 +1356,42 @@ func readCalcWindows(ctx context.Context, tx pgx.Tx, col string, owners []string
 	return out, rows.Err()
 }
 
+// calcReadMode is what readCalcInput reads an input for.
+type calcReadMode int
+
+const (
+	calcReadAll    calcReadMode = iota // the values an owner has
+	calcReadOutput                     // an output's current value, however old
+	calcReadLeft                       // what an owner that lost one of them has left
+)
+
+// calcLeftSQL is readCalcInput's statement on a component that lost a value of the
+// key: it passes over what an endpoint since deleted once read, as noteLost did, so
+// that is not taken for the value come back. args is how many arguments come before
+// transportNames and nativeKeys.
+func calcLeftSQL(lane rules.Lane, one, seen, writer string, args int, days string) string {
+	transports, native := fmt.Sprintf("$%d::text[]", args+1), fmt.Sprintf("$%d::text[]", args+2)
+	only := ""
+	if lane == rules.LaneMetric {
+		if one != "" {
+			only = ` and s.instance = ` + one
+		}
+		return `select distinct on (s.instance) s.instance, n.value::text, n.ts, ` + metricSeenSQL(componentCalc) + `, ` + calcMetricWriterSQL + `
+			from metric_series s cross join lateral (` + metricNewestSQL("s.id", days) + `) n
+			where s.owner_id = $1::uuid and s.metric_type_id = $2::uuid and s.provenance in ('observed', 'calculated')` + only + `
+				and ` + seriesStandsSQL("s", "n.ts") + ` and ` + liveSampleSQL(transports, native) + `
+			order by s.instance, n.ts desc, n.id desc`
+	}
+	if one != "" {
+		only = ` and p.instance = ` + one
+	}
+	return `select n.instance, n.value #>> '{}', n.ts, ` + seen + `, ` + writer + ` from (
+			select distinct p.component_id as owner_id, p.property_type_id, p.instance from property p
+			where p.component_id = $1::uuid and p.property_type_id = $2::uuid and p.provenance in ('observed', 'calculated')` + only + `) d
+		cross join lateral (` + standingRowSQL(rules.OwnerComponent, "", liveRowSQL(transports, native)) + `) n
+		order by n.instance`
+}
+
 // readCalcInput is one key's current values on an owner, each the newest whose
 // link still stands (rowStandsSQL and seriesStandsSQL, #4369), held by its key's
 // id on its lane, ignoring intended values (calc reads observed and
@@ -1362,12 +1405,12 @@ func readCalcWindows(ctx context.Context, tx pgx.Tx, col string, owners []string
 // row is by `ts desc, id desc` and must stay so (#712): observed and
 // calculated rows carry a caller-supplied ts, and a late-arriving older sample
 // must not become current by being written last. Only the declared and intended lanes order
-// by insertion (seriesOrderSQL). With
-// aggregateOnly it reads the aggregate instance alone, as own (an output's
-// current value). An input holding an instance (#2905) reads that instance
+// by insertion (seriesOrderSQL). mode says what for: of an output it reads the
+// aggregate instance alone, as own. An input holding an instance (#2905) reads that instance
 // alone, its newest value the list's one value (left out as stale like any
 // other) and own. days is the metric lane's days (metricLane).
-func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.TypedInput, aggregateOnly bool, days string) (out calcRead, err error) {
+func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.TypedInput, mode calcReadMode, days string) (out calcRead, err error) {
+	aggregateOnly := mode == calcReadOutput
 	table, typeCol, _ := calcSeries(in.Lane)
 	col := owner.col()
 	one := ""
@@ -1412,6 +1455,10 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 			order by x.instance`
 	}
 	got, cached := calcPrefetchFrom(ctx).input(calcInputKey{owner: owner.id, keyID: in.KeyID, instance: in.Instance, one: one != ""})
+	if mode == calcReadLeft {
+		sql, got, cached = calcLeftSQL(in.Lane, one, seen, writer, len(args), days), nil, false
+		args = append(args, transportNames(), nativeKeys())
+	}
 	if !cached {
 		rows, err := tx.Query(ctx, sql, args...)
 		if err != nil {
@@ -1490,7 +1537,7 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 // this rule wrote it. A value another rule left is not this rule's, however
 // equal: the row's rule is what says the value still stands (calcWorkedOutSQL).
 func currentOutput(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner, days string) (v any, mine bool, err error) {
-	got, err := readCalcInput(ctx, tx, owner, rules.TypedInput{Key: r.OutputKey, KeyID: r.outputID, Lane: r.OutputLane, ValueType: r.outputType}, true, days)
+	got, err := readCalcInput(ctx, tx, owner, rules.TypedInput{Key: r.OutputKey, KeyID: r.outputID, Lane: r.OutputLane, ValueType: r.outputType}, calcReadOutput, days)
 	var bad *calcValueError
 	if errors.As(err, &bad) {
 		return nil, false, nil

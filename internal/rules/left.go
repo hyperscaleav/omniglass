@@ -122,6 +122,51 @@ func (m ListMember) leavesOut(key string) bool {
 	return !has && m.Lost[key]
 }
 
+// memberDrops is whether a calc rule's members go on without one that lost each
+// input: when the reduce reads the input off a member's record and never asks whether
+// it has one (.has.x). A rule that asks says itself what to do without it.
+func memberDrops(source string, aliases []string) []bool {
+	out := make([]bool, len(aliases))
+	tree, _, err := expression.ParseTree(source, parseEnv)
+	if err != nil {
+		return out // it compiled, so it parses
+	}
+	parents := parentsOf(tree)
+	asks := make([]bool, len(aliases))
+	for n := range parents {
+		x, ok := n.(*ast.MemberNode)
+		if !ok {
+			continue
+		}
+		of, ok := x.Node.(*ast.MemberNode)
+		alias, named := x.Property.(*ast.StringNode)
+		if !ok || !named {
+			continue
+		}
+		f, ok := of.Property.(*ast.StringNode)
+		i := slices.Index(aliases, alias.Value)
+		if !ok || i < 0 || recordOf(of.Node, parents) == "" {
+			continue
+		}
+		out[i] = out[i] || f.Value == "value"
+		asks[i] = asks[i] || f.Value == "has"
+	}
+	for i := range out {
+		out[i] = out[i] && !asks[i]
+	}
+	return out
+}
+
+// leavesOut is whether a calc rule's members go on without one.
+func (c *CalcProgram) leavesOut(m CalcMember) bool {
+	for i, lost := range m.Lost {
+		if lost && c.drops[i] && (m.Record == nil || m.Record[i] == nil) {
+			return true
+		}
+	}
+	return false
+}
+
 // shortened is whether a list the rule reads goes on without a member.
 func (j *StandardEvaluator) shortened(f Fill) bool {
 	short := func(rs []SlotRead, slot string, ms []ListMember) bool {

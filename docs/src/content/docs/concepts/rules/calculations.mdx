@@ -496,6 +496,10 @@ is the systems' mean temperature. Beside the lists an expression reads the membe
 `count(members, .has.power && .value.power == "on")` counts members, never a mix of two members' values. A
 member's value last seen over an hour ago is left out here too: `.has` is false for it, so a device that went
 quiet does not still count.
+When a member's value goes because a [relationship ended](/concepts/fleet/relationships/), the member is left
+out of `members` too, if the expression reads that value. So `sum(members, .value.temp) / len(members)` over
+three members becomes the average of the two left. An expression that asks `.has` for that input keeps the member,
+since it says itself what to do without the value.
 A member with no value of an input is named in the rule's state as skipped; when no member has a value
 the input is missing and nothing is written. The output is a system-owned calculated sample.
 

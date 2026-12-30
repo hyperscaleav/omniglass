@@ -238,3 +238,34 @@ func TestAnInstanceIsRemovedOnItsOwn(t *testing.T) {
 		}
 	}
 }
+
+// A system's calc rule leaves a member out of its members, as any list does, when the
+// rule reads a value the member lost. A rule that asks .has says itself what to do.
+func TestACalcLeavesAMemberOutOfItsMembers(t *testing.T) {
+	for expr, want := range map[string]float64{
+		`sum(members, .value.temp) / len(members)`:                   35,
+		`count(members, .value.temp < 10) + 0.0`:                     0,
+		`avg(temp)`:                                                  35,
+		`len(members) + 0.0`:                                         3,
+		`count(members, !.has.temp) + 0.0`:                           1,
+		`sum(members, .has.temp ? .value.temp : 1.0) + len(members)`: 74,
+		`sum(members, .value.volts) + 0.0`:                           6,
+	} {
+		c, err := CompileCalc(OwnerSystem, []TypedInput{{Alias: "temp", Key: "t", ValueType: ValueNumber}, {Alias: "volts", Key: "v", ValueType: ValueNumber}}, CalcReduce{Expr: expr}, ValueNumber)
+		if err != nil {
+			t.Fatalf("%s: %v", expr, err)
+		}
+		ms := []CalcMember{
+			{ID: "a", Name: "a", Values: [][]any{{40.0}, {1.0}}, Record: []any{40.0, 1.0}},
+			{ID: "b", Name: "b", Values: [][]any{{30.0}, {2.0}}, Record: []any{30.0, 2.0}},
+			{ID: "c", Name: "c", Values: [][]any{nil, {3.0}}, Record: []any{nil, 3.0}, Lost: []bool{true, false}},
+		}
+		if got, err := c.ReduceSystem(ms); err != nil || got != want {
+			t.Errorf("%s is %v (%v), want %v", expr, got, err, want)
+		}
+		ms[2].Lost = nil
+		if _, err := c.ReduceSystem(ms); err != nil {
+			t.Errorf("%s with c missing for another reason: %v", expr, err)
+		}
+	}
+}

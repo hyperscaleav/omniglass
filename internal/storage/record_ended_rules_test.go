@@ -683,6 +683,7 @@ func TestACalculatedValueThatCountsMembersStaysWhenALinkEnds(t *testing.T) {
 		"how many when bad":      {`any(n, # == "off") ? len(members) + 0.0 : 0.0`, false},
 		"how many members":       {`len(members) + 0.0`, true},
 		"how many have no value": {`count(members, !.has.n) + 1.0`, true},
+		"it is left out":         {`count(members, .value.n != "on") + 0.0`, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -1176,6 +1177,43 @@ func TestAnInstanceIsRemovedThoughAnotherOneIsLeft(t *testing.T) {
 					t.Errorf("%d values of 3 are taken for removed once 1 is read again, want 2", n)
 				}
 			})
+		}
+	}
+}
+
+// A calc rule passes over what a deleted endpoint once read too, new or old, when the
+// record that was linked since then leaves. That reading is no value come back.
+func TestADeletedEndpointsReadingHoldsUpNoCalculatedValue(t *testing.T) {
+	t.Parallel()
+	for _, c := range endedCases {
+		for name, age := range map[string]time.Duration{"new": 0, "old": 3 * time.Hour} {
+			for _, how := range []string{"ended", "deleted"} {
+				t.Run(c.name+"/"+name+"/"+how, func(t *testing.T) {
+					t.Parallel()
+					r := newEndedRig(t)
+					r.calcAlarm(c)
+					_, err := r.conn.Exec(r.ctx, `insert into endpoint (name, transport, component, params) values ('snmp','snmp',$1::uuid,'{}'::jsonb)`, r.ids["codec-1"])
+					r.must(err)
+					_, err = r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: r.next(), Writer: storage.PushWriter(),
+						Properties: []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.ids["codec-1"], Key: "power-state", Value: "on", Source: "snmp", TS: r.hour(0).Add(-age)}},
+						Metrics:    []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.ids["codec-1"], Key: "participant-count", Value: 2, Source: "snmp", TS: r.hour(0).Add(-age)}}})
+					r.must(err)
+					_, err = r.conn.Exec(r.ctx, `delete from endpoint where component = $1::uuid`, r.ids["codec-1"])
+					r.must(err)
+					r.link(false, troubled("a"))
+					r.wantAlarm("a is linked", true)
+					if how == "ended" {
+						r.unlink("a")
+					} else {
+						r.must(r.gw.DeleteComponent(r.ctx, "", "cloud", all, all, storage.Edits{Components: all, Systems: all}))
+						r.settled()
+					}
+					r.wantEnded("nothing is linked")
+					if n := r.count(`select count(*) from value_lost where property_type_id = (select id from property_type where name = 'power-state')`); n != 1 {
+						t.Errorf("%d power states are taken for removed, want 1", n)
+					}
+				})
+			}
 		}
 	}
 }

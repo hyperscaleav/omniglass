@@ -75,11 +75,13 @@ type CalcSample struct {
 // CalcMember is one slot-bound member of a system as a system rule reads
 // it: its id and name, its values of each input in the rule's order (one per
 // instance, under the instance rules), and its own value of each input (its
-// aggregate instance's; nil when it has none), which its record carries.
+// aggregate instance's; nil when it has none), which its record carries. Lost,
+// when set, is whether that own value was removed (left.go).
 type CalcMember struct {
 	ID, Name string
 	Values   [][]any
 	Record   []any
+	Lost     []bool
 }
 
 // ReduceSystem computes a system rule's output from its members: each input
@@ -148,6 +150,7 @@ func (c *CalcProgram) systemInput(own []any, members []CalcMember, vars map[stri
 	if err := c.bindLists(in, lists); err != nil {
 		return in, err
 	}
+	members = slices.DeleteFunc(members, c.leavesOut)
 	recs := in.Field(len(c.inputs))
 	rec := recs.Type().Elem()
 	list := reflect.MakeSlice(recs.Type(), len(members), len(members))

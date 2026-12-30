@@ -94,6 +94,20 @@ func standingRowSQL(kind, without, only string) string {
 			(` + from + ` and p.record_id is null and ` + rowStandsSQL("p", kind) + order + `)) p` + order
 }
 
+// liveSampleSQL is whether a component's metric series s, newest sample n, is one
+// that something it has now reports (liveInstanceSQL). transports and native are the
+// transportNames and nativeKeys.
+func liveSampleSQL(transports, native string) string {
+	return "(s.provenance <> 'observed' or " + liveInstanceSQL("s.instance", "s.source", "s.upstream_component_id", "s.record_id", "n.ts", "'component'", "s.owner_id", transports,
+		"(select k.name from metric_type k where k.id = s.metric_type_id)", native) + ")"
+}
+
+// liveRowSQL is liveSampleSQL of a component's property row p.
+func liveRowSQL(transports, native string) string {
+	return "(p.provenance <> 'observed' or " + liveInstanceSQL("p.instance", "p.source", "p.upstream_component_id", "p.record_id", "p.ts", "'component'", "p.component_id", transports,
+		"(select k.name from property_type k where k.id = p.property_type_id)", native) + ")"
+}
+
 // noteLost writes down what the owners of a kind lose with a service: each instance of
 // a type it gave them a value of that nothing gives them now. record is the record whose
 // link just ended, or "" for a service about to be deleted, which takes all it
@@ -121,10 +135,7 @@ func (p *PG) noteLost(ctx context.Context, tx pgx.Tx, kind string, owners []stri
 	liveSample, liveRow := "true", ""
 	if kind == rules.OwnerComponent {
 		args = append(args, transportNames(), nativeKeys())
-		liveSample = liveInstanceSQL("s.instance", "s.source", "s.upstream_component_id", "s.record_id", "n.ts", "'component'", "s.owner_id", "$4::text[]",
-			"(select k.name from metric_type k where k.id = s.metric_type_id)", "$5::text[]")
-		liveRow = "(p.provenance <> 'observed' or " + liveInstanceSQL("p.instance", "p.source", "p.upstream_component_id", "p.record_id", "p.ts", "'component'", "p.component_id", "$4::text[]",
-			"(select k.name from property_type k where k.id = p.property_type_id)", "$5::text[]") + ")"
+		liveSample, liveRow = liveSampleSQL("$4::text[]", "$5::text[]"), liveRowSQL("$4::text[]", "$5::text[]")
 	}
 	const said = `upstream_component_id = $2::uuid and (nullif($3, '') is null or x.record_id is null or x.record_id = nullif($3, '')::uuid)`
 	if _, err := tx.Exec(ctx, `insert into value_lost (`+kind+`_id, metric_type_id, property_type_id, instance, said_at)
@@ -178,9 +189,14 @@ func foundAgain(ctx context.Context, tx pgx.Tx, owner, record string) error {
 // (lookAgain), and what is worked out from it looks again. The value stays stored,
 // and shows as the last one there was.
 func (p *PG) endCalcValues(ctx context.Context, tx pgx.Tx, r CalcRule, owners []string, days string) error {
+	t := calcTierOf(r.OwnerKind)
+	pf := &calcPrefetch{inputs: map[calcInputKey][]calcInputRow{}}
+	if err := prefetchInput(ctx, tx, pf, t, owners, r.OutputLane, r.outputID, "", true, days); err != nil {
+		return err
+	}
 	var held []string
 	for _, id := range owners {
-		current, _, err := currentOutput(ctx, tx, r, calcOwner{kind: r.OwnerKind, id: id}, days)
+		current, _, err := currentOutput(context.WithValue(ctx, calcPrefetchKey{}, pf), tx, r, calcOwner{kind: r.OwnerKind, id: id}, days)
 		if err != nil {
 			return err
 		}
@@ -214,10 +230,8 @@ func (p *PG) endCalcValues(ctx context.Context, tx pgx.Tx, r CalcRule, owners []
 	if len(ended) == 0 {
 		return nil
 	}
-	for _, id := range ended {
-		if err := noteRules(ctx, tx, "", r.OwnerKind, id); err != nil {
-			return err
-		}
+	if _, err := tx.Exec(ctx, `insert into record_value_move (lane, `+r.OwnerKind+`_id) select 'rules', l.id from unnest($1::uuid[]) l(id)`, ended); err != nil {
+		return fmt.Errorf("storage: note whose rules look again: %w", err)
 	}
 	p.afterCommit(ctx, tx, p.settleRecordValues, false)
 	return nil
