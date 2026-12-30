@@ -1,6 +1,6 @@
 import RuleSeverity from "./RuleSeverity";
 import { hasChanges } from "../lib/changes";
-import { changedKeys, followServer, type Units } from "../lib/follow_server";
+import { changedKeys, followServer, typedSince, type Units } from "../lib/follow_server";
 import { RULE_FIELD_LABELS } from "../lib/rule_words";
 import SeverityOptions from "./SeverityOptions";
 import { For, Show, createMemo, createSignal, untrack, useContext } from "solid-js";
@@ -54,7 +54,7 @@ import {
   type SystemRuleFiring,
 } from "../lib/system_event_rules";
 import { withBase } from "../lib/base";
-import { createFormSave } from "../lib/leave_guard";
+import { createFormSave, madeBeforeTyping, savedBeforeTyping, whenGone } from "../lib/leave_guard";
 
 // A system event rule's own parts on the Event rules page (#3329), which lists
 // both tiers as Calc rules does: its blade (its criteria over a standard's
@@ -317,7 +317,7 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
           <RulePreview
             tier="system"
             hint={SYSTEM_RULE_HINTS.preview}
-            resetOn={() => catalogAddress(r())}
+            resetOn={() => `${catalogAddress(r())}:${r().version}`}
             placeholder="Where it is bound, or pick a standard or system…"
             run={async (at) => fromSystemEventPreview(await previewSystemEventRule(r(), asSystemPoint(at)), { atPoint: !!at })}
           />
@@ -445,6 +445,7 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
   const toggleExplains = (n: string, on: boolean) => setExplains(on ? [...explains().filter((x) => x !== n), n].sort() : explains().filter((x) => x !== n));
 
   const saves = createFormSave();
+  const gone = whenGone();
   useFormActions().bind({
     tell: saves.tell,
     submitLabel: p.mode === "create" ? "Create rule" : "Save rule",
@@ -467,6 +468,7 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
       if (p.mode === "create") {
         const saved = await createSystemEventRule(to, spec);
         await refresh();
+        if (typedSince(sent, sent, held(), UNITS)) madeBeforeTyping(saved.name, "was created", "Create");
         await p.onSaved(saved);
         return;
       }
@@ -492,6 +494,8 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
         }
       });
       await refresh();
+      // More was typed: the drawer stays, with it unsaved (#4404).
+      if (!gone() && typedSince(form.base!, sent, held(), UNITS)) return savedBeforeTyping();
       await p.onSaved(saved);
     } catch (e) {
       setErr(describeError(e));
@@ -582,7 +586,7 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
         tier="system"
         hint={SYSTEM_RULE_HINTS.previewDraft}
         ready={!!draft().fire.trim()}
-        resetOn={() => `${draft().fire}\u0000${draft().clear}`}
+        resetOn={() => [p.rule?.version, draft().fire, draft().clear]}
         placeholder={p.rule ? "Where it is bound, or pick a standard or system…" : "Pick a standard or system…"}
         run={async (at) => {
           // Read again first: a save writes over what the server has now, which

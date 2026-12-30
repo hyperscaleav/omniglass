@@ -136,7 +136,8 @@ rest of the detail, and **Cancel** discards them.
   rather than failing on a second write.
 - **A bool reads as a word, overrides as a toggle.** Inherited, a bool shows the resolved word
   (`true` / `false`) muted, not a switch you appear to have set; override on gives a real editable
-  toggle.
+  toggle. A bool with no value shows `false` once you override it, and **Save changes** stores that
+  `false`.
 - **A required property must be filled.** A property the contract marks **required** carries a red
   **`*`** by its name, stays overridden, and cannot be switched off until it holds a value. The red
   input box and a "This value is required" label appear only after a **Save** attempt leaves it

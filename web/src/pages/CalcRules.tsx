@@ -576,7 +576,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
           <RulePreview
             tier={r().owner_kind}
             hint={CALC_HINTS.previewSaved}
-            resetOn={() => calcRowId(r())}
+            resetOn={() => `${calcRowId(r())}:${r().version}`}
             placeholder={`Where it is bound, or pick ${r().owner_kind === "system" ? "a standard or system" : "a product or component"}…`}
             run={async (at) => fromCalcPreview(await previewCalcRule({ name: r().name, ...pointBody(at) }, r().owner_kind), r().owner_kind, !at)}
           />

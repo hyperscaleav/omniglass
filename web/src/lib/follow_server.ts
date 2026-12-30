@@ -38,6 +38,15 @@ export function changedKeys<T extends object>(base: T, draft: T, units: Units<T>
   return every(draft, units).filter((u) => !untouched(u.sent(base), u.sent(draft))).flatMap((u) => u.keys);
 }
 
+// typedSince says whether a form holds something typed after its save was
+// pressed, which closing it would lose (#4404). sent is the fields as that save
+// took them. A field a read gave the server's value holds its base, so it is
+// not typing.
+export function typedSince<T extends object>(base: T, sent: T, now: T, units: Units<T> = []): boolean {
+  const since = new Set(changedKeys(sent, now, units));
+  return changedKeys(base, now, units).some((k) => since.has(k));
+}
+
 // readFields is rule 2. An untouched unit takes the server's values when they
 // are not the ones its base holds; else it keeps the draft as typed, so a read
 // that brings nothing new does not tidy a box being typed in.

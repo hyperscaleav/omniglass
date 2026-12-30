@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { createSignal, flush } from "solid-js";
 import { renderRoot } from "../testing/render";
-import { changedKeys, followServer, landedFields, readFields, type Units } from "./follow_server";
+import { changedKeys, followServer, landedFields, readFields, type Units , typedSince } from "./follow_server";
 
 type F = { a: string; b: string };
 const start: F = { a: "a0", b: "b0" };
@@ -134,5 +134,19 @@ describe("followServer", () => {
     f.read(undefined);
     expect(f.draft()).toEqual(start);
     expect(f.form.base).toEqual(start);
+  });
+});
+
+// What was typed after a save was pressed (#4404).
+describe("typedSince", () => {
+  const units = [{ keys: ["a" as const], sent: (f: { a: string; b: string }) => f.a.trim() }];
+  it.each([
+    ["nothing typed", { a: "2", b: "x" }, { a: "2", b: "x" }, false],
+    ["typed more", { a: "2", b: "x" }, { a: "3", b: "x" }, true],
+    ["typed back to what it was before the save", { a: "2", b: "x" }, { a: "1", b: "x" }, true],
+    ["a space that saves the same", { a: "2", b: "x" }, { a: "2 ", b: "x" }, false],
+    ["a field a read updated", { a: "2", b: "theirs" }, { a: "2", b: "theirs" }, false],
+  ])("%s", (_what, base, now, typed) => {
+    expect(typedSince(base, { a: "2", b: "x" }, now, units)).toBe(typed);
   });
 });

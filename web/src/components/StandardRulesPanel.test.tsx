@@ -1,9 +1,11 @@
+import { ENDS, heldEnd, toastTitles } from "../testing/slow_save";
+import { clearToasts } from "../lib/toast";
 import { invalidateRuleReads } from "./RuleBindings";
 import { revalidated } from "../lib/read";
 import { catalogRuleQuery } from "../lib/standard_rules";
 import { revalidate as refetch } from "@solidjs/router";
 import "@testing-library/jest-dom/vitest";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterEach } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import StandardRulesPanel from "./StandardRulesPanel";
 import { type StandardRule } from "../lib/standard_rules";
@@ -466,4 +468,72 @@ describe("a standard's rule being edited while the rules are read again (#4239)"
     expect(sustain().value).toBe("2m");
     expect(name().value).toBe("quiet");
   });
+});
+
+describe("typing around a standard rule's save (#4404)", () => {
+  afterEach(() => clearToasts());
+  const label = () => screen.getByLabelText("Label for no-picture") as HTMLInputElement;
+  const type = (value: string) => fireEvent.input(label(), { target: { value } });
+  const save = () => fireEvent.click(screen.getByRole("button", { name: "Save no-picture" }));
+  const SAVED_REST = "Saved. What you typed after pressing Save is not saved yet.";
+
+  async function openSaving() {
+    const h = heldEnd(() => ({}));
+    const server = await mount({ editing: true });
+    fireEvent.click(within(row("no-picture")).getByRole("button", { name: "Edit no-picture" }));
+    await screen.findByLabelText("Label for no-picture");
+    server.set("PATCH /system-event-rules/{namespace}/{name}", h.route);
+    type("Sent");
+    save();
+    await waitFor(() => expect(h.asked()).toBe(true));
+    return { h, server };
+  }
+
+  for (const end of ENDS) {
+    for (const when of ["before", "during"] as const) {
+      it(`${when} the save, ${end}`, async () => {
+        const { h, server } = await openSaving();
+        if (when === "during") type("Sent and more");
+        h.end(end);
+        await server.settle();
+        if (end === "accepted" && when === "before") {
+          await waitFor(() => expect(screen.queryByLabelText("Label for no-picture")).toBeNull());
+          return;
+        }
+        expect(label().value).toBe(when === "during" ? "Sent and more" : "Sent");
+        expect(toastTitles().includes(SAVED_REST)).toBe(end === "accepted");
+      });
+    }
+  }
+
+  for (const end of ["refused", "lost"] as const) {
+    it(`after the save, ${end}: the text stays, and Save sends it`, async () => {
+      const { h, server } = await openSaving();
+      h.end(end);
+      await server.settle();
+      type("Sent and more");
+      server.set("PATCH /system-event-rules/{namespace}/{name}", {});
+      save();
+      await waitFor(() => expect(screen.queryByLabelText("Label for no-picture")).toBeNull());
+      expect(server.callsTo("PATCH", "/system-event-rules/local/no-picture").at(-1)!.body).toEqual({ label: "Sent and more" });
+    });
+  }
+
+  for (const end of ENDS) {
+    it(`keeps a new rule's text typed while the add ran, ${end}`, async () => {
+      const h = heldEnd(() => ({ name: "quiet", namespace: "local" }));
+      const server = await mount({ editing: true });
+      server.set("POST /system-event-rules", h.route);
+      fireEvent.input(screen.getByLabelText("New rule name"), { target: { value: "quiet" } });
+      const criteria = () => screen.getByLabelText("Fire criteria for the new rule") as HTMLTextAreaElement;
+      fireEvent.input(await screen.findByLabelText("Fire criteria for the new rule"), { target: { value: "a == 1" } });
+      fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
+      await waitFor(() => expect(h.asked()).toBe(true));
+      fireEvent.input(criteria(), { target: { value: "a == 2" } });
+      h.end(end);
+      await server.settle();
+      expect(criteria().value).toBe("a == 2");
+      expect(toastTitles().includes("quiet was added. What you typed after pressing Add was not saved.")).toBe(end === "accepted");
+    });
+  }
 });

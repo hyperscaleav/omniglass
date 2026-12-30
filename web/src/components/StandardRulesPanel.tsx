@@ -1,4 +1,5 @@
-import { followServer } from "../lib/follow_server";
+import { changedKeys, followServer, typedSince } from "../lib/follow_server";
+import { madeBeforeTyping, savedBeforeTyping, whenGone } from "../lib/leave_guard";
 import { For, Show, createEffect, createMemo, createSignal, useContext } from "solid-js";
 import { hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
@@ -60,6 +61,8 @@ function RuleEditForm(p: { std: { namespace: string; id: string }; rule: Standar
   });
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
+  // Cancel can close the form while its save is out.
+  const gone = whenGone();
   async function save() {
     const d = draft();
     const c = form.base;
@@ -72,7 +75,11 @@ function RuleEditForm(p: { std: { namespace: string; id: string }; rule: Standar
     try {
       // By uuid: someone else may have renamed it since the list was read.
       if (hasChanges(changed)) await updateStandardRule({ rule_namespace: p.rule.rule_namespace, name: catalog.data?.id || p.rule.name }, changed);
+      form.landed(d, changedKeys(c, d, DRAFT_UNITS));
       await p.onWritten();
+      if (gone()) return;
+      // More was typed: the form stays, with it unsaved (#4404).
+      if (typedSince(form.base!, d, draft()!, DRAFT_UNITS)) return savedBeforeTyping();
       p.onClose();
     } catch (e) {
       setErr(describeError(e));
@@ -112,13 +119,16 @@ function RuleAddRow(p: { std: { namespace: string; id: string }; onWritten: () =
   async function add() {
     const n = name().trim();
     if (!n) return;
-    const spec = specOf(draft());
+    const sent = draft();
+    const spec = specOf(sent);
     if (typeof spec === "string") { setErr(spec); return; }
     setBusy(true);
     setErr(null);
     try {
       await createStandardRule(p.std, n, spec);
       await p.onWritten();
+      // More was typed: the row keeps it rather than emptying (#4404).
+      if (name().trim() !== n || typedSince(sent, sent, draft(), DRAFT_UNITS)) return madeBeforeTyping(n, "was added", "Add");
       reset();
     } catch (e) {
       setErr(describeError(e));

@@ -52,7 +52,6 @@ import { RulesUiContext } from "../lib/rules_ui";
 import { SystemEventRuleForm, systemEventRuleBlade } from "../components/SystemEventRule";
 import RuleSeverity from "../components/RuleSeverity";
 import {
-  SYSTEM_EVENT_RULES_KEY,
   isSystemAddress,
   systemEventRulesQuery,
   readsSummary,
@@ -103,8 +102,8 @@ import RuleBindings from "../components/RuleBindings";
 import TierFilter from "../components/TierFilter";
 import type { Chip } from "../lib/predicate";
 import { withBase } from "../lib/base";
-import { createFormSave, whenGone } from "../lib/leave_guard";
-import { changedKeys, followServer } from "../lib/follow_server";
+import { createFormSave, madeBeforeTyping, savedBeforeTyping, whenGone } from "../lib/leave_guard";
+import { changedKeys, followServer, typedSince } from "../lib/follow_server";
 import { toast } from "../components/ui/Toast";
 
 // Event rules (Catalog > Event rules, #921): both event rule catalogs on one
@@ -453,20 +452,14 @@ export default function Rules(): JSX.Element {
                   <RuleForm
                     mode="edit"
                     rule={r() as EventRule}
-                    onSaved={async (saved) => {
-                      await revalidated(EVENT_RULES_KEY);
-                      if (!gone()) backToBlade({ ...saved, tier: "component" });
-                    }}
+                    onSaved={(saved) => { if (!gone()) backToBlade({ ...saved, tier: "component" }); }}
                   />
                 }
               >
                 <SystemEventRuleForm
                   mode="edit"
                   rule={r() as SystemEventRule}
-                  onSaved={async (saved) => {
-                    await revalidated(SYSTEM_EVENT_RULES_KEY);
-                    if (!gone()) backToBlade({ ...saved, tier: "system" });
-                  }}
+                  onSaved={(saved) => { if (!gone()) backToBlade({ ...saved, tier: "system" }); }}
                 />
               </Show>
             </Drawer>
@@ -856,7 +849,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
             tier="component"
             hint={RULE_HINTS.previewSaved}
             pointHint={RULE_HINTS.previewAt}
-            resetOn={() => catalogAddress(r())}
+            resetOn={() => `${catalogAddress(r())}:${r().version}`}
             placeholder="Where it is bound, or pick a product or component…"
             run={async (at) => fromEventPreview(await previewEventRule({ name: r().name, ...pointBody(at) }), {
               reads: r().sample_key, fireSustain: r().fire_sustain, clearSustain: r().clear_sustain,
@@ -1026,9 +1019,9 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   // A property's data type types its value (a bool property compares true or
   // false), which is how the builder's comparison lowers.
   const dataType = () => (d.lane === "property" ? properties.data?.find((x) => x.name === d.sampleKey)?.data_type : undefined);
-  // What a preview asks, and the rule it asks about: a memo, so a read that
-  // changes neither keeps the answer.
-  const previewAsked = createMemo(() => `${p.rule?.version}:${JSON.stringify(previewBody({ ...d, previewAt: null }, dataType(), p.rule))}`);
+  // What a preview asks, the rule it asks about, and the sustains its answer
+  // is worded with.
+  const previewAsked = () => JSON.stringify([p.rule?.version, previewBody({ ...d, previewAt: null }, dataType(), p.rule), d.fireSustain, d.clearSustain]);
   const lowered = (side: "fire" | "clear") =>
     side === "fire"
       ? lowerShort(d.fireOp, readValue(d.fireValue, d.lane).value, d.lane, dataType())
@@ -1085,6 +1078,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
 
   const actions = useFormActions();
   const saves = createFormSave();
+  const gone = whenGone();
   actions.bind({
     tell: saves.tell,
     submitLabel: p.mode === "create" ? "Create rule" : "Save rule",
@@ -1107,7 +1101,10 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
     setBusy(true);
     setFormErr(null);
     try {
+      // The fields as this save took them; what is typed from here on is not in it.
+      const sent: RuleDraft = { ...d, previewAt: null };
       if (p.mode === "create") {
+        const picked = applyTo();
         // The create names where it applies, so the rule and its binding are
         // one write (#3333): a point the server refuses leaves no rule.
         const where = applied();
@@ -1115,12 +1112,11 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         const saved = await createEventRule({ ...createBody(d, dataType()), ...(where !== "none" && target ? bindBody(where, target) : {}) });
         if (where !== "none" && target) await invalidateRuleReads();
         await revalidated(EVENT_RULES_KEY);
+        if (typedSince(sent, sent, { ...d, previewAt: null }, ruleUnits(dataType())) || applyTo() !== picked) madeBeforeTyping(saved.name, "was created", "Create");
         p.onSaved(saved);
         return;
       }
       const base = form.base!;
-      // The fields as this save took them; what is typed from here on is not in it.
-      const sent: RuleDraft = { ...d, previewAt: null };
       const to = sent.name.trim();
       const body = changedBody(sent, base, dataType(), "save");
       const inPatch = changedKeys(base, sent, ruleUnits(dataType())).filter((k) => k !== "name");
@@ -1139,6 +1135,8 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         }
       });
       await revalidated(EVENT_RULES_KEY);
+      // More was typed: the drawer stays, with it unsaved (#4404).
+      if (!gone() && typedSince(form.base!, sent, { ...d, previewAt: null }, ruleUnits(dataType()))) return savedBeforeTyping();
       p.onSaved(saved);
     } catch (e) {
       setFormErr(describeError(e));

@@ -9,6 +9,7 @@ import { revalidated, useRead } from "../lib/read";
 import { ownerPropertiesKeys } from "../lib/component_properties";
 import {
   clearOwnerProperty,
+  ownerProperties,
   ownerPropertiesQuery,
   setOwnerProperty,
   type EffectiveProperty,
@@ -149,6 +150,8 @@ export default function PropertiesPanel(
   // screen after someone else cleared them (#4203). Both go with edit mode.
   const seen = new Map<string, EffectiveProperty>();
   const kept = new Set<string>();
+  // Rows changed since a Save last stored them.
+  const unsaved = new Set<string>();
   const rows = createMemo<EffectiveProperty[]>(() => {
     const now = live();
     if (!props.edit?.editing()) return now;
@@ -194,6 +197,7 @@ export default function PropertiesPanel(
   // Touching a row holds what it shows, so a read cannot move it from under.
   const remember = (p: EffectiveProperty) => {
     const name = p.property_type_name;
+    unsaved.add(name);
     if (base.has(name)) return;
     const was = current(p);
     base.set(name, was);
@@ -212,6 +216,7 @@ export default function PropertiesPanel(
       base.delete(name);
       seen.delete(name);
       kept.delete(name);
+      unsaved.delete(name);
       setOverriding((s) => { delete s[name]; });
       setDrafts((s) => { delete s[name]; });
     }
@@ -263,6 +268,7 @@ export default function PropertiesPanel(
     if (!isEditing) {
       seen.clear();
       kept.clear();
+      unsaved.clear();
       base.clear();
       setOverriding(() => ({}));
       setDrafts(() => ({}));
@@ -295,11 +301,21 @@ export default function PropertiesPanel(
     let failed: unknown;
     setErrs(() => ({}));
     const { kind, name } = owner();
+    // A row changed back to what it was opened on sends nothing, unless the
+    // server has since lost that value: then what the row shows would not be
+    // what is stored (#4404). Only the server knows, so it is asked.
+    const asOpened = (p: EffectiveProperty, was: Field) => untouched(saved(p, was, was), saved(p, was, current(p)));
+    const putBack = rows().filter((p) => {
+      const was = base.get(p.property_type_name);
+      return !!was && unsaved.has(p.property_type_name) && was.on && current(p).on && current(p).draft.trim() !== "" && asOpened(p, was);
+    });
+    const held = putBack.length ? new Set((await ownerProperties(kind, name)).filter((p) => p.is_set).map((p) => p.property_type_name)) : new Set<string>();
+    const lost = new Set(putBack.map((p) => p.property_type_name).filter((n) => !held.has(n)));
     for (const p of rows()) {
       const was = base.get(p.property_type_name);
       if (!was) continue;
       const sent = current(p);
-      if (untouched(saved(p, was, was), saved(p, was, sent))) continue;
+      if (asOpened(p, was) && !lost.has(p.property_type_name)) continue;
       try {
         if (!sent.on || sent.draft.trim() === "") {
           // Inherit: clear a declared value. An unset property is a no-op.
@@ -308,6 +324,7 @@ export default function PropertiesPanel(
           await step(setOwnerProperty(kind, name, p.property_type_name, parseInput(p.data_type as ValueType, sent.draft, p.property_type_name)));
         }
         base.set(p.property_type_name, sent);
+        unsaved.delete(p.property_type_name);
       } catch (e) {
         const msg = describeError(e);
         setErrs((s) => { s[p.property_type_name] = msg; });
@@ -337,7 +354,13 @@ export default function PropertiesPanel(
         invalid={invalid[p().property_type_name]}
         canToggle={canWrite()}
         canRevert={canWrite()}
-        onToggle={(on) => { remember(p()); setOverriding((s) => { s[p().property_type_name] = on; }); }}
+        onToggle={(on) => {
+          remember(p());
+          setOverriding((s) => { s[p().property_type_name] = on; });
+          // A yes or no switch reads "false" when blank, so Override on stores
+          // the false it shows (#4404).
+          if (on && p().data_type === "bool" && draftOf(p()).trim() === "") setDrafts((s) => { s[p().property_type_name] = "false"; });
+        }}
         // Typing pins the switch on, so a row someone else clears keeps its input.
         onInput={(v) => { remember(p()); setOverriding((s) => { s[p().property_type_name] = true; }); setDrafts((s) => { s[p().property_type_name] = v; }); }}
         onDrillIn={props.onOpen ? () => props.onOpen?.(p().property_type_name) : undefined}

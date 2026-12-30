@@ -461,3 +461,76 @@ describe("PropertiesPanel while the properties are read again (#4203)", () => {
     expect(writes(server, "PUT").filter((c) => c.path.includes("mount.height_cm"))).toEqual([]);
   });
 });
+
+// What the form shows when it closes is what is stored (#4404).
+describe("a change the panel must not drop (#4404)", () => {
+  const flag: EffectiveProperty = { property_type_name: "display.muted", property_type_id: "display.muted-id", label: "Muted", data_type: "bool", required: false, is_set: false, from_contract: true };
+
+  async function editing(rows: EffectiveProperty[]) {
+    const edit = createEditSlot();
+    const m = await mount(rows, edit);
+    edit.begin();
+    flush();
+    const cell = (label: string) => within(m.getByText(label).closest("[data-property]") as HTMLElement);
+    return { ...m, edit, cell };
+  }
+  const bodies = (server: ReturnType<typeof serve>) => writes(server, "PUT").map((c) => c.body);
+
+  for (const component of ["component", "system", "location"] as const) {
+    it(`stores the false a ${component}'s yes or no property shows once Override is on`, async () => {
+      const edit = createEditSlot();
+      const server = serve({
+        "/auth/me": owner,
+        [`/${component}s/{name}/properties`]: { properties: [flag] },
+        [`PUT /${component}s/{name}/properties/{property}`]: {},
+      });
+      const r = render(() => <PropertiesPanel {...{ [component]: "one" }} edit={edit} />);
+      await server.settle();
+      edit.begin();
+      flush();
+      fireEvent.click(within(r.getByText("Muted").closest("[data-property]") as HTMLElement).getByRole("checkbox", { name: /override/i }));
+      await edit.save();
+      expect(bodies(server)).toEqual([{ value: false }]);
+    });
+  }
+
+  it("writes nothing for a yes or no property switched on and off again", async () => {
+    const { cell, edit, server } = await editing([flag]);
+    fireEvent.click(cell("Muted").getByRole("checkbox", { name: /override/i }));
+    flush();
+    fireEvent.click(cell("Muted").getAllByRole("checkbox")[0]);
+    await edit.save();
+    expect(writes(server, "PUT")).toEqual([]);
+    expect(writes(server, "DELETE")).toEqual([]);
+  });
+
+  const resolution = "display.resolution";
+  const gone = seed.map((p) => (p.property_type_name === resolution ? { ...p, is_set: false, set_value: undefined, value: "1920x1080" } : p));
+  for (const read of ["before it is typed back", "only at Save"] as const) {
+    it(`stores a value typed back after someone cleared it, the clear read ${read}`, async () => {
+      const { getByDisplayValue, edit, server } = await editing(seed);
+      const input = getByDisplayValue("3840x2160") as HTMLInputElement;
+      fireEvent.input(input, { target: { value: "1280x720" } });
+      server.set("/components/{name}/properties", { component: "disp-1", properties: gone });
+      if (read === "before it is typed back") {
+        await revalidated(ownerPropertiesKeys("component", "disp-1"));
+        await server.settle();
+      }
+      fireEvent.input(input, { target: { value: "3840x2160" } });
+      await edit.save();
+      expect(bodies(server)).toEqual([{ value: "3840x2160" }]);
+    });
+  }
+
+  it("does not send again a value it already saved and someone then cleared", async () => {
+    const { getByDisplayValue, edit, server } = await editing(seed);
+    server.set("PUT /components/{name}/properties/{property}", (req: { params: Record<string, string> }) =>
+      req.params.property === "mount.height_cm" ? reply({ title: "Unprocessable", status: 422, detail: "no" }, 422) : {});
+    fireEvent.input(getByDisplayValue("3840x2160"), { target: { value: "1280x720" } });
+    fireEvent.input(getByDisplayValue("210"), { target: { value: "250" } });
+    await expect(edit.save()).rejects.toBeTruthy();
+    server.set("/components/{name}/properties", { component: "disp-1", properties: gone });
+    await expect(edit.save()).rejects.toBeTruthy();
+    expect(writes(server, "PUT").filter((c) => c.path.includes(resolution))).toHaveLength(1);
+  });
+});

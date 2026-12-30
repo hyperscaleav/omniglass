@@ -1,7 +1,9 @@
+import { ENDS, heldEnd, toastTitles } from "../testing/slow_save";
+import { clearToasts } from "../lib/toast";
 import { SYSTEM_EVENT_RULES_KEY } from "../lib/system_event_rules";
 import { revalidated } from "../lib/read";
-import { describe, it, expect } from "vitest";
-import { render, fireEvent, screen, waitFor, within } from "../testing/render";
+import { describe, it, expect, afterEach } from "vitest";
+import { render, fireEvent, screen, waitFor, within, flush } from "../testing/render";
 import Rules from "./Rules";
 import { type EventRule } from "../lib/event_rules";
 import { type SystemEventRule } from "../lib/system_event_rules";
@@ -494,4 +496,119 @@ describe("a system event rule's edit drawer while the rules are read again (#423
     await reread(rule({ label: "Renamed elsewhere" }));
     await waitFor(() => expect(label().value).toBe("Renamed elsewhere"));
   });
+});
+
+describe("typing around a system rule's save (#4404)", () => {
+  afterEach(() => clearToasts());
+  const label = () => screen.getByPlaceholderText("No picture on the display") as HTMLInputElement;
+  const save = () => fireEvent.click(screen.getByText("Save rule").closest("button")!);
+  const type = (value: string) => fireEvent.input(label(), { target: { value } });
+  const SAVED_REST = "Saved. What you typed after pressing Save is not saved yet.";
+
+  async function openSaving() {
+    const h = heldEnd(() => rule({ label: "Sent" }));
+    await mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture");
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByText("Save rule"));
+    current.set("PATCH /system-event-rules/{namespace}/{name}", h.route);
+    type("Sent");
+    save();
+    await waitFor(() => expect(h.asked()).toBe(true));
+    return h;
+  }
+
+  for (const end of ENDS) {
+    for (const when of ["before", "during"] as const) {
+      it(`${when} the save, ${end}`, async () => {
+        const h = await openSaving();
+        if (when === "during") type("Sent and more");
+        h.end(end);
+        await current.settle();
+        if (end === "accepted" && when === "before") {
+          await waitFor(() => expect(screen.queryByText("Save rule")).toBeNull());
+          return;
+        }
+        expect(label().value).toBe(when === "during" ? "Sent and more" : "Sent");
+        expect(toastTitles().includes(SAVED_REST)).toBe(end === "accepted");
+      });
+    }
+  }
+
+  for (const end of ["refused", "lost"] as const) {
+    it(`after the save, ${end}: the text stays, and Save sends it`, async () => {
+      const h = await openSaving();
+      h.end(end);
+      await current.settle();
+      type("Sent and more");
+      current.set("PATCH /system-event-rules/{namespace}/{name}", () => rule({ label: "Sent and more" }));
+      save();
+      await waitFor(() => expect(screen.queryByText("Save rule")).toBeNull());
+      expect(current.calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([{ label: "Sent" }, { label: "Sent and more" }]);
+    });
+  }
+
+  it("says what was typed during a create was not saved", async () => {
+    const h = heldEnd(() => rule({ name: "new-one" }));
+    await mount();
+    current.set("POST /system-event-rules", h.route);
+    fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
+    fireEvent.click(screen.getByRole("radio", { name: "On systems" }));
+    await current.settle();
+    fireEvent.input(screen.getByPlaceholderText("no-picture-main-display"), { target: { value: "new-one" } });
+    fireEvent.input(screen.getByPlaceholderText('slot.display["power-state"] == "on"'), { target: { value: "a == 1" } });
+    fireEvent.click(screen.getByText("Create rule").closest("button")!);
+    await waitFor(() => expect(h.asked()).toBe(true));
+    type("Typed late");
+    h.end("accepted");
+    await waitFor(() => expect(toastTitles()).toContain("new-one was created. What you typed after pressing Create was not saved."));
+  });
+});
+
+describe("a system rule's preview and what was typed (#4459)", () => {
+  const answered = () => ({ rule: "no-picture", owners_judged: 0, owners_total: 0, owner_cap: 200, truncated: false, owners: [] });
+
+  async function inEditor() {
+    await mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture");
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByText("Save rule"));
+    const section = within(screen.getByText("Save rule").closest("[role=dialog]") as HTMLElement).getByRole("region", { name: "Preview" });
+    const button = () => within(section).getByRole("button", { name: "Preview" }) as HTMLButtonElement;
+    const change = () => fireEvent.input(screen.getByPlaceholderText('slot.display["power-state"] == "on"'), { target: { value: "typed == 1" } });
+    return { section, button, change };
+  }
+
+  for (const end of ENDS) {
+    it(`shows nothing when the criteria changed before the answer, ${end}`, async () => {
+      const h = heldEnd(answered);
+      const { section, button, change } = await inEditor();
+      current.set("POST /system-event-rules:preview", h.route);
+      fireEvent.click(button());
+      await waitFor(() => expect(h.asked()).toBe(true));
+      change();
+      flush();
+      expect(button().disabled).toBe(false);
+      h.end(end);
+      await current.settle();
+      expect(within(section).queryByTestId("preview-result")).toBeNull();
+      expect(within(section).queryByRole("alert")).toBeNull();
+    });
+  }
+
+  for (const where of ["editor", "blade"] as const) {
+    it(`keeps the ${where}'s answer while the rules are read again`, async () => {
+      let section: HTMLElement;
+      if (where === "editor") section = (await inEditor()).section;
+      else {
+        await mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture");
+        section = within(await blade()).getByRole("region", { name: "Preview" });
+      }
+      fireEvent.click(within(section).getByRole("button", { name: "Preview" }));
+      await within(section).findByTestId("preview-result");
+      current.set("/system-event-rules", { system_event_rules: [rule({ firing: 9 }), ...rules.slice(1)] });
+      await revalidated(SYSTEM_EVENT_RULES_KEY);
+      await current.settle();
+      expect(within(section).queryByTestId("preview-result")).toBeTruthy();
+    });
+  }
 });

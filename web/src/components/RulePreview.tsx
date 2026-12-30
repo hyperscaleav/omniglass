@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
 import { useRead } from "../lib/read";
@@ -77,7 +77,8 @@ export default function RulePreview(p: {
   run: (point: PreviewPoint | null) => Promise<PreviewAnswer>;
   // Whether the draft can be asked about; a saved rule always can.
   ready?: boolean;
-  // The answer is to what was asked: when this changes, it goes.
+  // What the answer is about, beside the point: when its value changes, the
+  // answer goes. A read that hands back an equal value keeps it.
   resetOn?: () => unknown;
   // A form that keeps the point in its draft passes it in; a blade does not.
   point?: string | null;
@@ -93,19 +94,28 @@ export default function RulePreview(p: {
   const [busy, setBusy] = createSignal(false);
   const [failed, setFailed] = createSignal<string | null>(null);
   let section: HTMLElement | undefined;
-  createEffect(() => [point(), p.resetOn?.()], () => { setAnswer(null); setFailed(null); }, { defer: true });
+  // One string, so equal values compare equal.
+  const about = createMemo(() => JSON.stringify([point(), p.resetOn?.()]));
+  // The request whose answer may still be shown. A change to what was asked
+  // about leaves it behind (#4459), and the button is ready again.
+  let turn = 0;
+  createEffect(about, () => { turn++; setAnswer(null); setFailed(null); setBusy(false); }, { defer: true });
   async function run() {
+    const mine = ++turn;
     setBusy(true);
     setFailed(null);
     try {
-      setAnswer(await p.run(parsePoint(point())));
+      const a = await p.run(parsePoint(untrack(point)));
+      if (mine !== turn) return;
+      setAnswer(a);
       // The answer lands at the foot of a long blade or drawer: bring it up.
       section?.scrollIntoView?.({ block: "start", behavior: "smooth" });
     } catch (e) {
+      if (mine !== turn) return;
       setAnswer(null);
       setFailed(describeError(e));
     } finally {
-      setBusy(false);
+      if (mine === turn) setBusy(false);
     }
   }
   return (
