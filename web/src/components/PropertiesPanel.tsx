@@ -380,6 +380,8 @@ export default function PropertiesPanel(
         canRevert={canWrite()}
         onToggle={(on) => {
           remember(p());
+          // As typing does: on again over a value the server has lost (#4404).
+          if (on) typedOver(p());
           setOverriding((s) => { s[p().property_type_name] = on; });
           // A yes or no switch reads "false" when blank, so Override on stores
           // the false it shows (#4404).

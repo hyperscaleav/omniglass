@@ -635,3 +635,40 @@ describe("leaving the edit while a property save reads first (#4404)", () => {
     expect(writes(server, "PUT").map((c) => c.body)).toEqual([{ value: "new" }]);
   });
 });
+
+// Override turned back on over a value someone else cleared is a change too
+// (#4404).
+describe("Override back on over a value someone cleared (#4404)", () => {
+  // An off contract row leaves with its value, so it has no switch to turn on.
+  it("is not saved yet, and Save sends it", async () => {
+      const room: EffectiveProperty = { property_type_name: "room.note", property_type_id: "room.note-id", label: "Note", data_type: "string", required: false, is_set: true, from_contract: true, value: "old", set_value: "old" };
+      let rows: EffectiveProperty[] = [room];
+      const edit = createEditSlot();
+      const server = serve({
+        "/auth/me": owner,
+        "/components/{name}/properties": () => ({ component: "disp-1", properties: rows }),
+        "PUT /components/{name}/properties/{property}": {},
+      });
+      const r = render(() => <PropertiesPanel component="disp-1" edit={edit} />);
+      await server.settle();
+      edit.begin();
+      flush();
+      const override = () => within(r.getByText("Note").closest("[data-property]") as HTMLElement).getByRole("checkbox", { name: /override/i });
+      const reread = async () => {
+        await revalidated(ownerPropertiesKeys("component", "disp-1"));
+        await server.settle();
+      };
+      fireEvent.click(override());
+      rows = [{ ...room, is_set: false, value: undefined, set_value: undefined }];
+      await reread();
+      fireEvent.click(override());
+      flush();
+      expect(edit.dirty()).toBe(true);
+      // A later read that changes the list keeps the row and what it holds.
+      rows = [...rows, { ...room, property_type_name: "other", property_type_id: "other-id", label: "Other" }];
+      await reread();
+      expect(edit.dirty()).toBe(true);
+      await edit.save();
+      expect(writes(server, "PUT").map((c) => c.body)).toEqual([{ value: "old" }]);
+  });
+});
