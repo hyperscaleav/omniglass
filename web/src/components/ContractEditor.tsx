@@ -30,6 +30,7 @@ import { describeError } from "../lib/format";
 import { changedFields, hasChanges } from "../lib/changes";
 import { confirmAction } from "../lib/confirm";
 import CatalogKey from "./CatalogKey";
+import { TOO_LARGE } from "../lib/whole_number";
 
 // ContractEditor is the classifier detail-blade panel for curating a declared
 // contract: which catalog signals every owner of the classifier exposes, and
@@ -308,8 +309,9 @@ export default function ContractEditor(props: {
     if (trimmed === "") return { required };
     try {
       return { required, default_value: parseInput(dataType, trimmed, typeName) };
-    } catch {
-      setErr(typeName && isLifecycleDate(typeName) ? `"${trimmed}" is not a date (YYYY-MM-DD).` : `"${trimmed}" is not a valid ${dataType} value.`);
+    } catch (e) {
+      if ((e as { detail?: string }).detail === TOO_LARGE) setErr(TOO_LARGE);
+      else setErr(typeName && isLifecycleDate(typeName) ? `"${trimmed}" is not a date (YYYY-MM-DD).` : `"${trimmed}" is not a valid ${dataType} value.`);
       return null;
     }
   }

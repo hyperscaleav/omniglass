@@ -7,6 +7,7 @@ import { api } from "../api/client";
 
 import { isIsoDate, isLifecycleDate } from "./lifecycle";
 import { query } from "@solidjs/router";
+import { TOO_LARGE, isWhole, jsonTooLarge, tooLarge } from "./whole_number";
 
 export type ValueType = "string" | "int" | "float" | "bool" | "json";
 
@@ -86,12 +87,15 @@ export function displayValue(value: unknown): string {
 export function valueError(valueType: ValueType, text: string): string | null {
   const n = Number(text);
   const number = text.trim() !== "" && Number.isFinite(n);
-  if (valueType === "int") return number && Number.isInteger(n) ? null : "Type a whole number, like 30.";
+  if (valueType === "int") {
+    if (tooLarge(text)) return TOO_LARGE;
+    return number && isWhole(text) ? null : "Type a whole number, like 30.";
+  }
   if (valueType === "float") return number ? null : "Type a number, like 1.5.";
   if (valueType !== "json") return null;
   try {
     JSON.parse(text);
-    return null;
+    return jsonTooLarge(text) ? TOO_LARGE : null;
   } catch {
     return 'That is not valid JSON. Type something like {"key": "value"}, [1, 2], 5 or "text".';
   }
@@ -99,11 +103,16 @@ export function valueError(valueType: ValueType, text: string): string | null {
 
 // parseInput turns a text input back into the typed value the API expects for a
 // value_type: an int/float to a number, a bool to true/false, json parsed, a
-// string left as text. A number or json that will not parse throws, so the caller
-// surfaces the error instead of sending a malformed value.
+// string left as text. A number or json that will not parse, or that the browser
+// cannot hold exactly, throws with valueError's words as its detail, so the
+// caller shows them instead of sending a different value.
 export function parseInput(valueType: ValueType, text: string, typeName?: string): unknown {
   // A lifecycle date (#2366) is a string the catalog holds to an ISO-8601 date.
   if (typeName && isLifecycleDate(typeName) && !isIsoDate(text.trim())) throw new Error(`not a date (YYYY-MM-DD): ${text}`);
+  if (valueType === "int" || valueType === "json") {
+    const bad = valueError(valueType, text);
+    if (bad) throw Object.assign(new Error(bad), { detail: bad });
+  }
   switch (valueType) {
     case "int":
     case "float": {

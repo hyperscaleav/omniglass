@@ -373,9 +373,11 @@ export function buildOutline(input: OutlineInput): Outline {
   if (unplacedSystems.length > 0 || looseNowhere.length > 0) {
     const systems = unplacedSystems.map(systemRef).sort(byLabel);
     const groups = groupsFor(unplacedSystems, looseNowhere);
+    // The loose ones and the systems' own (#4136), a shared one once.
+    const componentCount = new Set(groups.flatMap((g) => g.components.map((c) => c.id))).size;
     const parts = [
       ...(systems.length > 0 && input.seesEverySystem ? [countWord("system", systems.length)] : []),
-      ...(!input.seesEveryComponent ? [] : looseNowhere.length > 0 ? [countWord("component", looseNowhere.length)] : systems.length > 0 ? [NO_COMPONENTS] : []),
+      ...(!input.seesEveryComponent ? [] : componentCount > 0 ? [countWord("component", componentCount)] : systems.length > 0 ? [NO_COMPONENTS] : []),
     ];
     unplaced = {
       id: "unplaced",

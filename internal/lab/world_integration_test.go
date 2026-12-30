@@ -68,7 +68,7 @@ func startCorporateLabWith(t *testing.T, name string, systems int, extra ...stri
 		args = append(args, "--image", image)
 	}
 	cmd := exec.Command(binary, args...)
-	cmd.Env = append(os.Environ(), "DOCKER_HOST="+daemon.Host)
+	cmd.Env = append(os.Environ(), "DOCKER_HOST="+daemon.Host, TimeZoneEnv+"=UTC") // the clock the test reads the calendar on
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

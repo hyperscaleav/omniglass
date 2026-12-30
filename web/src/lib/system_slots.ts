@@ -4,6 +4,7 @@ import type { EffectiveSlotBody, SlotOverrideInputBody, SlotSpecBody, SystemSlot
 import { query } from "@solidjs/router";
 import { keyPrefix } from "./read";
 import { liveRead } from "./live";
+import { TOO_LARGE, isWhole, tooLarge } from "./whole_number";
 
 // The system-slots data layer: thin typed wrappers over the generated client.
 //
@@ -143,7 +144,8 @@ export function overrideBody(field: OverrideField, typed: string, capacity?: num
   const text = typed.trim();
   if (field === "expected_input") return text ? { expected_input: text } : "Type the input this slot should show.";
   const n = Number(text);
-  if (!text || !Number.isInteger(n) || n < 0 || (capacity != null && n > capacity)) {
+  if (tooLarge(text)) return TOO_LARGE;
+  if (!text || !isWhole(text) || n < 0 || (capacity != null && n > capacity)) {
     return capacity != null ? `Quorum is a whole number from 0 to ${capacity}. Use 0 to make the slot optional.` : "Quorum is a whole number, 0 or more. Use 0 to make the slot optional.";
   }
   return { quorum: n };
