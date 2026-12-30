@@ -161,6 +161,17 @@ describe("a system with no components (#2464)", () => {
     const o = buildOutline(input({ locations: [], systems: [sys("s-lost", "Lost", "", "healthy")] }));
     expect(o.unplaced?.contents).toBe("1 system, no components yet");
   });
+  it("counts the components of a system placed nowhere (#4136)", () => {
+    const o = buildOutline(input({ locations: [], systems: [sys("s-lost", "Lost", "", "healthy", [dot("x")])] }));
+    expect(o.unplaced?.contents).toBe("1 system, 1 component");
+  });
+  it("counts a component once beside the loose ones and those two systems share (#4136)", () => {
+    const o = buildOutline(input(
+      { locations: [], systems: [sys("s-a", "A", "", "healthy", [dot("x", "healthy", true)]), sys("s-b", "B", "", "healthy", [dot("x", "healthy", true)])] },
+      { components: [{ id: uuidFor("y"), name: "y" }] },
+    ));
+    expect(o.unplaced?.contents).toBe("2 systems, 2 components");
+  });
 
   // The fleet view lists only the components a reader may read, so for one who
   // may not read them all, a system with none listed is not known to be empty.
