@@ -977,6 +977,42 @@ func TestACalculatedValueGoesOnWithoutARemovedInput(t *testing.T) {
 	}
 }
 
+// What a window or a sum over days reads counts as what is left too, beside an input
+// that was removed.
+func TestACalculatedValueGoesOnWithItsWindow(t *testing.T) {
+	t.Parallel()
+	for name, left := range map[string]struct {
+		in    rules.CalcInput
+		reads string
+	}{
+		"window": {rules.CalcInput{Alias: "n", Key: "participant-count", Window: 3600}, `any(n, .value > 50)`},
+		"fold":   {rules.CalcInput{Alias: "n", Key: "participant-count", WindowExpr: "last_30d", Fold: "max"}, `n > 50`},
+	} {
+		for op, open := range map[string]bool{"||": true, "&&": false} {
+			t.Run(name+"/"+op, func(t *testing.T) {
+				t.Parallel()
+				r := newEndedRig(t)
+				r.calcAlarmOn(left.reads+" "+op+` any(s, # == "off") ? 1.0 : 0.0`, left.in, rules.CalcInput{Alias: "s", Key: "power-state"})
+				r.link(false, sent{record: "a", state: "off"})
+				r.soon()
+				r.must(r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.ids["codec-1"],
+					Key: "participant-count", Value: 90, Source: "test", TS: r.at}}))
+				r.settled()
+				r.wantAlarm("a is linked", true)
+				r.unlink("a")
+				if open {
+					r.wantAlarm("what is left still trips", true)
+				} else {
+					r.wantEnded("it needs what is gone")
+				}
+				if n := r.count(`select count(*) from component_calc_rule_state where value is null`); open && n != 0 {
+					t.Errorf("%d values were not worked out on what is left, want 0", n)
+				}
+			})
+		}
+	}
+}
+
 // A rule over a list of components leaves out one whose link ended, and works from
 // the rest. It may close an alarm, keep it, or open one.
 func TestARuleOverAListLeavesOutAnUnlinkedComponent(t *testing.T) {

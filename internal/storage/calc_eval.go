@@ -1164,6 +1164,9 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 	}
 	if len(out.missing) > 0 {
 		// Worked out again on what is left, when it can be.
+		if owner.kind == rules.OwnerComponent {
+			read[0].Values = values // with its windows and folds, which are read apart
+		}
 		v, known, err := prog.ReduceLeft(own, read, vars, lost)
 		switch {
 		case err != nil:
