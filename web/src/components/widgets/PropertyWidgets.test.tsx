@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "../../testing/render";
 import { at, result, widgetServer, AMP, DISPLAY } from "../../testing/widget_server";
 import type { ViewBinding } from "../../lib/binding";
+import { factsFor, type ValueFacts } from "../../lib/value_facts";
 import PropertyDistribution from "./PropertyDistribution";
 import PropertyTimeline from "./PropertyTimeline";
 
@@ -205,6 +206,16 @@ it("names a key once above its instances, and never says a value was seen in the
   expect(r.getAllByTestId("property-key").map((n) => n.textContent)).toEqual(["Input"]);
   expect(r.getAllByTestId("property-name").map((n) => n.textContent)).toEqual(["ssh", "tcp", "mode"]);
   await waitFor(() => expect(r.getAllByTestId("property-row")[1].textContent).toContain("seen 0s ago"));
+});
+
+it("takes a value's own observed time over its endpoint's, so a stale value is not shown as fresh", () => {
+  const facts = {
+    items: [{ key: "input", instance: "tcp", observed: { at: at(-300) } }],
+    endpoints: [{ endpoint: "tcp", transport: "tcp", last_seen: at(-5), layers: [], history: [] }],
+  } as unknown as ValueFacts;
+  expect(factsFor(facts, "input", "tcp").seen).toBe(at(-300));
+  // A value the Telemetry list does not hold, such as a session state, has only its endpoint's.
+  expect(factsFor(facts, "session-state", "tcp").seen).toBe(at(-5));
 });
 
 it("opens History by the device's id, so two devices of one name stay apart", async () => {

@@ -342,6 +342,7 @@ lacks), never a dash.
 - **No page draws the widgets.** They are built and tested, and nothing in the console places one. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833).
 - **`event-list` names an event's rule but does not link it.** The view's row carries the rule's name and no id. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).
 - **`event-list` has no alarm timeline on a system.** The view's row does not say which component the alarm is on. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).
+- **The property widgets read each device on its own.** A binding over many devices makes several reads and one live topic for each. Tracked in [#4421](https://github.com/hyperscaleav/omniglass/issues/4421).
 - **No timeline or health widget.** A page's Timeline draws one component or system, and no widget does. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).
 - **A new row in `event-list` is short for a moment.** The live stream carries no source, rule or alarm, so they appear when the list reads again. Tracked in [#4371](https://github.com/hyperscaleav/omniglass/issues/4371).
 - **The list widgets cannot filter by message text, and `event-list` cannot filter by severity or source.** A view binding does not read by them. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).

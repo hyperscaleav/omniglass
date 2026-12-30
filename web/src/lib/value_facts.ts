@@ -32,7 +32,9 @@ export function factsFor(f: ValueFacts | undefined, key: string, instance: strin
   const endpoint = instance ? f.endpoints.find((e) => e.endpoint === instance) : undefined;
   return {
     item,
-    seen: (endpoint ? lastSeenAt(endpoint) : item?.observed.at) ?? undefined,
+    // The value's own time first: an endpoint still answering says nothing
+    // about a value whose poll has stopped.
+    seen: item?.observed.at ?? (endpoint ? lastSeenAt(endpoint) : undefined) ?? undefined,
     origin: item?.origin ?? (endpoint ? probeOrigin(instance) : undefined),
   };
 }
