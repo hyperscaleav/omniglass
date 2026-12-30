@@ -136,7 +136,7 @@ func pullCommands(ctx context.Context, nc *nats.Conn, name, release string, sess
 		slog.Info("command pull recovered", "facility", "command", "outpost", name)
 		st.pullFailing, st.refused = false, ""
 	}
-	st.started = true
+	st.started = !reply.RanUnread
 	commandRunsOf(sessions).relist(reply.Ran)
 	return reply.Commands, true
 }

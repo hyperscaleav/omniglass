@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/auth"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -89,6 +90,25 @@ type waitedCommand struct {
 	IssuedAt    string  `json:"issued_at"`
 	Issuer      string  `json:"issuer"`
 	Settlement  string  `json:"settlement"`
+}
+
+// settledAfter is how long after issue the command settled, by its own two
+// times, both the database's: this process's clock starts only once the issue
+// has answered.
+func (c waitedCommand) settledAfter(t *testing.T) time.Duration {
+	t.Helper()
+	if c.SettledAt == nil {
+		t.Fatalf("a settled command with no settled_at: %+v", c)
+	}
+	issued, err := time.Parse(time.RFC3339Nano, c.IssuedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settled, err := time.Parse(time.RFC3339Nano, *c.SettledAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return settled.Sub(issued)
 }
 
 func TestOutpostCommandWaitSettlesWithItsReply(t *testing.T) {

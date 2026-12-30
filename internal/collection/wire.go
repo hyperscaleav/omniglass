@@ -261,6 +261,9 @@ type CommandPullReply struct {
 	Refused string `json:"refused,omitempty"`
 	// Ran answers CommandPull.Started.
 	Ran []CommandRun `json:"ran,omitempty"`
+	// RanUnread says the server could not read Ran, so the outpost asks again
+	// on its next pull (#4335).
+	RanUnread bool `json:"ran_unread,omitempty"`
 }
 
 // CommandStatus is an outpost's execution report for one command: an empty Error

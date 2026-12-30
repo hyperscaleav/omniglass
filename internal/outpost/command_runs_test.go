@@ -126,6 +126,30 @@ func TestARestartedOutpostListsWhatItRanBefore(t *testing.T) {
 	}
 }
 
+// TestARestartedOutpostAsksUntilItsRunsAreRead (#4335): a server that could
+// not read what the outpost ran is asked again on the next pull.
+func TestARestartedOutpostAsksUntilItsRunsAreRead(t *testing.T) {
+	t.Parallel()
+	s := newCommandServer(t, "edge-12")
+	m := &sessionManager{runs: newCommandRuns()}
+	st := newCommandState()
+	for i, reply := range []collection.CommandPullReply{
+		{RanUnread: true},
+		{Ran: []collection.CommandRun{{ID: 41, SettleMs: 60_000}}},
+	} {
+		s.reply = reply
+		if _, ok := pullCommands(t.Context(), s.nc, "edge-12", "test", m, st, nil); !ok {
+			t.Fatal("the pull failed")
+		}
+		if data := <-s.pulls; data != `{"started":true}` {
+			t.Errorf("pull %d sends %q, want it to ask for earlier runs", i+1, data)
+		}
+	}
+	if got := m.runs.beforeRead(); !slices.Equal(got, []int64{41}) {
+		t.Errorf("its readings list %v, want 41", got)
+	}
+}
+
 // TestAnOutpostSaysItListsOnlyWhatItLists (#4335): a server from before the
 // settle time was sent gives no time to list a command for, so the outpost
 // does not claim to list it, and the server judges it as an older outpost's.

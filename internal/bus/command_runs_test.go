@@ -3,6 +3,7 @@ package bus
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
@@ -46,6 +47,27 @@ func TestOnlyAnOutpostThatAsksIsToldWhatItRan(t *testing.T) {
 		s.answerCommands(context.Background(), "edge-1", "", []byte(asked), func(b []byte) error { return json.Unmarshal(b, &got) })
 		if len(got.Ran) != want {
 			t.Errorf("a pull of %q is told %+v, want %d", asked, got.Ran, want)
+		}
+	}
+}
+
+// unreadRunsStore is a runsStore whose read of what an outpost ran fails.
+type unreadRunsStore struct{ runsStore }
+
+func (unreadRunsStore) OpenCommandRuns(context.Context, string) ([]storage.CommandRun, error) {
+	return nil, errors.New("the database is away")
+}
+
+// TestAnUnreadRunListIsSaid (#4335): the server that cannot read what an
+// outpost ran says so, and only to an outpost that asked.
+func TestAnUnreadRunListIsSaid(t *testing.T) {
+	t.Parallel()
+	s := &Server{store: unreadRunsStore{}}
+	for asked, want := range map[string]bool{"": false, `{"started":true}`: true} {
+		var got collection.CommandPullReply
+		s.answerCommands(context.Background(), "edge-1", "", []byte(asked), func(b []byte) error { return json.Unmarshal(b, &got) })
+		if got.RanUnread != want {
+			t.Errorf("a pull of %q: ran_unread %v, want %v", asked, got.RanUnread, want)
 		}
 	}
 }

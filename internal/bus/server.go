@@ -1233,8 +1233,9 @@ func (s *Server) answerCommands(ctx context.Context, outpost, release string, as
 	if len(asked) > 0 && json.Unmarshal(asked, &pull) == nil && pull.Started {
 		ran, err := s.store.OpenCommandRuns(ctx, outpost)
 		if err != nil {
-			// The commands still go out: they are marked dispatched. Those it
-			// ran before it started can then only time out.
+			// The commands still go out: they are marked dispatched. The
+			// outpost asks again on its next pull.
+			reply.RanUnread = true
 			slog.Warn("command pull could not read what the outpost ran before it started", "facility", "command", "outpost", outpost, "error", err.Error())
 		}
 		for _, r := range ran {
