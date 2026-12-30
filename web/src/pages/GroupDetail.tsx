@@ -27,6 +27,7 @@ import { systemsQuery } from "../lib/systems";
 import { componentsQuery } from "../lib/components";
 import { useMe, can } from "../lib/auth";
 import { describeError } from "../lib/format";
+import LoadFailed from "../components/LoadFailed";
 import { confirmDelete } from "../lib/confirm";
 import type { Step } from "../lib/leave_guard";
 
@@ -301,7 +302,12 @@ function GroupGrantEditor(props: { id: string; editing: boolean; canGrant: boole
     await revalidated(groupGrantsQuery.keyFor(props.id));
   }
 
+  const unreadGrants = () => !!grants.error && !grants.data;
   return (
+    <>
+    <Show when={unreadGrants()}>
+      <LoadFailed what="grants" error={grants.error} retrying={grants.isFetching} onRetry={() => grants.refetch()} />
+    </Show>
     <GrantBuilder
       userId={props.id}
       current={current()}
@@ -312,9 +318,10 @@ function GroupGrantEditor(props: { id: string; editing: boolean; canGrant: boole
       canRevoke={props.editing && props.canRevoke}
       onSave={onSave}
       // Unread is not none: this is a statement about access (#4398).
-      emptyText={grants.isPending ? "Loading…" : grants.error && !grants.data ? `Could not load grants: ${describeError(grants.error)}` : "No grants yet. Members of this group inherit nothing from it."}
+      emptyText={grants.isPending ? "Loading…" : unreadGrants() ? "" : "No grants yet. Members of this group inherit nothing from it."}
       bind={props.onBind}
     />
+    </>
   );
 }
 

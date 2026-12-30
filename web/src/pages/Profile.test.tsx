@@ -357,3 +357,19 @@ describe("Profile, before its access reads answer (#4398)", () => {
     expect(says()).not.toContain("Not linked");
   });
 });
+
+describe("Profile, when the sessions read fails (#4398)", () => {
+  it("says why on the tokens card too, and Retry reads it again", async () => {
+    const down = () => reply({ status: 500, title: "Internal Server Error", detail: "the database is down" }, 500);
+    const { server } = await mount(false, undefined, { "/auth/me/sessions": down });
+    const says = () => document.body.textContent ?? "";
+    expect(says()).toContain("Could not load your tokens: the database is down");
+    server.set("/auth/me/sessions", { sessions: [] });
+    const retries = screen.getAllByRole("button", { name: "Retry" });
+    expect(retries).toHaveLength(2);
+    fireEvent.click(retries[1]);
+    await server.settle();
+    expect(says()).toContain("No API tokens.");
+    expect(says()).not.toContain("Could not load");
+  });
+});

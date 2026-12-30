@@ -90,6 +90,11 @@ describe("Groups page", () => {
     const blade = asides()[0] as HTMLElement;
     expect(blade.textContent).toContain("Could not load grants: the database is down");
     expect(blade.textContent).not.toContain("No grants yet");
+    server.set("/user-groups/{group}/grants", { grants: [] });
+    fireEvent.click(within(blade).getByRole("button", { name: "Retry" }));
+    await server.settle();
+    expect(blade.textContent).toContain("No grants yet");
+    expect(blade.textContent).not.toContain("Could not load");
   });
 
   it("says nothing about a group's members or provider groups before they are read (#4398)", async () => {

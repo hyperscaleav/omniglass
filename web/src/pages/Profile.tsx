@@ -545,7 +545,7 @@ export default function Profile() {
               its <span class="font-data text-base-content/70">ogp_</span> locator.
             </p>
             <Show when={sessions.error}>
-              <div role="alert" class="alert alert-error alert-soft text-sm"><span>Could not load your tokens.</span></div>
+              <LoadFailed what="your tokens" error={sessions.error} retrying={sessions.isFetching} onRetry={() => sessions.refetch()} />
             </Show>
             <SessionsList sessions={tokenRows()} revoking={revoking()} onRevoke={revoke} failed={sessions.error} loading={sessions.isPending} emptyLabel="No API tokens." />
           </div>
