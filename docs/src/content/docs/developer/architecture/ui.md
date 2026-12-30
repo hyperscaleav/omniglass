@@ -47,6 +47,9 @@ A list that has never loaded is not an empty list. When its read has failed and 
 show, the shared list and outline pieces show the error, with no "none yet" line and no count
 (`unread` in `web/src/lib/unread.ts`, `LoadFailed` for a list inside a panel). A list that loaded once
 and failed to read again keeps its rows.
+`LoadFailed` names what did not load and offers Retry, and a page with several small lists, as
+Explore has, names all that failed in one message. A count or a "none" that depends on a list still
+unread is left out.
 
 ## Whose answer it is
 

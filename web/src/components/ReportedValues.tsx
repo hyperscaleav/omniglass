@@ -13,6 +13,7 @@ import { ChipStrip, NameCell, entryItem, observedItem } from "./TelemetryTab";
 import { Observed, ValueCell } from "./TelemetryValue";
 import SystemName from "./SystemName";
 import { useOwnerAddress } from "../lib/owner_address";
+import LoadFailed from "./LoadFailed";
 
 // ReportedValues (#3739) is the table on a service's Telemetry tab of what it
 // reports on others: the newest value of each thing it sent in about a
@@ -109,39 +110,45 @@ export default function ReportedValues(props: { component: string; owner?: Repor
   ];
   const more = () => Math.max(0, (read.data?.total ?? 0) - rows().length);
   return (
-    <Show when={rows().length > 0}>
-      <section data-testid="reported-values" class="flex min-w-0 flex-col gap-1 pt-4 text-sm">
-        <Show when={props.owner} fallback={<Eyebrow label="Reported on others" hint="Values this component sent in about the components and systems it manages or schedules. Each one also shows on the page it landed on, managed by or scheduled by this component." />}>
-          <Eyebrow label="Values" />
-        </Show>
-        <For each={groups()}>
-          {(g) => (
-            <Show when={g.entries.length > 0}>
-              {/* Systems and components apart, as the Relationships panel groups them. */}
-              <div data-testid={`reported-group-${g.key}`} class="flex flex-col gap-1">
-                <Show when={props.owner ? undefined : g.label}>{(label) => <Eyebrow label={`${label()} (${g.things.size})`} />}</Show>
-                <div class="overflow-x-auto">
-                  <FlatTable
-                    label={props.owner ? "Values reported on this" : g.label ? `Values reported on ${g.label.toLowerCase()}` : "Values reported on others"}
-                    class="w-full"
-                    columns={columns}
-                    rows={g.entries}
-                    rowKey={(e) => `${e.kind === "group" ? "" : ownerOf(e)}/${e.id}`}
-                    heading={(e) => {
-                      if (e.kind !== "group") return undefined;
-                      const r = g.things.get(e.label);
-                      return r ? { label: <OwnerLink kind={r.owner_kind} id={r.owner_id} name={r.owner} label={r.owner_label} address={addressOf(r.owner_kind, r.owner_id)} />, level: 2 } : undefined;
-                    }}
-                    rowProps={(e) => ({ "data-testid": e.kind === "group" ? `reported-owner-${e.label}` : e.kind === "key" ? `key-row-${e.row.id}` : `item-row-${e.item.id}` })}
-                    rowClass={(e) => (e.kind !== "group" && shaped().ended.has(entryItem(e)?.id ?? "") ? "text-faint" : "")}
-                  />
+    <>
+      {/* A panel over one thing (owner given) says it itself, once for all it reads. */}
+      <Show when={!props.owner && read.error}>
+        <LoadFailed what="what it reported on others" error={read.error} retrying={read.isFetching} onRetry={() => read.refetch()} />
+      </Show>
+      <Show when={rows().length > 0}>
+        <section data-testid="reported-values" class="flex min-w-0 flex-col gap-1 pt-4 text-sm">
+          <Show when={props.owner} fallback={<Eyebrow label="Reported on others" hint="Values this component sent in about the components and systems it manages or schedules. Each one also shows on the page it landed on, managed by or scheduled by this component." />}>
+            <Eyebrow label="Values" />
+          </Show>
+          <For each={groups()}>
+            {(g) => (
+              <Show when={g.entries.length > 0}>
+                {/* Systems and components apart, as the Relationships panel groups them. */}
+                <div data-testid={`reported-group-${g.key}`} class="flex flex-col gap-1">
+                  <Show when={props.owner ? undefined : g.label}>{(label) => <Eyebrow label={`${label()} (${g.things.size})`} />}</Show>
+                  <div class="overflow-x-auto">
+                    <FlatTable
+                      label={props.owner ? "Values reported on this" : g.label ? `Values reported on ${g.label.toLowerCase()}` : "Values reported on others"}
+                      class="w-full"
+                      columns={columns}
+                      rows={g.entries}
+                      rowKey={(e) => `${e.kind === "group" ? "" : ownerOf(e)}/${e.id}`}
+                      heading={(e) => {
+                        if (e.kind !== "group") return undefined;
+                        const r = g.things.get(e.label);
+                        return r ? { label: <OwnerLink kind={r.owner_kind} id={r.owner_id} name={r.owner} label={r.owner_label} address={addressOf(r.owner_kind, r.owner_id)} />, level: 2 } : undefined;
+                      }}
+                      rowProps={(e) => ({ "data-testid": e.kind === "group" ? `reported-owner-${e.label}` : e.kind === "key" ? `key-row-${e.row.id}` : `item-row-${e.item.id}` })}
+                      rowClass={(e) => (e.kind !== "group" && shaped().ended.has(entryItem(e)?.id ?? "") ? "text-faint" : "")}
+                    />
+                  </div>
                 </div>
-              </div>
-            </Show>
-          )}
-        </For>
-        <Show when={more() > 0}><p class="text-xs text-muted">and {more()} more</p></Show>
-      </section>
-    </Show>
+              </Show>
+            )}
+          </For>
+          <Show when={more() > 0}><p class="text-xs text-muted">and {more()} more</p></Show>
+        </section>
+      </Show>
+    </>
   );
 }

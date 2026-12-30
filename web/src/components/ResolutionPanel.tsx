@@ -68,7 +68,9 @@ export default function ResolutionPanel(props: { component: string }): JSX.Eleme
   const platformCount = createMemo(() => all().filter(isPlatformSecret).length);
   // The first of the value reads that failed: with no values, this cannot say
   // none reach the component (#4398).
-  const failed = () => tags.error ?? variables.error ?? secrets.error ?? placement.error;
+  const reads = [tags, variables, secrets, placement];
+  const failed = () => reads.find((r) => r.error)?.error;
+  const retry = () => reads.forEach((r) => r.error && r.refetch());
   // Until all four have answered, it cannot say none reach it either.
   const reading = () => tags.isPending || variables.isPending || secrets.isPending || placement.isPending;
   const groups = createMemo(() => (showPlatform() ? all() : all().filter((g) => !isPlatformSecret(g))));
@@ -129,7 +131,7 @@ export default function ResolutionPanel(props: { component: string }): JSX.Eleme
       </Show>
 
       <Show when={failed()}>
-        <LoadFailed what="every value" error={failed()} />
+        <LoadFailed what="every value" error={failed()} retrying={reads.some((r) => r.isFetching)} onRetry={retry} />
       </Show>
 
       <Show

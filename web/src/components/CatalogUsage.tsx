@@ -16,6 +16,7 @@ import { calcDrawerKind, calcRulesQuery } from "../lib/calc_rules";
 import { actionRulesQuery } from "../lib/action_rules";
 import { componentUsageQuery, declaringQuery, systemUsageQuery, type ComponentFilter } from "../lib/fleet_usage";
 import { driverCollects, driversCollecting, driversOffering, exploreHref, rulesReading } from "../lib/catalog_usage";
+import LoadFailed from "./LoadFailed";
 
 // The "Used by" and "Collected by" sections of the catalog drawers (#2430), one
 // small component per catalog entity so a page mounts its section with one JSX line.
@@ -35,7 +36,10 @@ const uncounted = (me: ReturnType<typeof useMe>, resource: string) => !canFleet(
 const noneUnknown = (me: ReturnType<typeof useMe>, resource: string, total: number | undefined) => total === 0 && uncounted(me, resource);
 
 // A read that failed with nothing in hand has no count to show (#4104).
-const failed = (...reads: { isError: boolean; data: unknown }[]) => reads.some((r) => r.isError && r.data === undefined);
+const failed = (...reads: { isError: boolean; isFetching: boolean; data: unknown; error: unknown; refetch: () => void }[]): UsedByGroup["failed"] => {
+  const lost = reads.filter((r) => r.isError && r.data === undefined);
+  return lost.length ? { error: lost[0].error, retrying: lost.some((r) => r.isFetching), retry: () => lost.forEach((r) => r.refetch()) } : undefined;
+};
 
 // What a fleet group reads: a component filter's count and first rows. Disabled
 // (no group at all) for a caller who cannot read components.
@@ -193,7 +197,8 @@ export function CollectedByDriver(p: { driver: string; title: string }): JSX.Ele
   const row = () => (drivers.data ?? []).find((d) => d.name === p.driver);
   // A list that is not in hand cannot say what is missing from it (#4113).
   const reads = [drivers, metrics, properties, events];
-  const unread = () => (failed(...reads) ? "Could not be read." : reads.some((r) => r.isPending) ? "…" : undefined);
+  const lost = () => failed(...reads);
+  const unread = () => (reads.some((r) => r.isPending) ? "…" : undefined);
   const collected = createMemo(() =>
     driverCollects(row()?.spec, new Set((metrics.data ?? []).map((m) => m.name)), new Set((properties.data ?? []).map((x) => x.name)), new Set((events.data ?? []).map((e) => e.name))),
   );
@@ -204,7 +209,10 @@ export function CollectedByDriver(p: { driver: string; title: string }): JSX.Ele
   return (
     <section class="flex flex-col gap-2 border-t border-base-300 pt-3" aria-label={p.title} data-testid="collected-by-driver">
       <h3 class="eyebrow">{p.title}</h3>
-      <Show when={!unread() && row()} fallback={<p class="text-xs text-faint">{unread() ?? "This driver is not in the catalog."}</p>}>
+      <Show when={lost()}>
+        {(f) => <LoadFailed what="what the driver collects" error={f().error} retrying={f().retrying} onRetry={f().retry} />}
+      </Show>
+      <Show when={!lost() && !unread() && row()} fallback={<Show when={!lost()}><p class="text-xs text-faint">{unread() ?? "This driver is not in the catalog."}</p></Show>}>
         <Show when={!none()} fallback={<p class="text-xs text-faint">The driver collects nothing and offers no commands.</p>}>
           <KeyList label="Metrics" kind="metric" names={collected().metrics} />
           <KeyList label="Properties" kind="property" names={collected().properties} />

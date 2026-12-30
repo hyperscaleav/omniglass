@@ -32,6 +32,7 @@ import { describeError } from "../lib/format";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { confirmDelete } from "../lib/confirm";
 import { whenGone } from "../lib/leave_guard";
+import Unopened from "./Unopened";
 
 // The endpoint blades, salvaged from the retired standalone page and folded
 // onto the component detail's shared blade stack (an endpoint belongs to its
@@ -111,6 +112,8 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
   const blades = useBlades();
   const edit = useBladeEdit();
   const i = useEndpointById(props.id);
+  // The same read, for why there is no endpoint to show.
+  const endpoints = useRead(endpointsQuery);
   const [outpost, setOutpost] = createSignal("");
   const [target, setTarget] = createSignal("");
   const [label, setLabel] = createSignal("");
@@ -230,7 +233,10 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
   });
 
   return (
-    <Show when={i()} fallback={<p class="text-sm text-faint">This endpoint is no longer available.</p>}>
+    <Show
+      when={i()}
+      fallback={<Unopened noun="endpoint" pending={endpoints.isPending} error={endpoints.error} retrying={endpoints.isFetching} onRetry={() => endpoints.refetch()} />}
+    >
       {(iface) => (
         <div class="flex flex-col gap-4">
           <div class="flex items-center gap-3">

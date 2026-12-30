@@ -558,14 +558,16 @@ export default function TimelineOverlay(props: {
   const commandsLost = () => lost(...commandsQ());
   const propsLost = () => lost(propsListQ, propsQ);
   const metricsLost = () => lost(isComponent() ? componentMetricsQ : systemMetricsQ);
-  const failed = () => [healthQ, alarmsQ, eventsQ, logsQ, propsListQ, propsQ, componentMetricsQ, systemMetricsQ].some((q) => q.isError) || [...commandsQ(), ...metricQ()].some((q) => q.isError);
+  // A system's members, unread, are not none.
+  const membersLost = () => lost(membersQ);
+  const failed = () => [healthQ, alarmsQ, eventsQ, logsQ, propsListQ, propsQ, componentMetricsQ, systemMetricsQ, membersQ].some((q) => q.isError) || [...commandsQ(), ...metricQ(), ...memberHealthQ()].some((q) => q.isError);
 
   return (
     <section data-testid="timeline-overlay" class="@container flex flex-col gap-1">
       <Show when={failed()}>
         <div role="alert" class="alert alert-warning alert-soft py-1 text-xs">
           <span>Some lanes could not be read.</span>
-          <Button reads size="xs" intent="quiet" onClick={() => void Promise.all([healthQ.refetch(), alarmsQ.refetch(), eventsQ.refetch(), logsQ.refetch(), ...[propsListQ, propsQ, componentMetricsQ, systemMetricsQ, ...commandsQ(), ...metricQ()].map((q) => q.refetch())])}>
+          <Button reads size="xs" intent="quiet" onClick={() => void Promise.all([healthQ.refetch(), alarmsQ.refetch(), eventsQ.refetch(), logsQ.refetch(), ...[propsListQ, propsQ, componentMetricsQ, systemMetricsQ, membersQ, ...commandsQ(), ...metricQ(), ...memberHealthQ()].map((q) => q.refetch())])}>
             Retry
           </Button>
         </div>
@@ -609,7 +611,7 @@ export default function TimelineOverlay(props: {
         </Show>
 
         <Show when={!isComponent()}>
-          <Header group="members" label="Members" count={counted("component") ? memberRows().length : undefined} hint="Each member's health over the range, by the label its catalog gives it. Folded by default; open it to compare them." />
+          <Header group="members" label="Members" count={counted("component") && !membersLost() && !membersQ.isLoading ? memberRows().length : undefined} hint="Each member's health over the range, by the label its catalog gives it. Folded by default; open it to compare them." />
           <Show when={isOpen("members")}>
             <For each={memberRows()} keyed={(m) => m.id}>
               {(m) => (
