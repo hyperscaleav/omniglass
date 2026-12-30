@@ -47,6 +47,8 @@ export type FormBinding = {
   // What the panel says while its save is slow, where the usual words are not
   // enough.
   slowNote?: string;
+  // One line the panel says beside its buttons, or nothing.
+  note?: () => string | undefined;
   // In flight: the submit button spins and both buttons disable.
   busy?: () => boolean;
   // The form is incomplete or invalid, so submit is not offered.

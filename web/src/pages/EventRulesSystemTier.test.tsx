@@ -529,7 +529,7 @@ describe("typing around a system rule's save (#4404)", () => {
           return;
         }
         expect(label().value).toBe(when === "during" ? "Sent and more" : "Sent");
-        expect(toastTitles().includes(SAVED_REST)).toBe(end === "accepted");
+        expect(!!screen.queryByText(SAVED_REST)).toBe(end === "accepted");
       });
     }
   }

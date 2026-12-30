@@ -102,7 +102,8 @@ import RuleBindings from "../components/RuleBindings";
 import TierFilter from "../components/TierFilter";
 import type { Chip } from "../lib/predicate";
 import { withBase } from "../lib/base";
-import { createFormSave, madeBeforeTyping, savedBeforeTyping, whenGone } from "../lib/leave_guard";
+import { createFormSave, whenGone } from "../lib/leave_guard";
+import { SAVED_REST, tellCreatedBeforeTyping } from "../lib/late_typing";
 import { changedKeys, followServer, typedSince } from "../lib/follow_server";
 import { toast } from "../components/ui/Toast";
 
@@ -1079,8 +1080,11 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   const actions = useFormActions();
   const saves = createFormSave();
   const gone = whenGone();
+  // The last save went through, but more was typed while it ran (#4404).
+  const [late, setLate] = createSignal(false);
   actions.bind({
     tell: saves.tell,
+    note: () => (late() ? SAVED_REST : undefined),
     submitLabel: p.mode === "create" ? "Create rule" : "Save rule",
     submitIcon: p.mode === "create" ? Plus : Save,
     submit: () => void submit(),
@@ -1100,6 +1104,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
     if (!valid()) return;
     setBusy(true);
     setFormErr(null);
+    setLate(false);
     try {
       // The fields as this save took them; what is typed from here on is not in it.
       const sent: RuleDraft = { ...d, previewAt: null };
@@ -1112,7 +1117,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         const saved = await createEventRule({ ...createBody(d, dataType()), ...(where !== "none" && target ? bindBody(where, target) : {}) });
         if (where !== "none" && target) await invalidateRuleReads();
         await revalidated(EVENT_RULES_KEY);
-        if (typedSince(sent, sent, { ...d, previewAt: null }, ruleUnits(dataType())) || applyTo() !== picked) madeBeforeTyping(saved.name, "was created", "Create");
+        if (typedSince(sent, sent, { ...d, previewAt: null }, ruleUnits(dataType())) || applyTo() !== picked) tellCreatedBeforeTyping(saved.name);
         p.onSaved(saved);
         return;
       }
@@ -1136,7 +1141,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
       });
       await revalidated(EVENT_RULES_KEY);
       // More was typed: the drawer stays, with it unsaved (#4404).
-      if (!gone() && typedSince(form.base!, sent, { ...d, previewAt: null }, ruleUnits(dataType()))) return savedBeforeTyping();
+      if (!gone() && typedSince(form.base!, sent, { ...d, previewAt: null }, ruleUnits(dataType()))) return setLate(true);
       p.onSaved(saved);
     } catch (e) {
       setFormErr(describeError(e));

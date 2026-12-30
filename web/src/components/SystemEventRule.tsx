@@ -54,7 +54,8 @@ import {
   type SystemRuleFiring,
 } from "../lib/system_event_rules";
 import { withBase } from "../lib/base";
-import { createFormSave, madeBeforeTyping, savedBeforeTyping, whenGone } from "../lib/leave_guard";
+import { createFormSave, whenGone } from "../lib/leave_guard";
+import { SAVED_REST, tellCreatedBeforeTyping } from "../lib/late_typing";
 
 // A system event rule's own parts on the Event rules page (#3329), which lists
 // both tiers as Calc rules does: its blade (its criteria over a standard's
@@ -446,8 +447,11 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
 
   const saves = createFormSave();
   const gone = whenGone();
+  // The last save went through, but more was typed while it ran (#4404).
+  const [late, setLate] = createSignal(false);
   useFormActions().bind({
     tell: saves.tell,
+    note: () => (late() ? SAVED_REST : undefined),
     submitLabel: p.mode === "create" ? "Create rule" : "Save rule",
     submitIcon: p.mode === "create" ? Plus : Save,
     submit: () => void submit(),
@@ -464,11 +468,12 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
     const spec = { ...written, fire_event_type: sent.fireType, clear_event_type: sent.clearType, explains: sent.explains };
     setBusy(true);
     setErr(null);
+    setLate(false);
     try {
       if (p.mode === "create") {
         const saved = await createSystemEventRule(to, spec);
         await refresh();
-        if (typedSince(sent, sent, held(), UNITS)) madeBeforeTyping(saved.name, "was created", "Create");
+        if (typedSince(sent, sent, held(), UNITS)) tellCreatedBeforeTyping(saved.name);
         await p.onSaved(saved);
         return;
       }
@@ -495,7 +500,7 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
       });
       await refresh();
       // More was typed: the drawer stays, with it unsaved (#4404).
-      if (!gone() && typedSince(form.base!, sent, held(), UNITS)) return savedBeforeTyping();
+      if (!gone() && typedSince(form.base!, sent, held(), UNITS)) return setLate(true);
       await p.onSaved(saved);
     } catch (e) {
       setErr(describeError(e));

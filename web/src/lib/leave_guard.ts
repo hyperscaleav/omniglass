@@ -63,10 +63,6 @@ export function createSlow(saving: () => boolean): () => boolean {
 // How a save that outlived its form ended. A lost answer is not a refusal
 // (#4185), so it keeps its own words.
 export const savedLate = () => void toast.success("Your save went through.");
-// A save that went through while more was typed: the form stays open (#4404).
-export const savedBeforeTyping = () => void toast.warning("Saved. What you typed after pressing Save is not saved yet.");
-export const madeBeforeTyping = (name: string, how: "was added" | "was created", button: "Add" | "Create") =>
-  void toast.warning(`${name} ${how}. What you typed after pressing ${button} was not saved.`);
 // landed counts the requests of this save that did get through.
 export function notSaved(title: string, e: unknown, landed = 0) {
   if (landed) toast.error("Part of your change was saved.", { body: () => describeError(e) });

@@ -1,4 +1,4 @@
-import { ENDS, heldEnd, toastTitles } from "../testing/slow_save";
+import { ENDS, heldEnd } from "../testing/slow_save";
 import { clearToasts } from "../lib/toast";
 import { invalidateRuleReads } from "./RuleBindings";
 import { revalidated } from "../lib/read";
@@ -501,7 +501,7 @@ describe("typing around a standard rule's save (#4404)", () => {
           return;
         }
         expect(label().value).toBe(when === "during" ? "Sent and more" : "Sent");
-        expect(toastTitles().includes(SAVED_REST)).toBe(end === "accepted");
+        expect(!!screen.queryByText(SAVED_REST)).toBe(end === "accepted");
       });
     }
   }
@@ -533,7 +533,7 @@ describe("typing around a standard rule's save (#4404)", () => {
       h.end(end);
       await server.settle();
       expect(criteria().value).toBe("a == 2");
-      expect(toastTitles().includes("quiet was added. What you typed after pressing Add was not saved.")).toBe(end === "accepted");
+      expect(!!screen.queryByText("quiet was added. What you typed after pressing Add was not saved.")).toBe(end === "accepted");
     });
   }
 });

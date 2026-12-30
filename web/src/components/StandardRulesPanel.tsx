@@ -1,5 +1,6 @@
 import { changedKeys, followServer, typedSince } from "../lib/follow_server";
-import { madeBeforeTyping, savedBeforeTyping, whenGone } from "../lib/leave_guard";
+import { whenGone } from "../lib/leave_guard";
+import { SAVED_REST, madeBeforeTyping } from "../lib/late_typing";
 import { For, Show, createEffect, createMemo, createSignal, useContext } from "solid-js";
 import { hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
@@ -47,6 +48,11 @@ import { describeError } from "../lib/format";
 // immediate, and an official standard's rules are read-only in the catalog.
 // The preview is a read (standard:read) and is offered in either mode.
 
+// What a form says when a save went through while more was typed (#4404).
+function LateLine(p: { message: string | null }): JSX.Element {
+  return <Show when={p.message}><p role="status" class="text-xs text-warning">{p.message}</p></Show>;
+}
+
 function RuleEditForm(p: { std: { namespace: string; id: string }; rule: StandardRule; onWritten: () => Promise<unknown>; onClose: () => void }): JSX.Element {
   // The edit starts from the rule as the catalog holds it, never the values a
   // binding overrides here, and sends only what the author changed.
@@ -61,6 +67,7 @@ function RuleEditForm(p: { std: { namespace: string; id: string }; rule: Standar
   });
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
+  const [late, setLate] = createSignal<string | null>(null);
   // Cancel can close the form while its save is out.
   const gone = whenGone();
   async function save() {
@@ -72,6 +79,7 @@ function RuleEditForm(p: { std: { namespace: string; id: string }; rule: Standar
     const changed = changedSpec(c, d, spec);
     setBusy(true);
     setErr(null);
+    setLate(null);
     try {
       // By uuid: someone else may have renamed it since the list was read.
       if (hasChanges(changed)) await updateStandardRule({ rule_namespace: p.rule.rule_namespace, name: catalog.data?.id || p.rule.name }, changed);
@@ -79,7 +87,7 @@ function RuleEditForm(p: { std: { namespace: string; id: string }; rule: Standar
       await p.onWritten();
       if (gone()) return;
       // More was typed: the form stays, with it unsaved (#4404).
-      if (typedSince(form.base!, d, draft()!, DRAFT_UNITS)) return savedBeforeTyping();
+      if (typedSince(form.base!, d, draft()!, DRAFT_UNITS)) return setLate(SAVED_REST);
       p.onClose();
     } catch (e) {
       setErr(describeError(e));
@@ -105,6 +113,7 @@ function RuleEditForm(p: { std: { namespace: string; id: string }; rule: Standar
           />
         )}
       </Show>
+      <LateLine message={late()} />
       <ErrorLine message={err()} />
     </div>
   );
@@ -115,7 +124,8 @@ function RuleAddRow(p: { std: { namespace: string; id: string }; onWritten: () =
   const [draft, setDraft] = createSignal(draftOf());
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
-  const reset = () => { setName(""); setDraft(draftOf()); setErr(null); };
+  const [late, setLate] = createSignal<string | null>(null);
+  const reset = () => { setName(""); setDraft(draftOf()); setErr(null); setLate(null); };
   async function add() {
     const n = name().trim();
     if (!n) return;
@@ -124,11 +134,12 @@ function RuleAddRow(p: { std: { namespace: string; id: string }; onWritten: () =
     if (typeof spec === "string") { setErr(spec); return; }
     setBusy(true);
     setErr(null);
+    setLate(null);
     try {
       await createStandardRule(p.std, n, spec);
       await p.onWritten();
       // More was typed: the row keeps it rather than emptying (#4404).
-      if (name().trim() !== n || typedSince(sent, sent, draft(), DRAFT_UNITS)) return madeBeforeTyping(n, "was added", "Add");
+      if (name().trim() !== n || typedSince(sent, sent, draft(), DRAFT_UNITS)) return setLate(madeBeforeTyping(n, "was added", "Add"));
       reset();
     } catch (e) {
       setErr(describeError(e));
@@ -152,6 +163,7 @@ function RuleAddRow(p: { std: { namespace: string; id: string }; onWritten: () =
           }
         />
       </Show>
+      <LateLine message={late()} />
       <ErrorLine message={err()} />
     </div>
   );
