@@ -13,9 +13,8 @@ import Menu from "./ui/Menu";
 import Tooltip from "./ui/Tooltip";
 import Truncate from "./ui/Truncate";
 import { ChevronDown, CircleCheck, Info } from "./icons";
-import { KIND_HINTS } from "../lib/approvals";
+import { KIND_HINTS, evidenceWords } from "../lib/approvals";
 import type { Decisions } from "../lib/decisions";
-import { evidenceWords } from "../lib/dependencies";
 import { entityLabel } from "../lib/entities";
 import { fmtCount, rel } from "../lib/format";
 import { joinedWords } from "../lib/joined";
@@ -234,8 +233,8 @@ const rowBase = (l: Line): string => {
   if (r.end) return `relationship-${r.end.rows[0]!.rel.id}`;
   if (r.conn) return `${r.relies ? "from" : "to"}-${r.conn.kind}-${r.conn.id}`;
   if (r.edge) return `${r.relies ? "from" : "to"}-host-${r.relies ? r.edge.upstream_id : r.edge.component_id}`;
-  if (r.approval) return `approval-${r.approval.kind}-${r.record}`;
-  return r.proposal ? `proposal-${r.proposal.id}` : `unmatched-${r.unmatched!.key}-${r.unmatched!.value}`;
+  if (r.approval) return `approval-${r.approval.kind}-${r.record || r.other?.name}`;
+  return `unmatched-${r.unmatched!.key}-${r.unmatched!.value}`;
 };
 
 function TreeLine(props: {
@@ -392,14 +391,13 @@ const Quiet = (p: { icon: typeof CircleCheck; class: string; tip: string; childr
 // The facts behind a row that needs a person, a line each, for its status's tip.
 export function statusFacts(r: ShownRow, now: number): string[] {
   const a = r.approval;
-  const p = r.proposal;
   const m = r.unmatched?.match;
-  const on = (a?.matched_on.components ?? []).map(entityLabel).join(", ");
-  const since = a?.proposed_at ?? p?.proposed_at;
+  const on = (a?.matched_on?.components ?? []).map(entityLabel).join(", ");
+  const since = a?.proposed_at;
   return [
     a && (KIND_HINTS[a.kind] ?? ""),
-    a?.matched_on.field && `${a.matched_on.field} ${a.matched_on.value}${on ? `, on ${on}` : ""}`,
-    ...(p?.evidence ?? []).map((e) => { const w = evidenceWords(e); return `${w.source}: ${w.words}`; }),
+    a?.matched_on?.field && `${a.matched_on.field} ${a.matched_on.value}${on ? `, on ${on}` : ""}`,
+    ...(a?.connection?.evidence ?? []).map((e) => { const w = evidenceWords(e); return `${w.source}: ${w.words}`; }),
     m?.matched_on.field && [`${m.matched_on.field} ${m.matched_on.value}`.trim(), m.rejected ? "rejected" : matchOutcome(m)].filter(Boolean).join(": "),
     since && `Pending since ${rel(since, now)}`,
   ].filter((x): x is string => !!x);

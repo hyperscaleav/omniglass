@@ -1007,7 +1007,7 @@ func TestAnApprovalWhoseSlotNeverHoldsStillIsRefusedAsChanged(t *testing.T) {
 	r := newMatchRig(t)
 	var tries []string
 	storage.AddApprovalSourceForTest(t, busySource{fakeSource{decided: &tries}})
-	res, err := r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{{ID: "proposed_connection~1"}, {ID: "proposed_connection~2"}}, allApprovalScopes())
+	res, err := r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{{ID: "another_kind~1"}, {ID: "another_kind~2"}}, allApprovalScopes())
 	r.must(err)
 	for _, one := range res {
 		if !errors.Is(one.Err, storage.ErrApprovalChanged) {

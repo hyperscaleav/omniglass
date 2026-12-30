@@ -9,6 +9,7 @@ import { withBase } from "../lib/base";
 import { missingLines, type Approval, type MissingLine } from "../lib/approvals";
 import type { Decisions } from "../lib/decisions";
 import { entityLabel } from "../lib/entities";
+import { joinedBy, joinedWords } from "../lib/joined";
 import { endHref, relationshipsHref } from "../lib/relationships";
 
 // The pieces of a pending item (#3761), shared by the Approvals
@@ -78,8 +79,9 @@ export const LinkedNow = (p: { item: Approval; wheres: ReadonlyMap<string, strin
   </Show>
 );
 
-// ItemNotes is what else approving an item means: choices the reader cannot see and what
-// they are missing to approve it.
+// ItemNotes is what else approving an item means: choices the reader cannot see, the
+// connection it ends, what else is proposed on the port, and what they are missing to
+// approve it.
 export function ItemNotes(props: { item: Approval; chosen: string; ofOne?: boolean }): JSX.Element {
   const a = () => props.item;
   const choices = () => a().choices ?? [];
@@ -91,6 +93,14 @@ export function ItemNotes(props: { item: Approval; chosen: string; ofOne?: boole
       </Show>
       <Show when={a().more}>
         <span class="text-faint">and more besides</span>
+      </Show>
+      <For each={a().connection?.ends ?? []} keyed={(e) => e.relationship_id}>
+        {(e) => <span data-testid="approval-ends">{`Ends: ${joinedWords(joinedBy(e().kind, "down", e().upstream_port))}`}</span>}
+      </For>
+      <Show when={(a().connection?.also_proposed ?? []).length > 0}>
+        <span class="text-warning" data-testid="approval-also-proposed">
+          One device on this port, also proposed: <For each={a().connection?.also_proposed ?? []}>{(c, i) => <>{i() > 0 ? ", " : ""}<ThingLink {...c} /></>}</For>
+        </span>
       </Show>
       <For each={missingLines(a(), props.chosen || undefined, props.ofOne)}>
         {(m) => (

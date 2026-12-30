@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { distantHolders, dependencyChoices, refusalWords, upstreamHolds, evidenceWords, disagreeing, portDown, type Proposal } from "./dependencies";
+import { distantHolders, dependencyChoices, refusalWords, upstreamHolds, portDown } from "./dependencies";
 import type { Component } from "./components";
 import { uuidFor } from "./testids";
 import type { Reachability } from "./reachability";
@@ -66,34 +66,6 @@ describe("distantHolders", () => {
     const holds = [unopened("Rack PDU"), unopened("Core Switch"), unopened("")];
     expect(distantHolders(holds, [unopened("pdu-1", "Rack PDU")])).toEqual(holds.slice(1));
     expect(distantHolders(holds, [{ id: uuidFor("pdu"), name: "pdu-1", label: "Rack PDU" }])).toEqual(holds);
-  });
-});
-
-// A switch port's proposal (#2875): its evidence in an operator's words, and
-// whether an entry puts the component on another port than the one proposed.
-describe("evidenceWords", () => {
-  it("says what each table entry shows, in words, with the table named", () => {
-    expect(evidenceWords({ table: "lldpRemTable", row: "0.1.1", field: "lldpRemSysName", value: "boi-bar", port: "ge1" })).toEqual({
-      source: "LLDP neighbor",
-      words: "the neighbor on ge1 names itself boi-bar",
-    });
-    expect(evidenceWords({ table: "lldpRemTable", row: "0.1.1", field: "lldpRemChassisId", value: "02:00:00:00:00:01", port: "ge1" }).words).toBe(
-      "the neighbor on ge1 has the chassis ID 02:00:00:00:00:01, this component's MAC address",
-    );
-    expect(evidenceWords({ table: "dot1qTpFdbTable", row: "1.2.0.0.0.0.1", field: "dot1qTpFdbAddress", value: "02:00:00:00:00:01", port: "ge3" })).toEqual({
-      source: "Forwarding table",
-      words: "learned this component's MAC address 02:00:00:00:00:01 on ge3",
-    });
-  });
-  it("falls back to the raw entry for a table it does not know", () => {
-    expect(evidenceWords({ table: "cdpCacheTable", row: "7", field: "cdpCacheDeviceId", value: "x" })).toEqual({ source: "cdpCacheTable", words: "cdpCacheDeviceId 7 is x" });
-  });
-});
-
-describe("disagreeing", () => {
-  const p = { upstream_port: "ge1", evidence: [{ table: "lldpRemTable", row: "0.1.1", field: "lldpRemSysName", value: "b", port: "ge1" }, { table: "dot1qTpFdbTable", row: "r", field: "dot1qTpFdbAddress", value: "m", port: "ge3" }] } as unknown as Proposal;
-  it("names the entries that put the component on another port", () => {
-    expect(disagreeing(p).map((e) => e.port)).toEqual(["ge3"]);
   });
 });
 

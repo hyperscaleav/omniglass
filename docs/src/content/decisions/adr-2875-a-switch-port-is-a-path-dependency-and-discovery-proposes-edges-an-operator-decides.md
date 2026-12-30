@@ -39,6 +39,9 @@ refs: [2875, 1648, 2877, 2895, 2861]
      (its cycle check) or, when the two components already have an edge of the kind, moves it to
      the proposed port or outlet. Both decisions are audited. Any source may write any kind, so
      #2895's routing-data sources propose signal edges through the same table.
+     **Amended (#4167):** the table is `connection_proposal`, its states are pending, approved and rejected, and a person
+     decides each one in Approvals, with the rights making it by hand takes
+     ([ADR-4167](/developer/architecture/decisions/adr-4167/)).
   4. **The tables and the matcher.** The switch driver reads `lldpRemTable` and
      `dot1qTpFdbTable` as instance tables named by their index (neither has a name column), and
      its port table's `ifIndex` as `port-index`, the number those tables name a port by. A pure

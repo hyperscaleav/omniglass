@@ -33,6 +33,8 @@ refs: [3752, 3624, 3779, 3808, 2895, 1652, 1648, 2875, 3635, 3663]
      refused. Two connections cannot share a known input port, nor join the same two components for the
      same protocol while either names no input port. A person's write is then refused, and an accepted
      proposal moves the link: the old connection ends and a new one is made. A loop is refused.
+     **Amended (#4167):** a proposal is approved in Approvals, and says which connection it ends
+     ([ADR-4167](/developer/architecture/decisions/adr-4167/)).
      The rows, the derived rows and the audit rows are one transaction. A unique index backs the rule
      for the input port, and another for a pair with no input port.
   5. **A control link explains no missing signal.** It carries commands, not a picture. This amends

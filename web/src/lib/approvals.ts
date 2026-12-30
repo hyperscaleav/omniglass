@@ -1,11 +1,11 @@
 import { query } from "@solidjs/router";
 import { api } from "../api/client";
-import type { ApprovalBody, ApprovalResultBody } from "../api/api.gen";
+import type { ApprovalBody, ApprovalResultBody, ProposalEvidenceBody, ProposedConnBody } from "../api/api.gen";
 
 // The approvals inbox (#3761): every change pending an approver, from
 // every source, in one list. Each item has a kind, a subject (what it is
 // about), and what the reader is missing to decide it.
-// The first kinds come from the driver's match. The server holds every item to
+// The kinds come from the driver's match and from a switch's own tables (#4167). The server holds every item to
 // its permission; this only keeps the page from offering what it would refuse.
 
 export type Approval = ApprovalBody;
@@ -22,6 +22,7 @@ export const KIND_WORDS: Record<string, string> = {
   ambiguous_match: "Ambiguous match",
   link_move: "Link move",
   re_point: "Re-point",
+  proposed_connection: "Proposed connection",
 };
 
 export const kindWord = (kind: string) => KIND_WORDS[kind] ?? kind.replaceAll("_", " ");
@@ -32,6 +33,7 @@ export const KIND_HINTS: Record<string, string> = {
   ambiguous_match: "Two or more fit this record. Choose one.",
   link_move: "A linked record now fits another component or system. Approving ends the old link and keeps it as history.",
   re_point: "A record with a new ID fits what another record of the same service is linked to. Approving moves the link here.",
+  proposed_connection: "A switch sees this component on one of its ports. Approving connects the two.",
 };
 
 // The most items one read lists, and the most one decision call takes.
@@ -75,6 +77,31 @@ export async function reject(ids: string[]): Promise<ApprovalResult[]> {
   const { data, error } = await api.POST("/approvals:reject", { body: { ids } });
   if (error) throw error;
   return (data?.results ?? []) as ApprovalResult[];
+}
+
+// What a switch's tables say of a component on its port (#2875).
+export type Evidence = ProposalEvidenceBody;
+export type ProposedConnection = ProposedConnBody;
+
+// evidenceWords says what one table entry behind a proposed connection shows, in an
+// operator's words, with the table it came from: an LLDP neighbor naming
+// itself, its chassis ID, or an address the forwarding table learned. A
+// table this console does not know reads as its raw entry.
+export function evidenceWords(e: Evidence): { source: string; words: string } {
+  const on = e.port ? ` on ${e.port}` : "";
+  if (e.table === "lldpRemTable") {
+    if (e.field === "lldpRemSysName") return { source: "LLDP neighbor", words: `the neighbor${on} names itself ${e.value}` };
+    if (e.field === "lldpRemChassisId") return { source: "LLDP neighbor", words: `the neighbor${on} has the chassis ID ${e.value}, this component's MAC address` };
+  }
+  if (e.table === "dot1qTpFdbTable") return { source: "Forwarding table", words: `learned this component's MAC address ${e.value}${on}` };
+  return { source: e.table, words: `${e.field} ${e.row} is ${e.value}` };
+}
+
+// disagreeing are the entries that put the component on another port than
+// the one proposed: LLDP, the neighbor's own word, names the proposed port,
+// and a forwarding entry elsewhere is shown, not hidden.
+export function disagreeing(p: Pick<ProposedConnection, "evidence" | "upstream_port">): Evidence[] {
+  return (p.evidence ?? []).filter((e) => !!e.port && !!p.upstream_port && e.port !== p.upstream_port);
 }
 
 // choiceOf is what an approval links an item to: the one picked, else its one

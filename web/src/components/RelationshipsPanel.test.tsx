@@ -15,7 +15,6 @@ import { revalidated } from "../lib/read";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { reply, serve, type Req, type Table } from "../testing/server";
 import { type Approval } from "../lib/approvals";
-import { type Proposal } from "../lib/dependencies";
 import { ago as agoMs, freezeClock } from "../testing/clock";
 
 // A component's or a system's Relationships tab (#3633, #3739, #4036): one tree for
@@ -108,7 +107,6 @@ async function mount(opts: {
   canUpdate?: boolean;
   canDecide?: boolean;
   approvals?: Approval[];
-  proposals?: Proposal[];
   // The health of components in no system the fleet view draws, and the systems it does.
   health?: Record<string, string>;
   fleet?: unknown[];
@@ -133,7 +131,6 @@ async function mount(opts: {
     // The health of the ones asked for that the reader may read.
     [HEALTHS]: (req: Req) => ({ components: asked(req.query).filter((id) => opts.health?.[id]).map((component) => ({ component, health: opts.health![component] })) }),
     "/approvals": { approvals: opts.approvals ?? [] },
-    "/dependency-proposals": { proposals: opts.proposals ?? [] },
     "/products": { products: [] },
     "/component-types": { component_types: [] },
     // The side panel's reads: nothing reported unless a test says otherwise.

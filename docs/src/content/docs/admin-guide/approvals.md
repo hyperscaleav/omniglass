@@ -1,24 +1,26 @@
 ---
 title: Approvals
-description: "The list of changes a person has to approve: what a driver's match found for a service's records, approved or rejected several at a time."
+description: "The list of changes a person has to approve: what a driver's match found for a service's records and what a switch sees on its ports, approved or rejected several at a time."
 sidebar:
   order: 150
 ---
 
 Some changes should not happen by themselves. When a driver's match finds which component a service's
-record is, linking the two brings values in and lets commands out, so a person decides it. Each proposal
+record is, linking the two brings values in and lets commands out, so a person decides it. When a network switch sees a
+component on one of its ports, connecting the two changes which outage explains which, so a person decides that too. Each proposal
 goes in **Admin > Approvals** and is **pending** until someone says yes or no.
 
 ## What is pending
 
-Each row is one item. **Kind** and **Record** say what changes. **Matched on** is the field the match
-compared and its value, such as "Serial number SN4". **Links to** is what approving links the record to. When that
+Each row is one item. **Kind** and **Record or port** say what changes. **Matched on** is the field the match
+compared and its value, such as "Serial number SN4", or what the switch's tables say. **Links to** is what approving links it to. When that
 is a system with a slot that asks for this service, the row names the slot too, such as "Slot: Meeting service", and
 approving [fills it](/concepts/fleet/relationships/#how-a-service-fills-a-slot). No slot is named when none fits, or
 when several do; approving then makes only the link. And
 **Proposed** is since when. On a phone, or anywhere the list is too narrow for a table, each item is stacked
-instead, with the same facts in the same order, so what it links to is in view before you approve. Today every item comes from the
-[driver's match](/concepts/fleet/relationships/#when-a-driver-matches-its-records):
+instead, with the same facts in the same order, so what it links to is in view before you approve.
+
+Most items come from the [driver's match](/concepts/fleet/relationships/#when-a-driver-matches-its-records):
 
 - **First match.** A record has no link yet, and one thing fits it. Until you approve it, no page shows the
   record's values and no command goes through it. The values are kept: once you approve, what the service
@@ -36,8 +38,18 @@ instead, with the same facts in the same order, so what it links to is in view b
   the old record to the new one. The row says which ID it replaces, when you
   can see what that one is linked to.
 
-An item goes away by itself when its record gets linked some other way, or when the match finds
-something else.
+The rest come from a [switch's own tables](/concepts/fleet/core-entities/#proposed-connections-discovery-proposes-an-operator-decides):
+
+- **Proposed connection.** A network switch sees a component on one of its ports. The row names the port, the switch and
+  the component, and the entries that say so, such as "LLDP neighbor cam-1". An entry that names another port
+  says which. Approving connects the two.
+  - **When it is a move**, the row says which connection approving ends, such as "Ends: connected to, on port ge2". The
+    old one ends and the new one is made at the same moment.
+  - **When the switch sees one device on a port and two components are proposed there**, each row names the other: "One
+    device on this port, also proposed: Touch Panel". At most one is right. Approve that one and reject the other.
+
+An item goes away by itself when its record gets linked or its connection is made some other way, or when the match or
+the switch finds something else.
 
 ## Who can decide
 
@@ -46,6 +58,8 @@ service. So deciding on one, yes or no, takes rights on
 [both sides](/concepts/access/identity-access/#who-decides-a-link):
 
 - **For a component:** `component:update` and `command:issue`, on the service and on the component.
+- **For a proposed connection:** the same two, on the switch and on the component. A move takes them on both ends of the
+  connection it ends too.
 - **For a system:** `component:update` on the service and `system:update` on the system. A system takes no
   commands itself.
 
@@ -53,7 +67,8 @@ This is the same for every kind of item. The [roles page](/admin-guide/access/ro
 hold each of these permissions.
 
 **If you hold only one side, you still see the item.** You see every item of a service you may update. You
-also see an item that proposes a component or system you may update, when you can read the service. The row
+also see an item that proposes a component or system you may update, when you can read the service. A proposed connection
+shows when you can read both the switch and the component and may update one of them. The row
 says what you are missing and on what, such as "Missing command:issue on UCC Platform", and it cannot be picked.
 Give that line to whoever hands out access, or ask someone who holds both
 sides to decide it. On a service's own page, what you are missing on the service itself is said once, below the list.
@@ -67,10 +82,11 @@ picked. The API says the same in `can_approve`, and what you lack in `missing`.
 
 ## Find and decide
 
-- **Filter by kind** with the buttons at the top, **by service** with its picker (it shows when more than one
-  service has something pending), or **by location** with the location picker. A location
+- **Filter by kind** with the buttons at the top, **by service or switch** with its picker (it shows when more than one
+  has something pending), or **by location** with the location picker. A location
   keeps the items whose choices or current link sit there or below it. All three are in the address, so a
   filtered view can be shared as a link.
+- **To connect a whole switch**, pick **Connections** and the switch, tick every row from the header, and approve.
 - **Pick several rows** with their checkboxes (or every one you may approve, from the header), then **Approve** or
   **Reject**. Each item is decided on its own, so one that is refused does not stop the rest. A note
   above the list says how many went through and why any did not.
@@ -84,7 +100,8 @@ taking a few days to decide loses nothing. The slot fills when you approve, not 
 and the service leaves the slot that link filled. From then on it is pinned
 like a link made by hand: the match never moves or ends it. Rejecting hides the item until the match
 finds something different for that record, so the same question is not asked twice. A rejection answers only what the match found when you rejected it: if the match later changes its mind and
-then comes back to the same answer, the item is pending again.
+then comes back to the same answer, the item is pending again. A rejected connection is not proposed again, however
+often the switch sees it. The same component on another port is a new item.
 
 Every approve and every reject writes a row in the [audit trail](/admin-guide/access/audit/), in the
 same step as the change: who decided, what kind of item it was, the relationship it made and when that starts.
@@ -101,9 +118,11 @@ pending for it any more.
 ## The API and the CLI
 
 - `GET /approvals` lists the items (`omniglass approval list`), with `kind`, `upstream` (the
-  service), `component` or `system` (either end of the link) and `location` to filter. `matched_on` has the `field`, the `value` and the `components` that
+  service or the switch), `component` or `system` (either end of the link) and `location` to filter. `matched_on` has the `field`, the `value` and the `components` that
   carry it, each choice's `slot` is the slot approving fills, `proposed_at` is since when the match has found it, `permissions` is what approving or rejecting takes on
-  each end, and `missing` is what you lack of that.
+  each end, and `missing` is what you lack of that. A `proposed_connection` has no
+  `matched_on`. Its `connection` has the `kind`, the `upstream_port`, the `evidence`, the connections it `ends` and what is
+  `also_proposed` on the port.
 - `POST /approvals:approve` approves up to 500 at once (`omniglass approval approve`). An ambiguous
   match names its `choice` by the uuid the list gives it, never by its name, since two choices can
   share a name (say a `codec` in each of two rooms). A name, or a uuid that is not one of the choices
@@ -112,13 +131,11 @@ pending for it any more.
 
 Each answer says, for each item, whether it was approved, rejected or refused, and why. An item that
 changed since you read it is refused, so read the list again to see what is pending now. That includes a system whose slot
-has been filled or taken away since: approving never fills a slot you were not shown.
+has been filled or taken away since, and a proposed connection that would now end another one: approving never does what
+you were not shown.
 
 ## Limits today
 
-- **Only the driver's match puts items here.** Proposed connections come with
-  [#4167](https://github.com/hyperscaleav/omniglass/issues/4167). The proposals a switch makes from what
-  it discovers are pending rows on the Relationships tab of the component and of the switch, and not here yet.
 - **The list shows the newest 1,000 items.** Decide some and the rest come up. The kind filter and
   the location filter both look through every item before the list keeps the newest 1,000.
 - **The match stops counting at 21.** A record that fits more than 20 things names the first 20 it found
