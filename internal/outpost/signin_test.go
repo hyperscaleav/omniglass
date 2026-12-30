@@ -298,13 +298,17 @@ func TestARenewalThatCouldNotBeSavedIsSavedLater(t *testing.T) {
 	defer func() { _ = os.Chmod(cfg.IdentityDir, 0o700) }()
 	ctx, stop := context.WithCancel(f.ctx)
 	defer stop()
-	go KeepRenewed(ctx, creds.Identity, nc, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	for end := time.Now().Add(20 * time.Second); time.Until(creds.Identity.Certificate().Leaf.NotAfter) < 80*day; time.Sleep(20 * time.Millisecond) {
+	log := &syncBuffer{}
+	go KeepRenewed(ctx, creds.Identity, nc, slog.New(slog.NewTextHandler(log, nil)))
+	const unsaved = "could not save it"
+	for end := time.Now().Add(20 * time.Second); !strings.Contains(log.String(), unsaved); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {
-			t.Fatal("the certificate was never renewed")
+			t.Fatalf("the renewal that could not be saved was never said: %s", log.String())
 		}
 	}
-	time.Sleep(100 * time.Millisecond) // a few retries that fail
+	if time.Until(creds.Identity.Certificate().Leaf.NotAfter) < 80*day {
+		t.Fatal("the renewed certificate is not held")
+	}
 	if err := os.Chmod(cfg.IdentityDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -318,6 +322,9 @@ func TestARenewalThatCouldNotBeSavedIsSavedLater(t *testing.T) {
 		if time.Now().After(end) {
 			t.Fatalf("the renewed certificate was never saved (%v)", err)
 		}
+	}
+	if n := strings.Count(log.String(), unsaved); n != 1 {
+		t.Errorf("the failed save was said %d times, want once: %s", n, log.String())
 	}
 }
 
