@@ -248,13 +248,16 @@ describe("what the other tabs are told first", () => {
     expect(JSON.parse(localStorage.getItem("og-started-as")!)).toMatchObject({ as: "u1", mode });
   });
 
-  it("is forgotten once the tabs are somebody else", async () => {
+  // A stop is not a place to delete it: tabs are loading then, and Chromium
+  // crashed them now and then when it was. A real sign-in is where it goes.
+  it.each(["a sign-in", "leaving for single sign-on"])("is forgotten at %s", async (how) => {
     localStorage.setItem("og-token", "own");
     answer = () => json({ token: "imp" }, 201);
     const p = await page();
     await p.impersonate("u1", "alice", "act_as");
-    answer = () => new Response(null, { status: 204 });
-    await (await page()).stopImpersonating();
+    const gate = await import("./session_gate");
+    if (how === "a sign-in") gate.startSignIn({ read: () => "", write: () => {} });
+    else gate.leavingToSignIn();
     expect(localStorage.getItem("og-started-as")).toBeNull();
   });
 });

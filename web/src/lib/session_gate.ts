@@ -204,8 +204,6 @@ export const leftOnPurpose = async (): Promise<boolean> => (signingOut ? await s
 // one of them.
 export const sharedUser = () => localStorage.getItem(USER_KEY);
 export function share(id: string) {
-  // What was started holds only while the tabs are the user it started on.
-  if (startedAs()?.as !== id) localStorage.removeItem(STARTED_KEY);
   if (sharedUser() !== id) localStorage.setItem(USER_KEY, id);
 }
 
@@ -230,6 +228,8 @@ export function startSignIn(token: Token, offered?: string): { accepted: () => v
   const before = sharedUser();
   const id = `${Date.now()}.${Math.random()}`;
   const out = before ? { was: before, token: token.read(), tried: [], open: [] } : attempts();
+  // Whoever the tabs are next, it is not by an earlier View as or Act as.
+  localStorage.removeItem(STARTED_KEY);
   if (out) keep({ ...out, tried: offered ? [...out.tried, offered] : out.tried, open: [...out.open, id] });
   share(NOBODY);
   // ended takes this one off the list, and answers what was there if it was the last.
@@ -273,6 +273,7 @@ const keep = (a: Attempts) => localStorage.setItem(ATTEMPT_KEY, JSON.stringify(a
 // sign-in still out must not bring them back: the cookie may be somebody else's.
 export function leavingToSignIn(): void {
   localStorage.removeItem(ATTEMPT_KEY);
+  localStorage.removeItem(STARTED_KEY);
   share(NOBODY);
 }
 
