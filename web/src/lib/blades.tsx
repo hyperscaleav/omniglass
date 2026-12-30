@@ -1,6 +1,5 @@
 import { type Context, createContext, createSignal, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { describeError } from "./format";
 import { createDrawerDraft } from "./drawerdraft";
 import { readOnly } from "./read_only";
 import { blocking, confirmDiscard, createSaveRun, createSlow, losing, modalSaving, notSaved, savedLate, saveWait, whenGone, type Step, type Unsaved } from "./leave_guard";
@@ -330,7 +329,8 @@ export function createEditSlot(): BladeEdit {
       setSaveError(null);
       const run = createSaveRun();
       try {
-        for (const contribute of [...contributors]) await contribute(run.step);
+        // The one panel that saves beside the form is the properties panel.
+        for (const contribute of [...contributors]) await contribute((write, part = "the properties") => run.step(write, part));
         await handler.save(run.step);
         if (walkedAway() && Date.now() - sentAt >= saveWait.ms) savedLate();
         if (mine === attempt) {
@@ -338,7 +338,7 @@ export function createEditSlot(): BladeEdit {
           setEditing(false);
         }
       } catch (e) {
-        if (mine === attempt) setSaveError(describeError(e));
+        if (mine === attempt) setSaveError(run.why(e));
         if (walkedAway()) notSaved("Your change was not saved.", e, run.landed());
         throw e;
       } finally {

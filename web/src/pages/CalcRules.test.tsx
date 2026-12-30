@@ -632,6 +632,33 @@ describe("a calc rule save that lands in part (#4182)", () => {
   });
 });
 
+describe("a calc rule save that is refused part way (#4184)", () => {
+  async function edit() {
+    const reqs = routes();
+    await mount();
+    fireEvent.click(screen.getByText("Room mean"));
+    await blade();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await current.settle();
+    const submit = () => screen.getByText("Save rule").closest("button") as HTMLButtonElement;
+    const save = async () => {
+      await waitFor(() => expect(submit().disabled).toBe(false));
+      fireEvent.click(submit());
+      await current.settle();
+    };
+    return { reqs, save };
+  }
+
+  it("says the rule was saved when the new name is refused", async () => {
+    const { save } = await edit();
+    current.set("POST /system-calc-rules/{namespace}/{name}:rename", () => reply({ detail: "name taken" }, 409));
+    fireEvent.input(screen.getByLabelText("Name"), { target: { value: "room-avg" } });
+    fireEvent.input(screen.getByLabelText("Label"), { target: { value: "B" } });
+    await save();
+    expect(screen.getByText("Saved the rule, but the server refused the new name: name taken")).toBeTruthy();
+  });
+});
+
 // A save of two requests reports what landed, however late (#4180).
 describe("a calc rule closed while its save is out", () => {
   shortSaveWait();
