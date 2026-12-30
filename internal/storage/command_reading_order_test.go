@@ -384,16 +384,15 @@ func TestAReadingIsTypedAsTheStoreTypesIt(t *testing.T) {
 func TestAMatchingReadingWithNoReportNeverSettles(t *testing.T) {
 	t.Parallel()
 	r := newSettleRig(t, "")
-	if _, err := r.conn.Exec(r.ctx, `update command_type set settle_window_seconds = 1 where name = 'set-input'`); err != nil {
-		t.Fatal(err)
-	}
 	if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{
 		OwnerKind: "component", OwnerID: "switcher", Key: "video-input", Value: "hdmi3", Source: "tcp",
 	}}); err != nil {
 		t.Fatal(err)
 	}
 	id := r.issueAndDispatch(t, "hdmi3")
-	time.Sleep(1500 * time.Millisecond)
+	// The window closes by moving everything back, not by waiting on the host.
+	mustExec(t, r.conn, `update command set ts = ts - interval '10 minutes' where id = $1`, id)
+	mustExec(t, r.conn, `update property set ts = ts - interval '10 minutes'`)
 	if err := r.gw.SweepCommandSettlements(r.ctx); err != nil {
 		t.Fatal(err)
 	}

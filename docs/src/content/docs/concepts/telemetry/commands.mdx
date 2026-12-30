@@ -286,7 +286,8 @@ after the report. The server never compares the outpost's clock with its own.
 
 An outpost from an older patch release sends no ids. For a command it ran, the report also settles on
 a matching value the server already has, if the value changed to it after the command was issued. So
-a change that lands between the two can settle it, whichever outpost read it. A command type with a
+a change that lands between the two can settle it, whichever outpost read it. A metric does not have
+to change: a matching sample dated after the command was issued is enough. A command type with a
 settle delay needs a complete table read past the delay instead.
 
 **A run that failed fails the command.** A command is `failed` at once, with the error as its
