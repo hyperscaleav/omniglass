@@ -78,7 +78,7 @@ func BenchmarkOwnCorrelationRules(b *testing.B) {
 					fmt.Sprintf("own-%d", i), fmt.Sprintf(`event.value["battery-charge"] < %v && related_event.type != "x"`, map[bool]float64{false: 0.1, true: 0.9}[i == c.own-1]))
 			}
 			for i := range c.forms {
-				run(`insert into correlation_rule_past (rule_id, name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side, protocols, same_port, time_limit, "when", official, since, until)
+				run(`insert into correlation_rule_past (rule_id, rule_name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side, protocols, same_port, time_limit, "when", official, since, until)
 					select id, name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side, protocols, same_port, time_limit, "when", official, 0, $1::bigint + 1
 					from correlation_rule where namespace = 'local' order by name offset $1::bigint % $2 limit 1`, i, c.own)
 			}

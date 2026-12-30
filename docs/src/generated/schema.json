@@ -8724,7 +8724,7 @@
       "nullable": false
      },
      {
-      "name": "name",
+      "name": "rule_name",
       "type": "text",
       "nullable": false
      },

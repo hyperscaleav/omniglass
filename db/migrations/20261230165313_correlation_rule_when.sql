@@ -27,7 +27,7 @@ ALTER TABLE public.correlation_rule DROP COLUMN IF EXISTS cause;
 CREATE TABLE IF NOT EXISTS public.correlation_rule_past (
     id uuid DEFAULT uuidv7() PRIMARY KEY,
     rule_id uuid NOT NULL,
-    name text NOT NULL,
+    rule_name text NOT NULL,
     event_sample_key text NOT NULL,
     related_sample_key text NOT NULL,
     related_alarm_effect text NOT NULL,

@@ -482,7 +482,7 @@ func keepPastRule(ctx context.Context, tx pgx.Tx, before, after *CorrelationRule
 	if !before.Enabled {
 		return nil
 	}
-	if _, err := tx.Exec(ctx, `insert into correlation_rule_past (rule_id, name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side,
+	if _, err := tx.Exec(ctx, `insert into correlation_rule_past (rule_id, rule_name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side,
 			protocols, same_port, time_limit, "when", official, since, until)
 		select id, name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side, protocols, same_port, time_limit, "when", official, since, $2
 		from correlation_rule where id = $1::uuid`, before.ID, version); err != nil {
