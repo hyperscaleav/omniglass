@@ -88,6 +88,67 @@ func TestAReadingLandingAsTheReportDoes(t *testing.T) {
 	}
 }
 
+// TestAReportCommittedWhileAReadingLands (#4335): the older outpost's report
+// commits after the landing began and before its readings are judged. The
+// report cannot see the value, and it is dated after the landing's own start,
+// so the landing must still settle the command, and no earlier than it ran.
+func TestAReportCommittedWhileAReadingLands(t *testing.T) {
+	t.Parallel()
+	r := newSettleRig(t, "")
+	r.pollFrom(t, "edge", "hdmi1", time.Now().Add(-time.Hour))
+	id := r.issueAndDispatch(t, "hdmi3")
+
+	// Holding the row the landing stamps stops it after it began.
+	hold, err := connectDSN(t, r.conn.Config().ConnString()).Begin(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = hold.Rollback(r.ctx) }()
+	if _, err := hold.Exec(r.ctx, `select 1 from property_observed for update`); err != nil {
+		t.Fatal(err)
+	}
+	landed := make(chan error, 1)
+	go func() {
+		_, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{Outpost: "edge", Groups: []storage.IngestGroup{{
+			Writer:     storage.OutpostWriter("switcher", "tcp"),
+			Properties: []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "switcher", Key: "video-input", Value: "hdmi3", Source: "tcp", TS: time.Now()}},
+		}}})
+		landed <- err
+	}()
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var waiting bool
+		if err := r.conn.QueryRow(r.ctx, `select exists (select 1 from pg_stat_activity
+			where datname = current_database() and cardinality(pg_blocking_pids(pid)) > 0)`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the landing never waited")
+		}
+	}
+	if err := r.gw.RecordCommandExecution(r.ctx, "edge", id, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := hold.Rollback(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-landed; err != nil {
+		t.Fatal(err)
+	}
+	if got, reason, _ := commandEnd(t, r.conn, id); got != "settled" {
+		t.Fatalf("a report committed while the reading landed: %s (%s), want settled", got, reason)
+	}
+	var ordered bool
+	if err := r.conn.QueryRow(r.ctx, `select settled_at >= executed_at from command where id = $1`, id).Scan(&ordered); err != nil {
+		t.Fatal(err)
+	}
+	if !ordered {
+		t.Fatal("the command reads as settled before it ran")
+	}
+}
+
 // TestANoReportCommandFailsOnAnotherValue (#4348): with no report nothing
 // settles the command, and one whose component still shows another value when
 // the window closes fails, naming that value.

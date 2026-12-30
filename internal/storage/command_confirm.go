@@ -113,7 +113,8 @@ func (c openCommand) undone(readings []commandReading, i int) bool {
 }
 
 // confirming is the first reading that confirms the command, and the first that
-// would but for the run not being reported yet; -1 for none. Pure.
+// would but for the run not being reported before the batch began; -1 for
+// none. Pure.
 func (c openCommand) confirming(readings []commandReading, now time.Time) (confirmed, unreported int) {
 	confirmed, unreported = -1, -1
 	for i, r := range readings {
@@ -123,23 +124,23 @@ func (c openCommand) confirming(readings []commandReading, now time.Time) (confi
 		if c.takenAfterRun(r, now) {
 			return i, unreported
 		}
-		if c.ran == nil && unreported < 0 {
+		if (c.ran == nil || c.ran.After(now)) && unreported < 0 {
 			unreported = i
 		}
 	}
 	return confirmed, unreported
 }
 
-// ranUnlistedMeanwhile locks the command's row and reports whether an outpost
-// that sends no ids has reported running it since the batch read it. Such an
+// ranUnlistedMeanwhile locks the command's row and gives when an outpost that
+// sends no ids reported running it, if it did since the batch began. Such an
 // outpost's report settles the command on the value already stored, which it
 // could not see while this batch was landing. If the report comes second it
 // waits for the lock, and then sees the value.
-func ranUnlistedMeanwhile(ctx context.Context, q querier, id int64) (bool, error) {
-	var ran bool
-	err := q.QueryRow(ctx, `select executed_at is not null and run_listed_by is null from command where id = $1 and status = 'issued' for update`, id).Scan(&ran)
+func ranUnlistedMeanwhile(ctx context.Context, q querier, id int64) (*time.Time, error) {
+	var ran *time.Time
+	err := q.QueryRow(ctx, `select case when run_listed_by is null then executed_at end from command where id = $1 and status = 'issued' for update`, id).Scan(&ran)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return false, fmt.Errorf("storage: lock command %d: %w", id, err)
+		return nil, fmt.Errorf("storage: lock command %d: %w", id, err)
 	}
 	return ran, nil
 }
@@ -185,14 +186,19 @@ func (p *PG) confirmCommands(ctx context.Context, q txQuerier, readings []comman
 		if c.confirmed && c.ran == nil {
 			continue
 		}
+		settled := now
 		i, unreported := c.confirming(readings, now)
 		if i < 0 && unreported >= 0 {
 			ran, err := ranUnlistedMeanwhile(ctx, q, c.id)
 			if err != nil {
 				return err
 			}
-			if ran {
+			if ran != nil {
 				i = unreported
+				// It did not settle before it ran.
+				if ran.After(settled) {
+					settled = *ran
+				}
 			}
 		}
 		if i < 0 {
@@ -225,7 +231,7 @@ func (p *PG) confirmCommands(ctx context.Context, q txQuerier, readings []comman
 		if !ran {
 			continue
 		}
-		if err := recordOutcome(ctx, q, c.id, confirmedOutcome(c.intended, at), now); err != nil {
+		if err := recordOutcome(ctx, q, c.id, confirmedOutcome(c.intended, at), settled); err != nil {
 			return err
 		}
 	}
