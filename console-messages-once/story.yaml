@@ -1,0 +1,47 @@
+title: Console messages say what happened, once
+description: An owner is not offered a password reset, a bad date is named, and a refused variable save is reported once.
+setup:
+  - post: /users
+    body: { username: morgan, label: Morgan Reyes, password: "story-only-Lab-passphrase-41" }
+  - post: /users/morgan/grants
+    body: { role: owner, scope_kind: all }
+  - put: /components/hq-divisible-conference-1-power-1/properties/end-of-life
+    body: { value: "2030-06-30" }
+steps:
+  - goto: /users
+    caption: Morgan is an owner.
+  - click: 'text=Morgan Reyes'
+    caption: Open Morgan.
+  - click: { role: button, name: More actions }
+    caption: An owner has no Reset password.
+  - goto: /components/hq-divisible-conference-1-power-1?tab=configure
+    caption: A component's date.
+  - click: { role: button, name: Edit, exact: true }
+    caption: Edit it.
+  - click: 'div[data-property="end-of-life"] input[type="text"]'
+    caption: Its date.
+  - press: Control+a
+    caption: Select it.
+  - press: Backspace
+    caption: Clear it.
+  - type: { target: 'div[data-property="end-of-life"] input[type="text"]', text: next spring }
+    caption: Not a date.
+  - click: { role: button, name: Save, exact: true }
+    caption: Save.
+  - wait: { text: is not a date }
+    caption: It says what is wrong.
+    poster: true
+  - click: { role: button, name: Cancel, exact: true }
+    caption: Put it back.
+  - goto: /variables
+    caption: Now a variable.
+  - click: 'tbody tr >> nth=0'
+    caption: Open a variable.
+  - click: { role: button, name: Edit, exact: true }
+    caption: Edit it.
+  - type: { target: 'aside[data-blade] input >> nth=0', text: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" }
+    caption: A label that is too long.
+  - click: { role: button, name: Save, exact: true }
+    caption: Save.
+  - wait: { text: "expected length <= 200" }
+    caption: The refusal shows once.
