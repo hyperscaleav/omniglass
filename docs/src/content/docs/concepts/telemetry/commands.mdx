@@ -354,6 +354,13 @@ lists them newest first, narrowed by `status`, `since`, `until` and `limit`. Bot
   (reply, observation or window), the execution error, and a `reason` in words;
 - **who issued it**, by name and uuid.
 
+**The observed time says when the value was read.** Omniglass stores a value only when it changes,
+so the stored row can be much older than the command. When a read after the command found the value
+unchanged, the command shows the time of that read, as the outpost that took it reported it. A value
+that changed shows the time of the new value. With no read since the command was sent, you see the
+old reading at its old time. For a value that is not read as a table, the time shown can be a few
+seconds behind the latest read. A command settled by the component's reply has no observed value.
+
 **The reply is masked before it is stored**
 ([ADR-1155](/developer/architecture/decisions/adr-1155/)).
 A reply comes from a device the operator does not control, so the report's reply and error are masked

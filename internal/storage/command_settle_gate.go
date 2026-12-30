@@ -220,6 +220,14 @@ func commandGate(ctx context.Context, q querier, id int64) (issued time.Time, ra
 	return issued, ran, g, nil
 }
 
+// confirmingRowsSQL is the live table rows that confirm key at a component's
+// instance ($1 the component, $2 the instance, $3 the key).
+const confirmingRowsSQL = `from endpoint e join table_instance ti on ti.endpoint_id = e.id
+		join driver d on d.id = e.driver_id
+	where e.component = $1::uuid and ti.instance = $2 and ti.missing_since is null and ti.ended_at is null
+	  and jsonb_path_exists(d.spec, '$.polls[*] ? (@.name == $f && ` + pollReadsTable + `).emits[*] ? (@.name == $k)',
+		jsonb_build_object('f', ti.function_name, 'k', $3::text))`
+
 // confirmedAt is when a complete read of a table that emits key last saw a
 // component's instance live on any of its endpoints, nil when none has. A
 // row of another table with the same name (a phase 3 beside outlet 3)
@@ -229,11 +237,7 @@ func confirmedAt(ctx context.Context, q querier, ownerKind, arc, instance, key s
 		return nil, nil
 	}
 	var at *time.Time
-	if err := q.QueryRow(ctx, `select max(ti.last_observed_at) from endpoint e join table_instance ti on ti.endpoint_id = e.id
-			join driver d on d.id = e.driver_id
-		where e.component = $1::uuid and ti.instance = $2 and ti.missing_since is null and ti.ended_at is null
-		  and jsonb_path_exists(d.spec, '$.polls[*] ? (@.name == $f && `+pollReadsTable+`).emits[*] ? (@.name == $k)',
-			jsonb_build_object('f', ti.function_name, 'k', $3::text))`, arc, instance, key).Scan(&at); err != nil {
+	if err := q.QueryRow(ctx, `select max(ti.last_observed_at) `+confirmingRowsSQL, arc, instance, key).Scan(&at); err != nil {
 		return nil, fmt.Errorf("storage: confirmation of instance %s: %w", instance, err)
 	}
 	return at, nil

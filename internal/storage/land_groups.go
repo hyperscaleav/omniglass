@@ -53,6 +53,9 @@ type IngestGroup struct {
 // and the outpost lane lands each publisher's batches in order.
 type TableReadWrite struct {
 	Instances []string
+	// ReadAt is when the outpost took the read, by its own clock, zero when it
+	// did not say. It is shown, never used to order reads (#4242).
+	ReadAt time.Time
 	// Refused is how many new rows the read named past the instance cap
 	// (MaxInstancesPerKey, #2887), left out of Instances; the landing sets
 	// it (capTableReads).
