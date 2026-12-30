@@ -276,8 +276,9 @@ export default function GrantBuilder(props: {
         const item = byName(m.item);
         if (named(item.role).length < 2) return false;
         const key = grantKey(item);
-        // Given back: not stored, and not picked again from the list.
-        if (m.op === "remove") return !!m.wants && !got.now.some((g) => g.id === m.item.id) && !staged().adds.some((a) => grantKey(byName(a)) === key);
+        // Given back and not stored. Another role of the name picked from the
+        // list does not say which one this was.
+        if (m.op === "remove") return !!m.wants && !got.now.some((g) => g.id === m.item.id);
         // Taken back: one is stored, and not marked to go.
         return m.wants === false && got.now.some((g) => grantKey(g) === key && !staged().removes.some((r) => r.id === g.id));
       });

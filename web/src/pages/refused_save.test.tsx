@@ -423,6 +423,41 @@ describe.each(["groups", "users"] as const)("a role name two roles share, on the
     expect(open_()).toBe(false);
   });
 
+  const pickOurs = () => {
+    const box = screen.getByRole("combobox", { name: "Add a grant" });
+    for (const v of ["ours", "all"]) {
+      fireEvent.input(box, { target: { value: v } });
+      fireEvent.keyDown(box, { key: "Enter" });
+    }
+  };
+  const posted = (server: Server) => writes(server).map((c) => [c.method, (c.body as { role_id?: string; role?: string } | undefined)?.role]);
+
+  // Restore names no role the page can find, and the other one picked beside it
+  // must not bring a guess along.
+  it("never guesses which role to give back beside the other one picked", async () => {
+    const { s, server } = await unansweredRevokeUndone();
+    pickOurs();
+    await save(server);
+    says(given);
+    expect(writes(server)).toEqual([]);
+    await save(server);
+    expect(posted(server)).toEqual([["POST", twin.id]]);
+    expect(s.grants.map((g) => g.id)).toEqual([uuidFor(`g-${twin.id}`)]);
+  });
+
+  it("sends only the other one picked after an unanswered revoke", async () => {
+    roles.push(twin);
+    const { s, server } = await open(page, { grants: [grant("operator")], loseGrant: true });
+    fireEvent.click(screen.getByRole("button", { name: "Remove operator @ all" }));
+    await save(server);
+    pickOurs();
+    s.down = false;
+    server.calls.length = 0;
+    await save(server);
+    expect(posted(server)).toEqual([["POST", twin.id]]);
+    expect(open_()).toBe(false);
+  });
+
   // The first read is the one Save makes; the page's own, after it, fails.
   for (const failing of ["once", "for good"] as const) {
     it(`stays open while the page cannot read the grant gone, failing ${failing}`, async () => {
