@@ -79,7 +79,11 @@ func TestAMoveCannotWidenAServicesMatchPastTheCallersUpdate(t *testing.T) {
 	if n := proposed(); n != 0 {
 		t.Fatalf("%d proposals before any move", n)
 	}
-	tech := f.user("tech", grant{role: "deploy", scopeKind: "location", scopeID: entityID(t, f.c, f.owner, "/locations", "c1")})
+	// They may move the floor and the system, and change nothing in either.
+	at := func(role, kind, name, op string) grant {
+		return grant{role: role, scopeKind: kind, scopeID: entityID(t, f.c, f.owner, "/"+kind+"s", name), scopeOp: op}
+	}
+	tech := f.user("tech", grant{role: "viewer", scopeKind: "all"}, at("deploy", "location", "fl", scope.OpSelf), at("deploy", "location", "ba", scope.OpSelf), at("deploy", "system", "room-c", scope.OpSelf))
 	f.c.do(tech, http.MethodPatch, "/components/victim", map[string]any{"label": "x"}, http.StatusForbidden)
 	body := f.c.do(tech, http.MethodPost, "/locations/fl:move", map[string]any{"parent": "ba"}, http.StatusForbidden)
 	if !strings.Contains(string(body), "it needs component:update") {
@@ -91,12 +95,13 @@ func TestAMoveCannotWidenAServicesMatchPastTheCallersUpdate(t *testing.T) {
 	if n := proposed(); n != 0 {
 		t.Errorf("%d proposals after the refused moves", n)
 	}
-	// The owner may.
-	f.c.do(f.owner, http.MethodPost, "/locations/fl:move", map[string]any{"parent": "ba"}, http.StatusOK)
-	f.c.do(f.owner, http.MethodPost, "/systems/room-c:move", map[string]any{"location": "ba"}, http.StatusOK)
+	// The same role over the whole campus covers all the service would newly match.
+	campus := f.user("campus", at("deploy", "location", "c1", scope.OpSubtree))
+	f.c.do(campus, http.MethodPost, "/locations/fl:move", map[string]any{"parent": "ba"}, http.StatusOK)
+	f.c.do(campus, http.MethodPost, "/systems/room-c:move", map[string]any{"location": "ba"}, http.StatusOK)
 	_, err = f.gw.MatchRecords(f.ctx)
 	must(err)
 	if n := proposed(); n != 2 {
-		t.Errorf("%d proposals after the owner's moves, want two", n)
+		t.Errorf("%d proposals after the moves of someone with the role over both, want two", n)
 	}
 }

@@ -252,9 +252,9 @@ func ownedIDByRef(ctx context.Context, q querier, t ownedTable, ref string, read
 		from ` + t.table + ` s where s.name = $1`
 	args, with := []any{name}, ""
 	if !read.All {
-		inclusive, excluded, selfIDs := arcScopeArgs(read)
-		with, sel = arcScopeCTEs(2, 3), sel+` and `+arcScopePredicate("s", 4)
-		args = append(args, inclusive, excluded, selfIDs)
+		f := newArcFilter(read, len(args)+1)
+		with, sel = f.With(), sel+` and `+f.Pred("s")
+		args = append(args, f.Args()...)
 	}
 	if t.sealed {
 		sealed := newAdminFilter(admin, len(args)+1)

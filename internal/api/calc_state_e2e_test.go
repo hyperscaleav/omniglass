@@ -111,8 +111,8 @@ func TestCalcRuleStateAndPreviewAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	eastViewer := setupScopedUser(t, ctx, dsn, "east-viewer",
-		grantSpec{role: "viewer", scopeKind: "component", scopeID: e1.ID}, grantSpec{role: "viewer", scopeKind: "system", scopeID: sysE.ID})
+	eastViewer := userWithGrants(t, ctx, dsn, "east-viewer", []grant{
+		{role: "viewer", scopeKind: "component", scopeID: e1.ID}, {role: "viewer", scopeKind: "system", scopeID: sysE.ID, scopeOp: "self"}})
 
 	// The preview, as the fleet and as the east viewer, writing nothing.
 	var pv struct {

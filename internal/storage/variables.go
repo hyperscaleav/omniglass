@@ -181,9 +181,8 @@ func (p *PG) createVariableOnce(ctx context.Context, actorID string, spec Variab
 }
 
 // ListVariables returns the variables whose owner the read scope reaches, the
-// way ListSecrets does (#4228): the scope is part of the query, a root reaches
-// the owners of its own tier at and below it, and a platform variable shows
-// only to a read of everything. Rows are ordered by the label an operator reads
+// way ListSecrets does (#4228): the scope is part of the query, an owner is in
+// it when it is on its own list, and a platform variable shows only to a read of everything. Rows are ordered by the label an operator reads
 // with the unlabelled last and the name breaking ties (D4, #613); the cascade
 // projection below is ordered by NAME instead, because there the name is the
 // cascade key that groups a winner with the candidates it shadows rather than a
@@ -203,10 +202,8 @@ func (p *PG) ListVariables(ctx context.Context, read scope.Set) ([]Variable, err
 	if read.All {
 		rows, err = p.pool.Query(ctx, sel+order)
 	} else {
-		inclusive, excluded, selfIDs := arcScopeArgs(read)
-		rows, err = p.pool.Query(ctx,
-			arcScopeCTEs(1, 2)+sel+` where `+arcScopePredicate("v", 3)+order,
-			inclusive, excluded, selfIDs)
+		f := newArcFilter(read, 1)
+		rows, err = p.pool.Query(ctx, f.With()+sel+` where `+f.Pred("v")+order, f.Args()...)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("storage: list variables: %w", err)

@@ -98,12 +98,12 @@ endpoint's input, a notification target, the mail relay) takes `secret:bind` on 
 
 **Two axes decide who reaches a secret**
 ([ADR-0025](/developer/architecture/decisions/adr-0025/)).
-Placement scope gives locality: a field tech scoped to Singapore works the secrets set on Singapore
-and the locations below it, not one owned at `platform`, and not one set on a device there without a
-grant on that device. The per-secret `admin_sensitive` flag gives same-scope
-sensitivity: when set, every action on that secret lifts to the `:admin` tier, held where the secret
-is owned ([ADR-4501](/developer/architecture/decisions/adr-4501/)): the grant whose role gives the tier
-must reach the owner, and a `platform` secret needs one over everything.
+Placement scope gives locality: a field tech scoped to Singapore works the secrets set on Singapore,
+on the locations below it and on the components there, but not one owned at `platform`. The per-secret
+`admin_sensitive` flag gives same-scope sensitivity: when set, every action on that secret lifts to the
+`:admin` tier, held where the secret is owned
+([ADR-4501](/developer/architecture/decisions/adr-4501/)): the grant whose role gives the tier must
+reach the owner, and a `platform` secret needs one over everything.
 
 - `secret` is a sensitive resource off the bare read floor: a viewer reads none, an operator holds a
   scoped `secret:read,reveal,bind,create,update`, and `admin` holds `secret:>`, which reaches the
@@ -186,7 +186,6 @@ row. The physical layout is on [storage](/developer/architecture/storage/).
 
 ## Limits today
 
-- **A location grant stops at locations.** It does not list, create or edit a variable or a secret set on a system or component placed there; that takes a grant on the system or component. Tracked in [#10](https://github.com/hyperscaleav/omniglass/issues/10).
 - **Variables in text.** The `$var:<name>` and `$sec:<name>.<field>` token parser exists (`internal/secret`), but no consumer splices a token, so a variable or secret cannot be written into an endpoint input, a driver argument or a property value. A property value cannot hold a source reference rather than a literal. Tracked in [#296](https://github.com/hyperscaleav/omniglass/issues/296).
 - **No secret lifecycle.** A secret is not refreshed, rotated or expired, and failed authentications do not mark it unhealthy; an operator rotates it by hand. Tracked in [#2615](https://github.com/hyperscaleav/omniglass/issues/2615) and [#1119](https://github.com/hyperscaleav/omniglass/issues/1119).
 - **Drift is advisory.** A declared value has no reconcile policy: drift is computed and shown, and nothing raises an alarm or re-issues the command. Tracked in [#1248](https://github.com/hyperscaleav/omniglass/issues/1248).

@@ -414,3 +414,48 @@ func TestAdminUnderAPlaceIsToldItMayNotChangeThePlacesOwnSecret(t *testing.T) {
 		}
 	}
 }
+
+// A role on a location reaches the components there, and a role on a system
+// reaches the components in it, so the admin right on their secrets comes with
+// it, and only from a role that gives the right.
+func TestTheAdminRightOnAComponentsSecretFollowsALocationOrSystemRole(t *testing.T) {
+	t.Parallel()
+	f := newAdminPlaces(t)
+	for _, w := range []string{"a", "b"} {
+		f.make("/systems", map[string]any{"name": "room-" + w, "location": "wing-" + w})
+		f.c.do(f.owner, http.MethodPut, "/systems/"+f.ids["room-"+w]+"/members/"+f.ids["rack-"+w], nil, http.StatusNoContent)
+	}
+	id := f.make("/secrets", login("rack-login", "component", "rack-b", true))
+	on := func(role, kind, name string) grant { return grant{role: role, scopeKind: kind, scopeID: f.ids[name]} }
+	for _, p := range []struct {
+		name   string
+		grants []grant
+		opens  bool
+	}{
+		{"location-operator-b", []grant{on("operator", "location", "wing-b")}, false},
+		{"location-operator-b-admin-a", []grant{on("operator", "location", "wing-b"), on("admin", "location", "wing-a")}, false},
+		{"location-admin-b", []grant{on("admin", "location", "wing-b")}, true},
+		{"location-admin-above", []grant{on("admin", "location", "site")}, true},
+		{"location-operator-b-system-admin-a", []grant{on("operator", "location", "wing-b"), on("admin", "system", "room-a")}, false},
+		{"system-operator-b-location-admin-a", []grant{on("operator", "system", "room-b"), on("admin", "location", "wing-a")}, false},
+		{"location-operator-b-system-admin-b", []grant{on("operator", "location", "wing-b"), on("admin", "system", "room-b")}, true},
+	} {
+		t.Run(p.name, func(t *testing.T) {
+			tok := userWithGrants(t, f.ctx, f.dsn, p.name, p.grants)
+			if listed, applies := f.lists(tok, "rack-login"); listed != p.opens || applies != p.opens {
+				t.Errorf("listed %v, applies %v, want both %v", listed, applies, p.opens)
+			}
+			want := http.StatusNotFound
+			if p.opens {
+				want = http.StatusOK
+			}
+			for _, ref := range []string{id, "rack-login", "rack-b%2Frack-login"} {
+				for _, verb := range []string{":reveal", ":copy"} {
+					if code, raw := f.c.send(tok, http.MethodPost, "/secrets/"+ref+verb, nil); code != want {
+						t.Errorf("%s%s = %d %s, want %d", ref, verb, code, raw, want)
+					}
+				}
+			}
+		})
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/jackc/pgx/v5"
@@ -16,7 +17,9 @@ import (
 // under, asks watchPlaces before it writes and gained after, and is refused
 // when the caller would hold a right over anything that moves that they do not
 // hold now. TestEveryWriteThatChangesAPlaceIsWatched holds each such write to
-// it. Making a row in a place moves nothing, so a create does not ask.
+// it. Making a row in a place moves nothing, so a create does not ask, but for
+// a component made in a system: joining the system is a change of access, and
+// newJoins asks for it.
 
 // ErrPlaceRights is a move that would give the caller rights over what moves.
 // It names no row and no permission: some of what comes along may be out of
@@ -53,7 +56,26 @@ func placeRightsGiven(ctx context.Context, given ...scope.Set) context.Context {
 // caller holds everything, or the row that is put in a place was made in the
 // same write.
 func withNoRightsToGain(ctx context.Context) context.Context {
-	return WithPlaceRights(ctx, func() (scope.Rights, error) { return scope.Rights{}, nil })
+	return WithPlaceRights(ctx, func() (scope.Rights, error) { return scope.Rights{MoveComponents: scope.Set{All: true}}, nil })
+}
+
+// placeRightsOf is what WithPlaceRights carried, and fails when nothing did.
+func placeRightsOf(ctx context.Context) (scope.Rights, error) {
+	resolve, ok := ctx.Value(placeRightsKey{}).(func() (scope.Rights, error))
+	if !ok {
+		slog.Error("a write that changes a place was called without its caller's rights; wrap the context with WithPlaceRights", "facility", "scope")
+		return scope.Rights{}, fmt.Errorf("%w: no rights to compare for a move", ErrScopeWiring)
+	}
+	rights, err := resolve()
+	if err != nil {
+		return scope.Rights{}, fmt.Errorf("storage: resolve the caller's rights for a move: %w", err)
+	}
+	return rights, nil
+}
+
+// gainsNothing reports whether no change of place can give the caller a right.
+func gainsNothing(rights scope.Rights) bool {
+	return len(rights.Locations)+len(rights.Systems)+len(rights.Components) == 0
 }
 
 // placeWatch is what a caller does not hold over what is about to move.
@@ -75,17 +97,12 @@ type lackedRight struct {
 // lock: a move of a whole campus is one person's rare write, and
 // TestQueryCostOfMovingALocationFullOfComponents measures it.
 func watchPlaces(ctx context.Context, tx pgx.Tx, table scopeTable, ids ...string) (*placeWatch, error) {
-	resolve, ok := ctx.Value(placeRightsKey{}).(func() (scope.Rights, error))
-	if !ok {
-		slog.Error("a write that changes a place was called without its caller's rights; wrap the context with WithPlaceRights", "facility", "scope", "table", table)
-		return nil, fmt.Errorf("%w: no rights to compare for a move", ErrScopeWiring)
-	}
-	rights, err := resolve()
+	rights, err := placeRightsOf(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("storage: resolve the caller's rights for a move: %w", err)
+		return nil, err
 	}
 	w := &placeWatch{}
-	if len(rights.Locations)+len(rights.Systems)+len(rights.Components) == 0 || len(ids) == 0 {
+	if gainsNothing(rights) || len(ids) == 0 {
 		return w, nil
 	}
 	// The scope reads are recursive walks Postgres prices high in a large fleet:
@@ -137,11 +154,11 @@ func (w *placeWatch) gained(ctx context.Context, tx pgx.Tx) error {
 
 // movesWith is every row a grant can come to reach, or stop reaching, when
 // the rows ids of table change place: they and what is inside them, the systems
-// placed in a location among them, and the components placed there or, with no
-// location of their own, by their primary system. It takes a component inside
-// another even where it has a location of its own, since a grant on the outer
-// one reaches it, which is where it differs from what a move brings a service
-// to match (match_scope.go).
+// placed in a location among them, and the components placed there or in any of
+// those systems, since a role on a system reaches the components in it. It takes
+// a system or a component inside another even where it has a location of its own,
+// since a grant on the outer one itself reaches it, which is where it differs
+// from what a move brings a service to match (match_scope.go).
 func movesWith(ctx context.Context, tx pgx.Tx, table scopeTable, ids []string) (map[scopeTable][]string, error) {
 	start := map[scopeTable][]string{locationTable: {}, systemTable: {}, componentTable: {}}
 	start[table] = ids
@@ -159,8 +176,8 @@ func movesWith(ctx context.Context, tx pgx.Tx, table scopeTable, ids []string) (
 			 union
 			 select c.id from component c join loc on c.location_id = loc.id
 			 union
-			 select c.id from sys join membership_relationship m on m.downstream_system_id = sys.id and m.is_primary
-				join component c on c.id = m.upstream_component_id and c.location_id is null)
+			 select m.upstream_component_id from sys join membership_relationship m on m.downstream_system_id = sys.id
+				where m.upstream_component_id is not null)
 			union
 			select c.id from component c join comp on c.parent_id = comp.id
 		)
@@ -180,4 +197,110 @@ func movesWith(ctx context.Context, tx pgx.Tx, table scopeTable, ids []string) (
 		return nil, fmt.Errorf("storage: read what moves: %w", err)
 	}
 	return out, nil
+}
+
+// newJoins are the components one write makes in a system, each asked about once
+// all are made: a batch asks the same few questions however many rows it has.
+type newJoins struct {
+	made []newJoin
+	row  int // the row of the request being made, for a batch
+}
+
+// newJoin is a component being made: where it is put, by its parent and its own
+// location, and the system it joins.
+type newJoin struct {
+	parentID, locationID *string
+	systemID             string
+	row                  int // set by joining
+}
+
+// joining notes, before the write, that it makes a component in a system. The
+// write then has to call refuseGains before it commits.
+func (n *newJoins) joining(j newJoin) {
+	j.row = n.row
+	n.made = append(n.made, j)
+}
+
+// lockJoins takes the placement lock for a write that makes a component in a
+// system, so nothing moves between the check and the commit. A caller who can
+// gain nothing takes no lock. Call it before the write locks a name.
+func lockJoins(ctx context.Context, tx pgx.Tx) error {
+	rights, err := placeRightsOf(ctx)
+	if err != nil || gainsNothing(rights) {
+		return err
+	}
+	return lockPlacementWrite(ctx, tx)
+}
+
+// refuseGains refuses the write when joining its system gives the caller a right
+// over a component they would not hold where it was put. It says which row did.
+func (n *newJoins) refuseGains(ctx context.Context, tx pgx.Tx) (int, error) {
+	if len(n.made) == 0 {
+		return 0, nil
+	}
+	rights, err := placeRightsOf(ctx)
+	if err != nil || gainsNothing(rights) {
+		return 0, err
+	}
+	if err := noJIT(ctx, tx); err != nil {
+		return 0, err
+	}
+	return gainsByJoining(ctx, tx, n.made)
+}
+
+// gainsByJoining is that check with nothing written, so a draft asks it too. A
+// new component is reached through what it is inside, through its location, or
+// through its system; it answers ErrPlaceRights and the row of the first that
+// some right reaches through its system alone.
+func gainsByJoining(ctx context.Context, q querier, joins []newJoin) (int, error) {
+	rights, err := placeRightsOf(ctx)
+	if err != nil {
+		return 0, err
+	}
+	var systems, locations, parents, unplaced []string
+	for _, j := range joins {
+		systems = append(systems, j.systemID)
+		if j.locationID != nil {
+			locations = append(locations, *j.locationID)
+		}
+		if j.parentID != nil {
+			parents = append(parents, *j.parentID)
+			if j.locationID == nil {
+				unplaced = append(unplaced, *j.parentID)
+			}
+		}
+	}
+	first := len(joins)
+	for _, set := range rights.Components {
+		var through, placed, inside, sits map[string]bool
+		for _, ask := range []struct {
+			into  *map[string]bool
+			table scopeTable
+			ids   []string
+			set   scope.Set
+		}{
+			{&through, systemTable, systems, scope.Set{LocationIDs: set.LocationIDs}},
+			{&placed, locationTable, locations, scope.Set{IDs: set.LocationIDs}},
+			// A role on what is under a component, and not on it, reaches a new one there.
+			{&inside, componentTable, parents, scope.Set{IDs: set.IDs}},
+			// With no location of its own, it sits where the outer one does.
+			{&sits, componentTable, unplaced, scope.Set{LocationIDs: set.LocationIDs, SystemIDs: set.SystemIDs}},
+		} {
+			if *ask.into, err = inScopeIDs(ctx, q, ask.table, slices.Compact(slices.Sorted(slices.Values(ask.ids))), ask.set); err != nil {
+				return 0, err
+			}
+		}
+		for i, j := range joins[:first] {
+			held := j.locationID != nil && placed[*j.locationID] ||
+				j.parentID != nil && (inside[*j.parentID] || j.locationID == nil && sits[*j.parentID])
+			if !held && (through[j.systemID] || slices.Contains(set.SystemIDs, j.systemID)) {
+				first = i
+				break
+			}
+		}
+	}
+	if first < len(joins) {
+		return joins[first].row, ErrPlaceRights
+	}
+	return 0, nil
 }

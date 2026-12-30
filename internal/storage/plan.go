@@ -289,7 +289,12 @@ func (p *PG) createPlannedComponentTx(ctx context.Context, tx pgx.Tx, actorID st
 	// The match and the system it joins reach rows the plan did not make, so
 	// both keep the caller's own update scopes.
 	pc.Component.Match = MatchUse{ComponentUpdate: sc.ComponentUpdate, SystemUpdate: sc.SystemUpdate}
-	c, err := p.createComponentTx(ctx, tx, actorID, pc.Component, sc.ComponentRead, sc.ComponentCreate, sc.LocationRead, sc.SystemRead, sc.SystemUpdate)
+	ctx = placeRightsGiven(ctx, sc.ComponentRead, sc.ComponentCreate, sc.LocationRead, sc.SystemRead, sc.SystemUpdate)
+	joins := &newJoins{}
+	c, err := p.createComponentTx(ctx, tx, actorID, pc.Component, sc.ComponentRead, sc.ComponentCreate, sc.LocationRead, sc.SystemRead, sc.SystemUpdate, joins)
+	if err == nil {
+		_, err = joins.refuseGains(ctx, tx)
+	}
 	if err != nil {
 		return nil, &PlanError{Stage: "component", Slot: pc.Slot, Err: err}
 	}

@@ -100,15 +100,15 @@ func TestDeployAtALocationCreatesAWholeSystem(t *testing.T) {
 	}
 }
 
-// TestTheCreateGivesNoRightOverItAfterwards: the person who made the system may
-// not go on to change it, its slots or its components, nor anything that was
+// TestTheCreateGivesNoRightOverItAfterwards: a person who may create and not
+// update may not go on to change the system they made, its slots or its components, nor anything that was
 // there before. The right was the create's, not theirs.
 func TestTheCreateGivesNoRightOverItAfterwards(t *testing.T) {
 	t.Parallel()
 	f := newSlotRights(t)
 	f.existing("old", "hq")
 	oldSystem := entityID(t, f.c, f.owner, "/systems", "old")
-	tok := f.who(f.at("deploy", "hq"))
+	tok := f.who(everywhere("sr-syscr"), everywhere("sr-compcr"))
 	c := &apiClient{t: t, ctx: f.ctx, base: f.base}
 	var made slotsCreatedSystem
 	mustJSON(t, c.do(tok, http.MethodPost, "/systems", roomWithDisplay(map[string]any{"name": "mine"}), http.StatusCreated), &made)
@@ -238,19 +238,15 @@ func TestAMatchingComponentStillNeedsTheUpdates(t *testing.T) {
 	matchingDisplay(f)
 	f.existing("old", "hq")
 	body := roomWithDisplay(map[string]any{"slots": map[string]any{"screen": map[string]any{"product": "matcher"}}})
-	for name, tok := range map[string]string{
-		"deploy at the location": f.who(f.at("deploy", "hq")),
-		"create everywhere":      f.who(everywhere("sr-syscr"), everywhere("sr-compcr")),
-	} {
-		if got := f.everyWay(tok, body, http.StatusForbidden); !strings.Contains(got, "component:update and system:update") {
-			t.Errorf("%s: a matching product answers %q, want both updates named", name, got)
-		}
+	if got := f.everyWay(f.who(everywhere("sr-syscr"), everywhere("sr-compcr")), body, http.StatusForbidden); !strings.Contains(got, "component:update and system:update") {
+		t.Errorf("a matching product answers %q, want both updates named", got)
 	}
 	if got := f.everyWay(f.who(everywhere("sr-sys"), everywhere("sr-compcr")), body, http.StatusForbidden); !strings.Contains(got, "component:update") || strings.Contains(got, "system:update") {
 		t.Errorf("with system:update alone it answers %q, want component:update named", got)
 	}
 	c := &apiClient{t: t, ctx: f.ctx, base: f.base}
 	c.do(f.who(everywhere("deploy")), http.MethodPost, "/systems", body, http.StatusCreated)
+	c.do(f.who(f.at("deploy", "hq")), http.MethodPost, "/systems", body, http.StatusCreated)
 }
 
 // matchingDisplay makes a display product whose driver matches the records it

@@ -326,11 +326,10 @@ func (p *PG) ListSecrets(ctx context.Context, read, admin scope.Set) ([]Secret, 
 		return nil, err
 	}
 	// Scope is injected into the query (the doctrine invariant): the all scope
-	// takes every row, a rooted scope takes the arc predicate over the three
-	// per-tier descendant expansions, and a platform row rides only with all.
+	// takes every row, a rooted scope takes the filter over the three kinds of
+	// owner (newArcFilter), and a platform row rides only with all.
 	// Admin sensitivity filters in the same query; one round trip either way.
 	sealed := newAdminFilter(admin, 1)
-	next := len(sealed.Args()) + 1
 	sel := `
 		select ` + secretColsQualified("s") + `,
 		       coalesce(c.name, sy.name, l.name, '') as owner_name
@@ -347,10 +346,9 @@ func (p *PG) ListSecrets(ctx context.Context, read, admin scope.Set) ([]Secret, 
 	if read.All {
 		rows, err = p.pool.Query(ctx, sealed.With("")+sel+` order by s.label nulls last, s.name`, sealed.Args()...)
 	} else {
-		inclusive, excluded, selfIDs := arcScopeArgs(read)
-		rows, err = p.pool.Query(ctx,
-			sealed.With(arcScopeCTEs(next, next+1))+sel+` and `+arcScopePredicate("s", next+2)+` order by s.label nulls last, s.name`,
-			append(sealed.Args(), inclusive, excluded, selfIDs)...)
+		f := newArcFilter(read, len(sealed.Args())+1)
+		rows, err = p.pool.Query(ctx, sealed.With(f.With())+sel+` and `+f.Pred("s")+` order by s.label nulls last, s.name`,
+			append(sealed.Args(), f.Args()...)...)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("storage: list secrets: %w", err)

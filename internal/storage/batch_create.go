@@ -2,7 +2,9 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 
@@ -88,9 +90,58 @@ func (p *PG) BatchCreateSystems(ctx context.Context, actorID string, specs []Sys
 }
 
 // BatchCreateComponents is CreateComponent for each spec, in order, in one
-// transaction.
+// transaction. Whether joining a system gives the caller a right is asked once,
+// after the last row (newJoins). The batch runs again, whole, when Postgres ends
+// it as a deadlock.
 func (p *PG) BatchCreateComponents(ctx context.Context, actorID string, specs []ComponentSpec, read, create, locationRead, systemRead, systemUpdate scope.Set, validateOnly bool) ([]*Component, error) {
-	return batchCreate(ctx, p, "components", specs, validateOnly, func(ctx context.Context, tx pgx.Tx, s ComponentSpec) (*Component, error) {
-		return p.createComponentTx(ctx, tx, actorID, s, read, create, locationRead, systemRead, systemUpdate)
-	}, nil)
+	ctx = placeRightsGiven(ctx, read, create, locationRead, systemRead, systemUpdate)
+	return retryDeadlock(ctx, func() ([]*Component, error) {
+		joins := &newJoins{}
+		return batchCreate(ctx, p, "components", specs, validateOnly, func(ctx context.Context, tx pgx.Tx, s ComponentSpec) (*Component, error) {
+			if joins.row == 0 {
+				if err := lockBatch(ctx, tx, specs); err != nil {
+					return nil, err
+				}
+			}
+			c, err := p.createComponentTx(ctx, tx, actorID, s, read, create, locationRead, systemRead, systemUpdate, joins)
+			joins.row++
+			return c, err
+		}, func(ctx context.Context, tx pgx.Tx) error {
+			if row, err := joins.refuseGains(ctx, tx); err != nil {
+				return &BatchError{Index: row, Err: err}
+			}
+			return nil
+		})
+	})
+}
+
+// lockBatch takes the placement lock for a batch of components when any of them
+// needs it: one made in a system, or one whose product matches records. It runs
+// before the first row. Each row then locks the names at its own location, and a
+// move takes the placement lock before that name lock, so a batch that took the
+// two the other way round could deadlock with it.
+func lockBatch(ctx context.Context, tx pgx.Tx, specs []ComponentSpec) error {
+	if slices.ContainsFunc(specs, func(s ComponentSpec) bool { return s.SystemName != nil }) {
+		if err := lockJoins(ctx, tx); err != nil {
+			return err
+		}
+	}
+	asked := map[string]bool{}
+	for _, s := range specs {
+		if s.ProductName == nil || asked[*s.ProductName] {
+			continue
+		}
+		asked[*s.ProductName] = true
+		_, matches, err := productToMake(ctx, tx, *s.ProductName)
+		if errors.Is(err, ErrProductNotFound) {
+			continue // the row that names it is refused, by its own number
+		}
+		if err != nil {
+			return err
+		}
+		if matches {
+			return lockPlacementWrite(ctx, tx)
+		}
+	}
+	return nil
 }

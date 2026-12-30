@@ -280,13 +280,33 @@ func guardMatchedMove(ctx context.Context, tx pgx.Tx, before, after map[string]b
 }
 
 // placedUnder is the components and systems placed at a location or below it:
-// where each is, by its own chain or by its primary system.
+// where each is, by its own chain or by its primary system. It walks down from
+// the location, so it reads what is there and not the whole fleet. member is read
+// on its own first, or Postgres asks for the place of every component there is.
 func placedUnder(ctx context.Context, tx pgx.Tx, location string) (components, systems []string, err error) {
-	const sub = `with recursive sub(id) as (select $1::uuid union select l.id from location l join sub on l.parent_id = sub.id) `
-	if components, err = queryIDs(ctx, tx, sub+`select c.id::text from component c where component_place(c.id) in (select id from sub)`, location); err != nil {
+	const sub = `with recursive sub(id) as (
+			select $1::uuid
+			union
+			select l.id from location l join sub on l.parent_id = sub.id
+		), sys(id) as (
+			select s.id from system s join sub on s.location_id = sub.id
+			union
+			select s.id from system s join sys on s.parent_id = sys.id where s.location_id is null
+		)`
+	if components, err = queryIDs(ctx, tx, sub+`, comp(id) as (
+			select c.id from component c join sub on c.location_id = sub.id
+			union
+			select c.id from component c join comp on c.parent_id = comp.id where c.location_id is null
+		), member(id) as materialized (
+			select m.upstream_component_id from sys join membership_relationship m on m.downstream_system_id = sys.id
+			where m.is_primary and m.upstream_component_id is not null
+		)
+		select id::text from comp
+		union
+		select id::text from member where component_chain_place(id) is null`, location); err != nil {
 		return nil, nil, err
 	}
-	if systems, err = queryIDs(ctx, tx, sub+`select s.id::text from system s where system_place(s.id) in (select id from sub)`, location); err != nil {
+	if systems, err = queryIDs(ctx, tx, sub+` select id::text from sys`, location); err != nil {
 		return nil, nil, err
 	}
 	return components, systems, nil

@@ -258,6 +258,9 @@ func (UnimplementedGateway) LocationPaths(context.Context, []string, scope.Set) 
 func (UnimplementedGateway) InheritedLocations(context.Context, []string) (map[string]string, error) {
 	return nil, nil
 }
+func (UnimplementedGateway) SharedBeyondReach(context.Context, []string, scope.Set) (map[string]bool, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) InScopeIDs(context.Context, string, []string, scope.Set) (map[string]bool, error) {
 	return nil, nil
 }

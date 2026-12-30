@@ -207,6 +207,11 @@ func (p *PG) RenderComponentDraftLabel(ctx context.Context, d ComponentLabelDraf
 		if pl.systemTypeLabel, err = systemTypeLabelOf(ctx, p.pool, sys.SystemTypeID); err != nil {
 			return DraftLabel{}, err
 		}
+		// Joining the system must give the caller no right, as on the create.
+		ctx := placeRightsGiven(ctx, read, create, locationRead, systemRead, systemUpdate)
+		if _, err := gainsByJoining(ctx, p.pool, []newJoin{{parentID: parentID, locationID: locationID, systemID: sys.ID}}); err != nil {
+			return DraftLabel{}, err
+		}
 	}
 	c := Component{Name: d.Name}
 	if d.Name == "" {

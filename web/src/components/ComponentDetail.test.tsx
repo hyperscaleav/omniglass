@@ -965,6 +965,29 @@ describe("the component's outpost", () => {
     placement: { outpost: "outpost-a", source: "location", source_id: uuidFor("cd-campus"), source_name: "campus-a", source_label: "Campus A" },
     candidates: [{ id: uuidFor("cd-b1"), band: 1, depth: 1, owner_kind: "location", owner_id: uuidFor("cd-campus"), owner_name: "campus-a", outpost: "outpost-a", winner: true }],
   };
+  // Reading one outpost takes a fleet-wide grant (#4376): a location-scoped viewer
+  // holds outpost:read through *:read, and the server still refuses them.
+  const hqViewer: Me = { ...me, permissions: ["*:read"], fleet_permissions: [] };
+
+  it("asks for no outpost when the reader has no fleet-wide outpost read", async () => {
+    const { server } = await mountPage(undefined, { me: hqViewer, reach: collected });
+    await screen.findByTestId("leaf-collection");
+    expect(server.callsTo("GET", "/outposts/edge-1")).toEqual([]);
+  });
+
+  it("asks for the endpoint's outpost when the reader has a fleet-wide outpost read", async () => {
+    const { server } = await mountPage(undefined, { me: { ...me, permissions: ["*:read"], fleet_permissions: ["*:read"] }, reach: collected });
+    await screen.findByTestId("leaf-collection");
+    expect(server.callsTo("GET", "/outposts/edge-1").length).toBeGreaterThan(0);
+  });
+
+  it("says a sample is stale, not that no outpost collects it, when the reader may not read outposts", async () => {
+    const stale = { ...collected, endpoints: [{ ...collected.endpoints[0], last_seen: iso(3600), reachability: { value: "up", ts: iso(3600) } }] };
+    await mountPage(undefined, { me: hqViewer, reach: stale });
+    const chip = await screen.findByTestId("collection-https");
+    expect(chip.textContent).toBe("stale sample");
+  });
+
   const campus = { "/locations": { locations: [{ id: uuidFor("cd-campus"), name: "campus-a", label: "Campus A", location_type: "site", actions: ["update"] }] } };
 
   it("has no Collection header line: each endpoint row says who collects, and where it was set is a tooltip", async () => {

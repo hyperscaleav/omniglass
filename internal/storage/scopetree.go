@@ -92,26 +92,26 @@ func scopeKindTable(kind string) (scopeTable, bool) {
 // are disjoint; a broader inclusive ancestor still admits an id that is another
 // grant's excluded root (inclusive wins). The ancestor walk is cheaper than
 // expanding every root's subtree; the CYCLE clause guards a corrupted parent edge.
-// A system or component target is also in scope when it is placed under one of
-// the set's cross-tier location roots (placedCTEs).
+// A system or component target is also in scope when it sits in a place the set
+// reaches (placedCTEs).
 func inScopeTree(ctx context.Context, q querier, tbl scopeTable, targetID string, set scope.Set) (bool, error) {
 	if set.All {
 		return true, nil
 	}
 	roots := uuidRoots(set.IDs)
 	selfIDs := uuidRoots(set.SelfIDs)
-	locRoots := placedRoots(tbl, set)
-	if len(roots) == 0 && len(selfIDs) == 0 && len(locRoots) == 0 {
+	places := placedRoots(tbl, set)
+	if len(roots) == 0 && len(selfIDs) == 0 && places.empty() {
 		return false, nil
 	}
 	excluded := uuidRoots(set.ExcludeRootIDs)
 	inclusive := subtractRoots(roots, excluded)
 	args := []any{targetID, inclusive, excluded, selfIDs}
 	placed, placedArm := "", ""
-	if len(locRoots) > 0 {
-		placed = ", " + placedCTEs(tbl, 5, "placed")
+	if !places.empty() {
+		ctes, binds := placedCTEs(tbl, places, 5, "placed")
+		placed, args = ", "+ctes, append(args, binds...)
 		placedArm = " or $1::uuid in (select id from placed)"
-		args = append(args, locRoots)
 	}
 	var ok bool
 	err := q.QueryRow(ctx, `
@@ -187,18 +187,18 @@ func inScopeIDs(ctx context.Context, q querier, tbl scopeTable, ids []string, se
 	roots := uuidRoots(set.IDs)
 	candidates := uuidRoots(ids)
 	selfIDs := uuidRoots(set.SelfIDs)
-	locRoots := placedRoots(tbl, set)
-	if len(candidates) == 0 || (len(roots) == 0 && len(selfIDs) == 0 && len(locRoots) == 0) {
+	places := placedRoots(tbl, set)
+	if len(candidates) == 0 || (len(roots) == 0 && len(selfIDs) == 0 && places.empty()) {
 		return out, nil
 	}
 	excluded := uuidRoots(set.ExcludeRootIDs)
 	inclusive := subtractRoots(roots, excluded)
 	args := []any{inclusive, excluded, candidates, selfIDs}
 	placed, placedArm := "", ""
-	if len(locRoots) > 0 {
-		placed = ", " + placedCTEs(tbl, 5, "placed")
+	if !places.empty() {
+		ctes, binds := placedCTEs(tbl, places, 5, "placed")
+		placed, args = ", "+ctes, append(args, binds...)
 		placedArm = " or id in (select id from placed)"
-		args = append(args, locRoots)
 	}
 	rows, err := q.Query(ctx, `
 		with recursive sub(id) as (
@@ -249,200 +249,177 @@ func subtractRoots(a, b []string) []string {
 }
 
 // scopedListSQL builds the list query for tbl selecting cols, ordered by name,
-// over read, with scopedListArgs' binds. An all scope selects every row (no
-// args); a rooted scope expands each subtree root to its descendants (the
-// recursive descendant walk, cycle-guarded) and also matches any self root by
-// id equality, taking the subtree root array as $1 and the self root array as
-// $2. A system or component scope with cross-tier location roots also admits
-// the rows placed under them (placedCTEs), taking those roots as $3. A list is
-// always a read, and read never excludes a root, so there is no exclude-root
-// arm here.
+// over read, with scopedListArgs' binds. An all scope selects every row and
+// binds nothing; any other is a read filter over the table's own rows
+// (newReadFilter), bound from $1.
 func scopedListSQL(tbl scopeTable, cols string, read scope.Set) string {
-	if read.All {
-		return `select ` + cols + ` from ` + string(tbl) + ` order by name, id`
+	f := newReadFilter(tbl, read, 1)
+	where := ""
+	if !read.All {
+		where = ` where ` + f.Pred("id")
 	}
-	placed, placedArm := "", ""
-	if len(placedRoots(tbl, read)) > 0 {
-		placed = ", " + placedCTEs(tbl, 3, "placed")
-		placedArm = " or id in (select id from placed)"
-	}
-	return `
-		with recursive sub(id) as (
-			select id from ` + string(tbl) + ` where id = any($1::uuid[])
-			union all
-			select t.id from ` + string(tbl) + ` t join sub on t.parent_id = sub.id
-		) cycle id set is_cycle using path` + placed + `
-		select ` + cols + ` from ` + string(tbl) + `
-		where id in (select id from sub) or id = any($2::uuid[])` + placedArm + `
-		order by name, id`
+	return f.With + `select ` + cols + ` from ` + string(tbl) + where + ` order by name, id`
 }
 
-// scopedListArgs is the bind values scopedListSQL's rooted form takes for read
-// over tbl, in order, and false when no well-formed root of any kind survives
-// (nothing is in scope). An all scope binds nothing.
+// scopedListArgs is the bind values scopedListSQL takes for read over tbl, in
+// order, and false when no well-formed root of any kind survives (nothing is in
+// scope). An all scope binds nothing.
 func scopedListArgs(tbl scopeTable, read scope.Set) ([]any, bool) {
-	if read.All {
-		return nil, true
-	}
-	roots, selfIDs, locRoots := uuidRoots(read.IDs), uuidRoots(read.SelfIDs), placedRoots(tbl, read)
-	if len(roots) == 0 && len(selfIDs) == 0 && len(locRoots) == 0 {
-		return nil, false
-	}
-	args := []any{roots, selfIDs}
-	if len(locRoots) > 0 {
-		args = append(args, locRoots)
-	}
-	return args, true
+	f := newReadFilter(tbl, read, 1)
+	return f.Args, read.All || f.cte != ""
 }
 
-// placedRoots is the set's cross-tier location roots (#1498) that apply to
-// tbl, filtered to well-formed uuids: only a system or component row has a
-// placement, so a location table (or any other) takes none.
-func placedRoots(tbl scopeTable, set scope.Set) []string {
-	if tbl != systemTable && tbl != componentTable {
-		return nil
+// placeRoots are the places a scope reaches the contents of (ADR-4464), as
+// they apply to one table: locations, for what is placed there and in the
+// systems there, and systems, for the components in them.
+type placeRoots struct{ locations, systems []string }
+
+func (r placeRoots) empty() bool { return len(r.locations)+len(r.systems) == 0 }
+
+// placedRoots is the set's places that a row of tbl can sit in, filtered to
+// well-formed uuids: a system sits in a location, a component in a location and
+// in systems, and a location in neither.
+func placedRoots(tbl scopeTable, set scope.Set) placeRoots {
+	switch tbl {
+	case systemTable:
+		return placeRoots{locations: uuidRoots(set.LocationIDs)}
+	case componentTable:
+		return placeRoots{locations: uuidRoots(set.LocationIDs), systems: uuidRoots(set.SystemIDs)}
 	}
-	return uuidRoots(set.LocationIDs)
+	return placeRoots{}
 }
 
-// placedCTEs is the cross-tier expansion (#1498): recursive CTE bodies, without
-// the leading "with recursive", ending in name(id), the rows of tbl placed under
-// the location roots bound at $arg (its helpers are name_loc and name_sys, so
-// two expansions can share one WITH). A location root covers its location
-// subtree. A system is placed there when its own location is in that subtree,
-// and a component when its effective place is: its own location, or, when it
-// has none, its primary system's placement. Each placed row brings its
-// descendants on its own tier, the subtree a same-tier grant on it would
-// cover. tbl is systemTable or componentTable (placedRoots guards this).
-func placedCTEs(tbl scopeTable, arg int, name string) string {
-	a := strconv.Itoa(arg)
-	loc, sys := name+"_loc", name+"_sys"
-	locCTE := loc + `(id) as (
-			select id from location where id = any($` + a + `::uuid[])
-			union all
-			select t.id from location t join ` + loc + ` on t.parent_id = ` + loc + `.id
-		) cycle id set is_cycle using path`
-	sysCTE := func(cte string) string {
-		return cte + `(id) as (
-			select id from system where location_id in (select id from ` + loc + `)
-			union all
-			select t.id from system t join ` + cte + ` on t.parent_id = ` + cte + `.id
-		) cycle id set is_cycle using path`
+// placedCTEs is the one place that turns "a role on a place covers what is in
+// it" into rows (ADR-4464): recursive CTE bodies, without the leading "with
+// recursive", ending in name(id), the rows of tbl that sit in roots, and the
+// values they bind from $first. Its helpers are name_loc and name_sys, so two
+// can share one WITH. tbl is systemTable or componentTable (placedRoots gives
+// no other table a root).
+//
+//   - A location covers the locations below it, and the systems placed in them.
+//   - A component is covered when it is placed in one of those locations or is in
+//     one of those systems, primary or not, wherever it is placed. It is covered
+//     by a system root when it is in that very system.
+//   - What is inside another system or component, and has no location of its own,
+//     sits where the outer one does. One with a location of its own is covered by
+//     that location and not through the outer one.
+//
+// componentPlaceChains and systemPlaceChains walk the same edges up from a row
+// (notification_batch.go); TestWhoIsToldIsWhoCanRead holds the two together.
+func placedCTEs(tbl scopeTable, roots placeRoots, first int, name string) (string, []any) {
+	var (
+		ctes []string
+		args []any
+	)
+	bind := func(ids []string) string {
+		args = append(args, ids)
+		return `any($` + strconv.Itoa(first+len(args)-1) + `::uuid[])`
+	}
+	systems := name + "_sys"
+	if tbl == systemTable {
+		systems = name
+	}
+	if len(roots.locations) > 0 {
+		loc := name + "_loc"
+		ctes = append(ctes, loc+`(id) as (
+			select id from location where id = `+bind(roots.locations)+`
+			union
+			select t.id from location t join `+loc+` on t.parent_id = `+loc+`.id
+		)`, systems+`(id) as (
+			select id from system where location_id in (select id from `+loc+`)
+			union
+			select t.id from system t join `+systems+` on t.parent_id = `+systems+`.id where t.location_id is null
+		)`)
 	}
 	if tbl == systemTable {
-		return locCTE + `,
-		` + sysCTE(name)
+		return strings.Join(ctes, ", "), args
 	}
-	return locCTE + `,
-		` + sysCTE(sys) + `,
-		` + name + `(id) as (
-			select c.id from component c
-			where c.location_id in (select id from ` + loc + `)
-			   or (c.location_id is null and exists(select 1 from membership_relationship m
-				where m.upstream_component_id = c.id and m.is_primary and m.downstream_system_id in (select id from ` + sys + `)))
-			union all
-			select t.id from component t join ` + name + ` on t.parent_id = ` + name + `.id
-		) cycle id set is_cycle using path`
-}
-
-// The arc-scope primitive: the exclusive-arc counterpart of scopedListSQL for
-// rows owned on the component / system / location arc (secret, variable, the
-// pushed-telemetry owner check). It injects the read scope into the query
-// itself, one round trip regardless of row count, replicating inScopeTree's
-// semantics per tier: an owner is in scope when it IS a self root, when it sits
-// at or under an inclusive subtree root of its own tier, or when it sits
-// strictly under an excluded root (subtree_excl_root: the boundary row is out,
-// its descendants are in). A platform-owned row (all arc columns NULL) never
-// matches the arc predicate; the caller gates platform rows on read.All.
-
-// arcScopeArgs returns the three shared bind values for the arc CTEs and
-// predicate, in order: inclusive subtree roots (roots minus excluded), excluded
-// roots, and self roots, each filtered to well-formed uuids.
-func arcScopeArgs(set scope.Set) (inclusive, excluded, selfIDs []string) {
-	roots := uuidRoots(set.IDs)
-	excluded = uuidRoots(set.ExcludeRootIDs)
-	return subtractRoots(roots, excluded), excluded, uuidRoots(set.SelfIDs)
-}
-
-// arcScopeCTEs builds the six recursive descendant expansions (an inclusive
-// walk and a strict-descendants-of-excluded walk per tier), binding inclusive
-// roots as $incl and excluded roots as $excl (1-based arg positions).
-func arcScopeCTEs(incl, excl int) string {
-	one := func(tbl scopeTable, name string) string {
-		t := string(tbl)
-		return name + `_sub(id) as (
-			select id from ` + t + ` where id = any($` + strconv.Itoa(incl) + `::uuid[])
-			union all
-			select t.id from ` + t + ` t join ` + name + `_sub on t.parent_id = ` + name + `_sub.id
-		) cycle id set is_cycle using path,
-		` + name + `_exc(id) as (
-			select id from ` + t + ` where parent_id = any($` + strconv.Itoa(excl) + `::uuid[])
-			union all
-			select t.id from ` + t + ` t join ` + name + `_exc on t.parent_id = ` + name + `_exc.id
-		) cycle id set is_cycle using path`
+	const members = `select m.upstream_component_id from membership_relationship m where m.upstream_component_id is not null and m.downstream_system_id `
+	var in []string
+	if len(roots.locations) > 0 {
+		in = append(in, `select id from component where location_id in (select id from `+name+`_loc)`,
+			members+`in (select id from `+systems+`)`)
 	}
-	return `with recursive ` +
-		one(componentTable, "comp") + `,
-		` + one(systemTable, "sys") + `,
-		` + one(locationTable, "loc")
-}
-
-// arcScopePredicate is the WHERE fragment over an aliased owner arc, binding
-// self roots as $self. The alias is the row's table alias (e.g. "s").
-func arcScopePredicate(alias string, self int) string {
-	arm := func(col, name string) string {
-		c := alias + `.` + col
-		return `(` + c + ` is not null and (` + c + ` = any($` + strconv.Itoa(self) + `::uuid[])
-			or ` + c + ` in (select id from ` + name + `_sub)
-			or ` + c + ` in (select id from ` + name + `_exc)))`
+	if len(roots.systems) > 0 {
+		in = append(in, members+`= `+bind(roots.systems))
 	}
-	return `(` + arm("component_id", "comp") + `
-		or ` + arm("system_id", "sys") + `
-		or ` + arm("location_id", "loc") + `)`
+	ctes = append(ctes, name+`(id) as (
+			(`+strings.Join(in, `
+			union
+			`)+`)
+			union
+			select t.id from component t join `+name+` on t.parent_id = `+name+`.id where t.location_id is null
+		)`)
+	return strings.Join(ctes, ", "), args
 }
 
-// adminFilter keeps an admin-sensitive row of an owned table to a caller who
-// holds the admin tier over its owner (ADR-4501): one read filter for each kind
-// of owner. A platform-owned row has no owner of any kind, so only an admin
-// scope over everything admits it.
-type adminFilter struct{ component, system, location readFilter }
+// arcFilter is a scope over rows owned by a component, a system or a location
+// (a secret, a variable): one read filter for each kind of owner, so an owner is
+// in scope here exactly when it is on its own list. A platform-owned row, with
+// no owner of any kind, never matches; the caller lets those through for a read
+// of everything alone.
+type arcFilter struct{ component, system, location readFilter }
 
-// newAdminFilter renders admin over the three kinds of owner, bound from $first.
-func newAdminFilter(admin scope.Set, first int) adminFilter {
-	var f adminFilter
-	f.component = newNamedReadFilter(componentTable, admin, first, "admin_comp")
-	f.system = newNamedReadFilter(systemTable, admin, first+len(f.component.Args), "admin_sys")
-	f.location = newNamedReadFilter(locationTable, admin, first+len(f.component.Args)+len(f.system.Args), "admin_loc")
+// newArcFilter renders set over the three kinds of owner, bound from $first.
+func newArcFilter(set scope.Set, first int) arcFilter { return arcFilterNamed(set, first, "own") }
+
+// arcFilterNamed is newArcFilter with its expansions named under prefix, for a
+// query that carries two of them.
+func arcFilterNamed(set scope.Set, first int, prefix string) arcFilter {
+	var f arcFilter
+	f.component = newNamedReadFilter(componentTable, set, first, prefix+"_comp")
+	f.system = newNamedReadFilter(systemTable, set, first+len(f.component.Args), prefix+"_sys")
+	f.location = newNamedReadFilter(locationTable, set, first+len(f.component.Args)+len(f.system.Args), prefix+"_loc")
 	return f
 }
 
-// With adds the filter's expansions to the query's own leading WITH RECURSIVE
-// ("" when it has none).
-func (f adminFilter) With(with string) string {
-	own := joinReadFilters(f.component, f.system, f.location)
-	if with == "" || own == "" {
-		return with + own
-	}
-	return with + ", " + strings.TrimPrefix(own, "with recursive ")
-}
+// With is the leading WITH, empty when none is needed.
+func (f arcFilter) With() string { return joinReadFilters(f.component, f.system, f.location) + " " }
 
 // Args is the bind values, in order.
-func (f adminFilter) Args() []any {
+func (f arcFilter) Args() []any {
 	return slices.Concat(f.component.Args, f.system.Args, f.location.Args)
 }
 
+// Pred is the WHERE fragment over an owned row's table alias (e.g. "s").
+func (f arcFilter) Pred(alias string) string {
+	return `(` + f.component.Pred(alias+".component_id") + ` or ` + f.system.Pred(alias+".system_id") + ` or ` + f.location.Pred(alias+".location_id") + `)`
+}
+
+// adminFilter keeps an admin-sensitive row of an owned table to a caller who
+// holds the admin tier over its owner (ADR-4501). A platform-owned row has no
+// owner of any kind, so only an admin scope over everything admits it.
+type adminFilter struct{ owned arcFilter }
+
+// newAdminFilter renders admin over the three kinds of owner, bound from $first.
+func newAdminFilter(admin scope.Set, first int) adminFilter {
+	return adminFilter{arcFilterNamed(admin, first, "admin")}
+}
+
+// With adds the filter's expansions to the query's own leading WITH RECURSIVE
+// (blank when it has none).
+func (f adminFilter) With(with string) string {
+	with, own := strings.TrimSpace(with), strings.TrimSpace(f.owned.With())
+	if with == "" || own == "" {
+		return with + own + " "
+	}
+	return with + ", " + strings.TrimPrefix(own, "with recursive ") + " "
+}
+
+// Args is the bind values, in order.
+func (f adminFilter) Args() []any { return f.owned.Args() }
+
 // Pred is the WHERE fragment over the row's table alias (e.g. "s").
 func (f adminFilter) Pred(alias string) string {
-	return `(not ` + alias + `.admin_sensitive or ` + f.component.Pred(alias+".component_id") +
-		` or ` + f.system.Pred(alias+".system_id") + ` or ` + f.location.Pred(alias+".location_id") + `)`
+	return `(not ` + alias + `.admin_sensitive or ` + f.owned.Pred(alias) + `)`
 }
 
 // readFilter is a read scope over one tree tier rendered as SQL, for a query
 // that reads rows hanging off that tier (an alarm or a streak on a component)
 // rather than the tier's own rows. With is a leading recursive CTE (empty
 // when none is needed), Args its bind values in order, and Pred a WHERE
-// fragment over a column holding the tier's id. It is the same subtree plus
-// self-root semantics scopedListSQL applies; read never excludes a root.
+// fragment over a column holding the tier's id. It admits exactly the rows
+// inScopeTree does, whatever action the set was resolved for.
 type readFilter struct {
 	With string
 	Args []any
@@ -471,18 +448,18 @@ func inScopeTreeMany(ctx context.Context, q querier, tbl scopeTable, ids []strin
 	}
 	roots := uuidRoots(set.IDs)
 	selfIDs := uuidRoots(set.SelfIDs)
-	locRoots := placedRoots(tbl, set)
-	if len(roots) == 0 && len(selfIDs) == 0 && len(locRoots) == 0 {
+	places := placedRoots(tbl, set)
+	if len(roots) == 0 && len(selfIDs) == 0 && places.empty() {
 		return out, nil
 	}
 	excluded := uuidRoots(set.ExcludeRootIDs)
 	inclusive := subtractRoots(roots, excluded)
 	args := []any{ids, inclusive, excluded, selfIDs}
 	placed, placedArm := "", ""
-	if len(locRoots) > 0 {
-		placed = ", " + placedCTEs(tbl, 5, "placed")
+	if !places.empty() {
+		ctes, binds := placedCTEs(tbl, places, 5, "placed")
+		placed, args = ", "+ctes, append(args, binds...)
 		placedArm = ` union select id::text from placed where id = any($1::uuid[])`
-		args = append(args, locRoots)
 	}
 	rows, err := q.Query(ctx, `
 		with recursive anc(target, id, parent_id, depth) as (
@@ -505,9 +482,9 @@ func inScopeTreeMany(ctx context.Context, q querier, tbl scopeTable, ids []strin
 
 // newReadFilter renders read over tbl, binding its roots from $first: an
 // all scope admits every row, a scope with no well-formed root admits none,
-// and a rooted scope admits each subtree root's descendants and each self
-// root, and on the system or component tier each row placed under a
-// cross-tier location root (placedCTEs, a third bind).
+// and a rooted scope admits each subtree root's descendants, with the root
+// itself unless the set leaves it out, each self root, and on the system or
+// component tier each row that sits in a place the set reaches (placedCTEs).
 func newReadFilter(tbl scopeTable, read scope.Set, first int) readFilter {
 	return newNamedReadFilter(tbl, read, first, "vis")
 }
@@ -519,24 +496,30 @@ func newNamedReadFilter(tbl scopeTable, read scope.Set, first int, cte string) r
 	if read.All {
 		return readFilter{pred: func(string) string { return "true" }}
 	}
-	roots, selfIDs, locRoots := uuidRoots(read.IDs), uuidRoots(read.SelfIDs), placedRoots(tbl, read)
-	if len(roots) == 0 && len(selfIDs) == 0 && len(locRoots) == 0 {
+	roots, selfIDs, places := uuidRoots(read.IDs), uuidRoots(read.SelfIDs), placedRoots(tbl, read)
+	if len(roots) == 0 && len(selfIDs) == 0 && places.empty() {
 		return readFilter{pred: func(string) string { return "false" }}
 	}
+	excluded := uuidRoots(read.ExcludeRootIDs)
 	t := string(tbl)
 	r, s := strconv.Itoa(first), strconv.Itoa(first+1)
+	args := []any{subtractRoots(roots, excluded), selfIDs}
+	start := `id = any($` + r + `::uuid[])`
+	if len(excluded) > 0 {
+		args = append(args, excluded)
+		start += ` or parent_id = any($` + strconv.Itoa(first+2) + `::uuid[])`
+	}
 	body := cte + `(id) as (
-			select id from ` + t + ` where id = any($` + r + `::uuid[])
+			select id from ` + t + ` where ` + start + `
 			union all
 			select t.id from ` + t + ` t join ` + cte + ` on t.parent_id = ` + cte + `.id
 		) cycle id set is_cycle using path `
-	args := []any{roots, selfIDs}
 	placed := ""
-	if len(locRoots) > 0 {
+	if !places.empty() {
 		placed = cte + "_placed"
-		body += `,
-		` + placedCTEs(tbl, first+2, placed) + ` `
-		args = append(args, locRoots)
+		ctes, binds := placedCTEs(tbl, places, first+len(args), placed)
+		body += `, ` + ctes + ` `
+		args = append(args, binds...)
 	}
 	return readFilter{
 		With: `with recursive ` + body,

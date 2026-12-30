@@ -41,10 +41,10 @@ func TestAdmitsChainMatchesTheTreeWalk(t *testing.T) {
 	}
 }
 
-// AdmitsPlacement judges a placed row by its location ancestry against the
-// set's cross-tier location roots (#2554).
-func TestAdmitsPlacementJudgesTheLocationChain(t *testing.T) {
-	chain := []string{"room", "floor", "east"}
+// AdmitsPlacement judges a row by where it sits, its locations and the systems it
+// is in, against the places the set reaches into (#2554, ADR-4464).
+func TestAdmitsPlacementJudgesWhereTheRowSits(t *testing.T) {
+	chain := []string{"room", "floor", "east", "av"}
 	cases := []struct {
 		name string
 		set  scope.Set
@@ -54,6 +54,8 @@ func TestAdmitsPlacementJudgesTheLocationChain(t *testing.T) {
 		{"a location root above the placement", scope.Set{LocationIDs: []string{"east"}}, true},
 		{"the placement itself", scope.Set{LocationIDs: []string{"room"}}, true},
 		{"another location", scope.Set{LocationIDs: []string{"west"}}, false},
+		{"a system it is in", scope.Set{SystemIDs: []string{"av"}}, true},
+		{"another system", scope.Set{SystemIDs: []string{"other"}}, false},
 		{"tree roots alone place nothing", scope.Set{IDs: []string{"east"}}, false},
 	}
 	for _, c := range cases {
