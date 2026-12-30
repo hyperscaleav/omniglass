@@ -656,6 +656,8 @@ export default function EntityForm(props: {
                     await refresh();
                     const now = primary();
                     if (props.kind === "component" && now !== was) {
+                      // The person chose it as where to move: they want it.
+                      if (now) clickSystem(now, true);
                       setPrimaryDraft(undefined);
                       setRemovedMembers((prev) => new Set([...prev].filter((id) => id !== now)));
                     }
@@ -708,6 +710,7 @@ export default function EntityForm(props: {
               why={membershipWhy}
               primary={() => primaryDraft() ?? serverPrimary()}
               onPrimary={(id) => {
+                clickSystem(id, true);
                 setPrimaryDraft(id);
                 // A system promoted to primary is no longer a chip to remove.
                 setRemovedMembers((prev) => { const next = new Set(prev); next.delete(id); return next; });

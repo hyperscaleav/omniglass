@@ -37,7 +37,8 @@ const called = (c: Cell) =>
 // The network: the next write is lost, stored or not, and reads fail while down.
 function network(cell: Cell) {
   // skip: how many writes get through before the one that is lost.
-  const net = { down: false, armed: false, skip: 0, refuse: false };
+  // allow: how many writes get through before the refusals start.
+  const net = { down: false, armed: false, skip: 0, refuse: false, allow: 0 };
   const lost = (): never => {
     throw new TypeError("network error");
   };
@@ -46,7 +47,7 @@ function network(cell: Cell) {
     read: <T,>(body: () => T) => () => (net.down ? lost() : body()),
     write: (apply: (req: Req) => unknown) => (req: Req) => {
       if (net.down) lost();
-      if (net.refuse) return reply({ detail: "Not allowed." }, 403);
+      if (net.refuse && net.allow-- <= 0) return reply({ detail: "Not allowed." }, 403);
       if (!net.armed || net.skip-- > 0) return apply(req) ?? reply(null, 204);
       net.armed = false;
       net.down = !cell.reread;
@@ -66,7 +67,7 @@ type Thing = {
 };
 type Run = {
   server: Server;
-  net: { down: boolean; armed: boolean; skip: number; refuse: boolean };
+  net: { down: boolean; armed: boolean; skip: number; refuse: boolean; allow: number };
   ask(): void | Promise<void>;
   takeBack(): void | Promise<void>;
   pickOther(): void | Promise<void>;
@@ -531,6 +532,50 @@ describe("after a lost Save and then a move (#4184)", () => {
       await f.run.server.settle();
       await f.run.save();
       expect({ stored: f.ids(), closed: f.run.closed() }).toEqual({ stored: (arrived ? [beta, gamma] : [gamma]).sort(), closed: true });
+    });
+  }
+});
+
+// Putting a removed system back another way than Also serves (#4184).
+describe("after a removal that got no answer (#4184)", () => {
+  async function removedBeta(arrived: boolean) {
+    const f = await face({ arrived, reread: true, action: "nothing", other: false }, [{ id: alpha, primary: true }, { id: beta, primary: false }]);
+    f.drop(beta);
+    f.run.net.armed = true;
+    await f.run.save();
+    return f;
+  }
+  const state = (f: Awaited<ReturnType<typeof face>>) => ({ systems: f.ids(), main: f.state.held.find((h) => h.primary)?.id });
+  const both = { systems: [alpha, beta].sort(), main: beta };
+
+  for (const arrived of [true, false]) {
+    const how = arrived ? "stored" : "never arrived";
+
+    it(`${how}: the system made primary is kept`, async () => {
+      const f = await removedBeta(arrived);
+      // Stored, the chip is gone: it is picked again first.
+      if (!within(f.form).queryByRole("option", { name: "Beta Room" })) await f.also(beta);
+      flush();
+      fireEvent.change(within(f.form).getByRole("combobox", { name: "Primary system" }), { target: { value: beta } });
+      flush();
+      await f.run.save();
+      expect({ ...state(f), closed: f.run.closed() }).toEqual({ ...both, closed: true });
+    });
+
+    it(`${how}: a half-done move to it keeps it`, async () => {
+      const f = await removedBeta(arrived);
+      // The move joins Beta and makes it primary; leaving Alpha is refused.
+      f.run.net.refuse = true;
+      f.run.net.allow = arrived ? 2 : 1;
+      fireEvent.click(screen.getByRole("button", { name: "Move to..." }));
+      fireEvent.click(screen.getByRole("radio", { name: "Another system" }));
+      await pickInPicker(screen.getByRole("combobox", { name: "Destination" }), "Beta Room");
+      fireEvent.click(screen.getByRole("button", { name: "Move" }));
+      await f.run.server.settle();
+      expect(state(f)).toEqual(both);
+      f.run.net.refuse = false;
+      await f.run.save();
+      expect({ ...state(f), closed: f.run.closed() }).toEqual({ ...both, closed: true });
     });
   }
 });
