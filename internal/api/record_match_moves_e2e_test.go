@@ -79,7 +79,11 @@ func TestAMoveCannotWidenAServicesMatchPastTheCallersUpdate(t *testing.T) {
 	if n := proposed(); n != 0 {
 		t.Fatalf("%d proposals before any move", n)
 	}
-	tech := f.user("tech", grant{role: "deploy", scopeKind: "location", scopeID: entityID(t, f.c, f.owner, "/locations", "c1")})
+	// They may move the floor and the system, and change nothing in either.
+	at := func(role, kind, name, op string) grant {
+		return grant{role: role, scopeKind: kind, scopeID: entityID(t, f.c, f.owner, "/"+kind+"s", name), scopeOp: op}
+	}
+	tech := f.user("tech", grant{role: "viewer", scopeKind: "all"}, at("deploy", "location", "fl", scope.OpSelf), at("deploy", "location", "ba", scope.OpSelf), at("deploy", "system", "room-c", scope.OpSelf))
 	f.c.do(tech, http.MethodPatch, "/components/victim", map[string]any{"label": "x"}, http.StatusForbidden)
 	body := f.c.do(tech, http.MethodPost, "/locations/fl:move", map[string]any{"parent": "ba"}, http.StatusForbidden)
 	if !strings.Contains(string(body), "it needs component:update") {

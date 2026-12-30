@@ -15,10 +15,9 @@ import (
 )
 
 // Someone whose role covers one location lists the variables of that location
-// and the locations below it (#4228): none from elsewhere, none from the
-// platform, and no owner they may not read. The same reach as the secrets list,
-// so a variable on a system or a component placed there is not in it, and they
-// cannot create one there either.
+// and the locations below it (#4228), and of the systems and components there
+// (ADR-4464): none from elsewhere, none from the platform, and no owner they may
+// not read. They create one on the same rows.
 func TestVariablesListForOneLocation(t *testing.T) {
 	t.Parallel()
 	dsn := seededDSN(t)
@@ -94,27 +93,27 @@ func TestVariablesListForOneLocation(t *testing.T) {
 
 	admin := setupScopedViewer(t, ctx, dsn, "bldg-admin", "admin", "location", bldg)
 	got, raw := list(admin)
-	if want := []string{"at-bldg", "at-room"}; !slices.Equal(got, want) {
+	if want := []string{"at-bldg", "at-room", "on-away", "on-codec", "on-system"}; !slices.Equal(got, want) {
 		t.Errorf("a location admin lists %v, want %v", got, want)
 	}
-	for _, hidden := range []string{"annex", "codec-away", "codec-here", "av-here", `"platform"`, "capacity-"} {
+	for _, hidden := range []string{"annex", `"platform"`, "capacity-"} {
 		if strings.Contains(raw, hidden) {
 			t.Errorf("the list names %q: %s", hidden, raw)
 		}
 	}
-	// Nothing to widen: they cannot create on the component placed there.
-	c.do(admin, http.MethodPost, "/variables", varReq("mine", "int", "component", "codec-here", 1), http.StatusForbidden)
+	c.do(admin, http.MethodPost, "/variables", varReq("theirs", "int", "component", "codec-here", 1), http.StatusCreated)
+	c.do(admin, http.MethodPost, "/variables", varReq("mine", "int", "location", "annex", 1), http.StatusUnprocessableEntity)
 	c.do(admin, http.MethodPost, "/variables", varReq("mine", "int", "location", "room", 1), http.StatusCreated)
 
 	two := setupScopedUser(t, ctx, dsn, "two-places",
 		grantSpec{role: "viewer", scopeKind: "location", scopeID: bldg},
 		grantSpec{role: "viewer", scopeKind: "location", scopeID: annex})
-	if got, _ := list(two); !slices.Equal(got, []string{"at-annex", "at-bldg", "at-room", "mine"}) {
+	if got, _ := list(two); !slices.Equal(got, []string{"at-annex", "at-bldg", "at-room", "mine", "on-away", "on-codec", "on-system", "theirs"}) {
 		t.Errorf("two grants list %v", got)
 	}
 
 	all, _ := list(owner)
-	want := []string{"at-annex", "at-bldg", "at-campus", "at-room", "everywhere", "mine", "on-away", "on-codec", "on-system"}
+	want := []string{"at-annex", "at-bldg", "at-campus", "at-room", "everywhere", "mine", "on-away", "on-codec", "on-system", "theirs"}
 	if !slices.Equal(all, want) {
 		t.Errorf("the owner lists %v, want %v", all, want)
 	}
@@ -122,7 +121,7 @@ func TestVariablesListForOneLocation(t *testing.T) {
 	// A role that reads variables and not locations: the row, never its owner.
 	blind := setupScopedViewer(t, ctx, dsn, "only-variables", "only-variables", "location", annex)
 	got, raw = list(blind)
-	if !slices.Equal(got, []string{"at-annex"}) {
+	if !slices.Equal(got, []string{"at-annex", "on-away"}) {
 		t.Errorf("only-variables lists %v", got)
 	}
 	if strings.Contains(raw, "owner_id") || strings.Contains(raw, `"annex"`) {

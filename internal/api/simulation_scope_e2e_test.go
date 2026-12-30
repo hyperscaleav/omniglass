@@ -106,8 +106,8 @@ func newSimScopeStack(t *testing.T) *simScopeStack {
 			t.Fatal(err)
 		}
 	}
-	// panel-out is shared: two systems use it. A grant on one of them reaches
-	// no component today, so neither does it reach this one's simulation.
+	// panel-out is shared: two systems use it. A grant on one of them reaches it,
+	// and its simulation with it (ADR-4464).
 	systems := map[string]string{}
 	for _, name := range []string{"av-one", "av-two"} {
 		sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: name}, all, all, all)
@@ -191,7 +191,7 @@ type simReach struct{ read, write int }
 var simPeople = map[string]map[string]simReach{
 	"viewer on the component":            {"panel-in": {200, 403}, "panel-out": {404, 403}, "aimed": {404, 403}},
 	"viewer on the location":             {"panel-in": {200, 403}, "panel-out": {404, 403}, "aimed": {200, 403}},
-	"viewer on the system":               {"panel-in": {404, 403}, "panel-out": {404, 403}, "aimed": {404, 403}},
+	"viewer on the system":               {"panel-in": {404, 403}, "panel-out": {200, 403}, "aimed": {404, 403}},
 	"viewer everywhere":                  {"panel-in": {200, 403}, "panel-out": {200, 403}, "aimed": {200, 403}},
 	"guest everywhere":                   {"panel-in": {200, 403}, "panel-out": {200, 403}, "aimed": {200, 403}},
 	"deploy on the location":             {"panel-in": {200, 403}, "panel-out": {404, 403}, "aimed": {200, 403}},
@@ -200,7 +200,7 @@ var simPeople = map[string]map[string]simReach{
 	"operator under the location":        {"panel-in": {200, 200}, "panel-out": {404, 404}, "aimed": {200, 403}},
 	"operator on the location alone":     {"panel-in": {404, 404}, "panel-out": {404, 404}, "aimed": {404, 404}},
 	"operator under the component":       {"panel-in": {200, 403}, "panel-out": {404, 404}, "aimed": {404, 404}},
-	"operator on the system":             {"panel-in": {404, 404}, "panel-out": {404, 404}, "aimed": {404, 404}},
+	"operator on the system":             {"panel-in": {404, 404}, "panel-out": {200, 200}, "aimed": {404, 404}},
 	"operator on aimed":                  {"panel-in": {404, 404}, "panel-out": {404, 404}, "aimed": {200, 403}},
 	"operator on aimed and its host":     {"panel-in": {404, 404}, "panel-out": {200, 200}, "aimed": {200, 200}},
 	"viewer everywhere, operator on":     {"panel-in": {200, 200}, "panel-out": {200, 403}, "aimed": {200, 403}},

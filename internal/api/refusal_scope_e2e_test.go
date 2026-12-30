@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/api"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
@@ -64,7 +65,7 @@ func TestARefusalAnswersARowOutsideReadAsItAnswersNoRow(t *testing.T) {
 
 	id := func(base, name string) string { return entityID(t, c, owner, base, name) }
 	caller := userWithGrants(t, ctx, dsn, "refusal-caller", []grant{
-		{role: "deploy", scopeKind: "system", scopeID: id("/systems", "room-av")},
+		{role: "deploy", scopeKind: "system", scopeID: id("/systems", "room-av"), scopeOp: scope.OpSelf},
 		{role: "viewer", scopeKind: "component", scopeID: id("/components", "disp-ro")},
 		{role: "deploy", scopeKind: "component", scopeID: id("/components", "disp-rw")},
 		{role: "operator", scopeKind: "component", scopeID: id("/components", "disp-rw")},

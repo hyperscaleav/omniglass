@@ -142,7 +142,7 @@ func registerMemberRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Path:          "/systems/{name}/members/{component}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Put a component in a system",
-		Description:   "Binds this component into the system. Idempotent. A component's first membership becomes its primary with nobody asking, so a component in exactly one system never has to think about the concept; a later membership does not take that default away. Gated by system:update, and also needs component:update, because the binding writes onto the component (its primary, its label, the system band of its cascade): each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403. A component with no location of its own sits where its primary system does. The first membership moves it, and is refused (403) if that would give you a right over it that you do not hold now.",
+		Description:   "Binds this component into the system. Idempotent. A component's first membership becomes its primary with nobody asking, so a component in exactly one system never has to think about the concept; a later membership does not take that default away. Gated by system:update, and also needs component:update, because the binding writes onto the component (its primary, its label, the system band of its cascade): each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403. A role on a system reaches the components in it, so a bind that would give you a right over the component that you do not hold now is refused (403).",
 	}, "system", "update"), "component", "update"), func(ctx context.Context, in *systemMemberPathInput) (*struct{}, error) {
 		if err := requireComponentEndPermission(ctx, a); err != nil {
 			return nil, err
@@ -180,7 +180,7 @@ func registerMemberRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Path:          "/systems/{name}/members/{component}:setPrimary",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Make this the component's default system",
-		Description:   "Moves the component's default to this membership. The default answers questions asked without a system in hand; it does not decide anything that names a system explicitly. A component that was not a member here is a 404, and so is a member outside the caller's component:read, answered as a component that does not exist. Gated by system:update, and also needs component:update, because the default decides which system's band every cascade on the component reads; read and update scopes drive the system's 404 versus 403 split, and a readable member outside the component:update scope is a 403. A component with no location of its own sits where its primary system does. A new primary moves it, and is refused (403) if that would give you a right over it that you do not hold now.",
+		Description:   "Moves the component's default to this membership. The default answers questions asked without a system in hand; it does not decide anything that names a system explicitly. A component that was not a member here is a 404, and so is a member outside the caller's component:read, answered as a component that does not exist. Gated by system:update, and also needs component:update, because the default decides which system's band every cascade on the component reads; read and update scopes drive the system's 404 versus 403 split, and a readable member outside the component:update scope is a 403. A component with no location of its own sits where its primary system does, so a new primary moves it. When it is in more than one system, that takes component:update on the components of every one of them (403 otherwise, naming none).",
 	}, "system", "update"), "component", "update"), func(ctx context.Context, in *systemMemberPathInput) (*struct{}, error) {
 		if err := requireComponentEndPermission(ctx, a); err != nil {
 			return nil, err
@@ -195,8 +195,8 @@ func registerMemberRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 }
 
 func mapMemberErr(err error) error {
-	if errors.Is(err, storage.ErrPlaceRights) {
-		return huma.Error403Forbidden(storage.ErrPlaceRights.Error())
+	if placeErr, ok := mapPlaceErr(err); ok {
+		return placeErr
 	}
 	if platErr, ok := mapPlatformErr(err); ok {
 		return platErr
