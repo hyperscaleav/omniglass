@@ -269,6 +269,15 @@ describe("endpoint edit blade, driver-attached", () => {
     expect(screen.queryByText(/re-attach/i)).toBeNull();
   });
 
+  it("marks a deleted secret, and leaves its input blank to pick another", async () => {
+    await mountEdit({
+      "/endpoints": { endpoints: [{ ...row, inputs: { host: "10.0.0.5", port: "2399" }, secrets: [{ input: "login", state: "deleted" }] }] },
+    });
+    const login = (await screen.findByLabelText("login")) as HTMLInputElement;
+    expect(login.value).toBe("");
+    expect(login.parentElement!.textContent).toMatch(/deleted/);
+  });
+
   it("leaves what someone else changed while the edit was open (#4182)", async () => {
     const bodies: unknown[] = [];
     let port = "2399";

@@ -4,7 +4,7 @@ import { createSignal } from "solid-js";
 import SecretPicker from "./SecretPicker";
 import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
-import { typeInPicker } from "./ui/Picker.testkit";
+import { pickInPicker, typeInPicker } from "./ui/Picker.testkit";
 import { serve } from "../testing/server";
 
 // The credential picker of the add-a-component flow (#2460): the secrets of
@@ -24,11 +24,11 @@ const types = [
 let kindsArrive: Promise<typeof types>;
 let release: () => void;
 
-async function mount() {
+async function mount(listed: object[] = secrets) {
   kindsArrive = new Promise((res) => (release = () => res(types)));
   const server = serve({
     "/auth/me": me,
-    "/secrets": { secrets },
+    "/secrets": { secrets: listed },
     "/components": { components: [] },
     "/secret-types": async () => ({ secret_types: await kindsArrive }),
   });
@@ -51,6 +51,16 @@ describe("SecretPicker", () => {
     await mount();
     release();
     expect(await typeInPicker(screen.getByLabelText("community"), "")).toEqual(["Sim communitysim-community, platform"]);
+  });
+
+  it("gives the id of the one picked when two share a name", async () => {
+    await mount([
+      secrets[0],
+      { ...secrets[0], label: "HQ community", id: uuidFor("s-room"), owner_kind: "location", owner_name: "hq" },
+    ]);
+    release();
+    await pickInPicker(screen.getByLabelText("community"), "HQ community");
+    expect(screen.getByTestId("value").textContent).toBe(uuidFor("s-room"));
   });
 
   it("opens the secret form with the kind set, even when the kinds arrive after it opens", async () => {

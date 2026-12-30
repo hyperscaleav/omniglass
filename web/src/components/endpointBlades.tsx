@@ -17,6 +17,7 @@ import {
   updateEndpoint,
   deleteEndpoint,
   endpointTarget,
+  SECRET_STATE,
 } from "../lib/endpoints";
 import { reachabilityQuery } from "../lib/reachability";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
@@ -128,6 +129,8 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
   // opened where nothing else polls it.
   const reach = useRead(reachabilityQuery, () => !!i()?.component_id && ([i()!.component_id!] as const), { refetchInterval: LEAF_POLL_MS });
   const held = createMemo(() => (reach.data?.endpoints ?? []).find((e) => e.endpoint === i()?.name));
+  // Why the endpoint cannot use the secret an input holds, "" when it can.
+  const secretState = (input: string) => SECRET_STATE[i()?.secrets?.find((s) => s.input === input)?.state ?? "ready"];
   // The secret input a refused credential is fixed through: the first one the
   // driver declares. Pointing it at a secret holding the right credential
   // moves the connection fingerprint, so the gate lifts with no retry.
@@ -275,7 +278,10 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
                           <div class="mb-1.5 flex items-center gap-1.5">
                             <label class="eyebrow block" for={`edit-iface-input-${decl.name}`}>{decl.name}</label>
                             <Show when={decl.kind === "secret"}>
-                              <InfoTip label={decl.name} text="The name of a secret this endpoint authenticates with, never its value. Pointing it at a secret that holds the right credential lifts a refusal the login was held under. Changing where a credential is sent needs you to be able to use it." />
+                              <InfoTip label={decl.name} text="The name of the secret this endpoint keeps, never its value. A name takes the nearest secret of that name to the component; an id takes that one. Pointing it at a secret that holds the right credential lifts a refusal the login was held under. Changing where a credential is sent needs you to be able to use it." />
+                            </Show>
+                            <Show when={secretState(decl.name)}>
+                              {(state) => <span class="badge badge-soft badge-warning badge-xs">{state()}</span>}
                             </Show>
                             <Show when={decl.name === "host" || decl.name === "port"}>
                               <InfoTip label={decl.name} text="The endpoint's target derives from its host and port. Saving reconnects the endpoint on the new address, and lifts a refusal it was held under." />
@@ -286,7 +292,7 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
                             autocomplete="off"
                             class="input input-bordered w-full font-data"
                             value={inputs()[decl.name] ?? ""}
-                            placeholder={decl.kind === "secret" ? `a ${decl.secret_type ?? "secret"} secret's name` : decl.default ?? ""}
+                            placeholder={decl.kind === "secret" ? `a ${decl.secret_type ?? "secret"} secret's name or id` : decl.default ?? ""}
                             onInput={(e) => setInputs({ ...inputs(), [decl.name]: e.currentTarget.value })}
                           />
                         </div>

@@ -58,6 +58,7 @@ drivers.push({ id: uuidFor("d4"), name: "booking-push", label: "Booking Push", n
 const room: Location = { id: uuidFor("l-room"), name: "lobby", label: "Lobby", location_type: "room", effective_tags: {} };
 const systems: System[] = [{ id: uuidFor("s-lobby"), name: "lobby-av", label: "Lobby AV", location_id: room.id, member_count: 0, actions: ["update"] } as System];
 const secrets = [
+  { id: uuidFor("s-near"), name: "sim-community", label: "Lobby community", secret_type: "snmp-community", owner_kind: "location", owner_name: "lobby", fields: [] },
   { id: uuidFor("s1"), name: "sim-community", label: "Sim community", secret_type: "snmp-community", owner_kind: "platform", fields: [] },
   { id: uuidFor("s2"), name: "kestrel-login", secret_type: "http-basic", owner_kind: "platform", fields: [] },
 ];
@@ -256,7 +257,7 @@ describe("AddComponentFlow", () => {
     expect(calls[0]).toMatch(/^POST \/components .*"product":"boreal-edge-55".*/);
     expect(JSON.parse(calls[0].slice("POST /components ".length))).toMatchObject({ product: "boreal-edge-55", expected_name: "display-3", system: systems[0].id, location: room.id });
     expect(calls[1]).toBe(`PUT /systems/${systems[0].id}/slots/display/assignments/${C_NEW} `);
-    expect(JSON.parse(calls[2].slice("POST /endpoints ".length))).toEqual({ driver: "boreal-edge-snmp", inputs: { host: "127.60.0.9", port: "161", community: "sim-community" }, component: C_NEW });
+    expect(JSON.parse(calls[2].slice("POST /endpoints ".length))).toEqual({ driver: "boreal-edge-snmp", inputs: { host: "127.60.0.9", port: "161", community: secrets[1].id }, component: C_NEW });
     // A new simulated device: the test waits for the simulator to serve it,
     // then runs on its own and shows what it read.
     expect((await screen.findByTestId("sim-wait")).textContent).toMatch(/127\.60\.0\.9/);
@@ -494,7 +495,7 @@ describe("AddComponentFlow", () => {
     await waitFor(() => expect(current()).toBe("Test"));
     const patch = calls.find((c) => c.startsWith(`PATCH /endpoints/${E_NEW} `));
     expect(patch).toBeTruthy();
-    expect(JSON.parse(patch!.slice(`PATCH /endpoints/${E_NEW} `.length)).inputs).toEqual({ host: "127.60.0.9", port: "161", community: "sim-community" });
+    expect(JSON.parse(patch!.slice(`PATCH /endpoints/${E_NEW} `.length)).inputs).toEqual({ host: "127.60.0.9", port: "161", community: secrets[1].id });
     expect(calls.filter((c) => c.startsWith("POST /components ") || c.startsWith("POST /endpoints "))).toHaveLength(2);
     expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual([]);
   });

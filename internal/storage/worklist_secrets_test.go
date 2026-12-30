@@ -12,12 +12,11 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
-// TestOutpostWorklistResolvesEachComponentsOwnSecret pins the confused-deputy
-// guard of the set-based secret resolve (#1581): one outpost pulls endpoints on
-// components of every cascade shape, every one referencing a secret by the
-// same name, and the one statement that resolves them all hands each component
-// the secret its own chain owns, never a sibling's. A shape whose chain owns
-// none of the name, or more than one, delivers absence.
+// TestOutpostWorklistResolvesEachComponentsOwnSecret pins the set-based secret
+// resolve (#1581): one outpost pulls endpoints on components of every cascade
+// shape, every one attached by the same secret name, and the one statement that
+// resolves them all hands each component the secret it was given, never a
+// sibling's. One whose secret was deleted is sent none.
 func TestOutpostWorklistResolvesEachComponentsOwnSecret(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -59,10 +58,10 @@ func TestOutpostWorklistResolvesEachComponentsOwnSecret(t *testing.T) {
 		{Name: "cmp-child", ParentName: strptr("cmp-parent")}, // inherits down the component tree
 		{Name: "cmp-bldg", LocationName: strptr("room-b")},    // inherits from its building
 		{Name: "cmp-site", LocationName: strptr("room-a")},    // inherits the site default
-		{Name: "cmp-clash", LocationName: strptr("room-b")},   // owns one and inherits one: ambiguous
-		{Name: "cmp-bare"},  // its chain owns none: a sibling's never reaches it
+		{Name: "cmp-near", LocationName: strptr("room-b")},    // owns one and inherits one: its own is nearer
+		{Name: "cmp-bare"},  // its chain owns none: the platform's, never a sibling's
 		{Name: "cmp-fleet"}, // a platform secret by another name
-		{Name: "cmp-gone"},  // references a secret since deleted
+		{Name: "cmp-gone"},  // holds a secret since deleted
 	} {
 		if _, err := gw.CreateComponent(ctx, "", c, all, all, all, all, all); err != nil {
 			t.Fatalf("create component %s: %v", c.Name, err)
@@ -75,15 +74,24 @@ func TestOutpostWorklistResolvesEachComponentsOwnSecret(t *testing.T) {
 			t.Fatalf("create platform secret %s: %v", name, err)
 		}
 	}
-	// The attach refuses a name more than one visible secret shares, so every
-	// endpoint attaches against a platform placeholder that is then replaced by
-	// the shaped secrets the attach would have refused.
-	platformSecret("cred", "placeholder")
+	platformSecret("cred", "platform")
 	platformSecret("fleet", "fleet-wide")
 	platformSecret("gone", "deleted")
+	for _, s := range []struct{ kind, owner, value string }{
+		{"component", "cmp-own", "own"},
+		{"component", "cmp-parent", "parent"},
+		{"location", "bldg-b", "bldg-b"},
+		{"location", "site-a", "site-a"},
+		{"component", "cmp-near", "near"},
+	} {
+		if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{Name: "cred", SecretType: "snmp-community", OwnerKind: s.kind, OwnerName: strptr(s.owner),
+			Fields: map[string]string{"community": s.value}}, all, true); err != nil {
+			t.Fatalf("create %s secret on %s: %v", s.kind, s.owner, err)
+		}
+	}
 	refOf := map[string]string{"cmp-fleet": "fleet", "cmp-gone": "gone"}
 	owner := map[string]string{} // endpoint id -> component
-	for _, comp := range []string{"cmp-own", "cmp-parent", "cmp-child", "cmp-bldg", "cmp-site", "cmp-clash", "cmp-bare", "cmp-fleet", "cmp-gone"} {
+	for _, comp := range []string{"cmp-own", "cmp-parent", "cmp-child", "cmp-bldg", "cmp-site", "cmp-near", "cmp-bare", "cmp-fleet", "cmp-gone"} {
 		ref := refOf[comp]
 		if ref == "" {
 			ref = "cred"
@@ -95,22 +103,8 @@ func TestOutpostWorklistResolvesEachComponentsOwnSecret(t *testing.T) {
 		}
 		owner[ep.ID] = comp
 	}
-	for _, name := range []string{"cred", "gone"} {
-		if err := gw.DeleteSecret(ctx, "", name, all, all, true, true); err != nil {
-			t.Fatalf("delete secret %s: %v", name, err)
-		}
-	}
-	for _, s := range []struct{ kind, owner, value string }{
-		{"component", "cmp-own", "own"},
-		{"component", "cmp-parent", "parent"},
-		{"location", "bldg-b", "bldg-b"},
-		{"location", "site-a", "site-a"},
-		{"component", "cmp-clash", "clash"},
-	} {
-		if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{Name: "cred", SecretType: "snmp-community", OwnerKind: s.kind, OwnerName: strptr(s.owner),
-			Fields: map[string]string{"community": s.value}}, all, true); err != nil {
-			t.Fatalf("create %s secret on %s: %v", s.kind, s.owner, err)
-		}
+	if err := gw.DeleteSecret(ctx, "", "gone", all, all, true, true); err != nil {
+		t.Fatalf("delete secret gone: %v", err)
 	}
 
 	wl, err := gw.OutpostWorklist(ctx, outpost)
@@ -123,8 +117,8 @@ func TestOutpostWorklistResolvesEachComponentsOwnSecret(t *testing.T) {
 		"cmp-child":  "parent",
 		"cmp-bldg":   "bldg-b",
 		"cmp-site":   "site-a",
-		"cmp-clash":  "",
-		"cmp-bare":   "",
+		"cmp-near":   "near",
+		"cmp-bare":   "platform",
 		"cmp-fleet":  "fleet-wide",
 		"cmp-gone":   "",
 	}

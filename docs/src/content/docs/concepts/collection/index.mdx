@@ -86,7 +86,7 @@ spec is a stub and cannot be attached. A spec declares:
 
 - **one transport** it rides, from the transport registry;
 - **inputs** an attachment supplies: typed `string`, `number` or `secret`, required or defaulted. A
-  secret input is a **reference** to a secret row of the declared shape, never a value;
+  secret input is a **reference** to one secret of the declared shape, never a value;
 - **poll functions**: a `schedule`, a transport-shaped `request`, and emits, each read with one
   extraction selector for the answer's format (`oid`, `regex`, `jsonpath`, `xpath`, `key`) and an
   optional declared transform (an enum `map`, then `scale`, then `cast`);
@@ -120,12 +120,28 @@ derives everything from the spec in one transaction: the transport, the params (
 inputs join into the probed `target`), the baked defaults, and the tasks, one poll task per poll
 function and one standing listen task per listener. Each task carries its function **whole, with
 every emit's lane resolved at attach**, so the outpost never looks up a catalog at runtime. A refusal
-is a 422 naming the fault: a missing required input, an undeclared one, an ambiguous secret name.
+is a 422 naming the fault: a missing required input, an undeclared one, a secret of the wrong type.
 
-A secret input is resolved under the **caller's own secret read scope and admin tier**, so an attach
-can bind only a credential its author could read; an out-of-scope secret refuses exactly as an absent
-one does. A driver-attached endpoint's address and credential edit in place through its inputs
-(`PATCH /endpoints/{endpoint}` with `inputs`), re-resolved under the editor's scope, audited, and the
+**The endpoint keeps the exact secret you picked, and it is one that applies to its component**
+([ADR-0820](/developer/architecture/decisions/adr-0820/)). The secrets that apply are the component's own,
+its parents', its location's and the platform's. Give a name and the attach takes the nearest one of that
+name; give an id and it takes that one. You need to be able to read it and to bind it, and an
+admin-sensitive one needs the admin tier. If you may not use it, the attach is refused the same way as for a
+secret that does not exist, and no other secret is tried.
+
+The endpoint stores the secret's id. So a new secret of the same name changes nothing for it, and rotating
+the secret needs no edit. Reads show the secret's name, and `secrets` says how each one
+stands:
+
+| State | What it means | Sent to the outpost |
+|---|---|---|
+| `ready` | The secret applies to the component | Yes |
+| `does_not_apply` | The component moved to a place the secret does not reach. It works again if the component moves back | No |
+| `deleted` | The secret was deleted. Pick another | No |
+| `pick_again` | The endpoint holds a name and no secret. Pick one | No |
+
+A driver-attached endpoint's address and credential edit in place through its inputs
+(`PATCH /endpoints/{endpoint}` with `inputs`), checked again as the editor, audited, and the
 tasks re-derived in the same transaction; a raw `params.target`, or a transport the driver does not
 speak, refuses.
 
@@ -518,7 +534,8 @@ a schedule:
 - **Validate** (`POST /drivers:validate`, `driver:read`) checks a spec by the rules a save applies
   and writes nothing.
 - **Preview** (`POST /drivers:preview`, `driver:preview`) runs a stored or unsaved spec's polls
-  **once** through a named outpost and **stores nothing**; each secret it uses is audited.
+  **once** through a named outpost and **stores nothing**; each secret it uses is audited. A preview has
+  no component, so it takes a secret's id, or a name when you can use only one secret of that name.
 - **Run now** (`POST /endpoints/{endpoint}/polls/{poll}:run`, `endpoint:run`) runs one of an attached
   endpoint's polls outside its schedule and **lands** what it reads.
 
@@ -620,7 +637,7 @@ the list is on [transports](/concepts/collection/transports/). The physical layo
     outpost_id: 'The endpoint\'s own pin to an outpost, which beats every outpost setting above it (see /concepts/collection/outposts/#where-an-endpoint-is-collected); NULL inherits; ON DELETE CASCADE so a purged outpost takes the endpoints pinned to it',
     params: 'The transport parameters, validated against the transport; derived from the inputs on an attached endpoint',
     driver_id: 'Set when a driver attach authored this endpoint; NULL for a bare probe endpoint',
-    inputs: 'The effective inputs supplied at attach, defaults baked; secret inputs are reference names, never values',
+    inputs: 'The effective inputs supplied at attach, defaults baked; a secret input holds the id of its secret, never a value',
   }}
 />
 

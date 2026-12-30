@@ -10,7 +10,9 @@ import {
   failureStep,
   inheritedLocation,
   productOption,
+  secretChoice,
   secretOptions,
+  replanned,
   simChoice,
   withoutSimulated,
   simOutpostFor,
@@ -146,9 +148,19 @@ describe("secretOptions", () => {
       { id: uuidFor("s3"), name: "login", secret_type: "http-basic", owner_kind: "platform", fields: [] },
     ];
     expect(secretOptions(secrets, "snmp-community")).toEqual([
-      { value: "sim-community", label: "Sim community", detail: "sim-community, platform" },
-      { value: "room-community", label: "room-community", detail: "room-community, location hq" },
+      { value: uuidFor("s1"), label: "Sim community", detail: "sim-community, platform" },
+      { value: uuidFor("s2"), label: "room-community", detail: "room-community, location hq" },
     ]);
+  });
+  it("shows a held id as that secret, and never a name", () => {
+    const secrets = [
+      { id: uuidFor("s1"), name: "comm", owner_kind: "location" },
+      { id: uuidFor("s2"), name: "comm", owner_kind: "platform" },
+    ];
+    expect(secretChoice(secrets, uuidFor("s1"))).toBe(uuidFor("s1"));
+    expect(secretChoice(secrets, "comm")).toBeNull();
+    expect(secretChoice(secrets, "gone")).toBeNull();
+    expect(secretChoice(secrets, "")).toBeNull();
   });
 });
 
@@ -177,12 +189,29 @@ describe("inheritedLocation", () => {
 });
 
 describe("simChoice", () => {
-  it("reads the driver attach a simulated device would get, address and inputs filled", () => {
-    const plan = { outpost: "edge-hq", product: "edge-55", address: "127.60.0.9", endpoints: [{ driver: "edge-snmp", inputs: { host: "127.60.0.9", port: "161", community: "sim-community" } }] };
-    expect(simChoice(plan)).toEqual({ outpost: "edge-hq", address: "127.60.0.9", driver: "edge-snmp", inputs: { host: "127.60.0.9", port: "161", community: "sim-community" } });
+  const snmp = [{ name: "edge-snmp", spec: { inputs: [{ name: "host", kind: "string" }, { name: "community", kind: "secret" }] } }] as never;
+  const near = { id: uuidFor("near"), name: "sim-community", owner_kind: "location" };
+  const far = { id: uuidFor("far"), name: "sim-community", owner_kind: "platform" };
+  const plan = { outpost: "edge-hq", product: "edge-55", address: "127.60.0.9", endpoints: [{ driver: "edge-snmp", inputs: { host: "127.60.0.9", port: "161", community: "sim-community" } }] };
+  it("reads the driver attach a simulated device would get, its secret the platform's own", () => {
+    expect(simChoice(plan, snmp, [near, far])).toEqual({ outpost: "edge-hq", address: "127.60.0.9", driver: "edge-snmp", inputs: { host: "127.60.0.9", port: "161", community: far.id } });
+  });
+  it("leaves the secret to pick when the caller sees no platform secret of that name", () => {
+    expect(simChoice(plan, snmp, [near])!.inputs).toEqual({ host: "127.60.0.9", port: "161" });
+  });
+  it("waits for the drivers, and for the secrets when the plan names one", () => {
+    expect(simChoice(plan, undefined, [far])).toBeNull();
+    expect(simChoice(plan, snmp, undefined)).toBeNull();
+    expect(simChoice({ ...plan, endpoints: [{ driver: "edge-snmp", inputs: { host: "127.60.0.9" } }] }, snmp, undefined)!.inputs).toEqual({ host: "127.60.0.9" });
+  });
+  it("keeps the secret a person picked when it plans again", () => {
+    const fresh = { outpost: "edge-hq", address: "127.60.0.10", driver: "edge-snmp", inputs: { host: "127.60.0.10", port: "161", community: far.id } };
+    const was = { host: "127.60.0.9", port: "161", community: near.id };
+    expect(replanned({ driver: "edge-snmp", inputs: was }, fresh, snmp)).toEqual({ host: "127.60.0.10", port: "161", community: near.id });
+    expect(replanned({ driver: "edge-snmp", inputs: { ...was, community: "" } }, fresh, snmp).community).toBe(far.id);
   });
   it("is nothing when the simulator can only be probed", () => {
-    expect(simChoice({ outpost: "edge-hq", product: "x", address: "127.60.0.9", endpoints: [{ transport: "tcp", target: "127.60.0.9:80" }] })).toBeNull();
+    expect(simChoice({ outpost: "edge-hq", product: "x", address: "127.60.0.9", endpoints: [{ transport: "tcp", target: "127.60.0.9:80" }] }, snmp, [])).toBeNull();
   });
 });
 

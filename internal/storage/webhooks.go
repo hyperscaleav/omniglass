@@ -115,7 +115,7 @@ func (p *PG) RotateWebhookToken(ctx context.Context, actorID, ref string, read, 
 		return nil, fmt.Errorf("storage: begin rotate webhook token: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	ep, err := resolveEndpointScoped(ctx, tx, ref, read, action)
+	ep, err := p.resolveEndpointScoped(ctx, tx, ref, read, action)
 	if err != nil {
 		return nil, err
 	}
@@ -246,10 +246,9 @@ func (p *PG) ResolveWebhook(ctx context.Context, tokenHash []byte) (*WebhookTarg
 	if credInput != "" {
 		var in map[string]string
 		_ = json.Unmarshal(inputs, &in)
-		fields, _, err := p.outpostSecretFields(ctx, in[credInput], t.ComponentID)
-		var amb *ErrAmbiguousName
+		fields, _, err := p.outpostSecretShaped(ctx, in[credInput], t.ComponentID)
 		switch {
-		case errors.Is(err, ErrSecretNotFound), errors.As(err, &amb):
+		case errors.Is(err, ErrSecretNotFound):
 			t.CredentialMissing = true
 		case err != nil:
 			return nil, err
