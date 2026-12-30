@@ -1552,6 +1552,15 @@ describe("an event rule's edit drawer while the rules are read again (#4239)", (
     expect(within(section).queryByTestId("preview-result")).toBeTruthy();
   });
 
+  it("drops a preview's answer when someone else changes the rule", async () => {
+    const { server, section } = await previewAfter(() => {}, {});
+    await within(section).findByTestId("preview-result");
+    server.set("/event-rules", { event_rules: [reach, { ...bands, version: (bands.version ?? 0) + 1, fire_criteria: { expr: "value > 50.0" } }, stale] });
+    await revalidated(EVENT_RULES_KEY);
+    await server.settle();
+    expect(within(section).queryByTestId("preview-result")).toBeNull();
+  });
+
   it("says the rule was deleted when someone else deletes it while it is edited", async () => {
     const { server } = await openEdit();
     fireEvent.input(label(), { target: { value: "Still watching" } });

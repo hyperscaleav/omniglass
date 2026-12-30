@@ -1015,6 +1015,9 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
     if (d.instance && !out.some((o) => o.value === d.instance)) out.push({ value: d.instance, label: d.instance });
     return out;
   });
+  // What a preview asks, and the rule it asks about: a memo, so a read that
+  // changes neither keeps the answer.
+  const previewAsked = createMemo(() => `${p.rule?.version}:${JSON.stringify(previewBody({ ...d, previewAt: null }, dataType(), p.rule))}`);
   const pointValue = () => (d.previewAt ? `${d.previewAt.kind}:${d.previewAt.id}` : null);
   const setPoint = (v: string | null) => {
     if (!v) return setD((s) => { s.previewAt = null; });
@@ -1379,7 +1382,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         hint={RULE_HINTS.preview}
         pointHint={RULE_HINTS.previewAt}
         ready={!!d.sampleKey && !errors().fireValue && !errors().fireExpr && !errors().clearValue && !errors().clearExpr && !exprBad()}
-        resetOn={() => JSON.stringify(previewBody({ ...d, previewAt: null }, dataType(), p.rule))}
+        resetOn={previewAsked}
         point={pointValue()}
         onPoint={setPoint}
         placeholder={p.rule ? "Where it is bound, or pick a product or component…" : "Every component, or pick a product or component…"}

@@ -93,9 +93,7 @@ export default function RulePreview(p: {
   const [busy, setBusy] = createSignal(false);
   const [failed, setFailed] = createSignal<string | null>(null);
   let section: HTMLElement | undefined;
-  // Memoised, so a read that leaves what was asked the same keeps the answer.
-  const asked = createMemo(() => p.resetOn?.());
-  createEffect(() => [point(), asked()], () => { setAnswer(null); setFailed(null); }, { defer: true });
+  createEffect(() => [point(), p.resetOn?.()], () => { setAnswer(null); setFailed(null); }, { defer: true });
   async function run() {
     setBusy(true);
     setFailed(null);
