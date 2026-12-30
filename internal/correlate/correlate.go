@@ -544,8 +544,7 @@ func (g *graph) moved(root string) bool {
 // An alarm keeps its root unless the evaluation names another, or its root has
 // itself moved under one that opened too long after the alarm: it can name
 // neither, so it is left with no root ("" in Adopted) and stands alone.
-// The alarms about ports are let go first and asked last, over and over until
-// none moves, so what a port was given before the raise decides nothing.
+// Where an alarm about a port is among them, they are all asked afresh.
 // Each raise is judged once, with its adoption.
 func Decide(r Round) Decision {
 	alarms := slices.Clone(r.Alarms)
@@ -603,63 +602,41 @@ func Decide(r Round) Decision {
 			return cmp.Or(cmp.Compare(at[i], at[j]), cmp.Compare(alarms[i].ID, alarms[j].ID))
 		}
 		slices.SortFunc(cands, nearest)
-		slices.SortFunc(ports, nearest)
 		if g.aboutPort(*x) {
 			ports = append(ports, g.at[id])
 		}
-		// x was asked already, and its component's other alarms are not below it,
-		// but a port one of them is under may move.
-		var beside []int
 		if len(ports) > 0 {
+			// x's component's other alarms are not below it, but a port one of
+			// them is under may move.
 			for _, i := range g.byComp[x.Component] {
-				if b := alarms[i]; !g.aboutPort(b) && !g.hidden[b.ID] && (raised[b.ID] || adoptable[b.ID]) {
-					beside = append(beside, i)
+				if b := alarms[i]; !g.aboutPort(b) && !g.hidden[b.ID] && (raised[b.ID] || adoptable[b.ID]) && !slices.Contains(cands, i) {
+					cands = append(cands, i)
 				}
 			}
+			g.afresh(cands, ports, true)
+			continue
 		}
-		was := g.release(ports)
 		// Once over them all, then again over those whose root or cause has
 		// itself moved since (a component with two ways up can be nearer than
-		// the one that roots it), until none has. Where a port is among them all
-		// are asked again: what is above one may have been under the port, and so
-		// a last choice, when it was asked.
-		ask := func(i int) bool {
-			b := &alarms[i]
-			was := Rooting{b.Named, b.Cause}
-			root, ok := g.root(*b)
-			switch {
-			case root.id == b.ID, !ok && !g.moved(b.Root):
-				return false
-			case ok && root.id == b.Named:
-				b.name(root) // the same root, by a nearer cause
-				return len(ports) > 0 && b.Cause != was.Cause
-			}
-			b.name(root)
-			return true
-		}
-		first := true
-		settle := func() {
-			for pass, again := 0, true; again && pass < 64; pass++ {
-				again = false
-				for _, i := range cands {
-					if (first || len(ports) > 0 || g.stale(alarms[i])) && ask(i) {
-						again = true
-					}
+		// the one that roots it), until none has.
+		for pass, again := 0, true; again && pass < 64; pass++ {
+			again = false
+			for _, i := range cands {
+				b := &alarms[i]
+				if pass > 0 && !g.stale(*b) {
+					continue
 				}
-				for _, i := range beside {
-					if g.stale(alarms[i]) && ask(i) {
-						again = true
-					}
+				root, ok := g.root(*b)
+				switch {
+				case root.id == b.ID, !ok && !g.moved(b.Root):
+					continue
+				case ok && root.id == b.Named:
+					b.name(root) // the same root, by a nearer cause
+					continue
 				}
-				first = false
+				b.name(root)
+				again = true
 			}
-		}
-		settle()
-		for range 64 {
-			if !g.askPorts(ports, was, true) {
-				break
-			}
-			settle()
 		}
 	}
 	d := Decision{Raised: map[string]Rooting{}, Adopted: map[string]Rooting{}}
@@ -720,30 +697,24 @@ func Recheck(r Round) map[string]Rooting {
 			asked = append(asked, i)
 		}
 	}
-	g.release(ports)
-	settle := func() {
-		for range 64 {
-			changed := false
-			for _, i := range asked {
-				x := &alarms[i]
-				if x.Root == "" {
-					continue
-				}
-				root, _ := g.root(*x)
-				changed = changed || root.id != x.Root
-				x.name(root)
-			}
-			if !changed {
-				return
-			}
-		}
+	if len(ports) > 0 {
+		g.afresh(asked, ports, false)
+		asked = nil
 	}
-	settle()
 	for range 64 {
-		if !g.askPorts(ports, was, false) {
+		changed := false
+		for _, i := range asked {
+			x := &alarms[i]
+			if x.Root == "" {
+				continue
+			}
+			root, _ := g.root(*x)
+			changed = changed || root.id != x.Root
+			x.name(root)
+		}
+		if !changed {
 			break
 		}
-		settle()
 	}
 	moved := map[string]Rooting{}
 	for i, a := range was {

@@ -415,7 +415,7 @@ func TestNoRulesMakeAnAlarmItsOwnRoot(t *testing.T) {
 	t.Parallel()
 	fleets := 30000
 	if testing.Short() {
-		fleets = 3000
+		fleets = 6000
 	}
 	grouped := 0
 	for seed := range int64(fleets) {

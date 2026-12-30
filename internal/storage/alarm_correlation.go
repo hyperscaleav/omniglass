@@ -51,8 +51,10 @@ func newRuleSet(version int64, rules []correlate.Rule) *ruleSet {
 // readRuleSet reads the rules that are on and their version, in one statement.
 func readRuleSet(ctx context.Context, q querier) (*ruleSet, error) {
 	rows, err := q.Query(ctx, `select coalesce((select version from correlation_rule_version), 0), coalesce(r.id::text, ''), coalesce(r.name, ''), coalesce(r.official, false),
-			coalesce(r.event_sample_key, ''), coalesce(r.related_sample_key, ''), coalesce(r.related_alarm_effect, ''), r.protocols, coalesce(r.same_port, false), coalesce(r.time_limit, interval '0')
-		from (select) one left join correlation_rule r on r.enabled and r.cause and r.side = 'upstream' and r.related_caused is null
+			coalesce(r.event_sample_key, ''), coalesce(r.related_sample_key, ''), coalesce(r.related_alarm_effect, ''), r.protocols, coalesce(r.same_port, false), coalesce(r.time_limit, interval '0'),
+			coalesce(r.side = 'downstream', false), coalesce(r.related_caused, false)
+		from (select) one left join correlation_rule r on r.enabled and r.cause
+			and (r.side = 'upstream' and r.related_caused is null or r.side = 'downstream' and r.related_caused and r.same_port)
 			and r.event_event_type = '' and r.related_event_type = ''
 		order by r.name, r.id`)
 	if err != nil {
@@ -61,7 +63,7 @@ func readRuleSet(ctx context.Context, q querier) (*ruleSet, error) {
 	var version int64
 	var rules []correlate.Rule
 	var r correlate.Rule
-	if _, err := pgx.ForEachRow(rows, []any{&version, &r.ID, &r.Name, &r.Shipped, &r.Event, &r.Related, &r.Effect, &r.Protocols, &r.SamePort, &r.TimeLimit}, func() error {
+	if _, err := pgx.ForEachRow(rows, []any{&version, &r.ID, &r.Name, &r.Shipped, &r.Event, &r.Related, &r.Effect, &r.Protocols, &r.SamePort, &r.TimeLimit, &r.Downstream, &r.Caused}, func() error {
 		if r.ID != "" {
 			rules = append(rules, r)
 		}
@@ -94,6 +96,66 @@ func causeRowsSQL(rules []correlate.Rule) string {
 	rows := make([]string, len(rules))
 	for i, r := range rules {
 		rows[i] = fmt.Sprintf("(%s, array[%s]::text[], %t, %s, %s)", literalSQL(r.Related), literalsSQL(r.Protocols), r.SamePort, literalSQL(r.Event), literalSQL(r.Effect))
+	}
+	return "values " + strings.Join(rows, ", ")
+}
+
+// bySide is the rules that look up a dependency, and those that look down one.
+func bySide(rules []correlate.Rule) (up, down []correlate.Rule) {
+	for _, r := range rules {
+		if r.Downstream {
+			down = append(down, r)
+		} else {
+			up = append(up, r)
+		}
+	}
+	return up, down
+}
+
+// backRowsSQL is the rules that look down as rows of SQL: the value a port
+// reports, the related event's, and what the connection carries.
+func backRowsSQL(rules []correlate.Rule) string {
+	if len(rules) == 0 {
+		return "select null::text, null::text, null::text[] where false"
+	}
+	rows := make([]string, len(rules))
+	for i, r := range rules {
+		rows[i] = fmt.Sprintf("(%s, %s, array[%s]::text[])", literalSQL(r.Event), literalSQL(r.Related), literalsSQL(r.Protocols))
+	}
+	return "values " + strings.Join(rows, ", ")
+}
+
+// climbRowsSQL is what the walk up reads, one row for each pair of values: from
+// the value of an event, along the protocols named, to the value of its related
+// event. The rules that look down add what the chooser asks of the component
+// they find: the ports it is plugged into, and everything that feeds it.
+func climbRowsSQL(up, down []correlate.Rule) string {
+	type pair struct{ from, to string }
+	along := map[pair][]string{}
+	var order []pair
+	add := func(from, to string, protocols []string) {
+		k := pair{from, to}
+		if _, had := along[k]; !had {
+			order = append(order, k)
+		}
+		for _, p := range protocols {
+			if !slices.Contains(along[k], p) {
+				along[k] = append(along[k], p)
+			}
+		}
+	}
+	for _, r := range up {
+		add(r.Event, r.Related, r.Protocols)
+	}
+	for _, r := range down {
+		add(r.Related, r.Related, append(slices.Clone(r.Protocols), correlate.PowerProtocols()...))
+	}
+	if len(order) == 0 {
+		return "select null::text, null::text, null::text[] where false"
+	}
+	rows := make([]string, len(order))
+	for i, k := range order {
+		rows[i] = fmt.Sprintf("(%s, %s, array[%s]::text[])", literalSQL(k.from), literalSQL(k.to), literalsSQL(along[k]))
 	}
 	return "values " + strings.Join(rows, ", ")
 }
@@ -135,6 +197,15 @@ func anyOfSQL(col string, keys []string) string {
 // correlate.NoticeGap before the oldest alarm the raise could pass
 // on (earliest: the raise itself, those above it, and the roots they name),
 // unless the open root it names is at or below the raise and so may move.
+//
+// A rule that looks down (#4166) adds the ports: those a raised or adoptable
+// component is plugged into (facing) that have an open, unpromoted alarm, which
+// are the round's to adopt too, and what is plugged into each such port, or into
+// a port raised, to be read as the rest is. dark holds a component's open port
+// alarms as one row, by port, so a switch with thousands of them is read once
+// and each port looked up in it. The walk stops at the ports: an alarm under one
+// that moves is marked for the sweep (markBelowMoved).
+//
 // Then the edges above the raised and adoptable alarms' components (the union
 // keeps a cycle finite; the causes of one value are merged first, so each
 // component's edges are looked up once), and the open alarms a rule can read on
@@ -150,9 +221,13 @@ func anyOfSQL(col string, keys []string) string {
 // shipped rules then do not read, or the version of the rules, which tells a
 // server that holds an older set to read them again.
 func roundInputsSQL(rules []correlate.Rule) string {
+	look, back := bySide(rules)
 	port := "''"
 	if keys := ruleKeys(rules, func(r correlate.Rule) []string {
-		if r.SamePort {
+		switch {
+		case r.Downstream:
+			return []string{r.Event}
+		case r.SamePort:
 			return []string{r.Related}
 		}
 		return nil
@@ -169,8 +244,52 @@ func roundInputsSQL(rules []correlate.Rule) string {
 	for _, t := range []string{"metric_type", "property_type", "event_type"} {
 		taken = append(taken, `select name from `+t+` where namespace = 'local' and `+anyOfSQL("name", shipped))
 	}
+	// What a rule that looks down adds to the walk down: from a component to the
+	// open alarm of the port it is plugged into, and from the port to what is on
+	// it. Without one the walk is the edges alone.
+	down := `
+		select down.src, down.src_key, down.port, d.dependent_component_id, c.causes, '', null::uuid
+		from down join cause c on c.key = down.key
+		join connection_edge d on d.provider_component_id = down.id and d.protocol = any(c.protocols) and (not c.on_port or down.at = '' or d.provider_port = down.at)`
+	// movable is whether an alarm a the walk met, with the root r, is the round's
+	// to move.
+	movable := `
+			and a.cleared_at is null and a.promoted_at is null and a.id <> all($1::uuid[])
+			and (coalesce(a.event_at, a.raised_at) >= (select at from earliest) or exists (select 1 from down where alarm is not null)
+				or (r.id is not null and r.cleared_at is null and (x.src, x.src_key, x.port, r.component_id) in (select src, src_key, port, id from down)))`
+	adoptPort, abovePort, onPort := "", "", ""
+	if len(back) > 0 {
+		down = `
+		select down.src, down.src_key, down.port, s.id, s.key, s.at, s.alarm from down, lateral (
+			select d.dependent_component_id as id, c.causes as key, '' as at, null::uuid as alarm from cause c
+				join connection_edge d on d.provider_component_id = down.id and d.protocol = any(c.protocols)
+				where c.key = down.key and (not c.on_port or down.at = '')
+			union all
+			select d.dependent_component_id, c.causes, '', null from cause c
+				join connection_edge d on d.provider_component_id = down.id and d.protocol = any(c.protocols) and d.provider_port = down.at
+				where c.key = down.key and c.on_port and down.at <> ''
+			union all
+			select a.component_id, b.event, d.provider_port, a.id from back b
+				join connection_edge d on d.dependent_component_id = down.id and d.protocol = any(b.protocols) and d.provider_port <> ''
+				join named_rule k on k.key = b.event
+				join alarm a on a.component_id = d.provider_component_id and a.dedup_key = 'rule:' || k.id || ':' || d.provider_port and a.cleared_at is null
+				where b.related = down.key
+		) s`
+		adoptPort = `
+		union
+		select a.id, a.component_id, x.key, x.at from down x join alarm a on a.id = x.alarm left join alarm r on r.id = a.root_alarm_id
+		where true` + movable
+		abovePort = ` union select d.dependent_component_id, b.related from expl p join back b on b.event = p.key
+			join connection_edge d on d.provider_component_id = p.src and d.protocol = any(b.protocols) and d.provider_port = p.port`
+		onPort = `
+			union select d.dependent_component_id, b.related from back b
+				join (select component_id, key, port from mine union select component_id, key, at from adopt) p on p.key = b.event and p.port <> ''
+				join connection_edge d on d.provider_component_id = p.component_id and d.protocol = any(b.protocols) and d.provider_port = p.port`
+	}
 	return `
-	with recursive cause(key, protocols, on_port, causes, effect) as (` + causeRowsSQL(rules) + `
+	with recursive cause(key, protocols, on_port, causes, effect) as (` + causeRowsSQL(look) + `
+	), back(event, related, protocols) as (` + backRowsSQL(back) + `
+	), climb(causes, key, protocols) as (` + climbRowsSQL(look, back) + `
 	), named_rule(id, key) as materialized (
 		select r.id, r.sample_key from component_event_rule r
 		where ` + anyOfSQL("r.sample_key", ruleKeys(rules, func(r correlate.Rule) []string { return []string{r.Event, r.Related} })) + `
@@ -180,16 +299,13 @@ func roundInputsSQL(rules []correlate.Rule) string {
 		where a.id = any($1::uuid[]) and a.component_id is not null
 	), expl as (
 		select distinct m.component_id as src, m.key, m.port from mine m
-		where $2 and exists (select 1 from cause c where c.key = m.key and (c.effect = '' or c.effect = m.effect) and (not c.on_port or m.port <> ''))
-	), down(src, src_key, port, id, key, depth) as (
-		select src, key, port, src, key, 0 from expl
-		union
-		select down.src, down.src_key, down.port, d.dependent_component_id, c.causes, down.depth + 1
-		from down join cause c on c.key = down.key
-		join connection_edge d on d.provider_component_id = down.id and d.protocol = any(c.protocols) and (not c.on_port or down.depth > 0 or d.provider_port = down.port)
-		where down.depth < 64
+		where $2 and (exists (select 1 from cause c where c.key = m.key and (c.effect = '' or c.effect = m.effect) and (not c.on_port or m.port <> ''))
+			or exists (select 1 from back b where b.related = m.key))
+	), down(src, src_key, port, id, key, at, alarm) as (
+		select src, key, port, src, key, port, null::uuid from expl
+		union` + down + `
 	), above(id, key) as (
-		select src, key from expl
+		select id, key from (select src as id, key from expl` + abovePort + `) s
 		union
 		select d.provider_component_id, c.key from above join cause c on c.causes = above.key
 		join connection_edge d on d.dependent_component_id = above.id and d.protocol = any(c.protocols)
@@ -198,21 +314,19 @@ func roundInputsSQL(rules []correlate.Rule) string {
 		from alarm a join named_rule k on k.id = a.raised_by_rule_id left join alarm r on r.id = a.root_alarm_id
 		where a.component_id in (select id from above) and a.cleared_at is null
 	), adopt as (
-		select a.id, a.component_id, k.key from down x
+		select a.id, a.component_id, k.key, '' as at from down x
 		join alarm a on a.component_id = x.id join named_rule k on k.id = a.raised_by_rule_id and k.key = x.key
 		left join alarm r on r.id = a.root_alarm_id
-		where x.id <> x.src and a.cleared_at is null and a.promoted_at is null and a.id <> all($1::uuid[])
-		  and (coalesce(a.event_at, a.raised_at) >= (select at from earliest)
-			or (r.id is not null and r.cleared_at is null and (x.src, x.src_key, x.port, r.component_id) in (select src, src_key, port, id from down)))
+		where x.id <> x.src and x.alarm is null` + movable + adoptPort + `
 	), up(id, key) as (
-		select component_id, key from (select component_id, key from mine union select component_id, key from adopt) s
+		select component_id, key from (select component_id, key from mine union select component_id, key from adopt` + onPort + `) s
 		union
-		select d.provider_component_id, c.key from up join cause c on c.causes = up.key
+		select d.provider_component_id, c.key from up join climb c on c.causes = up.key
 		join connection_edge d on d.dependent_component_id = up.id and d.protocol = any(c.protocols)
 	)
 	select distinct 'edge', d.dependent_component_id::text, d.provider_component_id::text, d.protocol, coalesce(d.provider_port, ''),
 		null::timestamptz, '', '', false, '', null::timestamptz, '', '', '', '', '', '', '', 0::bigint
-	from up join (select causes, array_agg(distinct p) as protocols from cause, unnest(protocols) as p group by causes) c on c.causes = up.key
+	from up join (select causes, array_agg(distinct p) as protocols from climb, unnest(protocols) as p group by causes) c on c.causes = up.key
 	join connection_edge d on d.dependent_component_id = up.id and d.protocol = any(c.protocols)
 	union all
 	select 'alarm', a.id::text, a.component_id::text, ` + port + `, coalesce(a.raised_by_rule_id::text, ''),
@@ -396,7 +510,11 @@ func (p *PG) rootRoundTx(ctx context.Context, tx pgx.Tx, raised []string, adopt 
 	if err != nil {
 		return nil, err
 	}
-	if err := lockAdopted(ctx, tx, &round); err != nil {
+	held, err := lockAdopted(ctx, tx, &round)
+	if err != nil {
+		return nil, err
+	}
+	if err := markFacing(ctx, tx, round, held); err != nil {
 		return nil, err
 	}
 	d := correlate.Decide(round)
@@ -441,7 +559,7 @@ func (p *PG) rootRoundTx(ctx context.Context, tx pgx.Tx, raised []string, adopt 
 	if err := markBelowMoved(ctx, tx, changed); err != nil {
 		return nil, err
 	}
-	if err := markMovedRoots(ctx, tx, set, changed); err != nil {
+	if err := markMovedRoots(ctx, tx, set, changed, !adopt); err != nil {
 		return nil, err
 	}
 	return rooted, nil
@@ -449,22 +567,35 @@ func (p *PG) rootRoundTx(ctx context.Context, tx pgx.Tx, raised []string, adopt 
 
 // movedRootsSQL is markMovedRoots's statement for these rules.
 func movedRootsSQL(rules []correlate.Rule) string {
-	return `with cause(key, protocols, on_port, causes, effect) as (` + causeRowsSQL(rules) + `)
+	look, back := bySide(rules)
+	// $2 is read whether or not a rule looks down.
+	port := " and $2::boolean is not null"
+	if len(back) > 0 {
+		port = `
+			or $2::boolean and exists (select 1 from back b join connection_edge d on d.dependent_component_id = a.component_id and d.protocol = any(b.protocols)
+				join alarm x on x.component_id = d.provider_component_id and x.cleared_at is null and x.promoted_at is null
+				join component_event_rule e on e.id = x.raised_by_rule_id and e.sample_key = b.event
+				where b.related = r.sample_key and d.provider_port <> '' and x.dedup_key like 'rule:%' and ` + ruleKeyInstanceSQL("x.dedup_key") + ` = d.provider_port
+					and x.root_alarm_id is distinct from a.root_alarm_id and x.id is distinct from a.root_alarm_id)`
+	}
+	return `with cause(key, protocols, on_port, causes, effect) as (` + causeRowsSQL(look) + `
+		), back(event, related, protocols) as (` + backRowsSQL(back) + `)
 		insert into alarm_root_recheck_due (component_id)
 		select distinct a.component_id from unnest($1::uuid[]) as m(id) join alarm a on a.id = m.id
 		join component_event_rule r on r.id = a.raised_by_rule_id
-		where a.component_id is not null and exists (select 1 from connection_edge d join cause c on d.protocol = any(c.protocols)
-			where d.provider_component_id = a.component_id and c.key = r.sample_key)`
+		where a.component_id is not null and (exists (select 1 from connection_edge d join cause c on d.protocol = any(c.protocols)
+			where d.provider_component_id = a.component_id and c.key = r.sample_key)` + port + `)`
 }
 
 // lockAdopted locks the open alarms a round may move and drops from it each one
 // another transaction holds, or changed since it was read. It waits on no row.
 // The read does not lock them: it runs inside a savepoint, and a row locked in
 // one and then written outside it needs a shared lock record (a multixact) of
-// its own, thousands of them for a large outage (#4174).
-func lockAdopted(ctx context.Context, tx pgx.Tx, round *correlate.Round) error {
+// its own, thousands of them for a large outage (#4174). It returns the ids it
+// dropped.
+func lockAdopted(ctx context.Context, tx pgx.Tx, round *correlate.Round) (map[string]bool, error) {
 	if len(round.Adopt) == 0 {
-		return nil
+		return nil, nil
 	}
 	named := map[string]string{}
 	for _, a := range round.Alarms {
@@ -478,13 +609,53 @@ func lockAdopted(ctx context.Context, tx pgx.Tx, round *correlate.Round) error {
 		where a.cleared_at is null and a.promoted_at is null and a.root_alarm_id is not distinct from nullif(o.root, '')::uuid
 		for no key update of a skip locked`, round.Adopt, roots)
 	if err != nil {
-		return fmt.Errorf("storage: lock %d alarms an outage may take in: %w", len(roots), err)
+		return nil, fmt.Errorf("storage: lock %d alarms an outage may take in: %w", len(roots), err)
 	}
 	mine := map[string]bool{}
 	for _, id := range held {
 		mine[id] = true
 	}
-	round.Adopt = slices.DeleteFunc(round.Adopt, func(id string) bool { return !mine[id] })
+	dropped := map[string]bool{}
+	round.Adopt = slices.DeleteFunc(round.Adopt, func(id string) bool {
+		if !mine[id] {
+			dropped[id] = true
+		}
+		return !mine[id]
+	})
+	return dropped, nil
+}
+
+// markFacing marks, for the sweep's root check, what is plugged into each port
+// whose alarm is in held, one a round could not lock (#4166). Nothing else asks
+// that alarm again once its raise has been delivered.
+func markFacing(ctx context.Context, tx pgx.Tx, round correlate.Round, held map[string]bool) error {
+	if len(held) == 0 {
+		return nil
+	}
+	type port struct{ component, port string }
+	missed := map[port]bool{}
+	for _, a := range round.Alarms {
+		if held[a.ID] && a.Instance != "" {
+			missed[port{a.Component, a.Instance}] = true
+		}
+	}
+	var facing []string
+	for _, e := range round.Edges {
+		if e.Port != "" && missed[port{e.Upstream, e.Port}] {
+			facing = append(facing, e.Dependent)
+		}
+	}
+	return markRechecks(ctx, tx, facing)
+}
+
+// markRechecks marks components for the sweep's root check.
+func markRechecks(ctx context.Context, tx pgx.Tx, components []string) error {
+	if len(components) == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `insert into alarm_root_recheck_due (component_id) select distinct unnest($1::uuid[])`, components); err != nil {
+		return fmt.Errorf("storage: mark root rechecks: %w", err)
+	}
 	return nil
 }
 
@@ -495,12 +666,15 @@ func lockAdopted(ctx context.Context, tx pgx.Tx, round *correlate.Round) error {
 // older transaction has ended, and finds it then.
 // Only a component something can sit behind is marked: one that a relationship
 // leads down from, by a protocol a correlation rule travels along from the value
-// the alarm's rule reads. It reads, and inserts marks, and waits on no one.
-func markMovedRoots(ctx context.Context, tx pgx.Tx, set *ruleSet, moved []string) error {
+// the alarm's rule reads. So is one plugged into a port whose open alarm names
+// another root: a rule that looks down may put the port under it (#4166). A
+// round that adopted has asked those ports itself, and leaves ports out. It
+// reads, and inserts marks, and waits on no one.
+func markMovedRoots(ctx context.Context, tx pgx.Tx, set *ruleSet, moved []string, ports bool) error {
 	if len(moved) == 0 {
 		return nil
 	}
-	if _, err := tx.Exec(ctx, set.marks, moved); err != nil {
+	if _, err := tx.Exec(ctx, set.marks, moved, ports); err != nil {
 		return fmt.Errorf("storage: mark %d alarms that got a new root: %w", len(moved), err)
 	}
 	return nil
@@ -694,7 +868,7 @@ func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time) erro
 			return err
 		}
 		// Its root had cleared or was gone, so one opening below it now names it.
-		if err := markMovedRoots(ctx, tx, set, []string{alarmID}); err != nil {
+		if err := markMovedRoots(ctx, tx, set, []string{alarmID}, true); err != nil {
 			return err
 		}
 		if err := p.RecomputeHealth(ctx, tx, compID); err != nil {
@@ -790,14 +964,7 @@ func (p *PG) recheckBelow(ctx context.Context, tx pgx.Tx, marked []string) error
 	if err := noJIT(ctx, tx); err != nil {
 		return err
 	}
-	ids, err := collectStrings(ctx, tx, `with recursive down(id, depth) as (
-			select unnest($1::uuid[]), 0
-			union
-			select d.dependent_component_id, down.depth + 1 from connection_edge d join down on d.provider_component_id = down.id where down.depth < 64
-		)
-		select a.id::text from alarm a join alarm r on r.id = a.root_alarm_id and r.cleared_at is null
-		where a.component_id in (select id from down) and a.cleared_at is null and a.promoted_at is null
-		order by a.id`, marked)
+	ids, err := collectStrings(ctx, tx, recheckSQL, marked, portFactKeys(), protocolNames())
 	if err != nil {
 		return fmt.Errorf("storage: alarms to check for a root: %w", err)
 	}
@@ -810,6 +977,38 @@ func (p *PG) recheckBelow(ctx context.Context, tx pgx.Tx, marked []string) error
 	}
 	return moveRoots(ctx, tx, round, correlate.Recheck(round))
 }
+
+// recheckSQL is the alarms recheckBelow asks again for the marked components $1:
+// the caused ones on them and below them, and those about a port one of these
+// is plugged into. The walk goes on from such a port, when it has an open alarm,
+// to what else is on it, as roundInputsSQL's does. A port with no root is asked
+// too, since what is plugged in may have a cause by now (#4166), and so is a port
+// whose cause is an alarm the walk met, whatever became of the connection. $2 is
+// the values a port reports about itself, and $3 every protocol.
+var recheckSQL = `with recursive port_rule(id) as materialized (
+			select r.id from component_event_rule r where r.sample_key = any($2::text[])
+		), down(id, at, alarm) as (
+			select unnest($1::uuid[]), '', null::uuid
+			union
+			select s.id, s.at, s.alarm from down, lateral (
+				select d.dependent_component_id as id, '' as at, null::uuid as alarm from connection_edge d
+					where d.provider_component_id = down.id and down.at = ''
+				union all
+				select d.dependent_component_id, '', null from connection_edge d
+					where d.provider_component_id = down.id and d.protocol = any($3::text[]) and d.provider_port = down.at and down.at <> ''
+				union all
+				select a.component_id, d.provider_port, a.id from connection_edge d cross join port_rule k
+					join alarm a on a.component_id = d.provider_component_id and a.dedup_key = 'rule:' || k.id || ':' || d.provider_port and a.cleared_at is null
+					where d.dependent_component_id = down.id and d.provider_port <> '' and down.at = ''
+			) s
+		), met(id) as materialized (
+			select a.id from alarm a where a.component_id in (select id from down where at = '') and a.cleared_at is null and a.promoted_at is null
+		)
+		select a.id::text from alarm a left join alarm r on r.id = a.root_alarm_id
+		where a.cleared_at is null and a.promoted_at is null and (
+			r.cleared_at is null and r.id is not null and (a.id in (select id from met) or a.cause_alarm_id in (select id from met))
+			or a.id in (select alarm from down where alarm is not null) and (r.id is null or r.cleared_at is null))
+		order by 1`
 
 // moveRoots writes the roots and causes recheckRoots decided, in one statement.
 func moveRoots(ctx context.Context, tx pgx.Tx, round correlate.Round, move map[string]correlate.Rooting) error {
@@ -826,10 +1025,10 @@ func moveRoots(ctx context.Context, tx pgx.Tx, round correlate.Round, move map[s
 		old[i] = was[id].Root
 	}
 	wrote, err := collectStrings(ctx, tx, `with t as (
-			select t.*, o.root as old from `+rootingSQL+` join unnest($1::uuid[], $8::uuid[]) as o(id, root) on o.id = t.id
+			select t.*, o.root as old from `+rootingSQL+` join unnest($1::uuid[], $8::text[]) as o(id, root) on o.id = t.id
 		), mine as (
 			select a.id from alarm a join t on t.id = a.id
-			where a.root_alarm_id = t.old and a.cleared_at is null and a.promoted_at is null
+			where a.root_alarm_id is not distinct from nullif(t.old, '')::uuid and a.cleared_at is null and a.promoted_at is null
 			for no key update of a skip locked
 		)
 		update alarm a set root_alarm_id = nullif(t.root, '')::uuid, root_gone = (t.root = ''), `+setCauseSQL+`, updated_at = now()
@@ -850,10 +1049,8 @@ func moveRoots(ctx context.Context, tx pgx.Tx, round correlate.Round, move map[s
 			again = append(again, was[id].Component)
 		}
 	}
-	if len(again) > 0 {
-		if _, err := tx.Exec(ctx, `insert into alarm_root_recheck_due (component_id) select distinct unnest($1::uuid[])`, again); err != nil {
-			return fmt.Errorf("storage: mark root rechecks: %w", err)
-		}
+	if err := markRechecks(ctx, tx, again); err != nil {
+		return err
 	}
 	return markHealthDue(ctx, tx, moved)
 }

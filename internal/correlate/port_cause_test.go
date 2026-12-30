@@ -3,6 +3,7 @@ package correlate_test
 import (
 	"fmt"
 	"maps"
+	"math/rand"
 	"slices"
 	"testing"
 
@@ -283,5 +284,100 @@ func TestExplainSaysWhyAPortStandsAlone(t *testing.T) {
 				t.Errorf("%s: %+v, want %q by alarm %q via %q", c.name, v, c.miss, c.alarm, c.via)
 			}
 		}
+	}
+}
+
+// tangle is a random fleet wired far more densely than a real one, each component
+// joined to up to three before it, with its alarms: components that stopped
+// answering, and dark ports.
+func tangle(rng *rand.Rand) ([]correlate.Edge, []correlate.Alarm) {
+	n := 4 + rng.Intn(4)
+	name := func(i int) string { return fmt.Sprintf("c%d", i) }
+	var edges []correlate.Edge
+	var alarms []correlate.Alarm
+	had, dark := map[string]bool{}, map[string]bool{}
+	for i := 1; i < n; i++ {
+		for range 1 + rng.Intn(3) {
+			e := correlate.Edge{Dependent: name(i), Upstream: name(rng.Intn(i)), Protocol: []string{"network", "network", "ac_power"}[rng.Intn(3)], Port: []string{"p1", "p2"}[rng.Intn(2)]}
+			if key := e.Dependent + e.Upstream + e.Protocol; !had[key] {
+				had[key] = true
+				edges = append(edges, e)
+			}
+		}
+	}
+	for i := range n {
+		if rng.Intn(4) > 0 {
+			alarms = append(alarms, gone(name(i), 0))
+		}
+	}
+	for _, e := range edges {
+		if a := linkDown(e.Upstream, e.Port, 0); e.Protocol == "network" && !dark[a.ID] && rng.Intn(4) > 0 {
+			dark[a.ID] = true
+			alarms = append(alarms, a)
+		}
+	}
+	return edges, alarms
+}
+
+// Several dark ports and ways round between them: one answer whatever order the
+// alarms open in, and the sweep's recheck, straight after each, moves nothing.
+func TestATangleGivesOneAnswerInAnyOrder(t *testing.T) {
+	t.Parallel()
+	fleets := 4000
+	if testing.Short() {
+		fleets = 800
+	}
+	ports := 0
+	for seed := range int64(fleets) {
+		rng := rand.New(rand.NewSource(seed))
+		edges, alarms := tangle(rng)
+		var first map[string]string
+		for range 4 {
+			o := &opener{edges: edges}
+			var ids []string
+			for k, i := range rng.Perm(len(alarms)) {
+				a := alarms[i]
+				a.Since = at(k * 240 / len(alarms))
+				o.open(a)
+				ids = append(ids, a.ID)
+				was := o.roots()
+				for id, now := range correlate.Recheck(correlate.Round{Rules: shipped, Edges: edges, Alarms: o.alarms, Raised: ids}) {
+					if was[id] != now.Root {
+						t.Fatalf("seed %d, edges %v, opened %v: a recheck moves %s from %q to %q", seed, edges, ids, id, was[id], now.Root)
+					}
+				}
+			}
+			if first == nil {
+				first = o.roots()
+			}
+			if got := o.roots(); !maps.Equal(got, first) {
+				t.Fatalf("seed %d, edges %v, opened %v: roots %v, before %v", seed, edges, ids, got, first)
+			}
+		}
+		for _, a := range alarms {
+			if a.Key == correlate.LinkKey && first[a.ID] != "" {
+				ports++
+			}
+		}
+	}
+	if ports < fleets/4 {
+		t.Errorf("%d ports have a root: the fleets prove too little", ports)
+	}
+}
+
+// Components wired so that each answer undoes the one before: the chooser still
+// ends, and a port it cannot settle stands alone, so people are told.
+func TestAnAnswerThatUndoesItselfEnds(t *testing.T) {
+	t.Parallel()
+	net := func(comp, sw, port string) correlate.Edge { return plugged(comp, sw, port) }
+	edges := []correlate.Edge{net("c1", "c0", "2"), net("c2", "c0", "2"), fed("c3", "c0", "1"), net("c3", "c2", "2"), fed("c4", "c3", "2"),
+		fed("c4", "c2", "2"), net("c4", "c0", "2"), fed("c5", "c1", "2"), net("c5", "c1", "1"), fed("c5", "c3", "1"), net("c6", "c4", "2"), fed("c6", "c4", "1"), net("c6", "c2", "1")}
+	o := &opener{edges: edges}
+	for k, a := range []correlate.Alarm{linkDown("c2", "1", 0), gone("c2", 0), gone("c1", 0), gone("c4", 0), linkDown("c4", "2", 0), linkDown("c2", "2", 0), linkDown("c0", "2", 0), gone("c6", 0)} {
+		a.Since = at(k * 30)
+		o.open(a)
+	}
+	if id := loops(o.roots()); id != "" {
+		t.Fatalf("roots %v: %s's chain never ends", o.roots(), id)
 	}
 }

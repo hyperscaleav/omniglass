@@ -189,6 +189,15 @@ func portFactKeys() []string {
 	return out
 }
 
+// protocolNames is every protocol a connection can carry.
+func protocolNames() []string {
+	var out []string
+	for _, p := range connection.Protocols() {
+		out = append(out, p.Name)
+	}
+	return out
+}
+
 // checkCorrelationRule refuses a rule the evaluator would not go by whole: a
 // field nothing reads yet, a value that is no registered property or metric, a
 // protocol the connection catalog does not hold. It drops a protocol named
@@ -202,14 +211,18 @@ func checkCorrelationRule(ctx context.Context, q querier, r *CorrelationRule, in
 		return invalidCorrelation("event: name the sample_key its rule reads")
 	case r.Related.SampleKey == "":
 		return invalidCorrelation("related_event: name the sample_key its rule reads")
-	case r.Related.Caused != nil:
-		return invalidCorrelation("related_event: caused is not read yet: leave it out")
 	case r.Related.AlarmEffect != "" && r.Related.AlarmEffect != correlate.EffectOutage && r.Related.AlarmEffect != correlate.EffectDegraded:
 		return invalidCorrelation("related_event: alarm_effect %q is not outage or degraded", r.Related.AlarmEffect)
-	case r.Relationship.Side == "downstream":
-		return invalidCorrelation("relationship: side downstream is not read yet: name upstream")
-	case r.Relationship.Side != "upstream":
+	case r.Relationship.Side != "upstream" && r.Relationship.Side != "downstream":
 		return invalidCorrelation("relationship: side %q is not upstream or downstream", r.Relationship.Side)
+	case r.Related.Caused != nil && !*r.Related.Caused:
+		return invalidCorrelation("related_event: caused false is not read: leave caused out")
+	case r.Relationship.Side == "upstream" && r.Related.Caused != nil:
+		return invalidCorrelation("related_event: caused is read with side downstream alone: leave it out")
+	case r.Relationship.Side == "downstream" && r.Related.Caused == nil:
+		return invalidCorrelation("related_event: side downstream needs caused true: a component explains what it depends on only when something else caused its own alarm")
+	case r.Relationship.Side == "downstream" && !r.Relationship.SamePort:
+		return invalidCorrelation("relationship: side downstream needs same_port true")
 	case len(r.Relationship.Protocols) == 0:
 		return invalidCorrelation("relationship: name at least one protocol")
 	case !r.Cause:
@@ -220,11 +233,7 @@ func checkCorrelationRule(ctx context.Context, q querier, r *CorrelationRule, in
 	var protocols []string
 	for _, p := range r.Relationship.Protocols {
 		if _, ok := connection.ProtocolByName(p); !ok {
-			var known []string
-			for _, k := range connection.Protocols() {
-				known = append(known, k.Name)
-			}
-			return invalidCorrelation("relationship: protocol %q is not one a connection carries (%s)", p, strings.Join(known, ", "))
+			return invalidCorrelation("relationship: protocol %q is not one a connection carries (%s)", p, strings.Join(protocolNames(), ", "))
 		}
 		if !slices.Contains(protocols, p) {
 			protocols = append(protocols, p)
@@ -238,15 +247,20 @@ func checkCorrelationRule(ctx context.Context, q querier, r *CorrelationRule, in
 			return err
 		}
 	}
-	if keys := portFactKeys(); r.Relationship.SamePort && !slices.Contains(keys, r.Related.SampleKey) {
-		return invalidCorrelation("relationship: same_port needs a related_event about a port (%s)", strings.Join(keys, ", "))
+	// The port is always one of the component depended on.
+	about, key := "a related_event", r.Related.SampleKey
+	if r.Relationship.Side == "downstream" {
+		about, key = "an event", r.Event.SampleKey
+	}
+	if keys := portFactKeys(); r.Relationship.SamePort && !slices.Contains(keys, key) {
+		return invalidCorrelation("relationship: same_port needs %s about a port (%s)", about, strings.Join(keys, ", "))
 	}
 	return nil
 }
 
 func correlationRuleArgs(r *CorrelationRule) []any {
 	return []any{r.Name, labelOrNull(r.Label), r.Description, r.Event.SampleKey, r.Related.SampleKey, r.Related.AlarmEffect,
-		r.Relationship.Side, r.Relationship.Protocols, r.Relationship.SamePort, r.TimeLimit, r.Cause}
+		r.Related.Caused, r.Relationship.Side, r.Relationship.Protocols, r.Relationship.SamePort, r.TimeLimit, r.Cause}
 }
 
 // CreateCorrelationRule adds a rule, audited; an all-scope write.
@@ -264,8 +278,8 @@ func (p *PG) CreateCorrelationRule(ctx context.Context, actorID string, spec Cor
 		}
 		var id string
 		err := tx.QueryRow(ctx, `insert into correlation_rule (name, label, description, event_sample_key, related_sample_key, related_alarm_effect,
-				side, protocols, same_port, time_limit, cause, enabled)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) returning id::text`, append(correlationRuleArgs(r), spec.Enabled)...).Scan(&id)
+				related_caused, side, protocols, same_port, time_limit, cause, enabled)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) returning id::text`, append(correlationRuleArgs(r), spec.Enabled)...).Scan(&id)
 		if isUniqueViolation(err) {
 			return nil, ErrCorrelationRuleExists
 		}
@@ -315,15 +329,15 @@ func (p *PG) UpsertCorrelationRule(ctx context.Context, spec CorrelationRuleSpec
 		return err
 	}
 	if _, err := p.pool.Exec(ctx, `insert into correlation_rule as r (namespace, name, label, description, event_sample_key, related_sample_key, related_alarm_effect,
-			side, protocols, same_port, time_limit, cause, enabled, official)
-		values ('builtin', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, true)
+			related_caused, side, protocols, same_port, time_limit, cause, enabled, official)
+		values ('builtin', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, true)
 		on conflict (namespace, name) do update set label = excluded.label, description = excluded.description,
 			event_sample_key = excluded.event_sample_key, event_event_type = '', related_sample_key = excluded.related_sample_key, related_event_type = '',
-			related_alarm_effect = excluded.related_alarm_effect, related_caused = null, side = excluded.side, protocols = excluded.protocols,
+			related_alarm_effect = excluded.related_alarm_effect, related_caused = excluded.related_caused, side = excluded.side, protocols = excluded.protocols,
 			same_port = excluded.same_port, time_limit = excluded.time_limit, cause = excluded.cause, official = true,
-			updated_at = case when (r.label, r.description, r.event_sample_key, r.related_sample_key, r.related_alarm_effect, r.side, r.protocols, r.same_port, r.time_limit, r.cause)
+			updated_at = case when (r.label, r.description, r.event_sample_key, r.related_sample_key, r.related_alarm_effect, r.related_caused, r.side, r.protocols, r.same_port, r.time_limit, r.cause)
 				is distinct from (excluded.label, excluded.description, excluded.event_sample_key, excluded.related_sample_key, excluded.related_alarm_effect,
-					excluded.side, excluded.protocols, excluded.same_port, excluded.time_limit, excluded.cause) then now() else r.updated_at end`,
+					excluded.related_caused, excluded.side, excluded.protocols, excluded.same_port, excluded.time_limit, excluded.cause) then now() else r.updated_at end`,
 		append(correlationRuleArgs(r), spec.Enabled)...); err != nil {
 		return fmt.Errorf("storage: upsert correlation rule %q: %w", spec.Name, err)
 	}
@@ -366,8 +380,8 @@ func (p *PG) UpdateCorrelationRule(ctx context.Context, actorID, ref string, pat
 			}
 		}
 		if _, err := tx.Exec(ctx, `update correlation_rule set label = $1, description = $2, event_sample_key = $3, related_sample_key = $4,
-				related_alarm_effect = $5, side = $6, protocols = $7, same_port = $8, time_limit = $9, cause = $10, enabled = $11, updated_at = now()
-			where id = $12::uuid`, append(correlationRuleArgs(&now)[1:], now.Enabled, before.ID)...); err != nil {
+				related_alarm_effect = $5, related_caused = $6, side = $7, protocols = $8, same_port = $9, time_limit = $10, cause = $11, enabled = $12, updated_at = now()
+			where id = $13::uuid`, append(correlationRuleArgs(&now)[1:], now.Enabled, before.ID)...); err != nil {
 			return nil, fmt.Errorf("storage: update correlation rule %q: %w", ref, err)
 		}
 		after, err := getCorrelationRule(ctx, tx, before.ID, false)

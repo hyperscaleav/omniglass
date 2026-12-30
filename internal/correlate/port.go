@@ -1,6 +1,7 @@
 package correlate
 
 import (
+	"cmp"
 	"slices"
 	"sync"
 	"time"
@@ -20,7 +21,7 @@ import (
 //   - an alarm about a port reads the very port it is about, and never a
 //     component that has no alarm of its own (plugged);
 //   - a round asks the components first, with the ports let go, and the ports
-//     after them (Decide, Recheck).
+//     after them (afresh).
 
 // portID is a port of a component, for one value when key is set.
 type portID struct{ component, key, port string }
@@ -110,6 +111,19 @@ var powers = sync.OnceValue(func() map[string]bool {
 	return out
 })
 
+// PowerProtocols is powers as a list, for the read that gathers a round: the
+// chooser asks whether anything on the way up a component's feeds is out.
+func PowerProtocols() []string {
+	var out []string
+	for name, is := range powers() {
+		if is {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // fedOtherwise reports whether a names a feed of its component as its cause
 // while another of the component's feeds shows no outage. A dead strip then says
 // nothing about why the component is down: the other one still fed it (#4166).
@@ -196,36 +210,63 @@ func (g *graph) leads(a Alarm, to map[string]bool) bool {
 	return false
 }
 
-// release lets go of each alarm about a port that a Downstream rule put where it
-// stands, and gives back what each was. The components are asked before their
-// ports are, so what a port was given before says nothing.
-func (g *graph) release(ports []int) map[int]Alarm {
+// afresh asks alarms, and the ports among them, for their roots from nothing:
+// each is let go first, so what it was given before says nothing and the answer
+// is the one the wiring gives, in whatever order the alarms opened. The components
+// are asked until none moves, then the ports, until neither does. Both go in one
+// order, by what the alarm is about: where two dark ports could each explain the
+// other, the first asked goes under the second.
+//
+// With keep, an alarm nothing explains now whose cause has closed keeps the root
+// it was under while that is open: its end decides what becomes of it.
+func (g *graph) afresh(components, ports []int, keep bool) {
 	was := map[int]Alarm{}
-	for _, i := range ports {
-		a := &g.alarms[i]
-		was[i] = *a
-		if slices.ContainsFunc(g.downstream, func(ri int) bool { return g.rules[ri].ID == a.Cause.Rule }) {
-			a.name(named{})
+	for _, list := range [][]int{components, ports} {
+		slices.SortFunc(list, func(i, j int) int {
+			a, b := g.alarms[i], g.alarms[j]
+			return cmp.Or(cmp.Compare(a.Component, b.Component), cmp.Compare(a.Key, b.Key), cmp.Compare(a.Instance, b.Instance),
+				cmp.Compare(a.EventRule, b.EventRule), cmp.Compare(a.ID, b.ID))
+		})
+		for _, i := range list {
+			was[i] = g.alarms[i]
+			g.alarms[i].name(named{})
 		}
 	}
-	return was
-}
-
-// askPorts asks each alarm about a port for its root again and reports whether
-// one moved. One whose cause has closed since keeps the root it was under while
-// that is open: its end decides what becomes of it.
-func (g *graph) askPorts(ports []int, was map[int]Alarm, keep bool) bool {
-	moved := false
-	for _, i := range ports {
-		b := &g.alarms[i]
-		root, ok := g.root(*b)
-		if old := was[i]; !ok && keep && old.Root != "" && !g.moved(old.Root) {
-			if _, open := g.at[old.Cause.Alarm]; !open {
-				root = named{old.Root, old.NamedSince, old.Cause}
+	// Components wired in a ring can make each answer undo the one before. A
+	// port that keeps moving stands alone, and people are told.
+	const enough = 8
+	moves := map[int]int{}
+	ask := func(list []int) bool {
+		moved := false
+		for _, i := range list {
+			b := &g.alarms[i]
+			if moves[i] > enough {
+				continue
+			}
+			root, ok := g.root(*b)
+			if old := was[i]; !ok && keep && old.Root != "" && !g.moved(old.Root) {
+				if _, open := g.at[old.Cause.Alarm]; !open {
+					root = named{old.Root, old.NamedSince, old.Cause}
+				}
+			}
+			if root.id == b.Named && root.cause == b.Cause {
+				continue
+			}
+			moved = true
+			b.name(root)
+			if g.aboutPort(*b) {
+				if moves[i]++; moves[i] > enough {
+					b.name(named{})
+				}
 			}
 		}
-		moved = moved || root.id != b.Named
-		b.name(root)
+		return moved
 	}
-	return moved
+	for again := true; again; again = ask(ports) {
+		for range 64 {
+			if !ask(components) {
+				break
+			}
+		}
+	}
 }

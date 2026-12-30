@@ -11,11 +11,15 @@
 #   event          sample_key is the value the caused alarm's rule reads
 #   related_event  sample_key is the value the cause's rule reads; alarm_effect is
 #                  what the cause's alarm does to its component (outage or
-#                  degraded; left out, anything)
-#   relationship   side is where the cause is from the caused alarm (upstream),
-#                  protocols what the connection carries, by the names in
-#                  internal/connection/catalog.yaml, and same_port whether the
-#                  cause is about the very port the connection comes from
+#                  degraded; left out, anything); caused, that the cause's alarm
+#                  must itself have a cause, one that is not the alarm being
+#                  explained (it goes with side: downstream)
+#   relationship   side is where the cause is from the caused alarm: upstream,
+#                  the component it depends on, or downstream, a component that
+#                  depends on it; protocols what the connection carries, by the
+#                  names in internal/connection/catalog.yaml; and same_port that
+#                  the alarm on the component depended on is about the very port
+#                  the connection comes from (always so with side: downstream)
 #   time_limit     the longest time between the two events
 #   cause          the related event caused the event
 # host is not a connection's protocol until #3635 moves it.
@@ -44,5 +48,14 @@ correlation_rules:
     event: { sample_key: endpoint-reachable }
     related_event: { sample_key: endpoint-reachable, alarm_effect: outage }
     relationship: { side: upstream, protocols: [network, ac_power, host] }
+    time_limit: 10m
+    cause: true
+
+  - name: connected-component-down
+    label: Connected component down
+    description: A component stopped answering for a reason of its own, such as a power strip that lost power, so the switch port it is plugged into lost its link.
+    event: { sample_key: link-state }
+    related_event: { sample_key: endpoint-reachable, alarm_effect: outage, caused: true }
+    relationship: { side: downstream, protocols: [network], same_port: true }
     time_limit: 10m
     cause: true
