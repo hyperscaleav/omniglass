@@ -13157,6 +13157,44 @@ export type SimFleetOutputBody = {
   outposts: SimOutpostBody[] | null;
 };
 
+/**
+ * How it came to be: booked ahead, or people who walked in.
+ */
+export type SimMeetingBodyOrigin = typeof SimMeetingBodyOrigin[keyof typeof SimMeetingBodyOrigin];
+
+
+export const SimMeetingBodyOrigin = {
+  booked: 'booked',
+  'walk-in': 'walk-in',
+} as const;
+
+export type SimMeetingBody = {
+  /** How many people are in it; 0 for a booked meeting nobody came to. */
+  attendees: number;
+  /** A person started it. False for a meeting of the lab's own calendar, whose people cannot be changed. */
+  by_hand: boolean;
+  /** When it ends by itself. */
+  end: string;
+  /** How it came to be: booked ahead, or people who walked in. */
+  origin: SimMeetingBodyOrigin;
+  /** When it began, on the simulated room's clock. */
+  start: string;
+};
+
+export type SimMeetingOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * What the caller may do: update, when they may start, change and end a meeting here.
+     * @nullable
+     */
+  actions?: string[] | null;
+  /** The meeting running in the room now; absent when none is. */
+  meeting?: SimMeetingBody;
+  /** The component is in a simulated room that holds meetings. */
+  room: boolean;
+};
+
 export type SimOperationResult = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -13327,6 +13365,36 @@ export type StartSelfLinkOutputBody = {
   readonly $schema?: string;
   /** The provider's sign-in page to send the browser to; signing in there links that identity to you and returns to your profile */
   url: string;
+};
+
+/**
+ * booked shows on the booking service too; walk-in is people using the room with no booking
+ */
+export type StartSimMeetingInputBodyOrigin = typeof StartSimMeetingInputBodyOrigin[keyof typeof StartSimMeetingInputBodyOrigin];
+
+
+export const StartSimMeetingInputBodyOrigin = {
+  booked: 'booked',
+  'walk-in': 'walk-in',
+} as const;
+
+export type StartSimMeetingInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * How many people are in the room
+     * @minimum 1
+     * @maximum 1000
+     */
+  attendees: number;
+  /**
+     * How long it runs unless it is ended first
+     * @minimum 1
+     * @maximum 480
+     */
+  minutes?: number;
+  /** booked shows on the booking service too; walk-in is people using the room with no booking */
+  origin?: StartSimMeetingInputBodyOrigin;
 };
 
 export type SwapSlotPositionsInputBody = {
@@ -14421,6 +14489,17 @@ export type UpdateSeverityLevelInputBody = {
   name?: string;
   /** Its position among the levels; unique */
   rank?: number;
+};
+
+export type UpdateSimMeetingInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * How many people are in the room
+     * @minimum 1
+     * @maximum 1000
+     */
+  attendees: number;
 };
 
 export type UpdateStandardInputBody = {
@@ -21940,6 +22019,180 @@ export const getComponentSimulation = async (name: string, options?: Parameters<
 
 
 
+export type endComponentSimulationMeetingResponse204 = {
+  data: void
+  status: 204
+}
+
+export type endComponentSimulationMeetingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type endComponentSimulationMeetingResponseSuccess = (endComponentSimulationMeetingResponse204) & {
+  headers: Headers;
+};
+export type endComponentSimulationMeetingResponseError = (endComponentSimulationMeetingResponseDefault) & {
+  headers: Headers;
+};
+
+export type endComponentSimulationMeetingResponse = (endComponentSimulationMeetingResponseSuccess | endComponentSimulationMeetingResponseError)
+
+export const getEndComponentSimulationMeetingUrl = (name: string,) => {
+
+
+
+
+  return `/components/${name}/simulation/meeting`
+}
+
+/**
+ * Ends the meeting running now in the simulated room the component is in, one a person started or one of the lab's own calendar: everyone leaves, and every simulated component goes idle as it does after any meeting. The meeting stays on the lab calendar as one that ended now. Audited. No meeting running is a 409. Gated by simulation:update, which must reach every simulated component in the room, since they all act the meeting out: a component outside the caller's component:read is a non-disclosing 404, and a room with one they may not change is a 403. A component in no simulated room that holds meetings is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.
+ * @summary End the meeting in a simulated component's room
+ */
+export const endComponentSimulationMeeting = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<endComponentSimulationMeetingResponse> => {
+
+  return ogFetch<endComponentSimulationMeetingResponse>(getEndComponentSimulationMeetingUrl(name),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type getComponentSimulationMeetingResponse200 = {
+  data: SimMeetingOutputBody
+  status: 200
+}
+
+export type getComponentSimulationMeetingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getComponentSimulationMeetingResponseSuccess = (getComponentSimulationMeetingResponse200) & {
+  headers: Headers;
+};
+export type getComponentSimulationMeetingResponseError = (getComponentSimulationMeetingResponseDefault) & {
+  headers: Headers;
+};
+
+export type getComponentSimulationMeetingResponse = (getComponentSimulationMeetingResponseSuccess | getComponentSimulationMeetingResponseError)
+
+export const getGetComponentSimulationMeetingUrl = (name: string,) => {
+
+
+
+
+  return `/components/${name}/simulation/meeting`
+}
+
+/**
+ * The meeting running now in the simulated room the component is in, whether the lab's own calendar holds it or a person started it (by_hand). room is false for a component in no room that holds meetings, and on a server that is not a lab. Gated by simulation:read, which must reach the component: one outside the caller's component:read is a non-disclosing 404, and one it can open without simulation:read covering it is a 403.
+ * @summary Get the meeting in a simulated component's room
+ */
+export const getComponentSimulationMeeting = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getComponentSimulationMeetingResponse> => {
+
+  return ogFetch<getComponentSimulationMeetingResponse>(getGetComponentSimulationMeetingUrl(name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type updateComponentSimulationMeetingResponse200 = {
+  data: SimMeetingOutputBody
+  status: 200
+}
+
+export type updateComponentSimulationMeetingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type updateComponentSimulationMeetingResponseSuccess = (updateComponentSimulationMeetingResponse200) & {
+  headers: Headers;
+};
+export type updateComponentSimulationMeetingResponseError = (updateComponentSimulationMeetingResponseDefault) & {
+  headers: Headers;
+};
+
+export type updateComponentSimulationMeetingResponse = (updateComponentSimulationMeetingResponseSuccess | updateComponentSimulationMeetingResponseError)
+
+export const getUpdateComponentSimulationMeetingUrl = (name: string,) => {
+
+
+
+
+  return `/components/${name}/simulation/meeting`
+}
+
+/**
+ * Sets how many people are in the meeting a person started in the simulated room the component is in, while it runs. Audited. No such meeting is a 409, a meeting of the lab's own calendar included: end that one and start another. Gated by simulation:update, which must reach every simulated component in the room, since they all act the meeting out: a component outside the caller's component:read is a non-disclosing 404, and a room with one they may not change is a 403. A component in no simulated room that holds meetings is a 409.
+ * @summary Set how many people are in a simulated room's meeting
+ */
+export const updateComponentSimulationMeeting = async (name: string,
+    updateSimMeetingInputBody: NonReadonly<UpdateSimMeetingInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<updateComponentSimulationMeetingResponse> => {
+
+  return ogFetch<updateComponentSimulationMeetingResponse>(getUpdateComponentSimulationMeetingUrl(name),
+  {
+    ...options,
+    ...jsonRequestOptions('PATCH', updateSimMeetingInputBody, options?.headers)
+  }
+);}
+
+
+
+export type startComponentSimulationMeetingResponse201 = {
+  data: SimMeetingOutputBody
+  status: 201
+}
+
+export type startComponentSimulationMeetingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type startComponentSimulationMeetingResponseSuccess = (startComponentSimulationMeetingResponse201) & {
+  headers: Headers;
+};
+export type startComponentSimulationMeetingResponseError = (startComponentSimulationMeetingResponseDefault) & {
+  headers: Headers;
+};
+
+export type startComponentSimulationMeetingResponse = (startComponentSimulationMeetingResponseSuccess | startComponentSimulationMeetingResponseError)
+
+export const getStartComponentSimulationMeetingUrl = (name: string,) => {
+
+
+
+
+  return `/components/${name}/simulation/meeting`
+}
+
+/**
+ * Starts a meeting now in the simulated room the component is in: people come in, and every simulated component in the room, the meeting platform and, for a booked one, the booking service act it out from their simulator's next pull. It ends by itself after minutes, or when it is ended. Meetings the lab's calendar would begin while it runs are not held. Audited. A meeting with people in it already running is a 409 that says so: end it first. Gated by simulation:update, which must reach every simulated component in the room, since they all act the meeting out: a component outside the caller's component:read is a non-disclosing 404, and a room with one they may not change is a 403. A component in no simulated room that holds meetings is a 409.
+ * @summary Start a meeting in a simulated component's room
+ */
+export const startComponentSimulationMeeting = async (name: string,
+    startSimMeetingInputBody: NonReadonly<StartSimMeetingInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<startComponentSimulationMeetingResponse> => {
+
+  return ogFetch<startComponentSimulationMeetingResponse>(getStartComponentSimulationMeetingUrl(name),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', startSimMeetingInputBody, options?.headers)
+  }
+);}
+
+
+
 export type fireComponentSimulationResponse200 = {
   data: SimOperationResult
   status: 200
@@ -25053,7 +25306,7 @@ export const getGetLabCalendarUrl = (params: GetLabCalendarParams,) => {
 }
 
 /**
- * The lab calendar (#2757) for a window: the meetings and scripted problems every simulated room acts out, the ground truth to lay beside what Omniglass detected. Derived from the lab's scenario and seed (the same calendar the simulator computes), never stored or learned from collected data. Lab only: a server that is not a lab answers 404. Gated by simulation:read; entries are limited to rooms whose system is in the caller's system read scope. The window is at most 31 days; a wider one is a 422. site, building, room and system narrow it further.
+ * The lab calendar (#2757) for a window: the meetings and scripted problems every simulated room acts out, the ground truth to lay beside what Omniglass detected. Derived from the lab's scenario and seed (the same calendar the simulator computes), with the meetings people started by hand laid over it, never learned from collected data. Lab only: a server that is not a lab answers 404. Gated by simulation:read; entries are limited to rooms whose system is in the caller's system read scope. The window is at most 31 days; a wider one is a 422. site, building, room and system narrow it further.
  * @summary What the lab's simulator intends in a window
  */
 export const getLabCalendar = async (params: GetLabCalendarParams, options?: Parameters<typeof ogFetch>[1]): Promise<getLabCalendarResponse> => {

@@ -2,12 +2,12 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/wholenumber"
 )
 
 // The audit read surface: GET /audit-log lists recent audit-trail events, each
@@ -67,8 +67,8 @@ func auditImage(raw []byte) any {
 	if len(raw) == 0 {
 		return nil
 	}
-	var v any
-	if err := json.Unmarshal(raw, &v); err != nil {
+	v, err := wholenumber.Decode(raw)
+	if err != nil {
 		// A malformed image should never happen (the write marshaled it); fall
 		// back to the raw text rather than dropping the evidence.
 		return string(raw)

@@ -36,7 +36,7 @@ screenshots:
         selector: "[data-testid=component-detail] [role=tab]:text-is('Relationships')"
       - action: wait
         selector: "[data-testid^='to-']"
-    alt: "A power conditioner's Relationships tab: one list with seven components it powers, each with its location, the outlet that feeds it (powers, from outlet 1), the connection and its status."
+    alt: "A power conditioner's Relationships tab: one list with seven components it powers, each with a plug icon, an arrow out, the outlet number and its status."
     # The docs lab collects nothing, so the conditioner has no alarm age,
     # and nothing on the page moves with the clock.
   - id: fleet-configure

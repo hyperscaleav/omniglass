@@ -97,6 +97,8 @@ type options struct {
 	guestBurst, guestSessions int
 	// labCalendar is what GET /lab/calendar reads (#2770); nil is an empty one.
 	labCalendar LabCalendarSource
+	// labClockOffset is how far ahead of real time the simulated world runs.
+	labClockOffset time.Duration
 	// reportEvery is the server's own collection report window (#1369),
 	// overriding the platform's: a test's. Zero reads the platform's.
 	reportEvery time.Duration
@@ -311,7 +313,7 @@ func NewHandler(gw storage.Gateway, opts ...Option) http.Handler {
 // surface and the generated spec can never drift.
 func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o options) {
 	// Ahead of every registration, so each route with a JSON body takes it.
-	api.OpenAPI().OnAddOperation = append(api.OpenAPI().OnAddOperation, refuseZeroBytes(api))
+	api.OpenAPI().OnAddOperation = append(api.OpenAPI().OnAddOperation, refuseZeroBytes(api), refuseLargeNumbers(api))
 
 	a := &authenticator{gw: gw, api: api, secureCookies: o.secureCookies, lab: o.lab, presentation: o.presentation, perms: map[string]struct{}{}, sso: o.ssoDialer, guest: newGuestLimits(o.guestRate, o.guestBurst, o.guestSessions)}
 	if a.sso == nil {
@@ -539,6 +541,7 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	registerSimSystemRoutes(api, a, gw, o.simHub, adm)
 	registerImpairmentRoutes(api, a, gw)
 	registerLabCalendarRoutes(api, a, gw, o.labCalendar)
+	registerSimMeetingRoutes(api, a, gw, o.labCalendar, o.labClockOffset)
 	registerEventTypeRoutes(api, a, gw)
 	registerSeverityLevelRoutes(api, a, gw)
 	registerScheduleRoutes(api, a, gw)

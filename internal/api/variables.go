@@ -11,6 +11,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/wholenumber"
 )
 
 // variableBody is the wire shape of a stored variable. Value is the polymorphic
@@ -39,8 +40,7 @@ func toVariableBody(v *storage.Variable) variableBody {
 // wire body carries. A malformed value decodes to null rather than failing the
 // whole response (the stored value is always valid by the write gate).
 func decodeVariableValue(raw json.RawMessage) any {
-	var v any
-	_ = json.Unmarshal(raw, &v)
+	v, _ := wholenumber.Decode(raw)
 	return v
 }
 

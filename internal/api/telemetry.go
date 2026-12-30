@@ -18,6 +18,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/key"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/transport"
+	"github.com/hyperscaleav/omniglass/internal/wholenumber"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -61,11 +62,25 @@ type pushMetric struct {
 	TS        time.Time `json:"ts,omitempty" doc:"When this was observed; defaults to the batch timestamp, then to ingest time"`
 }
 
+// sentValue is a value a component reports, with a large whole number kept as
+// sent. A push is a machine's own post, so it is never refused for one (#4420):
+// that would lose every other reading in the batch. Reading its own JSON is what
+// takes it out of refuseLargeNumbers. Every other number is read as into an any.
+type sentValue struct{ v any }
+
+func (s *sentValue) UnmarshalJSON(b []byte) (err error) {
+	s.v, err = wholenumber.DecodeWhole(b)
+	return err
+}
+
+// Schema keeps the wire schema that of an any value.
+func (sentValue) Schema(huma.Registry) *huma.Schema { return &huma.Schema{} }
+
 type pushProperty struct {
 	Namespace string    `json:"namespace,omitempty" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The catalog namespace the name is read in: builtin for the platform's type, local for the operator's, or another the operator named. Omit to walk the search path, the operator's type first, then the platform's. Set, the name is read in that namespace only, reaching a builtin type the operator's type of the same name shadows; a namespace holding no such type rejects the item"`
 	Name      string    `json:"name" minLength:"1" doc:"A registered property_type name"`
 	Instance  string    `json:"instance,omitempty" doc:"Which value of the key on the owner this is (a port, an outlet, a channel); omit for the owner's own value. The observer is the batch's source, not the instance. An instance naming a transport is read as that endpoint's, so one naming no endpoint on the owner refuses the batch with a 422"`
-	Value     any       `json:"value" doc:"The observed value, shaped by the type's data_type and validated against its validation schema"`
+	Value     sentValue `json:"value" doc:"The observed value, shaped by the type's data_type and validated against its validation schema"`
 	TS        time.Time `json:"ts,omitempty" doc:"When this was observed; defaults to the batch timestamp, then to ingest time"`
 }
 
@@ -74,7 +89,7 @@ type pushEvent struct {
 	Name      string    `json:"name" minLength:"1" doc:"A registered event_type name"`
 	Instance  string    `json:"instance,omitempty" doc:"Which value of the key on the owner this is (a port, an outlet, a channel); omit for the owner's own value. The observer is the batch's source, not the instance. An instance naming a transport is read as that endpoint's, so one naming no endpoint on the owner refuses the batch with a 422"`
 	Message   string    `json:"message,omitempty" doc:"The occurrence's human-readable line"`
-	Payload   any       `json:"payload,omitempty" doc:"The occurrence's structured payload, validated against the event_type's payload schema"`
+	Payload   sentValue `json:"payload,omitempty" doc:"The occurrence's structured payload, validated against the event_type's payload schema"`
 	TS        time.Time `json:"ts,omitempty" doc:"When this occurred; defaults to the batch timestamp, then to ingest time"`
 }
 
@@ -436,13 +451,13 @@ func (t pushItems) add(identity *ogv1.Identity, metrics []pushMetric, properties
 			t.reject(identity, inNamespace(rej, p.Namespace))
 			continue
 		}
-		if p.Value == nil {
+		if p.Value.v == nil {
 			t.reject(identity, pushRejection{
 				Namespace: p.Namespace, Name: p.Name, Reason: "no value",
 			})
 			continue
 		}
-		raw, err := json.Marshal(p.Value)
+		raw, err := json.Marshal(p.Value.v)
 		if err != nil {
 			return refuseItem(identity, "property \""+p.Name+"\": value is not encodable")
 		}
@@ -472,15 +487,15 @@ func (t pushItems) add(identity *ogv1.Identity, metrics []pushMetric, properties
 			t.reject(identity, inNamespace(rej, e.Namespace))
 			continue
 		}
-		if e.Message == "" && e.Payload == nil {
+		if e.Message == "" && e.Payload.v == nil {
 			t.reject(identity, pushRejection{
 				Namespace: e.Namespace, Name: e.Name, Reason: "no content: set message or payload",
 			})
 			continue
 		}
 		var payload []byte
-		if e.Payload != nil {
-			raw, err := json.Marshal(e.Payload)
+		if e.Payload.v != nil {
+			raw, err := json.Marshal(e.Payload.v)
 			if err != nil {
 				return refuseItem(identity, "event \""+e.Name+"\": payload is not encodable")
 			}

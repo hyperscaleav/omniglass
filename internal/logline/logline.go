@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/hyperscaleav/omniglass/internal/wholenumber"
 )
 
 // levels is the canonical set, most severe first: the index is the RFC 5424
@@ -208,8 +210,8 @@ func CleanAttributes(attrs []byte) []byte {
 	if len(attrs) == 0 || !strings.Contains(string(attrs), `\u0000`) && !strings.ContainsRune(string(attrs), 0) {
 		return attrs
 	}
-	var v any
-	if err := json.Unmarshal(attrs, &v); err != nil {
+	v, err := wholenumber.DecodeWhole(attrs)
+	if err != nil {
 		return attrs
 	}
 	out, err := json.Marshal(cleanValue(v))
