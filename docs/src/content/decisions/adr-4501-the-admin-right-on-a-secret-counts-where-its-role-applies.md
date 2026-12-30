@@ -8,8 +8,7 @@ refs: [4501]
 
 - **Date:** 2026-12-30 | **Status:** Accepted | **Pages:** [identity and access](/concepts/access/identity-access/#grants-role-times-scope), [variables](/concepts/values/variables/#secret-an-encrypted-cascaded-value), [collection](/concepts/collection/), [secrets](/admin-guide/values/secrets/)
 - **Context:** a secret can be marked admin-sensitive
-  ([ADR-0025](/developer/architecture/decisions/adr-0025/)), and a role is held at a place. This says how the two
-  meet for a person with different roles in different places.
+  ([ADR-0025](/developer/architecture/decisions/adr-0025/)), and a role is held at a place. This says how the two meet.
 - **Decision:** the admin right on a secret counts where the role that gives it applies.
   1. **It is a set of places, not a yes or no.** The API works out where each action is held at the admin tier, the
      same way it does for the action itself, and hands both to the Storage Gateway.
