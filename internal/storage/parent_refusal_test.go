@@ -71,6 +71,7 @@ func checkParentRefusals(t *testing.T, op string, cases []parentCase, run func(n
 func TestAComponentParentOutsideReadIsNotDisclosed(t *testing.T) {
 	t.Parallel()
 	gw, ctx := seededGateway(t)
+	ctx = withRights(ctx, scope.Rights{}) // what a move gives its caller is not judged here
 
 	rack := mustCreateComponent(t, gw, storage.ComponentSpec{Name: "rack"}, all)
 	rackWest := mustCreateComponent(t, gw, storage.ComponentSpec{Name: "rack-west"}, all)
@@ -99,6 +100,7 @@ func TestAComponentParentOutsideReadIsNotDisclosed(t *testing.T) {
 func TestASystemParentOutsideReadIsNotDisclosed(t *testing.T) {
 	t.Parallel()
 	gw, ctx := seededGateway(t)
+	ctx = withRights(ctx, scope.Rights{}) // what a move gives its caller is not judged here
 
 	mk := func(spec storage.SystemSpec) *storage.System {
 		t.Helper()
