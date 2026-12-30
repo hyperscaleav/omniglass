@@ -4,7 +4,7 @@ import { query, useLocation } from "@solidjs/router";
 import Systems from "./Systems";
 import { withTopBar } from "../lib/testheader";
 import { type FleetView } from "../lib/fleet";
-import { type FleetHealth } from "../lib/health";
+import { systemHealthKeys, type FleetHealth } from "../lib/health";
 import { type Me } from "../lib/auth";
 import { SYSTEM_PAGE_READS } from "../lib/system_page_reads.gen";
 import { uuidFor } from "../lib/testids";
@@ -235,6 +235,18 @@ const openAlarm = async (box: HTMLElement, message: string) => {
 };
 
 describe("the system zoom", () => {
+  it("says once that the server is down, and keeps the page (#4398)", async () => {
+    const { server } = await mount();
+    const down = () => reply({ title: "Internal Server Error", status: 500, detail: "the database is down" }, 500);
+    server.set("/views/fleet", down);
+    server.set("/systems/{name}/health", down);
+    await revalidated();
+    await Promise.all(systemHealthKeys(SYS).map((k) => revalidated(k)));
+    await server.settle();
+    expect(screen.getAllByText(/the database is down/)).toHaveLength(1);
+    expect(screen.getByTestId("system-detail")).toBeTruthy();
+  });
+
   // #790 reshaped the body to components-first; the behaviors the retired
   // one-card-per-slot tests pinned live on in the group and card forms below.
   it("arithmetic renders only where a slot earned a group; the 1:1 case carries none", async () => {
@@ -1329,4 +1341,21 @@ describe("a one-system location's smaller locations", () => {
     expect(screen.queryByTestId("beneath")).toBeNull();
     expect(screen.queryByText("Spare Display")).toBeNull();
   });
+});
+
+// #4398: a failed read of the system's own live data is said, with a Retry.
+describe("the system page when its health or slots could not be read", () => {
+  for (const [what, path] of [["health", "/systems/{name}/health"], ["slots", "/systems/{name}/slots"]] as const) {
+    it(`says ${what} did not load, and Retry reads it again`, async () => {
+      const down = () => reply({ status: 502, title: "Bad Gateway", detail: "upstream down" }, 502);
+      const { server } = await mount(undefined, undefined, undefined, undefined, undefined, undefined, { [path]: down });
+      expect(screen.getByRole("alert").textContent).toContain(`Could not load this system's ${what}: upstream down`);
+      expect(screen.queryByTestId("detail-pending")).toBeNull();
+      server.set(path, world()[path]);
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await server.settle();
+      expect(await screen.findByTestId("overview-tab")).toBeTruthy();
+      expect(screen.queryByText(/Could not load this system/)).toBeNull();
+    });
+  }
 });

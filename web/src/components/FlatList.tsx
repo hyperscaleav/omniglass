@@ -7,6 +7,7 @@ import { type BladeController, type BladeDef, BladesContext, createBladeControll
 import { ChevronRight, Plus } from "./icons";
 import FlatTable, { type FlatColumn, type SortState } from "./FlatTable";
 import Button from "./Button";
+import { unread } from "../lib/unread";
 import { useDrawerAddress } from "../lib/drawer_address";
 import { whenGone } from "../lib/leave_guard";
 import { resolveFilterKeys, type Chip, type FilterKeys } from "../lib/predicate";
@@ -125,6 +126,9 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
   // opening pushes it, closing clears it, Back closes it, and a loaded address
   // opens the same drawer. Without a rowId (the audit log) the drawer is local.
   const blades = cfg.blades?.controller ?? createBladeController();
+  // Nothing to show because the read failed: the banner says why, and nothing
+  // here says there are none (#4398).
+  const failed = () => unread(cfg.error?.(), cfg.rows().length);
   const openName = (r: T) => cfg.rowLabel?.(r) ?? (cfg.rowId ? `${cfg.entity.name} ${cfg.rowId(r)}` : cfg.entity.name);
   const rowOf = (id: string) =>
     cfg.rowId ? (cfg.rowFind ? cfg.rowFind(cfg.rows(), id) : cfg.rows().find((r) => cfg.rowId!(r) === id || cfg.rowAlt?.(r) === id)) : undefined;
@@ -142,7 +146,7 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
   );
   const exists = (id: string): boolean | undefined => {
     if (rowOf(id) || handed()?.id === id) return true;
-    return cfg.loading?.() ? undefined : false;
+    return cfg.loading?.() || failed() ? undefined : false;
   };
   const addressed = !!cfg.rowId && (!!cfg.detail || !!cfg.blades);
   const addr = useDrawerAddress({
@@ -269,6 +273,7 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
                       : undefined
                   }
                   fallback={
+                    <Show when={!failed()}>
                     <Show
                       when={cfg.loading?.() && cfg.loadingRows}
                       fallback={
@@ -296,12 +301,13 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
                         )}
                       </For>
                     </Show>
+                    </Show>
                   }
                 />}>
                   {cfg.body!({ rows: shown, open: openRow, sort, onSort: toggleSort })}
                 </Show>
               </div>
-              <Show when={cfg.footer}>
+              <Show when={cfg.footer && !failed()}>
                 <div class="flex items-center justify-between border-t border-base-300 px-3 py-2.5 text-xs text-faint">
                   {cfg.footer!({ shown: shown().length, total: cfg.rows().length, filtering: filtering(), rows: shown() })}
                 </div>

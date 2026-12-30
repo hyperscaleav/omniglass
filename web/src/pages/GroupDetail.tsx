@@ -25,6 +25,7 @@ import { firstParam } from "../lib/drawer_address";
 import { type ScopeKind, usersQuery, rolesQuery, userName, kindLabel } from "../lib/users";
 import { useMe, can } from "../lib/auth";
 import { describeError } from "../lib/format";
+import LoadFailed from "../components/LoadFailed";
 import { confirmDelete } from "../lib/confirm";
 import type { Step } from "../lib/leave_guard";
 
@@ -238,7 +239,10 @@ export function GroupDetail(props: { id: string }) {
 
       <div class="grid grid-cols-2 gap-3">
         <KVStacked bind="name" value={<span class="font-data">{group.data?.name}</span>} />
-        <KVStacked label="Members" value={<span class="tnum text-sm">{memberItems().length}</span>} />
+        {/* No count of members not read; the list below says where they are. */}
+        <Show when={members.data}>
+          <KVStacked label="Members" value={<span class="tnum text-sm">{memberItems().length}</span>} />
+        </Show>
       </div>
 
       <Show
@@ -265,6 +269,8 @@ export function GroupDetail(props: { id: string }) {
         label="Members"
         items={memberItems()}
         empty="No members yet."
+        failed={members.data ? undefined : members.error}
+        loading={members.isPending}
         onOpen={!editing() && canDrillMembers() ? (item) => blades.push({ kind: "user", id: item.id }) : undefined}
         onRemove={editing() ? (item) => removeMember(item.id) : undefined}
         add={editing() ? { placeholder: "Add a member...", options: addable().map((p) => ({ id: p.id, label: userName(p) })), onAdd: addMember, canAdd: true } : undefined}
@@ -275,6 +281,8 @@ export function GroupDetail(props: { id: string }) {
           label="Identity provider groups"
           items={mappingItems()}
           empty="No identity provider group maps here."
+          failed={mappings.data ? undefined : mappings.error}
+          loading={mappings.isPending}
           onRemove={editing() ? (item) => removeMapping(item) : undefined}
           add={editing() ? { placeholder: "A groups claim value, e.g. av-support", onAdd: addMapping, canAdd: true } : undefined}
         />
@@ -322,7 +330,12 @@ function GroupGrantEditor(props: { id: string; editing: boolean; canGrant: boole
     }
   }
 
+  const unreadGrants = () => !!grants.error && !grants.data;
   return (
+    <>
+    <Show when={unreadGrants()}>
+      <LoadFailed what="grants" error={grants.error} retrying={grants.isFetching} onRetry={() => grants.refetch()} />
+    </Show>
     <GrantBuilder
       userId={props.id}
       current={current()}
@@ -334,9 +347,11 @@ function GroupGrantEditor(props: { id: string; editing: boolean; canGrant: boole
       onSave={onSave}
       read={async () => asGrants(await listGroupGrants(props.id))}
       reread={() => revalidated(groupGrantsQuery.keyFor(props.id))}
-      emptyText="No grants yet. Members of this group inherit nothing from it."
+      // Unread is not none: this is a statement about access (#4398).
+      emptyText={grants.isPending ? "Loading…" : unreadGrants() ? "" : "No grants yet. Members of this group inherit nothing from it."}
       bind={props.onBind}
     />
+    </>
   );
 }
 

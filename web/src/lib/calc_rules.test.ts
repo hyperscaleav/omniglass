@@ -26,6 +26,7 @@ import {
   calcDrawerKind,
 } from "./calc_rules";
 import { uuidFor } from "./testids";
+import { marked } from "../testing/server";
 
 const rule: CalcRule = {
   id: "11111111-1111-7111-8111-111111111111", name: "room-mean", owner_kind: "system",
@@ -226,7 +227,7 @@ describe("calc rule tiers", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const req = input as Request;
       urls.push(`${req.method} ${new URL(req.url).pathname.replace("/api/v1", "")}`);
-      return new Response(req.method === "DELETE" ? null : JSON.stringify({ ...rule, owners: [], total: 0, pending_depth: 0 }), { status: req.method === "DELETE" ? 204 : 200, headers: { "Content-Type": "application/json" } });
+      return new Response(req.method === "DELETE" ? null : JSON.stringify(marked({ ...rule, owners: [], total: 0, pending_depth: 0 })), { status: req.method === "DELETE" ? 204 : 200, headers: { "Content-Type": "application/json" } });
     });
     return urls;
   }
@@ -235,7 +236,7 @@ describe("calc rule tiers", () => {
       const path = new URL((input as Request).url).pathname;
       const { owner_kind: _drop, ...wire } = rule;
       const rows = path.endsWith("/system-calc-rules") ? [{ ...wire, name: "sys-r" }] : [{ ...wire, name: "comp-r" }];
-      return new Response(JSON.stringify({ calc_rules: rows }), { status: 200, headers: { "Content-Type": "application/json" } });
+      return new Response(JSON.stringify(marked({ calc_rules: rows })), { status: 200, headers: { "Content-Type": "application/json" } });
     });
     const got = await listCalcRules();
     expect(got.map((r) => `${r.name}:${r.owner_kind}`)).toEqual(["comp-r:component", "sys-r:system"]);

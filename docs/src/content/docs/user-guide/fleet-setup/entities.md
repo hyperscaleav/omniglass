@@ -239,8 +239,10 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
 
   **If the server does not answer**, the form says it could not be reached. Your save may or may not
   have worked (the request can arrive and the reply get lost), so check the list before you try again.
-  The same is true when a proxy in front of the server answers with its own page, an error page or a sign-in page. A delete or a
-  test send that gets no answer says it may or may not have been removed or sent.
+  The same is true when a proxy in front of the server answers with its own page, an error page, a sign-in page or
+  data of its own. A delete or a test send that gets no answer says it may or may not have been removed or sent.
+  A list that could not load says so. It does not say that you have none, and it shows no count.
+  A list that had loaded keeps its rows.
 
   The locked **label** is the real label, rendered by the same rule engine that will stamp it,
   against the classification and placement you have just chosen, and against that same number. The

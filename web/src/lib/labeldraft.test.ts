@@ -7,6 +7,7 @@ import {
   renderLocationLabel,
   renderSystemLabel,
 } from "./labeldraft";
+import { marked } from "../testing/server";
 
 // The draft data layer (#699, #702). fetch is the seam, so these assert the
 // request SHAPE, which is the half that has to match the create body posted a
@@ -16,7 +17,7 @@ import {
 // The second half is the two refusals a form ACTS on, told apart by the field
 // each is located on rather than by matching server copy.
 function jsonResponse(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  return new Response(JSON.stringify(status < 300 ? marked(body) : body), { status, headers: { "Content-Type": "application/json" } });
 }
 
 describe("the draft label data layer", () => {
@@ -27,7 +28,7 @@ describe("the draft label data layer", () => {
       jsonResponse({ label: "Microphone n", rule: "{{.TypeName}} {{.Ordinal}}" }),
     );
     const got = await renderComponentLabel({ product: "shure-mxa920", location: "room-204b" });
-    expect(got).toEqual({ label: "Microphone n", rule: "{{.TypeName}} {{.Ordinal}}" });
+    expect(got).toEqual(marked({ label: "Microphone n", rule: "{{.TypeName}} {{.Ordinal}}" }));
     const req = fetchMock.mock.calls[0][0] as Request;
     expect(req.method).toBe("POST");
     expect(req.url).toContain("/components:renderLabel");
@@ -64,7 +65,7 @@ describe("the draft label data layer", () => {
     // of #657), which is why the empty answer needs a test of its own rather
     // than being the case every form happened to hit.
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({ label: "", rule: "" }));
-    expect(await renderLocationLabel({ location_type: "room", name: "boardroom" })).toEqual({ label: "", rule: "" });
+    expect(await renderLocationLabel({ location_type: "room", name: "boardroom" })).toEqual(marked({ label: "", rule: "" }));
   });
 
   it("throws the API's refusal rather than swallowing it", async () => {
@@ -80,12 +81,12 @@ describe("the draft label data layer", () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       jsonResponse({ name: "mic-3", ordinal: 3, label: "Microphone 3", rule: "{{.TypeName}} {{.Ordinal}}" }),
     );
-    expect(await renderComponentLabel({ product: "shure-mxa920", location: "room-204b" })).toEqual({
+    expect(await renderComponentLabel({ product: "shure-mxa920", location: "room-204b" })).toEqual(marked({
       name: "mic-3",
       ordinal: 3,
       label: "Microphone 3",
       rule: "{{.TypeName}} {{.Ordinal}}",
-    });
+    }));
   });
 
   it("sends the parent, which is half the bucket the ordinal is read from", async () => {

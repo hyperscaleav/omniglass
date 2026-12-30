@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { fireEvent, render, screen } from "../testing/render";
 import Login from "./Login";
+import { marked } from "../testing/server";
 
 // The sign-in page offers single sign-on (#2362) when /auth/status names a
 // provider, and shows the fixed message for the code a refused sign-in came
@@ -14,7 +15,7 @@ afterEach(() => {
 function mount(status: Record<string, unknown>, path = "/login") {
   window.history.pushState({}, "", path);
   vi.stubGlobal("fetch", vi.fn((req: Request) =>
-    Promise.resolve(new URL(req.url).pathname.endsWith("/auth/status") ? Response.json(status) : new Response("{}", { status: 404 })),
+    Promise.resolve(new URL(req.url).pathname.endsWith("/auth/status") ? Response.json(marked(status)) : new Response("{}", { status: 404 })),
   ));
   return render(() => <Login />);
 }
@@ -25,7 +26,7 @@ describe("Login", () => {
     window.history.pushState({}, "", "/login");
     vi.stubGlobal("fetch", vi.fn((req: Request) =>
       new URL(req.url).pathname.endsWith("/auth/status")
-        ? Promise.resolve(Response.json({ bootstrapped: true, lab: false, sso_providers: [] }))
+        ? Promise.resolve(Response.json(marked({ bootstrapped: true, lab: false, sso_providers: [] })))
         : Promise.reject(new TypeError("Failed to fetch")),
     ));
     render(() => <Login />);
@@ -66,9 +67,9 @@ describe("Login", () => {
     vi.stubGlobal("fetch", vi.fn((req: Request) => {
       const path = new URL(req.url).pathname;
       calls.push(`${req.method} ${path}`);
-      if (path.endsWith("/auth/status")) return Promise.resolve(Response.json({ bootstrapped: true, lab: false, sso_providers: [], guest_enabled: true }));
-      if (path.endsWith("/auth/guest")) return Promise.resolve(Response.json({ token: "t", expires_at: "2099-01-01T00:00:00Z" }));
-      if (path.endsWith("/auth/me")) return Promise.resolve(Response.json({ user: { id: "u", kind: "person" }, person: { username: "guest" }, permissions: ["*:read"], grants: [] }));
+      if (path.endsWith("/auth/status")) return Promise.resolve(Response.json(marked({ bootstrapped: true, lab: false, sso_providers: [], guest_enabled: true })));
+      if (path.endsWith("/auth/guest")) return Promise.resolve(Response.json(marked({ token: "t", expires_at: "2099-01-01T00:00:00Z" })));
+      if (path.endsWith("/auth/me")) return Promise.resolve(Response.json(marked({ user: { id: "u", kind: "person" }, person: { username: "guest" }, permissions: ["*:read"], grants: [] })));
       return Promise.resolve(new Response("{}", { status: 404 }));
     }));
     render(() => <Login />);
@@ -87,9 +88,9 @@ describe("Login", () => {
     vi.stubGlobal("fetch", vi.fn((req: Request) => {
       const path = new URL(req.url).pathname;
       calls.push(`${req.method} ${path}`);
-      if (path.endsWith("/auth/status")) return Promise.resolve(Response.json({ bootstrapped: true, lab: false, sso_providers: [], guest_enabled: true }));
+      if (path.endsWith("/auth/status")) return Promise.resolve(Response.json(marked({ bootstrapped: true, lab: false, sso_providers: [], guest_enabled: true })));
       if (path.endsWith("/auth/login")) return Promise.resolve(new Response(null, { status: 204 }));
-      if (path.endsWith("/auth/me")) return Promise.resolve(Response.json({ user: { id: "u", kind: "person" }, person: { username: "dev" }, permissions: [">"], grants: [] }));
+      if (path.endsWith("/auth/me")) return Promise.resolve(Response.json(marked({ user: { id: "u", kind: "person" }, person: { username: "dev" }, permissions: [">"], grants: [] })));
       return Promise.resolve(new Response("{}", { status: 404 }));
     }));
     render(() => <Login />);

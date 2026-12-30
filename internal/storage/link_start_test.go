@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/storage"
-	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
 // When a link starts (#3889). An approved link counts from when the match first
@@ -17,6 +16,8 @@ import (
 type startRig struct {
 	*matchRig
 	day0 time.Time
+	// stopped is where the database's clock stands.
+	stopped time.Time
 }
 
 func newStartRig(t *testing.T) *startRig {
@@ -32,7 +33,7 @@ func newStartRig(t *testing.T) *startRig {
 // day stops the database's clock n days into the test.
 func (r *startRig) day(n int) {
 	r.t.Helper()
-	storagetest.StopClock(r.t, r.dsn, r.day0.Add(time.Duration(n)*24*time.Hour))
+	r.clock(r.day0.Add(time.Duration(n) * 24 * time.Hour))
 }
 
 // span is a record's link to a component: when it starts and ends, zero while

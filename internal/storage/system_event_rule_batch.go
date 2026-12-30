@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"slices"
 	"sort"
 	"time"
@@ -38,6 +37,7 @@ type systemBatch struct {
 	values    map[string]map[string]map[string]string  // component -> key -> instance -> value
 	own       map[string]map[string]string             // system -> key -> its own value the rules read
 	vars      map[string]map[string]float64            // system -> number variables the rules read
+	lost      removedValues                            // the values of those that were removed
 	managers  *managerSink                             // the managing component behind each value read (#3633)
 }
 
@@ -219,13 +219,13 @@ func systemsBindingsReaching(ctx context.Context, tx pgx.Tx, systems []string) (
 // by alarm identity.
 func heldOnSystems(ctx context.Context, tx pgx.Tx, systems []string) (map[string]map[string]heldFill, error) {
 	rows, err := tx.Query(ctx, `
-		select f.system_id::text, f.rule_id::text, f.identity, coalesce(a.id::text, ''), true, `+heldSlotsSQL+`, f.upstream_component_ids::text[]
+		select f.system_id::text, f.rule_id::text, f.identity, coalesce(a.id::text, ''), true, `+heldSlotsSQL+`, f.upstream_component_ids::text[], greatest(f.since, f.kept_at)
 		from system_event_rule_firing f
 		left join alarm a on a.system_id = f.system_id and a.cleared_at is null
 			and a.dedup_key = 'standard-rule:' || f.rule_id::text || ':' || f.identity
 		where f.system_id = any($1::uuid[])
 		union all
-		select a.system_id::text, a.system_event_rule_id::text, substr(a.dedup_key, length('standard-rule:' || a.system_event_rule_id::text || ':') + 1), a.id::text, false, `+heldSlotsSQL+`, '{}'::text[]
+		select a.system_id::text, a.system_event_rule_id::text, substr(a.dedup_key, length('standard-rule:' || a.system_event_rule_id::text || ':') + 1), a.id::text, false, `+heldSlotsSQL+`, '{}'::text[], a.raised_at
 		from alarm a
 		where a.system_id = any($1::uuid[]) and a.cleared_at is null and a.system_event_rule_id is not null
 		  and a.dedup_key like 'standard-rule:%'
@@ -239,7 +239,7 @@ func heldOnSystems(ctx context.Context, tx pgx.Tx, systems []string) (map[string
 	for rows.Next() {
 		var sys string
 		var h heldFill
-		if err := rows.Scan(&sys, &h.ruleID, &h.identity, &h.alarmID, &h.firing, &h.slots, &h.managers); err != nil {
+		if err := rows.Scan(&sys, &h.ruleID, &h.identity, &h.alarmID, &h.firing, &h.slots, &h.managers, &h.stoodAt); err != nil {
 			return nil, err
 		}
 		if out[sys] == nil {
@@ -460,6 +460,17 @@ func (p *PG) readBatchValues(ctx context.Context, tx pgx.Tx, systems []string, e
 			return err
 		}
 	}
+	if b.lost, err = p.removedFrom(ctx, tx, withRules, evaluated, slots); err != nil {
+		return err
+	}
+	has := map[string]map[string]map[string]string{}
+	addValues(has, values)
+	for id, own := range b.own {
+		addValues(has, map[string]map[string]map[string]string{id: ownInstances(own)})
+	}
+	if err := takeBack(ctx, tx, b.lost, has); err != nil {
+		return err
+	}
 	// The number variables the rules read, resolved down each system's
 	// cascade (#3255), one statement for the batch (#3356).
 	names := map[string]bool{}
@@ -539,7 +550,7 @@ func (p *PG) evaluateOneOfBatch(ctx context.Context, tx pgx.Tx, systemID string,
 		vars := b.vars[systemID]
 		for _, r := range evaluated {
 			evaluating[r.ID] = true
-			for _, f := range fillsOf(r.evaluate, slots, b.values, b.own[systemID]) {
+			for _, f := range fillsOf(r.evaluate, slots, b.values, b.own[systemID], b.lost.on(systemID)) {
 				if f.gone {
 					offChoice[r.ID] = f.offChoice
 					continue // a named slot with no member, or not in use: nothing to evaluate
@@ -548,17 +559,8 @@ func (p *PG) evaluateOneOfBatch(ctx context.Context, tx pgx.Tx, systemID string,
 				key := standardRuleDedup(r.ID, identity)
 				seen[key] = true
 				evalRuleCounted(ctx, r.ID)
-				action := rules.Hold
 				f.managers = b.managers.of(f, r.evaluate, systemID)
-				if f.missing == "" {
-					a, _, err := r.evaluate.DecideFill(f.fill, vars)
-					if err != nil {
-						slog.Warn("system event rule could not evaluate a fill", "facility", "rules", "rule", r.Name, "system", systemID, "error", err.Error())
-					} else {
-						action = a
-					}
-				}
-				if err := p.stepStandardRule(ctx, tx, sys, r, f, identity, held[key], action, vars, now); err != nil {
+				if err := p.evaluateFill(ctx, tx, sys, r, f, identity, held[key], vars, now); err != nil {
 					return nil, err
 				}
 			}

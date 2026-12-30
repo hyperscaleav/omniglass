@@ -109,8 +109,8 @@ func seedSimSecrets(ctx context.Context, gw storage.Gateway, actorID string, doc
 // already holds an endpoint of the driver's transport is left alone, so a
 // re-run changes nothing. Runs after seedSimFleet, which gives every simulated
 // component its address. The copies planted below the platform (#168) are not
-// seeded here: an attach refuses a secret name that has more than one copy to
-// choose from (#820), so they land after every endpoint (seedSimSecrets).
+// seeded here: an attach takes the nearest secret of a name, and these
+// endpoints want the platform's (#820), so they land after every endpoint (seedSimSecrets).
 // outpostOf is the outpost a component's endpoint is placed on, by its id.
 func seedSimEndpoints(ctx context.Context, gw storage.Gateway, actorID string, doc Doc, locIDs, compIDs map[string]string, portOffset int, outpostOf func(compID string) *string) error {
 	all := scope.Set{All: true}

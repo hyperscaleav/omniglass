@@ -94,10 +94,9 @@ func faceDemands(p spec.Definition, secretType string, fields map[string]string)
 	return false
 }
 
-// TestPlantedSecretsAreNotReferencedBeneathTheirOwner: an outpost refuses a secret
-// name with more than one copy cascading onto a component (#820, it does not
-// rank them as the effective view does), so a name planted below the platform
-// must be referenced by no endpoint on a component the extra copy covers: the
+// TestPlantedSecretsAreNotReferencedBeneathTheirOwner: an attach takes the
+// nearest secret of a name (#820), and the simulated devices accept the
+// platform's, so a name planted below the platform must be referenced by no endpoint on a component the extra copy covers: the
 // location's whole subtree, or the one component. Every owner a scene secret
 // names must also resolve to a place of the world, and sit over a platform
 // copy to shadow. Read on the training scene at the learner's size.
