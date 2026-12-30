@@ -4,6 +4,7 @@ import type { MetricRow } from "./metric_types";
 import type { Driver } from "./drivers";
 import type { Endpoint } from "./endpoints";
 import { readCommandValue } from "./commands";
+import { TOO_LARGE, isWhole, tooLarge } from "./whole_number";
 import type { ComponentKeyInstances } from "./component_instances";
 import { rowNoun } from "./instance_groups";
 
@@ -171,8 +172,9 @@ export function readControl(c: ControlSpec, typed: string): ControlRead {
     case "number": {
       if (t === "") return c.required ? { error: "Enter the number to set." } : { omitted: true };
       const n = Number(t);
+      if (c.integer && tooLarge(t)) return { error: TOO_LARGE };
       if (!Number.isFinite(n)) return { error: "Enter a number." };
-      if (c.integer && !Number.isInteger(n)) return { error: "Enter a whole number." };
+      if (c.integer && !isWhole(t)) return { error: "Enter a whole number." };
       const range = rangeWords(c);
       if ((c.min !== undefined && n < c.min) || (c.max !== undefined && n > c.max)) return { error: `${t} is outside ${range}.` };
       return { value: n };

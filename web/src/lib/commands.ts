@@ -5,6 +5,7 @@ import type { Driver } from "./drivers";
 import { LEAF_POLL_MS } from "./component_leaf";
 import { query } from "@solidjs/router";
 import { keyPrefix } from "./read";
+import { TOO_LARGE, tooLarge } from "./whole_number";
 
 // The commands data layer (#1155): thin typed wrappers over the generated
 // client, plus the pure derivations the commands panel renders. A COMMAND is
@@ -319,6 +320,7 @@ export function readCommandValue(typed: string, targetKind: "property" | "metric
   }
   try {
     const v = JSON.parse(t) as unknown;
+    if (typeof v === "number" && tooLarge(t)) return { error: TOO_LARGE };
     if (v === null || typeof v !== "object") return { value: v };
   } catch {
     // not JSON: the text is the value
