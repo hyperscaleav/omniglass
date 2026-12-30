@@ -61,6 +61,7 @@ type options struct {
 	// natsURL is the address the outpost-claim reply hands back, so an outpost needs only
 	// the server URL to reach both the API and the bus.
 	natsURL     string
+	busCA       []byte
 	settingsSvc *settings.Service
 	// telemetryPub publishes an authorized push batch onto the ingest lane. Nil when
 	// the handler runs without a bus, and the push route then answers 503 rather
@@ -196,6 +197,11 @@ func WithOmnibotModel(p provider.Provider) Option { return func(o *options) { o.
 
 // WithNatsURL sets the advertised NATS URL returned by the outpost-claim exchange.
 func WithNatsURL(u string) Option { return func(o *options) { o.natsURL = u } }
+
+// WithBusCA sets the certificate of the CA outposts trust the bus by (#1250),
+// in PEM: the claim hands it back, and an enrollment token carries its
+// fingerprint.
+func WithBusCA(certPEM []byte) Option { return func(o *options) { o.busCA = certPEM } }
 
 // WithCommandWaitLimits bounds how many command issues may wait on their
 // outcome at once, in all and per user (a wait past either is a 429,
@@ -612,7 +618,7 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	registerViewRunRoutes(api, a, gw, viewLog, watch)
 	registerPlatformSimulationView(api, a, gw, o.ring, viewLog)
 	registerCapacityRoutes(api, a, gw, adm, viewLog)
-	registerOutpostRoutes(api, a, gw, o.natsURL, o.version, o.simHub)
+	registerOutpostRoutes(api, a, gw, o.natsURL, o.busCA, o.version, o.simHub)
 	registerSecretRoutes(api, a, gw)
 	registerVariableRoutes(api, a, gw)
 	registerOutpostBindingRoutes(api, a, gw)

@@ -39,6 +39,7 @@ type guardSettings interface {
 type serverBus interface {
 	LocalURL() string
 	ServerCollectionLogin() (name, password string)
+	CACert() []byte
 }
 
 // serverCollectionWatch is how often a running engine re-reads the
@@ -58,7 +59,7 @@ func serverCollectionJob(gw guardSettings, bus serverBus, version, dataDir strin
 		Every: serverCollectionRetry,
 		Run: func(ctx context.Context, _ clock.Fire) time.Duration {
 			name, password := bus.ServerCollectionLogin()
-			return runServerCollection(ctx, gw, outpost.Credentials{NatsURL: bus.LocalURL(), Username: name, Password: password}, version, dataDir, log, outpost.Run)
+			return runServerCollection(ctx, gw, outpost.Credentials{NatsURL: bus.LocalURL(), Username: name, Password: password, CACert: bus.CACert()}, version, dataDir, log, outpost.Run)
 		},
 	}
 }

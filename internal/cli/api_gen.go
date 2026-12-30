@@ -8245,12 +8245,12 @@ func generatedCommands() []*cobra.Command {
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
 				var fName string
-				var fToken string
+				var fTokenHash string
 				cmd := &cobra.Command{
 					Use:     "claim",
 					Short:   "Claim an outpost identity in exchange for its NATS credential",
-					Long:    "The outpost-facing exchange: an outpost presents its enrollment token and receives its NATS credential (url, username, password). Public (the token is the authentication); an invalid token is a 401.",
-					Example: "  omniglass outpost claim --name name --token token",
+					Long:    "The outpost-facing exchange: an outpost presents the hash of its enrollment token's secret and receives the bus's address and the certificate authority to check it by. Neither side sends a secret. Public (the hash is the authentication); one that matches no outpost is a 401.",
+					Example: "  omniglass outpost claim --name name --token-hash token_hash",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
 						path := fmt.Sprintf("/api/v1/outposts:claim")
@@ -8258,16 +8258,16 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("name") {
 							body["name"] = fName
 						}
-						if cmd.Flags().Changed("token") {
-							body["token"] = fToken
+						if cmd.Flags().Changed("token-hash") {
+							body["token_hash"] = fTokenHash
 						}
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
 				cmd.Flags().StringVar(&fName, "name", "", "The outpost name the enrollment was minted for")
 				_ = cmd.MarkFlagRequired("name")
-				cmd.Flags().StringVar(&fToken, "token", "", "The one-time enrollment token from outpost create, exchanged here for the outpost's NATS credential")
-				_ = cmd.MarkFlagRequired("token")
+				cmd.Flags().StringVar(&fTokenHash, "token-hash", "", "The SHA-256, in hex, of the enrollment token's secret (the part before the dot). The secret itself is never sent here, since this call may not be encrypted")
+				_ = cmd.MarkFlagRequired("token-hash")
 				return cmd
 			}()
 			return cmd

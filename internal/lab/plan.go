@@ -326,6 +326,11 @@ type Options struct {
 	// re-enrolls its outpost every time, so it stores no outpost secret.
 	OutpostToken     string
 	OutpostTokenHash string
+	// BusCA is the certificate authority this start's outposts trust the bus
+	// by (#1250), as busca writes it to an environment variable. The lab makes
+	// it before its database is up, since an outpost's token names it, and the
+	// seed stores it. Empty, Run makes one and adds it to the tokens.
+	BusCA string
 	// Pushers are the services that push their own data (#1743, #3633), each
 	// with its token minted per run the same way: the simulator on the
 	// service's outpost holds the plaintext, and the seed grants the service's
@@ -873,6 +878,9 @@ func Plan(o Options) (Spec, error) {
 		}
 		seedEnv = append(append([]string{}, appEnv...), SiteOutpostTokenHashesEnv+"="+FormatSiteOutpostTokenHashes(o.SiteOutposts), pusherTokens)
 	}
+	if o.BusCA != "" {
+		seedEnv = append(seedEnv, BusCAEnv+"="+o.BusCA)
+	}
 	if o.TimeZone != "" {
 		seedEnv = append(seedEnv, TimeZoneEnv+"="+o.TimeZone)
 	}
@@ -899,7 +907,7 @@ func Plan(o Options) (Spec, error) {
 		Env: append(append([]string{}, appEnv...),
 			"OMNIGLASS_ADDR=0.0.0.0:"+strconv.Itoa(consolePort),
 			"OMNIGLASS_NATS_ADDR=0.0.0.0:"+strconv.Itoa(busPort),
-			"OMNIGLASS_NATS_URL=nats://server:"+strconv.Itoa(busPort),
+			"OMNIGLASS_NATS_URL=tls://server:"+strconv.Itoa(busPort),
 			"OMNIGLASS_NATS_STORE_DIR="+dataDir+"/nats",
 			"OMNIGLASS_SERVER_NAME="+ServerName,
 			// The closed loop's bracket, and the cadence the outpost runs at,

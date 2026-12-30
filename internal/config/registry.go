@@ -167,6 +167,8 @@ var Registry = []Var{
 		Doc: "the standard variable that names this computer's time zone; omniglass lab run --time-zone local reads it first to learn that zone"},
 	{Key: "OMNIGLASS_LAB_OUTPOST_TOKEN_HASH", Scope: "cli",
 		Doc: "set by omniglass lab run for its seed one-off: the hash of the outpost token it minted for this run, never set by hand"},
+	{Key: "OMNIGLASS_LAB_BUS_CA", Scope: "cli",
+		Doc: "set by omniglass lab run for its seed one-off: the certificate authority it made for this run, which the lab's outposts check the bus by, never set by hand"},
 	{Key: "OMNIGLASS_LAB_SITE_OUTPOST_TOKEN_HASHES", Scope: "cli",
 		Doc: "set by omniglass lab run for a scale lab's seed one-off: each site outpost's name and the hash of the token it minted for it this run (outpost=hash, comma-separated), never set by hand"},
 	{Key: "OMNIGLASS_LAB_PUSHER_TOKENS", Scope: "cli",

@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/auth"
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/jackc/pgx/v5"
@@ -72,7 +74,11 @@ func TestOutpostAPI(t *testing.T) {
 		t.Fatalf("bootstrap: %v", err)
 	}
 
-	srv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL("nats://bus.example:4222")))
+	ca, err := busca.New(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL("tls://bus.example:4222"), api.WithBusCA(ca.CertPEM())))
 	defer srv.Close()
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 
@@ -92,15 +98,23 @@ func TestOutpostAPI(t *testing.T) {
 	}
 
 	// Claim: a wrong token is a 401; the right token returns the NATS credential.
-	c.do("", http.MethodPost, "/outposts:claim", map[string]any{"name": "site-a", "token": "nope"}, http.StatusUnauthorized)
+	c.do("", http.MethodPost, "/outposts:claim", map[string]any{"name": "site-a", "token_hash": strings.Repeat("0", 64)}, http.StatusUnauthorized)
 	var claim struct {
 		NatsURL  string `json:"nats_url"`
 		Username string `json:"username"`
-		Password string `json:"password"`
+		CA       string `json:"ca_certificate"`
 	}
-	json.Unmarshal(c.do("", http.MethodPost, "/outposts:claim", map[string]any{"name": "site-a", "token": enroll.Token}, http.StatusOK), &claim)
-	if claim.NatsURL != "nats://bus.example:4222" || claim.Username != "site-a" || claim.Password != enroll.Token {
-		t.Fatalf("claim credential = %+v, want the advertised url + name + token", claim)
+	enrolled, err := busca.ParseEnrollment(enroll.Token)
+	if err != nil {
+		t.Fatalf("the enrollment token: %v", err)
+	}
+	reply := c.do("", http.MethodPost, "/outposts:claim", map[string]any{"name": "site-a", "token_hash": hex.EncodeToString(auth.HashToken(enrolled.Secret))}, http.StatusOK)
+	json.Unmarshal(reply, &claim)
+	if strings.Contains(string(reply), enrolled.Secret) {
+		t.Error("the claim reply repeats the outpost's secret")
+	}
+	if _, err := enrolled.Verify([]byte(claim.CA)); claim.NatsURL != "tls://bus.example:4222" || claim.Username != "site-a" || err != nil {
+		t.Fatalf("claim credential = %+v, want the advertised url, the name and the CA the token names", claim)
 	}
 
 	// The claim marked the outpost enrolled.
@@ -243,7 +257,11 @@ func TestOutpostCreateWithAmbiguousLocationIs409(t *testing.T) {
 		t.Fatalf("bootstrap: %v", err)
 	}
 
-	srv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL("nats://bus.example:4222")))
+	ca, err := busca.New(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL("tls://bus.example:4222"), api.WithBusCA(ca.CertPEM())))
 	defer srv.Close()
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 
