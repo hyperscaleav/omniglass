@@ -1,0 +1,27 @@
+title: Swap a group's owner grant for a provider group in one Save
+description: Save now takes away before it adds, so the server no longer refuses the swap.
+lab: [sso]
+setup:
+  - post: /user-groups
+    body: { name: story-helpdesk, label: Help Desk }
+  - post: /user-groups/story-helpdesk/grants
+    body: { role: owner, scope_kind: all }
+steps:
+  - goto: /user-groups
+    caption: This group has the owner grant
+  - click: { role: cell, name: Help Desk }
+    caption: Open the group
+  - click: { role: button, name: Edit }
+    caption: Edit it
+  - click: { role: button, name: "Remove owner @ all" }
+    caption: Take the owner grant away
+  - type: { target: 'input[placeholder^="A groups claim value"]', text: av-helpdesk }
+    caption: And name a provider group
+  - click: 'aside[data-blade] button:has-text("Add"):not([disabled])'
+    caption: Add it
+  - click: { role: button, name: Save, exact: true }
+    caption: One Save does both
+  - wait: { selector: 'text=No grants yet. Members of this group' }
+    caption: Saved. No owner grant, one provider group
+    poster: true
+    hold: 2500
