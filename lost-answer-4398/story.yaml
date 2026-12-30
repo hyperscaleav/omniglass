@@ -1,0 +1,20 @@
+title: An answer the server did not write is not a success
+description: A stand-in proxy answers 200 with its own JSON. The console does not take it as saved, or as an empty list.
+steps:
+  - goto: /vendors
+    caption: A proxy stands in. It answers saves and the user list itself.
+  - click: { role: button, name: New vendor }
+    caption: Add a vendor
+  - type: { target: '[role=dialog] input >> nth=0', text: Northwind Audio }
+    caption: Type a name
+  - click: { role: button, name: Create }
+    caption: The proxy answers 200. The server never saw it.
+  - wait: { text: may or may not have been saved }
+    caption: The form says it may not be saved, and stays open
+    hold: 1500
+    poster: true
+  - goto: /users
+    caption: Now the user list, answered by the proxy too
+  - wait: { text: Could not load users, timeout: 30000 }
+    caption: It says it could not load. No "none yet", no count.
+    hold: 1500
