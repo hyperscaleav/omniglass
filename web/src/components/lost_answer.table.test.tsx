@@ -523,10 +523,11 @@ it("keeps the chip of a system added and made main when the retry is refused (#4
   expect(screen.getByRole("button", { name: "Remove Beta Room" })).toBeTruthy();
 });
 
-// A move drops what was staged for the systems (#4184).
+// A move keeps what was staged for the other systems (#4397): an add that never
+// arrived is still waiting, and the next Save sends it.
 describe("after a lost Save and then a move (#4184)", () => {
   for (const arrived of [true, false]) {
-    it(arrived ? "keeps the system that was stored" : "does not add the system that was dropped", async () => {
+    it(arrived ? "keeps the system that was stored" : "still adds the system that never arrived", async () => {
       const f = await face({ arrived, reread: true, action: "nothing", other: false }, [{ id: alpha, primary: true }]);
       await f.also(beta);
       f.run.net.armed = true;
@@ -537,7 +538,7 @@ describe("after a lost Save and then a move (#4184)", () => {
       fireEvent.click(screen.getByRole("button", { name: "Move" }));
       await f.run.server.settle();
       await f.run.save();
-      expect({ stored: f.ids(), closed: f.run.closed() }).toEqual({ stored: (arrived ? [beta, gamma] : [gamma]).sort(), closed: true });
+      expect({ stored: f.ids(), closed: f.run.closed() }).toEqual({ stored: [beta, gamma].sort(), closed: true });
     });
   }
 });

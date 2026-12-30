@@ -1,6 +1,7 @@
 import { useSearchParams } from "@solidjs/router";
 import { createEffect, createSignal } from "solid-js";
 import type { BladeEdit } from "./blades";
+import { whenGone } from "./leave_guard";
 
 export const EDIT_PARAM = "edit";
 
@@ -13,6 +14,7 @@ export const EDIT_PARAM = "edit";
 // handoffs (pendingedit, openUserInEdit), which no URL could express.
 export function useEditParam(edit: BladeEdit | undefined, opts: { ready: () => boolean; canUpdate: () => boolean }): { request: () => void } {
   const [params, setParams] = useSearchParams();
+  const gone = whenGone();
   const requested = () => (Array.isArray(params.edit) ? params.edit[0] : params.edit) === "1";
 
   // The param is an intent consumed ONCE per appearance, not a state the mode is
@@ -34,10 +36,14 @@ export function useEditParam(edit: BladeEdit | undefined, opts: { ready: () => b
   createEffect(
     () => !!(pending() && opts.ready() && opts.canUpdate() && edit && !edit.editing()),
     (go) => {
-      if (go) {
-        setPending(false);
-        edit!.begin();
-      }
+      if (!go) return;
+      setPending(false);
+      // Not from inside this update pass: a seed writes the drafts and reads
+      // them back as "what the form opened with", and in here the writes have
+      // not landed yet, so every untouched form read as changed (#4377).
+      queueMicrotask(() => {
+        if (!gone() && !edit!.editing() && opts.ready() && opts.canUpdate()) edit!.begin();
+      });
     },
   );
 

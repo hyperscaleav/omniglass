@@ -1,0 +1,139 @@
+import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, waitFor, flush } from "../testing/render";
+import ConfigureFace, { type ConfigureKind } from "./ConfigureFace";
+import { BladesContext, createBladeController } from "../lib/blades";
+import { anyUnsaved } from "../lib/leave_guard";
+import type { Me } from "../lib/auth";
+import { uuidFor } from "../lib/testids";
+import { serve, type Table } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
+import { SCHEDULE_ROUTES } from "../testing/schedule";
+
+// A page opened from an edit link (?edit=1) with nothing typed is left without
+// a question (#4377), however late each list arrives.
+
+const owner: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const sys = uuidFor("el-sys");
+const other = uuidFor("el-other");
+const hq = uuidFor("el-hq");
+const room = uuidFor("el-room");
+const comp = uuidFor("el-comp");
+const actions = ["create", "update", "delete"];
+const member = (system_id: string, primary: boolean) => ({ component: "mic", component_id: comp, component_health: "healthy", primary, system: system_id, system_id, system_count: 2 });
+
+const routes: Table = {
+  "/auth/me": owner,
+  "/components": { components: [{ id: comp, name: "mic", label: "Mic", product: "generic-device", location_id: room, system_id: sys, actions }] },
+  "/systems": { systems: [{ id: sys, name: "huddle", label: "Huddle", standard: "std", system_type: "huddle", location_id: room, actions }, { id: other, name: "board", label: "Board", actions }] },
+  "/locations": {
+    locations: [
+      { id: hq, name: "hq", label: "Headquarters", location_type: "campus", parent_id: null, actions },
+      { id: room, name: "room", label: "Room 1", location_type: "room", parent_id: hq, actions },
+    ],
+  },
+  "/components/{name}/memberships": { memberships: [member(sys, true), member(other, false)] },
+  "/products": { products: [{ id: uuidFor("el-prod"), name: "generic-device", label: "Generic Device" }] },
+  "/standards": { standards: [{ id: uuidFor("el-std"), name: "std", label: "Standard" }] },
+  "/system-types": { system_types: [{ id: uuidFor("el-st"), name: "huddle", label: "Huddle" }] },
+  "/location-types": { location_types: [{ id: uuidFor("el-t1"), name: "campus", label: "Campus" }, { id: uuidFor("el-t2"), name: "room", label: "Room" }] },
+  "/endpoints": { endpoints: [] },
+  "/outposts": { outposts: [] },
+  ...SCHEDULE_ROUTES,
+  "/severity-levels": { severity_levels: [] },
+  "/tags": { tags: [] },
+  "/components/{name}:listTags": { tags: [] },
+  "/systems/{name}:listTags": { tags: [] },
+  "/locations/{name}:listTags": { tags: [] },
+  "/components/{name}/alarms": { alarms: [] },
+  "/components/{name}/effective-placement": { placement: { source: "default" }, candidates: [] },
+  "/locations/{name}/effective-placement": { placement: { source: "default" }, candidates: [] },
+  "/components/{name}/effective-secrets": { secrets: [] },
+  "/components/{name}/effective-tags": { tags: [] },
+  "/components/{name}/effective-variables": { variables: [] },
+  "/components/{name}/properties": { properties: [] },
+  "/systems/{name}/properties": { properties: [] },
+  "/locations/{name}/properties": { properties: [] },
+  "/components/{name}/reachability": { component: "mic", endpoints: [] },
+  "/systems/{name}/health": { health: "healthy", transitions: [] },
+  "/systems/{name}/slots": { slots: [] },
+};
+
+const id: Record<ConfigureKind, string> = { component: comp, system: sys, location: room };
+
+// Mounts the face from its edit link, holding one list's answer back.
+function open(kind: ConfigureKind, held?: string, url = "/x?edit=1") {
+  let release = () => {};
+  const gate = new Promise<void>((r) => (release = r));
+  const server = serve(held ? { ...routes, [held]: async () => (await gate, routes[held]) } : routes);
+  window.history.pushState({}, "", url);
+  render(() => (
+    <BladesContext value={createBladeController()}>
+      <SignedIn><ConfigureFace kind={kind} id={id[kind]} /></SignedIn>
+    </BladesContext>
+  ));
+  return { server, release };
+}
+
+const editing = () => waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeTruthy());
+// Focus passing over every control is not a change to any of them.
+const passOver = () => {
+  for (const el of document.querySelectorAll<HTMLElement>("select, input, [role=combobox], [data-field-target]")) fireEvent.focusIn(el);
+};
+
+const lists: Record<ConfigureKind, string[]> = {
+  component: ["/components", "/systems", "/locations", "/components/{name}/memberships", "/products"],
+  system: ["/systems", "/locations", "/standards", "/system-types"],
+  location: ["/locations", "/location-types"],
+};
+
+describe("a page opened from an edit link (#4377)", () => {
+  for (const kind of Object.keys(lists) as ConfigureKind[]) {
+    for (const list of lists[kind]) {
+      it(`${kind}: ${list} arrives late, and leaving asks nothing`, async () => {
+        const { server, release } = open(kind, list);
+        // Everything else has answered: the row's own list is what edit waits for.
+        await new Promise((r) => setTimeout(r, 20));
+        flush();
+        expect(anyUnsaved()).toBe(false);
+        passOver();
+        release();
+        await server.settle();
+        await editing();
+        expect(anyUnsaved()).toBe(false);
+      });
+    }
+
+    it(`${kind}: a typed change still asks, and typing it back does not`, async () => {
+      const { server } = open(kind);
+      await editing();
+      await server.settle();
+      const label = screen.getByLabelText("Label") as HTMLInputElement;
+      const was = label.value;
+      fireEvent.focusIn(label);
+      fireEvent.click(label);
+      fireEvent.input(label, { target: { value: "Something else" } });
+      expect(anyUnsaved()).toBe(true);
+      fireEvent.input(label, { target: { value: was } });
+      expect(anyUnsaved()).toBe(false);
+    });
+  }
+
+  it("component: a removed system still asks", async () => {
+    const { server } = open("component");
+    await editing();
+    await server.settle();
+    expect(anyUnsaved()).toBe(false);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Board" }));
+    expect(anyUnsaved()).toBe(true);
+  });
+
+  it("system: a picked standard still asks", async () => {
+    const { server } = open("system");
+    await editing();
+    await server.settle();
+    const select = screen.getByRole("combobox", { name: /standard/i });
+    fireEvent.focusIn(select);
+    fireEvent.change(select, { target: { value: "" } });
+    expect(anyUnsaved()).toBe(true);
+  });
+});

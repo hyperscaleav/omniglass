@@ -4,7 +4,7 @@ import BladeField, { EMPTY_VALUE } from "./BladeField";
 import Picker, { type PickerOption } from "./ui/Picker";
 import { X } from "./icons";
 import { entityLabel } from "../lib/entities";
-import { bindableSystemNodes, type Member } from "../lib/members";
+import { bindableSystemNodes, memberChips, shownPrimary, type Member } from "../lib/members";
 import type { BladeEdit } from "../lib/blades";
 
 // MembershipsField (#767, #1804): a component's systems, on the component's own
@@ -68,15 +68,15 @@ export default function MembershipsField(props: {
   const kept = () => props.members().filter((m): m is Member & { system_id: string } => !!m.system_id && !props.removed().has(m.system_id));
   const closed = createMemo(() => props.members().filter((m) => !m.system_id));
   // A staged system the read now shows as stored is one chip, the stored one.
-  const staged = () => [...props.added()].filter((id) => !props.members().some((m) => m.system_id === id));
-  const chips = createMemo(() => [
-    ...kept().map((m) => ({ id: m.system_id, label: labelOf(m), staged: false })),
-    ...staged().map((id) => ({ id, label: sysLabel(id), staged: true })),
-  ]);
-  const primaryId = () => {
-    const want = props.primary();
-    return chips().some((c) => c.id === want) ? want : "";
-  };
+  const chips = createMemo(() => {
+    const stored = props.members().flatMap((m) => (m.system_id ? [m.system_id] : []));
+    return memberChips(stored, props.removed(), props.added()).map((c) => {
+      const m = c.staged ? undefined : kept().find((k) => k.system_id === c.id);
+      return { ...c, label: m ? labelOf(m) : sysLabel(c.id) };
+    });
+  });
+  // props.primary is already the chosen one or the stored one.
+  const primaryId = () => shownPrimary(chips(), props.primary(), "");
   // What "Also serves..." offers: the systems the caller may write that the
   // component is not already in (or staged into).
   const alsoOptions = createMemo<PickerOption[]>(() => {
@@ -166,6 +166,7 @@ export default function MembershipsField(props: {
                 <label class="flex items-center gap-2 text-xs text-muted">
                   Primary system
                   <select
+                    data-draft="kept"
                     class="select select-bordered select-sm"
                     value={primaryId()}
                     onChange={(e) => props.onPrimary(e.currentTarget.value)}

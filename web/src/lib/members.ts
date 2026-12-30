@@ -131,6 +131,70 @@ export function planMembershipChanges(current: Member[], wantPrimary: string | u
   return steps;
 }
 
+// MemberDraft is what a person has changed about a component's systems on its
+// form and not saved: the primary chosen (undefined is untouched), the systems
+// taken out and the ones added. `lifted` remembers a chosen primary whose system
+// was then taken out, so putting the system back gives it the role again.
+export type MemberDraft = { primary: string | undefined; removed: ReadonlySet<string>; added: ReadonlySet<string>; lifted?: string };
+
+export const noMemberDraft = (): MemberDraft => ({ primary: undefined, removed: new Set(), added: new Set() });
+
+// One click on the field: X on a stored chip (remove) or a new one (unadd),
+// Also serves (add), or Primary system (primary).
+export type MemberClick = { click: "remove" | "unadd" | "add" | "primary"; system: string };
+
+const without = (set: ReadonlySet<string>, id: string) => new Set([...set].filter((x) => x !== id));
+
+export function draftMember(d: MemberDraft, { click, system }: MemberClick, stored: ReadonlySet<string>): MemberDraft {
+  const chosen = d.primary === system;
+  if (click === "primary") return { ...d, primary: system, removed: without(d.removed, system), lifted: undefined };
+  if (click === "unadd") return { ...d, added: without(d.added, system), primary: chosen ? undefined : d.primary };
+  if (click === "remove") {
+    return { ...d, removed: new Set(d.removed).add(system), added: without(d.added, system), primary: chosen ? undefined : d.primary, lifted: chosen ? system : d.lifted };
+  }
+  // Putting back a system that waits to be removed takes the removal back, and
+  // is not an add: there is nothing to send.
+  const takeBack = d.removed.has(system) && stored.has(system);
+  return {
+    ...d,
+    removed: without(d.removed, system),
+    added: takeBack ? d.added : new Set(d.added).add(system),
+    primary: d.primary === undefined && d.lifted === system ? system : d.primary,
+  };
+}
+
+// The chips the field shows: the stored systems not taken out, then the added
+// ones that are not stored.
+export function memberChips(stored: string[], removed: ReadonlySet<string>, added: ReadonlySet<string>): { id: string; staged: boolean }[] {
+  return [
+    ...stored.filter((id) => !removed.has(id)).map((id) => ({ id, staged: false })),
+    ...[...added].filter((id) => !stored.includes(id)).map((id) => ({ id, staged: true })),
+  ];
+}
+
+// The chip that reads "primary": the one chosen, else the stored primary, and
+// none once it has been taken off.
+export function shownPrimary(chips: { id: string }[], chosen: string | undefined, stored: string): string {
+  const want = chosen ?? stored;
+  return chips.some((c) => c.id === want) ? want : "";
+}
+
+// A waiting change a move could not keep.
+export type Dropped = { change: "primary" | "removal"; system: string };
+
+// draftAfterMove is what is left of the draft once a move has put the component
+// into `to`, made it primary, and left the systems in `left`; `from` was the
+// primary before it. A change the move did is done. A removal of the system
+// moved into, and another choice of primary, contradict the move: they are
+// dropped and named. Everything else still waits for Save.
+export function draftAfterMove(d: MemberDraft, moved: { to: string; from: string; left: string[] }): { draft: MemberDraft; dropped: Dropped[] } {
+  const dropped: Dropped[] = [];
+  if (d.removed.has(moved.to)) dropped.push({ change: "removal", system: moved.to });
+  if (d.primary !== undefined && d.primary !== moved.to && d.primary !== moved.from) dropped.push({ change: "primary", system: d.primary });
+  const removed = new Set([...d.removed].filter((id) => id !== moved.to && !moved.left.includes(id)));
+  return { draft: { primary: undefined, removed, added: without(d.added, moved.to) }, dropped };
+}
+
 // planSystemMove: "Move to..." another system, as data. A move is the whole
 // relocation of the component's primary membership: join the destination
 // (staffing a slot there when one was chosen, which creates the membership),

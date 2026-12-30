@@ -693,7 +693,7 @@ describe("Move to... on a component's and a system's edit face (#1804)", () => {
     expect(revalidated()).toContain("component-systems");
   });
 
-  it("a move drops the staged membership drafts so Save cannot undo it", async () => {
+  it("a location move keeps the staged membership changes for Save (#4397)", async () => {
     const { slot, calls } = await mountKind("component", mover);
     const form = await screen.findByTestId("entity-form");
     slot().begin();
@@ -704,9 +704,11 @@ describe("Move to... on a component's and a system's edit face (#1804)", () => {
     await pickInPicker(within(form).getByRole("combobox", { name: "Destination" }), "Boardroom B");
     fireEvent.click(within(form).getByRole("button", { name: "Move" }));
     await waitFor(() => expect(calls().some((c) => c.path.endsWith(":move"))).toBe(true));
-    await waitFor(() => expect(slot().dirty()).toBe(false));
+    await waitFor(() => expect(revalidated()).toContain("component-systems"));
+    expect(within(form).getByRole("button", { name: "Remove Beta" })).toBeTruthy();
+    expect(slot().dirty()).toBe(true);
     await slot().save();
-    expect(calls().some((c) => c.path.includes("/members/"))).toBe(false);
+    expect(calls().filter((c) => c.path.includes("/members/")).map((c) => `${c.method} ${c.path}`)).toEqual([`PUT /systems/${beta}/members/${comp}`]);
   });
 
   it("a move that gets no answer keeps the staged membership changes (#4184)", async () => {
