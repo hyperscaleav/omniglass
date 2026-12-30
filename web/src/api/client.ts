@@ -114,7 +114,14 @@ function deedOf(method: string, url: string, body: BodyInit | null | undefined):
 // The server marks its JSON: a $schema naming one of the API's own schemas,
 // on every answer that has a body, and in an error the status too.
 async function marked(reply: Response): Promise<{ status?: unknown } | null> {
-  const body = (await reply.clone().json().catch(() => null)) as { status?: unknown; $schema?: unknown } | null;
+  const body = (await reply
+    .clone()
+    .json()
+    .catch((e: unknown) => {
+      // Called off mid-reply: that is the caller's doing, not a lost answer.
+      if ((e as { name?: string } | null)?.name === "AbortError") throw e;
+      return null;
+    })) as { status?: unknown; $schema?: unknown } | null;
   return typeof body?.$schema === "string" && body.$schema.includes("/api/v1/schemas/") ? body : null;
 }
 async function ownRefusal(reply: Response): Promise<boolean> {

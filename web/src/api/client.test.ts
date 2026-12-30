@@ -421,6 +421,11 @@ describe("client, a 2xx that is not the server's own (#4398)", () => {
     }
   });
 
+  it("leaves a request the console called off as it is, even mid-reply", async () => {
+    answer(() => new Response(new ReadableStream({ start: (c) => c.error(new DOMException("aborted", "AbortError")) }), { status: 200, headers: JSON_TYPE }));
+    await expect(api.GET("/vendors")).rejects.toMatchObject({ name: "AbortError" });
+  });
+
   it("tells a closed form the same, not that it went through", async () => {
     answer(() => new Response('{"login":"https://sso.example"}', { status: 200, headers: JSON_TYPE }));
     const sending = vendor().catch(() => {});
