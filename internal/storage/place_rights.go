@@ -221,9 +221,9 @@ func (n *newJoins) joining(j newJoin) {
 	n.made = append(n.made, j)
 }
 
-// lockJoins holds every place still for a write that makes a component in a
-// system, when its caller could gain by it, until the write commits. It comes
-// before any name is taken.
+// lockJoins takes the placement lock for a write that makes a component in a
+// system, so nothing moves between the check and the commit. A caller who can
+// gain nothing takes no lock. Call it before the write locks a name.
 func lockJoins(ctx context.Context, tx pgx.Tx) error {
 	rights, err := placeRightsOf(ctx)
 	if err != nil || gainsNothing(rights) {

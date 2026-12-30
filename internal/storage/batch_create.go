@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -95,9 +96,8 @@ func (p *PG) BatchCreateComponents(ctx context.Context, actorID string, specs []
 	ctx = placeRightsGiven(ctx, read, create, locationRead, systemRead, systemUpdate)
 	joins := &newJoins{}
 	return batchCreate(ctx, p, "components", specs, validateOnly, func(ctx context.Context, tx pgx.Tx, s ComponentSpec) (*Component, error) {
-		if joins.row == 0 && slices.ContainsFunc(specs, func(s ComponentSpec) bool { return s.SystemName != nil }) {
-			// Before any row takes a name, as a move takes the two.
-			if err := lockJoins(ctx, tx); err != nil {
+		if joins.row == 0 {
+			if err := lockBatch(ctx, tx, specs); err != nil {
 				return nil, err
 			}
 		}
@@ -110,4 +110,35 @@ func (p *PG) BatchCreateComponents(ctx context.Context, actorID string, specs []
 		}
 		return nil
 	})
+}
+
+// lockBatch takes the placement lock for a batch of components when any of them
+// needs it: one made in a system, or one whose product matches records. It runs
+// before the first row. Each row then locks the names at its own location, and a
+// move takes the placement lock before that name lock, so a batch that took the
+// two the other way round could deadlock with it.
+func lockBatch(ctx context.Context, tx pgx.Tx, specs []ComponentSpec) error {
+	if slices.ContainsFunc(specs, func(s ComponentSpec) bool { return s.SystemName != nil }) {
+		if err := lockJoins(ctx, tx); err != nil {
+			return err
+		}
+	}
+	asked := map[string]bool{}
+	for _, s := range specs {
+		if s.ProductName == nil || asked[*s.ProductName] {
+			continue
+		}
+		asked[*s.ProductName] = true
+		_, matches, err := productToMake(ctx, tx, *s.ProductName)
+		if errors.Is(err, ErrProductNotFound) {
+			continue // the row that names it is refused, by its own number
+		}
+		if err != nil {
+			return err
+		}
+		if matches {
+			return lockPlacementWrite(ctx, tx)
+		}
+	}
+	return nil
 }

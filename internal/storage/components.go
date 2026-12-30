@@ -550,6 +550,17 @@ func resolveComponentParent(ctx context.Context, q querier, ref string, read, wr
 	return parent, err
 }
 
+// productToMake is the id of the product ref names, and whether it matches records.
+func productToMake(ctx context.Context, tx pgx.Tx, ref string) (id string, matches bool, err error) {
+	err = tx.QueryRow(ctx, `select id, `+productMatchesSQL+` from `+refRows("product", ref)+` product where `+catalogRefCol(ref)+` = $1`, ref).Scan(&id, &matches)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, ErrProductNotFound
+	} else if err != nil {
+		return "", false, fmt.Errorf("storage: resolve product %q: %w", ref, err)
+	}
+	return id, matches, nil
+}
+
 // createComponentTx is CreateComponent inside a transaction the caller owns, so a composite write (adding
 // a simulated system) can create it alongside the rest and commit once. joins
 // takes the system it is made in: the owner of the transaction calls refuseGains
@@ -645,11 +656,9 @@ func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, s
 	matches := false
 	if spec.ProductName != nil {
 		var pid string
-		err := tx.QueryRow(ctx, `select id, `+productMatchesSQL+` from `+refRows("product", *spec.ProductName)+` product where `+catalogRefCol(*spec.ProductName)+` = $1`, *spec.ProductName).Scan(&pid, &matches)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, ErrProductNotFound
-		} else if err != nil {
-			return nil, fmt.Errorf("storage: resolve product %q: %w", *spec.ProductName, err)
+		var err error
+		if pid, matches, err = productToMake(ctx, tx, *spec.ProductName); err != nil {
+			return nil, err
 		}
 		productID = &pid
 	}

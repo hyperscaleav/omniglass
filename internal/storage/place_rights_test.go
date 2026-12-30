@@ -437,18 +437,28 @@ func TestABatchTakesThePlacementLockBeforeAnyName(t *testing.T) {
 	gw, err := storage.NewPG(r.ctx, r.dsn, storage.WithQueryTracer(counter))
 	r.must(err)
 	t.Cleanup(gw.Close)
-	product, at, room := "generic-device", "here-b", "room"
-	counter.Reset()
-	_, err = gw.BatchCreateComponents(withRights(r.ctx, over(r.ids["here"])), "", []storage.ComponentSpec{
-		{ProductName: &product, LocationName: &at}, {ProductName: &product, LocationName: &at, SystemName: &room}}, all, all, all, all, all, false)
+	_, err = r.conn.Exec(r.ctx, `
+		with d as (insert into driver (name, label, spec) values ('matcher', 'Matcher', '{"provides": [{"match": ["true"]}]}') returning id)
+		insert into product (name, label, kind, component_type_id, driver_id)
+		select 'matcher', 'Matcher', p.kind, p.component_type_id, d.id from d, product p where p.name = 'generic-device'`)
 	r.must(err)
-	var locks []string
-	for _, c := range counter.Calls() {
-		if strings.Contains(c.SQL, advisory) {
-			locks = append(locks, fmt.Sprint(c.Args...))
+	product, matcher, at, room := "generic-device", "matcher", "here-b", "room"
+	for what, second := range map[string]storage.ComponentSpec{
+		"joins a system":             {ProductName: &product, LocationName: &at, SystemName: &room},
+		"has a product that matches": {ProductName: &matcher, LocationName: &at, Match: storage.MatchUse{ComponentUpdate: all, SystemUpdate: all}},
+	} {
+		counter.Reset()
+		_, err = gw.BatchCreateComponents(withRights(r.ctx, over(r.ids["here"])), "",
+			[]storage.ComponentSpec{{ProductName: &product, LocationName: &at}, second}, all, all, all, all, all, false)
+		r.must(err)
+		var locks []string
+		for _, c := range counter.Calls() {
+			if strings.Contains(c.SQL, advisory) {
+				locks = append(locks, fmt.Sprint(c.Args...))
+			}
 		}
-	}
-	if len(locks) < 3 || !strings.Contains(locks[0], "label/") || !strings.Contains(locks[1], "placement/write") {
-		t.Errorf("the batch takes its locks in the order %q, want the label and the placement lock first", locks)
+		if len(locks) < 3 || !strings.Contains(locks[0], "label/") || !strings.Contains(locks[1], "placement/write") {
+			t.Errorf("a batch whose second row %s takes its locks in the order %q, want the label and the placement lock first", what, locks)
+		}
 	}
 }
