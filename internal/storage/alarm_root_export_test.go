@@ -17,7 +17,7 @@ func (p *PG) ExportRootRound(ctx context.Context, alarmID string) error {
 	if err := noJIT(ctx, tx); err != nil {
 		return err
 	}
-	if _, err := rootRoundTx(ctx, tx, []string{alarmID}, true); err != nil {
+	if _, err := p.rootRoundTx(ctx, tx, []string{alarmID}, true); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -31,6 +31,6 @@ func (p *PG) ExportRoundTakes(ctx context.Context, alarmID string) ([]string, er
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	round, _, err := readRound(ctx, tx, []string{alarmID}, true)
+	round, _, err := p.readRound(ctx, tx, []string{alarmID}, true, 0)
 	return round.Adopt, err
 }

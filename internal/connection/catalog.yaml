@@ -43,8 +43,8 @@
 #                    provider is the end the other one depends on for it (from,
 #                    to, or none when the cable only carries it)
 #
-# Which alarm can cause which along a protocol is not here: it is in
-# internal/correlate/causes.go.
+# Which alarm can cause which along a protocol is not here: it is a correlation
+# rule (internal/seed/correlation_rules.yaml).
 
 port_types:
   - { name: iec-outlet, label: IEC outlet, protocols: [ac_power] }
