@@ -1,32 +1,6 @@
 {
   "components": {
     "schemas": {
-      "AcceptDependencyProposalOutputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "$schema": {
-            "description": "A URL to the JSON Schema for this object.",
-            "examples": [
-              "/api/v1/schemas/AcceptDependencyProposalOutputBody.json"
-            ],
-            "format": "uri",
-            "readOnly": true,
-            "type": "string"
-          },
-          "proposal": {
-            "$ref": "#/components/schemas/DependencyProposalBody",
-            "description": "The proposal, now accepted"
-          },
-          "relationship": {
-            "$ref": "#/components/schemas/RelationshipBody",
-            "description": "The connection as it now stands: made, or in place of the one the two components had for the same thing. Absent for a host link, which is not a relationship yet"
-          }
-        },
-        "required": [
-          "proposal"
-        ],
-        "type": "object"
-      },
       "AcceptedStruct": {
         "additionalProperties": false,
         "properties": {
@@ -1336,7 +1310,7 @@
             "type": "boolean"
           },
           "choices": {
-            "description": "What approving links the subject to: the one for a first_match, a link_move or a re_point, the candidates to choose from for an ambiguous_match, each named by its uuid in an approval. Only those the caller can read are named, and each of those may be chosen. A system the service would also fill a slot of says which",
+            "description": "What approving links the subject to: the one for a first_match, a link_move or a re_point, the candidates to choose from for an ambiguous_match, the component found on the port for a proposed_connection, each named by its uuid in an approval. Only those the caller can read are named, and each of those may be chosen. A system the service would also fill a slot of says which",
             "items": {
               "$ref": "#/components/schemas/ApprovalChoiceBody"
             },
@@ -1344,6 +1318,10 @@
               "array",
               "null"
             ]
+          },
+          "connection": {
+            "$ref": "#/components/schemas/ProposedConnBody",
+            "description": "For a proposed_connection, what approving it makes and ends, and the evidence for it. Absent for any other kind"
           },
           "current": {
             "$ref": "#/components/schemas/MatchedThingBody",
@@ -1374,7 +1352,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "What is pending: first_match is a record with no link that the driver's match found one thing for, which links only on approval; ambiguous_match is a record the driver's match found two or more candidates for, which a person chooses between; link_move is a linked record the match now finds another thing for, which moves only on approval (a link made by a person is pinned, so this is how the match proposes a change to it); re_point is a record with no link that matches what another record of the same service is linked to, as when the service gives a thing a new ID",
+            "description": "What is pending: first_match is a record with no link that the driver's match found one thing for, which links only on approval; ambiguous_match is a record the driver's match found two or more candidates for, which a person chooses between; link_move is a linked record the match now finds another thing for, which moves only on approval (a link made by a person is pinned, so this is how the match proposes a change to it); re_point is a record with no link that matches what another record of the same service is linked to, as when the service gives a thing a new ID; proposed_connection is a component a switch's own tables put on one of its ports, which is connected only on approval",
             "type": "string"
           },
           "locations": {
@@ -1389,7 +1367,7 @@
           },
           "matched_on": {
             "$ref": "#/components/schemas/MatchedOnBody",
-            "description": "The field the match compared, and the value both sides have"
+            "description": "The field the match compared, and the value both sides have. Absent for a proposed_connection, whose evidence says what the switch saw"
           },
           "missing": {
             "description": "Those of them the caller does not have, each with the component or system it is missing on, among those the caller can read. With several choices it says what is missing for each of them. Empty when nothing is missing",
@@ -1406,7 +1384,7 @@
             "type": "boolean"
           },
           "permissions": {
-            "description": "What approving or rejecting it takes on each end of the link it proposes: component:update and command:issue on both the upstream and the downstream, or, when it links to a system, component:update on the upstream and system:update on the system",
+            "description": "What approving or rejecting it takes on each end of the link it proposes: component:update and command:issue on both the upstream and the downstream, or, when it links to a system, component:update on the upstream and system:update on the system. A proposed_connection that moves a component takes them on both ends of the connection it ends too",
             "items": {
               "$ref": "#/components/schemas/LinkRightBody"
             },
@@ -1416,7 +1394,7 @@
             ]
           },
           "proposed_at": {
-            "description": "Since when the driver's match has found this: it moves only when what it found changes",
+            "description": "Since when the driver's match, or the switch, has found this: it moves only when what it found changes",
             "format": "date-time",
             "type": "string"
           },
@@ -1430,14 +1408,13 @@
           },
           "upstream": {
             "$ref": "#/components/schemas/MatchedThingBody",
-            "description": "The component the subject is on: for a record, the service that reports it"
+            "description": "The component the subject is on: for a record, the service that reports it; for a port, the switch"
           }
         },
         "required": [
           "id",
           "kind",
           "subject",
-          "matched_on",
           "current_hidden",
           "choices",
           "found",
@@ -1615,7 +1592,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "What kind of thing it is about: record, a record a service reports",
+            "description": "What kind of thing it is about: record, a record a service reports, or port, a port of the upstream",
             "type": "string"
           },
           "label": {
@@ -1623,7 +1600,7 @@
             "type": "string"
           },
           "name": {
-            "description": "Its name: for a record, the service's own ID for the thing",
+            "description": "Its name: for a record, the service's own ID for the thing; for a port, the port's name (ge3)",
             "type": "string"
           }
         },
@@ -5368,6 +5345,38 @@
         ],
         "type": "object"
       },
+      "ContractPatchBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/ContractPatchBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "default_value": {
+            "description": "The contract default, validated against the data_type; name default_value in update_mask with no value here to clear it"
+          },
+          "required": {
+            "description": "Whether an instance must carry it",
+            "type": "boolean"
+          },
+          "update_mask": {
+            "description": "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here to write it even when the body leaves it empty, which clears it; send [\"*\"] to replace both",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "CorrelationEventBody": {
         "additionalProperties": false,
         "properties": {
@@ -8835,106 +8844,6 @@
         },
         "type": "object"
       },
-      "DependencyProposalBody": {
-        "additionalProperties": false,
-        "description": "A connection between two components that discovery found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it.",
-        "properties": {
-          "$schema": {
-            "description": "A URL to the JSON Schema for this object.",
-            "examples": [
-              "/api/v1/schemas/DependencyProposalBody.json"
-            ],
-            "format": "uri",
-            "readOnly": true,
-            "type": "string"
-          },
-          "component": {
-            "description": "Name of the component that would be connected to the upstream",
-            "type": "string"
-          },
-          "component_id": {
-            "description": "Its uuid",
-            "type": "string"
-          },
-          "decided_at": {
-            "description": "When an operator accepted or dismissed it; absent while open",
-            "format": "date-time",
-            "type": "string"
-          },
-          "evidence": {
-            "description": "The table entries behind the proposal, each with the port it puts the component on",
-            "items": {
-              "$ref": "#/components/schemas/ProposalEvidenceBody"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "id": {
-            "description": "The proposal's uuid, the address its :accept and :dismiss take",
-            "type": "string"
-          },
-          "kind": {
-            "description": "The kind of connection proposed: network-link, for a switch port",
-            "enum": [
-              "power-cord",
-              "network-link",
-              "host"
-            ],
-            "type": "string"
-          },
-          "observed_at": {
-            "description": "When the source last found it in the tables",
-            "format": "date-time",
-            "type": "string"
-          },
-          "proposed_at": {
-            "description": "When the source first proposed it",
-            "format": "date-time",
-            "type": "string"
-          },
-          "source": {
-            "description": "What proposed it: switch-tables, the upstream's LLDP neighbor and forwarding tables",
-            "type": "string"
-          },
-          "state": {
-            "description": "open (pending: an operator has not decided it; its source withdraws it once it no longer finds it), accepted (the connection was made) or dismissed (turned down: the same connection is not proposed again)",
-            "enum": [
-              "open",
-              "accepted",
-              "dismissed"
-            ],
-            "type": "string"
-          },
-          "upstream": {
-            "description": "Name of the component it would be connected to (the switch)",
-            "type": "string"
-          },
-          "upstream_id": {
-            "description": "The upstream component's uuid",
-            "type": "string"
-          },
-          "upstream_port": {
-            "description": "The upstream's port it would come from (ge3)",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "component",
-          "component_id",
-          "upstream",
-          "upstream_id",
-          "kind",
-          "source",
-          "state",
-          "evidence",
-          "proposed_at",
-          "observed_at"
-        ],
-        "type": "object"
-      },
       "DisruptiveWhenBody": {
         "additionalProperties": false,
         "properties": {
@@ -10107,6 +10016,35 @@
         },
         "required": [
           "variables"
+        ],
+        "type": "object"
+      },
+      "EndedConnectionBody": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "description": "What kind of connection it is",
+            "enum": [
+              "hdmi-cable",
+              "network-link",
+              "power-cord",
+              "rs232-control",
+              "speaker-wire"
+            ],
+            "type": "string"
+          },
+          "relationship_id": {
+            "description": "The connection's uuid, as a relationship",
+            "type": "string"
+          },
+          "upstream_port": {
+            "description": "The upstream's port it comes from; absent when none is named",
+            "type": "string"
+          }
+        },
+        "required": [
+          "relationship_id",
+          "kind"
         ],
         "type": "object"
       },
@@ -13095,7 +13033,7 @@
         "additionalProperties": false,
         "properties": {
           "end": {
-            "description": "The end it is needed on: upstream, the service that reports the record, or downstream, what the record links to",
+            "description": "The end it is needed on: upstream, the service that reports the record or the switch, or downstream, what it links to",
             "enum": [
               "upstream",
               "downstream"
@@ -13579,34 +13517,6 @@
         },
         "required": [
           "dashboards"
-        ],
-        "type": "object"
-      },
-      "ListDependencyProposalsOutputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "$schema": {
-            "description": "A URL to the JSON Schema for this object.",
-            "examples": [
-              "/api/v1/schemas/ListDependencyProposalsOutputBody.json"
-            ],
-            "format": "uri",
-            "readOnly": true,
-            "type": "string"
-          },
-          "proposals": {
-            "description": "The proposals whose both ends the caller may read: open first, then by upstream, port and dependent",
-            "items": {
-              "$ref": "#/components/schemas/DependencyProposalBody"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "proposals"
         ],
         "type": "object"
       },
@@ -19872,7 +19782,7 @@
             "type": "string"
           },
           "port": {
-            "description": "The port this entry puts the component on. An entry whose port differs from the proposal's disagrees with it: LLDP, the neighbor's own word, names the proposed port",
+            "description": "The port this entry puts the component on. An entry whose port differs from the item's disagrees with it: LLDP, the neighbor's own word, names the item's port",
             "type": "string"
           },
           "row": {
@@ -19893,6 +19803,64 @@
           "row",
           "field",
           "value"
+        ],
+        "type": "object"
+      },
+      "ProposedConnBody": {
+        "additionalProperties": false,
+        "description": "A connection a switch's own tables say is there, such as a component plugged into one of its ports, pending in Approvals until someone approves or rejects it.",
+        "properties": {
+          "also_proposed": {
+            "description": "The other components pending on the same port when the switch sees one device there, among those the caller can read. At most one of them is right. Empty for the rest",
+            "items": {
+              "$ref": "#/components/schemas/MatchedThingBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "ends": {
+            "description": "The live connections between the same two components that approving it ends, in the same transaction: what makes it a move. Empty when nothing is in its way",
+            "items": {
+              "$ref": "#/components/schemas/EndedConnectionBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "evidence": {
+            "description": "The entries in the switch's tables that say so, each with the port it puts the component on",
+            "items": {
+              "$ref": "#/components/schemas/ProposalEvidenceBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "The kind of connection approving it makes: network-link, for a switch's port",
+            "enum": [
+              "hdmi-cable",
+              "network-link",
+              "power-cord",
+              "rs232-control",
+              "speaker-wire"
+            ],
+            "type": "string"
+          },
+          "upstream_port": {
+            "description": "The upstream's port it comes from (ge3)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "evidence",
+          "ends",
+          "also_proposed"
         ],
         "type": "object"
       },
@@ -25415,6 +25383,10 @@
               "array",
               "null"
             ]
+          },
+          "allow_missing": {
+            "description": "Whether a slot that is not there is declared by this write. Absent or true declares it; false only revises, so a slot withdrawn meanwhile is a 404 and is not brought back",
+            "type": "boolean"
           },
           "alternate": {
             "description": "The choice/alternate this slot joins, addressed as \"choice-name/alternate-name\" (#626). An empty string detaches the slot, making it unconditional; an unknown choice or alternate is a 422",
@@ -31850,7 +31822,7 @@
     },
     "/approvals": {
       "get": {
-        "description": "The approvals inbox: every change that is pending until someone approves or rejects it, newest first, each with its kind, its subject, what it matched on, what approving it links to, and the permissions that takes. Today its items come from the driver's match: a record with no link that fits one thing (first_match; a match never links by itself), a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update. An item about a record lists when the caller may update the service that reports it, or may read that service and update one of the things it would link to. Its choices and current link are named only within the caller's read. A choice that is a system says which of its slots the service would fill. missing says which of the permissions the caller does not have, and on what, and can_approve whether it may approve or reject the item; POST /approvals:approve and :reject refuse one it may not.",
+        "description": "The approvals inbox: every change that is pending until someone approves or rejects it, newest first, each with its kind, its subject, what it matched on, what approving it links to, and the permissions that takes. Most items come from the driver's match: a record with no link that fits one thing (first_match; a match never links by itself), a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). The rest come from a switch's own tables: a component it sees on one of its ports (proposed_connection), with the port, the evidence, and the connection approving it would end. An item goes when its record links, its connection is made, or the match or the switch finds something else. Gated by component:update. An item about a record lists when the caller may update the service that reports it, or may read that service and update one of the things it would link to. A proposed_connection lists when the caller may read both of its ends and update one. Its choices and current link are named only within the caller's read. A choice that is a system says which of its slots the service would fill. missing says which of the permissions the caller does not have, and on what, and can_approve whether it may approve or reject the item; POST /approvals:approve and :reject refuse one it may not.",
         "operationId": "list-approvals",
         "parameters": [
           {
@@ -31867,12 +31839,12 @@
             }
           },
           {
-            "description": "Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that are pending on one service's records",
+            "description": "Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that are pending on one service's records, or the connections proposed on one switch's ports",
             "explode": false,
             "in": "query",
             "name": "upstream",
             "schema": {
-              "description": "Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that are pending on one service's records",
+              "description": "Only items on this component, by name, uuid or dotted address: the first matches, moves and the rest that are pending on one service's records, or the connections proposed on one switch's ports",
               "examples": [
                 "ucc-platform"
               ],
@@ -31880,12 +31852,12 @@
             }
           },
           {
-            "description": "Only items with this component at either end, by name, uuid or dotted address: those on its own records, and those that would link another service's record to it",
+            "description": "Only items with this component at either end, by name, uuid or dotted address: those on its own records or ports, and those that would link another service's record, or connect a switch's port, to it",
             "explode": false,
             "in": "query",
             "name": "component",
             "schema": {
-              "description": "Only items with this component at either end, by name, uuid or dotted address: those on its own records, and those that would link another service's record to it",
+              "description": "Only items with this component at either end, by name, uuid or dotted address: those on its own records or ports, and those that would link another service's record, or connect a switch's port, to it",
               "examples": [
                 "boi-17c-300-codec"
               ],
@@ -31948,7 +31920,7 @@
     },
     "/approvals:approve": {
       "post": {
-        "description": "Approves each item, each on its own: one refused leaves the rest to go through, and the results say what became of each. Approving a record's item makes the manages relationship it proposes, made by proposal: a first_match links to its one choice, an ambiguous_match to the choice named, a link_move and a re_point end the link they replace (its row kept as history, and the driver's match never makes it again) and link to their one choice. Linking a service to a system also fills the slot the choice names, in the same transaction; the service does not become a member of the system. A re_point keeps the service in the slot it was in. Each approval writes its audit rows in the same transaction: the approval, and each relationship it ends or makes. Approving makes a link, so it takes what a link does: component:update and command:issue on both the service and the component it links to, or, for a system, component:update on the service and system:update on the system. An item that lacks one is refused with a 403 that says which, and on what. Ending the link a move or a re-point replaces asks nothing more. Gated by component:update. An item that changed since it was read is refused, also when the slot it would fill changed, and the list read again shows what waits now.",
+        "description": "Approves each item, each on its own: one refused leaves the rest to go through, and the results say what became of each. Approving a record's item makes the manages relationship it proposes, made by proposal: a first_match links to its one choice, an ambiguous_match to the choice named, a link_move and a re_point end the link they replace (its row kept as history, and the driver's match never makes it again) and link to their one choice. Linking a service to a system also fills the slot the choice names, in the same transaction; the service does not become a member of the system. A re_point keeps the service in the slot it was in. Each approval writes its audit rows in the same transaction: the approval, and each relationship it ends or makes. Approving a proposed_connection makes the connection, and ends the one the same two components have for the same thing, if any, in the same transaction; one that would close a loop is refused. Approving makes a link, so it takes what a link does: component:update and command:issue on both the service, or the switch, and the component it links to, or, for a system, component:update on the service and system:update on the system. An item that lacks one is refused with a 403 that says which, and on what. Ending the link a link_move or a re_point replaces asks nothing more. A proposed_connection that ends another takes the same permissions on both ends of that one. Gated by component:update. An item that changed since it was read is refused, also when the slot it would fill or the connection it would end changed, and the list read again shows what is pending now.",
         "operationId": "approve-approvals",
         "requestBody": {
           "content": {
@@ -31989,7 +31961,7 @@
     },
     "/approvals:reject": {
       "post": {
-        "description": "Rejects each item, each on its own, as :approve approves them. Rejecting changes nothing in the fleet: a record stays as it is, linked or not, and its item stays gone until the driver's match finds something else for it. Each rejection writes an audit row in the same transaction. Rejecting takes what approving does, on both ends of the link the item proposes; for an ambiguous_match, on the service and at least one of its choices. An item that lacks one is refused with a 403 that says which, and on what. Gated by component:update.",
+        "description": "Rejects each item, each on its own, as :approve approves them. Rejecting changes nothing in the fleet: a record stays as it is, linked or not, and its item stays gone until the driver's match finds something else for it. A rejected proposed_connection is not proposed again; the same component seen on another port is a new item. Each rejection writes an audit row in the same transaction. Rejecting takes what approving does, on both ends of the link the item proposes; for an ambiguous_match, on the service and at least one of its choices. An item that lacks one is refused with a 403 that says which, and on what. Gated by component:update.",
         "operationId": "reject-approvals",
         "requestBody": {
           "content": {
@@ -38214,7 +38186,7 @@
     },
     "/components/{name}:move": {
       "post": {
-        "description": "Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, for the component moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). A service whose driver matches records to components and systems matches what is at its location and below, and the whole fleet with no location, so a move that lets one match more also needs component:update and system:update over what is added (403).",
+        "description": "Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, for the component moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). A service whose driver matches records to components and systems matches what is at its location and below, and the whole fleet with no location, so a move that lets one match more also needs component:update and system:update over what is added (403). A move is refused (403) if it would give you a right, over anything that moves, that you do not hold now. The refusal names no row. What moves is this component and every component inside it.",
         "operationId": "move-component",
         "parameters": [
           {
@@ -39294,162 +39266,6 @@
         },
         "summary": "Update one widget",
         "x-omniglass-permission": "dashboard:update"
-      }
-    },
-    "/dependency-proposals": {
-      "get": {
-        "description": "The connections a discovery source found evidence for, pending or already decided: today, a component plugged into a network switch's port, proposed as a network link from the switch at that port from the switch's LLDP neighbor table and forwarding table, with the table entries that say so. A proposal is never applied on its own: :accept makes its connection, :dismiss turns it down. Gated by component:read; a proposal is listed only when the caller reads both its ends.",
-        "operationId": "list-dependency-proposals",
-        "parameters": [
-          {
-            "description": "Only proposals in this state; absent, every state (open first)",
-            "explode": false,
-            "in": "query",
-            "name": "state",
-            "schema": {
-              "description": "Only proposals in this state; absent, every state (open first)",
-              "enum": [
-                "open",
-                "accepted",
-                "dismissed"
-              ],
-              "examples": [
-                "open"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "Only proposals with this component at either end (the dependent or the upstream), by name, uuid or dotted address",
-            "explode": false,
-            "in": "query",
-            "name": "component",
-            "schema": {
-              "description": "Only proposals with this component at either end (the dependent or the upstream), by name, uuid or dotted address",
-              "examples": [
-                "boi-17c-300-sw"
-              ],
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ListDependencyProposalsOutputBody"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "List the connections discovery proposes",
-        "x-omniglass-mcp": {},
-        "x-omniglass-permission": "component:read"
-      }
-    },
-    "/dependency-proposals/{id}:accept": {
-      "post": {
-        "description": "Makes the proposal's connection as POST /relationships would (a loop is refused), or, when the two components already have one for the same thing, ends that one and makes this in its place; the proposal is marked accepted. All of it is audited. A decided proposal is a 409. Accepting takes what making the connection takes: component:update and command:issue on both components. A right the caller lacks is a 403 that names each one and what it is missing on. Gated by component:update; a proposal with either end outside the caller's component:read is a non-disclosing 404.",
-        "operationId": "accept-dependency-proposal",
-        "parameters": [
-          {
-            "description": "The proposal's uuid",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "description": "The proposal's uuid",
-              "examples": [
-                "01936b52-8c1e-7a4b-9f3d-2a6c8e0b4d17"
-              ],
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AcceptDependencyProposalOutputBody"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Accept a proposed connection, and make it",
-        "x-omniglass-mcp": {},
-        "x-omniglass-permission": "component:update"
-      }
-    },
-    "/dependency-proposals/{id}:dismiss": {
-      "post": {
-        "description": "Turns the proposal down: no connection is made, the proposal stays listed as dismissed, and its source does not propose the same connection again (the component found on another port is a new proposal). Audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.",
-        "operationId": "dismiss-dependency-proposal",
-        "parameters": [
-          {
-            "description": "The proposal's uuid",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "description": "The proposal's uuid",
-              "examples": [
-                "01936b52-8c1e-7a4b-9f3d-2a6c8e0b4d17"
-              ],
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DependencyProposalBody"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Dismiss a proposed connection",
-        "x-omniglass-mcp": {},
-        "x-omniglass-permission": "component:update"
       }
     },
     "/drivers": {
@@ -41763,6 +41579,89 @@
         "x-omniglass-permission": "location_type:delete",
         "x-removal": "hard"
       },
+      "patch": {
+        "description": "Changes only the fields the body carries (or that update_mask names) on a line a location type already declares, and leaves the rest as they are. A shipped (official) type's line is writable too. A line the type does not declare is a 404, so this never declares one. Gated by location_type:update. location_type:update counts only from a grant over the whole install.",
+        "operationId": "patch-location-type-metric",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "metric_namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The location type, by name or uuid",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The location type, by name or uuid",
+              "examples": [
+                "building"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The metric name",
+            "in": "path",
+            "name": "metric",
+            "required": true,
+            "schema": {
+              "description": "The metric name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContractPatchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationTypeMetricBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change part of a declared metric on a location type",
+        "x-omniglass-permission": "location_type:update"
+      },
       "put": {
         "description": "Declares a catalog metric on a location type, or revises the declaration in place (the line is addressed by name, so the write is idempotent). A shipped (official) type's contract is writable too: a contract line is a row in its own table and nothing seeds one, so every line is an operator's. An unknown type is a 404 and a metric the catalog does not know is a 422. Gated by location_type:update. location_type:update counts only from a grant over the whole install.",
         "operationId": "set-location-type-metric",
@@ -41969,6 +41868,89 @@
         "summary": "Withdraw a property from a location type",
         "x-omniglass-permission": "location_type:delete",
         "x-removal": "hard"
+      },
+      "patch": {
+        "description": "Changes only the fields the body carries (or that update_mask names) on a line a location type already declares, and leaves the rest as they are. A shipped (official) type's line is writable too. A line the type does not declare is a 404, so this never declares one. Gated by location_type:update. location_type:update counts only from a grant over the whole install.",
+        "operationId": "patch-location-type-property",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "property_namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The location type, by name or uuid",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The location type, by name or uuid",
+              "examples": [
+                "building"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The property name",
+            "in": "path",
+            "name": "property",
+            "required": true,
+            "schema": {
+              "description": "The property name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContractPatchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationTypePropertyBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change part of a declared property on a location type",
+        "x-omniglass-permission": "location_type:update"
       },
       "put": {
         "description": "Declares a catalog property on a location type, or revises the declaration in place (the line is addressed by name, so the write is idempotent). A shipped (official) type's contract is writable too: a contract line is a row in its own table and nothing seeds one, so every line is an operator's. An unknown type is a 404 and a property the catalog does not know is a 422, as is a default its property type refuses. Gated by location_type:update. location_type:update counts only from a grant over the whole install.",
@@ -43000,7 +42982,7 @@
     },
     "/locations/{name}:move": {
       "post": {
-        "description": "Re-parents a location (a tree move): parent is required (422 if omitted), cycle-guarded, and placement-validated against the resolved location_type. Moving to root is not supported: an empty parent resolves nothing, the 404 of a parent that does not exist, since MoveLocation gains no clear-to-root capability locations have never had. A separate act from update, and a separately grantable one (location:move), because a placement change is an authorization act, not a label edit. Recorded under its own audit verb, move, distinct from update. Recomputes health at both ends, for the locations above it now and the ones above it before. A taken name at the destination is a 409. A move can RENAME the location: a platform-generated name is scoped to its parent bucket, so a move that changes the parent re-mints the name and the ordinal under the new parent, from the same location_type name rule. A move that re-states the current parent leaves the name alone, and an operator-typed name is never touched. Gated by location:move; the read and move scopes drive the 404 versus 403 split, for the location moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist).",
+        "description": "Re-parents a location (a tree move): parent is required (422 if omitted), cycle-guarded, and placement-validated against the resolved location_type. Moving to root is not supported: an empty parent resolves nothing, the 404 of a parent that does not exist, since MoveLocation gains no clear-to-root capability locations have never had. A separate act from update, and a separately grantable one (location:move), because a placement change is an authorization act, not a label edit. Recorded under its own audit verb, move, distinct from update. Recomputes health at both ends, for the locations above it now and the ones above it before. A taken name at the destination is a 409. A move can RENAME the location: a platform-generated name is scoped to its parent bucket, so a move that changes the parent re-mints the name and the ordinal under the new parent, from the same location_type name rule. A move that re-states the current parent leaves the name alone, and an operator-typed name is never touched. Gated by location:move; the read and move scopes drive the 404 versus 403 split, for the location moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist). A move is refused (403) if it would give you a right, over the location or anything in it, that you do not hold now. The refusal names no row.",
         "operationId": "move-location",
         "parameters": [
           {
@@ -46069,6 +46051,89 @@
         "x-omniglass-permission": "product:delete",
         "x-removal": "hard"
       },
+      "patch": {
+        "description": "Changes only the fields the body carries (or that update_mask names) on a line a custom product already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official products are read-only (422). Gated by product:update. product:update counts only from a grant over the whole install.",
+        "operationId": "patch-product-metric",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "metric_namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The product, by name or uuid",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The product, by name or uuid",
+              "examples": [
+                "boreal-edge-55"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The metric name",
+            "in": "path",
+            "name": "metric",
+            "required": true,
+            "schema": {
+              "description": "The metric name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContractPatchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductMetricBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change part of a declared metric on a product",
+        "x-omniglass-permission": "product:update"
+      },
       "put": {
         "description": "Declares a catalog metric on a custom product, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official products are read-only (422); an unknown product is a 404 and a metric the catalog does not know is a 422. Gated by product:update. product:update counts only from a grant over the whole install.",
         "operationId": "set-product-metric",
@@ -46275,6 +46340,89 @@
         "summary": "Withdraw a property from a product",
         "x-omniglass-permission": "product:delete",
         "x-removal": "hard"
+      },
+      "patch": {
+        "description": "Changes only the fields the body carries (or that update_mask names) on a line a custom product already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official products are read-only (422). Gated by product:update. product:update counts only from a grant over the whole install.",
+        "operationId": "patch-product-property",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "property_namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The product, by name or uuid",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The product, by name or uuid",
+              "examples": [
+                "boreal-edge-55"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The property name",
+            "in": "path",
+            "name": "property",
+            "required": true,
+            "schema": {
+              "description": "The property name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContractPatchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductPropertyBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change part of a declared property on a product",
+        "x-omniglass-permission": "product:update"
       },
       "put": {
         "description": "Declares a catalog property on a custom product, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official products are read-only (422); an unknown product is a 404 and a property the catalog does not know is a 422, as is a default its property type refuses. Gated by product:update. product:update counts only from a grant over the whole install.",
@@ -48427,6 +48575,89 @@
         "x-omniglass-permission": "standard:delete",
         "x-removal": "hard"
       },
+      "patch": {
+        "description": "Changes only the fields the body carries (or that update_mask names) on a line a custom standard already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official standards are read-only (422). Gated by standard:update. standard:update counts only from a grant over the whole install.",
+        "operationId": "patch-standard-metric",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "metric_namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The standard, by name or uuid",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The standard, by name or uuid",
+              "examples": [
+                "meeting-room"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The metric name",
+            "in": "path",
+            "name": "metric",
+            "required": true,
+            "schema": {
+              "description": "The metric name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContractPatchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardMetricBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change part of a declared metric on a standard",
+        "x-omniglass-permission": "standard:update"
+      },
       "put": {
         "description": "Declares a catalog metric on a custom standard, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official standards are read-only (422); an unknown standard is a 404 and a metric the catalog does not know is a 422. Gated by standard:update. standard:update counts only from a grant over the whole install.",
         "operationId": "set-standard-metric",
@@ -48633,6 +48864,89 @@
         "summary": "Withdraw a property from a standard",
         "x-omniglass-permission": "standard:delete",
         "x-removal": "hard"
+      },
+      "patch": {
+        "description": "Changes only the fields the body carries (or that update_mask names) on a line a custom standard already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official standards are read-only (422). Gated by standard:update. standard:update counts only from a grant over the whole install.",
+        "operationId": "patch-standard-property",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "property_namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The standard, by name or uuid",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The standard, by name or uuid",
+              "examples": [
+                "meeting-room"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The property name",
+            "in": "path",
+            "name": "property",
+            "required": true,
+            "schema": {
+              "description": "The property name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContractPatchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardPropertyBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change part of a declared property on a standard",
+        "x-omniglass-permission": "standard:update"
       },
       "put": {
         "description": "Declares a catalog property on a custom standard, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official standards are read-only (422); an unknown standard is a 404 and a property the catalog does not know is a 422, as is a default its property type refuses. Gated by standard:update. standard:update counts only from a grant over the whole install.",
@@ -50709,7 +51023,7 @@
     },
     "/systems/{name}": {
       "delete": {
-        "description": "Deletes a system, refused (409) while it still has child systems or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by system:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.",
+        "description": "Deletes a system, refused (409) while it still has child systems or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by system:delete; read and delete scopes drive the 404 versus 403 split. A component with no location of its own sits where its primary system does. A delete that leaves a member in one other system moves it, and is refused (403) if that would give you a right over it that you do not hold now. Hard delete: the row is removed.",
         "operationId": "delete-system",
         "parameters": [
           {
@@ -51470,7 +51784,7 @@
     },
     "/systems/{name}/members/{component}": {
       "delete": {
-        "description": "Unbinds this component from the system. Refused with a 409 while it still fills a slot here, since removing it would leave the system staffed by a non-member: unassign the slot first. A component that was not a member is a 404, and so is a member outside the caller's component:read, answered as a component that does not exist. Gated by system:update, and also needs component:update, because unbinding moves the component's primary and restamps its label; read and update scopes drive the system's 404 versus 403 split, and a readable member outside the component:update scope is a 403. Hard delete: the row is removed.",
+        "description": "Unbinds this component from the system. Refused with a 409 while it still fills a slot here, since removing it would leave the system staffed by a non-member: unassign the slot first. A component that was not a member is a 404, and so is a member outside the caller's component:read, answered as a component that does not exist. Gated by system:update, and also needs component:update, because unbinding moves the component's primary and restamps its label; read and update scopes drive the system's 404 versus 403 split, and a readable member outside the component:update scope is a 403. A component with no location of its own sits where its primary system does. An unbind that leaves it in one other system moves it, and is refused (403) if that would give you a right over it that you do not hold now. Hard delete: the row is removed.",
         "operationId": "remove-system-member",
         "parameters": [
           {
@@ -51515,7 +51829,7 @@
         "x-removal": "hard"
       },
       "put": {
-        "description": "Binds this component into the system. Idempotent. A component's first membership becomes its primary with nobody asking, so a component in exactly one system never has to think about the concept; a later membership does not take that default away. Gated by system:update, and also needs component:update, because the binding writes onto the component (its primary, its label, the system band of its cascade): each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403.",
+        "description": "Binds this component into the system. Idempotent. A component's first membership becomes its primary with nobody asking, so a component in exactly one system never has to think about the concept; a later membership does not take that default away. Gated by system:update, and also needs component:update, because the binding writes onto the component (its primary, its label, the system band of its cascade): each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403. A component with no location of its own sits where its primary system does. The first membership moves it, and is refused (403) if that would give you a right over it that you do not hold now.",
         "operationId": "add-system-member",
         "parameters": [
           {
@@ -51562,7 +51876,7 @@
     },
     "/systems/{name}/members/{component}:setPrimary": {
       "post": {
-        "description": "Moves the component's default to this membership. The default answers questions asked without a system in hand; it does not decide anything that names a system explicitly. A component that was not a member here is a 404, and so is a member outside the caller's component:read, answered as a component that does not exist. Gated by system:update, and also needs component:update, because the default decides which system's band every cascade on the component reads; read and update scopes drive the system's 404 versus 403 split, and a readable member outside the component:update scope is a 403.",
+        "description": "Moves the component's default to this membership. The default answers questions asked without a system in hand; it does not decide anything that names a system explicitly. A component that was not a member here is a 404, and so is a member outside the caller's component:read, answered as a component that does not exist. Gated by system:update, and also needs component:update, because the default decides which system's band every cascade on the component reads; read and update scopes drive the system's 404 versus 403 split, and a readable member outside the component:update scope is a 403. A component with no location of its own sits where its primary system does. A new primary moves it, and is refused (403) if that would give you a right over it that you do not hold now.",
         "operationId": "set-primary-member",
         "parameters": [
           {
@@ -52371,7 +52685,7 @@
         "x-removal": "hard"
       },
       "put": {
-        "description": "Puts this component in the slot for this system. Refused with a 422 naming both parties when the component is not a typed match: its product's component_type outside every type the slot accepts, or (if the slot pins products) its product not one of them. A slot with no accepted types takes any type. The component becomes a member of the system. A service does not (a component whose product's kind is service, such as a UCC platform): it fills the slot through its link, a live manages relationship from one of its records to this system, and one with no such link is refused with a 409 that says so. Idempotent. Gated by system:update, and also needs component:update, because staffing a slot writes onto the component: each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403.",
+        "description": "Puts this component in the slot for this system. Refused with a 422 naming both parties when the component is not a typed match: its product's component_type outside every type the slot accepts, or (if the slot pins products) its product not one of them. A slot with no accepted types takes any type. The component becomes a member of the system. A service does not (a component whose product's kind is service, such as a UCC platform): it fills the slot through its link, a live manages relationship from one of its records to this system, and one with no such link is refused with a 409 that says so. Idempotent. Gated by system:update, and also needs component:update, because staffing a slot writes onto the component: each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403. A component with no location of its own sits where its primary system does. Filling a slot in its first system moves it, and is refused (403) if that would give you a right over it that you do not hold now.",
         "operationId": "assign-system-slot",
         "parameters": [
           {
@@ -52845,7 +53159,7 @@
     },
     "/systems/{name}:move": {
       "post": {
-        "description": "Relocates and/or re-parents a system: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a system for read and create only). A separate act from update, and a separately grantable one (system:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. A relocate still recomputes health at both ends (the location it left and the one it arrived at); a reparent does not, since the health rollup runs system -> location, never through the system tree. A taken name at the destination is a 409. A move can RENAME the system: a platform-generated name is scoped to its placement bucket, so a move that changes the bucket re-mints the name and the ordinal in the destination. A move that changes no bucket, including a re-stated placement and a relocate of a parented system (a parent wins over a location), leaves the name alone, and an operator-typed name is never touched. Gated by system:move; read and move scopes drive the 404 versus 403 split, for the system moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422).",
+        "description": "Relocates and/or re-parents a system: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a system for read and create only). A separate act from update, and a separately grantable one (system:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. A relocate still recomputes health at both ends (the location it left and the one it arrived at); a reparent does not, since the health rollup runs system -> location, never through the system tree. A taken name at the destination is a 409. A move can RENAME the system: a platform-generated name is scoped to its placement bucket, so a move that changes the bucket re-mints the name and the ordinal in the destination. A move that changes no bucket, including a re-stated placement and a relocate of a parented system (a parent wins over a location), leaves the name alone, and an operator-typed name is never touched. Gated by system:move; read and move scopes drive the 404 versus 403 split, for the system moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). A move is refused (403) if it would give you a right, over anything that moves, that you do not hold now. The refusal names no row. What moves is this row, what is inside it, and the components that take their location from a system that moves.",
         "operationId": "move-system",
         "parameters": [
           {
@@ -54265,7 +54579,7 @@
         "x-omniglass-permission": "user_group:read:admin"
       },
       "post": {
-        "description": "Maps a value of the identity provider's groups claim to this group, so a person whose token carries it becomes an idp member at their next sign-in and inherits the group's grants. The issuer defaults to the configured provider's; with none configured and none given it is a 422. Refused (409) when the group carries an owner grant at any scope, since no provider group may reach an owner, and when the group already maps the value. Gated by user_group:update (all-scope). Under an agent token or the agent ceiling, refused (403) when the group's grants exceed the caller's bounded permissions, as adding a member is.",
+        "description": "Maps a value of the identity provider's groups claim to this group, so a person whose token carries it becomes an idp member at their next sign-in and inherits the group's grants. The issuer defaults to the configured provider's; with none configured and none given it is a 422. Refused (409) when the group carries an owner grant at any scope, since no provider group may reach an owner, and when the group already maps the value. Gated by user_group:update (all-scope). Refused (403) when any of the group's grants gives rights you do not hold from grants over everything, as adding a member is; this is checked before the 409.",
         "operationId": "create-group-idp-mapping",
         "parameters": [
           {
@@ -54412,7 +54726,7 @@
         "x-omniglass-permission": "user_group:read:admin"
       },
       "post": {
-        "description": "Adds a user to a group; its members inherit the group's grants. The membership is local: a member an identity provider's groups brought (idp) becomes local, so it no longer follows the provider. Gated by user_group:update (all-scope). Idempotent. Under an agent token or the agent ceiling, refused (403) when the group's grants exceed the caller's bounded permissions, since membership is a grant by another route.",
+        "description": "Adds a user to a group; its members inherit the group's grants. The membership is local: a member an identity provider's groups brought (idp) becomes local, so it no longer follows the provider. Gated by user_group:update (all-scope). Idempotent. Refused (403) when any of the group's grants gives rights you do not hold from grants over everything, exactly as for granting its roles directly.",
         "operationId": "add-group-member",
         "parameters": [
           {

@@ -1,8 +1,9 @@
 import RuleSeverity from "./RuleSeverity";
 import { hasChanges } from "../lib/changes";
+import { changedKeys, followServer, type Units } from "../lib/follow_server";
 import { RULE_FIELD_LABELS } from "../lib/rule_words";
 import SeverityOptions from "./SeverityOptions";
-import { For, Show, createMemo, createSignal, useContext } from "solid-js";
+import { For, Show, createMemo, createSignal, untrack, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
 import { revalidated, useRead } from "../lib/read";
@@ -18,7 +19,7 @@ import SeverityBadge from "./SeverityBadge";
 import Tooltip from "./ui/Tooltip";
 import RuleBindings, { invalidateRuleReads } from "./RuleBindings";
 import { Ban, Pencil, Plus, RotateCcw, Save } from "./icons";
-import { ErrorLine, draftOf, specOf, type RuleDraft } from "./SystemEventRuleDraft";
+import { DRAFT_UNITS, ErrorLine, changedSpec, draftOf, specOf, type RuleDraft } from "./SystemEventRuleDraft";
 import { entityLabel } from "../lib/entities";
 import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
@@ -32,7 +33,6 @@ import RulePreview, { type PreviewPoint } from "./RulePreview";
 import { fromSystemEventPreview } from "../lib/rule_preview";
 import { confirmDelete } from "../lib/confirm";
 import { entityNameError } from "../lib/names";
-import { changedFields } from "../lib/standard_rules";
 import { alarmsForRuleHref } from "../lib/alarmqueue";
 import { eventTypesQuery } from "../lib/event_types";
 import { hiddenWords } from "../lib/calc_rules";
@@ -44,6 +44,7 @@ import {
   deleteSystemEventRule,
   renameSystemEventRule,
   systemAddressOf,
+  listSystemEventRules,
   previewSystemEventRule,
   systemEventRuleHref,
   systemEventRuleRowId,
@@ -402,22 +403,46 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
   const refresh = useRefresh();
   const eventTypes = useRead(eventTypesQuery);
   const others = useRead(systemEventRulesQuery);
-  // The rule as the form opened on it, which a save compares with (#4182).
-  let opened = p.rule;
-  const [name, setName] = createSignal(p.rule?.name ?? "");
-  const [draft, setDraft] = createSignal<RuleDraft>(draftOf(opened));
-  const [fireType, setFireType] = createSignal(p.rule?.fire_event_type ?? "rule-fired");
-  const [clearType, setClearType] = createSignal(p.rule ? (p.rule.clear_event_type ?? "") : "rule-cleared");
-  const [explains, setExplains] = createSignal<string[]>(p.rule?.explains ?? []);
+  const fieldsOf = (r?: SystemEventRule) => ({
+    name: r?.name ?? "",
+    ...draftOf(r),
+    fireType: r?.fire_event_type ?? "rule-fired",
+    clearType: r ? (r.clear_event_type ?? "") : "rule-cleared",
+    // Their order means nothing, so they are held sorted.
+    explains: [...(r?.explains ?? [])].sort(),
+  });
+  type Fields = ReturnType<typeof fieldsOf>;
+  // The draft's own units, and the fields this form adds to it.
+  const UNITS: Units<Fields> = [...(DRAFT_UNITS as Units<Fields>), { keys: ["name"], sent: (f) => f.name.trim() }];
+  const first = untrack(() => fieldsOf(p.rule));
+  const [name, setName] = createSignal(first.name);
+  const [draft, setDraft] = createSignal<RuleDraft>(draftOf(untrack(() => p.rule)));
+  const [fireType, setFireType] = createSignal(first.fireType);
+  const [clearType, setClearType] = createSignal(first.clearType);
+  const [explains, setExplains] = createSignal<string[]>(first.explains);
+  const held = (): Fields => ({ name: name(), ...draft(), fireType: fireType(), clearType: clearType(), explains: explains() });
+  const form = followServer({
+    row: () => p.rule,
+    fieldsOf,
+    units: () => UNITS,
+    draft: held,
+    load: ({ name, fireType, clearType, explains, ...rule }) => {
+      setName(name);
+      setDraft(rule);
+      setFireType(fireType);
+      setClearType(clearType);
+      setExplains(explains);
+    },
+  });
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
-  const nameErr = () => (name().trim() !== p.rule?.name ? entityNameError(name().trim()) : undefined);
+  const nameErr = () => (name().trim() !== form.base?.name ? entityNameError(name().trim()) : undefined);
   // The rules this one may explain: every other system event rule.
   // The ones it explains lead, so what is chosen shows without a scroll.
   const chosenAtOpen = new Set(p.rule?.explains ?? []);
   const explainable = createMemo(() => (others.data ?? []).filter((r) => r.name !== p.rule?.name)
     .sort((a, b) => Number(chosenAtOpen.has(b.name)) - Number(chosenAtOpen.has(a.name)) || entityLabel(a).localeCompare(entityLabel(b))));
-  const toggleExplains = (n: string, on: boolean) => setExplains(on ? [...explains().filter((x) => x !== n), n] : explains().filter((x) => x !== n));
+  const toggleExplains = (n: string, on: boolean) => setExplains(on ? [...explains().filter((x) => x !== n), n].sort() : explains().filter((x) => x !== n));
 
   const saves = createFormSave();
   useFormActions().bind({
@@ -429,11 +454,13 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
   });
 
   async function submit() {
-    const base = specOf(draft());
+    // The fields as this save took them; what is typed from here on is not in it.
+    const sent = held();
+    const written = specOf(sent);
     const to = name().trim();
     if (!to || nameErr()) return setErr(nameErr() ?? "A rule needs a name.");
-    if (typeof base === "string") return setErr(base);
-    const spec = { ...base, fire_event_type: fireType(), clear_event_type: clearType(), explains: explains() };
+    if (typeof written === "string") return setErr(written);
+    const spec = { ...written, fire_event_type: sent.fireType, clear_event_type: sent.clearType, explains: sent.explains };
     setBusy(true);
     setErr(null);
     try {
@@ -443,15 +470,26 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
         await p.onSaved(saved);
         return;
       }
-      const was = opened!;
-      const changed = changedFields(spec, was);
-      let saved = was;
+      const base = form.base!;
+      const changed: Partial<typeof spec> = changedSpec(base, sent, written);
+      const differs = new Set(changedKeys(base, sent, UNITS));
+      if (differs.has("fireType")) changed.fire_event_type = spec.fire_event_type;
+      if (differs.has("clearType")) changed.clear_event_type = spec.clear_event_type;
+      if (differs.has("explains")) changed.explains = spec.explains;
+      const inPatch = [...differs].filter((k) => k !== "name");
+      // The writes go to the rule's name as it is now: someone else may have
+      // renamed it.
+      let saved = p.rule!;
       // A rename alone, or nothing at all, sends no PATCH.
       await saves.run(async (step) => {
-        if (hasChanges(changed)) saved = await step(updateSystemEventRule(was, changed));
-        // What landed is what a retry compares with, should the rename fail.
-        opened = saved;
-        if (to !== was.name) saved = await step(renameSystemEventRule(was, to));
+        if (hasChanges(changed)) {
+          saved = await step(updateSystemEventRule(saved, changed));
+          form.landed(sent, inPatch);
+        }
+        if (to !== base.name) {
+          saved = await step(renameSystemEventRule(saved, to));
+          form.landed(sent, ["name"]);
+        }
       });
       await refresh();
       await p.onSaved(saved);
@@ -546,10 +584,17 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
         ready={!!draft().fire.trim()}
         resetOn={() => `${draft().fire}\u0000${draft().clear}`}
         placeholder={p.rule ? "Where it is bound, or pick a standard or system…" : "Pick a standard or system…"}
-        run={async (at) => fromSystemEventPreview(
-          await previewSystemEventRule(p.rule, asSystemPoint(at), { fire: draft().fire, clear: draft().clear }),
-          { atPoint: !!at },
-        )}
+        run={async (at) => {
+          // Read again first: a save writes over what the server has now, which
+          // the page may not have read yet. A read that fails shows no preview.
+          const id = p.rule?.id;
+          const now = id ? (await listSystemEventRules()).find((r) => r.id === id) : undefined;
+          if (id && !now) throw { detail: "This rule was deleted." };
+          return fromSystemEventPreview(
+            await previewSystemEventRule(now, asSystemPoint(at), { fire: draft().fire, clear: draft().clear }, form.base),
+            { atPoint: !!at },
+          );
+        }}
       />
     </form>
   );

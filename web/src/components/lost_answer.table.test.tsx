@@ -132,6 +132,7 @@ async function face(cell: Cell, first: Held[]) {
     "/systems": { systems: [...rooms].map(([id, label]) => ({ id, name: label, label, actions: ["update"] })) },
     "/systems/{name}/slots": { slots: [] },
     "/locations": { locations: [] },
+    "/location-types": { location_types: [] },
     "/products": { products: [] },
     "/tags": { tags: [] },
     "/endpoints": { endpoints: [] },
@@ -230,6 +231,7 @@ async function group(cell: Cell, list: "grants" | "members" | "mappings", first:
     "/users": { users: people },
     "/roles": { roles, permission_universe: [] },
     "/locations": { locations: [] },
+    "/location-types": { location_types: [] },
     "/systems": { systems: [] },
     "/components": { components: [] },
   });

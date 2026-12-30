@@ -152,6 +152,13 @@ func (s Set) AdmitsPlacement(locChain []string) bool {
 // tier is the rest of a deeper permission: Resolve(..., "audit", "read", "admin")
 // counts only the grants that carry audit:read:admin, not a plain audit:read.
 func Resolve(grants []Grant, idx rbac.RoleIndex, resource, action string, tier ...string) Set {
+	return resolve(grants, func(role string) rbac.Set { return idx.Flatten([]string{role}) }, resource, action, tier...)
+}
+
+// resolve is Resolve over a lookup of a role's permissions, so a caller that
+// resolves many permissions for the same grants (RightsOf) flattens each role
+// once.
+func resolve(grants []Grant, permissionsOf func(role string) rbac.Set, resource, action string, tier ...string) Set {
 	kinds := applicableKinds(resource)
 	permission := append([]string{resource, action}, tier...)
 	// subtree_excl_root narrows only the modify actions; read and create-placement
@@ -169,7 +176,7 @@ func Resolve(grants []Grant, idx rbac.RoleIndex, resource, action string, tier .
 	crossTier := crossTierLocation(resource, action)
 	locSeen := map[string]bool{}
 	for _, g := range grants {
-		if !idx.Flatten([]string{g.Role}).Allows(permission...) {
+		if !permissionsOf(g.Role).Allows(permission...) {
 			continue // the role does not carry this action: the over-permit fix
 		}
 		if g.ScopeKind == "all" {

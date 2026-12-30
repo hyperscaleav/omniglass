@@ -1,3 +1,5 @@
+import { ownerPropertiesKeys } from "../lib/component_properties";
+import { revalidated } from "../lib/read";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, within, flush } from "../testing/render";
 import type { JSX } from "@solidjs/web";
@@ -5,7 +7,7 @@ import PropertiesPanel, { propertyResolutionBlade, propertyBladeId } from "./Pro
 import { type EffectiveProperty } from "../lib/component_properties";
 import { createEditSlot, type BladeEdit } from "../lib/blades";
 import { type Me } from "../lib/auth";
-import { serve } from "../testing/server";
+import { serve, reply } from "../testing/server";
 
 // The panel resolves a component's properties against its product's contract and
 // keeps what the component declares off-contract in its own group. The fake server
@@ -326,5 +328,136 @@ describe("PropertiesPanel on a polled property", () => {
     const row = chainRow(getByText("reported"));
     expect(getByText("reported").className).toContain("badge-primary");
     expect(row.textContent).toContain("SW-8");
+  });
+});
+
+// A value typed for a property nothing declares is still sent when someone
+// else clears the row before Save (#4203).
+describe("PropertiesPanel while the properties are read again (#4203)", () => {
+  async function editing() {
+    const edit = createEditSlot();
+    const m = await mount(seed, edit);
+    edit.begin();
+    flush();
+    const cleared = async () => {
+      m.server.set("/components/{name}/properties", { component: "disp-1", properties: seed.filter((p) => p.property_type_name !== "mount.height_cm") });
+      await revalidated(ownerPropertiesKeys("component", "disp-1"));
+      await m.server.settle();
+    };
+    return { ...m, edit, cleared };
+  }
+
+  it("keeps a typed value whose row someone else cleared, and Save sends it", async () => {
+    const { getByDisplayValue, server, edit, cleared } = await editing();
+    fireEvent.input(getByDisplayValue("210"), { target: { value: "250" } });
+    await cleared();
+    expect(getByDisplayValue("250")).toBeTruthy();
+    await edit.save();
+    const put = writes(server, "PUT").filter((c) => c.path.includes("mount.height_cm"));
+    expect(put.map((c) => c.body)).toEqual([{ value: 250 }]);
+  });
+
+  it("drops a row nothing was typed in, and does not set it again", async () => {
+    const { queryByDisplayValue, server, edit, cleared } = await editing();
+    await cleared();
+    expect(queryByDisplayValue("210")).toBeNull();
+    await edit.save();
+    expect(writes(server, "PUT").filter((c) => c.path.includes("mount.height_cm"))).toEqual([]);
+  });
+
+  for (const typed of ["typed more", ""]) {
+    it(`keeps a property ${typed ? "typed into" : "emptied"} while it is being saved`, async () => {
+      const edit = createEditSlot();
+      const { getByDisplayValue, server } = await mount(seed, edit);
+      let answer!: () => void;
+      const wait = new Promise<void>((r) => (answer = r));
+      server.set("PUT /components/{name}/properties/{property}", async (req: { params: Record<string, string> }) => {
+        if (req.params.property === "mount.height_cm") return reply({ title: "Unprocessable", status: 422, detail: "no" }, 422);
+        await wait;
+        return {};
+      });
+      edit.begin();
+      flush();
+      const field = getByDisplayValue("3840x2160") as HTMLInputElement;
+      fireEvent.input(field, { target: { value: "1280x720" } });
+      fireEvent.input(getByDisplayValue("210"), { target: { value: "250" } });
+      const saving = expect(edit.save()).rejects.toBeTruthy();
+      fireEvent.input(field, { target: { value: typed } });
+      answer();
+      await saving;
+      await server.settle();
+      expect(field.value).toBe(typed);
+    });
+  }
+
+  it("does not write its own older value over a newer one when Save is pressed again", async () => {
+    const edit = createEditSlot();
+    const { getByDisplayValue, server } = await mount(seed, edit);
+    server.set("PUT /components/{name}/properties/{property}", (req: { params: Record<string, string> }) =>
+      req.params.property === "mount.height_cm" ? reply({ title: "Unprocessable", status: 422, detail: "no" }, 422) : {});
+    edit.begin();
+    flush();
+    fireEvent.input(getByDisplayValue("3840x2160"), { target: { value: "1280x720" } });
+    fireEvent.input(getByDisplayValue("210"), { target: { value: "250" } });
+    await expect(edit.save()).rejects.toBeTruthy();
+    server.set("/components/{name}/properties", { component: "disp-1", properties: seed.map((p) => (p.property_type_name === "display.resolution" ? { ...p, set_value: "800x600", value: "800x600" } : p)) });
+    await revalidated(ownerPropertiesKeys("component", "disp-1"));
+    await server.settle();
+    await expect(edit.save()).rejects.toBeTruthy();
+    expect(writes(server, "PUT").filter((c) => c.path.includes("display.resolution")).map((c) => c.body)).toEqual([{ value: "1280x720" }]);
+  });
+
+  // A box that would save as it was opened is not held: the row shows what is
+  // stored, whatever was typed into it and taken back.
+  it("shows what is stored after a number written another way", async () => {
+    const edit = createEditSlot();
+    const { getByDisplayValue, queryByDisplayValue, server } = await mount(seed, edit);
+    edit.begin();
+    flush();
+    fireEvent.input(getByDisplayValue("210"), { target: { value: "210.0" } });
+    server.set("/components/{name}/properties", { component: "disp-1", properties: seed.map((p) => (p.property_type_name === "mount.height_cm" ? { ...p, set_value: 300, value: 300 } : p)) });
+    await revalidated(ownerPropertiesKeys("component", "disp-1"));
+    await server.settle();
+    expect(queryByDisplayValue("300")).toBeTruthy();
+    await edit.save();
+    expect(writes(server, "PUT")).toEqual([]);
+  });
+
+  it("clears a value declared as blank when Override is switched off", async () => {
+    const edit = createEditSlot();
+    const blank = seed.map((p) => (p.property_type_name === "display.resolution" ? { ...p, set_value: "", value: "" } : p));
+    const { getByText, server } = await mount(blank, edit);
+    edit.begin();
+    flush();
+    fireEvent.click(within(getByText("Resolution").closest("[data-property]") as HTMLElement).getByRole("checkbox"));
+    await edit.save();
+    expect(writes(server, "DELETE")).toHaveLength(1);
+    expect(writes(server, "PUT")).toEqual([]);
+  });
+
+  it("does not set again a contract value typed and put back that someone else cleared", async () => {
+    const edit = createEditSlot();
+    const { getByDisplayValue, server } = await mount(seed, edit);
+    edit.begin();
+    flush();
+    const input = getByDisplayValue("3840x2160");
+    fireEvent.input(input, { target: { value: "1280x720" } });
+    fireEvent.input(input, { target: { value: "3840x2160" } });
+    server.set("/components/{name}/properties", { component: "disp-1", properties: seed.map((p) => (p.property_type_name === "display.resolution" ? { ...p, is_set: false, set_value: undefined, value: "1920x1080" } : p)) });
+    await revalidated(ownerPropertiesKeys("component", "disp-1"));
+    await server.settle();
+    await edit.save();
+    expect(writes(server, "PUT").filter((c) => c.path.includes("display.resolution"))).toEqual([]);
+  });
+
+  it("does not set again a value typed and then put back", async () => {
+    const { getByDisplayValue, queryByDisplayValue, server, edit, cleared } = await editing();
+    const input = getByDisplayValue("210");
+    fireEvent.input(input, { target: { value: "250" } });
+    fireEvent.input(input, { target: { value: "210" } });
+    await cleared();
+    expect(queryByDisplayValue("210")).toBeNull();
+    await edit.save();
+    expect(writes(server, "PUT").filter((c) => c.path.includes("mount.height_cm"))).toEqual([]);
   });
 });

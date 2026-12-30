@@ -4,9 +4,9 @@ import StateStrip from "./StateStrip";
 import TimeseriesChart from "./TimeseriesChart";
 import Tooltip from "./ui/Tooltip";
 import { useCursor } from "../lib/cursor";
-import { BUSY_TONE, EMPTY_TONE, STEADY_FILL, STEADY_TONE, stateFill, stateTone } from "../lib/state_palette";
+import { BUSY_TONE, EMPTY_TONE, stateFill, stateTone } from "../lib/state_palette";
 import { cursorStep } from "../lib/timeline_lanes";
-import { atWords, envelope, seriesReach, envelopeAt, shareOverTime, stripModel, trendBuckets, type TrendWindow } from "../lib/trends";
+import { atWords, envelope, seriesReach, envelopeAt, shareOverTime, stackBands, stripModel, trendBuckets, type TrendWindow } from "../lib/trends";
 import type { RowTrend } from "../lib/telemetry_trends";
 import { createSizeWatch } from "../lib/size_watch";
 
@@ -33,7 +33,7 @@ import { createSizeWatch } from "../lib/size_watch";
 // the catalog's declared values).
 export type ColorOf = (key: string, value: string, seen: readonly string[]) => number;
 
-function useWidth(): [() => number, (el: HTMLElement) => void] {
+export function useWidth(): [() => number, (el: HTMLElement) => void] {
   const [w, setW] = createSignal(0);
   const ref = createSizeWatch((e) => setW(Math.round(e.contentRect.width)));
   // jsdom lays nothing out: the narrowest a trend draws.
@@ -171,7 +171,7 @@ function Strip(p: { trend: Extract<RowTrend, { kind: "strip" }>; window: TrendWi
   const [w, ref] = useWidth();
   const m = createMemo(() => stripModel(p.trend.spans, p.window, w()));
   const seen = () => p.trend.spans.map((s) => s.value);
-  const tone = (v: string) => (v === NONE ? EMPTY_TONE : v === BUSY ? BUSY_TONE : m().steady ? STEADY_TONE : stateTone(p.colorOf(p.trend.key, v, seen())));
+  const tone = (v: string) => (v === NONE ? EMPTY_TONE : v === BUSY ? BUSY_TONE : stateTone(p.colorOf(p.trend.key, v, seen())));
   return (
     <span ref={ref} data-testid="trend-strip" data-changes={m().changes} data-steady={m().steady ? "true" : "false"} data-busy={m().busy ? "true" : "false"} class="block w-full">
       <StateStrip
@@ -230,33 +230,19 @@ function Share(p: { trend: Extract<RowTrend, { kind: "share" }>; window: TrendWi
   const order = (v: string) => p.colorOf(p.trend.key, v, seen());
   const model = createMemo(() => shareOverTime(p.trend.histories, p.window, trendBuckets(w()), order));
   const x = (t: number) => ((t - p.window.from) / Math.max(p.window.to - p.window.from, 1)) * w();
-  const filled = () => model().buckets.filter((b) => b.total > 0);
   return (
     <span ref={ref} data-testid="trend-share" data-uniform={model().uniform ? "true" : "false"} class="block w-full">
       <svg width={w()} height={H} viewBox={`0 0 ${w()} ${H}`} class="block w-full" aria-hidden="true" preserveAspectRatio="none">
-        <Show
-          when={!model().uniform}
-          fallback={
-            <Show when={filled().length > 0}>
-              <rect x={x(filled()[0].t0)} y="0" width={Math.max(x(filled().at(-1)!.t1) - x(filled()[0].t0), 1)} height={H} rx="2" style={{ fill: STEADY_FILL }} />
-            </Show>
-          }
-        >
-          <For each={model().buckets}>
-            {(b) => {
-              let acc = 0;
-              return (
-                <For each={b.counts}>
-                  {([v, k]) => {
-                    const y0 = (acc / b.total) * H;
-                    acc += k;
-                    return <rect data-value={v} x={x(b.t0)} y={y0} width={Math.max(x(b.t1) - x(b.t0), 0.5)} height={(k / b.total) * H} style={{ fill: stateFill(order(v)) }} />;
-                  }}
-                </For>
-              );
-            }}
-          </For>
-        </Show>
+        <For each={model().buckets}>
+          {(b) => {
+            const bands = stackBands(b.counts.map(([, k]) => k), b.total, H);
+            return (
+              <For each={b.counts}>
+                {([v], i) => <rect data-value={v} x={x(b.t0)} y={bands[i()].y} width={Math.max(x(b.t1) - x(b.t0), 0.5)} height={bands[i()].h} style={{ fill: stateFill(order(v)) }} />}
+              </For>
+            );
+          }}
+        </For>
       </svg>
     </span>
   );

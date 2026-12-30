@@ -99,7 +99,7 @@ describe("Approvals", () => {
       "/components": { components: [{ id: uuidFor("codec-3"), name: "codec-3", label: "Codec 3", location_id: uuidFor("wilkins") }] },
     } });
     const row = await screen.findByTestId("approval-link_move-D-500");
-    expect(screen.getAllByRole("columnheader").map((h) => h.textContent!.trim()).slice(1)).toEqual(["Kind", "Record", "Matched on", "Links to", "Proposed"]);
+    expect(screen.getAllByRole("columnheader").map((h) => h.textContent!.trim()).slice(1)).toEqual(["Kind", "Record or port", "Matched on", "Links to", "Proposed"]);
     expect(within(row).getByText("Link move")).toBeTruthy();
     expect(within(row).getByText("D-500")).toBeTruthy();
     // The service opens where its links are (#4036); a choice opens what it is.
@@ -347,8 +347,8 @@ describe("Approvals", () => {
       subject: { kind: "record", name: "D-8", key: "ucc-device-id" },
     });
     const server = await mount({ list: (req) => [move, other].filter((a) => !req.query.get("upstream") || a.upstream!.name === req.query.get("upstream")) });
-    const pick = (await screen.findByRole("combobox", { name: "Service" })) as HTMLSelectElement;
-    expect(Array.from(pick.options).map((o) => o.textContent)).toEqual(["Every service", "UCC platform", "Second platform"]);
+    const pick = (await screen.findByRole("combobox", { name: "Service or switch" })) as HTMLSelectElement;
+    expect(Array.from(pick.options).map((o) => o.textContent)).toEqual(["Every service and switch", "UCC platform", "Second platform"]);
     fireEvent.change(pick, { target: { value: "cloud-2" } });
     await waitFor(() => expect(screen.getByTestId("approvals-count").textContent).toBe("1"));
     expect(server.callsTo("GET", "/approvals").some((c) => c.query.includes("upstream=cloud-2"))).toBe(true);
@@ -358,7 +358,7 @@ describe("Approvals", () => {
 
   it("shows the service named in the address, as the Unmatched tab's link gives it", async () => {
     await mount({ at: `/approvals?upstream=${cloud.id}&kind=link_move`, list: () => [move] });
-    const pick = (await screen.findByRole("combobox", { name: "Service" })) as HTMLSelectElement;
+    const pick = (await screen.findByRole("combobox", { name: "Service or switch" })) as HTMLSelectElement;
     await waitFor(() => expect(pick.selectedOptions[0]!.textContent).toBe("UCC platform"));
   });
 
@@ -366,8 +366,8 @@ describe("Approvals", () => {
     for (const ref of [cloud.id, cloud.name]) {
       cleanup();
       await mount({ at: `/approvals?upstream=${ref}`, list: () => [move] });
-      const pick = (await screen.findByRole("combobox", { name: "Service" })) as HTMLSelectElement;
-      await waitFor(() => expect(Array.from(pick.options).map((o) => o.textContent)).toEqual(["Every service", "UCC platform"]));
+      const pick = (await screen.findByRole("combobox", { name: "Service or switch" })) as HTMLSelectElement;
+      await waitFor(() => expect(Array.from(pick.options).map((o) => o.textContent)).toEqual(["Every service and switch", "UCC platform"]));
       expect(pick.selectedOptions[0]!.textContent).toBe("UCC platform");
     }
   });
@@ -389,12 +389,67 @@ describe("Approvals", () => {
         return { approvals: [move, other].filter((a) => !ref || ref === a.upstream!.id || ref === a.upstream!.name) };
       },
     } });
-    const pick = (await screen.findByRole("combobox", { name: "Service" })) as HTMLSelectElement;
+    const pick = (await screen.findByRole("combobox", { name: "Service or switch" })) as HTMLSelectElement;
     await waitFor(() => expect(Array.from(pick.options).map((o) => o.value)).toEqual(["", cloud.id, "cloud-2"]));
     fireEvent.change(pick, { target: { value: pick.options[1]!.value } });
     await waitFor(() => expect(screen.getByTestId("approvals-count").textContent).toBe("1"));
     expect(screen.getByTestId("approval-link_move-D-500")).toBeTruthy();
     expect(screen.queryByTestId("approvals-error")).toBeNull();
+  });
+
+  // What a switch's tables say is on its ports (#4167).
+  const sw = { kind: "component" as const, id: uuidFor("sw-1"), name: "sw-1", label: "Core switch" };
+  const onPort = (port: string, name: string, over: Partial<Approval> = {}, connection: Partial<NonNullable<Approval["connection"]>> = {}) =>
+    item({
+      id: `proposed_connection~${name}~x`, kind: "proposed_connection", subject: { kind: "port", name: port }, upstream: sw, matched_on: undefined, found: 1,
+      choices: [{ kind: "component", id: uuidFor(name), name }],
+      connection: { kind: "network-link", upstream_port: port, evidence: [{ table: "lldpRemTable", row: "0.1.1", field: "lldpRemSysName", value: name, port }], ends: [], also_proposed: [], ...connection },
+      ...over,
+    });
+
+  it("lists a proposed connection with its port, its evidence and what it ends", async () => {
+    await mount({
+      list: () => [
+        onPort("ge1", "bar-1"),
+        onPort("ge3", "cam-1", {}, {
+          ends: [{ relationship_id: uuidFor("old"), kind: "network-link", upstream_port: "ge2" }],
+          evidence: [{ table: "lldpRemTable", row: "0.3.1", field: "lldpRemSysName", value: "cam-1", port: "ge3" }, { table: "dot1qTpFdbTable", row: "r", field: "dot1qTpFdbAddress", value: "02:00:00:00:00:02", port: "ge9" }],
+        }),
+      ],
+    });
+    const plain = within(await screen.findByTestId("approval-proposed_connection-ge1"));
+    expect(plain.getByText("Proposed connection")).toBeTruthy();
+    expect(plain.getByRole("link", { name: "Core switch" })).toBeTruthy();
+    expect(plain.getByRole("link", { name: "bar-1" })).toBeTruthy();
+    expect(plain.getByTestId("approval-evidence").textContent).toBe("LLDP neighbor bar-1");
+    expect(plain.queryByTestId("approval-ends")).toBeNull();
+    const moved = within(screen.getByTestId("approval-proposed_connection-ge3"));
+    expect(moved.getByTestId("approval-ends").textContent).toBe("Ends: connected to, on port ge2");
+    // An entry that names another port says which.
+    expect(moved.getByTestId("approval-evidence").textContent).toBe("LLDP neighbor cam-1Forwarding table 02:00:00:00:00:02on port ge9");
+  });
+
+  it("says when the switch sees one device on a port two components are proposed on", async () => {
+    await mount({ list: () => [onPort("ge2", "cam-1", {}, { also_proposed: [{ kind: "component", id: uuidFor("tp-1"), name: "tp-1" }] })] });
+    const row = within(await screen.findByTestId("approval-proposed_connection-ge2"));
+    expect(row.getByTestId("approval-also-proposed").textContent).toBe("One device on this port, also proposed: tp-1");
+    expect(row.getByRole("link", { name: "tp-1" })).toBeTruthy();
+  });
+
+  it("approves every connection one switch proposes in one go, but for one with a right missing", async () => {
+    const missing = [{ end: "downstream" as const, permission: "command:issue" as const, on: { kind: "component" as const, id: uuidFor("tp-1"), name: "tp-1" } }];
+    let sent: unknown;
+    const server = await mount({
+      at: "/approvals?upstream=sw-1&kind=proposed_connection",
+      list: () => [onPort("ge1", "bar-1"), onPort("ge2", "cam-1"), onPort("ge3", "tp-1", { can_approve: false, missing })],
+      routes: { "POST /approvals:approve": (req: Req) => { sent = req.body; return { results: [{ id: "a", outcome: "approved" }, { id: "b", outcome: "approved" }] }; } },
+    });
+    expect(server.callsTo("GET", "/approvals")[0]!.query).toBe("?kind=proposed_connection&upstream=sw-1");
+    expect((await screen.findByRole("checkbox", { name: "Pick ge3 on Core switch" }) as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByTestId("approval-missing").textContent).toBe("Missing command:issue on tp-1");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Pick every item" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Approve 2" }));
+    await waitFor(() => expect(sent).toEqual({ items: [{ id: "proposed_connection~bar-1~x", choice: uuidFor("bar-1") }, { id: "proposed_connection~cam-1~x", choice: uuidFor("cam-1") }] }));
   });
 
   it("teaches what lands here when nothing is pending", async () => {

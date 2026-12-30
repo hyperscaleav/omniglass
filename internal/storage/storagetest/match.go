@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 
-	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -14,9 +13,7 @@ import (
 // a linked record, since a match never links one. It returns what the passes
 // did in all.
 func MatchAndApprove(ctx context.Context, gw storage.Gateway) (storage.MatchResult, error) {
-	every := scope.Set{All: true}
-	sc := storage.ApprovalScopes{LocationRead: every, RelationshipScopes: storage.RelationshipScopes{
-		ComponentRead: every, ComponentUpdate: every, SystemRead: every, SystemUpdate: every, ComponentCommand: every}}
+	sc := EveryApprovalRight()
 	var did storage.MatchResult
 	for range 10 {
 		res, err := gw.MatchRecords(ctx)

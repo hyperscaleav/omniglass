@@ -40,7 +40,7 @@ type Stage = "role" | "kind" | "entity" | "op";
 type Suggestion =
   | { kind: "role"; value: string; name: string; label: string; title?: string; depth?: number }
   | { kind: "scope"; value: ScopeKind; label: string; depth?: number }
-  | { kind: "entity"; value: string; label: string; depth: number }
+  | { kind: "entity"; value: string; label: string; depth: number; detail?: string }
   | { kind: "op"; value: ScopeOp; label: string; hint: string; depth?: number };
 
 const errMsg = (e: "role-required" | "entity-required" | "duplicate"): string =>
@@ -124,9 +124,26 @@ export default function GrantBuilder(props: {
         (o) => ({ kind: "op", value: o, label: `${TREE_OP[o].glyph}  ${TREE_OP[o].label}`, hint: TREE_OP[o].hint }) as Suggestion,
       );
     }
-    return flattenTree(props.entities(pendKind()))
-      .filter((o) => o.label.toLowerCase().includes(t))
-      .map((o) => ({ kind: "entity", value: o.value, label: o.label, depth: o.depth }) as Suggestion);
+    const nodes = props.entities(pendKind());
+    const byValue = new Map(nodes.map((n) => [n.value, n]));
+    const tree = flattenTree(nodes);
+    // An indented row already says what it is inside, so only what the indent
+    // cannot say is added to it.
+    if (!t) {
+      return tree.map((o) => {
+        const n = byValue.get(o.value);
+        const detail = o.depth > 0 && n?.tell === n?.under ? undefined : n?.tell;
+        return { kind: "entity", value: o.value, label: o.label, depth: o.depth, detail } as Suggestion;
+      });
+    }
+    // A search drops rows, so an indent would point at a parent that may not be
+    // there. Each match says what it is inside instead.
+    return tree
+      .filter((o) => o.label.toLowerCase().includes(t) || byValue.get(o.value)?.alias?.toLowerCase().includes(t))
+      .map((o) => {
+        const n = byValue.get(o.value);
+        return { kind: "entity", value: o.value, label: o.label, depth: 0, detail: n?.tell || n?.under } as Suggestion;
+      });
   });
 
   const commit = (role: string, kind: ScopeKind, scopeId?: string, op?: ScopeOp) => {
@@ -419,8 +436,8 @@ export default function GrantBuilder(props: {
                       role="option"
                       aria-selected={sel() === i() ? "true" : "false"}
                       content={s.kind === "role" ? s.title : undefined}
-                      class={["flex w-full items-center gap-2 rounded-field px-2 py-1.5 text-left text-sm", { "bg-primary/15": sel() === i() }]}
-                      style={s.kind === "entity" ? { "padding-left": `${0.5 + (s.depth ?? 0) * 0.85}rem` } : undefined}
+                      class={["flex w-full items-center gap-2 rounded-field px-2 py-1.5 text-left text-sm", { "bg-primary/15": sel() === i(), "flex-wrap": s.kind === "entity", "tree-glyph": s.kind === "entity" && s.depth > 0 }]}
+                      style={s.kind === "entity" ? { "padding-left": `${0.5 + s.depth}rem` } : undefined}
                       onMouseDown={(e) => {
                         e.preventDefault();
                         accept(i());
@@ -428,6 +445,9 @@ export default function GrantBuilder(props: {
                       onMouseEnter={() => setSel(i())}
                     >
                       <span class={{ "font-data": s.kind !== "scope" && s.kind !== "op" && s.kind !== "role" }}>{s.label}</span>
+                      <Show when={s.kind === "entity" && s.detail}>
+                        <span class="min-w-0 text-xs text-faint">{(s as { detail: string }).detail}</span>
+                      </Show>
                       <Show when={s.kind === "role" && s.name.toLowerCase() !== s.label.toLowerCase()}>
                         <span class="font-data text-[11px] text-faint">{(s as { name: string }).name}</span>
                       </Show>

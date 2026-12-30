@@ -2,9 +2,9 @@
 #
 # The conference room's network switch reads its LLDP neighbor table and its forwarding table, and
 # the server proposes each component plugged into one of its ports, with the table entries as its
-# evidence. Nothing is recorded until an operator accepts one: the camera is accepted on its port,
-# the people counter is dismissed, and the switch's connections name the port each is on and the
-# port's link as the switch reports it (#2875).
+# evidence. Nothing is recorded until an operator approves one: the camera is approved on its port,
+# the people counter is rejected, and the switch's connections name the port each is on and the
+# port's link as the switch reports it (#2875, #4167).
 
 Type "# The headquarters conference room's network switch"
 Enter
@@ -14,7 +14,7 @@ Enter
 Wait
 
 Hide
-Type `demo_until 300 'omniglass dependency-proposal list --component "$s" --state open | jq -e ".proposals | length >= 2"'`
+Type `demo_until 300 'omniglass approval list --kind proposed_connection --upstream "$s" | jq -e ".approvals | length >= 2"'`
 Enter
 Wait@330s
 Type "clear"
@@ -25,7 +25,7 @@ Show
 Type "# What its tables say is plugged into each port: proposals, each with its evidence"
 Enter
 Wait
-Type `omniglass dependency-proposal list --component "$s" --state open | jq -c '.proposals[] | {component, upstream_port, evidence: [.evidence[] | .table + " " + .field]}'`
+Type `omniglass approval list --kind proposed_connection --upstream "$s" | jq -c '.approvals[] | {port: .subject.name, component: .choices[0].name, evidence: [.connection.evidence[] | .table + " " + .field]}'`
 Enter
 Wait
 Type "# Proposed is not recorded: the switch is connected to nothing yet"
@@ -35,23 +35,23 @@ Type `omniglass component relationship list "$s" --type connection | jq -c '{con
 Enter
 Wait
 
-Type "# Accept the camera on its port"
+Type "# Approve the camera on its port"
 Enter
 Wait
-Type `id=$(omniglass dependency-proposal list --component "$s" --state open | jq -r '.proposals[] | select(.component | endswith("camera-1")) | .id')`
+Type `id=$(omniglass approval list --kind proposed_connection --upstream "$s" | jq -r '.approvals[] | select(.choices[0].name | endswith("camera-1")) | .id')`
 Enter
 Wait
-Type `omniglass dependency-proposal accept "$id" | jq -c '{state: .proposal.state, relationship: (.relationship | {downstream, upstream, kind, upstream_port})}'`
+Type `omniglass approval approve --items "[{\"id\": \"$id\"}]" | jq -c '.results[] | {outcome, relationship_id}'`
 Enter
 Wait
 
-Type "# Dismiss the people counter: the same connection is not proposed again"
+Type "# Reject the people counter: the same connection is not proposed again"
 Enter
 Wait
-Type `id=$(omniglass dependency-proposal list --component "$s" --state open | jq -r '.proposals[] | select(.component | endswith("people-counter-1")) | .id')`
+Type `id=$(omniglass approval list --kind proposed_connection --upstream "$s" | jq -r '.approvals[] | select(.choices[0].name | endswith("people-counter-1")) | .id')`
 Enter
 Wait
-Type `omniglass dependency-proposal dismiss "$id" | jq -c '{component, upstream_port, state}'`
+Type `omniglass approval reject --ids "[\"$id\"]" | jq -c '.results[] | {outcome}'`
 Enter
 Wait
 

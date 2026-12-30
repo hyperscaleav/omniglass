@@ -423,14 +423,14 @@ func TestTheInboxNarrowsToOneComponentOrSystem(t *testing.T) {
 	}
 }
 
-// fakeSource is a kind the inbox does not know, as proposed connections will
-// be: it plugs in with no change to the inbox.
+// fakeSource is a kind the inbox does not know: it plugs in with no change to
+// the inbox.
 type fakeSource struct{ decided *[]string }
 
-func (fakeSource) Kinds() []string { return []string{"proposed_connection"} }
+func (fakeSource) Kinds() []string { return []string{"another_kind"} }
 
 func (fakeSource) List(context.Context, pgx.Tx, storage.ApprovalFilter, storage.ApprovalScopes) ([]storage.Approval, error) {
-	return []storage.Approval{{ID: "proposed_connection~1", Kind: "proposed_connection", Subject: storage.ApprovalSubject{Kind: "port", Name: "gi1/0/3"},
+	return []storage.Approval{{ID: "another_kind~1", Kind: "another_kind", Subject: storage.ApprovalSubject{Kind: "port", Name: "gi1/0/3"},
 		Permissions: []storage.LinkRight{{End: "upstream", Permission: "component:update"}}, CanApprove: true}}, nil
 }
 
@@ -445,13 +445,13 @@ func TestAnotherKindPlugsIn(t *testing.T) {
 	r := newMatchRig(t)
 	var decided []string
 	storage.AddApprovalSourceForTest(t, fakeSource{decided: &decided})
-	items := r.approvals(storage.ApprovalFilter{Kind: "proposed_connection"}, allApprovalScopes())
+	items := r.approvals(storage.ApprovalFilter{Kind: "another_kind"}, allApprovalScopes())
 	if len(items) != 1 || items[0].Subject.Kind != "port" {
 		t.Fatalf("the new kind lists %+v", items)
 	}
 	res, err := r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{{ID: items[0].ID}}, allApprovalScopes())
 	r.must(err)
-	if res[0].Err != nil || !slices.Equal(decided, []string{"proposed_connection~1"}) {
+	if res[0].Err != nil || !slices.Equal(decided, []string{"another_kind~1"}) {
 		t.Errorf("approving it: %+v, decided %v", res, decided)
 	}
 	if r.audits("approve", "approval") != 1 {
@@ -1007,7 +1007,7 @@ func TestAnApprovalWhoseSlotNeverHoldsStillIsRefusedAsChanged(t *testing.T) {
 	r := newMatchRig(t)
 	var tries []string
 	storage.AddApprovalSourceForTest(t, busySource{fakeSource{decided: &tries}})
-	res, err := r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{{ID: "proposed_connection~1"}, {ID: "proposed_connection~2"}}, allApprovalScopes())
+	res, err := r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{{ID: "another_kind~1"}, {ID: "another_kind~2"}}, allApprovalScopes())
 	r.must(err)
 	for _, one := range res {
 		if !errors.Is(one.Err, storage.ErrApprovalChanged) {

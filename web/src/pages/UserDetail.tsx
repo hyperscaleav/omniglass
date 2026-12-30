@@ -17,7 +17,6 @@ import { useUserIdentityLinks, useLinkIdentity, useUnlinkIdentity, type Identity
 import { useUserSessions, useRevokeUserSession, useRevokeAllUserSessions, type Session } from "../lib/sessions";
 import { useBlades, useBladeEdit } from "../lib/blades";
 import type { BladeDef } from "../lib/blades";
-import type { TreeNode } from "../lib/treeselect";
 import type { ExistingGrant, GrantRef, ScopeOp } from "../lib/grantdraft";
 import {
   type User, type ScopeKind, type UpdateUser,
@@ -28,13 +27,11 @@ import {
 } from "../lib/users";
 import { useMe, can, canFleet } from "../lib/auth";
 import { useEditParam } from "../lib/editurl";
+import { useGrantScopes } from "../lib/grant_scope";
 import { firstParam } from "../lib/drawer_address";
 import { actingAs, impersonate } from "../lib/impersonation";
 import { describeError } from "../lib/format";
 import { handleError, emailError, passwordError, isPasswordPolicyMessage } from "../lib/validate";
-import { locationsQuery } from "../lib/locations";
-import { systemsQuery } from "../lib/systems";
-import { componentsQuery } from "../lib/components";
 import { confirmAction, confirmDelete } from "../lib/confirm";
 import Tooltip from "../components/ui/Tooltip";
 import type { Step } from "../lib/leave_guard";
@@ -619,17 +616,7 @@ function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; c
   const blades = useBlades();
   const needTrees = () => props.canGrant || props.canRevoke;
   const roles = useRead(rolesQuery, () => props.canGrant && ([] as const));
-  const locations = useRead(locationsQuery, () => needTrees() && ([] as const));
-  const systems = useRead(systemsQuery, () => needTrees() && ([] as const));
-  const components = useRead(componentsQuery, () => needTrees() && ([] as const));
-
-  const nameOf = createMemo(() => {
-    const m = new Map<string, string>();
-    for (const e of locations.data ?? []) m.set(e.id, e.name);
-    for (const e of systems.data ?? []) m.set(e.id, e.name);
-    for (const e of components.data ?? []) m.set(e.id, e.name);
-    return m;
-  });
+  const scopes = useGrantScopes(needTrees);
 
   const direct = (list: User["grants"]): ExistingGrant[] =>
     list
@@ -637,11 +624,6 @@ function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; c
       .map((g) => ({ id: g.id!, role: g.role, scope_kind: g.scope_kind as ScopeKind, scope_id: g.scope_id ?? undefined, scope_op: (g.scope_op as ScopeOp) || undefined }));
   const current = createMemo<ExistingGrant[]>(() => direct(props.user.grants));
   const inherited = createMemo(() => props.user.grants.filter((g) => g.group_id));
-
-  const entities = (kind: "location" | "system" | "component"): TreeNode[] => {
-    const list = kind === "location" ? locations.data ?? [] : kind === "system" ? systems.data ?? [] : components.data ?? [];
-    return list.map((e) => ({ id: e.id, value: e.id, label: e.name, parentId: e.parent, rank: 0 }));
-  };
 
   async function onSave(diff: { adds: GrantRef[]; removes: ExistingGrant[] }, step: Step, sent: SentGrant) {
     for (const a of diff.adds) {
@@ -658,8 +640,8 @@ function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; c
         userId={props.user.id}
         current={current()}
         roles={(roles.data ?? []).map((r) => ({ id: r.id, name: r.name, label: entityLabel(r), title: [r.description, `Grants: ${(r.effective_permissions ?? r.permissions).join(", ")}`].filter(Boolean).join("\n\n") }))}
-        entities={entities}
-        scopeName={(id) => nameOf().get(id)}
+        entities={scopes.entities}
+        scopeName={scopes.scopeName}
         canGrant={props.editing && props.canGrant}
         canRevoke={props.editing && props.canRevoke}
         onSave={onSave}
@@ -678,7 +660,7 @@ function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; c
                   class="inline-flex items-center gap-1 rounded-field border border-dashed border-base-300 bg-base-100 py-[3px] pl-2.5 pr-2 text-xs"
                   content={`Inherited from the user group "${g.group_label ?? g.group}". Edit the user group to change it.`}
                 >
-                  <span class="font-data">{g.role} @ {g.scope_kind === "all" ? "all" : nameOf().get(g.scope_id ?? "") ?? g.scope_id}</span>
+                  <span class="font-data">{g.role} @ {g.scope_kind === "all" ? "all" : scopes.scopeName(g.scope_id ?? "") ?? g.scope_id}</span>
                   <span class="text-faint">from</span>
                   <Tooltip class="text-primary hover:underline" content="Open this user group" onClick={() => g.group_id && blades.push({ kind: "group", id: g.group_id })}>{g.group_label ?? g.group}</Tooltip>
                 </Tooltip>

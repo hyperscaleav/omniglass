@@ -122,6 +122,7 @@ function fake(over: Partial<Store> = {}) {
     "DELETE /users/{id}/grants/{grant}": dropGrant,
     "/roles": { roles, permission_universe: [] },
     "/locations": { locations: [] },
+    "/location-types": { location_types: [] },
     "/systems": { systems: [] },
     "/components": { components: [] },
   });

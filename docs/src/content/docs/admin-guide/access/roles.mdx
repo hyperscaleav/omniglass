@@ -49,6 +49,9 @@ the read floor resolved exactly as the authorizer resolves them at runtime:
 user. Pick a row to open the group's **blade**: its **members** (add any user, remove one, or open a member to
 stack that user's blade over the group) and its **grants**, built with the same grant builder the user detail uses. A grant added to the group takes effect for every member
 immediately, and is bounded by the same rule as a direct grant (you cannot grant a role above your own tier).
+Adding someone to a group takes the same rights as granting the group's roles directly: if the group holds a grant
+with rights you do not hold over the whole fleet, **Save** says so and adds no one. Someone who holds those rights
+can add the member. Removing a member does not need them.
 **New user group** creates one (name, label, description); the **name** is an ordinary entity name
 (lowercase letters, digits, and hyphens, no dots and no underscores), while the label is free
 text. The name is not patchable once the group exists: moving it is `POST /user-groups/{group}:rename`,
@@ -75,7 +78,8 @@ In a group's blade, **Edit** opens **Identity provider groups**: type a value of
 claim (the claim the `sso` setting `groups_claim` names, `groups` by default), press **Add**, and
 **Save**. The mapping is keyed by the provider's issuer, which the console fills in from the configured
 provider (the API's `POST /user-groups/{group}/idp-mappings` takes an `issuer` as well). Several values
-may map to one group, and one value to several groups.
+may map to one group, and one value to several groups. Mapping takes the same rights as adding a member: you must
+hold, over the whole fleet, the rights of every grant the group holds.
 
 What happens next, and when:
 
@@ -101,7 +105,7 @@ person's next sign-in or re-check while a mapping still puts them there; to keep
 their groups at the provider or remove the mapping.
 
 **No provider group reaches an owner.** A group that carries an `owner` grant at any scope cannot be
-mapped, and a mapped group cannot be given an `owner` grant: both are refused with a `409`. Owner stays
+mapped, and a mapped group cannot be given an `owner` grant: both are refused with a `409`, even for an owner. Owner stays
 a grant an owner makes, never one the provider's administrators can hand out
 ([ADR-2361](/developer/architecture/decisions/adr-2361/)).
 
@@ -154,6 +158,11 @@ locked out of administration.
 
 Hovering a role in the picker shows its description and the permissions it grants, so you can see what
 you are assigning before you stage it.
+
+When you pick what a role covers, each location, system or component shows under the one it is inside,
+so you can see how much the grant takes in. One whose parent you cannot see shows at the top. A search
+also matches the name, and each match says what it is inside. Where two share a label, the list and
+the grant say which is which.
 
 From the CLI a direct grant is `omniglass user grant create alice --role viewer --scope-kind location --scope-id boi.17c` (the user by username or machine user name, the scope root by name or dotted address) / `omniglass user grant delete alice <grantId>`; a grant has no name, so it alone is addressed by its uuid.
 

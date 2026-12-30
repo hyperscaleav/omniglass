@@ -98,7 +98,7 @@ func TestAPersonHoldingTheRoleTwiceIsToldOnce(t *testing.T) {
 	f.human(t, "grace")
 	f.human(t, "olive", storage.GrantSpec{Role: "admin", ScopeKind: "all"}, storage.GrantSpec{Role: "owner", ScopeKind: "all"})
 	for _, u := range []string{"ada", "grace"} {
-		if err := f.gw.AddGroupMember(f.ctx, "", "admins", u, f.all); err != nil {
+		if err := f.gw.AddGroupMember(f.ctx, "", "admins", u, f.all, coversAny); err != nil {
 			t.Fatal(err)
 		}
 	}

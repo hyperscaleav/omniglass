@@ -163,6 +163,13 @@ fleet: {
     protocol: text {constraint: foreign_key}
     provider_component_id: uuid {constraint: foreign_key}
   }
+  connection_proposal: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    from_component_id: uuid {constraint: foreign_key}
+    kind: text {constraint: foreign_key}
+    to_component_id: uuid {constraint: foreign_key}
+  }
   connection_relationship: {
     shape: sql_table
     id: uuid {constraint: primary_key}
@@ -175,12 +182,6 @@ fleet: {
     shape: sql_table
     connection_id: uuid {constraint: primary_key}
     protocol: text {constraint: primary_key}
-  }
-  dependency_proposal: {
-    shape: sql_table
-    id: uuid {constraint: primary_key}
-    component_id: uuid {constraint: foreign_key}
-    upstream_id: uuid {constraint: foreign_key}
   }
   endpoint: {
     shape: sql_table
@@ -1185,14 +1186,15 @@ fleet.connection_edge.dependent_component_id -> fleet.component.id
 fleet.connection_edge.host_dependency_id -> fleet.component_dependency.id
 fleet.connection_edge.protocol -> collection.connection_protocol.name
 fleet.connection_edge.provider_component_id -> fleet.component.id
+fleet.connection_proposal.from_component_id -> fleet.component.id
+fleet.connection_proposal.kind -> collection.connection_kind.name
+fleet.connection_proposal.to_component_id -> fleet.component.id
 fleet.connection_relationship.from_component_id -> fleet.component.id
 fleet.connection_relationship.kind -> collection.connection_kind.name
 fleet.connection_relationship.medium -> collection.connection_medium.name
 fleet.connection_relationship.to_component_id -> fleet.component.id
 fleet.connection_relationship_protocol.connection_id -> fleet.connection_relationship.id
 fleet.connection_relationship_protocol.protocol -> collection.connection_protocol.name
-fleet.dependency_proposal.component_id -> fleet.component.id
-fleet.dependency_proposal.upstream_id -> fleet.component.id
 fleet.endpoint.component -> fleet.component.id
 fleet.endpoint.driver_id -> catalog.driver.id
 fleet.endpoint.outpost_id -> collection.outpost.user_id

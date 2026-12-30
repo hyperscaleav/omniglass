@@ -21,12 +21,14 @@ import (
 // Items come from sources. A source knows its own kinds, lists the items of
 // them the caller may see, and carries out an approval or a rejection inside
 // the transaction the inbox opens, which also writes the decision's audit row.
-// So a later kind (proposed connections) is a new source: the item, the list,
-// the filters and the routes stay as they are.
+// So another kind is a new source: the list, the filters and the routes stay as
+// they are.
 //
-// The first source is the matching pass's findings (approval_records.go): a
-// first match, a record with several candidates, a link the match now says
-// belongs to another thing, and a record that came back under a new ID.
+// There are two sources. One is the matching pass's findings
+// (approval_records.go): a first match, a record with several candidates, a link
+// the match now says belongs to another thing, and a record that came back under
+// a new ID. The other is the connections a switch proposes
+// (approval_connections.go).
 
 // The kinds built today.
 const (
@@ -44,6 +46,9 @@ const (
 	// record of the same service is linked to: the service gave the thing a
 	// new ID. Approving it moves the link to the new record.
 	ApprovalRePoint = "re_point"
+	// ApprovalProposedConnection is a connection a switch's own tables say is
+	// there (#4167). Approving it makes the connection, and ends the one it moves.
+	ApprovalProposedConnection = "proposed_connection"
 )
 
 // approvalsMost bounds the list: the newest this many.
@@ -107,7 +112,10 @@ type Approval struct {
 	// Locations is where its choices and its current link are, among those
 	// the caller may read: what the location filter looks at.
 	Locations []ApprovalPlace
-	// ProposedAt is since when the match has found this.
+	// Connection is what a proposed connection says beside its ends, nil for any
+	// other kind.
+	Connection *ProposedConnection
+	// ProposedAt is since when the match, or the switch, has found this.
 	ProposedAt time.Time
 }
 
@@ -124,9 +132,10 @@ type MatchedOn struct {
 	Components []MatchedThing
 }
 
-// ApprovalSubject is what an item is about: its kind (record), its name (the
-// record's ID), what it reads as (its make and model, when the service says
-// them), and, for a record, its key.
+// ApprovalSubject is what an item is about: its kind (record, or port for a
+// proposed connection), its name (the record's ID, or the port), what it reads as
+// (a record's make and model, when the service says them), and, for a record, its
+// key.
 type ApprovalSubject struct{ Kind, Name, Label, Key string }
 
 // ApprovalSlot is a slot of a system by name and label.
@@ -188,6 +197,9 @@ type ApprovalDone struct {
 	// Name is what the audit trail names the item by, such as its record.
 	Name  string
 	Audit any
+	// after is what the source does once the decision is committed, nil for
+	// nothing of its own.
+	after func(context.Context)
 }
 
 // ApprovalSource is where items of some kinds come from. List and Decide run
@@ -204,7 +216,7 @@ type ApprovalSource interface {
 
 var (
 	approvalSourcesMu sync.RWMutex
-	approvalSources   = []ApprovalSource{recordApprovals{}}
+	approvalSources   = []ApprovalSource{recordApprovals{}, connectionApprovals{}}
 )
 
 func currentApprovalSources() []ApprovalSource {
@@ -378,6 +390,8 @@ func (p *PG) decideApprovals(ctx context.Context, actorID string, ds []ApprovalD
 		verb, decision = "approve", "approved"
 	}
 	out := make([]ApprovalResult, len(ds))
+	// The records linked, whose rules are woken together at the end.
+	var linked []string
 	for i, d := range ds {
 		out[i].ID = d.ID
 		kind := approvalKindOf(d.ID)
@@ -401,16 +415,15 @@ func (p *PG) decideApprovals(ctx context.Context, actorID string, ds []ApprovalD
 			err = ErrApprovalChanged
 		}
 		out[i].Err, out[i].RelationshipID = err, done.RelationshipID
-	}
-	if approve {
-		var made []string
-		for _, r := range out {
-			if r.Err == nil && r.RelationshipID != "" {
-				made = append(made, r.RelationshipID)
-			}
+		switch {
+		case err != nil:
+		case done.after != nil:
+			done.after(ctx)
+		case done.RelationshipID != "":
+			linked = append(linked, done.RelationshipID)
 		}
-		p.linked(ctx, made...)
 	}
+	p.linked(ctx, linked...)
 	return out, nil
 }
 

@@ -801,6 +801,8 @@ func mapUserErr(err error) error {
 		return huma.Error422UnprocessableEntity("a scoped grant needs a scope_id naming an existing location, system or component of its scope_kind")
 	case errors.Is(err, storage.ErrGroupNotFound):
 		return huma.Error404NotFound("group not found")
+	case errors.Is(err, storage.ErrGroupGrantsExceed):
+		return huma.Error403Forbidden("cannot add to a group whose grants exceed yours")
 	case errors.Is(err, storage.ErrGroupExists):
 		return huma.Error409Conflict("that group name already exists")
 	case errors.Is(err, storage.ErrGroupMappingOwner):
@@ -814,38 +816,72 @@ func mapUserErr(err error) error {
 	}
 }
 
-// grantCoverOK reports whether the caller may grant the given role: the caller's
+// grantCover is what every grant check measures a role against: the caller's
 // all-scope grants must cover the role's capabilities, so no one promotes anyone
 // (including itself) to a tier above its own, e.g. admin granting owner. Only the
 // caller's all-scope grants count, mirroring the impersonation guard. Shared by
-// the direct-grant and group-grant handlers. The role is measured as the exact
-// row the grant's write stores (grantedPerms), so a role named by its uuid is
-// held to the cover exactly as by its name. A role that names no row is an
-// unknown role (422), never measured as a role that confers nothing. A non-nil
-// error is already an HTTP error.
-func (a *authenticator) grantCoverOK(ctx context.Context, role string) (bool, error) {
+// the direct grant, the group grant, and the two ways of putting anyone in a
+// group. A role is measured as the exact row a grant stores (grantedPerms), so one
+// named by its uuid is held to the cover exactly as by its name.
+type grantCover struct {
+	held  rbac.Set
+	idx   rbac.RoleIndex
+	roles []storage.Role
+}
+
+// grantCover loads the caller's cover. A non-nil error is already an HTTP error.
+func (a *authenticator) grantCover(ctx context.Context) (*grantCover, error) {
 	actor, ok := userFrom(ctx)
 	if !ok {
-		return false, huma.Error401Unauthorized("unauthenticated")
+		return nil, huma.Error401Unauthorized("unauthenticated")
 	}
 	idx, err := a.roleIndex(ctx)
 	if err != nil {
-		return false, huma.Error500InternalServerError("grant failed")
+		return nil, huma.Error500InternalServerError("grant failed")
 	}
 	roles, err := a.gw.ListRoles(ctx)
 	if err != nil {
-		return false, huma.Error500InternalServerError("grant failed")
+		return nil, huma.Error500InternalServerError("grant failed")
 	}
-	granted, found := grantedPerms(idx, roles, role)
+	return &grantCover{held: allScopePerms(ctx, idx, actor), idx: idx, roles: roles}, nil
+}
+
+// covers reports whether the caller holds everything a grant naming ref confers.
+// found is false when ref names no role.
+func (c *grantCover) covers(ref string) (ok, found bool) {
+	granted, found := grantedPerms(c.idx, c.roles, ref)
+	return found && c.held.Covers(granted), found
+}
+
+// coversAll reports whether the caller holds everything the roles confer; a role
+// that names no row is not covered. It is a storage.RoleCover.
+func (c *grantCover) coversAll(refs []string) bool {
+	for _, ref := range refs {
+		if ok, _ := c.covers(ref); !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// grantCoverOK reports whether the caller may grant the given role (grantCover).
+// A role that names no row is an unknown role (422), never measured as a role
+// that confers nothing. A non-nil error is already an HTTP error.
+func (a *authenticator) grantCoverOK(ctx context.Context, role string) (bool, error) {
+	cover, err := a.grantCover(ctx)
+	if err != nil {
+		return false, err
+	}
+	ok, found := cover.covers(role)
 	if !found {
 		// A bare name both local and builtin hold reaches no row, but it is
 		// not unknown: it is the write's 409 naming both rows (ADR-0318).
-		if ambiguous := storage.AmbiguousRole(roles, role); ambiguous != nil {
+		if ambiguous := storage.AmbiguousRole(cover.roles, role); ambiguous != nil {
 			return false, mapUserErr(ambiguous)
 		}
 		return false, mapUserErr(storage.ErrUnknownRole)
 	}
-	return allScopePerms(ctx, idx, actor).Covers(granted), nil
+	return ok, nil
 }
 
 // grantedPerms is what a grant naming ref confers, measured on the exact row

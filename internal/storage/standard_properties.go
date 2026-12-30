@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/updatemask"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -34,6 +35,8 @@ type StandardPropertySpec struct {
 	PropertyTypeName string
 	DefaultValue     json.RawMessage
 	Required         bool
+	// Patch names the fields a partial write changes; nil writes the whole line.
+	Patch updatemask.Fields
 }
 
 const standardPropertyCols = `id, standard_id,
@@ -150,7 +153,7 @@ func (p *PG) SetStandardProperty(ctx context.Context, actorID, standardID string
 	// The before-image decides create vs update and gives the audit its old side.
 	var before any
 	prior, err := scanStandardProperty(tx.QueryRow(ctx,
-		`select `+standardPropertyCols+` from standard_property where standard_id = (select id from `+refRows("standard", standardID)+` standard where `+catalogRefCol(standardID)+` = $1) and property_type_id = (select id from `+refRows("property_type", spec.PropertyTypeName)+` property_type where `+catalogRefCol(spec.PropertyTypeName)+` = $2)`,
+		`select `+standardPropertyCols+` from standard_property where standard_id = (select id from `+refRows("standard", standardID)+` standard where `+catalogRefCol(standardID)+` = $1) and property_type_id = (select id from `+refRows("property_type", spec.PropertyTypeName)+` property_type where `+catalogRefCol(spec.PropertyTypeName)+` = $2)`+contractLineLock(spec.Patch),
 		standardID, spec.PropertyTypeName))
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -158,6 +161,12 @@ func (p *PG) SetStandardProperty(ctx context.Context, actorID, standardID string
 		return nil, fmt.Errorf("storage: load standard property %q/%q: %w", standardID, spec.PropertyTypeName, err)
 	default:
 		before = prior
+	}
+	if spec.Patch != nil {
+		if before == nil {
+			return nil, ErrTypeNotFound
+		}
+		keepContractFields(spec.Patch, prior.DefaultValue, prior.Required, &spec.DefaultValue, &spec.Required)
 	}
 
 	pp, err := upsertStandardPropertyRow(ctx, tx, standardID, spec)

@@ -4,10 +4,12 @@ import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { createStore } from "solid-js";
 import { revalidated, useRead } from "../lib/read";
+import { rowSaving } from "../lib/row_write";
+import { goneNotice } from "../lib/gone_row";
 import { subjectRelationshipsQuery } from "../lib/relationships";
 import Button from "./Button";
 import { Check, GripVertical, Pencil, Trash, X } from "./icons";
-import { SlotDeclareRow, SlotEditForm, accepts, type SlotOwner } from "./SlotEditor";
+import { SlotDeclareRow, SlotEditForm, accepts, slotReadKey, type SlotOwner } from "./SlotEditor";
 import SlotOverrides from "./SlotOverrides";
 import CatalogRef from "./CatalogRef";
 import Freshness from "./Freshness";
@@ -153,7 +155,27 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
   // The ad hoc slot open for editing (one at a time). Leaving edit mode closes
   // it, so it does not resurrect on the next pencil press.
   const [editingSlot, setEditingSlot] = createSignal<string | null>(null);
-  createEffect(() => props.canUpdate, (can) => { if (!can) setEditingSlot(null); });
+  const gone = goneNotice();
+  let typed: () => boolean | null = () => null;
+  // Typing that was never sent (see SlotEditor).
+  const unsent = () => typed() === true;
+  createEffect(() => props.canUpdate, (can) => {
+    if (can) return;
+    setEditingSlot(null);
+    gone.clear();
+  });
+  // A read without the open slot closes its row (see SlotEditor).
+  createEffect(
+    () => {
+      const open = editingSlot();
+      return open && q.data !== undefined && !adhoc().some((r) => r.name === open) ? open : null;
+    },
+    (name) => {
+      if (!name) return;
+      if (typed() !== null) gone.missing(name, "this slot was removed", unsent());
+      setEditingSlot(null);
+    },
+  );
 
   // Per-slot write state: the picked component, and the server's last refusal.
   const [picked, setPicked] = createStore<Record<string, string>>({});
@@ -265,7 +287,12 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
   };
   const withdraw = async (slot: string) => {
     if (!(await confirmAction({ title: `Withdraw "${slot}" from this system?`, body: "Everything assigned to it is unassigned.", confirmLabel: "Withdraw slot", tone: "danger" }))) return;
-    return run(slot, () => deleteSystemSlot(props.system, slot));
+    // Closed before the re-read, so this is not reported back as a removal.
+    return run(slot, () => gone.withdraw(slot, "this slot was removed", () => deleteSystemSlot(props.system, slot), {
+      open: () => (editingSlot() === slot ? unsent() : null),
+      listed: () => adhoc().some((r) => r.name === slot),
+      close: () => { if (editingSlot() === slot) setEditingSlot(null); },
+    }));
   };
 
   const assign = (slot: string) => {
@@ -340,7 +367,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
         <span class="flex-1" />
         <Show when={props.canUpdate && !r().from_standard}>
           <Show when={editingSlot() !== r().name}>
-            <Button square size="xs" icon={Pencil} label={`Edit ${r().name}`} title="Edit" onClick={() => setEditingSlot(r().name)} />
+            <Button square size="xs" icon={Pencil} label={`Edit ${r().name}`} title="Edit" disabled={rowSaving(slotReadKey(owner()), r().name)} onClick={() => setEditingSlot(r().name)} />
           </Show>
           <Button square size="xs" icon={Trash} label={`Withdraw ${r().name}`} title="Withdraw" disabled={busy()} onClick={() => void withdraw(r().name)} />
         </Show>
@@ -436,6 +463,12 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
           slot={r()}
           onWritten={async () => { await refreshSlots(); }}
           onClose={() => setEditingSlot(null)}
+          watchTyped={(f) => (typed = f)}
+          onGone={(m) => {
+            gone.say(r().name, m, true);
+            if (editingSlot() === r().name) setEditingSlot(null);
+            void refreshSlots();
+          }}
         />
       </Show>
 
@@ -573,13 +606,16 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
   };
 
   return (
-    <div class="flex flex-col gap-2">
+    <div class="flex flex-col gap-2" ref={gone.watch}>
       <div class="flex items-baseline justify-between gap-2">
         <span class="eyebrow">Slots</span>
         <span class="shrink-0 text-[10.5px] text-faint">the slots this system needs filled</span>
       </div>
       <Show when={q.error}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{describeError(q.error)}</span></div>
+      </Show>
+      <Show when={gone.notice()}>
+        <div role="alert" class="alert alert-error alert-soft text-sm"><span>{gone.notice()}</span></div>
       </Show>
       <Show when={!q.isLoading && !q.error && !slots().length}>
         <p class="text-sm text-faint">

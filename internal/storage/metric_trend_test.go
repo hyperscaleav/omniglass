@@ -20,7 +20,14 @@ import (
 // trendRig is a prune fixture with no trend mark yet: a fresh install before
 // its first compaction.
 func newTrendRig(t *testing.T) *pruneFixture {
-	f := newPruneFixture(t)
+	t.Helper()
+	return newTrendRigAt(t, time.Time{})
+}
+
+// newTrendRigAt is newTrendRig over a database clock pinned to at.
+func newTrendRigAt(t *testing.T, at time.Time) *pruneFixture {
+	t.Helper()
+	f := newPruneFixtureAt(t, at)
 	mustExec(t, f.conn, `delete from metric_trend_mark`)
 	return f
 }
@@ -63,8 +70,10 @@ func (f *pruneFixture) compact(maxHours int) storage.TrendCompaction {
 // second pass closes nothing twice.
 func TestCompactionClosesTheHoursPastTheHorizon(t *testing.T) {
 	t.Parallel()
-	f := newTrendRig(t)
-	now := time.Now().UTC()
+	// The clock is pinned mid-hour: the compaction reads it again after this
+	// test does, and must not find a new hour there.
+	f := newTrendRigAt(t, time.Date(2026, 11, 4, 6, 30, 0, 0, time.UTC))
+	now := f.now()
 	old := now.Add(-3 * 24 * time.Hour).Truncate(time.Hour)
 	for i, v := range []float64{10, 12, 95, 11} { // 95 the spike
 		f.plant(old.Add(time.Duration(i+1)*10*time.Minute), "observed", v)
@@ -600,10 +609,11 @@ func TestTheFirstMarkIsSeededAtTheLongestWindow(t *testing.T) {
 			t.Fatalf("partitions %v (%v)", parts, err)
 		}
 		oldest := parts[0].From
+		// Read before the pass, so a new hour in between only moves the seed on.
+		window := time.Now().UTC().Add(-14 * 24 * time.Hour).Truncate(time.Hour)
 		f.compact(1)
 		_, compacted := f.marks()
 		seed := compacted.Add(-time.Hour)
-		window := time.Now().UTC().Add(-14 * 24 * time.Hour).Truncate(time.Hour)
 		if oldest.After(window) {
 			if !seed.Equal(oldest) {
 				t.Errorf("the first pass started at %v, want the oldest day %v", seed, oldest)

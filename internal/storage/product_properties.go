@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/updatemask"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -39,6 +40,8 @@ type ProductPropertySpec struct {
 	// the shipped rows whatever an operator holds of the same names (#1432).
 	// Empty is the search path. Never set from a request.
 	ResolveIn string `json:"-"`
+	// Patch names the fields a partial write changes; nil writes the whole line.
+	Patch updatemask.Fields
 }
 
 // product_id stores the product's uuid; its handle comes back beside it so a
@@ -165,7 +168,7 @@ func (p *PG) SetProductProperty(ctx context.Context, actorID, productID string, 
 	// The before-image decides create vs update and gives the audit its old side.
 	var before any
 	prior, err := scanProductProperty(tx.QueryRow(ctx,
-		`select `+productPropertyCols+` from product_property where product_id = (select id from `+refRows("product", productID)+` product where `+catalogRefCol(productID)+` = $1) and property_type_id = (select id from `+refRows("property_type", spec.PropertyTypeName)+` property_type where `+catalogRefCol(spec.PropertyTypeName)+` = $2)`,
+		`select `+productPropertyCols+` from product_property where product_id = (select id from `+refRows("product", productID)+` product where `+catalogRefCol(productID)+` = $1) and property_type_id = (select id from `+refRows("property_type", spec.PropertyTypeName)+` property_type where `+catalogRefCol(spec.PropertyTypeName)+` = $2)`+contractLineLock(spec.Patch),
 		productID, spec.PropertyTypeName))
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -173,6 +176,12 @@ func (p *PG) SetProductProperty(ctx context.Context, actorID, productID string, 
 		return nil, fmt.Errorf("storage: load product property %q/%q: %w", productID, spec.PropertyTypeName, err)
 	default:
 		before = prior
+	}
+	if spec.Patch != nil {
+		if before == nil {
+			return nil, ErrTypeNotFound
+		}
+		keepContractFields(spec.Patch, prior.DefaultValue, prior.Required, &spec.DefaultValue, &spec.Required)
 	}
 
 	pp, err := upsertProductPropertyRow(ctx, tx, productID, spec)

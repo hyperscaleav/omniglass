@@ -1,3 +1,4 @@
+import { followServer } from "../lib/follow_server";
 import { For, Show, createEffect, createMemo, createSignal, useContext } from "solid-js";
 import { hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
@@ -9,7 +10,6 @@ import EffectiveRules from "./EffectiveRules";
 import { invalidateRuleReads } from "./RuleBindings";
 import {
   catalogRuleQuery,
-  changedFields,
   createStandardRule,
   fillOutcome,
   previewStandardRulesQuery,
@@ -24,7 +24,7 @@ import { systemsQuery } from "../lib/systems";
 import { entityLabel } from "../lib/entities";
 import { useMe, can, canFleet } from "../lib/auth";
 import { effectiveQuery } from "../lib/rule_bindings";
-import { ErrorLine, RuleDraftFields, draftOf, specOf, type RuleDraft } from "./SystemEventRuleDraft";
+import { DRAFT_UNITS, ErrorLine, RuleDraftFields, changedSpec, draftOf, specOf, type RuleDraft } from "./SystemEventRuleDraft";
 import { BladeEditContext } from "../lib/blades";
 import { describeError } from "../lib/format";
 
@@ -51,30 +51,27 @@ function RuleEditForm(p: { std: { namespace: string; id: string }; rule: Standar
   // binding overrides here, and sends only what the author changed.
   const catalog = useRead(catalogRuleQuery, () => [p.rule.rule_namespace, p.rule.name] as const);
   const [draft, setDraft] = createSignal<RuleDraft | null>(null);
-  // The catalog rule the draft was made from, which a save compares with (#4182).
-  let opened: typeof catalog.data;
-  createEffect(
-    () => (draft() === null ? catalog.data : undefined),
-    (c) => {
-      if (c) {
-        opened = c;
-        setDraft(draftOf(c));
-      }
-    },
-  );
+  const form = followServer({
+    row: () => catalog.data,
+    fieldsOf: draftOf,
+    units: () => DRAFT_UNITS,
+    draft: () => draft() ?? undefined,
+    load: setDraft,
+  });
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   async function save() {
     const d = draft();
-    const c = opened;
+    const c = form.base;
     if (!d || !c) return;
     const spec = specOf(d);
     if (typeof spec === "string") { setErr(spec); return; }
-    const changed = changedFields(spec, c);
+    const changed = changedSpec(c, d, spec);
     setBusy(true);
     setErr(null);
     try {
-      if (hasChanges(changed)) await updateStandardRule(p.rule, changed);
+      // By uuid: someone else may have renamed it since the list was read.
+      if (hasChanges(changed)) await updateStandardRule({ rule_namespace: p.rule.rule_namespace, name: catalog.data?.id || p.rule.name }, changed);
       await p.onWritten();
       p.onClose();
     } catch (e) {
