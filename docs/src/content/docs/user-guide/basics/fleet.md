@@ -342,8 +342,7 @@ collapsible:
   and **Add all changed** adds them all. A change is a value that differs from the one before it, so a
   value's first reading in the range is never a change. Your picks are kept in the page's address, so
   a shared link opens on the same lanes (a blade keeps its own). A property's
-  bands draw in the same colours as its Telemetry trend and value drawer, so a value is one colour in all three
-  (the Timeline draws a steady value in its colour too; only the Telemetry list greys it).
+  bands draw in the same colours as its Telemetry trend and value drawer, so a value is one colour in all three.
 - **Events**, **Logs** and **Commands**: a marker each at its time. Markers too close to tell
   apart become one counted marker; click any marker to list its rows, and a command's row opens in place to its arc, with a link to it.
   A lane with nothing in range folds to its header and a count; its chevron opens it. Logs show lines at the severity you choose and worse.
@@ -512,9 +511,10 @@ picker at the end of the tab rail), every kind in the same 16px box so the colum
 - A **property** draws a state strip: a segment per stretch of one value, a hairline at each change,
   nothing before its first observation. A value keeps one colour everywhere, its position in the
   catalog's declared values (a video input's hdmi1, hdmi2, hdmi3, dp1, usbc), so hdmi2 is the same
-  colour in every row, view and range. The colours carry no health meaning: up and down are two
-  states, not green and red. A property that held one value the whole range draws quiet grey, and
-  one that changed more often than the width can show draws one patterned band.
+  colour in every row, view and range, also when it never changed. The colours carry no health meaning:
+  on and off are two states, not good and bad. Only the connection states are coloured by meaning (a
+  session, a link, whether something answers): up is green and down is red. A property that
+  changed more often than the width can show draws one patterned band.
 - A **metric key with instances**, collapsed, draws its envelope: a faint band from the lowest to the
   highest instance at each moment, its median the strong line over it.
 - A **property key with instances** draws its share over time: at each moment, how many instances
