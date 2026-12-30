@@ -103,28 +103,40 @@ export async function deleteSystemEventRule(ref: CatalogNameRef): Promise<void> 
 export type SystemPreviewPoint = { kind: "standard" | "system"; ref: string };
 
 // systemPreviewBody is a preview's request: the saved rule, the point, and
-// the draft's criteria. An edit sends only a side the draft changed (#3333):
-// one it leaves alone is read on each system as its bindings make it there,
-// overrides included. An empty clear over a saved one rides as clear_negates
-// (the negation of fire), as the save sends it.
-export function systemPreviewBody(rule: SystemEventRule | undefined, at: SystemPreviewPoint | null, draft?: { fire: string; clear: string }) {
-  const fire = draft && (!rule || draft.fire !== rule.fire_criteria.expr);
-  const clear = draft && draft.clear.trim() !== "" && (!rule || draft.clear !== (rule.clear_criteria?.expr ?? ""));
-  const negates = draft && rule?.clear_criteria?.expr && draft.clear.trim() === "";
+// the draft's criteria, so that the answer is about the rule a save would
+// leave. `rule` is the rule as the server has it now, and `base` the criteria
+// the form is compared with when it saves. A side the person changed is sent.
+// A side they left alone is not, so it is read on each system as its bindings
+// make it there, overrides included (#3333), except when a save would write it
+// over what the server has now: a save sends both criteria together. An empty
+// clear over a saved one rides as clear_negates (the negation of fire).
+export function systemPreviewBody(rule: SystemEventRule | undefined, at: SystemPreviewPoint | null, draft?: { fire: string; clear: string }, base?: { fire: string; clear: string }) {
+  const point = at ? { [at.kind]: at.ref } : {};
+  if (!draft) return { ...(rule ? { name: rule.name } : {}), ...point };
+  const fireNow = rule?.fire_criteria.expr ?? "";
+  const clearNow = rule?.clear_criteria?.expr ?? "";
+  const was = base ?? { fire: fireNow, clear: clearNow };
+  const fireTyped = draft.fire.trim() !== was.fire.trim();
+  const clearTyped = draft.clear.trim() !== was.clear.trim();
+  const saves = !rule || fireTyped || clearTyped;
+  const fire = saves && (!rule || fireTyped || draft.fire.trim() !== fireNow.trim());
+  const clearSent = saves && (!rule || clearTyped || draft.clear.trim() !== clearNow.trim());
+  const clear = clearSent && draft.clear.trim() !== "";
+  const negates = clearSent && draft.clear.trim() === "" && !!(was.clear || clearNow);
   return {
     ...(rule ? { name: rule.name } : {}),
-    ...(at ? { [at.kind]: at.ref } : {}),
+    ...point,
     ...(fire ? { fire_criteria: { expr: draft.fire } } : {}),
     ...(clear ? { clear_criteria: { expr: draft.clear } } : {}),
-    ...(negates ? { clear_negates: true } : {}),
+    ...(negates && rule ? { clear_negates: true } : {}),
   };
 }
 
 // previewSystemEventRule evaluates a saved rule at the point given, else where
 // its bindings reach (#3329), writing nothing: one row per system. A draft's
 // criteria stand in for the rule's own; with no rule they are a new one's.
-export async function previewSystemEventRule(rule: SystemEventRule | undefined, at: SystemPreviewPoint | null, draft?: { fire: string; clear: string }): Promise<SystemEventPreview> {
-  const body = systemPreviewBody(rule, at, draft);
+export async function previewSystemEventRule(rule: SystemEventRule | undefined, at: SystemPreviewPoint | null, draft?: { fire: string; clear: string }, base?: { fire: string; clear: string }): Promise<SystemEventPreview> {
+  const body = systemPreviewBody(rule, at, draft, base);
   const { data, error } = await api.POST("/system-event-rules:preview", { body });
   if (error) throw error;
   const d = data as PreviewSystemEventRuleOutputBody;

@@ -82,6 +82,7 @@ import {
   judgedWords,
   eventRulesQuery,
   ruleStateQuery,
+  listEventRules,
   lowerShort,
   opLabel,
   previewBody,
@@ -1382,10 +1383,17 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         point={pointValue()}
         onPoint={setPoint}
         placeholder={p.rule ? "Where it is bound, or pick a product or component…" : "Every component, or pick a product or component…"}
-        run={async () => fromEventPreview(await previewEventRule(previewBody(d, dataType(), p.rule)), {
-          reads: readsLabel(), fireSustain: d.fireSustain, clearSustain: d.clearSustain,
-          where: (id) => { const c = componentById().get(id); return c ? placeOf(c) : ""; },
-        })}
+        run={async () => {
+          // Read again first: a save writes over what the server has now, which
+          // the page may not have read yet. A read that fails shows no preview.
+          const id = p.rule?.id;
+          const now = id ? (await listEventRules()).find((r) => r.id === id) : undefined;
+          if (id && !now) throw new Error("This rule was deleted.");
+          return fromEventPreview(await previewEventRule(previewBody(d, dataType(), now, form.base)), {
+            reads: readsLabel(), fireSustain: d.fireSustain, clearSustain: d.clearSustain,
+            where: (id) => { const c = componentById().get(id); return c ? placeOf(c) : ""; },
+          });
+        }}
       />
     </form>
   );

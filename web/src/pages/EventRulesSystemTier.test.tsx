@@ -423,6 +423,46 @@ describe("a system event rule's edit drawer while the rules are read again (#423
     expect(calls.find((c) => c.method === "PATCH")!.body).toEqual({ label: "Blank screen" });
   });
 
+  // A save sends both criteria together, so a preview asks about them as that
+  // save would leave them, with no read in between.
+  const banded = (over: Partial<SystemEventRule> = {}) => rule({ fire_criteria: { expr: "was == 1" }, clear_criteria: { expr: "was == 2" }, ...over });
+  async function previewAfter(box: string, typed: string, theirs: Partial<SystemEventRule> | "refused") {
+    await mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture", [banded(), ...rules.slice(1)]);
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByText("Save rule"));
+    const form = screen.getByText("Save rule").closest("form") ?? (screen.getByDisplayValue(box).closest("form") as HTMLFormElement);
+    fireEvent.input(screen.getByDisplayValue(box), { target: { value: typed } });
+    if (theirs === "refused") current.set("/system-event-rules", () => reply({ title: "Unavailable", status: 503, detail: "the rules are away" }, 503));
+    else current.set("/system-event-rules", { system_event_rules: [banded(theirs), ...rules.slice(1)] });
+    calls = [];
+    const section = within(form as HTMLElement).getByRole("region", { name: "Preview" });
+    fireEvent.click(within(section).getByRole("button", { name: "Preview" }));
+    await current.settle();
+    return { sent: calls.filter((c) => c.path.endsWith(":preview")).map((c) => c.body), section };
+  }
+  const both = (fire: string, clear: string) => ({ name: "no-picture", fire_criteria: { expr: fire }, clear_criteria: { expr: clear } });
+
+  it("previews the clear a save would store when someone else changed it", async () => {
+    const { sent } = await previewAfter("was == 1", "mine == 1", { clear_criteria: { expr: "theirs == 3" } });
+    expect(sent).toEqual([both("mine == 1", "was == 2")]);
+  });
+
+  it("previews the fire criteria a save would store when someone else changed them", async () => {
+    const { sent } = await previewAfter("was == 2", "mine == 2", { fire_criteria: { expr: "theirs == 3" } });
+    expect(sent).toEqual([both("was == 1", "mine == 2")]);
+  });
+
+  it("previews only the changed side when nobody else changed the rule, so a system's override is used", async () => {
+    const { sent } = await previewAfter("was == 1", "mine == 1", {});
+    expect(sent).toEqual([{ name: "no-picture", fire_criteria: { expr: "mine == 1" } }]);
+  });
+
+  it("says the rule could not be read, and shows no preview", async () => {
+    const { sent, section } = await previewAfter("was == 1", "mine == 1", "refused");
+    expect(sent).toEqual([]);
+    expect(within(section).getByRole("alert").textContent).toContain("the rules are away");
+  });
+
   it("sends no PATCH for a rename alone", async () => {
     await openEdit();
     fireEvent.input(screen.getByPlaceholderText("no-picture-main-display"), { target: { value: "no-picture-2" } });

@@ -616,22 +616,34 @@ export function toBuilder(d: RuleDraft, side: Side): RuleDraft {
 // previewBody is the draft as a candidate rule for POST /event-rules:preview,
 // the request every rule kind's preview takes (#3329): the saved rule it
 // edits (evaluated where it is bound when no point is picked), the point, and
-// what it reads and its criteria, as a save would send them. An edit sends
-// only the criteria the draft changed (#3333): a side it leaves alone is read
-// on each owner as that owner's bindings make it, overrides included. A saved
-// custom clear set back to the opposite rides as clear_negates, as the save
-// sends it.
-export function previewBody(d: RuleDraft, dataType?: string, saved?: EventRule): PreviewEventRule {
+// what it reads and its criteria, so that the answer is about the rule a save
+// would leave. `saved` is the rule as the server has it now, and `base` what the
+// form is compared with when it saves.
+//
+// A side the person changed is sent. A side they left alone is not, so each
+// owner's override of it is used (#3333), except when a save would write it
+// over what the server has now: a save sends what the rule reads and both
+// criteria together, so another person's unread change to the other side is
+// replaced, and the preview says so by sending it too. A clear set back to the
+// opposite rides as clear_negates, as the save sends it.
+export function previewBody(d: RuleDraft, dataType?: string, saved?: EventRule, base?: RuleDraft): PreviewEventRule {
   const fire = fireOut(d, dataType);
   const clear = d.clearMode === "custom" ? clearOut(d, dataType) : undefined;
-  const changed = saved ? updateBody(d, saved, dataType) : undefined;
+  const point = d.previewAt ? { [d.previewAt.kind]: d.previewAt.id } : {};
+  if (!saved) return { ...point, sample_key: d.sampleKey, fire_criteria: fire, clear_criteria: clear };
+  const now = draftFromRule(saved);
+  const was = base ?? now;
+  const save = changedBody(d, was, dataType, "save");
+  const typed = changedBody(d, was, dataType);
+  const differs = changedBody(d, now, dataType);
+  const sends = (k: "fire_criteria" | "clear_criteria" | "clear_negates") => k in save && (k in typed || k in differs);
   return {
-    ...(saved ? { name: saved.name } : {}),
-    ...(d.previewAt ? { [d.previewAt.kind]: d.previewAt.id } : {}),
-    sample_key: d.sampleKey,
-    ...(!changed || "fire_criteria" in changed ? { fire_criteria: fire } : {}),
-    ...(!changed || "clear_criteria" in changed ? { clear_criteria: clear } : {}),
-    ...(changed?.clear_negates ? { clear_negates: true } : {}),
+    name: saved.name,
+    ...point,
+    sample_key: "sample_key" in save ? d.sampleKey : saved.sample_key,
+    ...(sends("fire_criteria") ? { fire_criteria: fire } : {}),
+    ...(sends("clear_criteria") ? { clear_criteria: clear } : {}),
+    ...(sends("clear_negates") ? { clear_negates: true } : {}),
   };
 }
 

@@ -1488,6 +1488,55 @@ describe("an event rule's edit drawer while the rules are read again (#4239)", (
     expect(writes[0].body).toEqual({ sample_key: "temperature-c", fire_criteria: { expr: "value > 60.0" }, clear_criteria: { op: "lt", value: 35 } });
   });
 
+  // A save sends what the rule reads and both criteria together, so a preview
+  // asks about them as that save would leave them, with no read in between.
+  const bands: EventRule = { ...banded, clear_criteria: { expr: "value < 60.0" } };
+  async function previewAfter(type: () => void, theirs: Partial<EventRule> | "refused") {
+    const reqs = exprRoutes();
+    const { server } = await mount(admin, [reach, bands, stale]);
+    fireEvent.click(screen.getByText("Too hot"));
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByText("Save rule"));
+    type();
+    if (theirs === "refused") server.set("/event-rules", () => reply({ title: "Unavailable", status: 503, detail: "the rules are away" }, 503));
+    else server.set("/event-rules", { event_rules: [reach, { ...bands, ...theirs }, stale] });
+    const form = screen.getByText("Save rule").closest("form") ?? (screen.getByLabelText("Fire value").closest("form") as HTMLFormElement);
+    const section = within(form as HTMLElement).getByRole("region", { name: "Preview" });
+    fireEvent.click(within(section).getByRole("button", { name: "Preview" }));
+    await current.settle();
+    const sent = reqs.filter((r) => r.url.endsWith(":preview")).map((r) => r.body as Record<string, unknown>);
+    return { sent, section };
+  }
+  const typeFire = () => fireEvent.input(screen.getByDisplayValue("90"), { target: { value: "70" } });
+  const typeClear = () => fireEvent.input(screen.getByLabelText("Clear value"), { target: { value: "55" } });
+  const both = (fire: number, clear: number) => ({ fire_criteria: { op: "gt", value: fire }, clear_criteria: { op: "lt", value: clear } });
+
+  it("previews the clear a save would store when someone else changed it", async () => {
+    const { sent } = await previewAfter(typeFire, { clear_criteria: { expr: "value < 40.0" } });
+    expect(sent).toEqual([{ name: "too-hot", sample_key: "temperature-c", ...both(70, 60) }]);
+  });
+
+  it("previews the threshold a save would store when someone else changed it", async () => {
+    const { sent } = await previewAfter(typeClear, { fire_criteria: { expr: "value > 50.0" } });
+    expect(sent).toEqual([{ name: "too-hot", sample_key: "temperature-c", ...both(90, 55) }]);
+  });
+
+  it("previews only the changed side when nobody else changed the rule, so an owner's override is used", async () => {
+    const { sent } = await previewAfter(typeFire, {});
+    expect(sent).toEqual([{ name: "too-hot", sample_key: "temperature-c", fire_criteria: { op: "gt", value: 70 } }]);
+  });
+
+  it("previews no criteria when nothing was typed, whatever someone else changed", async () => {
+    const { sent } = await previewAfter(() => {}, { clear_criteria: { expr: "value < 40.0" } });
+    expect(sent).toEqual([{ name: "too-hot", sample_key: "temperature-c" }]);
+  });
+
+  it("says the rule could not be read, and shows no preview", async () => {
+    const { sent, section } = await previewAfter(typeFire, "refused");
+    expect(sent).toEqual([]);
+    expect(within(section).getByRole("alert").textContent).toContain("the rules are away");
+  });
+
   it("says the rule was deleted when someone else deletes it while it is edited", async () => {
     const { server } = await openEdit();
     fireEvent.input(label(), { target: { value: "Still watching" } });

@@ -44,6 +44,7 @@ import {
   deleteSystemEventRule,
   renameSystemEventRule,
   systemAddressOf,
+  listSystemEventRules,
   previewSystemEventRule,
   systemEventRuleHref,
   systemEventRuleRowId,
@@ -583,10 +584,17 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
         ready={!!draft().fire.trim()}
         resetOn={() => `${draft().fire}\u0000${draft().clear}`}
         placeholder={p.rule ? "Where it is bound, or pick a standard or system…" : "Pick a standard or system…"}
-        run={async (at) => fromSystemEventPreview(
-          await previewSystemEventRule(p.rule, asSystemPoint(at), { fire: draft().fire, clear: draft().clear }),
-          { atPoint: !!at },
-        )}
+        run={async (at) => {
+          // Read again first: a save writes over what the server has now, which
+          // the page may not have read yet. A read that fails shows no preview.
+          const id = p.rule?.id;
+          const now = id ? (await listSystemEventRules()).find((r) => r.id === id) : undefined;
+          if (id && !now) throw new Error("This rule was deleted.");
+          return fromSystemEventPreview(
+            await previewSystemEventRule(now, asSystemPoint(at), { fire: draft().fire, clear: draft().clear }, form.base),
+            { atPoint: !!at },
+          );
+        }}
       />
     </form>
   );
