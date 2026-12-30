@@ -247,6 +247,9 @@ type Reply struct {
 // acknowledgement, which a device may send as a push.
 func AnyLine() *Reply { return &Reply{any: true} }
 
+// IsAny reports AnyLine's shape, which asks only that the component answered.
+func (r *Reply) IsAny() bool { return r != nil && r.any }
+
 // Accepts reads the declared answer shape against a line; no shape declared
 // accepts any line.
 func (r *Reply) Accepts(line string) bool {
@@ -266,6 +269,12 @@ func (r *Reply) Fails(line string) bool {
 		return false
 	}
 	return !r.bound || r.Field.matches(line)
+}
+
+// Own reports a line carrying a correlated exchange's id: its answer or its
+// refusal, and no other request's.
+func (r *Reply) Own(line string) bool {
+	return r != nil && r.bound && r.Field.matches(line)
 }
 
 // Empty reports whether the request says nothing at all.

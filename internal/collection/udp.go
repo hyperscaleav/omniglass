@@ -117,6 +117,7 @@ type DatagramConn struct {
 	cfg     DatagramConfig
 	xmu     sync.Mutex // one exchange at a time
 
+	owed        owedAnswers
 	mu          sync.Mutex
 	peer        *net.UDPAddr // the component's current address; Retarget moves it
 	armed       *datagramAsk
@@ -252,6 +253,7 @@ func (c *DatagramConn) Retarget(ctx context.Context) (from, to string, moved boo
 	// and dropped before routing; left in place it could swallow the new
 	// address's genuine reply to the same ask.
 	c.ghost = nil
+	c.owed.forget()
 	return from, to, true, nil
 }
 
@@ -433,7 +435,13 @@ func (c *DatagramConn) Exchange(ctx context.Context, line string, reply *driver.
 	c.mu.Lock()
 	c.armed = ask
 	c.mu.Unlock()
+	sends := 0
 	defer func() {
+		// Each send may be answered, so one sent again leaves an answer owed
+		// whatever came back.
+		if sends > 1 {
+			c.owed.owe(timeout)
+		}
 		c.mu.Lock()
 		if c.armed == ask {
 			c.armed = nil
@@ -446,8 +454,13 @@ func (c *DatagramConn) Exchange(ctx context.Context, line string, reply *driver.
 	for attempt := 1; attempt <= retries+1; attempt++ {
 		sent := time.Now()
 		if _, err := c.conn.WriteToUDP(payload, c.peerAddr()); err != nil {
-			return DatagramAnswer{}, fmt.Errorf("collection: udp send %s: %w", c.cfg.Target, err)
+			// A retry that cannot be sent leaves the earlier sends unanswered.
+			if attempt > 1 {
+				c.owed.owe(timeout)
+			}
+			return DatagramAnswer{}, lostIf(attempt > 1, fmt.Errorf("collection: udp send %s: %w", c.cfg.Target, err))
 		}
+		sends++
 		t := time.NewTimer(share)
 		select {
 		case a := <-ask.answer:
@@ -455,19 +468,26 @@ func (c *DatagramConn) Exchange(ctx context.Context, line string, reply *driver.
 			if a.err == nil {
 				c.learn(a.line, attempt, time.Since(sent), share, timeout)
 			}
+			if a.err != nil && attempt > 1 {
+				// A retry that found the port closed leaves the earlier
+				// sends unanswered (#4253).
+				a.err = lostAnswer{a.err}
+			}
 			// Timed from the first send: a reply may answer any send, so
 			// the time is what the exchange took, a lost datagram's retry
 			// included, and never less than the component's latency.
-			return c.settle(line, a, DatagramAnswer{Line: a.line, RTT: time.Since(first), Attempts: attempt})
+			return c.settle(line, a, DatagramAnswer{Line: a.line, RTT: time.Since(first), Attempts: attempt}, timeout)
 		case <-c.done:
 			t.Stop()
-			return DatagramAnswer{}, fmt.Errorf("collection: udp %s: %w", c.cfg.Target, c.cause())
+			return DatagramAnswer{}, lostAnswer{fmt.Errorf("collection: udp %s: %w", c.cfg.Target, c.cause())}
 		case <-ctx.Done():
 			t.Stop()
-			return DatagramAnswer{}, fmt.Errorf("collection: udp %s: %w", c.cfg.Target, ctx.Err())
+			c.owed.owe(timeout)
+			return DatagramAnswer{}, lostAnswer{fmt.Errorf("collection: udp %s: %w", c.cfg.Target, ctx.Err())}
 		case <-t.C:
 		}
 	}
+	c.owed.owe(timeout)
 	return DatagramAnswer{}, &datagramTimeout{target: c.cfg.Target, line: line, timeout: timeout, attempts: retries + 1}
 }
 
@@ -495,17 +515,26 @@ func (c *DatagramConn) learn(answer string, attempt int, sinceLast, share, timeo
 // settle turns a delivered outcome into the exchange's result: an error
 // (the host's report), the component's refusal, or the answer, each
 // classified by the driver's terminal rules first.
-func (c *DatagramConn) settle(line string, a lineAnswer, ans DatagramAnswer) (DatagramAnswer, error) {
+func (c *DatagramConn) settle(line string, a lineAnswer, ans DatagramAnswer, timeout time.Duration) (DatagramAnswer, error) {
 	if a.err != nil {
 		return DatagramAnswer{}, a.err
 	}
+	var refused error
+	if a.refused {
+		refused = c.owed.refusal(line, a.line, false, timeout)
+	}
+	// An earlier send may have run with its reply lost, so a refusal of a
+	// later one proves nothing (#4253).
+	if a.refused && ans.Attempts > 1 && !AnswerLost(refused) {
+		refused = lostAnswer{refused}
+	}
 	if terr := c.cfg.Terminal.classify(a.line); terr != nil {
-		return DatagramAnswer{}, terr
+		return DatagramAnswer{}, lostIf(AnswerLost(refused), terr)
 	}
 	if a.refused {
 		// The component's refusal is still its answer: its round trip
 		// comes back beside the refusal.
-		return ans, &RefusedError{Request: line, Line: a.line}
+		return ans, refused
 	}
 	return ans, nil
 }
@@ -522,6 +551,7 @@ type datagramTimeout struct {
 func (e *datagramTimeout) Error() string {
 	return fmt.Sprintf("collection: udp %s: %q got no answer within %s (%d sent): %v", e.target, e.line, e.timeout, e.attempts, ErrNoAnswer)
 }
-func (e *datagramTimeout) Unwrap() error   { return ErrNoAnswer }
-func (e *datagramTimeout) Timeout() bool   { return true }
-func (e *datagramTimeout) Temporary() bool { return true }
+func (e *datagramTimeout) Unwrap() error    { return ErrNoAnswer }
+func (e *datagramTimeout) answerLost() bool { return true }
+func (e *datagramTimeout) Timeout() bool    { return true }
+func (e *datagramTimeout) Temporary() bool  { return true }

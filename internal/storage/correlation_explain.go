@@ -17,6 +17,8 @@ import (
 // does, so the rule would link the alarm if it were asked now. Upstream,
 // Protocol and Port are the relationship the rule came closest along, and
 // AlarmID the related alarm it found there; each is "" when it found none.
+// Upstream is the component at the other end: for a rule that looks downstream
+// (#4166), the one plugged into the port.
 type CorrelationVerdict struct {
 	RuleID, RuleName, RuleLabel             string
 	Failed                                  correlate.Miss
@@ -102,15 +104,15 @@ func (p *PG) explainAloneTx(ctx context.Context, tx pgx.Tx, alarmID string, read
 		return nil, ErrAlarmNotFound
 	}
 	said := map[string]correlate.Verdict{}
-	var upstream []string
+	var other []string
 	for _, v := range correlate.Explain(*alarm, seen) {
 		said[v.Rule] = v
-		if v.Edge.Upstream != "" {
-			upstream = append(upstream, v.Edge.Upstream)
+		if v.Via != "" {
+			other = append(other, v.Via)
 		}
 	}
 	names := map[string]CorrelationVerdict{}
-	rows, err := tx.Query(ctx, `select id::text, name, coalesce(label, '') from component where id = any($1::uuid[])`, upstream)
+	rows, err := tx.Query(ctx, `select id::text, name, coalesce(label, '') from component where id = any($1::uuid[])`, other)
 	if err != nil {
 		return nil, fmt.Errorf("storage: name the upstream components: %w", err)
 	}
@@ -125,7 +127,7 @@ func (p *PG) explainAloneTx(ctx context.Context, tx pgx.Tx, alarmID string, read
 	out := make([]CorrelationVerdict, 0, len(rules))
 	for _, r := range rules {
 		v, asked := said[r.ID]
-		c := names[v.Edge.Upstream]
+		c := names[v.Via]
 		c.RuleID, c.RuleName, c.RuleLabel, c.Failed = r.ID, r.Name, r.Label, v.Miss
 		c.Protocol, c.Port, c.AlarmID = v.Edge.Protocol, v.Edge.Port, v.Alarm
 		switch {

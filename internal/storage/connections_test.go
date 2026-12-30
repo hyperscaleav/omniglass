@@ -296,7 +296,8 @@ func TestTheRoutesRefuseARingAndBothWays(t *testing.T) {
 }
 
 // Deleting a component takes its connections and their derived rows with it,
-// and marks what depended on it to be checked again.
+// and marks what depended on it, and what it was plugged into a port of, to be
+// checked again.
 func TestADeletedComponentTakesItsConnections(t *testing.T) {
 	t.Parallel()
 	r := newConnRig(t, "sw", "pdu", "codec", "tv", "card")
@@ -313,7 +314,7 @@ func TestADeletedComponentTakesItsConnections(t *testing.T) {
 	}
 	same(t, "connections", r.live(t), "codec>tv hdmi-cable > hand")
 	same(t, "rows of a connection that is gone", textRows(t, r.conn, `select count(*)::text from connection_relationship`), "1")
-	same(t, "marked to check again", textRows(t, r.conn, `select distinct c.name from alarm_root_recheck_due d join component c on c.id = d.component_id order by 1`), "card", "codec")
+	same(t, "marked to check again", textRows(t, r.conn, `select distinct c.name from alarm_root_recheck_due d join component c on c.id = d.component_id order by 1`), "card", "codec", "pdu")
 	checkEdges(t, r.conn)
 }
 

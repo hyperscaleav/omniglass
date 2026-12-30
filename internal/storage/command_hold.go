@@ -25,10 +25,10 @@ import (
 // transaction has just claimed for delivery. In the claim's transaction, a
 // command is never delivered without its hold, nor held without being
 // delivered.
-func startCommandHolds(ctx context.Context, tx pgx.Tx, holds, claimed map[int64]bool) error {
+func startCommandHolds(ctx context.Context, tx pgx.Tx, holds map[int64]bool, claimed map[int64]int) error {
 	var ids []int64
 	for id := range holds {
-		if claimed[id] {
+		if claimed[id] > 0 {
 			ids = append(ids, id)
 		}
 	}

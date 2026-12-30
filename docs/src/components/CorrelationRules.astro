@@ -27,7 +27,7 @@ if (!facts.rules.length) {
       <tr>
         <td><code>{r.name}</code></td>
         <td>{r.description}</td>
-        <td><code>{r.related_event.sample_key}</code>{r.related_event.alarm_effect ? ` (${r.related_event.alarm_effect})` : ''}</td>
+        <td><code>{r.related_event.sample_key}</code>{r.related_event.alarm_effect ? ` (${r.related_event.alarm_effect})` : ''}{r.related_event.caused ? ', caused by something else' : ''}</td>
         <td>{r.relationship.side}, {r.relationship.protocols.map((p, i) => (<>{i ? ', ' : ''}<code>{p}</code></>))}{r.relationship.same_port ? ', same port' : ''}</td>
         <td><code>{r.event.sample_key}</code></td>
         <td>{r.time_limit}</td>

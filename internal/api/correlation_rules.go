@@ -31,7 +31,7 @@ type correlationRelatedBody struct {
 	SampleKey   string `json:"sample_key,omitempty" required:"false" doc:"The property or metric the related event's rule reads"`
 	EventType   string `json:"event_type,omitempty" required:"false" hidden:"true"`
 	AlarmEffect string `json:"alarm_effect,omitempty" required:"false" doc:"What the related event's alarm does to its component: outage or degraded, as its severity level says; absent for either"`
-	Caused      *bool  `json:"caused,omitempty" required:"false" hidden:"true"`
+	Caused      *bool  `json:"caused,omitempty" required:"false" doc:"That the related event's alarm must itself have a cause, and one that is not the alarm being explained. Side downstream needs it and side upstream refuses it"`
 }
 
 func (b correlationRelatedBody) spec() storage.CorrelationRelated {
@@ -39,9 +39,9 @@ func (b correlationRelatedBody) spec() storage.CorrelationRelated {
 }
 
 type correlationRelationshipBody struct {
-	Side      string   `json:"side" doc:"Where the related event's component is from the event's: upstream, the component the event's depends on"`
+	Side      string   `json:"side" doc:"Where the related event's component is from the event's: upstream, a component the event's depends on, or downstream, a component that depends on it. Downstream needs related_event.caused and same_port"`
 	Protocols []string `json:"protocols" doc:"What the connection between the two carries: one or more protocols of the connection catalog, any of which will do"`
-	SamePort  bool     `json:"same_port,omitempty" required:"false" doc:"Whether the related event must be about the very port the connection comes from. Never true when either port is not known"`
+	SamePort  bool     `json:"same_port,omitempty" required:"false" doc:"Whether the alarm on the component depended on must be about the very port the connection comes from: the related event's on side upstream, the event's on side downstream. It never fits when either port is not known"`
 }
 
 func (b correlationRelationshipBody) spec() storage.CorrelationRelationship {
@@ -68,7 +68,7 @@ type correlationRuleBody struct {
 func toCorrelationRuleBody(r *storage.CorrelationRule) correlationRuleBody {
 	return correlationRuleBody{ID: r.ID, Name: r.Name, Label: r.Label, Description: r.Description,
 		Event:        correlationEventBody{SampleKey: r.Event.SampleKey},
-		RelatedEvent: correlationRelatedBody{SampleKey: r.Related.SampleKey, AlarmEffect: r.Related.AlarmEffect},
+		RelatedEvent: correlationRelatedBody{SampleKey: r.Related.SampleKey, AlarmEffect: r.Related.AlarmEffect, Caused: r.Related.Caused},
 		Relationship: correlationRelationshipBody{Side: r.Relationship.Side, Protocols: r.Relationship.Protocols, SamePort: r.Relationship.SamePort},
 		TimeLimit:    r.TimeLimit.String(), Cause: r.Cause, Enabled: r.Enabled, Official: r.Official, Namespace: catalogNamespaceOf(r.Official),
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
@@ -166,7 +166,7 @@ func registerCorrelationRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		Path:          "/correlation-rules",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create a correlation rule",
-		Description:   "Adds a rule that says one event, on a component another depends on, caused the other's. When both events opened alarms the two are grouped, and people are told about the root alone. It is off until enabled. An unknown value or protocol, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform.",
+		Description:   "Adds a rule that says one event caused another, on a component joined to its own by a connection. When both events opened alarms the two are grouped, and people are told about the root alone. It is off until enabled. An unknown value or protocol, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform.",
 	}, "rule", "create"), func(ctx context.Context, in *createCorrelationRuleInput) (*correlationRuleOutput, error) {
 		if err := refuseWhen(in.Body.When); err != nil {
 			return nil, err
@@ -259,7 +259,7 @@ type correlationVerdictBody struct {
 	Rule         string                 `json:"rule" doc:"The correlation rule, by name"`
 	RuleLabel    string                 `json:"rule_label,omitempty" doc:"The rule's label"`
 	RuleID       string                 `json:"rule_id" doc:"The rule's uuid"`
-	Failed       string                 `json:"failed,omitempty" enum:"off,event,relationship,related_event,alarm_effect,same_port,time_limit,loop" doc:"The first thing that did not fit, checked in this order. off: the rule is switched off. event: the alarm is about another event. relationship: nothing its component depends on is joined by such a connection. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is evaluated again"`
+	Failed       string                 `json:"failed,omitempty" enum:"off,event,relationship,related_event,alarm_effect,caused,same_port,time_limit,loop" doc:"The first thing that did not fit, checked in this order. off: the rule is switched off. event: the alarm is about another event. relationship: no such connection joins its component to another on the side the rule names. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. caused: the alarm there has no cause of its own, or its cause is a power feed that failed while another feed of its component shows no outage. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is evaluated again"`
 	Relationship *alarmRelationshipBody `json:"relationship,omitempty" doc:"The relationship the rule came closest along; absent when it found none"`
 	AlarmID      string                 `json:"alarm_id,omitempty" doc:"The related alarm the rule found there; absent when it found none"`
 }
@@ -271,7 +271,7 @@ type alarmCorrelationOutput struct {
 		Caused    bool                     `json:"caused" doc:"Whether another alarm caused this one now"`
 		Cause     *alarmCauseBody          `json:"cause,omitempty" doc:"Why it is grouped: its direct cause, the rule that linked it and the relationship. On an alarm that stands on its own again, what once caused it"`
 		RootAlarm *alarmRootBody           `json:"root_alarm,omitempty" doc:"The root it is grouped under, as the alarm's own read names it"`
-		Rules     []correlationVerdictBody `json:"rules" doc:"Why it is not grouped: each correlation rule, by name, and the first thing that did not fit. Judged now, from the components the caller may read alone. Empty for a caused alarm and for a cleared one"`
+		Rules     []correlationVerdictBody `json:"rules" doc:"Why it is not grouped: each correlation rule, by name, and the first thing that did not fit. Evaluated now, from the components the caller may read alone. Empty for a caused alarm and for a cleared one"`
 	}
 }
 

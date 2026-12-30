@@ -236,9 +236,9 @@ sits.
 - **Preview at**: where the preview evaluates the draft, a **product** (every component built from it) or
   one **component**. A rule also binds at a **transport**, and the preview route takes that point too
   (`transport` on `POST /event-rules:preview`: the series of the endpoints on it). On each component a
-  saved rule reads as its bindings there make it: a binding's overriding criteria are the ones in
-  force unless the draft changes them, and a component a binding switches the rule off on is not
-  evaluated. Left empty, a saved rule previews where it is
+  saved rule reads as its bindings there make it. Your draft changes the rule's own criteria, and a
+  binding's override stays on top, as it will after **Save**. A component a binding switches the rule
+  off on is not evaluated. Left empty, a saved rule previews where it is
   bound and a new one on every component you can read. Components are found by typing, and each
   option shows where the component sits (its location and system), since a fleet repeats labels:
   forty panels can all be `Display 1`. It is not saved: a rule applies where it is
@@ -289,6 +289,12 @@ rule is evaluated where it is bound and a new one on every owner. The answer is 
 evaluated, by `owner` and `owner_id`, under `owners_judged`, `owners_total`, `owner_cap` and
 `truncated`; an event rule's row holds its `in_force`, `transitions` and `state_unknown` series and whether it
 was `evaluated` whole.
+
+**A preview keeps overrides.** Say one projector has its own fire criteria, because it runs hotter
+than the rest. You change the rule's fire criteria and press **Preview**. That projector is still
+previewed with its own, because **Save** changes the rule and leaves overrides alone. Every other
+component shows what your new criteria would do. The same holds for a system event rule and a system
+or standard that overrides it. To change what the projector does, edit its override on the rule's blade.
 
 A preview refuses a [trend rule](#write-a-trend-rule)'s criteria (those that read `window` or `age`):
 it judges each sample alone, so it could only ever answer that a trend never fires.
@@ -634,7 +640,9 @@ or with its owner (409, naming the rules you may read); change the rule first.
 When a switch dies, everything behind it alarms too. A **correlation rule** says one event caused another,
 so the alarms are grouped and people are told once
 ([a parent's outage explains its dependents' alarms](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
-One list serves the whole platform. Three rules ship, and you can switch each off:
+One list serves the whole platform. Some rules ship
+([what each one says](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)),
+and you can switch each off:
 
 ```bash
 omniglass correlation-rule list
@@ -656,7 +664,14 @@ omniglass correlation-rule update network-lost --enabled
 
 This one says a component with no signal lost it because what gives it its network stopped answering. A
 new rule is off until you switch it on. The time limit is from one minute to seven days. Writing one takes
-`rule:create` on a grant over the whole install. To learn why an alarm was grouped, or why not, ask for its
+`rule:create` on a grant over the whole install.
+
+A cause can also be on the other side of the connection: a component that depends on the one with the alarm.
+Such a rule says `"side":"downstream"`, and it needs `"caused":true` in the related event and
+`"same_port":true` in the relationship. It then explains an alarm about a port by the component plugged into that
+port, and only when something else took that component down.
+
+To learn why an alarm was grouped, or why not, ask for its
 correlation: `omniglass component alarm correlation display-1 <alarm-id>`.
 
 ## Limits today

@@ -223,12 +223,33 @@ func TestDatagramWithNoRetriesSendsOnce(t *testing.T) {
 	if !errors.Is(err, collection.ErrNoAnswer) {
 		t.Fatalf("err = %v, want no answer", err)
 	}
+	if !collection.AnswerLost(err) {
+		t.Fatalf("err = %v, want its answer marked lost", err)
+	}
 	if r, ok := collection.Classify(err); !ok || r != collection.Timedout {
 		t.Fatalf("classify = %q, %v; want timeout", r, ok)
 	}
 	time.Sleep(50 * time.Millisecond)
 	if n := peer.requests.Load(); n != 1 {
 		t.Fatalf("the peer saw %d requests; with no retries the request is sent once", n)
+	}
+}
+
+// TestDatagramRefusedRetryLeavesTheAnswerLost (#4253): the first send may
+// have run, so a retry that finds the port closed says nothing about it.
+func TestDatagramRefusedRetryLeavesTheAnswerLost(t *testing.T) {
+	if testing.Short() {
+		t.Skip("real-socket integration test")
+	}
+	peer := newUDPPeer(t, func(string) []string { return nil })
+	peer.setDrop(func(int32) bool { _ = peer.conn.Close(); return true })
+	c := listenDatagram(t, collection.DatagramConfig{Target: peer.addr()})
+	_, err := c.Exchange(context.Background(), "SET INPUT hdmi1", nil, time.Second, 2)
+	if r, ok := collection.Classify(err); !ok || r != collection.Refused {
+		t.Fatalf("err = %v (classified %q), want refused", err, r)
+	}
+	if !collection.AnswerLost(err) {
+		t.Fatalf("err = %v, want its answer marked lost", err)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/api"
@@ -14,8 +15,8 @@ import (
 )
 
 // TestVariableAPI drives the variable surface over HTTP: an owner sets variables
-// at several scopes and lists the all-scope directory, a scoped operator may set
-// and edit but a viewer is forbidden create and the all-scope directory.
+// at several scopes and lists them all, a scoped operator may set and edit, and
+// a viewer may not write and lists only the variables in its scope.
 func TestVariableAPI(t *testing.T) {
 	t.Parallel()
 	dsn := seededDSN(t)
@@ -107,11 +108,13 @@ func TestVariableAPI(t *testing.T) {
 	c.do(opTok, http.MethodPatch, "/variables/"+opCreated.ID, map[string]any{"value": 8}, http.StatusOK)
 	c.do(opTok, http.MethodDelete, "/variables/"+opCreated.ID, nil, http.StatusForbidden)
 
-	// A component-scoped viewer: forbidden to create, to list the all-scope
-	// directory, or to delete.
+	// A component-scoped viewer: forbidden to create or to delete, and the list
+	// holds that component's variables only (#4228).
 	viewerTok := setupScopedViewer(t, ctx, dsn, "viewer-codec", "viewer", "component", comp.ID)
 	c.do(viewerTok, http.MethodPost, "/variables", varReq("nope", "int", "component", "codec-1", 1), http.StatusForbidden)
-	c.do(viewerTok, http.MethodGet, "/variables", nil, http.StatusForbidden)
+	if got := c.do(viewerTok, http.MethodGet, "/variables", nil, http.StatusOK); !strings.Contains(string(got), compPollID) || strings.Contains(string(got), `"platform"`) {
+		t.Errorf("component viewer lists %s, want its component's variables only", got)
+	}
 	c.do(viewerTok, http.MethodDelete, "/variables/"+compPollID, nil, http.StatusForbidden)
 }
 

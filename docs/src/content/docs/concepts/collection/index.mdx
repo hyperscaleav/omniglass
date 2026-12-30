@@ -322,8 +322,16 @@ Every inbound message on a held session is routed by one precedence:
 
 A shaped request that gets no answer in time fails only itself and keeps the connection; an unshaped
 one recycles it, since its late reply would answer the next ask. A driver whose protocol mixes pushes
-with answers declares its reply shapes. Commands ride the held session too, falling back to a throwaway
-connection only when none is held.
+with answers declares its reply shapes.
+
+A late answer need not say which line it answers. So when a request ends with no answer, the
+connection remembers that one is owed, for twice the timeout. A refusal that arrives meanwhile may
+be that late answer. It still counts as a refusal for a poll and for the sign-in rules, but a command
+reads it as unanswered, quotes what the component said, and is judged on what it reads. A success is
+taken as usual. A UDP line that was sent more than once may be answered more than once, so it leaves
+one owed whatever came back. Nothing waits longer or is sent again because an answer is owed. UDP and
+websocket sessions do the same, and a websocket answer that carries its request's id is never in doubt.
+Commands ride the held session too, falling back to a throwaway connection only when none is held.
 
 ### Auth and rejection
 
@@ -628,6 +636,9 @@ the list is on [transports](/concepts/collection/transports/). The physical layo
 />
 
 ## Limits today
+
+- **Slow answers.** A component must answer within the endpoint's timeout. One that always answers later has its answers slip by one, so a command that ran can read failed with another request's refusal. Tracked in [#4463](https://github.com/hyperscaleav/omniglass/issues/4463).
+- **A lost answer while refusals keep coming.** If a component also keeps refusing or ignoring a request (one every timeout is enough), the doubt from one lost answer lasts until the connection is replaced. A refused command whose value already matches then reads done. Tracked in [#4463](https://github.com/hyperscaleav/omniglass/issues/4463).
 
 - **Fixed transforms.** A spec cannot compute with an expression, guard a function or share functions across drivers. Tracked in [#1331](https://github.com/hyperscaleav/omniglass/issues/1331).
 - **No cadence cascade.** A poll's interval is its driver spec's and every endpoint shares one report window, so an operator cannot override a cadence per entity. Tracked in [#1373](https://github.com/hyperscaleav/omniglass/issues/1373).
