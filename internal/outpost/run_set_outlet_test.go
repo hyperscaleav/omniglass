@@ -47,9 +47,9 @@ func TestSetOutletSettlesOnTheOutletsWalk(t *testing.T) {
 	s.secret("census-key", "api-key", map[string]string{"key": "census-lab-key"})
 	web := s.attachHTTP("sensor-1", "sensor-fast", "edge-set", map[string]string{
 		"host": s.ips[sensorProfile], "port": fmt.Sprint(s.httpPort(sensorProfile)), "key": "census-key"})
-	if code := s.api(owner, http.MethodPost, "/components/sensor-1/dependencies",
-		map[string]any{"upstream": "power-1", "kind": "power", "outlet": "2"}, nil); code >= 300 {
-		t.Fatalf("depend sensor-1 on power-1 outlet 2 = %d", code)
+	if code := s.api(owner, http.MethodPost, "/relationships",
+		map[string]any{"type": "connection", "kind": "power-cord", "upstream": "power-1", "upstream_port": "2", "downstream_kind": "component", "downstream": "sensor-1"}, nil); code >= 300 {
+		t.Fatalf("plug sensor-1 into power-1 outlet 2 = %d", code)
 	}
 	s.setDisruption("set-outlet", 60*time.Second, 120*time.Second)
 	s.runOutpostReporting("edge-set", time.Second)
@@ -185,9 +185,9 @@ func TestSetOutletRebootCyclesTheOutletAndSettlesAfterOffThenOn(t *testing.T) {
 	s.secret("census-key", "api-key", map[string]string{"key": "census-lab-key"})
 	web := s.attachHTTP("sensor-1", "sensor-fast", "edge-reboot", map[string]string{
 		"host": s.ips[sensorProfile], "port": fmt.Sprint(s.httpPort(sensorProfile)), "key": "census-key"})
-	if code := s.api(owner, http.MethodPost, "/components/sensor-1/dependencies",
-		map[string]any{"upstream": "power-1", "kind": "power", "outlet": "2"}, nil); code >= 300 {
-		t.Fatalf("depend sensor-1 on power-1 outlet 2 = %d", code)
+	if code := s.api(owner, http.MethodPost, "/relationships",
+		map[string]any{"type": "connection", "kind": "power-cord", "upstream": "power-1", "upstream_port": "2", "downstream_kind": "component", "downstream": "sensor-1"}, nil); code >= 300 {
+		t.Fatalf("plug sensor-1 into power-1 outlet 2 = %d", code)
 	}
 	s.setDisruption("set-outlet", 60*time.Second, 120*time.Second)
 	s.runOutpostReporting("edge-reboot", time.Second)

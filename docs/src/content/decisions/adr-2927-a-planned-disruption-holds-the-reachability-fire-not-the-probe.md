@@ -6,7 +6,7 @@ summary: "While an endpoint's published gate holds a planned disruption (a disru
 refs: [2927, 1651, 1648, 2915, 2895]
 ---
 
-- **Date:** 2026-12-02 | **Status:** Folded into [Alarms and actions](/concepts/health-and-alarms/alarms-actions/) | **Pages:** [alarms and actions](/concepts/health-and-alarms/alarms-actions/#judged-as-samples-land), [commands](/concepts/telemetry/commands/#the-hold-set-follows-dependency-edges), [outposts](/concepts/collection/outposts/#implicit-reachability)
+- **Date:** 2026-12-02 | **Status:** Folded into [Alarms and actions](/concepts/health-and-alarms/alarms-actions/) | **Pages:** [alarms and actions](/concepts/health-and-alarms/alarms-actions/#judged-as-samples-land), [commands](/concepts/telemetry/commands/#the-hold-set-follows-connections-and-hosts), [outposts](/concepts/collection/outposts/#implicit-reachability)
 - **Decision:** (#2927) of the two fixes the ticket offered, the second: a held endpoint's
   reachability rule does not fire while the hold stands.
   1. **The hold is the gate the outpost publishes.** An endpoint is held while its latest

@@ -41,7 +41,8 @@ refs: [3869, 3633, 3040, 3803]
   of an alarm and the service behind a value, one case at a time.
 - **What stays as it was.** A system's member list and its slots still leave out a member the reader cannot
   read. So do search, and a list of relationships
-  ([ADR-3633](/developer/architecture/decisions/adr-3633/) decision 4). A location's own parent is named only
+  ([ADR-3633](/developer/architecture/decisions/adr-3633/) decision 4). **Amended (#4165):** a list of relationships names
+  what feeds the component through a connection, [ADR-4165](/developer/architecture/decisions/adr-4165/). A location's own parent is named only
   where the reader can open it, since the rule is about components and systems. **Amended (#3888):**
   Explore names every location above whatever the reader can open, a location included
   ([ADR-3888](/developer/architecture/decisions/adr-3888/)).

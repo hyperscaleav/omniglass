@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -70,7 +71,7 @@ func TestDisruptiveWhenHoldsOnlyForItsValues(t *testing.T) {
 	}
 	f.attach(t, "pdu-c", drv.Name)
 	codec := f.endpoint(t, "codec-c", "http", false)
-	f.depend(t, "codec-c", "pdu-c", storage.DependencyPower, "2")
+	f.depend(t, "codec-c", "pdu-c", connection.KindPowerCord, "2")
 
 	for _, tc := range []struct {
 		state string

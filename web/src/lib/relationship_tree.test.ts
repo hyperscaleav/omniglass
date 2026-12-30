@@ -18,7 +18,7 @@ const approval = (over: Partial<Approval>): Approval =>
     permissions: [{ end: "downstream", permission: "component:update" }], missing: [], locations: [], proposed_at: "2026-12-20T10:00:00Z", ...over,
   }) as Approval;
 const proposal = (over: Partial<Proposal>): Proposal =>
-  ({ id: "p1", kind: "path", component: "codec-1", component_id: "C1", upstream: "sw-1", upstream_id: "SW", port: "gi1/0/3", evidence: [], proposed_at: "2026-12-20T09:00:00Z", ...over }) as Proposal;
+  ({ id: "p1", kind: "network-link", component: "codec-1", component_id: "C1", upstream: "sw-1", upstream_id: "SW", upstream_port: "gi1/0/3", evidence: [], proposed_at: "2026-12-20T09:00:00Z", ...over }) as Proposal;
 const record = (over: Partial<UnmatchedRecord>): UnmatchedRecord =>
   ({ key: "ucc-device-id", value: "D9", relationship_type: "manages", downstream_kind: "component", count: 3, says: [], keys_carried: [], values: [], first_heard_at: "", last_heard_at: "", ...over }) as UnmatchedRecord;
 
@@ -28,7 +28,7 @@ const brief = (s: GridSource) => gridRows(s).map((r) => [r.state, r.kind ?? "", 
 describe("gridRows", () => {
   it("is every link, every pending thing and every record linked to nothing, in one list", () => {
     expect(
-      brief(from({ relationships: [rel({})], dependencies: { component: "ucc", upstreams: [], dependents: [], hidden: 0 }, approvals: [approval({})], proposals: [], unmatched: [record({})] })),
+      brief(from({ relationships: [rel({})], dependencies: { component: "ucc", upstreams: [], dependents: [] }, approvals: [approval({})], proposals: [], unmatched: [record({})] })),
     ).toEqual(["linked|component|codec-1|manages||D1", "pending|component|c2|manages||D2", "unmatched|component||||D9"]);
   });
 
@@ -52,9 +52,9 @@ describe("gridRows", () => {
     expect(row!.kind).toBe("system");
   });
 
-  it("reads a proposed dependency from either end, with its port", () => {
-    expect(brief(from({ id: "C1", proposals: [proposal({})] }))).toEqual(["pending|component|sw-1|path through|port gi1/0/3|"]);
-    expect(brief(from({ id: "SW", proposals: [proposal({})] }))).toEqual(["pending|component|codec-1|path for|port gi1/0/3|"]);
+  it("reads a proposed connection from either end, with its port", () => {
+    expect(brief(from({ id: "C1", proposals: [proposal({})] }))).toEqual(["pending|component|sw-1|connected to|port gi1/0/3|"]);
+    expect(brief(from({ id: "SW", proposals: [proposal({})] }))).toEqual(["pending|component|codec-1|connected to|on port gi1/0/3|"]);
   });
 
   it("gives an unmatched record the kind its driver says, and none when it does not say", () => {
@@ -90,6 +90,33 @@ describe("orderShown", () => {
   it("puts what is pending first, then the unmatched, then the links, what this page relies on ahead and systems before components", () => {
     const shown = [...rows(), { ...rows()[0]!, key: "by", label: "z-platform", relies: true }];
     expect(orderShown(shown).map((r) => r.label)).toEqual(["c2", "", "Rally Bar", "z-platform", "room", "codec-1"]);
+  });
+
+  // What is on this device's ports or outlets, by device name and port, as the list reads it.
+  const plugged = (name: string, port?: string, over: Partial<Relationship> = {}): Relationship =>
+    rel({ id: `${name}:${port}`, type: "connection", kind: "network-link", upstream_id: "P", upstream_port: port, downstream: name, downstream_id: name, key: undefined, value: undefined, ...over });
+  const order = (s: Partial<GridSource>) => orderShown(gridRows(from(s)).map((r) => ({ ...r, label: r.other?.name ?? "", where: "" }))).map((r) => `${r.label} ${r.on}`.trim());
+
+  it("runs what is on a device's ports in port order, counting numbers as numbers, whatever each device is called", () => {
+    expect(order({ relationships: [plugged("a", "Gi1/0/10"), plugged("b", "Gi1/0/2"), plugged("c", "Gi2/0/1"), plugged("d", "Gi1/0/1")] })).toEqual([
+      "d on port Gi1/0/1", "b on port Gi1/0/2", "a on port Gi1/0/10", "c on port Gi2/0/1",
+    ]);
+    const cord = { kind: "power-cord" } as const;
+    expect(order({ relationships: [plugged("a", "10", cord), plugged("b", "2", cord), plugged("c", "1", cord)] })).toEqual(["c from outlet 1", "b from outlet 2", "a from outlet 10"]);
+  });
+
+  it("puts two devices on one port by name, and what names no port after the ports", () => {
+    expect(order({ relationships: [plugged("a"), plugged("z", "ge1"), plugged("m", "ge1"), plugged("b", "ge2"), rel({ downstream: "aa" })] })).toEqual(["m on port ge1", "z on port ge1", "b on port ge2", "a", "aa"]);
+  });
+
+  it("keeps what feeds this device first, by name: that port is on the other one", () => {
+    const feeds = (name: string, port: string) => plugged("p", port, { id: name, upstream: name, upstream_id: name, downstream_id: "P" });
+    expect(order({ relationships: [plugged("a", "ge1"), feeds("sw-b", "ge1"), feeds("sw-a", "ge9")] })).toEqual(["sw-a port ge9", "sw-b port ge1", "a on port ge1"]);
+  });
+
+  it("runs what discovery found on its ports in port order too, after what else is pending", () => {
+    const found = (name: string, port: string) => proposal({ id: name, component: name, component_id: name, upstream_id: "P", upstream_port: port });
+    expect(order({ approvals: [approval({})], proposals: [found("a", "ge10"), found("b", "ge2")] })).toEqual(["c2", "b on port ge2", "a on port ge10"]);
   });
 });
 
@@ -142,9 +169,9 @@ describe("relationshipTree", () => {
     expect(drawn({ relationships: [room("S1"), { ...room("S1"), id: "again", type: "schedules" }, link("C1")] })).toEqual(["s1 [c1]", "s1"]);
   });
 
-  it("never folds what this page relies on, or a dependency", () => {
-    const deps = { component: "x", hidden: 0, upstreams: [{ kind: "power", component: "x", component_id: "P", upstream: "pdu", upstream_id: "C1", outlet: "1" }], dependents: [{ kind: "path", component: "c2", component_id: "C2", upstream: "x", upstream_id: "P", port: "ge2" }] } as unknown as GridSource["dependencies"];
-    expect(drawn({ dependencies: deps, relationships: [link("C3")] })).toEqual(["pdu", "s2 [c3]", "c2"]);
+  it("never folds what this page relies on, or what it is connected to", () => {
+    const conn = (up: string, down: string) => rel({ id: `${up}-${down}`, type: "connection", kind: "network-link", upstream: up.toLowerCase(), upstream_id: up, downstream: down.toLowerCase(), downstream_id: down, key: undefined, value: undefined });
+    expect(drawn({ relationships: [conn("C1", "P"), conn("P", "C2"), link("C3")] })).toEqual(["c1", "s2 [c3]", "c2"]);
   });
 });
 

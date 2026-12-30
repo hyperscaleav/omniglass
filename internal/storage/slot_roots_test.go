@@ -5,8 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
 // A system's cause from its alarms' roots (#3656): impacted only when every
@@ -25,8 +27,8 @@ func (f *sysAlarmFixture) component(t *testing.T, name string) string {
 // powers declares that pdu powers comp, on an outlet.
 func (f *sysAlarmFixture) powers(t *testing.T, pdu, comp string, outlet int) {
 	t.Helper()
-	if _, err := f.gw.CreateComponentDependency(f.ctx, "", comp, storage.ComponentDependencySpec{Upstream: pdu,
-		Kind: storage.DependencyPower, Outlet: fmt.Sprint(outlet)}, f.all, f.all); err != nil {
+	if _, err := storagetest.Connect(f.ctx, f.gw, "", comp, storagetest.Link{Upstream: pdu,
+		Kind: connection.KindPowerCord, Port: fmt.Sprint(outlet)}, f.all); err != nil {
 		t.Fatal(err)
 	}
 }

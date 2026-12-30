@@ -2,6 +2,7 @@ package connection
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -46,6 +47,7 @@ func TestACatalogRowTheCodeCannotHonorIsRefused(t *testing.T) {
 		{"unknown command", "protocols:\n  - { name: network, label: Network, takes_down: hammer }\n", "hammer"},
 		{"unknown medium", "kinds:\n  - { name: a-cable, label: A, medium: string, carries: [] }\n", "string"},
 		{"kind that carries nothing", "media:\n  - { name: tin, label: Tin }\nkinds:\n  - { name: a-cable, label: A, medium: tin }\n", "carries nothing"},
+		{"kind with no verbs", strings.Replace(kindDoc("video", "forward", "from"), "upstream_verb: on, ", "", 1), "both verbs"},
 		{"kind of an unknown protocol", kindDoc("smoke", "forward", "from"), "smoke"},
 		{"unknown direction", kindDoc("video", "sideways", "from"), "sideways"},
 		{"unknown provider", kindDoc("video", "forward", "middle"), "middle"},
@@ -61,7 +63,7 @@ func TestACatalogRowTheCodeCannotHonorIsRefused(t *testing.T) {
 
 func kindDoc(protocol, direction, provider string) string {
 	return "protocols:\n  - { name: video, label: Video }\nmedia:\n  - { name: tin, label: Tin }\nkinds:\n" +
-		"  - { name: a-cable, label: A, medium: tin, carries: [{ protocol: " + protocol + ", direction: " + direction + ", provider: " + provider + " }] }\n"
+		"  - { name: a-cable, label: A, upstream_verb: on, downstream_verb: on, port_word: port, medium: tin, carries: [{ protocol: " + protocol + ", direction: " + direction + ", provider: " + provider + " }] }\n"
 }
 
 func TestEachKindOfConnectionSaysWhatItCarriesAndWhoProvidesIt(t *testing.T) {
@@ -97,11 +99,23 @@ func TestEachKindOfConnectionSaysWhatItCarriesAndWhoProvidesIt(t *testing.T) {
 // takes down what runs on the component. Losing the network, or a picture,
 // takes nothing down.
 func TestWhichCommandTakesTheOtherEndDown(t *testing.T) {
-	if got := TakenDownBy(PortCommand); !slices.Equal(got, []string{"ac_power"}) {
-		t.Errorf("a port command takes down along %v, want ac_power", got)
+	if got := TakenDownBy(Power); !slices.Equal(got, []string{"ac_power"}) {
+		t.Errorf("losing power takes down along %v, want ac_power", got)
 	}
 	if got := TakenDownBy(Reboot); !slices.Equal(got, []string{"host"}) {
 		t.Errorf("a reboot takes down along %v, want host", got)
+	}
+}
+
+// Each kind says how it reads from either end, and what its port is called.
+func TestEachKindSaysHowItReads(t *testing.T) {
+	for name, want := range map[string]string{
+		"power-cord": "powers/powered by/outlet/true", "network-link": "connected to/connected to/port/false",
+	} {
+		k, _ := KindByName(name)
+		if got := k.UpstreamVerb + "/" + k.DownstreamVerb + "/" + k.PortWord + "/" + strconv.FormatBool(k.PortRequired); got != want {
+			t.Errorf("%s reads %q, want %q", name, got, want)
+		}
 	}
 }
 

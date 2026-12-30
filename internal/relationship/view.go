@@ -6,11 +6,6 @@ import (
 	"strings"
 )
 
-// EndColumn is the column on a type's table that holds one end of one kind:
-// each end is a typed pair of nullable foreign keys, <end>_component_id and
-// <end>_system_id, of which a type's table carries the kinds it allows.
-func EndColumn(end, kind string) string { return end + "_" + kind + "_id" }
-
 // ViewSelect is the body of the relationship view the catalog implies: every
 // type's live rows (ended_at is null), one row each, with each end as its
 // kind and id, the instances, how it was made and when, and every extra
@@ -38,12 +33,12 @@ func ViewSelect(types []Type) string {
 		cols := []string{
 			fmt.Sprintf("'%s'::text AS relationship_type", t.Name),
 			"r.id",
-			endKind("upstream", t.UpstreamKinds) + " AS upstream_kind",
-			endID("upstream", t.UpstreamKinds) + " AS upstream_id",
-			"r.upstream_instance",
-			endKind("downstream", t.DownstreamKinds) + " AS downstream_kind",
-			endID("downstream", t.DownstreamKinds) + " AS downstream_id",
-			"r.downstream_instance",
+			endKind(t, "upstream", t.UpstreamKinds) + " AS upstream_kind",
+			endID(t, "upstream", t.UpstreamKinds) + " AS upstream_id",
+			instance(t, "upstream"),
+			endKind(t, "downstream", t.DownstreamKinds) + " AS downstream_kind",
+			endID(t, "downstream", t.DownstreamKinds) + " AS downstream_id",
+			instance(t, "downstream"),
 			"r.by",
 			"r.created_at",
 		}
@@ -61,28 +56,37 @@ func ViewSelect(types []Type) string {
 	return strings.Join(parts, "\nUNION ALL\n")
 }
 
-func endKind(end string, kinds []string) string {
+func endKind(t Type, end string, kinds []string) string {
 	if len(kinds) == 1 {
 		return fmt.Sprintf("'%s'::text", kinds[0])
 	}
 	var b strings.Builder
 	b.WriteString("CASE")
 	for _, k := range kinds[:len(kinds)-1] {
-		fmt.Fprintf(&b, " WHEN r.%s IS NOT NULL THEN '%s'::text", EndColumn(end, k), k)
+		fmt.Fprintf(&b, " WHEN r.%s IS NOT NULL THEN '%s'::text", t.EndColumn(end, k), k)
 	}
 	fmt.Fprintf(&b, " ELSE '%s'::text END", kinds[len(kinds)-1])
 	return b.String()
 }
 
-func endID(end string, kinds []string) string {
+func endID(t Type, end string, kinds []string) string {
 	if len(kinds) == 1 {
-		return "r." + EndColumn(end, kinds[0])
+		return "r." + t.EndColumn(end, kinds[0])
 	}
 	cols := make([]string, len(kinds))
 	for i, k := range kinds {
-		cols[i] = "r." + EndColumn(end, k)
+		cols[i] = "r." + t.EndColumn(end, k)
 	}
 	return "COALESCE(" + strings.Join(cols, ", ") + ")"
+}
+
+// instance is one end's instance under the name the view gives it.
+func instance(t Type, end string) string {
+	col, as := t.InstanceColumn(end), end+"_instance"
+	if col == as {
+		return "r." + col
+	}
+	return "r." + col + " AS " + as
 }
 
 func has(xs []string, x string) bool {
@@ -111,7 +115,7 @@ func RecordRowsSQL(types []Type) string {
 		}
 		cols := []string{fmt.Sprintf("'%s'::text as relationship_type", t.Name), "id", "upstream_component_id"}
 		for _, k := range []string{KindComponent, KindSystem} {
-			col := EndColumn("downstream", k)
+			col := t.EndColumn("downstream", k)
 			if has(t.DownstreamKinds, k) {
 				cols = append(cols, col)
 			} else {

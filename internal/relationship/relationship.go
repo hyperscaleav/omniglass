@@ -30,6 +30,7 @@ const (
 
 // The relationship types this binary builds. Each phase of #3624 adds its own.
 const (
+	TypeConnection = "connection"
 	TypeManages    = "manages"
 	TypeMembership = "membership"
 	TypeSchedules  = "schedules"
@@ -99,6 +100,40 @@ type Type struct {
 // Table is the type's own table.
 func (t Type) Table() string { return t.Name + "_relationship" }
 
+// ends is what the type's table calls each end in its columns. A connection
+// runs from an output to an input, and its table says from and to (ADR-3752).
+func (t Type) ends() (upstream, downstream string) {
+	if t.Name == TypeConnection {
+		return "from", "to"
+	}
+	return "upstream", "downstream"
+}
+
+// EndColumn is the column on the type's table that holds one end
+// ("upstream" or "downstream") of one kind: each end is a typed pair of
+// nullable foreign keys, <end>_component_id and <end>_system_id, of which a
+// type's table carries the kinds it allows.
+func (t Type) EndColumn(end, kind string) string {
+	up, down := t.ends()
+	if end == "upstream" {
+		return up + "_" + kind + "_id"
+	}
+	return down + "_" + kind + "_id"
+}
+
+// InstanceColumn is the column on the type's table that holds the row of one
+// end it is on: a connection's is the port.
+func (t Type) InstanceColumn(end string) string {
+	if t.Name == TypeConnection {
+		up, down := t.ends()
+		if end == "upstream" {
+			return up + "_port"
+		}
+		return down + "_port"
+	}
+	return end + "_instance"
+}
+
 // HasUpstreamInstance reports whether instances names a row noun the type's
 // upstream may carry.
 func (t Type) HasUpstreamInstance(instances string) bool {
@@ -125,6 +160,7 @@ type Column struct {
 // ExtraColumns is every extra column a catalog row may name, with how it is
 // stored. A row naming one not here is refused: its table could not hold it.
 var ExtraColumns = map[string]Column{
+	"kind":       {Name: "kind", Type: "text"},
 	"key":        {Name: "key_id", Type: "uuid"},
 	"value":      {Name: "value", Type: "text"},
 	"is_primary": {Name: "is_primary", Type: "boolean"},
