@@ -644,7 +644,7 @@ describe("a calc rule's preview after the server's rule changed (#4459)", () => 
       expect(within(section).queryByTestId("preview-result")).toBeTruthy();
     });
 
-    it(`answers or says why in the ${where} when the page reads the change while the preview is out`, async () => {
+    it(`says why in the ${where} when the page reads a changed rule while the preview is out`, async () => {
       const h = held();
       const { server, section, button } = await opened();
       server.set("POST /system-calc-rules:preview", h.route);
@@ -655,7 +655,8 @@ describe("a calc rule's preview after the server's rule changed (#4459)", () => 
       await server.settle();
       h.answer(new Response(JSON.stringify(nothing), { status: 200, headers: { "Content-Type": "application/json" } }));
       await server.settle();
-      expect(within(section).queryByTestId("preview-result") ?? within(section).queryByText("The rule changed while the preview ran. Press Preview again.")).toBeTruthy();
+      expect(within(section).queryByTestId("preview-result")).toBeNull();
+      expect(within(section).getByText("The rule changed while the preview ran. Press Preview again.")).toBeTruthy();
     });
   }
 });

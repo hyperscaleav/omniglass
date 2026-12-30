@@ -975,7 +975,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
         tier={d.ownerKind}
         hint={CALC_HINTS.preview}
         ready={valid()}
-        resetOn={() => JSON.stringify(previewCalcBody(d, p.rule))}
+        resetOn={() => [p.rule?.version, previewCalcBody(d, p.rule)]}
         stands={() => (p.rule ? [calcRowId(p.rule), p.rule.version] : undefined)}
         placeholder={p.rule ? `Where it is bound, or pick ${d.ownerKind === "system" ? "a standard or system" : "a product or component"}…` : `Every ${d.ownerKind} you can read, or pick one…`}
         run={async (at) => fromCalcPreview(await previewCalcRule({ ...previewCalcBody(d, p.rule), ...pointBody(at) }, d.ownerKind), d.ownerKind)}
