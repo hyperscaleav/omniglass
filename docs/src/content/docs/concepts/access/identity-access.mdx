@@ -549,6 +549,28 @@ named, the 403 says what is wrong and what to do next rather than a bare `forbid
   Its `:renderLabel` draft admits exactly the same roots, and refuses one no grant admits with the
   same 403.
 
+#### What a move needs
+
+Where something sits decides which grants reach it, so moving it changes who can do what to it.
+**Moving something needs the rights you would have over it after the move.** If a move would give you
+a right you don't hold now, over anything that moves, it is refused with a 403.
+
+Say you have **Deploy** on a system and **Operator** at Denver. Moving the system to Denver would give you
+Operator's rights over the components in it, so you can't make that move. Someone who holds those rights
+at both ends can. That is often a person with one role over everything.
+
+- **What moves** is the thing itself, everything inside it, and the components that take their location
+  from a system that moves. A location brings everything in it.
+- **Every permission counts**, not only the right to move. A move that only takes
+  rights away from you passes this check.
+- **A component with no location of its own** sits where its primary system does. So joining its first
+  system, by hand or by filling a slot, getting a different primary system, leaving one, and deleting its
+  primary system are held to the same rule.
+- **Creating** something is not a move. See the next section.
+
+The refusal names nothing, since some of what would move may be out of your sight
+([ADR-4446](/developer/architecture/decisions/adr-4446/)).
+
 #### What a create needs to reach
 
 A system created with components for its slots is many writes in one, so each permission it needs must

@@ -247,7 +247,9 @@ func (p *PG) createPlannedSystemTx(ctx context.Context, tx pgx.Tx, actorID strin
 			if pc.RouteInstance != "" {
 				route = &pc.RouteInstance
 			}
-			if err := p.assignSlotTx(ctx, tx, actorID, sys.ID, pc.Slot, c.ID, route, sc.SystemRead, sc.ownRow(sys.ID, sc.SystemUpdate), sc.ComponentRead, sc.ownRow(c.ID, sc.ComponentUpdate), deferred); err != nil {
+			// The component was made just above, so putting it in the system
+			// moves nothing.
+			if err := p.assignSlotTx(withNoRightsToGain(ctx), tx, actorID, sys.ID, pc.Slot, c.ID, route, sc.SystemRead, sc.ownRow(sys.ID, sc.SystemUpdate), sc.ComponentRead, sc.ownRow(c.ID, sc.ComponentUpdate), deferred); err != nil {
 				return PlannedSystemResult{}, &PlanError{Stage: "slot", Slot: pc.Slot, Err: err}
 			}
 		}

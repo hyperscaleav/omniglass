@@ -1346,6 +1346,7 @@ func (p *PG) ResetSystemName(ctx context.Context, actorID, name string, read, ac
 // resolve their variables to, so it evaluates them again as a variable write
 // does (ownersMoved, #3255), retried whole on a deadlock abort.
 func (p *PG) MoveSystem(ctx context.Context, actorID, name string, move SystemMove, read, action, locationRead scope.Set) (*System, error) {
+	ctx = placeRightsGiven(ctx, read, action, locationRead)
 	return retryDeadlock(ctx, func() (*System, error) {
 		return p.moveSystemOnce(ctx, actorID, name, move, read, action, locationRead)
 	})
@@ -1498,6 +1499,10 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 			namePatch, ordinalPatch = &newName, &newOrdinal
 		}
 	}
+	watch, err := watchPlaces(ctx, tx, systemTable, before.ID)
+	if err != nil {
+		return nil, err
+	}
 	after, err := scanSystem(tx.QueryRow(ctx, `
 		update system set
 			name        = coalesce($4, name),
@@ -1529,6 +1534,9 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 	if err := guardMatchedMove(ctx, tx, matchedBefore, matchedAfter, func() ([]string, []string, error) {
 		return systemBrings(ctx, tx, after.ID)
 	}, move.Match); err != nil {
+		return nil, err
+	}
+	if err := watch.gained(ctx, tx); err != nil {
 		return nil, err
 	}
 	// A relocate changes .LocationLabel, which a rule reads (#685). This was
@@ -1594,6 +1602,7 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 func (p *PG) DeleteSystem(ctx context.Context, actorID, name string, read, action scope.Set) error {
 	// Its variables go with it, re-evaluating what they reached, which can
 	// cross a batch's locks: retried whole on a deadlock abort.
+	ctx = placeRightsGiven(ctx, read, action)
 	_, err := retryDeadlock(ctx, func() (struct{}, error) {
 		return struct{}{}, scopedDelete(ctx, p, systemConfig, actorID, name, read, action)
 	})
