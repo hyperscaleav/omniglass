@@ -21,6 +21,8 @@
 #                  the alarm on the component depended on is about the very port
 #                  the connection comes from (always so with side: downstream)
 #   time_limit     the longest time between the two events
+#   when           left out here: an expression that narrows what the fields above
+#                  picked (#4197)
 #   cause          the related event caused the event
 # host is not a connection's protocol until #3635 moves it.
 correlation_rules:

@@ -33,7 +33,8 @@ import (
 // root.
 
 // ruleSet is the correlation rules that are on, as one version of the table has
-// them, and the two statements made from them. The rules go into the statements
+// them, with the earlier forms of a rule that open alarms still go by (#4197), and
+// the two statements made from them. The rules go into the statements
 // as literals, so Postgres plans each for the rules there are and no round reads
 // them from the table. A set is never changed: a rule write makes a new one.
 type ruleSet struct {
@@ -42,37 +43,65 @@ type ruleSet struct {
 	// round reads a round's inputs (roundInputsSQL), and marks is
 	// markMovedRoots's statement.
 	round, marks string
+	// whens is what an operator's rules ask beyond their fields, nil for nothing.
+	whens *correlationWhens
+	texts map[correlationForm]string
+	// own is the operator's rules, by id: what they group is counted.
+	own []string
 }
 
-func newRuleSet(version int64, rules []correlate.Rule) *ruleSet {
-	return &ruleSet{version: version, rules: rules, round: roundInputsSQL(rules), marks: movedRootsSQL(rules)}
+func newRuleSet(version int64, rules []correlate.Rule, whens *correlationWhens) *ruleSet {
+	s := &ruleSet{version: version, rules: rules, whens: whens, round: roundInputsSQL(rules, whens.any()), marks: movedRootsSQL(rules)}
+	for _, r := range rules {
+		if !r.Shipped && !slices.Contains(s.own, r.ID) {
+			s.own = append(s.own, r.ID)
+		}
+	}
+	return s
 }
 
-// readRuleSet reads the rules that are on and their version, in one statement.
+// readRuleSet reads the rules that are on, the forms of rules kept for the alarms
+// that opened under them, and their version, in one statement.
 func readRuleSet(ctx context.Context, q querier) (*ruleSet, error) {
+	const read = ` and (r.side = 'upstream' and r.related_caused is null or r.side = 'downstream' and r.related_caused and r.same_port)`
 	rows, err := q.Query(ctx, `select coalesce((select version from correlation_rule_version), 0), coalesce(r.id::text, ''), coalesce(r.name, ''), coalesce(r.official, false),
 			coalesce(r.event_sample_key, ''), coalesce(r.related_sample_key, ''), coalesce(r.related_alarm_effect, ''), r.protocols, coalesce(r.same_port, false), coalesce(r.time_limit, interval '0'),
-			coalesce(r.side = 'downstream', false), coalesce(r.related_caused, false)
-		from (select) one left join correlation_rule r on r.enabled and r.cause
-			and (r.side = 'upstream' and r.related_caused is null or r.side = 'downstream' and r.related_caused and r.same_port)
-			and r.event_event_type = '' and r.related_event_type = ''
-		order by r.name, r.id`)
+			coalesce(r.side = 'downstream', false), coalesce(r.related_caused, false), coalesce(r."when", ''), coalesce(r.since, 0), coalesce(r.until, 0)
+		from (select) one left join (
+			select r.id, r.name, r.official, r.event_sample_key, r.related_sample_key, r.related_alarm_effect, r.protocols, r.same_port, r.time_limit, r.side, r.related_caused, r."when", r.since, 0::bigint as until
+			from correlation_rule r where r.enabled and r.cause and r.event_event_type = '' and r.related_event_type = ''`+read+`
+			union all
+			select r.rule_id, r.name, r.official, r.event_sample_key, r.related_sample_key, r.related_alarm_effect, r.protocols, r.same_port, r.time_limit, r.side, r.related_caused, r."when", r.since, r.until
+			from correlation_rule_past r where true`+read+`
+		) r on true
+		order by r.name, r.id, r.since`)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the correlation rules: %w", err)
 	}
 	var version int64
 	var rules []correlate.Rule
 	var r correlate.Rule
-	if _, err := pgx.ForEachRow(rows, []any{&version, &r.ID, &r.Name, &r.Shipped, &r.Event, &r.Related, &r.Effect, &r.Protocols, &r.SamePort, &r.TimeLimit, &r.Downstream, &r.Caused}, func() error {
+	var when string
+	whens := map[correlationForm]string{}
+	if _, err := pgx.ForEachRow(rows, []any{&version, &r.ID, &r.Name, &r.Shipped, &r.Event, &r.Related, &r.Effect, &r.Protocols, &r.SamePort, &r.TimeLimit, &r.Downstream, &r.Caused, &when, &r.Since, &r.Until}, func() error {
 		if r.ID != "" {
 			rules = append(rules, r)
+			if when != "" {
+				whens[formOf(r)] = when
+			}
 		}
 		r = correlate.Rule{}
 		return nil
 	}); err != nil {
 		return nil, fmt.Errorf("storage: read the correlation rules: %w", err)
 	}
-	return newRuleSet(version, rules), nil
+	compiled, err := newCorrelationWhens(ctx, q, rules, whens)
+	if err != nil {
+		return nil, err
+	}
+	set := newRuleSet(version, rules, compiled)
+	set.texts = whens
+	return set, nil
 }
 
 // literalSQL is s as a string of SQL.
@@ -86,6 +115,18 @@ func literalsSQL(ss []string) string {
 	return strings.Join(out, ", ")
 }
 
+// once drops each repeat from list: rules that differ in their time limit, their
+// when or the alarms they are for read the same rows.
+func once(list []string) []string {
+	var out []string
+	for _, s := range list {
+		if !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 // causeRowsSQL is the rules as rows of SQL, one for each: the related event's
 // value, what the connection carries, whether it is about a port, the value the
 // event's rule reads and what the related alarm must do to its component.
@@ -97,7 +138,7 @@ func causeRowsSQL(rules []correlate.Rule) string {
 	for i, r := range rules {
 		rows[i] = fmt.Sprintf("(%s, array[%s]::text[], %t, %s, %s)", literalSQL(r.Related), literalsSQL(r.Protocols), r.SamePort, literalSQL(r.Event), literalSQL(r.Effect))
 	}
-	return "values " + strings.Join(rows, ", ")
+	return "values " + strings.Join(once(rows), ", ")
 }
 
 // bySide is the rules that look up a dependency, and those that look down one.
@@ -122,7 +163,7 @@ func backRowsSQL(rules []correlate.Rule) string {
 	for i, r := range rules {
 		rows[i] = fmt.Sprintf("(%s, %s, array[%s]::text[])", literalSQL(r.Event), literalSQL(r.Related), literalsSQL(r.Protocols))
 	}
-	return "values " + strings.Join(rows, ", ")
+	return "values " + strings.Join(once(rows), ", ")
 }
 
 // climbRowsSQL is what the walk up reads, one row for each pair of values: from
@@ -243,31 +284,16 @@ func fewRowsSQL(columns, query string) string {
 // A row's first column says what it is: an edge, an alarm, a shipped value an
 // operator's own type of the same name has taken the place of, which the
 // shipped rules then do not read, or the version of the rules, which tells a
-// server that holds an older set to read them again.
-func roundInputsSQL(rules []correlate.Rule) string {
+// server that holds an older set to read them again. An alarm's row has the
+// version it opened at. With whens, a rule has a when to be asked, and the rows
+// carry what one reads: an alarm its saved facts, an edge the port it goes into.
+func roundInputsSQL(rules []correlate.Rule, whens bool) string {
 	look, back := bySide(rules)
-	port := "''"
-	if keys := ruleKeys(rules, func(r correlate.Rule) []string {
-		switch {
-		case r.Downstream:
-			return []string{r.Event}
-		case r.SamePort:
-			return []string{r.Related}
-		}
-		return nil
-	}); len(keys) > 0 {
-		port = `(case when ` + anyOfSQL("k.key", keys) + ` and a.dedup_key like 'rule:%' then ` + ruleKeyInstanceSQL("a.dedup_key") + ` else '' end)`
+	facts, dependentPort := "''", "''"
+	if whens {
+		facts, dependentPort = factsSQL, "coalesce(d.dependent_port, '')"
 	}
-	shipped := ruleKeys(rules, func(r correlate.Rule) []string {
-		if r.Shipped {
-			return []string{r.Event, r.Related}
-		}
-		return nil
-	})
-	taken := make([]string, 0, 3)
-	for _, t := range []string{"metric_type", "property_type", "event_type"} {
-		taken = append(taken, `select name from `+t+` where namespace = 'local' and `+anyOfSQL("name", shipped))
-	}
+	port := portSQL(rules)
 	// The walk down goes along the relationships. A rule that looks down adds two
 	// steps: from a component to the open alarm of the port it is plugged into, and
 	// from the port to what is on it. They are a walk of their own (beyond), begun
@@ -344,9 +370,7 @@ func roundInputsSQL(rules []correlate.Rule) string {
 	with recursive cause(key, protocols, on_port, causes, effect) as (` + causeRowsSQL(look) + `
 	), back(event, related, protocols) as (` + backRowsSQL(back) + `
 	), climb(causes, key, protocols) as (` + climbRowsSQL(look, back) + `
-	), named_rule(id, key) as materialized (
-		select r.id, r.sample_key from component_event_rule r
-		where ` + anyOfSQL("r.sample_key", ruleKeys(rules, func(r correlate.Rule) []string { return []string{r.Event, r.Related} })) + `
+	), named_rule(id, key) as materialized (` + namedRulesSQL(rules) + `
 	), mine as (
 		select a.id, a.component_id, coalesce(k.key, '') as key, l.health_effect as effect, ` + port + ` as port
 		from alarm a join severity_level l on l.name = a.severity left join named_rule k on k.id = a.raised_by_rule_id
@@ -376,21 +400,68 @@ func roundInputsSQL(rules []correlate.Rule) string {
 		join connection_edge d on d.dependent_component_id = up.id and d.protocol = any(c.protocols)
 	)
 	select distinct 'edge', d.dependent_component_id::text, d.provider_component_id::text, d.protocol, coalesce(d.provider_port, ''),
-		null::timestamptz, '', '', false, '', null::timestamptz, '', '', '', '', '', '', '', 0::bigint
+		null::timestamptz, '', '', false, '', null::timestamptz, '', '', '', '', '', '', ` + dependentPort + `, 0::bigint
 	from up join (select causes, array_agg(distinct p) as protocols from climb, unnest(protocols) as p group by causes) c on c.causes = up.key
 	join connection_edge d on d.dependent_component_id = up.id and d.protocol = any(c.protocols)
 	union all
-	select 'alarm', a.id::text, a.component_id::text, ` + port + `, coalesce(a.raised_by_rule_id::text, ''),
-		coalesce(a.event_at, a.raised_at), l.health_effect,
-		case when r.cleared_at is null and a.promoted_at is null then coalesce(r.id::text, '') else '' end,
-		a.id in (select id from adopt), coalesce(r.id::text, ''), coalesce(r.event_at, r.raised_at), coalesce(k.key, ''),
-		coalesce(a.cause_alarm_id::text, ''), coalesce(a.correlation_rule_id::text, ''), coalesce(a.cause_component_id::text, ''),
-		coalesce(a.cause_protocol, ''), coalesce(a.cause_port, ''), '', 0
-	from alarm a join severity_level l on l.name = a.severity
-	left join named_rule k on k.id = a.raised_by_rule_id left join alarm r on r.id = a.root_alarm_id
+	` + alarmRowsSQL(port, facts, "a.id in (select id from adopt)") + `
 	where a.component_id in (select id from up) and a.cleared_at is null and (k.id is not null or a.id = any($1::uuid[]))
 	union all
-	select 'taken', '', '', '', '', null, '', '', false, '', null, '', '', '', '', '', '', t.name, 0 from (` + strings.Join(taken, " union ") + `) t
+	` + takenRowsSQL(rules)
+}
+
+// portSQL is the port the alarm a is about: its instance when it reads a value a
+// rule about a port names, by its event rule k.
+func portSQL(rules []correlate.Rule) string {
+	keys := ruleKeys(rules, func(r correlate.Rule) []string {
+		switch {
+		case r.Downstream:
+			return []string{r.Event}
+		case r.SamePort:
+			return []string{r.Related}
+		}
+		return nil
+	})
+	if len(keys) == 0 {
+		return "''"
+	}
+	return `(case when ` + anyOfSQL("k.key", keys) + ` and a.dedup_key like 'rule:%' then ` + ruleKeyInstanceSQL("a.dedup_key") + ` else '' end)`
+}
+
+// namedRulesSQL is the event rules that read a value one of rules names.
+func namedRulesSQL(rules []correlate.Rule) string {
+	return `
+		select r.id, r.sample_key from component_event_rule r
+		where ` + anyOfSQL("r.sample_key", ruleKeys(rules, func(r correlate.Rule) []string { return []string{r.Event, r.Related} }))
+}
+
+// alarmRowsSQL is the alarms a round reads, as its rows, up to the where the
+// caller adds.
+func alarmRowsSQL(port, facts, adoptable string) string {
+	return `select 'alarm', a.id::text, a.component_id::text, ` + port + `, coalesce(a.raised_by_rule_id::text, ''),
+		coalesce(a.event_at, a.raised_at), l.health_effect,
+		case when r.cleared_at is null and a.promoted_at is null then coalesce(r.id::text, '') else '' end,
+		` + adoptable + `, coalesce(r.id::text, ''), coalesce(r.event_at, r.raised_at), coalesce(k.key, ''),
+		coalesce(a.cause_alarm_id::text, ''), coalesce(a.correlation_rule_id::text, ''), coalesce(a.cause_component_id::text, ''),
+		coalesce(a.cause_protocol, ''), coalesce(a.cause_port, ''), ` + facts + `, coalesce(a.correlation_version, 0)
+	from alarm a join severity_level l on l.name = a.severity
+	left join named_rule k on k.id = a.raised_by_rule_id left join alarm r on r.id = a.root_alarm_id`
+}
+
+// takenRowsSQL is the rows that say which shipped values an operator's own type
+// took the name of, and the version of the rules.
+func takenRowsSQL(rules []correlate.Rule) string {
+	shipped := ruleKeys(rules, func(r correlate.Rule) []string {
+		if r.Shipped {
+			return []string{r.Event, r.Related}
+		}
+		return nil
+	})
+	taken := make([]string, 0, 3)
+	for _, t := range []string{"metric_type", "property_type", "event_type"} {
+		taken = append(taken, `select name from `+t+` where namespace = 'local' and `+anyOfSQL("name", shipped))
+	}
+	return `select 'taken', '', '', '', '', null, '', '', false, '', null, '', '', '', '', '', '', t.name, 0 from (` + strings.Join(taken, " union ") + `) t
 	union all
 	select 'version', '', '', '', '', null, '', '', false, '', null, '', '', '', '', '', '', '', coalesce((select version from correlation_rule_version), 0)`
 }
@@ -398,25 +469,42 @@ func roundInputsSQL(rules []correlate.Rule) string {
 // read reads a round's inputs as the chooser takes them, and the version of the
 // rules in the database at that moment.
 func (s *ruleSet) read(ctx context.Context, q querier, raised []string, adopt bool) (correlate.Round, int64, error) {
-	round := correlate.Round{Raised: raised, Adopting: adopt}
-	var version int64
-	taken := map[string]bool{}
-	rows, err := q.Query(ctx, s.round, raised, adopt)
+	round, taken, version, err := scanRound(ctx, q, s.round, raised, adopt)
 	if err != nil {
 		return round, 0, err
 	}
-	var kind, a, b, c, d, effect, root, named, key, takenKey string
+	round.Raised, round.Adopting = raised, adopt
+	s.rulesFor(&round, taken)
+	return round, version, nil
+}
+
+// scanRound runs a statement of a round's rows: its edges and alarms, the shipped
+// values taken, and the version of the rules.
+func scanRound(ctx context.Context, q querier, sql string, args ...any) (round correlate.Round, taken map[string]bool, version int64, err error) {
+	taken = map[string]bool{}
+	rows, err := q.Query(ctx, sql, args...)
+	if err != nil {
+		return round, nil, 0, err
+	}
+	var kind, a, b, c, d, effect, root, named, key, more string
 	var cause correlate.Cause
 	var since, namedSince *time.Time
 	var adoptable bool
 	var is int64
 	if _, err := pgx.ForEachRow(rows, []any{&kind, &a, &b, &c, &d, &since, &effect, &root, &adoptable, &named, &namedSince, &key,
-		&cause.Alarm, &cause.Rule, &cause.Via, &cause.Protocol, &cause.Port, &takenKey, &is}, func() error {
+		&cause.Alarm, &cause.Rule, &cause.Via, &cause.Protocol, &cause.Port, &more, &is}, func() error {
 		switch kind {
 		case "edge":
-			round.Edges = append(round.Edges, correlate.Edge{Dependent: a, Upstream: b, Protocol: c, Port: d})
+			round.Edges = append(round.Edges, correlate.Edge{Dependent: a, Upstream: b, Protocol: c, Port: d, DependentPort: more})
 		case "alarm":
-			x := correlate.Alarm{ID: a, Component: b, Key: key, Instance: c, EventRule: d, Since: *since, Effect: effect, Root: root, Named: named, Cause: cause}
+			x := correlate.Alarm{ID: a, Component: b, Key: key, Instance: c, EventRule: d, Since: *since, Effect: effect, Root: root, Named: named, Cause: cause, Version: is}
+			if more != "" {
+				f, err := parseFacts(more)
+				if err != nil {
+					return err
+				}
+				x.Facts = f
+			}
 			if namedSince != nil {
 				x.NamedSince = *namedSince
 			}
@@ -425,20 +513,89 @@ func (s *ruleSet) read(ctx context.Context, q querier, raised []string, adopt bo
 				round.Adopt = append(round.Adopt, a)
 			}
 		case "taken":
-			taken[takenKey] = true
+			taken[more] = true
 		case "version":
 			version = is
 		}
 		return nil
 	}); err != nil {
-		return round, 0, err
+		return round, nil, 0, err
 	}
+	return round, taken, version, nil
+}
+
+// rulesFor gives a round the rules it is asked by, their whens to be run within
+// one budget, and the limit on what an operator's may group. taken is the shipped
+// values an operator's own type took the name of.
+func (s *ruleSet) rulesFor(round *correlate.Round, taken map[string]bool) *whenRun {
+	run := newWhenRun()
+	s.rulesIn(run, round, taken)
+	return run
+}
+
+// rulesIn is rulesFor within a run already begun.
+func (s *ruleSet) rulesIn(run *whenRun, round *correlate.Round, taken map[string]bool) {
 	for _, r := range s.rules {
-		if !r.Shipped || !taken[r.Event] && !taken[r.Related] {
-			round.Rules = append(round.Rules, r)
+		if r.Shipped && (taken[r.Event] || taken[r.Related]) {
+			continue
+		}
+		if s.whens.any() {
+			if w, has := s.whens.of[formOf(r)]; has {
+				run.bind(&r, w)
+			}
+		}
+		round.Rules = append(round.Rules, r)
+	}
+	if len(s.own) > 0 {
+		round.MostGrouped = MaxCorrelationGroup
+	}
+}
+
+// readGrouped counts, for a round an operator's rules are on for, the alarms they
+// hold under each root the round knows, but for the round's own. Two rounds at
+// the same moment may each count without the other, and so pass the limit by what
+// they add.
+func (s *ruleSet) readGrouped(ctx context.Context, q querier, round *correlate.Round, admit func(components []string) (map[string]bool, error)) error {
+	if len(s.own) == 0 || len(round.Alarms) == 0 {
+		return nil
+	}
+	in, roots := make([]string, 0, len(round.Alarms)), []string{}
+	for _, a := range round.Alarms {
+		in = append(in, a.ID)
+		roots = append(roots, a.ID)
+		if a.Named != "" {
+			roots = append(roots, a.Named)
 		}
 	}
-	return round, version, nil
+	type held struct{ root, component string }
+	var all []held
+	var components []string
+	rows, err := q.Query(ctx, `select a.root_alarm_id::text, a.component_id::text from alarm a
+		where a.root_alarm_id = any($1::uuid[]) and a.correlation_rule_id = any($2::uuid[]) and a.cleared_at is null and a.promoted_at is null
+			and a.component_id is not null and a.id <> all($3::uuid[])`, distinctIDs(roots), s.own, in)
+	if err != nil {
+		return err
+	}
+	var h held
+	if _, err := pgx.ForEachRow(rows, []any{&h.root, &h.component}, func() error {
+		all, components = append(all, h), append(components, h.component)
+		return nil
+	}); err != nil {
+		return err
+	}
+	open := map[string]bool{}
+	if admit != nil {
+		if open, err = admit(components); err != nil {
+			return err
+		}
+	}
+	round.Grouped = map[string]int{}
+	for _, h := range all {
+		if admit == nil || open[h.component] {
+			round.Grouped[h.root]++
+		}
+	}
+	return nil
 }
 
 // errNotCorrelated is a round whose inputs could not be read, with the
@@ -455,6 +612,24 @@ const correlationWait = 5 * time.Second
 // alarm. wait, when not zero, is the longest the read may take. A set older
 // than the database's is read again and the round with it.
 func (p *PG) readRound(ctx context.Context, tx pgx.Tx, raised []string, adopt bool, wait time.Duration) (correlate.Round, *ruleSet, error) {
+	var round correlate.Round
+	var set *ruleSet
+	err := p.inCorrelationSavepoint(ctx, tx, wait, func() (err error) {
+		if round, set, err = p.readRoundIn(ctx, tx, raised, adopt); err != nil {
+			return fmt.Errorf("the root inputs of %d alarms: %w", len(raised), err)
+		}
+		return set.readGrouped(ctx, tx, &round, nil)
+	})
+	if err != nil {
+		return correlate.Round{}, nil, err
+	}
+	return round, set, nil
+}
+
+// inCorrelationSavepoint runs one part of the correlation in a savepoint of its
+// own, for no longer than wait when it is not zero. What fails there comes back as
+// errNotCorrelated, with the transaction as it was before.
+func (p *PG) inCorrelationSavepoint(ctx context.Context, tx pgx.Tx, wait time.Duration, do func() error) error {
 	if test := p.correlationWait.Load(); test > 0 && wait > 0 {
 		wait = time.Duration(test)
 	}
@@ -465,20 +640,53 @@ func (p *PG) readRound(ctx context.Context, tx pgx.Tx, raised []string, adopt bo
 		end = `select set_config('statement_timeout', current_setting('omniglass.statement_timeout'), true); ` + end
 	}
 	if _, err := tx.Exec(ctx, begin, pgx.QueryExecModeSimpleProtocol); err != nil {
-		return correlate.Round{}, nil, fmt.Errorf("storage: begin the root inputs: %w", err)
+		return fmt.Errorf("storage: begin a part of the correlation: %w", err)
 	}
-	round, set, err := p.readRoundIn(ctx, tx, raised, adopt)
+	err := do()
 	if err == nil {
 		if _, err := tx.Exec(ctx, end, pgx.QueryExecModeSimpleProtocol); err != nil {
-			return correlate.Round{}, nil, fmt.Errorf("storage: end the root inputs: %w", err)
+			return fmt.Errorf("storage: end a part of the correlation: %w", err)
 		}
-		return round, set, nil
+		return nil
 	}
-	err = fmt.Errorf("the root inputs of %d alarms: %w", len(raised), err)
 	if _, back := tx.Exec(ctx, `rollback to savepoint correlation; release savepoint correlation`, pgx.QueryExecModeSimpleProtocol); back != nil {
-		return correlate.Round{}, nil, fmt.Errorf("storage: %w", err)
+		return fmt.Errorf("storage: %w", err)
 	}
-	return correlate.Round{}, nil, fmt.Errorf("%w: %w", errNotCorrelated, err)
+	return fmt.Errorf("%w: %w", errNotCorrelated, err)
+}
+
+// rulesVersion is the version of the rules this server last read, for an alarm it
+// is about to open, nil for none yet. An alarm must open whatever becomes of the
+// correlation, so its insert reads no table of rules; the round that follows
+// stamps it again when the rules have changed since (stampRules).
+func (p *PG) rulesVersion() *int64 {
+	if set := p.correlation.Load(); set != nil {
+		return &set.version
+	}
+	return nil
+}
+
+// stampRules gives the alarms a round raised the version of the rules the round
+// reads, where they do not have it: the first a server opens after a change.
+func stampRules(ctx context.Context, tx pgx.Tx, set *ruleSet, round *correlate.Round) error {
+	raised := map[string]bool{}
+	for _, id := range round.Raised {
+		raised[id] = true
+	}
+	var stale []string
+	for i := range round.Alarms {
+		if a := &round.Alarms[i]; raised[a.ID] && a.Version != set.version {
+			a.Version = set.version
+			stale = append(stale, a.ID)
+		}
+	}
+	if len(stale) == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `update alarm set correlation_version = $2 where id = any($1::uuid[])`, stale, set.version); err != nil {
+		return fmt.Errorf("storage: name the rules %d alarms opened under: %w", len(stale), err)
+	}
+	return nil
 }
 
 func (p *PG) readRoundIn(ctx context.Context, tx pgx.Tx, raised []string, adopt bool) (correlate.Round, *ruleSet, error) {
@@ -569,7 +777,20 @@ func (p *PG) rootRoundTx(ctx context.Context, tx pgx.Tx, raised []string, adopt 
 	if err := markFacing(ctx, tx, round, held); err != nil {
 		return nil, err
 	}
+	if adopt {
+		// The raised alarms are new: they are the current rules', and what a rule may
+		// ask of them is saved now.
+		if err := stampRules(ctx, tx, set, &round); err != nil {
+			return nil, err
+		}
+		if err := p.saveFacts(ctx, tx, set, &round); err != nil {
+			return nil, err
+		}
+	}
 	d := correlate.Decide(round)
+	if len(d.Full) > 0 {
+		slog.Warn("alarms were left to stand alone: the correlation rules of your own already hold all they may under these roots", "facility", "rules", "limit", round.MostGrouped, "roots", d.Full)
+	}
 	rooted := map[string]string{}
 	var changed []string
 	if len(d.Raised) > 0 {
@@ -1080,10 +1301,23 @@ var recheckSQL = `with recursive port_rule(id) as materialized (
 		where a.cleared_at is null and a.promoted_at is null and r.cleared_at is null and (r.id is not null or ask.port)
 		order by 1`
 
-// moveRoots writes the roots and causes recheckRoots decided, in one statement.
+// moveRoots writes the roots and causes recheckRoots decided, in one statement,
+// and marks for another check the components of those it could not lock.
 func moveRoots(ctx context.Context, tx pgx.Tx, round correlate.Round, move map[string]correlate.Rooting) error {
+	held, err := writeRoots(ctx, tx, round, move)
+	if err != nil {
+		return err
+	}
+	return markRechecks(ctx, tx, held)
+}
+
+// writeRoots writes where each of move now stands, over the open alarms that still
+// name the root round read them with, marks the health of the components whose
+// alarm got another root, and returns the components of the alarms it left: one
+// another transaction holds, or changed since. It waits on no row.
+func writeRoots(ctx context.Context, tx pgx.Tx, round correlate.Round, move map[string]correlate.Rooting) (left []string, err error) {
 	if len(move) == 0 {
-		return nil
+		return nil, nil
 	}
 	was := map[string]correlate.Alarm{}
 	for _, a := range round.Alarms {
@@ -1104,7 +1338,7 @@ func moveRoots(ctx context.Context, tx pgx.Tx, round correlate.Round, move map[s
 		update alarm a set root_alarm_id = nullif(t.root, '')::uuid, root_gone = (t.root = ''), `+setCauseSQL+`, updated_at = now()
 		from t where a.id = t.id and a.id in (select id from mine) returning a.id::text`, to.args(old)...)
 	if err != nil {
-		return fmt.Errorf("storage: move %d alarms off their roots: %w", len(to.ids), err)
+		return nil, fmt.Errorf("storage: move %d alarms off their roots: %w", len(to.ids), err)
 	}
 	moved, done := map[string]bool{}, map[string]bool{}
 	for _, id := range wrote {
@@ -1113,16 +1347,12 @@ func moveRoots(ctx context.Context, tx pgx.Tx, round correlate.Round, move map[s
 			moved[was[id].Component] = true
 		}
 	}
-	var again []string
 	for _, id := range to.ids {
 		if !done[id] {
-			again = append(again, was[id].Component)
+			left = append(left, was[id].Component)
 		}
 	}
-	if err := markRechecks(ctx, tx, again); err != nil {
-		return err
-	}
-	return markHealthDue(ctx, tx, moved)
+	return left, markHealthDue(ctx, tx, moved)
 }
 
 // noJIT keeps Postgres from compiling this transaction's statements. It

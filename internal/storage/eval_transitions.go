@@ -389,10 +389,10 @@ func (p *PG) writeComponentRound(ctx context.Context, tx pgx.Tx, round []compTra
 			rev = append(rev, fireEvent[e.series()])
 		}
 		if len(rc) > 0 {
-			rows, err := tx.Query(ctx, `insert into alarm (component_id, severity, message, dedup_key, raised_by_rule_id, upstream_component_ids, opening_event_id)
-				select t.c, t.sev, t.msg, t.k, t.r, t.o::uuid[], t.ev from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::uuid[], $6::text[], $7::bigint[]) as t(c, sev, msg, k, r, o, ev)
+			rows, err := tx.Query(ctx, `insert into alarm (component_id, severity, message, dedup_key, raised_by_rule_id, upstream_component_ids, opening_event_id, correlation_version)
+				select t.c, t.sev, t.msg, t.k, t.r, t.o::uuid[], t.ev, $8::bigint from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::uuid[], $6::text[], $7::bigint[]) as t(c, sev, msg, k, r, o, ev)
 				on conflict (component_id, dedup_key) where cleared_at is null do nothing
-				returning id::text, component_id::text, dedup_key`, rc, rsev, rmsg, rkey, rrule, robs, rev)
+				returning id::text, component_id::text, dedup_key`, rc, rsev, rmsg, rkey, rrule, robs, rev, p.rulesVersion())
 			if err != nil {
 				return alarmSeverityErr(fmt.Errorf("storage: raise %d rule alarms: %w", len(rc), err))
 			}

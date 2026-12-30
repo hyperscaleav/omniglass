@@ -38,9 +38,22 @@ func (r *causeRig) strips(t *testing.T, names ...string) {
 
 func (r *causeRig) enable(t *testing.T, rule string, on bool) {
 	t.Helper()
-	if _, err := r.gw.UpdateCorrelationRule(r.ctx, "", rule, storage.CorrelationRulePatch{Enabled: &on}, r.all); err != nil {
+	if _, err := r.gw.UpdateCorrelationRule(r.ctx, "", rule, storage.CorrelationRulePatch{Enabled: &on}, storage.CorrelationInclude{}, r.all); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// own writes a rule of an operator's and switches it on.
+func (r *causeRig) own(t *testing.T, s storage.CorrelationRuleSpec) {
+	t.Helper()
+	made, err := r.gw.CreateCorrelationRule(r.ctx, "", s, r.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if made.Enabled {
+		t.Errorf("the new rule %s is on, want it off until somebody switches it on", s.Name)
+	}
+	r.enable(t, s.Name, true)
 }
 
 // causedWhen says whether display-1's alarm is caused when it fails so long
@@ -144,7 +157,7 @@ func TestAShippedRuleSwitchedOffStaysOff(t *testing.T) {
 		t.Fatalf("with the rule on the display is under %q, want switch-1", got)
 	}
 	off := false
-	if _, err := other.UpdateCorrelationRule(r.ctx, "", "upstream-down", storage.CorrelationRulePatch{Enabled: &off}, r.all); err != nil {
+	if _, err := other.UpdateCorrelationRule(r.ctx, "", "upstream-down", storage.CorrelationRulePatch{Enabled: &off}, storage.CorrelationInclude{}, r.all); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.conn.Exec(r.ctx, `update correlation_rule set label = 'Old words' where name = 'upstream-down'`); err != nil {
@@ -172,10 +185,10 @@ func TestAShippedRuleSwitchedOffStaysOff(t *testing.T) {
 		t.Errorf("with the rule on again the decoder is under %q, want switch-1", got)
 	}
 	label := "Mine"
-	if _, err := r.gw.UpdateCorrelationRule(r.ctx, "", "upstream-down", storage.CorrelationRulePatch{Label: &label}, r.all); !errors.Is(err, storage.ErrCorrelationRuleOfficial) {
+	if _, err := r.gw.UpdateCorrelationRule(r.ctx, "", "upstream-down", storage.CorrelationRulePatch{Label: &label}, storage.CorrelationInclude{}, r.all); !errors.Is(err, storage.ErrCorrelationRuleOfficial) {
 		t.Errorf("renaming a shipped rule = %v, want it refused", err)
 	}
-	if err := r.gw.DeleteCorrelationRule(r.ctx, "", "upstream-down", r.all); !errors.Is(err, storage.ErrCorrelationRuleOfficial) {
+	if err := r.gw.DeleteCorrelationRule(r.ctx, "", "upstream-down", storage.CorrelationInclude{}, r.all); !errors.Is(err, storage.ErrCorrelationRuleOfficial) {
 		t.Errorf("deleting a shipped rule = %v, want it refused", err)
 	}
 }
@@ -200,7 +213,7 @@ func ownRule() storage.CorrelationRuleSpec {
 	return storage.CorrelationRuleSpec{Name: "not-a-shipped-rule", Event: storage.CorrelationEvent{SampleKey: correlate.SignalKey},
 		Related:      storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: correlate.ReachableKey}, AlarmEffect: "outage"},
 		Relationship: storage.CorrelationRelationship{Side: "upstream", Protocols: []string{"network"}},
-		TimeLimit:    10 * time.Minute, Cause: true, Enabled: true}
+		TimeLimit:    10 * time.Minute, Cause: true}
 }
 
 // An operator's own rule links as a shipped one does. Deleted, it leaves the
@@ -212,15 +225,13 @@ func TestAnOperatorsRuleLinksAlarms(t *testing.T) {
 	if got := r.root(t, r.noSignal(t, "decoder-1")); got != "" {
 		t.Fatalf("before the rule the decoder is under %q, want it alone", got)
 	}
-	if _, err := r.gw.CreateCorrelationRule(r.ctx, "", ownRule(), r.all); err != nil {
-		t.Fatal(err)
-	}
+	r.own(t, ownRule())
 	signal := r.noSignal(t, "display-1")
 	got := r.alarm(t, "display-1", signal.ID)
 	if got.RootComponentName != "switch-1" || got.Cause == nil || got.Cause.RuleName != "not-a-shipped-rule" || got.Cause.Protocol != "network" {
 		t.Fatalf("the display's signal alarm = %+v, want it under switch-1 by not-a-shipped-rule", got)
 	}
-	if err := r.gw.DeleteCorrelationRule(r.ctx, "", "not-a-shipped-rule", r.all); err != nil {
+	if err := r.gw.DeleteCorrelationRule(r.ctx, "", "not-a-shipped-rule", storage.CorrelationInclude{}, r.all); err != nil {
 		t.Fatal(err)
 	}
 	if got := r.alarm(t, "display-1", signal.ID); !got.Caused() || got.Cause == nil || got.Cause.ComponentName != "switch-1" || got.Cause.RuleName != "" {
@@ -283,7 +294,7 @@ func TestACorrelationRuleSaysOnlyWhatIsRead(t *testing.T) {
 		t.Errorf("a rule on side downstream = %+v, %v, want it kept as written", got, err)
 	}
 	none := time.Duration(0)
-	if _, err := r.gw.UpdateCorrelationRule(r.ctx, "", "not-a-shipped-rule", storage.CorrelationRulePatch{TimeLimit: &none}, r.all); !errors.Is(err, storage.ErrCorrelationRuleInvalid) {
+	if _, err := r.gw.UpdateCorrelationRule(r.ctx, "", "not-a-shipped-rule", storage.CorrelationRulePatch{TimeLimit: &none}, storage.CorrelationInclude{}, r.all); !errors.Is(err, storage.ErrCorrelationRuleInvalid) {
 		t.Errorf("a patch to no time limit = %v, want it refused", err)
 	}
 }
@@ -387,18 +398,18 @@ func TestAnAlarmOpensWhileItsRuleIsWritten(t *testing.T) {
 		write func(r *causeRig) error
 		names string
 	}{
-		"deleted": {func(r *causeRig) error { return r.gw.DeleteCorrelationRule(r.ctx, "", "not-a-shipped-rule", r.all) }, ""},
+		"deleted": {func(r *causeRig) error {
+			return r.gw.DeleteCorrelationRule(r.ctx, "", "not-a-shipped-rule", storage.CorrelationInclude{}, r.all)
+		}, ""},
 		"changed": {func(r *causeRig) error {
-			_, err := r.gw.UpdateCorrelationRule(r.ctx, "", "not-a-shipped-rule", storage.CorrelationRulePatch{Label: &label}, r.all)
+			_, err := r.gw.UpdateCorrelationRule(r.ctx, "", "not-a-shipped-rule", storage.CorrelationRulePatch{Label: &label}, storage.CorrelationInclude{}, r.all)
 			return err
 		}, "not-a-shipped-rule"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := newCauseRig(t)
-			if _, err := r.gw.CreateCorrelationRule(r.ctx, "", ownRule(), r.all); err != nil {
-				t.Fatal(err)
-			}
+			r.own(t, ownRule())
 			r.down(t, "switch-1")
 			hold, err := r.conn.Begin(r.ctx)
 			if err != nil {

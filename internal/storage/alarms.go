@@ -512,11 +512,11 @@ func (p *PG) raiseAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, compon
 		Message: spec.Message, DedupKey: spec.DedupKey, RaisedByRuleID: ruleID}
 	var eventID int64
 	err := tx.QueryRow(ctx, `
-		insert into alarm (component_id, severity, message, dedup_key, raised_by_rule_id, opening_event_id, event_at)
-		values ($1::uuid, $2, $3, coalesce(nullif($4, ''), gen_random_uuid()::text), $5::uuid, coalesce(nullif($6::bigint, 0), `+nextEventIDSQL+`), $7)
+		insert into alarm (component_id, severity, message, dedup_key, raised_by_rule_id, opening_event_id, event_at, correlation_version)
+		values ($1::uuid, $2, $3, coalesce(nullif($4, ''), gen_random_uuid()::text), $5::uuid, coalesce(nullif($6::bigint, 0), `+nextEventIDSQL+`), $7, $8)
 		on conflict (component_id, dedup_key) where cleared_at is null do nothing
 		returning id, raised_at, dedup_key, opening_event_id`,
-		component.ID, spec.Severity, spec.Message, spec.DedupKey, ruleID, opening.eventID, opening.at).Scan(&a.ID, &a.RaisedAt, &a.DedupKey, &eventID)
+		component.ID, spec.Severity, spec.Message, spec.DedupKey, ruleID, opening.eventID, opening.at, p.rulesVersion()).Scan(&a.ID, &a.RaisedAt, &a.DedupKey, &eventID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// The severity names a level in the catalog (#917). A raise that
 		// lands on an open alarm's dedup key inserts nothing, so the foreign

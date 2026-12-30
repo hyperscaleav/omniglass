@@ -53,6 +53,22 @@ type Rule struct {
 	Downstream, Caused bool
 	// TimeLimit is the longest time between the two events.
 	TimeLimit time.Duration
+	// When narrows what the fields above picked: given the event, the related
+	// event found and the relationship the rule went along, whether the rule still
+	// fits. Nil for a rule that says no more than its fields. One that cannot
+	// answer must say no.
+	When func(event, related Alarm, e Edge) bool
+	// Since and Until are the versions of the rules this form of the rule is for:
+	// from Since, and up to but not Until, 0 for no end. A rule that was changed
+	// has a form for the alarms open at the time and one for those that opened
+	// after (#4197).
+	Since, Until int64
+}
+
+// covers reports whether the rule, in this form, applies to x: the rules x opened
+// under are the ones it is asked by for as long as it is open.
+func (r Rule) covers(x Alarm) bool {
+	return r.Since <= x.Version && (r.Until == 0 || x.Version < r.Until)
 }
 
 // along reports whether the rule travels along e.
@@ -64,6 +80,7 @@ type Miss string
 
 const (
 	MissOff          Miss = "off"
+	MissNewer        Miss = "newer"
 	MissEvent        Miss = "event"
 	MissRelationship Miss = "relationship"
 	MissRelated      Miss = "related_event"
@@ -72,10 +89,12 @@ const (
 	MissPort         Miss = "same_port"
 	MissTime         Miss = "time_limit"
 	MissLoop         Miss = "loop"
+	MissWhen         Miss = "when"
+	MissGroup        Miss = "group_limit"
 )
 
 // Misses is every way a rule can miss, in the order it is checked.
-var Misses = []Miss{MissOff, MissEvent, MissRelationship, MissRelated, MissEffect, MissCaused, MissPort, MissTime, MissLoop}
+var Misses = []Miss{MissOff, MissNewer, MissEvent, MissRelationship, MissRelated, MissEffect, MissCaused, MissPort, MissTime, MissLoop, MissWhen, MissGroup}
 
 // misses is the first thing about a that keeps it from being the rule's related
 // event along e, but for time and place in the chain. A port that is not known,
@@ -107,12 +126,25 @@ type Verdict struct {
 // Explain says of each of r's rules why it does not link x, one verdict a rule,
 // in the rules' order. A rule is tried along everything it could go: its
 // verdict is the try that came closest. It walks as Root does, so a rule with
-// no miss is one Root would link x by if it were asked now.
+// no miss is one Root would link x by if it were asked now. A rule x opened too
+// early for says so (MissNewer), and an earlier form of a rule speaks for it when x
+// opened under that one.
 func Explain(x Alarm, r Round) []Verdict {
 	g := newGraph(r.Rules, r.Edges, slices.Clone(r.Alarms))
 	g.settle(nil)
+	g.limitGroups(r)
 	out := make([]Verdict, 0, len(g.rules))
+	said := map[string]bool{}
 	for _, rule := range g.rules {
+		said[rule.ID] = said[rule.ID] || rule.covers(x)
+	}
+	for _, rule := range g.rules {
+		if !rule.covers(x) {
+			if !said[rule.ID] && rule.Until == 0 {
+				out = append(out, Verdict{Rule: rule.ID, Miss: MissNewer})
+			}
+			continue
+		}
 		v := Verdict{Rule: rule.ID, Miss: MissRelationship}
 		if x.Key == "" || rule.Event != x.Key {
 			v.Miss = MissEvent

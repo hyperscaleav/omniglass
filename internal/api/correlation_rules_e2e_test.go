@@ -117,7 +117,9 @@ func TestCorrelationRulesOverHTTP(t *testing.T) {
 		change map[string]any
 		says   string
 	}{
-		"when":            {map[string]any{"when": "related.up"}, "when is not read yet"},
+		"when":            {map[string]any{"when": "related.up"}, "when: "},
+		"a port unnamed":  {map[string]any{"when": `related_event.value["link-state"] == "down"`}, "name one"},
+		"on at once":      {map[string]any{"enabled": true}, "a new rule starts off"},
 		"event_type":      {map[string]any{"event": map[string]any{"event_type": "rule-fired"}}, "event_type is not read yet"},
 		"caused":          {map[string]any{"related_event": map[string]any{"sample_key": "endpoint-reachable", "caused": true}}, "caused is read with side downstream alone"},
 		"downstream":      {map[string]any{"relationship": map[string]any{"side": "downstream", "protocols": []string{"network"}, "same_port": true}}, "side downstream needs caused true"},
@@ -144,9 +146,15 @@ func TestCorrelationRulesOverHTTP(t *testing.T) {
 	}
 	f.c.do(f.owner, http.MethodPost, rules, body(nil), http.StatusConflict)
 	f.c.do(f.owner, http.MethodPatch, rules+"/local/not-a-shipped-rule", map[string]any{"enabled": true, "time_limit": "5m"}, http.StatusOK)
-	if raw := f.c.do(f.owner, http.MethodPatch, rules+"/local/not-a-shipped-rule", map[string]any{"when": "x"}, http.StatusUnprocessableEntity); !strings.Contains(string(raw), "when is not read yet") {
+	if raw := f.c.do(f.owner, http.MethodPatch, rules+"/local/not-a-shipped-rule", map[string]any{"when": "x"}, http.StatusUnprocessableEntity); !strings.Contains(string(raw), "when: ") {
+		t.Errorf("a patch with a when that says nothing: %s", raw)
+	}
+	const when = `event.product == "codec-pro"`
+	if raw := f.c.do(f.owner, http.MethodPatch, rules+"/local/not-a-shipped-rule", map[string]any{"when": when}, http.StatusOK); !strings.Contains(string(raw), `"when":"event.product == \"codec-pro\""`) {
 		t.Errorf("a patch with when: %s", raw)
 	}
+	f.c.do(f.owner, http.MethodPatch, rules+"/local/not-a-shipped-rule", map[string]any{"include_open_alarms": true}, http.StatusUnprocessableEntity)
+	f.c.do(f.owner, http.MethodPatch, rules+"/local/not-a-shipped-rule", map[string]any{"preview": "x"}, http.StatusUnprocessableEntity)
 
 	f.c.do(f.owner, http.MethodPatch, rules+"/builtin/upstream-down", map[string]any{"enabled": false}, http.StatusOK)
 	f.c.do(f.owner, http.MethodPatch, rules+"/builtin/upstream-down", map[string]any{"time_limit": "1h"}, http.StatusConflict)
@@ -186,4 +194,89 @@ func TestCorrelationRulesOverHTTP(t *testing.T) {
 	}
 	f.c.do(f.owner, http.MethodDelete, rules+"/local/not-a-shipped-rule", nil, http.StatusNoContent)
 	f.c.do(f.owner, http.MethodGet, rules+"/local/not-a-shipped-rule", nil, http.StatusNotFound)
+}
+
+// previewWire is the part of a preview the tests read.
+type previewWire struct {
+	Rule       string `json:"rule"`
+	EnabledNow bool   `json:"enabled_now"`
+	Enabled    bool   `json:"enabled"`
+	OpenAlarms struct {
+		Evaluated int `json:"evaluated"`
+		Grouped   int `json:"grouped"`
+		Apart     int `json:"apart"`
+		Alarms    []struct {
+			AlarmID   string `json:"alarm_id"`
+			Component string `json:"component"`
+			Change    string `json:"change"`
+			To        *struct {
+				Component string `json:"component"`
+			} `json:"to"`
+		} `json:"alarms"`
+	} `json:"open_alarms"`
+	Preview string `json:"preview"`
+}
+
+// A person writes a rule, sees what it would do, switches it on for the alarms
+// already open, and takes it back the same way. One who may see a part of the fleet
+// sees that part alone, and may change the rule for new alarms only.
+func TestACorrelationRuleIsPreviewedAndThenApplied(t *testing.T) {
+	t.Parallel()
+	f := newDependencyE2E(t)
+	const rules, mine = "/correlation-rules", "/correlation-rules/local/pdu-off"
+	viewer := userWithGrants(t, f.ctx, f.dsn, "viewer-1", []grant{{role: "viewer", scopeKind: "all"}})
+	codecOnly := userWithGrants(t, f.ctx, f.dsn, "codec-viewer", []grant{{role: "viewer", scopeKind: "component", scopeID: f.ids["codec-1"]}})
+	preview := func(tok string, body map[string]any) (previewWire, string) {
+		t.Helper()
+		raw := f.c.do(tok, http.MethodPost, rules+":preview", body, http.StatusOK)
+		var w previewWire
+		if err := json.Unmarshal(raw, &w); err != nil {
+			t.Fatal(err)
+		}
+		return w, string(raw)
+	}
+	f.c.do(f.owner, http.MethodPost, "/relationships", connectBody("power-cord", "pdu-1", "3", "codec-1"), http.StatusCreated)
+	f.c.do(f.owner, http.MethodPatch, rules+"/builtin/upstream-down", map[string]any{"enabled": false}, http.StatusOK)
+	f.stopAnswering("pdu-1", "pdu unreachable")
+	child := f.stopAnswering("codec-1", "codec unreachable")
+	rule := map[string]any{"event": map[string]any{"sample_key": "endpoint-reachable"}, "related_event": map[string]any{"sample_key": "endpoint-reachable", "alarm_effect": "outage"},
+		"relationship": map[string]any{"side": "upstream", "protocols": []string{"ac_power"}}, "time_limit": "10m", "cause": true}
+	if p, raw := preview(f.owner, rule); p.OpenAlarms.Grouped != 1 || p.OpenAlarms.Alarms[0].AlarmID != child || p.OpenAlarms.Alarms[0].To == nil || p.OpenAlarms.Alarms[0].To.Component != "pdu-1" || !p.Enabled || p.EnabledNow {
+		t.Errorf("a new rule's preview says %s, want the codec grouped under pdu-1", raw)
+	}
+	f.c.do(f.owner, http.MethodPost, rules+":preview", map[string]any{"delete": true}, http.StatusUnprocessableEntity)
+	f.c.do(f.owner, http.MethodPost, rules+":preview", map[string]any{"name": "upstream-down", "time_limit": "1h"}, http.StatusConflict)
+	f.c.do(f.owner, http.MethodPost, rules+":preview", map[string]any{"name": "no-such-rule"}, http.StatusNotFound)
+	rule["name"] = "pdu-off"
+	f.c.do(f.owner, http.MethodPost, rules, rule, http.StatusCreated)
+
+	on := map[string]any{"name": "pdu-off", "enabled": true}
+	p, _ := preview(f.owner, on)
+	if p.Preview == "" || p.OpenAlarms.Grouped != 1 {
+		t.Fatalf("the owner's preview = %+v, want one grouped and a preview to send", p)
+	}
+	if v, _ := preview(viewer, on); v.Preview != p.Preview {
+		t.Errorf("a viewer of the whole fleet gets the preview %q, want the owner's %q", v.Preview, p.Preview)
+	}
+	if v, raw := preview(codecOnly, on); v.Preview != "" || v.OpenAlarms.Evaluated != 1 || v.OpenAlarms.Grouped != 0 || strings.Contains(raw, "pdu-1") || strings.Contains(raw, f.ids["pdu-1"]) {
+		t.Errorf("a reader of the codec alone is told %s, want its own alarm, standing alone", raw)
+	}
+	f.c.do(f.owner, http.MethodPatch, mine, map[string]any{"enabled": true, "include_open_alarms": true, "preview": "another"}, http.StatusConflict)
+	f.c.do(viewer, http.MethodPatch, mine, map[string]any{"enabled": true}, http.StatusForbidden)
+	if w, _ := f.correlation(f.owner, "codec-1", child); w.Caused {
+		t.Fatal("the codec is grouped after two refusals")
+	}
+	f.c.do(f.owner, http.MethodPatch, mine, map[string]any{"enabled": true, "include_open_alarms": true, "preview": p.Preview}, http.StatusOK)
+	if w, raw := f.correlation(f.owner, "codec-1", child); !w.Caused || w.Cause == nil || w.Cause.Rule != "pdu-off" {
+		t.Errorf("after the switch the codec says %s, want it grouped by pdu-off", raw)
+	}
+	gone, raw := preview(f.owner, map[string]any{"name": "pdu-off", "delete": true})
+	if gone.OpenAlarms.Apart != 1 || gone.Enabled || !gone.EnabledNow {
+		t.Errorf("a preview of the delete says %s, want the codec apart", raw)
+	}
+	f.c.do(f.owner, http.MethodDelete, mine+"?include_open_alarms=true", nil, http.StatusUnprocessableEntity)
+	f.c.do(f.owner, http.MethodDelete, mine+"?include_open_alarms=true&preview="+gone.Preview, nil, http.StatusNoContent)
+	if w, raw := f.correlation(f.owner, "codec-1", child); w.Caused {
+		t.Errorf("after the delete the codec says %s, want it alone", raw)
+	}
 }

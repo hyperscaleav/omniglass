@@ -57,8 +57,9 @@ type correlationRuleBody struct {
 	RelatedEvent correlationRelatedBody      `json:"related_event" doc:"The event that explains it"`
 	Relationship correlationRelationshipBody `json:"relationship" doc:"What joins the two events' components"`
 	TimeLimit    string                      `json:"time_limit" doc:"The longest time allowed between the two events, such as 10m0s"`
+	When         string                      `json:"when,omitempty" doc:"An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key], value[key][instance] and has(key)) and relationship (protocol, event_port and related_port), for example event.value[\"battery-charge\"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits"`
 	Cause        bool                        `json:"cause" doc:"Whether the related event caused the event: the alarms are grouped and people are told about the root alone"`
-	Enabled      bool                        `json:"enabled" doc:"Whether the rule is on. Switching it changes no open alarm at once: each is evaluated by the rules there are when it is next evaluated"`
+	Enabled      bool                        `json:"enabled" doc:"Whether the rule is on. A change to it is for the alarms that open after it, unless its writer chose to include the open ones"`
 	Namespace    string                      `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
 	Official     bool                        `json:"official" doc:"Shipped with Omniglass by the boot seed: only its enabled switch is the operator's, and it cannot be deleted"`
 	CreatedAt    time.Time                   `json:"created_at"`
@@ -70,7 +71,7 @@ func toCorrelationRuleBody(r *storage.CorrelationRule) correlationRuleBody {
 		Event:        correlationEventBody{SampleKey: r.Event.SampleKey},
 		RelatedEvent: correlationRelatedBody{SampleKey: r.Related.SampleKey, AlarmEffect: r.Related.AlarmEffect, Caused: r.Related.Caused},
 		Relationship: correlationRelationshipBody{Side: r.Relationship.Side, Protocols: r.Relationship.Protocols, SamePort: r.Relationship.SamePort},
-		TimeLimit:    r.TimeLimit.String(), Cause: r.Cause, Enabled: r.Enabled, Official: r.Official, Namespace: catalogNamespaceOf(r.Official),
+		TimeLimit:    r.TimeLimit.String(), When: r.When, Cause: r.Cause, Enabled: r.Enabled, Official: r.Official, Namespace: catalogNamespaceOf(r.Official),
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 }
 
@@ -97,33 +98,78 @@ type createCorrelationRuleInput struct {
 		Relationship correlationRelationshipBody `json:"relationship" doc:"What joins the two events' components"`
 		TimeLimit    string                      `json:"time_limit" minLength:"1" doc:"The longest time allowed between the two events, from 1m to 168h, such as 10m. An event may also be noticed up to five minutes before its cause, and never more than this"`
 		Cause        bool                        `json:"cause" doc:"That the related event caused the event. Must be true"`
-		Enabled      bool                        `json:"enabled,omitempty" required:"false" doc:"Whether the rule is on (default false)"`
-		When         string                      `json:"when,omitempty" required:"false" hidden:"true"`
+		Enabled      bool                        `json:"enabled,omitempty" required:"false" doc:"Leave it out: a new rule starts off, and true is a 422. Preview it, then switch it on with an update"`
+		When         string                      `json:"when,omitempty" required:"false" doc:"An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key], value[key][instance] and has(key)) and relationship (protocol, event_port and related_port), for example event.value[\"battery-charge\"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits"`
 	}
+}
+
+// CorrelationRuleChanges is what may change of a rule: what an update takes, and
+// what a preview takes to show one. Exported so Huma lists an embedded copy's fields.
+type CorrelationRuleChanges struct {
+	Label        *string                      `json:"label,omitempty" required:"false" doc:"A human label (empty clears it)"`
+	Description  *string                      `json:"description,omitempty" required:"false" doc:"What it says happened, and why"`
+	Event        *correlationEventBody        `json:"event,omitempty" required:"false" doc:"The event being explained (replaces it)"`
+	RelatedEvent *correlationRelatedBody      `json:"related_event,omitempty" required:"false" doc:"The event that explains it (replaces it)"`
+	Relationship *correlationRelationshipBody `json:"relationship,omitempty" required:"false" doc:"What joins the two events' components (replaces it)"`
+	TimeLimit    *string                      `json:"time_limit,omitempty" required:"false" doc:"The longest time allowed between the two events, from 1m to 168h, such as 10m"`
+	Cause        *bool                        `json:"cause,omitempty" required:"false" doc:"That the related event caused the event. Must be true"`
+	Enabled      *bool                        `json:"enabled,omitempty" required:"false" doc:"Whether the rule is on"`
+	When         *string                      `json:"when,omitempty" required:"false" doc:"The expression that narrows what the other fields picked (empty clears it)"`
+}
+
+func (b CorrelationRuleChanges) patch() (storage.CorrelationRulePatch, error) {
+	patch := storage.CorrelationRulePatch{Label: b.Label, Description: b.Description, When: b.When, Cause: b.Cause, Enabled: b.Enabled}
+	if b.Event != nil {
+		patch.Event = new(b.Event.spec())
+	}
+	if b.RelatedEvent != nil {
+		patch.Related = new(b.RelatedEvent.spec())
+	}
+	if b.Relationship != nil {
+		patch.Relationship = new(b.Relationship.spec())
+	}
+	if b.TimeLimit != nil {
+		limit, err := parseSustain("time_limit", *b.TimeLimit)
+		if err != nil {
+			return patch, err
+		}
+		patch.TimeLimit = &limit
+	}
+	return patch, nil
 }
 
 type updateCorrelationRuleInput struct {
 	Name string `path:"name" doc:"The rule's name or uuid"`
 	Body struct {
-		Label        *string                      `json:"label,omitempty" required:"false" doc:"A human label (empty clears it)"`
-		Description  *string                      `json:"description,omitempty" required:"false" doc:"What it says happened, and why"`
-		Event        *correlationEventBody        `json:"event,omitempty" required:"false" doc:"The event being explained (replaces it)"`
-		RelatedEvent *correlationRelatedBody      `json:"related_event,omitempty" required:"false" doc:"The event that explains it (replaces it)"`
-		Relationship *correlationRelationshipBody `json:"relationship,omitempty" required:"false" doc:"What joins the two events' components (replaces it)"`
-		TimeLimit    *string                      `json:"time_limit,omitempty" required:"false" doc:"The longest time allowed between the two events, from 1m to 168h, such as 10m"`
-		Cause        *bool                        `json:"cause,omitempty" required:"false" doc:"That the related event caused the event. Must be true"`
-		Enabled      *bool                        `json:"enabled,omitempty" required:"false" doc:"Whether the rule is on. Switching it changes no open alarm at once"`
-		When         string                       `json:"when,omitempty" required:"false" hidden:"true"`
+		CorrelationRuleChanges
+		CorrelationIncludeBody
 	}
 }
 
-// refuseWhen refuses the key a correlation rule does not read yet: one that was
-// taken and ignored would link alarms its writer meant to keep apart.
-func refuseWhen(when string) error {
-	if when != "" {
-		return huma.Error422UnprocessableEntity("when is not read yet: leave it out", &huma.ErrorDetail{Location: "body.when", Message: "not read yet"})
+// CorrelationIncludeBody is the choice every change to a rule offers: whether it
+// takes in the alarms already open, which only somebody who has seen a preview
+// makes. Exported as CorrelationRuleChanges is.
+type CorrelationIncludeBody struct {
+	IncludeOpenAlarms bool   `json:"include_open_alarms,omitempty" required:"false" doc:"Apply the change to the alarms already open too, as the preview listed. Left out, they stay exactly as they are, also when they are evaluated again. It needs preview, and the right to read every component"`
+	Preview           string `json:"preview,omitempty" required:"false" doc:"With include_open_alarms, the preview field of the answer to :preview for this very change. When the open alarms have changed since, the change is refused with a 409: preview it again"`
+}
+
+func (b CorrelationIncludeBody) include(ctx context.Context, a *authenticator) (storage.CorrelationInclude, error) {
+	switch {
+	case b.IncludeOpenAlarms && b.Preview == "":
+		return storage.CorrelationInclude{}, huma.Error422UnprocessableEntity("include_open_alarms needs the preview field of a preview of this change", &huma.ErrorDetail{Location: "body.preview", Message: "required with include_open_alarms"})
+	case !b.IncludeOpenAlarms && b.Preview != "":
+		return storage.CorrelationInclude{}, huma.Error422UnprocessableEntity("preview is read with include_open_alarms alone: set that too, or leave preview out", &huma.ErrorDetail{Location: "body.preview", Message: "read with include_open_alarms alone"})
+	case !b.IncludeOpenAlarms:
+		return storage.CorrelationInclude{}, nil
 	}
-	return nil
+	return storage.CorrelationInclude{OpenAlarms: true, Preview: b.Preview, Read: a.scopeFor(ctx, "component", "read")}, nil
+}
+
+type deleteCorrelationRuleInput struct {
+	Name              string `path:"name" doc:"The rule's name or uuid"`
+	IncludeOpenAlarms bool   `query:"include_open_alarms" doc:"Apply the delete to the alarms already open too, as the preview listed. Left out, those the rule grouped stay grouped. It needs preview, and the right to read every component"`
+	Preview           string `query:"preview" doc:"With include_open_alarms, the preview field of the answer to :preview for this delete"`
 }
 
 func registerCorrelationRuleRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
@@ -166,11 +212,8 @@ func registerCorrelationRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		Path:          "/correlation-rules",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create a correlation rule",
-		Description:   "Adds a rule that says one event caused another, on a component joined to its own by a connection. When both events opened alarms the two are grouped, and people are told about the root alone. It is off until enabled. An unknown value or protocol, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform.",
+		Description:   "Adds a rule that says one event caused another, on a component joined to its own by a connection. When both events opened alarms the two are grouped, and people are told about the root alone. It starts off: preview it, then switch it on. An unknown value or protocol, a when that does not compile or that reads a value reported by several parts without naming one, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform.",
 	}, "rule", "create"), func(ctx context.Context, in *createCorrelationRuleInput) (*correlationRuleOutput, error) {
-		if err := refuseWhen(in.Body.When); err != nil {
-			return nil, err
-		}
 		limit, err := parseSustain("time_limit", in.Body.TimeLimit)
 		if err != nil {
 			return nil, err
@@ -178,7 +221,7 @@ func registerCorrelationRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		r, err := gw.CreateCorrelationRule(ctx, actorID(ctx), storage.CorrelationRuleSpec{
 			Name: in.Body.Name, Label: in.Body.Label, Description: in.Body.Description,
 			Event: in.Body.Event.spec(), Related: in.Body.RelatedEvent.spec(), Relationship: in.Body.Relationship.spec(),
-			TimeLimit: limit, Cause: in.Body.Cause, Enabled: in.Body.Enabled,
+			TimeLimit: limit, When: in.Body.When, Cause: in.Body.Cause, Enabled: in.Body.Enabled,
 		}, a.scopeFor(ctx, "rule", "create"))
 		if err != nil {
 			return nil, mapCorrelationRuleErr(err)
@@ -191,29 +234,17 @@ func registerCorrelationRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		Method:      http.MethodPatch,
 		Path:        "/correlation-rules/{namespace}/{name}",
 		Summary:     "Update a correlation rule",
-		Description: "Patches a rule (an absent field is unchanged; event, related_event and relationship are replaced whole). It moves no open alarm at once: each is evaluated by the rules there are when it is next evaluated. A shipped (official) rule takes only enabled; anything else is a 409. Audited. Gated by rule:update on an all-scope grant.",
+		Description: "Patches a rule (an absent field is unchanged; event, related_event and relationship are replaced whole). Every change is for the alarms that open after it: those already open stay as they are, also when they are evaluated again. With include_open_alarms and the preview field of a preview of the same change, it is applied to them too, exactly as previewed or not at all (a 409 when they have changed since); that needs component:read on every component (a 403). Past the number of rules of your own that may be on at once, switching one on is a 409. A shipped (official) rule takes only enabled; anything else is a 409. Audited. Gated by rule:update on an all-scope grant.",
 	}, "rule", "update"), func(ctx context.Context, in *updateCorrelationRuleInput) (*correlationRuleOutput, error) {
-		if err := refuseWhen(in.Body.When); err != nil {
+		include, err := in.Body.include(ctx, a)
+		if err != nil {
 			return nil, err
 		}
-		patch := storage.CorrelationRulePatch{Label: in.Body.Label, Description: in.Body.Description, Cause: in.Body.Cause, Enabled: in.Body.Enabled}
-		if in.Body.Event != nil {
-			patch.Event = new(in.Body.Event.spec())
+		patch, err := in.Body.patch()
+		if err != nil {
+			return nil, err
 		}
-		if in.Body.RelatedEvent != nil {
-			patch.Related = new(in.Body.RelatedEvent.spec())
-		}
-		if in.Body.Relationship != nil {
-			patch.Relationship = new(in.Body.Relationship.spec())
-		}
-		if in.Body.TimeLimit != nil {
-			limit, err := parseSustain("time_limit", *in.Body.TimeLimit)
-			if err != nil {
-				return nil, err
-			}
-			patch.TimeLimit = &limit
-		}
-		r, err := gw.UpdateCorrelationRule(ctx, actorID(ctx), in.Name, patch, a.scopeFor(ctx, "rule", "update"))
+		r, err := gw.UpdateCorrelationRule(ctx, actorID(ctx), in.Name, patch, include, a.scopeFor(ctx, "rule", "update"))
 		if err != nil {
 			return nil, mapCorrelationRuleErr(err)
 		}
@@ -226,9 +257,13 @@ func registerCorrelationRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		Path:          "/correlation-rules/{namespace}/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a correlation rule",
-		Description:   "Removes a rule. An alarm it linked keeps its cause and no longer names the rule. A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete on an all-scope grant.",
-	}), "rule", "delete"), func(ctx context.Context, in *correlationRuleRefInput) (*struct{}, error) {
-		if err := gw.DeleteCorrelationRule(ctx, actorID(ctx), in.Name, a.scopeFor(ctx, "rule", "delete")); err != nil {
+		Description:   "Removes a rule. An alarm it linked keeps its cause and root, also when it is evaluated again, and no longer names the rule. With include_open_alarms and the preview field of a preview of this delete, the open alarms are evaluated without the rule, exactly as previewed or not at all (a 409 when they have changed since); that needs component:read on every component (a 403). A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete on an all-scope grant.",
+	}), "rule", "delete"), func(ctx context.Context, in *deleteCorrelationRuleInput) (*struct{}, error) {
+		include, err := CorrelationIncludeBody{IncludeOpenAlarms: in.IncludeOpenAlarms, Preview: in.Preview}.include(ctx, a)
+		if err != nil {
+			return nil, err
+		}
+		if err := gw.DeleteCorrelationRule(ctx, actorID(ctx), in.Name, include, a.scopeFor(ctx, "rule", "delete")); err != nil {
 			return nil, mapCorrelationRuleErr(err)
 		}
 		return nil, nil
@@ -248,6 +283,12 @@ func mapCorrelationRuleErr(err error) error {
 		return huma.Error409Conflict("a shipped correlation rule is read-only but for its enabled switch, and cannot be deleted; disable it instead")
 	case errors.Is(err, storage.ErrCorrelationRuleForbidden):
 		return huma.Error403Forbidden("writing a correlation rule needs an all-scope grant: one list serves the whole platform")
+	case errors.Is(err, storage.ErrCorrelationRuleWholeFleet):
+		return huma.Error403Forbidden("including the open alarms needs the right to read every component: the change can move alarms anywhere. Leave include_open_alarms out to change the rule for new alarms alone")
+	case errors.Is(err, storage.ErrCorrelationRulePreview):
+		return huma.Error409Conflict("the open alarms are not as they were when this change was previewed, or it is another change. Nothing was changed: preview it again")
+	case errors.Is(err, storage.ErrCorrelationRuleLimit):
+		return huma.Error409Conflict(strings.TrimPrefix(err.Error(), storage.ErrCorrelationRuleLimit.Error()+": "))
 	case errors.Is(err, storage.ErrCorrelationRuleInvalid):
 		return huma.Error422UnprocessableEntity(strings.TrimPrefix(err.Error(), "storage: correlation rule is invalid: "))
 	}
@@ -259,7 +300,7 @@ type correlationVerdictBody struct {
 	Rule         string                 `json:"rule" doc:"The correlation rule, by name"`
 	RuleLabel    string                 `json:"rule_label,omitempty" doc:"The rule's label"`
 	RuleID       string                 `json:"rule_id" doc:"The rule's uuid"`
-	Failed       string                 `json:"failed,omitempty" enum:"off,event,relationship,related_event,alarm_effect,caused,same_port,time_limit,loop" doc:"The first thing that did not fit, checked in this order. off: the rule is switched off. event: the alarm is about another event. relationship: no such connection joins its component to another on the side the rule names. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. caused: the alarm there has no cause of its own, or its cause is a power feed that failed while another feed of its component shows no outage. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is evaluated again"`
+	Failed       string                 `json:"failed,omitempty" enum:"off,newer,event,relationship,related_event,alarm_effect,caused,same_port,time_limit,loop,when,group_limit" doc:"The first thing that did not fit, checked in this order. off: the rule is switched off. newer: the rule was switched on, or changed, after the alarm opened. event: the alarm is about another event. relationship: no such connection joins its component to another on the side the rule names. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. caused: the alarm there has no cause of its own, or its cause is a power feed that failed while another feed of its component shows no outage. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. when: the rule's expression is not true, reads a value that was not saved, or failed. group_limit: the rules of your own already put as many alarms under that root as they may. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is evaluated again"`
 	Relationship *alarmRelationshipBody `json:"relationship,omitempty" doc:"The relationship the rule came closest along; absent when it found none"`
 	AlarmID      string                 `json:"alarm_id,omitempty" doc:"The related alarm the rule found there; absent when it found none"`
 }

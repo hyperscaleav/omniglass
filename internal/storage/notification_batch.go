@@ -34,12 +34,23 @@ type notifyAsk struct{ owner, alarm string }
 // enabled target, each alarm exactly as it would be queued alone. A caller
 // that must not fail for a notification runs it under a savepoint.
 func (p *PG) queueNotificationsMany(ctx context.Context, tx pgx.Tx, kind, transition string, asks []notifyAsk) error {
+	rows, err := p.planNotifications(ctx, tx, kind, transition, asks, false)
+	if err != nil || len(rows) == 0 {
+		return err
+	}
+	return insertNotificationsMany(ctx, tx, kind, transition, rows)
+}
+
+// planNotifications is the rows queueNotificationsMany writes, writing none. With
+// apart, each alarm is taken to stand alone, so the rows are those people would get
+// if nothing caused it: what the preview of a correlation rule says (#4197).
+func (p *PG) planNotifications(ctx context.Context, tx pgx.Tx, kind, transition string, asks []notifyAsk, apart bool) ([]notifyRow, error) {
 	if len(asks) == 0 {
-		return nil
+		return nil, nil
 	}
 	rs, err := rulesOn(ctx, tx, transition)
 	if err != nil || len(rs) == 0 {
-		return err
+		return nil, err
 	}
 	owners := make([]string, len(asks))
 	for i, a := range asks {
@@ -51,7 +62,7 @@ func (p *PG) queueNotificationsMany(ctx context.Context, tx pgx.Tx, kind, transi
 	// can hold only on a platform owner costs no facts elsewhere.
 	platform, err := platformOwners(ctx, tx, kind, owners)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	type item struct {
 		ask      notifyAsk
@@ -69,7 +80,7 @@ func (p *PG) queueNotificationsMany(ctx context.Context, tx pgx.Tx, kind, transi
 		}
 	}
 	if len(items) == 0 {
-		return nil
+		return nil, nil
 	}
 	pairs := make([]notifyAsk, len(items))
 	for i, it := range items {
@@ -77,15 +88,15 @@ func (p *PG) queueNotificationsMany(ctx context.Context, tx pgx.Tx, kind, transi
 	}
 	facts, err := p.factsMany(ctx, tx, kind, pairs, transition)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	ranks, err := severityRanks(ctx, tx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	eng, err := p.notificationEngine(ctx, tx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	// A personal rule is gated by its owner's read scope BEFORE its when runs
 	// (ADR-1341, decision 2): an alarm outside that scope is never matched, so
@@ -101,7 +112,7 @@ func (p *PG) queueNotificationsMany(ctx context.Context, tx pgx.Tx, kind, transi
 	var subs map[string]map[string]bool
 	if len(ruleOwners) > 0 {
 		if subs, err = subscribersMany(ctx, tx, kind, owners, ruleOwners); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	type fired struct {
@@ -120,7 +131,7 @@ func (p *PG) queueNotificationsMany(ctx context.Context, tx pgx.Tx, kind, transi
 		in := actionInputRanked(it.platform, fr.data, ranks[fr.data["Severity"]])
 		factsJSON, err := json.Marshal(fr.data)
 		if err != nil {
-			return fmt.Errorf("storage: encode notification facts: %w", err)
+			return nil, fmt.Errorf("storage: encode notification facts: %w", err)
 		}
 		j := judged{ask: it.ask, factsJSON: factsJSON}
 		for _, r := range it.rs {
@@ -156,7 +167,7 @@ func (p *PG) queueNotificationsMany(ctx context.Context, tx pgx.Tx, kind, transi
 		}
 	}
 	if len(all) == 0 {
-		return nil
+		return nil, nil
 	}
 	// A snoozed alarm (#1318, ADR-1318): every row a firing rule would send or
 	// deliver is written suppressed with the reason instead, on every channel.
@@ -171,7 +182,7 @@ func (p *PG) queueNotificationsMany(ctx context.Context, tx pgx.Tx, kind, transi
 	}
 	reasons, err := alarmSnoozes(ctx, tx, alarms, true)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var unsnoozed []string
 	for _, a := range alarms {
@@ -179,9 +190,12 @@ func (p *PG) queueNotificationsMany(ctx context.Context, tx pgx.Tx, kind, transi
 			unsnoozed = append(unsnoozed, a)
 		}
 	}
+	if apart {
+		unsnoozed = nil
+	}
 	caused, err := causedSuppressions(ctx, tx, unsnoozed, transition)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for a, r := range caused {
 		reasons[a] = r
@@ -198,7 +212,7 @@ func (p *PG) queueNotificationsMany(ctx context.Context, tx pgx.Tx, kind, transi
 		}
 	}
 	if err := loadOptOuts(ctx, tx, firing); err != nil {
-		return err
+		return nil, err
 	}
 	var people map[string]map[string][]recipient
 	if len(personTargets) > 0 {
@@ -207,7 +221,7 @@ func (p *PG) queueNotificationsMany(ctx context.Context, tx pgx.Tx, kind, transi
 			on = append(on, j.ask.owner)
 		}
 		if people, err = recipientsMany(ctx, tx, kind, distinctIDs(on), personTargets); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	var out []notifyRow
@@ -226,10 +240,7 @@ func (p *PG) queueNotificationsMany(ctx context.Context, tx pgx.Tx, kind, transi
 			}
 		}
 	}
-	if len(out) == 0 {
-		return nil
-	}
-	return insertNotificationsMany(ctx, tx, kind, transition, out)
+	return out, nil
 }
 
 // notifyRow is one row to queue with the alarm it is about and its facts.

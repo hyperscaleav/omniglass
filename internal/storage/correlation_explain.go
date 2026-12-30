@@ -62,7 +62,7 @@ func (p *PG) ExplainAlarm(ctx context.Context, componentID, alarmID string, read
 
 // explainAloneTx is ExplainAlarm's rules for an open alarm nothing causes.
 func (p *PG) explainAloneTx(ctx context.Context, tx pgx.Tx, alarmID string, read scope.Set) ([]CorrelationVerdict, error) {
-	round, _, err := p.readRound(ctx, tx, []string{alarmID}, false, correlationWait)
+	round, set, err := p.readRound(ctx, tx, []string{alarmID}, false, correlationWait)
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +81,7 @@ func (p *PG) explainAloneTx(ctx context.Context, tx pgx.Tx, alarmID string, read
 	if err != nil {
 		return nil, err
 	}
-	seen := correlate.Round{Rules: round.Rules}
+	seen := correlate.Round{Rules: round.Rules, MostGrouped: round.MostGrouped}
 	for _, e := range round.Edges {
 		if open[e.Dependent] && open[e.Upstream] {
 			seen.Edges = append(seen.Edges, e)
@@ -102,6 +102,12 @@ func (p *PG) explainAloneTx(ctx context.Context, tx pgx.Tx, alarmID string, read
 	}
 	if alarm == nil {
 		return nil, ErrAlarmNotFound
+	}
+	// The limit on a group counts the alarms the reader may open, and no others.
+	if err := set.readGrouped(ctx, tx, &seen, func(components []string) (map[string]bool, error) {
+		return inScopeIDs(ctx, tx, componentTable, components, read)
+	}); err != nil {
+		return nil, err
 	}
 	said := map[string]correlate.Verdict{}
 	var other []string
@@ -131,7 +137,8 @@ func (p *PG) explainAloneTx(ctx context.Context, tx pgx.Tx, alarmID string, read
 		c.RuleID, c.RuleName, c.RuleLabel, c.Failed = r.ID, r.Name, r.Label, v.Miss
 		c.Protocol, c.Port, c.AlarmID = v.Edge.Protocol, v.Edge.Port, v.Alarm
 		switch {
-		case !r.Enabled:
+		case !r.Enabled && !asked:
+			// One the alarm opened under still answers for itself, off or not.
 			c = CorrelationVerdict{RuleID: r.ID, RuleName: r.Name, RuleLabel: r.Label, Failed: correlate.MissOff}
 		case !asked:
 			// An operator's own value took the shipped one's name, so nothing
