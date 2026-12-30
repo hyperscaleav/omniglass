@@ -1,6 +1,7 @@
 package expression
 
 import (
+	"reflect"
 	"slices"
 	"sync"
 
@@ -36,10 +37,10 @@ type part struct {
 }
 
 // NewPartial splits source, which compiles against env. reads is given the parsed
-// tree and returns what names the things a node of it reads, itself and all below;
+// tree (ParseTyped's) and returns what names the things a node of it reads, itself and all below;
 // a name is whatever Run's unknown is asked about.
 func NewPartial(source string, env Env, reads func(root ast.Node) func(ast.Node) []string) (*Partial, error) {
-	root, _, err := ParseTree(source, env)
+	root, err := ParseTyped(source, env)
 	if err != nil {
 		return nil, err
 	}
@@ -47,6 +48,28 @@ func NewPartial(source string, env Env, reads func(root ast.Node) func(ast.Node)
 	ast.Walk(&root, places)
 	s := splitter{places: places.at, reads: reads(root)}
 	return &Partial{source: source, env: env, root: s.split(root, nil, env.result), nodes: places.n}, nil
+}
+
+// ParseTyped is ParseTree with the type Expr's checker gives each node on it, for a
+// site that asks what an expression is rather than how it is written. It compiles
+// the source, so it is for a caller that keeps what it works out.
+func ParseTyped(source string, env Env) (ast.Node, error) {
+	root, src, err := ParseTree(source, env)
+	if err != nil {
+		return nil, err
+	}
+	var types []reflect.Type
+	// Expr checks the tree before the first visitor walks it, in the order this
+	// walks the same tree below.
+	if _, err := compile(src, source, env, nil, visitFunc(func(n *ast.Node) { types = append(types, (*n).Type()) })); err != nil {
+		return nil, err
+	}
+	at := 0
+	ast.Walk(&root, visitFunc(func(n *ast.Node) {
+		(*n).SetType(types[at])
+		at++
+	}))
+	return root, nil
 }
 
 // placer numbers the nodes of a tree in the order Expr's walk visits them, which

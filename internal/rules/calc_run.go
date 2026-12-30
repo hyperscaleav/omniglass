@@ -150,7 +150,10 @@ func (c *CalcProgram) systemInput(own []any, members []CalcMember, vars map[stri
 	if err := c.bindLists(in, lists); err != nil {
 		return in, err
 	}
-	members = slices.DeleteFunc(members, c.leavesOut)
+	members, err := c.staying(members)
+	if err != nil {
+		return in, err
+	}
 	recs := in.Field(len(c.inputs))
 	rec := recs.Type().Elem()
 	list := reflect.MakeSlice(recs.Type(), len(members), len(members))

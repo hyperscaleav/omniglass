@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -124,6 +125,59 @@ func TestACalculatedValueIsWorkedOutOnWhatIsLeft(t *testing.T) {
 		out, known, err := p.ReduceLeft(make([]any, 2), ms, nil, []bool{true, false})
 		if err != nil || known != (c.want != nil) || out != c.want {
 			t.Errorf("%s: %v, known %v, %v; want %v", c.expr, out, known, err, c.want)
+		}
+	}
+}
+
+// However a reduce gets to a member's record, a removed value read off it is unknown,
+// never 0, and its members go on without the one that lost it. A rule that asks
+// whether a member has the value keeps them all.
+func TestARemovedValueIsUnknownHoweverTheMemberIsReached(t *testing.T) {
+	in := []TypedInput{{Alias: "a", Key: "a", ValueType: ValueNumber}, {Alias: "b", Key: "b", ValueType: ValueNumber}}
+	member := func(name string, a any) CalcMember {
+		m := CalcMember{ID: name, Name: name, Values: [][]any{nil, {4.0}}, Record: []any{a, 4.0}, Lost: []bool{a == nil, false}}
+		if a != nil {
+			m.Values[0] = []any{a}
+		}
+		return m
+	}
+	none, some := []CalcMember{member("1", nil), member("2", nil)}, []CalcMember{member("1", 5.0), member("2", nil)}
+	for _, reads := range []string{
+		`members[0].value.a`, `members[-1].value.a`, `members[len(members) - 1].value.a`, `members?.[0]?.value?.a`, `members[0]["value"]["a"]`,
+		`members[0:1][0].value.a`, `filter(members, .value.b > 1)[0].value.a`, `(true ? members[0] : members[1]).value.a`,
+		`(true ? members : members)[0].value.a`, `(members[0] ?? members[1]).value.a`, `(members[0].value ?? members[1].value).a`,
+		`[members[0]][0].value.a`, `[members[0].value][0].a`, `{"x": members[0].value}.x.a`, `(let m = members[0]; m.value).a`,
+		`sum(members, .value.a)`, `sum(members, let m = #; m.value.a)`, `sum([members[0]], .value.a)`,
+	} {
+		for _, form := range []string{`%s < 1 ? 1.0 : 0.0`, `let v = %s; v < 1 ? 1.0 : 0.0`, `let ms = members; let picked = ms[0]; let v = picked.value; v.a < 1 || %s < 1 ? 1.0 : 0.0`} {
+			source := fmt.Sprintf(form, reads)
+			p, err := CompileCalc(OwnerSystem, in, CalcReduce{Expr: source}, ValueNumber)
+			if err != nil {
+				t.Errorf("%s: %v", source, err)
+				continue
+			}
+			if out, known, err := p.ReduceLeft(make([]any, 2), none, nil, []bool{true, false}); known || err != nil {
+				t.Errorf("%s: %v, known %v, %v; want unknown", source, out, known, err)
+			}
+			if out, err := p.ReduceSystem(some); out != 0.0 || err != nil {
+				t.Errorf("%s, with one member left: %v, %v; want 0", source, out, err)
+			}
+		}
+	}
+	for source, want := range map[string]float64{
+		`let ms = members; count(ms, .has.a) < len(ms) ? 1.0 : 0.0`:             1,
+		`let ms = members; count(ms, let h = .has; !h.a || .value.a < 1) + 0.0`: 1,
+		`let m = members[-1]; m.value.b + 0.0`:                                  4,
+		`let ms = members; count(ms, .value.b > 1) + 0.0`:                       2,
+		`let ms = members; max(b) + (any(ms, let v = .value; v.b > 9) ? 1 : 0)`: 4,
+	} {
+		p, err := CompileCalc(OwnerSystem, in, CalcReduce{Expr: source}, ValueNumber)
+		if err != nil {
+			t.Errorf("%s: %v", source, err)
+			continue
+		}
+		if out, err := p.ReduceSystem(some); out != want || err != nil {
+			t.Errorf("%s: %v, %v; want %v", source, out, err, want)
 		}
 	}
 }

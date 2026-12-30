@@ -90,25 +90,42 @@ func criteriaRead(n ast.Node, parents map[ast.Node]ast.Node) string {
 	return ""
 }
 
+// memberField names the input a node reads off a member's record: from its values
+// (value) or from whether it has them (has), and "" for any other node. It goes by
+// what the expression is, not how it is written: members[0], members[-1], a let and
+// a choice between two members are all a member. A node read off something whose type
+// is only known when it runs (a map's value) may be a member's value, so it is one.
+func memberField(n ast.Node, env reflect.Type) (alias string, value, has bool) {
+	x, ok := n.(*ast.MemberNode)
+	if !ok {
+		return "", false, false
+	}
+	name, named := x.Property.(*ast.StringNode)
+	list, ok := env.FieldByName("Members")
+	if !named || !ok { // a component's rule has no members
+		return "", false, false
+	}
+	of := func(field string) bool {
+		f, _ := list.Type.Elem().FieldByName(field)
+		return x.Node.Type() == f.Type
+	}
+	value, has = of("Value") || x.Node.Type().Kind() == reflect.Interface, of("Has")
+	if !value && !has {
+		return "", false, false
+	}
+	return name.Value, value, has
+}
+
 // inputRead names the input a node of a calc rule's reduce reads the value of: by
 // its alias, or off a member's record. Whether a member has a value (.has.x) is
 // known without one.
-func inputRead(aliases []string) func(ast.Node, map[ast.Node]ast.Node) string {
-	return func(n ast.Node, parents map[ast.Node]ast.Node) string {
-		switch x := n.(type) {
-		case *ast.IdentifierNode:
-			if slices.Contains(aliases, x.Value) {
-				return inputReadName(x.Value)
-			}
-		case *ast.MemberNode:
-			of, ok := x.Node.(*ast.MemberNode)
-			alias, named := x.Property.(*ast.StringNode)
-			if !ok || !named {
-				return ""
-			}
-			if f, ok := of.Property.(*ast.StringNode); ok && f.Value == "value" && recordOf(of.Node, parents) != "" {
-				return inputReadName(alias.Value)
-			}
+func inputRead(aliases []string, env reflect.Type) func(ast.Node, map[ast.Node]ast.Node) string {
+	return func(n ast.Node, _ map[ast.Node]ast.Node) string {
+		if id, ok := n.(*ast.IdentifierNode); ok && slices.Contains(aliases, id.Value) {
+			return inputReadName(id.Value)
+		}
+		if alias, value, _ := memberField(n, env); value {
+			return inputReadName(alias)
 		}
 		return ""
 	}
@@ -124,47 +141,47 @@ func (m ListMember) leavesOut(key string) bool {
 
 // memberDrops is whether a calc rule's members go on without one that lost each
 // input: when the reduce reads the input off a member's record and never asks whether
-// it has one (.has.x). A rule that asks says itself what to do without it.
-func memberDrops(source string, aliases []string) []bool {
-	out := make([]bool, len(aliases))
-	tree, _, err := expression.ParseTree(source, parseEnv)
-	if err != nil {
-		return out // it compiled, so it parses
-	}
-	parents := parentsOf(tree)
-	asks := make([]bool, len(aliases))
-	for n := range parents {
-		x, ok := n.(*ast.MemberNode)
-		if !ok {
-			continue
+// it has one (.has.x). A rule that asks says itself what to do without it. Worked out
+// the first time a member lost a value.
+func memberDrops(source string, env expression.Env, typ reflect.Type, aliases []string) func() ([]bool, error) {
+	return sync.OnceValues(func() ([]bool, error) {
+		tree, err := expression.ParseTyped(source, env)
+		if err != nil {
+			return nil, err
 		}
-		of, ok := x.Node.(*ast.MemberNode)
-		alias, named := x.Property.(*ast.StringNode)
-		if !ok || !named {
-			continue
+		out, asks := make([]bool, len(aliases)), make([]bool, len(aliases))
+		for n := range parentsOf(tree) {
+			alias, value, has := memberField(n, typ)
+			if i := slices.Index(aliases, alias); i >= 0 {
+				out[i] = out[i] || value
+				asks[i] = asks[i] || has
+			}
 		}
-		f, ok := of.Property.(*ast.StringNode)
-		i := slices.Index(aliases, alias.Value)
-		if !ok || i < 0 || recordOf(of.Node, parents) == "" {
-			continue
+		for i := range out {
+			out[i] = out[i] && !asks[i]
 		}
-		out[i] = out[i] || f.Value == "value"
-		asks[i] = asks[i] || f.Value == "has"
-	}
-	for i := range out {
-		out[i] = out[i] && !asks[i]
-	}
-	return out
+		return out, nil
+	})
 }
 
-// leavesOut is whether a calc rule's members go on without one.
-func (c *CalcProgram) leavesOut(m CalcMember) bool {
-	for i, lost := range m.Lost {
-		if lost && c.drops[i] && (m.Record == nil || m.Record[i] == nil) {
-			return true
-		}
+// staying is the members a calc rule goes on with: all but those that lost a value it
+// reads off them.
+func (c *CalcProgram) staying(members []CalcMember) ([]CalcMember, error) {
+	if !slices.ContainsFunc(members, func(m CalcMember) bool { return slices.Contains(m.Lost, true) }) {
+		return members, nil
 	}
-	return false
+	drops, err := c.drops()
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(members, func(m CalcMember) bool {
+		for i, lost := range m.Lost {
+			if lost && drops[i] && (m.Record == nil || m.Record[i] == nil) {
+				return true
+			}
+		}
+		return false
+	}), nil
 }
 
 // shortened is whether a list the rule reads goes on without a member.
