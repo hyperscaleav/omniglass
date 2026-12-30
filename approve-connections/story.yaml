@@ -1,0 +1,25 @@
+title: Approve what a switch sees on its ports
+description: The connections a switch proposes are in Approvals, with the evidence, and are approved in one go.
+ready:
+  goto: /approvals?kind=proposed_connection
+  wait: { text: ge6, exact: true, timeout: 180000 }
+steps:
+  - goto: /approvals
+    caption: Approvals now lists what a switch sees on its ports, next to every other link that is pending.
+  - click: { role: radio, name: Connections }
+    caption: Show only the connections.
+  - wait: { text: "Ends: connected to, on port ge8" }
+    caption: Each row says the port, the evidence and the component. This one is a move, so it says what it ends.
+    hold: 1500
+  - click: 'thead input[type=checkbox]'
+    caption: Pick all five.
+  - click: { role: button, name: Approve 5 }
+    caption: Approve them together.
+  - wait: { text: 5 approved. }
+    caption: All five are done. Each one was checked and made on its own.
+  - goto: /components/hq-divisible-conference-1-network-switch-1?tab=relationships
+    caption: Open the switch.
+  - wait: { selector: '[data-testid^="to-network-link-"]:has-text("port ge3")' }
+    caption: The codec moved from port 8 to port 3, and everything else is on its own port.
+    poster: true
+    hold: 1500
