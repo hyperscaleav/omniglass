@@ -1,0 +1,49 @@
+title: Adding someone to a user group
+description: Adding a member takes the same rights as granting the group's roles directly.
+setup:
+  - post: /users
+    body: { username: jordan-lee, label: Jordan Lee }
+  - post: /users/operator/grants
+    body: { role: admin, scope_kind: all }
+  - post: /user-groups
+    body: { name: night-shift, label: Night Shift }
+  - post: /user-groups/night-shift/grants
+    body: { role: operator, scope_kind: all }
+  - post: /user-groups
+    body: { name: platform-owners, label: Platform Owners }
+  - post: /user-groups/platform-owners/grants
+    body: { role: owner, scope_kind: all }
+steps:
+  - goto: /user-groups
+    caption: Two groups. Night Shift gives the operator role.
+  - click: { role: button, name: Sign out }
+    caption: Sign in as an administrator.
+  - type: { target: '#login-username', text: operator }
+    caption: An administrator signs in.
+  - type: { target: '#login-password', text: dev }
+    caption: An administrator signs in.
+  - press: Enter
+    caption: An administrator signs in.
+  - wait: { role: button, name: Sign out }
+    caption: Signed in as an administrator.
+  - goto: /user-groups?open=night-shift&edit=1
+    caption: An administrator holds everything Night Shift gives.
+  - select: { target: 'select:has(option:text("Add a member..."))', value: Jordan Lee }
+    caption: Pick a person.
+  - click: 'div:has(> select:has(option:text("Add a member..."))) > button'
+    caption: Add them.
+  - click: { role: button, name: Save }
+    caption: Save.
+  - wait: { selector: 'aside[data-blade] :text("jordan-lee")' }
+    caption: The person is in Night Shift.
+  - goto: /user-groups?open=platform-owners&edit=1
+    caption: Platform Owners gives the owner role.
+  - select: { target: 'select:has(option:text("Add a member..."))', value: Jordan Lee }
+    caption: Pick the same person.
+  - click: 'div:has(> select:has(option:text("Add a member..."))) > button'
+    caption: Add them.
+  - click: { role: button, name: Save }
+    caption: Save.
+  - wait: { text: cannot add to a group whose grants exceed yours }
+    caption: An owner adds people here. The console says why.
+    poster: true
