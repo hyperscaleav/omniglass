@@ -54,10 +54,12 @@ describe("MetricChart", () => {
     await waitFor(() => expect(r.getByText("No components.")).toBeTruthy());
   });
 
-  it("refuses a binding that is not a metric read", () => {
+  it("refuses a binding that is not a metric read", async () => {
     const s = widgetServer(() => result());
     const r = render(() => <MetricChart binding={{ primitive: "log", kind: "component", window_seconds: 60 }} options={{}} hub={s.hub} />);
     expect(r.getByRole("alert").textContent).toBe("This widget reads metrics only.");
+    // A read is sent a tick after render: wait before saying none was.
+    await new Promise((r) => setTimeout(r, 20));
     expect(s.runs).toEqual([]);
   });
 });

@@ -125,10 +125,12 @@ describe("EventList", () => {
     expect(r2.queryByLabelText("Key")).toBeNull();
   });
 
-  it("refuses a binding that is not an event read", () => {
+  it("refuses a binding that is not an event read", async () => {
     const s = widgetServer(eventHistory);
     const r = render(() => <EventList binding={logs} options={{}} hub={s.hub} />);
     expect(r.getByRole("alert").textContent).toBe("This widget reads events only.");
+    // A read is sent a tick after render: wait before saying none was.
+    await new Promise((r) => setTimeout(r, 20));
     expect(s.runs).toEqual([]);
   });
 });

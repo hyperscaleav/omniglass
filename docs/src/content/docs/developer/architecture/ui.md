@@ -223,7 +223,7 @@ carried into it, so a binding's `step_seconds` is left off.
 | Type | What it draws | Options |
 |---|---|---|
 | `property-timeline` | A row per entity, key and instance: its value bands over the window and its latest value. All rows share one time axis. More changes than a bar can show draw as one band that says how many | none |
-| `property-distribution` | For each row, one bar stacked by each value's share of the time, and under it each value with a dot and its share. How many times it took that value and when it last held are on the value's hover. A value held under 1% of the time is not listed: its slice stays wide enough to see, and the bar names every value on hover, keyboard focus or tap. Time before the first known value is not counted | none |
+| `property-distribution` | For each row, one bar stacked by each value's share of the time, and under it each value with a dot and its share. How many times it took that value and when it last held are on the value's hover. A value held under 1% of the time is not listed: its slice stays wide enough to see, and the bar names every value on hover, keyboard focus or tap. More than 8 such values share one hatched slice. Time before the first known value is not counted | none |
 
 Rows are grouped under their device, so a key read once per endpoint names just the endpoint on each row. With several keys, a key read per endpoint is a group named once above its rows, and a key with no endpoint is a row of its own beside it.
 Each row also shows the age of its value behind a clock, with the words on its hover, and has the menu a value has in the Telemetry list:

@@ -183,10 +183,12 @@ describe("the property widgets' faces", () => {
     await waitFor(() => expect(r.getByText("No components.")).toBeTruthy());
   });
 
-  it("refuse a binding that is not a property read", () => {
+  it("refuse a binding that is not a property read", async () => {
     const s = widgetServer(history);
     const r = render(() => <PropertyDistribution binding={{ ...binding, primitive: "metric" }} options={{}} hub={s.hub} />);
     expect(r.getByRole("alert").textContent).toBe("This widget reads properties only.");
+    // A read is sent a tick after render: wait before saying none was.
+    await new Promise((r) => setTimeout(r, 20));
     expect(s.runs).toEqual([]);
   });
 });
