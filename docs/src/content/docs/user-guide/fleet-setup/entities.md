@@ -313,6 +313,10 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   patches the other fields first and sends the move second, so a refused move (a cycle, a
   placement-type mismatch, or a taken name at the destination, naming both parties) leaves the rest of
   the edit in place rather than undoing it.
+- **Moving something needs the rights you would have over it in its new place.** If the move would give
+  you a right you don't hold now, over it or anything that comes along, it is refused. Ask someone who
+  holds the same rights in both places to make it
+  ([what a move needs](/concepts/access/identity-access/#what-a-move-needs)).
 - A **location**'s edit mode makes its **Parent** editable, the console's one live placement picker
   (with the move permission): the Placement section swaps its read-only fact for a picker
   narrowed to the location type's allowed parents (or, when unconstrained, every location), excluding
@@ -333,7 +337,7 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   - **Under a component** or **Under a system**: re-parents it in its own tree. **No parent (top
     level)** lifts it to a root and needs the all-scoped grant the API requires. A cycle (under itself
     or one of its own children) is refused.
-  The server's refusal (a cycle, a destination outside your scope, a full slot, a taken name at the
+  The server's refusal (a cycle, a destination outside your scope, rights you don't hold, a full slot, a taken name at the
   destination) shows under the picker and leaves the panel open to try another destination. A move
   can rename an entity the platform named, since its name is unique within its placement; the page
   stays on the entity, which is addressed by its uuid, and the breadcrumb and Explore show the new

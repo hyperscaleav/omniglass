@@ -93,6 +93,8 @@ import (
 //
 //	component delete        1, 2, 3, 4, 5 for update
 //	outpost delete          3, then 4 for its platform component
+//	move, join, leave       3 (a location, a system or a component to another place, a component's system)
+//	system delete           2, 3
 //	rule create, edit       1, 5 (what it binds), 8, 11, 12, 13
 //	rule bind, unbind       1, 5, 8, 11, 12, 13
 //	landing                 4 shared, 6 (a record not seen before), 9, 10, its rows, 11

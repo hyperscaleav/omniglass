@@ -52,7 +52,9 @@ Paths are derivable, not special-cased:
 - **A rename and a move are their own verbs**, never `PATCH` fields. `:rename` breaks every reference
   someone stored outside Omniglass, and `:move` changes what scope a row falls under, so each is an act
   a grant can withhold on its own
-  ([ADR-0088](/developer/architecture/decisions/adr-0088/)).
+  ([ADR-0088](/developer/architecture/decisions/adr-0088/)). Every write that changes where a row sits
+  also asks one rule, in the storage layer: the caller must already hold every right the new place would
+  give them ([what a move needs](/concepts/access/identity-access/#what-a-move-needs)).
   A component's, system's, location's or user group's `:rename` takes `validate_only`, as the batch
   creates do: it runs every check the rename runs and writes nothing, so a form checks a typed name in
   the rename's own permission and scopes. The collection's `:checkName` serves a create form only.
