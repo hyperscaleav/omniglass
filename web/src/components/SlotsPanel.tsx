@@ -4,10 +4,11 @@ import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { createStore } from "solid-js";
 import { revalidated, useRead } from "../lib/read";
+import { rowSaving } from "../lib/row_write";
 import { subjectRelationshipsQuery } from "../lib/relationships";
 import Button from "./Button";
 import { Check, GripVertical, Pencil, Trash, X } from "./icons";
-import { SlotDeclareRow, SlotEditForm, accepts, type SlotOwner } from "./SlotEditor";
+import { SlotDeclareRow, SlotEditForm, accepts, slotReadKey, type SlotOwner } from "./SlotEditor";
 import SlotOverrides from "./SlotOverrides";
 import CatalogRef from "./CatalogRef";
 import Freshness from "./Freshness";
@@ -154,6 +155,8 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
   // it, so it does not resurrect on the next pencil press.
   const [editingSlot, setEditingSlot] = createSignal<string | null>(null);
   createEffect(() => props.canUpdate, (can) => { if (!can) setEditingSlot(null); });
+  // Why a save found its slot gone; the row that would have said it is gone too.
+  const [gone, setGone] = createSignal<string | null>(null);
 
   // Per-slot write state: the picked component, and the server's last refusal.
   const [picked, setPicked] = createStore<Record<string, string>>({});
@@ -340,7 +343,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
         <span class="flex-1" />
         <Show when={props.canUpdate && !r().from_standard}>
           <Show when={editingSlot() !== r().name}>
-            <Button square size="xs" icon={Pencil} label={`Edit ${r().name}`} title="Edit" onClick={() => setEditingSlot(r().name)} />
+            <Button square size="xs" icon={Pencil} label={`Edit ${r().name}`} title="Edit" disabled={rowSaving(slotReadKey(owner()), r().name)} onClick={() => { setGone(null); setEditingSlot(r().name); }} />
           </Show>
           <Button square size="xs" icon={Trash} label={`Withdraw ${r().name}`} title="Withdraw" disabled={busy()} onClick={() => void withdraw(r().name)} />
         </Show>
@@ -436,6 +439,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
           slot={r()}
           onWritten={async () => { await refreshSlots(); }}
           onClose={() => setEditingSlot(null)}
+          onGone={(m) => { setGone(m); void refreshSlots(); }}
         />
       </Show>
 
@@ -580,6 +584,9 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
       </div>
       <Show when={q.error}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{describeError(q.error)}</span></div>
+      </Show>
+      <Show when={gone()}>
+        <div role="alert" class="alert alert-error alert-soft text-sm"><span>{gone()}</span></div>
       </Show>
       <Show when={!q.isLoading && !q.error && !slots().length}>
         <p class="text-sm text-faint">

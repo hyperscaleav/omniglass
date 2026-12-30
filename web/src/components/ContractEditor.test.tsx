@@ -446,7 +446,7 @@ describe("ContractEditor saves only what changed", () => {
     expect(r.calls()[1].body).toEqual({ update_mask: ["required"], required: true });
   });
 
-  it("leaves a line opened again alone when an earlier save lands", async () => {
+  it("leaves another line's form open when an earlier save lands", async () => {
     let land!: () => void;
     const gate = new Promise<void>((done) => (land = done));
     const r = await open(() => gate.then(() => line));
@@ -454,9 +454,74 @@ describe("ContractEditor saves only what changed", () => {
     fireEvent.click(r.save());
     await waitFor(() => expect(r.calls()).toHaveLength(1));
     fireEvent.click(r.getByLabelText("Cancel"));
-    fireEvent.click(r.getByLabelText("Edit display_count"));
+    fireEvent.click(r.getByLabelText("Edit seat_count"));
     land();
     await r.server.settle();
-    expect(r.getByLabelText("Save display_count")).toBeTruthy();
+    expect(r.getByLabelText("Save seat_count")).toBeTruthy();
+  });
+});
+
+// The same rule for a contract line (#4208).
+describe("ContractEditor knows what its own save wrote", () => {
+  const PATCH = "PATCH /standards/{namespace}/{id}/properties/{property_namespace}/{property}";
+  const LIST = "/standards/{namespace}/{id}/properties";
+  const written = { ...contract[1], default_value: 9 };
+  const path = `${base("standard")}/properties/builtin/display_count`;
+  const reReads = {
+    "is slow": () => new Promise<never>(() => {}),
+    "fails": () => reply({ status: 500, detail: "down" }, 500),
+  };
+
+  const echo = (req: { body: unknown }) => ({ ...written, ...(req.body as object) });
+
+  async function setUp(again: () => unknown, answer: (req: { body: unknown }) => unknown = echo) {
+    let reads = 0;
+    const r = await mount("standard", { over: { [LIST]: () => (++reads === 1 ? { properties: contract } : again()), [PATCH]: answer } });
+    const edit = () => r.getByLabelText("Edit display_count") as HTMLButtonElement;
+    const input = () => r.getByLabelText("Default for display_count") as HTMLInputElement;
+    const save = (v: string) => {
+      fireEvent.input(input(), { target: { value: v } });
+      fireEvent.click(r.getByLabelText("Save display_count"));
+    };
+    return { ...r, edit, input, save, calls: () => r.server.callsTo("PATCH", path) };
+  }
+
+  for (const [how, again] of Object.entries(reReads)) {
+    it(`sends the old default put back when the re-read ${how}`, async () => {
+      const r = await setUp(again);
+      fireEvent.click(r.edit());
+      r.save("9");
+      await waitFor(() => expect(r.queryByLabelText("Save display_count")).toBeNull());
+      fireEvent.click(r.edit());
+      expect(r.input().value).toBe("9");
+      r.save("2");
+      await waitFor(() => expect(r.calls()).toHaveLength(2));
+      expect(r.calls()[1].body).toEqual({ update_mask: ["default_value"], default_value: 2 });
+      await waitFor(() => expect(r.queryByLabelText("Save display_count")).toBeNull());
+      fireEvent.click(r.edit());
+      expect(r.input().value).toBe("2");
+    });
+  }
+
+  it("does not open a form on a line whose save is still out", async () => {
+    let land!: () => void;
+    const gate = new Promise<void>((done) => (land = done));
+    const r = await setUp(() => new Promise<never>(() => {}), () => gate.then(() => written));
+    fireEvent.click(r.edit());
+    r.save("9");
+    fireEvent.click(r.getByLabelText("Cancel"));
+    expect(r.edit().getAttribute("aria-disabled")).toBe("true");
+    land();
+    await waitFor(() => expect(r.edit().getAttribute("aria-disabled")).toBeNull());
+    fireEvent.click(r.edit());
+    expect(r.input().value).toBe("9");
+  });
+
+  it("reads the lines again when the line is not found, and still says why", async () => {
+    const r = await setUp(() => ({ properties: [contract[0]] }), () => reply({ status: 404, detail: "standard property not found" }, 404));
+    fireEvent.click(r.edit());
+    r.save("9");
+    await waitFor(() => expect(r.queryByText("display_count")).toBeNull());
+    expect(r.getByRole("alert").textContent).toBe("standard property not found");
   });
 });

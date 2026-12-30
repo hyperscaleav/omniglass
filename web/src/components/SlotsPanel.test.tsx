@@ -342,6 +342,29 @@ describe("SlotsPanel", () => {
       expect(patches()[0].body).toEqual({ update_mask: ["label"], allow_missing: false, label: "Back panel" });
     });
 
+    it("sends the old name put back when the re-read after a save fails", async () => {
+      let reads = 0;
+      const { getByLabelText, queryByLabelText, server } = await mount({
+        routes: {
+          "/systems/{name}/slots": () => (++reads === 1 ? { system: "boardroom", slots } : reply({ status: 500, detail: "down" }, 500)),
+          "PATCH /systems/{name}/slots/{slot}": { ...slots[2], label: "Back panel" },
+        },
+      });
+      const save = (v: string) => {
+        fireEvent.input(getByLabelText("Name for spare-panel"), { target: { value: v } });
+        fireEvent.click(getByLabelText("Save spare-panel"));
+      };
+      fireEvent.click(getByLabelText("Edit spare-panel"));
+      save("Back panel");
+      await waitFor(() => expect(queryByLabelText("Save spare-panel")).toBeNull());
+      fireEvent.click(getByLabelText("Edit spare-panel"));
+      expect((getByLabelText("Name for spare-panel") as HTMLInputElement).value).toBe("Back panel");
+      save("Spare panel");
+      const patches = () => server.callsTo("PATCH", "/systems/boardroom/slots/spare-panel");
+      await waitFor(() => expect(patches()).toHaveLength(2));
+      expect(patches()[1].body).toEqual({ update_mask: ["label"], allow_missing: false, label: "Spare panel" });
+    });
+
     it("withdraws an ad hoc slot after confirmation with a DELETE", async () => {
       answerConfirms(true);
       const { getByLabelText, server } = await mount();

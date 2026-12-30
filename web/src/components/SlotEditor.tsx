@@ -8,13 +8,15 @@ import { componentTypesQuery } from "../lib/component_types";
 import { productsQuery } from "../lib/products";
 import { standardsQuery } from "../lib/standards";
 import SegmentedControl from "./ui/SegmentedControl";
-import { useRead } from "../lib/read";
+import { updateRead, useRead } from "../lib/read";
+import { rowSaving, writeRow } from "../lib/row_write";
 import {
   deleteStandardSlot,
   deleteSystemSlot,
   setStandardSlot,
   setSystemSlot,
   standardSlotsQuery,
+  systemSlotsQuery,
   type DeclaredSlot,
   type EffectiveSlot,
   type SlotSpec,
@@ -199,6 +201,26 @@ function writeSlot(owner: SlotOwner, slot: string, spec: SlotSpec): Promise<Decl
 // withdrawSlot removes the slot from its owner.
 export function withdrawSlot(owner: SlotOwner, slot: string): Promise<void> {
   return owner.kind === "standard" ? deleteStandardSlot({ namespace: owner.namespace, id: owner.id }, slot) : deleteSystemSlot(owner.name, slot);
+}
+
+// slotReadKey is the key of the read an owner's slots come from.
+export const slotReadKey = (owner: SlotOwner): string =>
+  owner.kind === "standard" ? standardSlotsQuery.keyFor(owner.id, owner.namespace) : systemSlotsQuery.keyFor(owner.name);
+
+// landSlot puts a save's answer into the read. A system's row is the slot as it
+// resolves there, so its counts stay, and so does a quorum an override set.
+function landSlot(owner: SlotOwner, written: DeclaredSlot): void {
+  if (owner.kind === "standard") {
+    updateRead(standardSlotsQuery, [owner.id, owner.namespace], (rows) => rows.map((r) => (r.name === written.name ? written : r)));
+    return;
+  }
+  updateRead(systemSlotsQuery, [owner.name], (rows) =>
+    rows.map((r) => {
+      if (r.name !== written.name) return r;
+      const quorum = r.quorum === r.quorum_default ? written.quorum : r.quorum;
+      return { ...r, ...written, capacity: written.capacity, quorum, quorum_default: written.quorum };
+    }),
+  );
 }
 
 // EditableSlot is the fields a standard's line and a system's resolved slot
@@ -435,6 +457,9 @@ export function SlotEditForm(p: {
   slot: EditableSlot & { name: string };
   onWritten: () => unknown;
   onClose: () => void;
+  // The server no longer has the slot: the host says so and reads again, since
+  // the row, and this form's own error with it, may go.
+  onGone: (message: string) => void;
 }): JSX.Element {
   const start = draftOf(p.slot);
   const [draft, setDraft] = createSignal<SlotDraft>(start);
@@ -455,14 +480,16 @@ export function SlotEditForm(p: {
     if (!write) { p.onClose(); return; }
     setBusy(true);
     try {
-      await writeSlot(p.owner, p.slot.name, write);
+      await writeRow(slotReadKey(p.owner), p.slot.name, () => writeSlot(p.owner, p.slot.name, write), (w) => landSlot(p.owner, w));
       opened = { ...opened, ...Object.fromEntries((write.update_mask as (keyof SlotSpec)[]).map((f) => [f, spec[f]])) };
       await p.onWritten();
       if (gone) return;
       const after = buildSpec(draft());
       if (typeof after !== "string" && !changedSpec(opened, after)) p.onClose();
     } catch (e) {
-      setErr(describeError(e));
+      const message = describeError(e);
+      setErr(message);
+      if ((e as { status?: number }).status === 404) p.onGone(message);
     } finally {
       setBusy(false);
     }
@@ -656,7 +683,7 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
                     </Show>
                   </span>
                   <Show when={canDeclare() && editing() !== r().name}>
-                    <Button square size="xs" icon={Pencil} label={`Edit ${r().name}`} title="Edit" onClick={() => { setEditing(r().name); setErr(null); }} />
+                    <Button square size="xs" icon={Pencil} label={`Edit ${r().name}`} title="Edit" disabled={rowSaving(key(), r().name)} onClick={() => { setEditing(r().name); setErr(null); }} />
                   </Show>
                   <Show when={canWithdraw()}>
                     <Button square size="xs" icon={Trash} label={`Withdraw ${r().name}`} title="Withdraw" disabled={busy()} onClick={() => withdraw(r().name)} />
@@ -691,7 +718,7 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
                     </div>
                   }
                 >
-                  <SlotEditForm owner={owner()} slot={r()} onWritten={refresh} onClose={() => setEditing(null)} />
+                  <SlotEditForm owner={owner()} slot={r()} onWritten={refresh} onClose={() => setEditing(null)} onGone={(m) => { setErr(m); refresh(); }} />
                 </Show>
               </div>
             )}

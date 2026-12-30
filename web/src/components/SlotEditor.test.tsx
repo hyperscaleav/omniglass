@@ -446,7 +446,7 @@ describe("SlotEditor saves only what changed", () => {
     expect(seen[1].body).toEqual({ update_mask: ["quorum"], allow_missing: false, quorum: 3 });
   });
 
-  it("leaves a form opened again alone when an earlier save lands", async () => {
+  it("leaves another slot's form open when an earlier save lands", async () => {
     let land!: () => void;
     const gate = new Promise<void>((done) => (land = done));
     const { seen, routes } = capture(() => gate.then(() => slot));
@@ -455,9 +455,108 @@ describe("SlotEditor saves only what changed", () => {
     fireEvent.click(r.getByLabelText("Save table-mic"));
     await waitFor(() => expect(seen).toHaveLength(1));
     fireEvent.click(r.getByLabelText("Cancel slot edit"));
-    fireEvent.click(r.getByLabelText("Edit table-mic"));
+    fireEvent.click(r.getByLabelText("Edit main-display"));
     land();
     await r.server.settle();
-    expect(r.getByLabelText("Save table-mic")).toBeTruthy();
+    expect(r.getByLabelText("Save main-display")).toBeTruthy();
+  });
+});
+
+// Putting an old value back right after a save must be sent: the next form
+// compares with what that save wrote, even while the page's re-read is slow, has
+// failed, or the save is still out (#4208).
+describe("SlotEditor knows what its own save wrote", () => {
+  const written = { ...declared[0], label: "Mine" };
+  const reReads = {
+    "is slow": () => new Promise<never>(() => {}),
+    "fails": () => reply({ status: 500, detail: "down" }, 500),
+  };
+  const openRow = (r: Awaited<ReturnType<typeof mount>>) => fireEvent.click(r.getByLabelText("Edit table-mic"));
+  const input = (r: Awaited<ReturnType<typeof mount>>) => r.getByLabelText("Name for table-mic") as HTMLInputElement;
+  const rename = (r: Awaited<ReturnType<typeof mount>>, to: string) => {
+    fireEvent.input(input(r), { target: { value: to } });
+    fireEvent.click(r.getByLabelText("Save table-mic"));
+  };
+
+  for (const [how, again] of Object.entries(reReads)) {
+    it(`sends the old value put back when the re-read ${how}`, async () => {
+      let reads = 0;
+      const seen: Req[] = [];
+      const r = await mount({
+        routes: {
+          "/standards/{namespace}/{id}/slots": () => (++reads === 1 ? { slots: declared } : again()),
+          [`PATCH ${SLOT}`]: (req: Req) => { seen.push(req); return { ...written, ...(req.body as object) }; },
+        },
+      });
+      openRow(r);
+      rename(r, "Mine");
+      await waitFor(() => expect(r.queryByLabelText("Save table-mic")).toBeNull());
+      openRow(r);
+      expect(input(r).value).toBe("Mine");
+      rename(r, "Table microphone");
+      await waitFor(() => expect(seen).toHaveLength(2));
+      expect(seen[1].body).toEqual({ update_mask: ["label"], allow_missing: false, label: "Table microphone" });
+      await waitFor(() => expect(r.queryByLabelText("Save table-mic")).toBeNull());
+      openRow(r);
+      expect(input(r).value).toBe("Table microphone");
+    });
+  }
+
+  it("keeps what it wrote when a re-read sent before the save answers after it", async () => {
+    let answerOld!: () => void;
+    const old = new Promise<void>((done) => (answerOld = done));
+    let reads = 0;
+    const r = await mount({
+      routes: {
+        // The first save's re-read is held, and answers with the rows as they were.
+        "/standards/{namespace}/{id}/slots": () => (++reads === 1 ? { slots: declared } : reads === 2 ? old.then(() => ({ slots: declared })) : new Promise<never>(() => {})),
+        [`PATCH ${SLOT}`]: (req: Req) => ({ ...declared.find((d) => d.name === req.params.slot), ...(req.body as object) }),
+      },
+    });
+    fireEvent.click(r.getByLabelText("Edit main-display"));
+    fireEvent.input(r.getByLabelText("Name for main-display"), { target: { value: "Front" } });
+    fireEvent.click(r.getByLabelText("Save main-display"));
+    await waitFor(() => expect(reads).toBe(2));
+    openRow(r);
+    rename(r, "Mine");
+    await waitFor(() => expect(reads).toBe(3));
+    answerOld();
+    await new Promise((done) => setTimeout(done, 20));
+    openRow(r);
+    expect(input(r).value).toBe("Mine");
+  });
+
+  it("does not open a form on a row whose save is still out", async () => {
+    let land!: () => void;
+    const gate = new Promise<void>((done) => (land = done));
+    let reads = 0;
+    const r = await mount({
+      routes: {
+        "/standards/{namespace}/{id}/slots": () => (++reads === 1 ? { slots: declared } : new Promise<never>(() => {})),
+        [`PATCH ${SLOT}`]: () => gate.then(() => written),
+      },
+    });
+    openRow(r);
+    rename(r, "Mine");
+    fireEvent.click(r.getByLabelText("Cancel slot edit"));
+    expect(r.getByLabelText("Edit table-mic").getAttribute("aria-disabled")).toBe("true");
+    land();
+    await waitFor(() => expect(r.getByLabelText("Edit table-mic").getAttribute("aria-disabled")).toBeNull());
+    openRow(r);
+    expect(input(r).value).toBe("Mine");
+  });
+
+  it("reads the list again when the slot is not found, and still says why", async () => {
+    let reads = 0;
+    const r = await mount({
+      routes: {
+        "/standards/{namespace}/{id}/slots": () => ({ slots: ++reads === 1 ? declared : [declared[1]] }),
+        [`PATCH ${SLOT}`]: () => reply({ status: 404, detail: "slot not found" }, 404),
+      },
+    });
+    openRow(r);
+    rename(r, "Mine");
+    await waitFor(() => expect(r.queryByText("table-mic")).toBeNull());
+    expect(r.getByRole("alert").textContent).toBe("slot not found");
   });
 });

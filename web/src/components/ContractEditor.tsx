@@ -1,7 +1,8 @@
 import { For, Show, createEffect, createMemo, createSignal, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { catalogAddress, findCatalogRow, type CatalogIdRef, type CatalogNameRef } from "../lib/catalog_key";
-import { revalidated, useRead } from "../lib/read";
+import { revalidated, updateRead, useRead } from "../lib/read";
+import { rowSaving, writeRow } from "../lib/row_write";
 import Button from "./Button";
 import { Check, Pencil, Plus, Trash, X } from "./icons";
 import { propertiesQuery } from "../lib/properties";
@@ -346,16 +347,31 @@ export default function ContractEditor(props: {
       if (!typed) return;
       body.default_value = typed.default_value;
     }
-    await write(
-      async () => {
-        await lane().patch(props.classifier, parentRef(), r.ref, body);
-        if (mine === opening) opened = now;
-      },
+    // The line is already in the page's read, so the form does not wait for
+    // the list to be read again.
+    setBusy(true);
+    try {
+      const read = key();
+      await writeRow(read, r.key, () => lane().patch(props.classifier, parentRef(), r.ref, body) as Promise<contractLine>, landLine);
+      void revalidated(read);
+      if (mine !== opening) return;
+      opened = now;
       // Stay open if more was typed while the save was on its way.
-      () => {
-        if (mine === opening && !hasChanges(changedFields(opened, { default_value: draftDefault().trim(), required: draftRequired() }))) setEditing(null);
-      },
-    );
+      if (!hasChanges(changedFields(opened, { default_value: draftDefault().trim(), required: draftRequired() }))) setEditing(null);
+    } catch (e) {
+      setErr(describeError(e));
+      // The line may be gone: read the list again. The reason stays above it.
+      if ((e as { status?: number }).status === 404) void revalidated(key());
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Puts a save's answer into the lane's read, in the place of the line it was.
+  function landLine(written: contractLine) {
+    const query = (isProperty() ? classifierPropertiesQuery : classifierMetricsQuery) as typeof classifierPropertiesQuery;
+    const at = (line: contractLine) => lineId(line) ?? lane().nameOf(line);
+    updateRead(query, [...lineArgs()], (lines) => (lines as contractLine[]).map((l) => (at(l) === at(written) ? written : l)) as typeof lines);
   }
 
   async function declare() {
@@ -423,6 +439,7 @@ export default function ContractEditor(props: {
                       icon={Pencil}
                       label={`Edit ${r.name}`}
                       title="Edit"
+                      disabled={rowSaving(key(), r.key)}
                       onClick={() => openEdit(r)}
                     />
                   </Show>
