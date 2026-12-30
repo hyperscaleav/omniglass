@@ -295,6 +295,67 @@ func TestTheFiltersFindAProposedConnectionByEitherEnd(t *testing.T) {
 	}
 }
 
+// The location filter finds a component where the console says it is: at its own
+// location, else its parent's, else where its primary system is. It works that
+// out for every pending component at once: nothing runs for each of them, or a
+// large fleet's first discovery would slow every refresh of the page.
+func TestTheLocationFilterFindsAComponentWhereItIs(t *testing.T) {
+	t.Parallel()
+	r := newSwitchRig(t)
+	conn := connectDSN(t, r.dsn)
+	mustExec(t, conn, `insert into location (name, location_type) select n, (select id from location_type limit 1) from unnest(array['floor-r', 'other-r', 'empty-r']) n`)
+	mustExec(t, conn, `insert into location (name, location_type, parent_id) select 'room-r', location_type, id from location where name = 'floor-r'`)
+	mustExec(t, conn, `insert into system (name, location_id) select 'above-r', id from location where name = 'room-r'`)
+	mustExec(t, conn, `insert into system (name, parent_id) select 'inside-r', id from system where name = 'above-r'`)
+	mustExec(t, conn, `insert into component (name, product_id, location_id) select n, (select id from product limit 1), (select id from location where name = l)
+		from (values ('own', 'room-r'), ('elsewhere', 'other-r'), ('nowhere', null), ('in-system', null), ('not-primary', null), ('own-first', 'other-r')) x(n, l)`)
+	mustExec(t, conn, `insert into component (name, product_id, parent_id) select 'child', product_id, id from component where name = 'own'`)
+	mustExec(t, conn, `insert into component (name, product_id, parent_id) select 'grandchild', product_id, id from component where name = 'child'`)
+	mustExec(t, conn, `insert into component (name, product_id, parent_id) select 'child-of-member', product_id, id from component where name = 'in-system'`)
+	mustExec(t, conn, `insert into membership_relationship (upstream_component_id, downstream_system_id, is_primary, by)
+		select c.id, s.id, c.name <> 'not-primary', 'hand' from component c, system s where s.name = 'inside-r' and c.name in ('in-system', 'not-primary', 'own-first')`)
+	mustExec(t, conn, `insert into connection_proposal (from_component_id, from_port, to_component_id, kind, source, port_neighbors)
+		select sw.id, 'p-' || c.name, c.id, 'network-link', 'switch-tables', 1 from component c, component sw where sw.name = 'sw-r' and c.name !~ '-r$'`)
+
+	at := func(location string) []string {
+		t.Helper()
+		items, err := r.gw.ListApprovals(context.Background(), storage.ApprovalFilter{Location: location}, allApprovalScopes())
+		if err != nil {
+			t.Fatalf("at %s: %v", location, err)
+		}
+		out := []string{}
+		for _, a := range items {
+			out = append(out, a.Choices[0].Name)
+		}
+		slices.Sort(out)
+		return out
+	}
+	for _, location := range []string{"floor-r", "room-r"} {
+		same(t, "at "+location, at(location), "child", "grandchild", "in-system", "own")
+		same(t, "component_place at "+location, textRows(t, conn, `select c.name from component c join location l on l.id = component_place(c.id)
+			where l.name = 'room-r' order by c.name`), at(location)...)
+	}
+	same(t, "at other-r", at("other-r"), "elsewhere", "own-first")
+
+	mustExec(t, conn, `create or replace function public.component_place(of uuid) returns uuid language plpgsql as $f$ begin raise exception 'run for one component'; end $f$`)
+	same(t, "at empty-r", at("empty-r"))
+}
+
+// The list reads a page at a time. A page of items the caller turns out not to
+// see never hides an older one they do.
+func TestAPageTheCallerMayNotSeeHidesNoOlderItem(t *testing.T) {
+	t.Parallel()
+	r := newSwitchRig(t)
+	conn := connectDSN(t, r.dsn)
+	mustExec(t, conn, `insert into component (name, product_id) select 'n-' || g, (select id from product limit 1) from generate_series(1, $1::int) g`, storage.ApprovalsMost+1)
+	mustExec(t, conn, `insert into connection_proposal (from_component_id, from_port, to_component_id, kind, source, port_neighbors, proposed_at)
+		select sw.id, c.name, c.id, 'network-link', 'switch-tables', 1, now() - case when c.name = 'bar-r' then interval '1 day' else interval '0' end
+		from component c, component sw where sw.name = 'sw-r' and (c.name = 'bar-r' or c.name like 'n-%')`)
+	sc := allApprovalScopes()
+	sc.ComponentUpdate = scope.Set{IDs: []string{r.ids["sw-r"], r.ids["bar-r"]}, ExcludeRootIDs: []string{r.ids["sw-r"]}}
+	same(t, "listed", proposed(r.pending(t, sc)), "bar-r@bar-r")
+}
+
 // A switch that sees one device on a port can propose two components there, when
 // the device gives two names. At most one is right, so each item says so, to
 // someone who may see the other.

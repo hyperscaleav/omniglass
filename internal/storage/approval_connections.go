@@ -91,10 +91,49 @@ func (c connectionProposal) links() []linkEnds {
 	return out
 }
 
-// List reads which proposals the caller may see, holds each to the whole of
-// their update grant, and only then keeps the newest. So an item they may not
-// see never takes the place of one they may.
+// List reads which proposals the caller may see, newest first and a page at a
+// time, and holds each to the whole of their update grant, until it has as many
+// as the inbox shows. So an item they may not see never takes the place of one
+// they may. The SQL leaves out all but the grant's own excluded roots, so
+// almost always the first page is enough.
 func (connectionApprovals) List(ctx context.Context, tx pgx.Tx, f ApprovalFilter, sc ApprovalScopes) ([]Approval, error) {
+	query, args := pendingConnectionsSQL(f, sc)
+	type pair struct{ id, from, to string }
+	var ids []string
+	for offset := 0; len(ids) < approvalsMost; offset += approvalsMost {
+		rows, err := tx.Query(ctx, query, append(args, offset)...)
+		if err != nil {
+			return nil, fmt.Errorf("storage: read the proposed connections: %w", err)
+		}
+		found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (p pair, err error) { return p, row.Scan(&p.id, &p.from, &p.to) })
+		if err != nil {
+			return nil, fmt.Errorf("storage: read the proposed connections: %w", err)
+		}
+		var comps []string
+		for _, p := range found {
+			comps = append(comps, p.from, p.to)
+		}
+		slices.Sort(comps)
+		may, err := inScopeTreeMany(ctx, tx, componentTable, slices.Compact(comps), sc.ComponentUpdate)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range found {
+			if may[p.from] || may[p.to] {
+				ids = append(ids, p.id)
+			}
+		}
+		if len(found) < approvalsMost {
+			break
+		}
+	}
+	return describeProposedConnections(ctx, tx, ids[:min(len(ids), approvalsMost)], sc)
+}
+
+// pendingConnectionsSQL reads one page of the pending proposals the filter
+// keeps, newest first: approvalsMost of them, after as many as the one argument
+// it leaves to the caller, the last.
+func pendingConnectionsSQL(f ApprovalFilter, sc ApprovalScopes) (string, []any) {
 	read := newNamedReadFilter(componentTable, sc.ComponentRead, 1, "vis_comp")
 	own := newNamedReadFilter(componentTable, sc.ComponentUpdate, 1+len(read.Args), "own_comp")
 	args := slices.Concat(read.Args, own.Args)
@@ -111,38 +150,39 @@ func (connectionApprovals) List(ctx context.Context, tx pgx.Tx, f ApprovalFilter
 		at := bind(id)
 		where += ` and (p.from_component_id = ` + at + `::uuid or p.to_component_id = ` + at + `::uuid)`
 	}
+	filters := []readFilter{read, own}
 	if f.within != nil {
-		where += ` and component_place(p.to_component_id) = any(` + bind(f.within) + `::uuid[])`
+		filters = append(filters, readFilter{cte: placedWithinCTEs(bind(f.within))})
+		where += ` and p.to_component_id in (select id from placed_within)`
 	}
-	rows, err := tx.Query(ctx, joinReadFilters(read, own)+` select p.id::text, p.from_component_id::text, p.to_component_id::text
-		from connection_proposal p where `+where+` order by p.proposed_at desc, p.id`, args...)
-	if err != nil {
-		return nil, fmt.Errorf("storage: read the proposed connections: %w", err)
-	}
-	type pair struct{ id, from, to string }
-	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (p pair, err error) { return p, row.Scan(&p.id, &p.from, &p.to) })
-	if err != nil {
-		return nil, fmt.Errorf("storage: read the proposed connections: %w", err)
-	}
-	if len(found) == 0 {
-		return nil, nil
-	}
-	var comps []string
-	for _, p := range found {
-		comps = append(comps, p.from, p.to)
-	}
-	slices.Sort(comps)
-	may, err := inScopeTreeMany(ctx, tx, componentTable, slices.Compact(comps), sc.ComponentUpdate)
-	if err != nil {
-		return nil, err
-	}
-	var ids []string
-	for _, p := range found {
-		if (may[p.from] || may[p.to]) && len(ids) < approvalsMost {
-			ids = append(ids, p.id)
-		}
-	}
-	return describeProposedConnections(ctx, tx, ids, sc)
+	return joinReadFilters(filters...) + ` select p.id::text, p.from_component_id::text, p.to_component_id::text
+		from connection_proposal p where ` + where + ` order by p.proposed_at desc, p.id
+		limit ` + strconv.Itoa(approvalsMost) + ` offset $` + strconv.Itoa(len(args)+1), args
+}
+
+// placedWithinCTEs ends in placed_within(id): the components with a pending
+// proposal whose place is one of the locations bound at arg. It finds the place
+// component_place does (their own chain's nearest location, else their primary
+// system's), for all of them in one walk up the tree, not one walk each.
+func placedWithinCTEs(arg string) string {
+	return `comp_up(of, parent_id, location_id, n) as (
+			select c.id, c.parent_id, c.location_id, 1 from component c
+			where c.id in (select to_component_id from connection_proposal where state = 'pending')
+			union all
+			select u.of, c.parent_id, c.location_id, u.n + 1 from comp_up u join component c on c.id = u.parent_id
+			where u.location_id is null and u.n < 64
+		), sys_up(of, parent_id, location_id, n) as (
+			select m.upstream_component_id, s.parent_id, s.location_id, 1
+			from membership_relationship m join system s on s.id = m.downstream_system_id
+			where m.is_primary and m.upstream_component_id in (select of from comp_up group by of having count(location_id) = 0)
+			union all
+			select u.of, s.parent_id, s.location_id, u.n + 1 from sys_up u join system s on s.id = u.parent_id
+			where u.location_id is null and u.n < 64
+		), placed_within(id) as (
+			select of from comp_up where location_id = any(` + arg + `::uuid[])
+			union all
+			select of from sys_up where location_id = any(` + arg + `::uuid[])
+		)`
 }
 
 // describeProposedConnections makes each proposal an item, all of them in the

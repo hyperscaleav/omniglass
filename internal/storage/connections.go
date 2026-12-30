@@ -229,7 +229,7 @@ const connectionEdgesSQL = `insert into connection_edge
 	where c.id = $1::uuid and c.ended_at is null and p.provider <> 'none'`
 
 // inTheWaySQL is whether the connection c is live and a new one from from to
-// to, at the input port toPort (” for none named), that carries one of
+// to, at the input port toPort (empty when none is named), that carries one of
 // protocols cannot stand beside it. It is the one place that says so: the write
 // rule and what a proposal says it moves both read it.
 func inTheWaySQL(from, to, toPort, protocols string) string {

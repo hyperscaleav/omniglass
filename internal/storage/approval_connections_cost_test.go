@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
@@ -23,6 +24,8 @@ func proposingSwitch(t testing.TB, db *querycost.DB, items int) *storage.PG {
 	db.Exec(t, networkLinksSQL(`from component c, component u where u.name = 'sw' and c.name like 'n-%'`))
 	db.Exec(t, `insert into connection_proposal (from_component_id, from_port, to_component_id, kind, source, port_neighbors)
 		select sw.id, 'new-' || c.name, c.id, 'network-link', 'switch-tables', 1 from component c, component sw where sw.name = 'sw' and c.name like 'n-%'`)
+	db.Exec(t, `insert into location (name, location_type) select 'room', (select id from location_type limit 1)`)
+	db.Exec(t, `update component set location_id = (select id from location where name = 'room') where name like 'n-%'`)
 	db.Exec(t, `analyze`)
 	return gw
 }
@@ -36,17 +39,30 @@ func TestQueryCostOfListingProposedConnections(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		f    storage.ApprovalFilter
-		want func(items int) int
+		// scoped is whether the caller edits the components, but not the switch,
+		// by a grant on the location.
+		scoped bool
+		want   func(items int) int
 	}{
-		{"list the connections a switch proposes", storage.ApprovalFilter{Kind: storage.ApprovalProposedConnection, Upstream: "sw"}, func(items int) int { return min(items, storage.ApprovalsMost) }},
-		{"list the connections proposed for one component", storage.ApprovalFilter{Component: "n-1"}, func(int) int { return 1 }},
+		{"list the connections a switch proposes", storage.ApprovalFilter{Kind: storage.ApprovalProposedConnection, Upstream: "sw"}, false, func(items int) int { return min(items, storage.ApprovalsMost) }},
+		{"list the connections proposed for one component", storage.ApprovalFilter{Component: "n-1"}, false, func(int) int { return 1 }},
+		{"list the connections proposed at one location", storage.ApprovalFilter{Location: "room"}, false, func(items int) int { return min(items, storage.ApprovalsMost) }},
+		{"list the connections proposed to someone who edits one location", storage.ApprovalFilter{}, true, func(items int) int { return min(items, storage.ApprovalsMost) }},
 	} {
 		querycost.Check(t, querycost.Path{
 			Name: c.name,
 			Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 				gw := proposingSwitch(t, db, items)
+				sc := storagetest.EveryApprovalRight()
+				if c.scoped {
+					var room string
+					if err := db.Conn.QueryRow(context.Background(), `select id::text from location where name = 'room'`).Scan(&room); err != nil {
+						t.Fatal(err)
+					}
+					sc.ComponentUpdate = scope.Set{LocationIDs: []string{room}}
+				}
 				return func() error {
-					got, err := gw.ListApprovals(context.Background(), c.f, storagetest.EveryApprovalRight())
+					got, err := gw.ListApprovals(context.Background(), c.f, sc)
 					if err == nil && (len(got) != c.want(items) || len(got[0].Connection.Ends) != 1) {
 						err = fmt.Errorf("%d items listed, want %d, each a move", len(got), c.want(items))
 					}

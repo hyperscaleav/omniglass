@@ -51,7 +51,7 @@ Wait
 Type `id=$(omniglass approval list --kind proposed_connection --upstream "$s" | jq -r '.approvals[] | select(.choices[0].name | endswith("people-counter-1")) | .id')`
 Enter
 Wait
-Type `omniglass approval reject --ids "$id" | jq -c '.results[] | {outcome}'`
+Type `omniglass approval reject --ids "[\"$id\"]" | jq -c '.results[] | {outcome}'`
 Enter
 Wait
 
