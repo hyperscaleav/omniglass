@@ -245,16 +245,18 @@ Each is a count or a delay, 0 when healthy, and the loss ratios derive from them
 
 ## Settlement: the settlement is computed, the outcome is recorded
 
-A command's effect is a pure function of the intended value, the observation and the window:
+A command's effect is worked out from the value you asked for, the outpost's report that it ran, the
+readings taken after that, and the settle window:
 
 - **none**: nothing was told (fire-and-forget); the recorded status carries the outcome.
 - **settled**: the outpost reported running the command, and a reading taken after the run matches,
   as soon as both are in.
 - **pending**: within the window, not settled yet.
-- **failed**: past the window with neither.
+- **failed**: past the window, still not settled.
 
-The window bounds how long a command waits for its evidence, not when it may settle
-([ADR-0141](/developer/architecture/decisions/adr-0141/)).
+A command settles as soon as its proof is in, and does not wait for the window to close. Proof that
+comes after the window closed does not count
+([ADR-4335](/developer/architecture/decisions/adr-4335/)).
 **Where the evidence comes from is the driver's to declare**, per binding:
 
 - `settle: { from: response, extract: { regex: ... } }`: the reply carries the new value
@@ -268,8 +270,8 @@ The window bounds how long a command waits for its evidence, not when it may set
 asked for, so a match alone proves nothing. Two things must be true
 ([ADR-4335](/developer/architecture/decisions/adr-4335/)):
 
-- **The outpost reported that it ran the command.** With no report, the command times out when its
-  window closes, whatever the readings say. A run nobody could confirm ([below](#settlement-the-settlement-is-computed-the-outcome-is-recorded))
+- **The outpost reported that it ran the command.** With no report, no reading settles
+  it. When its window closes it times out, or fails if the value read is not the one asked for. A run nobody could confirm ([below](#settlement-the-settlement-is-computed-the-outcome-is-recorded))
   counts here too: a later reading decides it.
 - **The reading was taken after the run, and reached the server inside the settle window.** The
   outpost sends, with each reading, the ids of the commands it had run before the reading started. A

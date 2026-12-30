@@ -89,16 +89,59 @@ func (c openCommand) takenAfterRun(r commandReading, now time.Time) bool {
 	return c.listedBy == "" || c.listedBy != r.outpost
 }
 
-// confirmedBy reports whether the reading, arriving now, confirms the
-// command, its through value aside. Pure.
-func (c openCommand) confirmedBy(r commandReading, now time.Time) bool {
+// matchedBy reports whether the reading, arriving now, shows what the command
+// asked for, whether or not it was taken after the run. Its through value is
+// asked of the store (throughSeen). Pure.
+func (c openCommand) matchedBy(r commandReading, now time.Time) bool {
 	if !c.reads(r) || !sameValue(observedValue(r.value, c.dataType), c.intended) || !insideWindow(c.issued, c.window, now) {
 		return false
 	}
 	if c.gate.After != nil && (!r.table || now.Before(c.issued.Add(time.Duration(*c.gate.After)*time.Second))) {
 		return false
 	}
-	return c.takenAfterRun(r, now)
+	return true
+}
+
+// undone reports whether a later reading in the batch, of the series reading i
+// is of, shows another value. A command with a through value (a reboot) is not
+// done on it: the on of [on, off] was read before the outlet went off. Pure.
+func (c openCommand) undone(readings []commandReading, i int) bool {
+	return slices.ContainsFunc(readings[i+1:], func(r commandReading) bool {
+		return c.reads(r) && r.instance == readings[i].instance && r.source == readings[i].source &&
+			!sameValue(observedValue(r.value, c.dataType), c.intended)
+	})
+}
+
+// confirming is the first reading that confirms the command, and the first that
+// would but for the run not being reported yet; -1 for none. Pure.
+func (c openCommand) confirming(readings []commandReading, now time.Time) (confirmed, unreported int) {
+	confirmed, unreported = -1, -1
+	for i, r := range readings {
+		if !c.matchedBy(r, now) || (c.gate.through() && c.undone(readings, i)) {
+			continue
+		}
+		if c.takenAfterRun(r, now) {
+			return i, unreported
+		}
+		if c.ran == nil && unreported < 0 {
+			unreported = i
+		}
+	}
+	return confirmed, unreported
+}
+
+// ranUnlistedMeanwhile locks the command's row and reports whether an outpost
+// that sends no ids has reported running it since the batch read it. Such an
+// outpost's report settles the command on the value already stored, which it
+// could not see while this batch was landing. If the report comes second it
+// waits for the lock, and then sees the value.
+func ranUnlistedMeanwhile(ctx context.Context, q querier, id int64) (bool, error) {
+	var ran bool
+	err := q.QueryRow(ctx, `select executed_at is not null and run_listed_by is null from command where id = $1 and status = 'issued' for update`, id).Scan(&ran)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return false, fmt.Errorf("storage: lock command %d: %w", id, err)
+	}
+	return ran, nil
 }
 
 // observedValue reads an observed property's stored text as the typed value a
@@ -139,8 +182,20 @@ func (p *PG) confirmCommands(ctx context.Context, q txQuerier, readings []comman
 		return err
 	}
 	for _, c := range open {
-		i := slices.IndexFunc(readings, func(r commandReading) bool { return c.confirmedBy(r, now) })
-		if i < 0 || (c.confirmed && c.ran == nil) {
+		if c.confirmed && c.ran == nil {
+			continue
+		}
+		i, unreported := c.confirming(readings, now)
+		if i < 0 && unreported >= 0 {
+			ran, err := ranUnlistedMeanwhile(ctx, q, c.id)
+			if err != nil {
+				return err
+			}
+			if ran {
+				i = unreported
+			}
+		}
+		if i < 0 {
 			continue
 		}
 		r := readings[i]

@@ -8,7 +8,7 @@ refs: [4335, 4348, 4249, 4253, 141, 2891]
 
 - **Date:** 2026-12-30 | **Status:** Accepted | **Pages:** [commands](/concepts/telemetry/commands/)
 - **Decision:** nothing reads as done until the outpost reports that it ran the command; with no report
-  the command times out. A reading then settles it only when it was taken after the run and reaches
+  a matching value never settles it, and the command times out. A reading then settles it only when it was taken after the run and reaches
   the server inside the command's settle window. The outpost that ran the command shows the order: it
   sends, with each reading, the ids of the commands it had run before the reading started. An outpost
   that did not run it can also confirm it, and there the server decides: its reading counts when it
