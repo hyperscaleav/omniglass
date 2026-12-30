@@ -165,10 +165,12 @@ the last provider group takes you out of the group too, so it waits as well. Rem
 goes first. If one of your removals is then refused or gets no answer, both the old and the new stay
 for now, and the page says so.
 
-Swapping an `owner` grant and a provider group still takes away first, even in your own group, because
-the server will not have both at once. If the `owner` grant is the only thing that lets you edit the
-group, its removal goes through, the provider group is then refused, and nothing else in that **Save**
-is added. Give the group its new grant in a **Save** of its own first, or have someone else make the swap.
+The server will not have an `owner` grant and a provider group at once, so that pair still swaps with
+the removal first, even in your own group. Every other new grant goes in before it, so add a
+replacement such as `admin` in the same **Save** and you keep the right to finish. With no
+replacement, if the `owner` grant is the only thing that lets you edit the group, its removal goes
+through, the provider group is then refused, and nothing after it is sent. Have someone else make
+that swap.
 
 A scope targets the entity by its internal id, so a grant survives a rename of that entity. One rule
 the server always holds: the **last owner grant cannot be revoked**, so the platform can never be

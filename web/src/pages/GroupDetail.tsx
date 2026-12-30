@@ -209,20 +209,25 @@ export function GroupDetail(props: { id: string }) {
         const issuer = myRow && "source" in myRow && myRow.source === "idp" ? myRow.issuer : undefined;
         const leavesNone = maps.adds.length === 0 && !maps.kept.some((m) => m.issuer === issuer);
         await grantCommit(step, async (owner, removeGrants, addGrants) => {
-          // An owner grant and a provider group may not meet on the way, so a
-          // swap of the two takes away first, whoever saves it.
+          // An owner grant and a provider group may not meet on the way, so
+          // that pair swaps removal first, whoever saves it.
           const swap = (owner.removed && maps.adds.length > 0) || (owner.added && maps.removes.length > 0);
-          const grantsLast = !!myRow && !swap;
           await removeMembers(people.removes.filter((m) => m.id !== self));
+          // In their own group, every other new grant goes in before anything
+          // of theirs goes.
+          if (swap && myRow) await addGrants(false);
           // For a saver single sign-on brought in, a mapping removal waits for
           // the new mapping; one that would take them out waits for the grants.
-          const mappingsAt = !grantsLast || issuer === undefined ? "first" : leavesNone ? "last" : "added";
+          const mappingsAt = !myRow || swap || issuer === undefined ? "first" : leavesNone ? "last" : "added";
           if (mappingsAt === "first") await removeMappings();
-          if (!grantsLast) await removeGrants();
+          // The owner grant goes early only to make room for a provider group.
+          const ownerEarly = !!myRow && owner.removed && maps.adds.length > 0;
+          if (!myRow) await removeGrants();
+          else if (ownerEarly) await removeGrants(true);
           await addPeople();
-          await addGrants();
+          await addGrants(swap && myRow ? true : undefined);
           if (mappingsAt === "added") await removeMappings();
-          if (grantsLast) await removeGrants();
+          if (myRow) await removeGrants(ownerEarly ? false : undefined);
           if (mappingsAt === "last") await removeMappings();
           // Leaving the group takes their rights with it: last of all. Never
           // part of a swap, so this holds there too.
@@ -360,13 +365,13 @@ function GroupGrantEditor(props: { id: string; editing: boolean; canGrant: boole
     const isOwner = (g: GrantRef) => ((roles.data ?? []).find((r) => r.id === g.role)?.name ?? g.role) === "owner";
     await order(
       { added: diff.adds.some(isOwner), removed: diff.removes.some(isOwner) },
-      async () => {
-        for (const r of diff.removes) {
+      async (owners) => {
+        for (const r of diff.removes.filter((x) => owners === undefined || isOwner(x) === owners)) {
           await step(sent({ op: "remove", item: r }, revokeGroupGrant(props.id, r.id)), "the grant removals");
         }
       },
-      async () => {
-        for (const a of diff.adds) {
+      async (owners) => {
+        for (const a of diff.adds.filter((x) => owners === undefined || isOwner(x) === owners)) {
           await step(sent({ op: "add", item: a }, createGroupGrant(props.id, { role: a.role, scope_kind: a.scope_kind, scope_id: a.scope_kind === "all" ? undefined : a.scope_id, scope_op: a.scope_kind === "all" ? undefined : a.scope_op })), "the grants");
         }
       },

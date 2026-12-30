@@ -52,7 +52,10 @@ export type SentGrant = (change: Mark<GrantRef, ExistingGrant>, write: Promise<u
 // SaveOrder is how a parent whose Save writes more than grants places the grant
 // removals and additions among its own writes (#4385). `owner` says whether an
 // owner grant is among them, which the server will not let meet a provider group.
-export type SaveOrder = (owner: { added: boolean; removed: boolean }, removes: () => Promise<void>, adds: () => Promise<void>) => Promise<void>;
+// Each call sends all of its kind, or with `owners` only the owner grants (true)
+// or only the rest (false).
+export type SendGrants = (owners?: boolean) => Promise<void>;
+export type SaveOrder = (owner: { added: boolean; removed: boolean }, removes: SendGrants, adds: SendGrants) => Promise<void>;
 
 const removesFirst: SaveOrder = async (_owner, removes, adds) => {
   await removes();

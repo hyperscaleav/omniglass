@@ -29,7 +29,7 @@ const personName = (id: string) => people.find((p) => p.id === id)!.person.usern
 type Held = { members: string[]; mappings: string[]; grants: string[] };
 type Lists = keyof Held;
 // One write the server does not take: refused, or lost before it arrives.
-type Fault = { method: "POST" | "DELETE"; list: Lists; how: "refused" | "lost" };
+type Fault = { method: "POST" | "DELETE"; list: Lists; item?: string; how: "refused" | "lost" | "slow" };
 
 const OWNER_GUARD = "a group an identity provider maps into may not carry an owner grant";
 
@@ -39,16 +39,23 @@ const OWNER_GUARD = "a group an identity provider maps into may not carry an own
 function fake(start: Partial<Held>, saver?: "user" | "group", sso = false, as = saver ? U : undefined) {
   const held: Held = { members: [], mappings: [], grants: [], ...start };
   const writes: string[] = [];
-  const state: { fault?: Fault } = {};
+  const state: { fault?: Fault; release?: () => void } = {};
   const write = (method: "POST" | "DELETE", list: Lists, name: (req: Req) => string) => (req: Req) => {
     const item = name(req);
     const f = state.fault;
     const mayWrite = !saver || (held.grants.some((r) => r === "admin" || r === "owner") && (saver === "user" || held.members.includes("ann")));
     if (!mayWrite) return reply({ detail: "forbidden" }, 403);
-    if (f && f.method === method && f.list === list) {
+    if (f && f.method === method && f.list === list && (!f.item || f.item === item)) {
+      // A slow one is taken only when the test lets it go.
+      if (f.how === "slow") {
+        state.fault = undefined;
+        return new Promise((done) => (state.release = () => done(take())));
+      }
       if (f.how === "lost") throw new TypeError("network error");
       return reply({ detail: "Not allowed." }, 409);
     }
+    return take();
+    function take() {
     // The server's owner guard, both ways round (ADR-2361 point 4).
     if (method === "POST" && list === "mappings" && held.grants.includes("owner")) return reply({ detail: OWNER_GUARD }, 409);
     if (method === "POST" && list === "grants" && item === "owner" && held.mappings.length) return reply({ detail: OWNER_GUARD }, 409);
@@ -57,6 +64,7 @@ function fake(start: Partial<Held>, saver?: "user" | "group", sso = false, as = 
     held[list] = method === "POST" ? [...held[list], item] : held[list].filter((n) => n !== item);
     if (sso && method === "DELETE" && list === "mappings" && !held.mappings.length) held.members = held.members.filter((n) => n !== "ann");
     return reply(method === "POST" ? {} : null, method === "POST" ? 201 : 204);
+    }
   };
   const grantRows = () => held.grants.map((r) => ({ id: uuidFor(`grant-${r}`), role: r, scope_kind: "all" }));
   const grantOf = (id: string) => held.grants.find((r) => uuidFor(`grant-${r}`) === id)!;
@@ -444,6 +452,79 @@ describe("a Save that changes the saver's own access adds first (#4385)", () => 
       await save(g.server);
       expect(g.writes.at(-1)).toBe("DELETE members ann");
       expect(closed()).toBe(true);
+    });
+  }
+
+
+  // #4385: every new grant the server will hold beside the old ones goes in
+  // first. Only owner and a provider group swap removal first.
+  const orders = [
+    {
+      name: "owner for a provider group",
+      start: { members: ["ann"], grants: ["owner"] },
+      stage: () => { removeGrant("owner"); addGrant("admin"); addMapping("new"); },
+      order: ["POST grants admin", "DELETE grants owner", "POST mappings new"],
+      end: { members: ["ann"], mappings: ["new"], grants: ["admin"] },
+    },
+    {
+      name: "a provider group for owner",
+      start: { members: ["ann"], mappings: ["old"], grants: ["admin"] },
+      stage: () => { removeRow("old"); addGrant("owner"); addGrant("operator"); removeGrant("admin"); },
+      order: ["POST grants operator", "DELETE mappings old", "POST grants owner", "DELETE grants admin"],
+      end: { members: ["ann"], mappings: [], grants: ["operator", "owner"] },
+    },
+  ];
+  for (const swap of orders) {
+    const faultAt = (write: string, how: Fault["how"]): Fault => {
+      const [method, list, item] = write.split(" ");
+      return { method: method as Fault["method"], list: list as Lists, item, how };
+    };
+    it(`swaps ${swap.name} in this order in their own group`, async () => {
+      const f = fake(swap.start, "group");
+      await open("group", f.server);
+      swap.stage();
+      await save(f.server);
+      expect(f.writes).toEqual(swap.order);
+      expect({ closed: closed(), held: f.held }).toEqual({ closed: true, held: swap.end });
+    });
+    swap.order.forEach((write, i) => {
+      it(`sends nothing after a slow "${write}" until it answers (${swap.name})`, async () => {
+        const f = fake(swap.start, "group");
+        await open("group", f.server);
+        swap.stage();
+        f.state.fault = faultAt(write, "slow");
+        await save(f.server);
+        expect(f.writes).toEqual(swap.order.slice(0, i));
+        f.state.release!();
+        await f.server.settle();
+        expect(f.writes).toEqual(swap.order);
+        expect(f.held).toEqual(swap.end);
+      });
+      for (const how of ["refused", "lost"] as const) {
+        it(`stops at a ${how} "${write}", and a second Save finishes (${swap.name})`, async () => {
+          const f = fake(swap.start, "group");
+          await open("group", f.server);
+          swap.stage();
+          f.state.fault = faultAt(write, how);
+          await save(f.server);
+          expect(f.writes).toEqual(swap.order.slice(0, i));
+          expect(f.held.grants.filter((r) => r === "admin" || r === "owner")).not.toEqual([]);
+          f.state.fault = undefined;
+          await save(f.server);
+          expect({ closed: closed(), held: f.held }).toEqual({ closed: true, held: swap.end });
+        });
+      }
+    });
+    it(`keeps a right to finish at every step (${swap.name})`, async () => {
+      for (const write of swap.order) {
+        const f = fake(swap.start, "group");
+        await open("group", f.server);
+        swap.stage();
+        f.state.fault = faultAt(write, "refused");
+        await save(f.server);
+        expect(f.held.grants.filter((r) => r === "admin" || r === "owner"), write).not.toEqual([]);
+        cleanup();
+      }
     });
   }
 
