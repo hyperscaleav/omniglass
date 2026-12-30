@@ -550,7 +550,9 @@ The shared ping reports `icmp-reachable` and an averaged `icmp-rtt-avg`, and no 
 
 The outpost ships a `TelemetryBatch` (generated from `proto/og/v1/telemetry.proto`) on its own
 telemetry subject: a **task group** per task it ran (the task, its observed time, and its metric,
-property, event and log lanes), the outpost's own self-log lines, and its
+property, event and log lanes, and the ids of the commands the outpost had run before the reading
+started, which is how a reading [settles a command](/concepts/telemetry/commands/#settlement-the-settlement-is-computed-the-outcome-is-recorded)),
+the outpost's own self-log lines, and its
 [outpost-self block](/developer/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself).
 The outpost stamps no component identity: the server binds each group's owner from its task's endpoint
 and lands it under the outpost's confinement. Batches are held and sent again until a server acks them

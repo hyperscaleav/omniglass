@@ -48,8 +48,8 @@ visible to every reader; the write gates decide who may change it.
   something.** A **settleable** type must state one: the create form starts the field blank, and
   both the create and a blade's Save are refused while it is empty beside a target arm. **0** is
   a legitimate answer there, and the field says what it
-  does before you commit to it (the command is judged at the moment it is issued, settling only
-  if the target already reports what it was told, and failing if it does not); it is an answer
+  does before you commit to it (the command is over the moment it is issued: no outpost can report
+  running it in time, so it never settles on a reading); it is an answer
   you give rather than one the form gives for you.
   A **fire-and-forget** type has nothing for a window to judge, so leave the field blank: the type
   records a window of 0 and nothing ever consults it. Its outpost's execution report decides it
@@ -85,7 +85,7 @@ visible to every reader; the write gates decide who may change it.
 - The shipped `set-port-poe` turns the power a switch port gives off or on, or cycles it
   (`{"port": "ge2", "state": "on" | "off" | "cycle"}`, #4168). `port` says which port, and the state param says on, off or cycle. It
   settles on `poe-state[ge2]`, and maps `cycle` to `on` through `off` after 10 s, as `set-outlet` does for
-  `reboot`. A plain on or off settles only on a complete read of the port table after it was sent, so a
+  `reboot`. A plain on or off settles only on a complete read of the port table taken after it ran, so a
   port already in that state does not settle on the reading from before. It is not disruptive: it holds nothing yet (#3753).
 - A settleable command type can say where its **intended value** comes from (#2891, through the
   API): a **value param** (`value_param`) names the param that carries it, one its params schema
@@ -107,11 +107,10 @@ visible to every reader; the write gates decide who may change it.
   issues `set-outlet` instead.
 - A settleable command type can **wait for a confirmed reading** (#2891, through the API):
   `settle_after_seconds`, below the settle window, counts an observation only once a complete
-  table read confirms the instance at or after issue plus it and after the outpost reports running
-  the command, and is refused (422) on a target no
+  table read confirms the instance at or after issue plus it, and is refused (422) on a target no
   driver reads as a table (an snmp walk or a records poll with no record key), since only a table
   read confirms a value that has not changed. The shipped `set-outlet` sets it to 0, so a plain
-  `on` or `off` also waits for a read taken after it was sent. A **value map** (`value_map`, beside a value param)
+  `on` or `off` also waits for a complete table read. A **value map** (`value_map`, beside a value param)
   maps one of the param's values to the value it intends, one it must be seen passing through since
   issue, and its own delay; the shipped `set-outlet` maps `reboot` to `on` through `off` after 10 s,
   so a reboot never settles on the outlet's reading from before it, and one whose off the walk
@@ -167,9 +166,9 @@ beside it is refused (422) naming the param; any other type takes the issue's `i
 the component's own value.
 
 The issue response returns the computed **settlement** (`none` for fire-and-forget,
-else `pending`, `settled`, or `failed`): a matching observation taken after the intent settles
-the command as soon as it arrives, within the window a difference is still pending, and past it
-the latest observed value either matches the intended one or does not. A command on a named
+else `pending`, `settled`, or `failed`). A command settles once its outpost reports running it and a
+reading taken after the run matches. Until then it is pending, and once its window closes it has not
+taken effect. A command on a named
 instance is judged on that instance, whichever endpoint observes it, so one switched over one
 endpoint settles on the instance another endpoint reads. Only a live instance counts: a command
 on a table row a complete read no longer sees is issued, but the row's last reading settles
@@ -181,9 +180,9 @@ observation of its target, settling when any of them agrees
 ([which observation](/concepts/telemetry/commands/#settlement-the-settlement-is-computed-the-outcome-is-recorded)). The command row also
 records a terminal **status**, `issued` until it is stamped `settled`, `failed` (the run failed, the
 device reported a different value, or its reply said no), or `timed-out` (the window expired with
-nothing observed), with `settled_at` as the terminal moment. A run that failed (a refused
+no run reported, or no reading after it), with `settled_at` as the terminal moment. A run that failed (a refused
 connection, say) fails the command at once, even when the value already matches. A command whose
-answer was lost may have run, so what is observed still decides it, unless it settles from its reply
+answer was lost may have run, so a later reading still decides it, unless it settles from its reply
 or sets nothing. A fire-and-forget command has no
 value to observe, so its outpost's execution report decides it: `settled` when the outpost carried it
 out, `failed` when the execution failed (or its binding could not render), and `timed-out` when
@@ -191,7 +190,7 @@ no report arrives within its ten minute delivery window, the reason saying where
 the driver's declaration on its binding: the device's reply, or the next observation of the
 target ([commands](/concepts/telemetry/commands/)). The check runs at issue, when the execution report
 lands, when an observation of the target lands, and on a sweep every few seconds for commands
-past their window, so a zero-window command returns already terminal, a fire-and-forget command
+past their window, so a zero-window command that sets a value returns already failed or timed out, a fire-and-forget command
 returns `issued` and waits on its report, and no command stays `issued` past its window. A
 command that has reached a terminal status is never delivered to an outpost. An outpost carries the invocation to the device over the endpoint whose driver binds the
 type ([commands](/concepts/telemetry/commands/#actuation-the-wire-to-the-device)).
