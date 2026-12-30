@@ -1,0 +1,34 @@
+title: Lists that could not load say so
+description: Break a table on a throwaway lab, see the console name what it could not load, and load it with Retry.
+steps:
+  - goto: /explore
+    caption: Explore, with every list loaded.
+  - wait: { selector: '[data-testid=explore-counts]:has-text("systems")' }
+    caption: The count of systems sits above the tree.
+  - cli: { run: "node /w/web/e2e/stories/sql.mjs 'alter table standard rename to standard_off'", shows: ALTER TABLE }
+    caption: Break one table on this throwaway lab.
+  - reload: true
+    caption: Reload the page.
+  - wait: { text: Could not load systems and standards, timeout: 40000 }
+    caption: The page names what failed, and drops the counts it cannot know.
+    poster: true
+    hold: 1500
+  - cli: { run: "node /w/web/e2e/stories/sql.mjs 'alter table standard_off rename to standard'", shows: ALTER TABLE }
+    caption: Mend the table.
+  - click: { role: button, name: Retry }
+    caption: Press Retry.
+  - wait: { selector: '[data-testid=explore-counts]:has-text("20")', timeout: 40000 }
+    caption: The lists load and the counts come back.
+  - cli: { run: "node /w/web/e2e/stories/sql.mjs 'alter table action_rule rename to action_rule_off'", shows: ALTER TABLE }
+    caption: Now break the list inside a panel.
+  - goto: /notification-targets?open=platform-admins
+    caption: Open a notification target.
+  - wait: { text: Could not load action rules, timeout: 40000 }
+    caption: Used by now has a Retry beside its message.
+    hold: 1000
+  - cli: { run: "node /w/web/e2e/stories/sql.mjs 'alter table action_rule_off rename to action_rule'", shows: ALTER TABLE }
+    caption: Mend it.
+  - click: { role: button, name: Retry }
+    caption: Press Retry.
+  - wait: { text: Platform alarms to admins, timeout: 40000 }
+    caption: The panel fills in, and you never left it.
