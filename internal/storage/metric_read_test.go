@@ -237,3 +237,18 @@ func TestADayPastTheWindowCutoffReadsItsRawRows(t *testing.T) {
 		}
 	}
 }
+
+// TestABlockRigReadTwiceAcrossAnHourStartsAtTheSameBucket: the reads above
+// are compared bucket for bucket, and each takes its grid's first bucket from
+// the database's now, so the rig holds that clock still. A rig set five
+// seconds short of an hour reads, waits past it, and reads again.
+func TestABlockRigReadTwiceAcrossAnHourStartsAtTheSameBucket(t *testing.T) {
+	t.Parallel()
+	r := newBlockRigAt(t, time.Date(2026, 12, 30, 8, 59, 55, 0, time.UTC))
+	first := r.grid("", blockLaneDays*24*time.Hour, time.Hour, false)
+	time.Sleep(6 * time.Second)
+	second := r.grid("", blockLaneDays*24*time.Hour, time.Hour, true)
+	if err := sameBuckets(first.Buckets, second.Buckets); err != nil {
+		t.Errorf("a read after the hour differs from the one before it: %v", err)
+	}
+}
