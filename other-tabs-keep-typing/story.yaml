@@ -1,0 +1,12 @@
+# Recorded by a two-tab script, not by the walkthrough recorder, which drives
+# one tab. Two real tabs of one browser, side by side, on an empty lab.
+# web/e2e/other-tabs.spec.ts holds the same behaviour as a test.
+id: other-tabs-keep-typing
+title: Your other tabs keep your typing
+description: A sign-in that fails leaves them alone. Act as says what it took.
+steps:
+  - goto: "Two tabs, both on the sign-in page."
+  - type: "You sign in on Tab A and start a new vendor. Do not save it."
+  - click: "Tab B tries to sign in, but gets no answer. Tab A keeps your typing and carries on."
+  - click: "Now, on Tab B, you choose Act as for another user."
+  - assert: "Tab A loads again as that user, and says what you typed was not saved."
