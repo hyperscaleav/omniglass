@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/bus"
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/nats-io/nats.go"
@@ -76,7 +77,7 @@ func TestALateStoredBatchBehindAFoldIsHeldByItsHeartbeat(t *testing.T) {
 		old.Shutdown()
 		t.Fatalf("create the legacy stream: %v", err)
 	}
-	nc, err := nats.Connect(old.ClientURL(), nats.Token(old.InternalToken()))
+	nc, err := nats.Connect(old.ClientURL(), busca.Trust(old.CACert()), nats.Token(old.InternalToken()))
 	if err != nil {
 		old.Shutdown()
 		t.Fatalf("connect: %v", err)

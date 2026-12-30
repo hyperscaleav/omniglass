@@ -91,7 +91,7 @@ func startCountedCluster(t *testing.T, n int, beforeNode func(r ledgerRig, attem
 			routes = append(routes, fmt.Sprintf("127.0.0.1:%d", p))
 		}
 		cc = &countedCluster{srvs: make([]*bus.Server, n), counts: make([]*jobCounts, n), alive: make([]bool, n)}
-		errs := make([]error, n)
+		errs, ca := make([]error, n), newBusCA(t)
 		var wg sync.WaitGroup
 		for i := range n {
 			cc.counts[i] = &jobCounts{}
@@ -101,7 +101,7 @@ func startCountedCluster(t *testing.T, n int, beforeNode func(r ledgerRig, attem
 				if beforeNode != nil {
 					beforeNode(r, attempt, i, ports)
 				}
-				cc.srvs[i], errs[i] = bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: t.TempDir(),
+				cc.srvs[i], errs[i] = bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: t.TempDir(), CA: ca,
 					NodeName: fmt.Sprintf("node-%d", i),
 					Cluster:  bus.ClusterConfig{Name: "og-test", Host: "127.0.0.1", Port: ports[i], Routes: routes, Secret: clusterSecret},
 					ClockJobs: func(*bus.Server) []clock.Job {

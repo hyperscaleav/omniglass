@@ -983,6 +983,10 @@ config: {
     conversation_id: uuid {constraint: primary_key}
     seq: integer {constraint: primary_key}
   }
+  bus_ca: {
+    shape: sql_table
+    singleton: boolean {constraint: primary_key}
+  }
   credential: {
     shape: sql_table
     id: uuid {constraint: primary_key}

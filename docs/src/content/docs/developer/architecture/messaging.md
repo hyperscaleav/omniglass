@@ -180,6 +180,14 @@ cluster's own gossip, so an outpost connected through a member that dies reconne
 its spool's batches land once each, the one in flight sent again to a member that is up. Behind one load-balanced address, set
 `OMNIGLASS_BUS_CLIENT_ADVERTISE=none` so the members gossip no client address.
 
+### Every client connection is TLS
+
+The bus takes no plaintext client, and TLS starts before the first NATS message
+([ADR-1250](/developer/architecture/decisions/adr-1250/)). All members sign their certificates with the one
+certificate authority kept in Postgres, so an outpost that reconnects through another member trusts it too.
+The server's own clients connect the same way. The routes between members are not encrypted yet
+([#3293](https://github.com/hyperscaleav/omniglass/issues/3293)).
+
 ### Delivery: a batch lands once
 
 Exactly-once outcomes come from three parts together

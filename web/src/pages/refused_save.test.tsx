@@ -510,7 +510,8 @@ describe.each(["groups", "users"] as const)("a role name two roles share, on the
       // The stored one is on the page to take away.
       fireEvent.click(screen.getByRole("button", { name: "Remove operator @ all" }));
       await save(server);
-      expect(writes(server).map((c) => c.method)).toEqual(then === "taken back" ? ["DELETE"] : ["POST", "DELETE"]);
+      // What is taken away goes before what is added (#4385).
+      expect(writes(server).map((c) => c.method)).toEqual(then === "taken back" ? ["DELETE"] : ["DELETE", "POST"]);
       expect(document.body.textContent).not.toContain(taken);
     });
   }

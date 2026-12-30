@@ -2844,20 +2844,21 @@ export type ClaimOutpostInputBody = {
      */
   name: string;
   /**
-     * The one-time enrollment token from outpost create, exchanged here for the outpost's NATS credential
-     * @minLength 1
+     * The SHA-256, in hex, of the enrollment token's secret (the part before the dot). The secret itself is never sent here, since this call may not be encrypted
+     * @minLength 64
+     * @maxLength 64
      */
-  token: string;
+  token_hash: string;
 };
 
 export type ClaimOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /** The certificate, in PEM, of the certificate authority the outpost checks the bus by. The outpost trusts it only if it matches the fingerprint in its enrollment token */
+  ca_certificate: string;
   /** The NATS URL the outpost dials */
   nats_url: string;
-  /** The outpost's NATS password (its enrollment token) */
-  password: string;
-  /** The outpost's NATS username (its outpost name) */
+  /** The outpost's NATS username (its outpost name). Its password is the secret in its enrollment token, which this reply never repeats */
   username: string;
 };
 
@@ -6881,7 +6882,7 @@ export type EnrollOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   name: string;
-  /** The enrollment token, shown once. Hand it to the outpost deployment; the outpost presents it to claim its NATS credential. */
+  /** The enrollment token, shown once. Start the outpost with it. It holds the outpost's secret and the fingerprint of the certificate authority the outpost is to trust. */
   token: string;
 };
 
@@ -28974,7 +28975,7 @@ export const getClaimOutpostUrl = () => {
 }
 
 /**
- * The outpost-facing exchange: an outpost presents its enrollment token and receives its NATS credential (url, username, password). Public (the token is the authentication); an invalid token is a 401.
+ * The outpost-facing exchange: an outpost presents the hash of its enrollment token's secret and receives the bus's address and the certificate authority to check it by. Neither side sends a secret. Public (the hash is the authentication); one that matches no outpost is a 401.
  * @summary Claim an outpost identity in exchange for its NATS credential
  */
 export const claimOutpost = async (claimOutpostInputBody: NonReadonly<ClaimOutpostInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<claimOutpostResponse> => {

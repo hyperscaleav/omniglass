@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/clock"
 	"github.com/hyperscaleav/omniglass/internal/collection"
@@ -44,6 +45,10 @@ type Config struct {
 	Host     string
 	Port     int
 	StoreDir string
+	// CA signs the bus's certificate (#1250). Every server of one install is
+	// given the same one. Nil makes one for this Server alone: there is no
+	// bus without TLS.
+	CA *busca.CA
 	// Release is the release this server runs. An outpost on another gets no
 	// worklist, commands or runs (#3403). Empty checks nothing.
 	Release string
@@ -101,6 +106,7 @@ type Server struct {
 	subs          []*nats.Subscription
 	push          *delivery.Publisher // the push lane's ledger, one boot per server process (#1696)
 	streamEpoch   string              // OG_TELEMETRY's creation time, keying a batch with no id (batchID)
+	ca            *busca.CA           // signs this member's certificate (#1250)
 	internalToken string
 	// serverSecret is the password the server's own collection engine logs in
 	// with (#3513), made at boot and held only here: nothing stores it and
@@ -160,6 +166,13 @@ type Server struct {
 // earlier release's stream, #3302) with the per-outpost auth callback, then opens the server's own internal client and subscribes the
 // worklist and heartbeat handlers. It returns ready to serve outposts.
 func New(cfg Config, store Store) (*Server, error) {
+	if cfg.CA == nil {
+		ca, err := busca.New(time.Now())
+		if err != nil {
+			return nil, fmt.Errorf("bus: %w", err)
+		}
+		cfg.CA = ca
+	}
 	tok := make([]byte, 32)
 	if _, err := rand.Read(tok); err != nil {
 		return nil, fmt.Errorf("bus: internal token: %w", err)
@@ -168,7 +181,7 @@ func New(cfg Config, store Store) (*Server, error) {
 	if _, err := rand.Read(sec); err != nil {
 		return nil, fmt.Errorf("bus: server collection secret: %w", err)
 	}
-	s := &Server{release: cfg.Release, store: store, internalToken: hex.EncodeToString(tok), serverSecret: hex.EncodeToString(sec), sims: simhub.New(), orphans: newOrphanTally(orphanWindow),
+	s := &Server{ca: cfg.CA, release: cfg.Release, store: store, internalToken: hex.EncodeToString(tok), serverSecret: hex.EncodeToString(sec), sims: simhub.New(), orphans: newOrphanTally(orphanWindow),
 		worklistWorkers: worklistWorkers(cfg.WorklistWorkers, cfg.DBPoolSize), metrics: pipelineMetrics{cfg.Metrics},
 		platformComponentID: cfg.PlatformComponentID, extraJobs: cfg.ClockJobs, sweepClock: newSweepClock(time.Now()), push: delivery.NewPublisher(collection.NewBatchID(), time.Now, pushTurnWait)}
 	s.evals, s.polls = platformmetric.NewEvalLedger(platformmetric.DefaultCostTop), platformmetric.NewCosts(platformmetric.DefaultCostTop)
@@ -219,15 +232,22 @@ func New(cfg Config, store Store) (*Server, error) {
 		s.ownStoreDir = d
 	}
 	opts := &server.Options{
-		ServerName:                 cfg.NodeName,
-		ClientAdvertise:            clientAdvertise(cfg.ClientAdvertise),
-		Host:                       cfg.Host,
-		MaxPayload:                 maxPayload,
-		Port:                       port,
-		JetStream:                  s.jetStream,
-		StoreDir:                   storeDir,
-		NoLog:                      true,
-		NoSigs:                     true,
+		ServerName:      cfg.NodeName,
+		ClientAdvertise: clientAdvertise(cfg.ClientAdvertise),
+		Host:            cfg.Host,
+		MaxPayload:      maxPayload,
+		Port:            port,
+		JetStream:       s.jetStream,
+		StoreDir:        storeDir,
+		NoLog:           true,
+		NoSigs:          true,
+		// TLS comes before any NATS message, so not even the server's
+		// greeting is sent in the clear, and a client that speaks plaintext
+		// gets no answer (#1250).
+		TLS:                        true,
+		TLSConfig:                  cfg.CA.ServerTLS(time.Now),
+		TLSHandshakeFirst:          true,
+		TLSTimeout:                 tlsTimeout.Seconds(),
 		CustomClientAuthentication: &outpostAuth{store: store, internalToken: s.internalToken, serverSecret: s.serverSecret},
 	}
 	if cfg.Cluster.Clustered() {
@@ -288,9 +308,13 @@ var callbackDeadline = 10 * time.Second
 // on a database error (#3325).
 var authDeadline = 5 * time.Second
 
+// tlsTimeout is how long a connecting client has to finish the TLS handshake:
+// room for a slow link, and for a fleet that reconnects at once.
+const tlsTimeout = 10 * time.Second
+
 // subscribe opens the internal client and wires the two server-side handlers.
 func (s *Server) subscribe() error {
-	nc, err := nats.Connect(s.ns.ClientURL(), nats.Token(s.internalToken), nats.Name("omniglass-server"))
+	nc, err := nats.Connect(s.LocalURL(), busca.Trust(s.CACert()), nats.Token(s.internalToken), nats.Name("omniglass-server"))
 	if err != nil {
 		return fmt.Errorf("bus: internal client connect: %w", err)
 	}
@@ -470,7 +494,10 @@ func (s *Server) buildWorklistReply(ctx context.Context, outpost string) (collec
 	return reply, nil
 }
 
-// ClientURL is the URL an outpost dials (nats://host:port).
+// CACert is the certificate of the CA a client of this bus is to trust, in PEM.
+func (s *Server) CACert() []byte { return s.ca.CertPEM() }
+
+// ClientURL is the URL an outpost dials (tls://host:port).
 func (s *Server) ClientURL() string { return s.ns.ClientURL() }
 
 // Addr is the address the bus bound: the port the kernel handed it when it
@@ -490,7 +517,7 @@ func (s *Server) ServerCollectionLogin() (name, password string) {
 // default the outpost-claim exchange advertises when no URL is configured.
 func (s *Server) LocalURL() string { return localURL(s.Addr()) }
 
-// localURL is the nats:// URL of a bound address, a wildcard host (0.0.0.0,
+// localURL is the tls:// URL of a bound address, a wildcard host (0.0.0.0,
 // ::, or none) read as loopback, since nothing dials a wildcard.
 func localURL(a net.Addr) string {
 	tcp, ok := a.(*net.TCPAddr)
@@ -501,7 +528,7 @@ func localURL(a net.Addr) string {
 	if ip == nil || ip.IsUnspecified() {
 		ip = net.IPv4(127, 0, 0, 1)
 	}
-	return (&url.URL{Scheme: "nats", Host: net.JoinHostPort(ip.String(), strconv.Itoa(tcp.Port))}).String()
+	return (&url.URL{Scheme: "tls", Host: net.JoinHostPort(ip.String(), strconv.Itoa(tcp.Port))}).String()
 }
 
 // Shutdown drains the internal client and stops the server, then removes an

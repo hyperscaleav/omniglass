@@ -31,6 +31,7 @@ func newRoot(version, imageDigest string) *cobra.Command {
 		newBootstrapCmd(),
 		newTokenCmd(),
 		newSetPasswordCmd(),
+		newResetBusCACmd(),
 		newSeedDevCmd(),
 		newSimCmd(),
 		newLabCmd(version, imageDigest),

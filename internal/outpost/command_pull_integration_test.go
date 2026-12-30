@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/bus"
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
@@ -22,7 +23,7 @@ func TestCommandPullAgainstAStoppedBusLandsTheFailureCount(t *testing.T) {
 	t.Parallel()
 	f := newSpoolFixture(t)
 	closed := make(chan struct{})
-	down, err := nats.Connect(f.srv.ClientURL(), nats.UserInfo("edge-1", "token-1"),
+	down, err := nats.Connect(f.srv.ClientURL(), busca.Trust(f.srv.CACert()), nats.UserInfo("edge-1", "token-1"),
 		nats.CustomInboxPrefix(collection.InboxPrefix("edge-1")), nats.MaxReconnects(0),
 		nats.ClosedHandler(func(*nats.Conn) { close(closed) }))
 	if err != nil {
@@ -49,7 +50,7 @@ func TestCommandPullAgainstAStoppedBusLandsTheFailureCount(t *testing.T) {
 		t.Fatalf("restart the bus: %v", err)
 	}
 	t.Cleanup(back.Shutdown)
-	nc, err := nats.Connect(back.ClientURL(), nats.UserInfo("edge-1", "token-1"), nats.CustomInboxPrefix(collection.InboxPrefix("edge-1")))
+	nc, err := nats.Connect(back.ClientURL(), busca.Trust(back.CACert()), nats.UserInfo("edge-1", "token-1"), nats.CustomInboxPrefix(collection.InboxPrefix("edge-1")))
 	if err != nil {
 		t.Fatalf("reconnect as the outpost: %v", err)
 	}

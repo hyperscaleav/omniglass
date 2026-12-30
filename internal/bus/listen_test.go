@@ -24,7 +24,7 @@ func TestPortZeroBindsAnEphemeralPort(t *testing.T) {
 	if bound.Port == 0 || bound.Port == 4222 {
 		t.Fatalf("asked for port 0, bound %s; want a port the kernel handed out", bound)
 	}
-	want := "nats://127.0.0.1:" + strconv.Itoa(bound.Port)
+	want := "tls://127.0.0.1:" + strconv.Itoa(bound.Port)
 	if got := srv.LocalURL(); got != want {
 		t.Fatalf("LocalURL() = %q, want %q", got, want)
 	}
@@ -42,12 +42,12 @@ func TestLocalURLReadsAWildcardHostAsLoopback(t *testing.T) {
 		addr net.Addr
 		want string
 	}{
-		{&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 4222}, "nats://127.0.0.1:4222"},
-		{&net.TCPAddr{IP: net.IPv4zero, Port: 4222}, "nats://127.0.0.1:4222"},
-		{&net.TCPAddr{IP: net.IPv6unspecified, Port: 4300}, "nats://127.0.0.1:4300"},
-		{&net.TCPAddr{Port: 4300}, "nats://127.0.0.1:4300"},
-		{&net.TCPAddr{IP: net.ParseIP("10.1.2.3"), Port: 4222}, "nats://10.1.2.3:4222"},
-		{&net.TCPAddr{IP: net.IPv6loopback, Port: 4222}, "nats://[::1]:4222"},
+		{&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 4222}, "tls://127.0.0.1:4222"},
+		{&net.TCPAddr{IP: net.IPv4zero, Port: 4222}, "tls://127.0.0.1:4222"},
+		{&net.TCPAddr{IP: net.IPv6unspecified, Port: 4300}, "tls://127.0.0.1:4300"},
+		{&net.TCPAddr{Port: 4300}, "tls://127.0.0.1:4300"},
+		{&net.TCPAddr{IP: net.ParseIP("10.1.2.3"), Port: 4222}, "tls://10.1.2.3:4222"},
+		{&net.TCPAddr{IP: net.IPv6loopback, Port: 4222}, "tls://[::1]:4222"},
 	} {
 		if got := localURL(tc.addr); got != tc.want {
 			t.Errorf("localURL(%v) = %q, want %q", tc.addr, got, tc.want)
