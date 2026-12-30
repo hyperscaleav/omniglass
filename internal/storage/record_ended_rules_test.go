@@ -492,7 +492,8 @@ func TestAnOldEndedLinkEndsNoLaterAlarm(t *testing.T) {
 }
 
 // An install that ended a link before this fix has the alarm still open, and the
-// upgrade ends it.
+// upgrade ends it. So it does while another record of the service is still linked
+// that never said anything of the value.
 func TestTheUpgradeEndsWhatAnOldEndedLinkHeldUp(t *testing.T) {
 	t.Parallel()
 	raw, err := db.FS.ReadFile("migrations/" + endedLinksFile)
@@ -502,27 +503,61 @@ func TestTheUpgradeEndsWhatAnOldEndedLinkHeldUp(t *testing.T) {
 	up, _, _ := strings.Cut(string(raw), "-- migrate:down")
 	for _, c := range endedCases {
 		for _, system := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/system=%v", c.name, system), func(t *testing.T) {
-				t.Parallel()
-				r := newEndedRig(t)
-				if system {
-					r.systemAlarm("room", c.system)
-				} else {
-					r.calcAlarm(c)
-				}
-				r.link(system, troubled("a"))
-				r.wantAlarm("linked", true)
-				// The old server ended a link and wrote down no loss.
-				_, err := r.conn.Exec(r.ctx, `update manages_relationship set ended_at = now()`)
-				r.must(err)
-				_, err = r.conn.Exec(r.ctx, up)
-				r.must(err)
-				r.must(r.gw.SettleRecordValues(r.ctx))
-				r.settled()
-				r.wantEnded("upgraded")
-			})
+			for _, quiet := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/system=%v/quiet record still linked=%v", c.name, system, quiet), func(t *testing.T) {
+					t.Parallel()
+					r := newEndedRig(t)
+					if system {
+						r.systemAlarm("room", c.system)
+					} else {
+						r.calcAlarm(c)
+					}
+					r.link(system, troubled("a"))
+					switch {
+					case quiet && system:
+						r.onRoom("quiet")
+					case quiet:
+						r.hand("quiet", "codec-1")
+					}
+					r.settled()
+					r.wantAlarm("linked", true)
+					// The old server ended a link and wrote down no loss.
+					_, err := r.conn.Exec(r.ctx, `update manages_relationship set ended_at = now() where value = 'a'`)
+					r.must(err)
+					_, err = r.conn.Exec(r.ctx, up)
+					r.must(err)
+					r.must(r.gw.SettleRecordValues(r.ctx))
+					r.settled()
+					r.wantEnded("upgraded")
+				})
+			}
 		}
 	}
+}
+
+// Another record of the service that is still linked says the same, so the upgrade
+// leaves the alarm open.
+func TestTheUpgradeKeepsAnAlarmAnotherRecordHoldsUp(t *testing.T) {
+	t.Parallel()
+	raw, err := db.FS.ReadFile("migrations/" + endedLinksFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, _, _ := strings.Cut(string(raw), "-- migrate:down")
+	eachEnded(t, func(t *testing.T, r *endedRig, system bool) {
+		r.link(system, troubled("b"), troubled("a"))
+		r.wantAlarm("linked", true)
+		_, err := r.conn.Exec(r.ctx, `update manages_relationship set ended_at = now() where value = 'a'`)
+		r.must(err)
+		_, err = r.conn.Exec(r.ctx, up)
+		r.must(err)
+		r.must(r.gw.SettleRecordValues(r.ctx))
+		r.settled()
+		r.wantAlarm("b still says so", true)
+		if n := r.count(`select count(*) from value_lost`); n != 0 {
+			t.Errorf("%d values are taken for lost, want none", n)
+		}
+	})
 }
 
 // The wrong record's link is ended and the right one linked before any rule has
