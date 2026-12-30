@@ -589,7 +589,7 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
           // the page may not have read yet. A read that fails shows no preview.
           const id = p.rule?.id;
           const now = id ? (await listSystemEventRules()).find((r) => r.id === id) : undefined;
-          if (id && !now) throw new Error("This rule was deleted.");
+          if (id && !now) throw { detail: "This rule was deleted." };
           return fromSystemEventPreview(
             await previewSystemEventRule(now, asSystemPoint(at), { fire: draft().fire, clear: draft().clear }, form.base),
             { atPoint: !!at },

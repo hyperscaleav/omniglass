@@ -426,14 +426,14 @@ describe("a system event rule's edit drawer while the rules are read again (#423
   // A save sends both criteria together, so a preview asks about them as that
   // save would leave them, with no read in between.
   const banded = (over: Partial<SystemEventRule> = {}) => rule({ fire_criteria: { expr: "was == 1" }, clear_criteria: { expr: "was == 2" }, ...over });
-  async function previewAfter(box: string, typed: string, theirs: Partial<SystemEventRule> | "refused") {
+  async function previewAfter(box: string, typed: string, theirs: Partial<SystemEventRule> | "refused" | "deleted") {
     await mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture", [banded(), ...rules.slice(1)]);
     fireEvent.click(within(await blade()).getByText("Edit"));
     await waitFor(() => screen.getByText("Save rule"));
     const form = screen.getByText("Save rule").closest("form") ?? (screen.getByDisplayValue(box).closest("form") as HTMLFormElement);
     fireEvent.input(screen.getByDisplayValue(box), { target: { value: typed } });
     if (theirs === "refused") current.set("/system-event-rules", () => reply({ title: "Unavailable", status: 503, detail: "the rules are away" }, 503));
-    else current.set("/system-event-rules", { system_event_rules: [banded(theirs), ...rules.slice(1)] });
+    else current.set("/system-event-rules", { system_event_rules: theirs === "deleted" ? rules.slice(1) : [banded(theirs), ...rules.slice(1)] });
     calls = [];
     const section = within(form as HTMLElement).getByRole("region", { name: "Preview" });
     fireEvent.click(within(section).getByRole("button", { name: "Preview" }));
@@ -461,6 +461,12 @@ describe("a system event rule's edit drawer while the rules are read again (#423
     const { sent, section } = await previewAfter("was == 1", "mine == 1", "refused");
     expect(sent).toEqual([]);
     expect(within(section).getByRole("alert").textContent).toContain("the rules are away");
+  });
+
+  it("says the rule was deleted when a preview finds it gone", async () => {
+    const { sent, section } = await previewAfter("was == 1", "mine == 1", "deleted");
+    expect(sent).toEqual([]);
+    expect(within(section).getByRole("alert").textContent).toBe("This rule was deleted.");
   });
 
   it("sends no PATCH for a rename alone", async () => {

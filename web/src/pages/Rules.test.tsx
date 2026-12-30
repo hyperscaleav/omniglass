@@ -1491,7 +1491,7 @@ describe("an event rule's edit drawer while the rules are read again (#4239)", (
   // A save sends what the rule reads and both criteria together, so a preview
   // asks about them as that save would leave them, with no read in between.
   const bands: EventRule = { ...banded, clear_criteria: { expr: "value < 60.0" } };
-  async function previewAfter(type: () => void, theirs: Partial<EventRule> | "refused") {
+  async function previewAfter(type: () => void, theirs: Partial<EventRule> | "refused" | "deleted") {
     const reqs = exprRoutes();
     const { server } = await mount(admin, [reach, bands, stale]);
     fireEvent.click(screen.getByText("Too hot"));
@@ -1499,13 +1499,13 @@ describe("an event rule's edit drawer while the rules are read again (#4239)", (
     await waitFor(() => screen.getByText("Save rule"));
     type();
     if (theirs === "refused") server.set("/event-rules", () => reply({ title: "Unavailable", status: 503, detail: "the rules are away" }, 503));
-    else server.set("/event-rules", { event_rules: [reach, { ...bands, ...theirs }, stale] });
+    else server.set("/event-rules", { event_rules: theirs === "deleted" ? [reach, stale] : [reach, { ...bands, ...theirs }, stale] });
     const form = screen.getByText("Save rule").closest("form") ?? (screen.getByLabelText("Fire value").closest("form") as HTMLFormElement);
     const section = within(form as HTMLElement).getByRole("region", { name: "Preview" });
     fireEvent.click(within(section).getByRole("button", { name: "Preview" }));
     await current.settle();
     const sent = reqs.filter((r) => r.url.endsWith(":preview")).map((r) => r.body as Record<string, unknown>);
-    return { sent, section };
+    return { sent, section, server };
   }
   const typeFire = () => fireEvent.input(screen.getByDisplayValue("90"), { target: { value: "70" } });
   const typeClear = () => fireEvent.input(screen.getByLabelText("Clear value"), { target: { value: "55" } });
@@ -1535,6 +1535,21 @@ describe("an event rule's edit drawer while the rules are read again (#4239)", (
     const { sent, section } = await previewAfter(typeFire, "refused");
     expect(sent).toEqual([]);
     expect(within(section).getByRole("alert").textContent).toContain("the rules are away");
+  });
+
+  it("says the rule was deleted when a preview finds it gone", async () => {
+    const { sent, section } = await previewAfter(typeFire, "deleted");
+    expect(sent).toEqual([]);
+    expect(within(section).getByRole("alert").textContent).toBe("This rule was deleted.");
+  });
+
+  it("keeps a preview's answer while the rules are read again", async () => {
+    const { server, section } = await previewAfter(typeFire, {});
+    await within(section).findByTestId("preview-result");
+    server.set("/event-rules", { event_rules: [reach, { ...bands, firing: 3 }, stale] });
+    await revalidated(EVENT_RULES_KEY);
+    await server.settle();
+    expect(within(section).queryByTestId("preview-result")).toBeTruthy();
   });
 
   it("says the rule was deleted when someone else deletes it while it is edited", async () => {

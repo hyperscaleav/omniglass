@@ -616,8 +616,7 @@ export function toBuilder(d: RuleDraft, side: Side): RuleDraft {
 // previewBody is the draft as a candidate rule for POST /event-rules:preview,
 // the request every rule kind's preview takes (#3329): the saved rule it
 // edits (evaluated where it is bound when no point is picked), the point, and
-// what it reads and its criteria, so that the answer is about the rule a save
-// would leave. `saved` is the rule as the server has it now, and `base` what the
+// what it reads and its criteria. `saved` is the rule as the server has it now, and `base` what the
 // form is compared with when it saves.
 //
 // A side the person changed is sent. A side they left alone is not, so each
@@ -626,6 +625,10 @@ export function toBuilder(d: RuleDraft, side: Side): RuleDraft {
 // criteria together, so another person's unread change to the other side is
 // replaced, and the preview says so by sending it too. A clear set back to the
 // opposite rides as clear_negates, as the save sends it.
+//
+// The answer can differ from a save for an owner who overrides a side: the
+// server puts a sent side in place of every override, and a save leaves
+// overrides in force.
 export function previewBody(d: RuleDraft, dataType?: string, saved?: EventRule, base?: RuleDraft): PreviewEventRule {
   const fire = fireOut(d, dataType);
   const clear = d.clearMode === "custom" ? clearOut(d, dataType) : undefined;
