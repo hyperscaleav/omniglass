@@ -347,6 +347,10 @@ export function splitInstance(expr: string): { instance: string; inner: string }
   }
 }
 
+// namesInstance is whether an expression reads instance, outside its quoted
+// text: a criterion that does so says for itself which instances it is about.
+const namesInstance = (expr: string): boolean => /\binstance\b/.test(expr.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, ""));
+
 // balanced is whether an expression's parentheses close as they open outside
 // its string literals, so `(a) || (b)` is not read as one wrapped `a) || (b`.
 function balanced(expr: string): boolean {
@@ -377,7 +381,7 @@ export function draftFromRule(r: EventRule): RuleDraft {
   const instance = fireSplit?.instance ?? "";
   const fireInner = fireSplit ? fireSplit.inner : r.fire_criteria.expr;
   const clearSplit = r.clear_criteria && !clearBroken ? splitInstance(r.clear_criteria.expr) : null;
-  const clearWhole = !!r.clear_criteria && (clearSplit?.instance ?? "") !== instance;
+  const clearWhole = !!r.clear_criteria && ((clearSplit?.instance ?? "") !== instance || (!clearSplit && namesInstance(r.clear_criteria.expr)));
   const clearInner = clearSplit && !clearWhole ? clearSplit.inner : r.clear_criteria?.expr ?? "";
   const fire = fireBroken ? null : boxes(fireInner, r.sample_lane);
   const clear = r.clear_criteria && !clearBroken && !clearWhole ? boxes(clearInner, r.sample_lane) : null;
@@ -709,11 +713,12 @@ export function instancesApart(
   d: Pick<RuleDraft, "instance" | "fireExpr" | "clearMode" | "clearExpr" | "clearWhole" | "clearStored" | "clearOp" | "clearValue" | "lane">,
   noun = "instance",
 ): { fire: string | null; clear: string | null } | null {
-  const text = d.clearMode === "custom" ? wholeClear(d) : null;
-  if (text === null) return null;
-  const named = (expr: string) => splitInstance(expr)?.instance ?? (/\binstance\b/.test(expr) ? null : "");
+  if (d.clearMode !== "custom") return null;
+  const named = (expr: string) => splitInstance(expr)?.instance ?? (namesInstance(expr) ? null : "");
   const fire = d.instance || named(d.fireExpr ?? "");
-  const clear = named(text);
+  // A clear with no text of its own is wrapped in the rule's instance.
+  const whole = wholeClear(d);
+  const clear = whole !== null ? named(whole) : namesInstance(d.clearExpr ?? "") ? null : fire === null ? "" : d.instance;
   if (fire === clear) return null;
   const words = (instance: string | null) => (instance === null ? null : instance ? `About ${noun} ${instance}` : `About every ${noun}`);
   return { fire: words(fire), clear: words(clear) };

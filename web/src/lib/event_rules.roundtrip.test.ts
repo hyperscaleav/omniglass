@@ -117,6 +117,18 @@ describe("changing one side leaves the other as stored (#4449)", () => {
     expect(instancesApart(d, "outlet")).toEqual({ fire: "About outlet 3", clear: "About every outlet" });
   });
 
+  it("never puts an instance around a clear that names one itself", () => {
+    const clear = 'instance == "3" && value < 60.0';
+    const r = rule("metric", "value > 90.0", clear);
+    const body = changedBody({ ...draftFromRule(r), instance: "5" }, draftFromRule(r), undefined, "save");
+    expect([body.fire_criteria, body.clear_criteria]).toEqual([{ expr: on("5", "value > 90.0") }, { expr: clear }]);
+  });
+
+  it("reads the word instance inside quoted text as text", () => {
+    const d = draftFromRule(rule("property", 'value == "up"', 'value == "instance"'));
+    expect([d.clearExpr, d.clearValue, d.clearWhole]).toEqual([null, "instance", false]);
+  });
+
   it("puts a comparison typed over an own side on the rule's instance, and keeps it there as an expression", () => {
     const r = rule("metric", on("3", "value > 90.0"), on("4", "value < 60.0"));
     const typed = { ...toBuilder(draftFromRule(r), "clear"), clearOp: "lt" as const, clearValue: "50" };
@@ -140,6 +152,8 @@ describe("the form says which instance each side is about when they differ (#444
     ["clear only", "value > 90.0", on("4", "value < 60.0"), { fire: "About every outlet", clear: "About outlet 4" }],
     ["a clear naming instances its own way", on("3", "value > 90.0"), 'instance != "3"', { fire: "About outlet 3", clear: null }],
     ["a fire naming its instance its own way", 'instance == "3" && value > 90.0', on("3", "value < 60.0"), { fire: null, clear: "About outlet 3" }],
+    ["only a hand-written clear naming one", "value > 90.0", 'instance == "3" && value < 60.0', { fire: "About every outlet", clear: null }],
+    ["only a hand-written fire naming one", 'instance == "3" && value > 90.0', "value < 60.0", { fire: null, clear: "About every outlet" }],
     ["the same instance", on("3", "value > 90.0"), on("3", "value < 60.0"), null],
     ["no instance", "value > 90.0", "value < 60.0", null],
   ])("%s", (_, fire, clear, want) => {
