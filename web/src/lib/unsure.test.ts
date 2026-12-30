@@ -53,20 +53,22 @@ const same = (a: Add | Row, b: Add | Row) => a.v === b.v;
 const add = (v: string): Add => ({ v });
 const row = (v: string): Row => ({ id: `id-${v}`, v });
 const staged = (adds: string[] = [], removes: string[] = []): Staged<Add, Row> => ({ adds: adds.map(add), removes: removes.map(row) });
-const settled = (s: Staged<Add, Row>, op: "add" | "remove", v: string, stored: string[]) =>
-  resettle<Add, Row>(s, [op === "add" ? { op, item: add(v) } : { op, item: row(v) }], stored.map(row), same, (c) => add(c.v));
+const settled = (s: Staged<Add, Row>, op: "add" | "remove", v: string, stored: string[], wants?: boolean) =>
+  resettle<Add, Row>(s, [{ ...(op === "add" ? { op, item: add(v) } : { op, item: row(v) }), wants }], stored.map(row), same, (c) => add(c.v));
 
 describe("resettle (#4184)", () => {
   for (const [what, got, want] of [
     ["an add still asked for, and stored, is done", settled(staged(["x"]), "add", "x", ["x"]), staged()],
     ["an add still asked for, and not stored, is sent again", settled(staged(["x"]), "add", "x", []), staged(["x"])],
-    ["an add undone, and stored, is removed", settled(nothingStaged(), "add", "x", ["x"]), staged([], ["x"])],
-    ["an add undone, and not stored, is nothing", settled(nothingStaged(), "add", "x", []), staged()],
+    ["an add undone, and stored, is removed", settled(nothingStaged(), "add", "x", ["x"], false), staged([], ["x"])],
+    ["an add undone, and not stored, is nothing", settled(nothingStaged(), "add", "x", [], false), staged()],
     ["a remove still asked for, and gone, is done", settled(staged([], ["x"]), "remove", "x", []), staged()],
     ["a remove still asked for, and still there, is sent again", settled(staged([], ["x"]), "remove", "x", ["x"]), staged([], ["x"])],
-    ["a remove undone, and gone, is added back", settled(nothingStaged(), "remove", "x", []), staged(["x"])],
-    ["a remove undone, and still there, is nothing", settled(nothingStaged(), "remove", "x", ["x"]), staged()],
-    ["a different choice goes along with the undo", settled(staged(["y"]), "add", "x", ["x"]), staged(["y"], ["x"])],
+    ["a remove undone, and gone, is added back", settled(nothingStaged(), "remove", "x", [], true), staged(["x"])],
+    ["a remove undone, and still there, is nothing", settled(nothingStaged(), "remove", "x", ["x"], true), staged()],
+    ["an add gone from what is staged, with no click, is kept", settled(nothingStaged(), "add", "x", ["x"]), staged()],
+    ["a remove gone from what is staged, with no click, is sent again", settled(nothingStaged(), "remove", "x", ["x"]), staged([], ["x"])],
+    ["a different choice goes along with the undo", settled(staged(["y"]), "add", "x", ["x"], false), staged(["y"], ["x"])],
   ] as const) {
     it(what, () => expect(got).toEqual(want));
   }

@@ -64,25 +64,35 @@ export function unstage<A extends object, C extends { id: string }>(staged: Stag
   };
 }
 
-// Mark is a staged change whose write got no answer (#4184).
-export type Mark<A, C> = { op: "add"; item: A } | { op: "remove"; item: C };
+// Mark is a change whose write got no answer (#4184). `wants` is the person's
+// last click on that item since it was sent: in the list, or out of it. With no
+// click, they still want what was sent.
+export type Mark<A, C> = ({ op: "add"; item: A } | { op: "remove"; item: C }) & { wants?: boolean };
+
+// clicked records such a click on the marks for this item. Every control that
+// puts an item in or takes it out calls it. Nothing else may: a change that is
+// merely gone from what is staged was not taken back.
+export function clicked<A extends object, C extends { id: string }>(item: A | C, wants: boolean, same: Same<A, C>) {
+  return <M extends Mark<A, C>>(mark: M): M => (matches(item, mark.item, same) ? { ...mark, wants } : mark);
+}
 
 // resettle is step 3 of the rule after a lost answer (lib/changes), for lists:
-// it lines what is staged up with the list as a Save has just read it. A change
-// the person has since taken back may have landed, so taking it back is staged
-// like any other change; one already stored is done. Only a Save calls it, and
-// it relies on nothing but the person ever taking something out of `staged`.
+// it lines what is staged up with the list as a Save has just read it. For each
+// unknown change it stages the step from what is stored to what the person
+// wants, or drops what is already so. Only a Save calls it.
 export function resettle<A extends object, C extends { id: string }>(
   staged: Staged<A, C>, marks: Mark<A, C>[], current: C[], same: Same<A, C>, asAdd: (row: C) => A,
 ): Staged<A, C> {
   let next = staged;
   for (const m of marks) {
-    const wanted = (list: (A | C)[]) => list.some((x) => matches(m.item, x, same));
     const stored = current.filter((c) => matches(m.item, c, same));
-    if (m.op === "add") {
-      if (!wanted(staged.adds)) for (const c of stored) next = stageRemove(next, c, same);
-    } else if (!wanted(staged.removes) && !stored.length) {
-      next = stageAdd(next, asAdd(m.item), same);
+    if (!(m.wants ?? m.op === "add")) {
+      next = unstage(next, m.item, same);
+      for (const c of stored) next = stageRemove(next, c, same);
+    } else if (stored.length) {
+      next = unstage(next, m.item, same);
+    } else {
+      next = stageAdd(next, m.op === "add" ? m.item : asAdd(m.item), same);
     }
   }
   const { adds, removes } = mergeStaged(current, next, same);

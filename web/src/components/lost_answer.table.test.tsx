@@ -25,10 +25,11 @@ afterEach(() => {
 const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
 
 type Cell = { arrived: boolean; reread: boolean; action: Action; other: boolean };
-type Action = "nothing" | "take back" | "pick other";
+// "and back": taken back, then asked for again.
+type Action = "nothing" | "take back" | "pick other" | "and back";
 const cells: Cell[] = [true, false].flatMap((arrived) =>
   [true, false].flatMap((reread) =>
-    (["nothing", "take back", "pick other"] as const).flatMap((action) =>
+    (["nothing", "take back", "pick other", "and back"] as const).flatMap((action) =>
       [false, true].map((other) => ({ arrived, reread, action, other })))));
 const called = (c: Cell) =>
   `${c.arrived ? "stored" : "never arrived"}, ${c.reread ? "page read again" : "page not read"}, ${c.action}, ${c.other ? "someone else changed it" : "nobody else"}`;
@@ -75,6 +76,16 @@ type Run = {
   closed(): boolean;
 };
 
+async function act(r: Run, action: Action) {
+  if (action === "take back") await r.takeBack();
+  if (action === "pick other") await r.pickOther();
+  if (action === "and back") {
+    await r.takeBack();
+    flush();
+    await r.ask();
+  }
+}
+
 // How many writes separate two stored states: one per item added or removed,
 // one for a value that differs.
 const steps = (from: unknown, to: unknown) =>
@@ -114,6 +125,7 @@ async function face(cell: Cell, first: Held[]) {
       state.held = state.held.filter((h) => h.id !== req.params.name);
     }),
     "/systems": { systems: [...rooms].map(([id, label]) => ({ id, name: label, label, actions: ["update"] })) },
+    "/systems/{name}/slots": { slots: [] },
     "/locations": { locations: [] },
     "/products": { products: [] },
     "/tags": { tags: [] },
@@ -241,9 +253,9 @@ async function group(cell: Cell, list: "grants" | "members" | "mappings", first:
 // ---- the things ------------------------------------------------------------
 
 // A list item the person adds: x, or y instead.
-const adding = <T,>(x: T, y: T) => (c: Cell) => (c.action === "nothing" ? [x] : c.action === "take back" ? [] : [y]);
+const adding = <T,>(x: T, y: T) => (c: Cell) => (c.action === "take back" ? [] : c.action === "pick other" ? [y] : [x]);
 // A list item the person removes from [x, y]: x, or y instead.
-const removing = <T,>(x: T, y: T) => (c: Cell) => (c.action === "nothing" ? [y] : c.action === "take back" ? [x, y].sort() : [x]);
+const removing = <T,>(x: T, y: T) => (c: Cell) => (c.action === "take back" ? [x, y].sort() : c.action === "pick other" ? [x] : [y]);
 // One value: O as opened, M as asked, N picked after, T someone else's.
 const single = <T,>(O: T, M: T, N: T, T_: T) => (c: Cell) => {
   if (c.action === "pick other") return N;
@@ -377,7 +389,8 @@ const things: Record<string, Thing> = {
       return {
         ...f.run,
         ask: async () => {
-          await f.also(beta);
+          // Asked again, it is already there to pick.
+          if (!within(f.form).queryByRole("button", { name: "Remove Beta Room" })) await f.also(beta);
           flush();
           main(beta);
         },
@@ -432,8 +445,7 @@ describe.each(Object.keys(things))("after a lost answer, %s (#4184)", (name) => 
       r.net.down = false;
       if (cell.other) r.someoneElse();
       const before = r.stored();
-      if (cell.action === "take back") await r.takeBack();
-      if (cell.action === "pick other") await r.pickOther();
+      await act(r, cell.action);
       flush();
       r.server.calls.length = 0;
       await r.save();
@@ -483,8 +495,7 @@ describe.each(Object.keys(things))("after two lost answers, %s (#4184)", (name) 
         if (r.closed()) {
           expect(r.stored()).toEqual(thing.want({ ...cell, action: "nothing" }));
         } else {
-          if (cell.action === "take back") await r.takeBack();
-          if (cell.action === "pick other") await r.pickOther();
+          await act(r, cell.action);
           flush();
           await r.save();
           expect({ stored: r.stored(), closed: r.closed() }).toEqual({ stored: thing.want(cell), closed: true });
@@ -503,4 +514,23 @@ it("keeps the chip of a system added and made main when the retry is refused (#4
   r.net.refuse = true;
   await r.save();
   expect(screen.getByRole("button", { name: "Remove Beta Room" })).toBeTruthy();
+});
+
+// A move drops what was staged for the systems (#4184).
+describe("after a lost Save and then a move (#4184)", () => {
+  for (const arrived of [true, false]) {
+    it(arrived ? "keeps the system that was stored" : "does not add the system that was dropped", async () => {
+      const f = await face({ arrived, reread: true, action: "nothing", other: false }, [{ id: alpha, primary: true }]);
+      await f.also(beta);
+      f.run.net.armed = true;
+      await f.run.save();
+      fireEvent.click(screen.getByRole("button", { name: "Move to..." }));
+      fireEvent.click(screen.getByRole("radio", { name: "Another system" }));
+      await pickInPicker(screen.getByRole("combobox", { name: "Destination" }), rooms.get(gamma)!);
+      fireEvent.click(screen.getByRole("button", { name: "Move" }));
+      await f.run.server.settle();
+      await f.run.save();
+      expect({ stored: f.ids(), closed: f.run.closed() }).toEqual({ stored: (arrived ? [beta, gamma] : [gamma]).sort(), closed: true });
+    });
+  }
 });

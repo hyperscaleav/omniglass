@@ -108,23 +108,34 @@ export function GroupDetail(props: { id: string }) {
   const shownIds = createMemo(() => new Set(memberItems().map((i) => i.id)));
   const addable = createMemo(() => (users.data ?? []).filter((p) => !shownIds().has(p.id)));
 
+  // A change whose write got no answer remembers what was last asked of it.
+  const clickMember = (id: string, wants: boolean) =>
+    unsure.amend((m) => ("list" in m && m.list === "member" && m.item.id === id ? { ...m, wants } : m));
+  const clickMapping = (claim_value: string, wants: boolean) =>
+    unsure.amend((m) => ("list" in m && m.list === "mapping" && m.item.claim_value === claim_value ? { ...m, wants } : m));
   const removeMember = (id: string) => {
+    clickMember(id, false);
     const stored = memberMerge().kept.find((m) => m.id === id);
     setStagedMembers((s) => (stored ? stageRemove(s, stored, sameMember) : unstage(s, { id }, sameMember)));
   };
   const addMember = (id: string) => {
-    if (id) setStagedMembers((s) => stageAdd(s, { id }, sameMember));
+    if (!id) return;
+    clickMember(id, true);
+    setStagedMembers((s) => stageAdd(s, { id }, sameMember));
   };
   const mappingItems = createMemo(() => [
     ...mappingMerge().kept.map((m) => ({ id: m.id, kind: "idp-mapping", name: m.claim_value, sub: issuerHost(m.issuer) })),
     ...mappingMerge().adds.map((m) => ({ id: `new:${m.claim_value}`, kind: "idp-mapping", name: m.claim_value, sub: "on save" })),
   ]);
   const removeMapping = (item: { id: string; name: string }) => {
+    clickMapping(item.name, false);
     const stored = mappingMerge().kept.find((m) => m.id === item.id);
     setStagedMappings((s) => (stored ? stageRemove(s, stored, sameMapping) : unstage(s, { claim_value: item.name }, sameMapping)));
   };
   const addMapping = (claim_value: string) => {
-    if (claim_value && !mappingMerge().kept.some((m) => m.claim_value === claim_value)) setStagedMappings((s) => stageAdd(s, { claim_value }, sameMapping));
+    if (!claim_value) return;
+    clickMapping(claim_value, true);
+    if (!mappingMerge().kept.some((m) => m.claim_value === claim_value)) setStagedMappings((s) => stageAdd(s, { claim_value }, sameMapping));
   };
 
   const resetStaging = () => {

@@ -11,7 +11,7 @@ import {
   type GrantRef,
   type ScopeOp,
 } from "../lib/grantdraft";
-import { mergeStaged, nothingStaged, resettle, stageAdd, stageRemove, unstage, type Mark } from "../lib/staged";
+import { clicked, mergeStaged, nothingStaged, resettle, stageAdd, stageRemove, unstage, type Mark } from "../lib/staged";
 import { createUnsure } from "../lib/changes";
 import type { ScopeKind } from "../lib/users";
 import { describeError } from "../lib/format";
@@ -135,6 +135,7 @@ export default function GrantBuilder(props: {
       setErr(errMsg(bad));
       return;
     }
+    click(candidate, true);
     setStaged((s) => stageAdd(s, candidate, same()));
     setErr(null);
     resetStaging();
@@ -179,7 +180,16 @@ export default function GrantBuilder(props: {
   };
 
   // drop is a chip's X: a stored grant is marked for removal, a staged one is taken back.
-  const drop = (c: ChipState) => setStaged((s) => (c.kind === "added" ? unstage(s, c.grant, same()) : stageRemove(s, c.grant as ExistingGrant, same())));
+  // A grant whose write got no answer remembers what was last asked of it.
+  const click = (g: GrantRef, wants: boolean) => unsure.amend(clicked<GrantRef, ExistingGrant>(g, wants, same()));
+  const drop = (c: ChipState) => {
+    click(c.grant, false);
+    setStaged((s) => (c.kind === "added" ? unstage(s, c.grant, same()) : stageRemove(s, c.grant as ExistingGrant, same())));
+  };
+  const restore = (g: GrantRef) => {
+    click(g, true);
+    setStaged((s) => unstage(s, g, same()));
+  };
 
   // Backspace on an empty input steps back a stage, or removes the last chip when
   // already at the role stage (mirrors FilterBar's chip backspace).
@@ -315,7 +325,7 @@ export default function GrantBuilder(props: {
                 <Show
                   when={c.kind !== "removed"}
                   fallback={
-                    <Button reads intent="bare" class="ml-px inline-flex text-faint no-underline hover:text-success" label={`Restore ${chipLabel(c.grant)}`} onClick={() => setStaged((s) => unstage(s, c.grant, same()))}>+</Button>
+                    <Button reads intent="bare" class="ml-px inline-flex text-faint no-underline hover:text-success" label={`Restore ${chipLabel(c.grant)}`} onClick={() => restore(c.grant)}>+</Button>
                   }
                 >
                   <Button

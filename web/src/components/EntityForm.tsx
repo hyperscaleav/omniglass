@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, flush } from "solid-js";
 import { baseline, changedFields, hasChanges, createUnsure, fieldMarks, rebase, type FieldMark } from "../lib/changes";
-import { resettle, type Mark } from "../lib/staged";
+import { clicked, resettle, type Mark } from "../lib/staged";
 import type { JSX } from "@solidjs/web";
 import { revalidate } from "@solidjs/router";
 import { revalidated, useRead } from "../lib/read";
@@ -255,6 +255,9 @@ export default function EntityForm(props: {
   type Sys = { id: string };
   type Unknown = FieldMark | ({ list: "system" } & Mark<Sys, Sys>);
   const unsure = createUnsure<Unknown>();
+  // A system whose write got no answer remembers what was last asked of it.
+  const clickSystem = (id: string, wants: boolean) =>
+    unsure.amend((m) => ("list" in m ? clicked<{ id: string }, { id: string }>({ id }, wants, (a, b) => a.id === b.id)(m) : m));
   // What the server has taken of a staged membership change is unstaged.
   const forget = (s: MembershipStep) => {
     const without = (set: ReadonlySet<string>) => new Set([...set].filter((id) => id !== s.system));
@@ -634,6 +637,9 @@ export default function EntityForm(props: {
                   systems={props.kind === "component" ? moveSystemOptions() : undefined}
                   members={props.kind === "component" ? memberList() : undefined}
                   onMoved={async () => {
+                    // The move takes over from what was staged for the systems,
+                    // and from any of it still unanswered.
+                    unsure.amend((m) => ("list" in m || ("field" in m && m.field === "primary") ? undefined : m));
                     // The move already wrote the membership change; a staged draft over the old one would undo it on Save.
                     if (props.kind === "component") {
                       setPrimaryDraft(undefined);
@@ -708,6 +714,7 @@ export default function EntityForm(props: {
               }}
               removed={removedMembers}
               onRemove={(id) => {
+                clickSystem(id, false);
                 setRemovedMembers((prev) => new Set(prev).add(id));
                 // Taking out a stored system takes back any add of it.
                 setAddedMembers((prev) => { const next = new Set(prev); next.delete(id); return next; });
@@ -716,10 +723,12 @@ export default function EntityForm(props: {
               }}
               added={addedMembers}
               onAdd={(id) => {
+                clickSystem(id, true);
                 setAddedMembers((prev) => new Set(prev).add(id));
                 setRemovedMembers((prev) => { const next = new Set(prev); next.delete(id); return next; });
               }}
               onUnadd={(id) => {
+                clickSystem(id, false);
                 setAddedMembers((prev) => { const next = new Set(prev); next.delete(id); return next; });
                 if (primaryDraft() === id) setPrimaryDraft(undefined);
               }}

@@ -58,6 +58,10 @@ export function createUnsure<M = string>() {
       }
     },
     any: () => marks.length > 0,
+    // The person's clicks since (lib/staged clicked), and writes something else
+    // has since taken over: `change` gives each mark back, or nothing to drop it.
+    amend: (change: (mark: M) => M | undefined) =>
+      void (marks = marks.flatMap((m) => change(m) ?? [])),
     // What is stored now, and what was unknown until this read told us.
     async settle<R>(read: () => Promise<R>): Promise<{ now: R; marks: M[] } | undefined> {
       if (!marks.length) return undefined;

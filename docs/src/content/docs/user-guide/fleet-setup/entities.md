@@ -93,7 +93,8 @@ A side panel (a new or edit form, say) that holds something you typed and have n
 **Keep editing** takes you back; **Discard** closes it. A panel with nothing typed closes at once,
 and so does the form's own **Cancel**.
 
-When the server refuses part of a save, the rest is stored. The form says which part was saved
+When the server refuses part of a save, what it had already taken stays saved; the refused part and
+anything after it are not. The form says which part was saved
 beside **Save** (**Saved the new name, but the server refused the label**, then why), shows what is
 stored now, and the next **Save** sends only what is left. **Cancel** does not undo what was saved.
 
