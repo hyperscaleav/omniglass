@@ -1,7 +1,7 @@
 import { createSignal } from "solid-js";
 import { query } from "@solidjs/router";
 import { api, getToken, setToken, clearToken, throughGate, mayHaveLanded } from "../api/client";
-import { NOBODY, closePage, loadFresh, pagePerson, share, signOut } from "./session_gate";
+import { announce, NOBODY, closePage, loadFresh, pagePerson, share, signOut } from "./session_gate";
 
 // The impersonation client: an admin views/acts as another user. The server
 // mints a bearer token; we swap it in for the current session (remembering the
@@ -29,8 +29,6 @@ const [actingAs, setActingAs] = createSignal<ActingAs | null>(parseMeta(localSto
 
 // actingAs is the reactive acting-as state (null when not impersonating).
 export { actingAs };
-// startedBy is the id of who started the session that is on.
-export const startedBy = () => localStorage.getItem(REAL_USER_KEY);
 
 // endedAs is the session the server ended under this tab's last page, until
 // dismissed. Each tab notes in its own storage whom its page is drawn as, so all
@@ -74,6 +72,7 @@ export const impersonate = async (
   localStorage.setItem(REAL_TOKEN_KEY, getToken());
   localStorage.setItem(REAL_USER_KEY, pagePerson()?.id ?? "");
   // This browser's other tabs send the same token from here on, so they hear first.
+  announce({ by: pagePerson()?.id ?? "", as: id, mode });
   share(id);
   setToken(data.token);
   const meta: ActingAs = { target: targetName, mode };

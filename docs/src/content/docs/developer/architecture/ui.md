@@ -73,7 +73,8 @@ typed stays ([ADR-4194](/developer/architecture/decisions/adr-4194/)). Every req
   sign-in that is refused or gets no answer puts the earlier one back, unless another tab has stored one
   since. If the server took a sign-in and the read of who it was is lost, the other tabs stay shut.
 - **A tab says what another tab took.** Before it loads fresh for somebody else, a tab notes whether it
-  held typing (`lib/lost_typing`). After the load, if the same person started a View as or Act as, it
+  held typing (`lib/lost_typing`). The tab that starts a View as or Act as records it in
+  `og-started-as` before the others hear of it. After the load, if the same person started one, the tab
   says that what was typed was not saved.
 
 Signing out on purpose opens no box. It counts as done only when the server answers `204`, or `401` for a

@@ -3,12 +3,11 @@
 // so once it has loaded. Said only when there was something to lose.
 import { setSavedHandler, writesOut } from "../api/client";
 import { fieldValue, isEditor, typedField } from "./drawerdraft";
-import { actingAs, startedBy } from "./impersonation";
 import { anyUnsaved } from "./leave_guard";
-import { pagePerson } from "./session_gate";
+import { pagePerson, sharedUser, startedAs, type Started } from "./session_gate";
 import { toast } from "./toast";
 
-// This tab's own note, for its next load: who the page belonged to.
+// This tab's own note, for its next load: what took its typing.
 const KEY = "og-lost-typing";
 
 // Every field on the page, read the way a drawer reads its own (lib/drawerdraft):
@@ -63,24 +62,27 @@ export function watchTyping(): () => void {
   };
 }
 
-// noteTyping is called just before the page loads fresh for somebody else.
+// noteTyping is called just before the page loads fresh for somebody else. It
+// notes nothing unless that is for a View as or Act as this page's person
+// started, and there was something to lose.
 export function noteTyping(): void {
   const who = pagePerson()?.id;
-  if (!who || !(fieldTyped() || anyUnsaved() || [...kept].some((h) => h()))) return;
+  const started = startedAs();
+  if (!who || started?.by !== who || started.as !== sharedUser()) return;
+  if (!(fieldTyped() || anyUnsaved() || [...kept].some((h) => h()))) return;
   // A save still out may land, and the next page cannot tell.
-  sessionStorage.setItem(KEY, JSON.stringify({ who, unsure: writesOut().length > 0 }));
+  sessionStorage.setItem(KEY, JSON.stringify({ ...started, unsure: writesOut().length > 0 }));
 }
 
-// sayLostTyping says it on the page that loaded, if the load was for a View as
-// or Act as that the same person started.
+// sayLostTyping says it on the page that loaded, if the tabs are still the user
+// the View as or Act as started on.
 export function sayLostTyping(): void {
   const note = sessionStorage.getItem(KEY);
   if (!note) return;
-  const { who, unsure } = JSON.parse(note) as { who: string; unsure: boolean };
+  const { as, mode, unsure } = JSON.parse(note) as Started & { unsure: boolean };
   sessionStorage.removeItem(KEY);
-  const as = actingAs();
-  if (!as || startedBy() !== who) return;
-  const what = as.mode === "view_as" ? "View as" : "Act as";
+  if (sharedUser() !== as) return;
+  const what = mode === "view_as" ? "View as" : "Act as";
   const gone = unsure ? "may not have been saved" : "was not saved";
   toast({ tone: "warning", title: `Another tab started ${what}, so what you typed here ${gone}.`, ttlMs: 0 });
 }

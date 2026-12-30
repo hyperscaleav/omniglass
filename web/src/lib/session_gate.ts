@@ -31,6 +31,7 @@ export const NOBODY = "";
 // them, and the last one to end with nothing changed (startSignIn).
 const ATTEMPT_KEY = "og-attempt";
 const UNCHANGED_KEY = "og-unchanged";
+const STARTED_KEY = "og-started-as";
 
 let person: Person | null = null;
 let phase: Phase = "in";
@@ -203,8 +204,17 @@ export const leftOnPurpose = async (): Promise<boolean> => (signingOut ? await s
 // one of them.
 export const sharedUser = () => localStorage.getItem(USER_KEY);
 export function share(id: string) {
+  // What was started holds only while the tabs are the user it started on.
+  if (startedAs()?.as !== id) localStorage.removeItem(STARTED_KEY);
   if (sharedUser() !== id) localStorage.setItem(USER_KEY, id);
 }
+
+// A View as or Act as, as the tab that starts it tells the others: who started
+// it, on whom, and which. It is stored before share, so a tab that hears the new
+// user can read it, whatever else is still on its way.
+export type Started = { by: string; as: string; mode: "view_as" | "act_as" };
+export const announce = (s: Started) => localStorage.setItem(STARTED_KEY, JSON.stringify(s));
+export const startedAs = () => JSON.parse(localStorage.getItem(STARTED_KEY) ?? "null") as Started | null;
 
 // startSignIn stops the other tabs before a sign-in goes out: its cookie would be
 // theirs before anybody had read whose it is. What it returns ends it. accepted:

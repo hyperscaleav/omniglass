@@ -6,17 +6,13 @@ import { meet, resetGate } from "./session_gate";
 import { clearToasts, toasts } from "../components/ui/Toast";
 
 // What a tab says when another tab's View as or Act as took its typing (#4254).
-const actingAs = vi.hoisted(() => ({ as: null as null | { target: string; mode: string }, by: "u-ann" }));
 const out = vi.hoisted(() => ({ writes: [] as unknown[] }));
 vi.mock("../api/client", async (original) => ({ ...(await original<object>()), writesOut: () => out.writes }));
-vi.mock("./impersonation", () => ({ actingAs: () => actingAs.as, startedBy: () => actingAs.by }));
 
 let stop = () => {};
 beforeEach(() => {
   stop = watchTyping();
   meet("u-ann", true);
-  actingAs.as = null;
-  actingAs.by = "u-ann";
   sessionStorage.clear();
 });
 afterEach(() => {
@@ -36,10 +32,17 @@ function type(el: HTMLInputElement, value: string) {
   el.value = value;
   el.dispatchEvent(new Event("input", { bubbles: true }));
 }
+// What another tab has stored by the time this one hears of it: what it started,
+// and whom the tabs are now. The token and the rest may come after.
+function started(mode = "act_as", by = "u-ann") {
+  localStorage.setItem("og-started-as", JSON.stringify({ by, as: "u-bob", mode }));
+  localStorage.setItem("og-user", "u-bob");
+}
 // The reload: note, then what the next page says.
-function reload(mode: string | null = "act_as") {
+function reload(mode: string | null = "act_as", by?: string) {
+  if (mode) started(mode, by);
+  else localStorage.setItem("og-user", "u-bob");
   noteTyping();
-  actingAs.as = mode ? { target: "bob", mode } : null;
   sayLostTyping();
   flush();
   return toasts().map((t) => t.title);
@@ -85,10 +88,10 @@ describe("after another tab started Act as", () => {
   it("does not say it was not saved while a save was still out", () => {
     type(field(), "Acme");
     out.writes = [{}];
+    started();
     noteTyping();
     // The page that loads next has no writes of its own.
     out.writes = [];
-    actingAs.as = { target: "bob", mode: "act_as" };
     sayLostTyping();
     flush();
     expect(toasts().map((t) => t.title)).toEqual(["Another tab started Act as, so what you typed here may not have been saved."]);
@@ -101,8 +104,18 @@ describe("after another tab started Act as", () => {
 
   it("says nothing when somebody else started it", () => {
     type(field(), "Acme");
-    actingAs.by = "u-bob";
-    expect(reload()).toEqual([]);
+    expect(reload("act_as", "u-cat")).toEqual([]);
+  });
+
+  // It was stopped, or somebody signed in, before this page had loaded.
+  it("says nothing when the tabs are somebody else again by then", () => {
+    type(field(), "Acme");
+    started();
+    noteTyping();
+    localStorage.setItem("og-user", "u-ann");
+    sayLostTyping();
+    flush();
+    expect(toasts()).toHaveLength(0);
   });
 
   it.each([
