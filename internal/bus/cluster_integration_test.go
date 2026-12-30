@@ -12,6 +12,7 @@ import (
 	"github.com/nats-io/nats.go"
 
 	"github.com/hyperscaleav/omniglass/internal/bus"
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
 )
@@ -98,14 +99,14 @@ func startClusterOnce(t *testing.T, stores []bus.Store, advertise string, ports 
 	for _, p := range ports {
 		routes = append(routes, fmt.Sprintf("127.0.0.1:%d", p))
 	}
-	srvs := make([]*bus.Server, n)
+	srvs, ca := make([]*bus.Server, n), newBusCA(t)
 	errs := make([]error, n)
 	var wg sync.WaitGroup
 	for i := range n {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			srvs[i], errs[i] = bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: t.TempDir(),
+			srvs[i], errs[i] = bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: t.TempDir(), CA: ca,
 				NodeName: fmt.Sprintf("node-%d", i), ClientAdvertise: advertise,
 				Cluster: bus.ClusterConfig{Name: "og-test", Host: "127.0.0.1", Port: ports[i], Routes: routes, Secret: clusterSecret}}, stores[i])
 		}()
@@ -172,7 +173,7 @@ func TestTwoServersShareOneBusAndSurviveLosingOne(t *testing.T) {
 	})
 
 	first := srvs[0].ClientURL()
-	nc, err := nats.Connect(first, nats.UserInfo(ledgerOutpost, r.token),
+	nc, err := nats.Connect(first, busca.Trust(srvs[0].CACert()), nats.UserInfo(ledgerOutpost, r.token),
 		nats.CustomInboxPrefix(collection.InboxPrefix(ledgerOutpost)),
 		nats.MaxReconnects(-1), nats.ReconnectWait(100*time.Millisecond), nats.ReconnectBufSize(-1))
 	if err != nil {
@@ -287,7 +288,7 @@ func TestANodeAdvertisingNoneGossipsNoAddresses(t *testing.T) {
 			s.Shutdown()
 		}
 	})
-	nc, err := nats.Connect(srvs[0].ClientURL(), nats.UserInfo(ledgerOutpost, r.token),
+	nc, err := nats.Connect(srvs[0].ClientURL(), busca.Trust(srvs[0].CACert()), nats.UserInfo(ledgerOutpost, r.token),
 		nats.CustomInboxPrefix(collection.InboxPrefix(ledgerOutpost)))
 	if err != nil {
 		t.Fatal(err)

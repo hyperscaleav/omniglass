@@ -103,14 +103,14 @@ func TestAWorklistChangeReachesTheOutpostAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer srv.Shutdown()
-	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL())))
+	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL()), api.WithBusCA(srv.CACert())))
 	defer apiSrv.Close()
 
 	line := &addrLine{}
 	runCtx, stop := context.WithCancel(ctx)
 	ran := make(chan error, 1)
 	go func() {
-		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-n", Token: token,
+		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-n", Token: enrollment(t, token, srv),
 			HeartbeatEvery: 50 * time.Millisecond, ProbeEvery: 50 * time.Millisecond,
 			WorklistEvery: time.Hour, Line: line})
 		ran <- err

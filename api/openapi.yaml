@@ -3159,13 +3159,14 @@ components:
           description: The outpost name the enrollment was minted for
           minLength: 1
           type: string
-        token:
-          description: The one-time enrollment token from outpost create, exchanged here for the outpost's NATS credential
-          minLength: 1
+        token_hash:
+          description: The SHA-256, in hex, of the enrollment token's secret (the part before the dot). The secret itself is never sent here, since this call may not be encrypted
+          maxLength: 64
+          minLength: 64
           type: string
       required:
         - name
-        - token
+        - token_hash
       type: object
     ClaimOutputBody:
       additionalProperties: false
@@ -3177,19 +3178,19 @@ components:
           format: uri
           readOnly: true
           type: string
+        ca_certificate:
+          description: The certificate, in PEM, of the certificate authority the outpost checks the bus by. The outpost trusts it only if it matches the fingerprint in its enrollment token
+          type: string
         nats_url:
           description: The NATS URL the outpost dials
           type: string
-        password:
-          description: The outpost's NATS password (its enrollment token)
-          type: string
         username:
-          description: The outpost's NATS username (its outpost name)
+          description: The outpost's NATS username (its outpost name). Its password is the secret in its enrollment token, which this reply never repeats
           type: string
       required:
         - nats_url
         - username
-        - password
+        - ca_certificate
       type: object
     ClosedAlarmsStruct:
       additionalProperties: false
@@ -7925,7 +7926,7 @@ components:
         name:
           type: string
         token:
-          description: The enrollment token, shown once. Hand it to the outpost deployment; the outpost presents it to claim its NATS credential.
+          description: The enrollment token, shown once. Start the outpost with it. It holds the outpost's secret and the fingerprint of the certificate authority the outpost is to trust.
           type: string
       required:
         - name
@@ -32807,7 +32808,7 @@ paths:
       x-omniglass-permission: simulation:update
   /outposts:claim:
     post:
-      description: "The outpost-facing exchange: an outpost presents its enrollment token and receives its NATS credential (url, username, password). Public (the token is the authentication); an invalid token is a 401."
+      description: "The outpost-facing exchange: an outpost presents the hash of its enrollment token's secret and receives the bus's address and the certificate authority to check it by. Neither side sends a secret. Public (the hash is the authentication); one that matches no outpost is a 401."
       operationId: claim-outpost
       requestBody:
         content:
@@ -32841,7 +32842,6 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
       summary: Claim an outpost identity in exchange for its NATS credential
-      x-omniglass-plaintext: true
   /platform/capacity:
     get:
       description: Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The evaluation queue's forecast is a range, this install's rules priced at the lowest and highest rates the evaluation bench saw, shown only when the cost model has passed its check on kinds of systems it was not fitted on; its single figure, headroom, scale action, where it fills, where it falls late and whether it is the bottleneck are read from the high end. Otherwise, and always for the database pool and the server CPU (#3612), the row carries forecast_withheld in place of the forecast, its headroom, where it fills and where it falls late, it is never the bottleneck by that forecast, and the systems one server holds and the server cores that lean on it are left out; its actual utilization and backlog stand. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.

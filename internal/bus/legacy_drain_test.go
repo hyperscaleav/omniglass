@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/hyperscaleav/omniglass/internal/bus"
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
@@ -54,10 +55,10 @@ func legacyInstall(t *testing.T, r ledgerRig, dir string, seqs ...uint64) {
 	srv.Shutdown()
 }
 
-// connectURL is the outpost's own connection to the server at url.
-func (r ledgerRig) connectURL(t *testing.T, url string) *nats.Conn {
+// connectURL is the outpost's own connection to the bus at url, under its CA.
+func (r ledgerRig) connectURL(t *testing.T, caPEM []byte, url string) *nats.Conn {
 	t.Helper()
-	nc, err := nats.Connect(url, nats.UserInfo(ledgerOutpost, r.token),
+	nc, err := nats.Connect(url, busca.Trust(caPEM), nats.UserInfo(ledgerOutpost, r.token),
 		nats.CustomInboxPrefix(collection.InboxPrefix(ledgerOutpost)))
 	if err != nil {
 		t.Fatalf("outpost connect: %v", err)
@@ -137,9 +138,9 @@ func TestARequestDuringTheDrainGetsTheServersAnswerNotTheStreams(t *testing.T) {
 		landed.Add(1)
 		return nil
 	}}
-	booted := make(chan *bus.Server, 1)
+	booted, ca := make(chan *bus.Server, 1), newBusCA(t)
 	go func() {
-		srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir}, store)
+		srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir, CA: ca}, store)
 		if err != nil {
 			t.Errorf("boot over the legacy stream: %v", err)
 		}
@@ -151,7 +152,7 @@ func TestARequestDuringTheDrainGetsTheServersAnswerNotTheStreams(t *testing.T) {
 		t.Fatal("the drain never began landing")
 	}
 
-	nc := r.connectURL(t, <-urls)
+	nc := r.connectURL(t, ca.CertPEM(), <-urls)
 	m := nats.NewMsg(collection.TelemetrySubject(ledgerOutpost))
 	b, _ := proto.Marshal(r.ledgered(3, 2))
 	m.Data = b

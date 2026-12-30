@@ -151,6 +151,9 @@ var Subsystems = []Cluster{
 		// lab_mark is the one row omniglass lab writes into its own database
 		// (#1195), so a lab and a real deployment refuse each other's.
 		"lab_mark",
+		// bus_ca is the one certificate authority that encrypts the bus
+		// (#1250).
+		"bus_ca",
 	}},
 	{Name: "content", Tables: []string{
 		"blob", "file", "tag", "tag_binding",

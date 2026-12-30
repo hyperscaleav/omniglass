@@ -236,6 +236,7 @@ var IdentityShapes = map[string]TableIdentity{
 	// The one row omniglass lab writes into its own database (#1195); nobody
 	// names or addresses it.
 	"lab_mark": {Shape: ShapeIDOnly},
+	"bus_ca":   {Shape: ShapeIDOnly, Reason: "the install's one bus certificate authority (#1250); nothing addresses it by name"},
 	// One row per impaired simulated component, keyed by that component's uuid.
 	"sim_impairment":                    {Shape: ShapeIDOnly},
 	"sim_meeting":                       {Shape: ShapeIDOnly, Reason: "a meeting started by hand in a simulated room, reached through a component in the room; nothing addresses it by name"},

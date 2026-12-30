@@ -71,6 +71,7 @@ func TestOutpostSimulateImpairmentsSpareTheOutpost(t *testing.T) {
 	if _, err := gw.SetEnrollmentToken(ctx, "", "edge-n", hex.EncodeToString(sum[:]), all); err != nil {
 		t.Fatal(err)
 	}
+	outpostTok = pinnedToken(t, dsn, outpostTok)
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)

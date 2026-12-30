@@ -3,12 +3,15 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/auth"
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
@@ -53,7 +56,11 @@ func TestServerCollectionOverHTTP(t *testing.T) {
 			t.Fatalf("create %s: %v", n, err)
 		}
 	}
-	srv := httptest.NewServer(api.NewHandler(gw))
+	ca, err := busca.New(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(api.NewHandler(gw, api.WithBusCA(ca.CertPEM())))
 	defer srv.Close()
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 
@@ -122,5 +129,5 @@ func TestServerCollectionOverHTTP(t *testing.T) {
 	c.do(ownerTok, http.MethodDelete, "/outposts/_server", nil, http.StatusNotFound)
 	c.do(ownerTok, http.MethodPost, "/outposts/_server:enroll", nil, http.StatusNotFound)
 	c.do(ownerTok, http.MethodPost, "/outposts", map[string]any{"name": "_server"}, http.StatusUnprocessableEntity)
-	c.do("", http.MethodPost, "/outposts:claim", map[string]any{"name": "_server", "token": "guess"}, http.StatusUnauthorized)
+	c.do("", http.MethodPost, "/outposts:claim", map[string]any{"name": "_server", "token_hash": fmt.Sprintf("%064d", 0)}, http.StatusUnauthorized)
 }

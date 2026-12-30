@@ -205,7 +205,9 @@ func newHousekeepingFixture(t *testing.T) housekeepingFixture {
 
 // newHousekeepingFixtureAt is the fixture with the database clock stopped at
 // at (the real instant when zero), so a run across UTC midnight cannot roll
-// another day's partitions under the test (#2375).
+// another day's partitions under the test (#2375), and with that day's metric
+// partitions already made: the database is a copy of a template that rolled
+// its days when it was built, which may have been a day earlier (#4417).
 func newHousekeepingFixtureAt(t *testing.T, at time.Time) housekeepingFixture {
 	t.Helper()
 	if testing.Short() {
@@ -223,6 +225,9 @@ func newHousekeepingFixtureAt(t *testing.T, at time.Time) housekeepingFixture {
 		t.Fatalf("connect: %v", err)
 	}
 	t.Cleanup(func() { _ = conn.Close(ctx) })
+	if _, err := gw.EnsureMetricPartitions(ctx); err != nil {
+		t.Fatalf("roll the pinned days: %v", err)
+	}
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
@@ -250,9 +255,9 @@ func (f housekeepingFixture) plantOldDebug(t *testing.T, n int) {
 
 // standMarks stands both compactions' marks at their targets, so no pass
 // has an hour or a day to fold (as the outpost_log retention test does).
-func (f housekeepingFixture) standMarks(t *testing.T) {
+func (f housekeepingFixture) standMarks(t *testing.T, now time.Time) {
 	t.Helper()
-	trendMark := time.Now().UTC().Add(-storage.MetricTrendHorizon).Truncate(time.Hour)
+	trendMark := now.UTC().Add(-storage.MetricTrendHorizon).Truncate(time.Hour)
 	if _, err := f.conn.Exec(f.ctx, `insert into metric_trend_mark (id, announced_through, compacted_through)
 		values (true, $1, $1)`, trendMark); err != nil {
 		t.Fatalf("stand the trend marks: %v", err)
@@ -265,10 +270,11 @@ func (f housekeepingFixture) standMarks(t *testing.T) {
 	}
 }
 
-// serverLines is every retention line on the server component.
+// serverLines is every retention line on the server component: of all time,
+// since a line arrives at the real instant whatever the pinned clock reads.
 func (f housekeepingFixture) serverLines(t *testing.T) []storage.LogLine {
 	t.Helper()
-	lines, err := f.gw.ListComponentLogs(f.ctx, f.comp, storage.Trailing(time.Hour), 200, storage.LogFilter{})
+	lines, err := f.gw.ListComponentLogs(f.ctx, f.comp, storage.HistoryRange{}, 200, storage.LogFilter{})
 	if err != nil {
 		t.Fatalf("read the server's log: %v", err)
 	}
@@ -316,10 +322,6 @@ func TestTheServersHousekeepingNarratesOnItsComponent(t *testing.T) {
 
 func serversHousekeepingNarratesOnItsComponent(t *testing.T, at time.Time) {
 	f := newHousekeepingFixtureAt(t, at)
-	// The migration rolled the real days; roll the pinned clock's too.
-	if _, err := f.gw.EnsureMetricPartitions(f.ctx); err != nil {
-		t.Fatalf("roll the pinned days: %v", err)
-	}
 	f.plantOldDebug(t, 7)
 	var today time.Time
 	if err := f.conn.QueryRow(f.ctx, `select date_trunc('day', now() at time zone 'UTC') at time zone 'UTC'`).Scan(&today); err != nil {
@@ -373,18 +375,32 @@ func serversHousekeepingNarratesOnItsComponent(t *testing.T, at time.Time) {
 // TestAPassWithNothingToDoWritesNoLine, against real Postgres: with the
 // compactions' marks at their targets and nothing past any window, a pass
 // leaves no line on the server component; a pass that prunes leaves one,
-// and neither leaves an event.
+// and neither leaves an event. The test database's metric days are the ones
+// its template rolled when it was built, so it runs too on a later day than
+// that (#4417) and at each side of a midnight.
 func TestAPassWithNothingToDoWritesNoLine(t *testing.T) {
-	f := newHousekeepingFixture(t)
-	f.standMarks(t)
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	storagetest.AtEachMidnight(t, passWithNothingToDoWritesNoLine)
+	t.Run("a-day-after-the-template", func(t *testing.T) {
+		passWithNothingToDoWritesNoLine(t, time.Now().UTC().Truncate(24*time.Hour).Add(24*time.Hour+6*time.Second))
+	})
+}
+
+func passWithNothingToDoWritesNoLine(t *testing.T, at time.Time) {
+	if at.IsZero() {
+		at = time.Now()
+	}
+	f := newHousekeepingFixtureAt(t, at)
+	f.standMarks(t, at)
 	pass := func() {
 		t.Helper()
-		now := time.Now()
-		rep, err := retentionPass(f.ctx, f.gw, now, 100, 10, 0)
+		rep, err := retentionPass(f.ctx, f.gw, at, 100, 10, 0)
 		if err != nil {
 			t.Fatalf("pass: %v", err)
 		}
-		tellHousekeeping(f.ctx, f.gw, f.comp, retentionNotes(rep, nil), now, 0)
+		tellHousekeeping(f.ctx, f.gw, f.comp, retentionNotes(rep, nil), at, 0)
 	}
 	pass()
 	if lines := f.serverLines(t); len(lines) != 0 {

@@ -63,6 +63,7 @@ Every command accepts these. An omitted flag falls back to its environment varia
 | [`omniglass property-type`](/reference/cli/property-type/) | Commands for the property-type resource |
 | [`omniglass relationship`](/reference/cli/relationship/) | Commands for the relationship resource |
 | [`omniglass relationship-type`](/reference/cli/relationship-type/) | Commands for the relationship-type resource |
+| [`omniglass reset-bus-ca`](/reference/cli/reset-bus-ca/) | Replace the certificate authority outposts trust, so every outpost must be enrolled again (direct DB) |
 | [`omniglass role`](/reference/cli/role/) | Commands for the role resource |
 | [`omniglass schedule`](/reference/cli/schedule/) | Commands for the schedule resource |
 | [`omniglass search`](/reference/cli/search/) | Commands for the search resource |
@@ -97,7 +98,7 @@ Every command accepts these. An omitted flag falls back to its environment varia
 
 <script is:inline>
 (function () {
-  var groups = ["action-rule", "alarm", "approval", "assistant", "audit-log", "auth", "bootstrap", "calc-rule", "command-type", "component", "component-type", "correlation-rule", "dashboard", "driver", "endpoint", "event-rule", "event-type", "expression", "file", "healthz", "lab", "location", "location-type", "mcp", "metric-type", "migrate", "notification", "notification-target", "notification-type", "omnibot", "outpost", "outpost-binding", "platform", "product", "property-type", "relationship", "relationship-type", "role", "schedule", "search", "secret", "secret-type", "seed-dev", "server", "session", "set-password", "setting", "severity-level", "sim", "simulation", "standard", "system", "system-calc-rule", "system-event-rule", "system-type", "tag", "task", "telemetry", "template", "token", "transport", "unclaimed-source", "user", "user-group", "variable", "vendor", "view", "webhook"];
+  var groups = ["action-rule", "alarm", "approval", "assistant", "audit-log", "auth", "bootstrap", "calc-rule", "command-type", "component", "component-type", "correlation-rule", "dashboard", "driver", "endpoint", "event-rule", "event-type", "expression", "file", "healthz", "lab", "location", "location-type", "mcp", "metric-type", "migrate", "notification", "notification-target", "notification-type", "omnibot", "outpost", "outpost-binding", "platform", "product", "property-type", "relationship", "relationship-type", "reset-bus-ca", "role", "schedule", "search", "secret", "secret-type", "seed-dev", "server", "session", "set-password", "setting", "severity-level", "sim", "simulation", "standard", "system", "system-calc-rule", "system-event-rule", "system-type", "tag", "task", "telemetry", "template", "token", "transport", "unclaimed-source", "user", "user-group", "variable", "vendor", "view", "webhook"];
   var hash, best = '';
   try { hash = decodeURIComponent(location.hash.slice(1)); } catch (e) { return; }
   groups.forEach(function (g) {
