@@ -543,7 +543,7 @@ func (p *PG) writeComponentRound(ctx context.Context, tx pgx.Tx, round []compTra
 	// by the one chooser (rootRoundTx): after the round's ends are cleared, so
 	// an alarm that ends in the same round roots nothing, and before the
 	// health recompute and the notifications, which read the roots.
-	if _, err := rootRoundTx(ctx, tx, opened, true); err != nil {
+	if _, err := p.rootRoundTx(ctx, tx, opened, true); err != nil {
 		return err
 	}
 	if len(healthComps) > 0 {

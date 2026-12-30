@@ -358,6 +358,12 @@ type Options struct {
 	// moves what the simulated world reads, never the node's collection
 	// cadence or a timestamp Omniglass stamps.
 	SimClockOffset time.Duration
+	// TimeZone is the one IANA zone every site of a scale lab is put on (#4301),
+	// handed to the seed, which writes it into each site's world; empty leaves
+	// each site its own. TimeZoneNamed says a flag named it, so the command that
+	// brings the lab back names it too.
+	TimeZone      string
+	TimeZoneNamed bool
 	// HealthHistory seeds the scale scenario's health storyline (#2728,
 	// ADR-2726): 30 days of health behind every system and the past alarms
 	// that explain the showcase rooms' stretches, so a capture reads a fleet
@@ -867,6 +873,9 @@ func Plan(o Options) (Spec, error) {
 		}
 		seedEnv = append(append([]string{}, appEnv...), SiteOutpostTokenHashesEnv+"="+FormatSiteOutpostTokenHashes(o.SiteOutposts), pusherTokens)
 	}
+	if o.TimeZone != "" {
+		seedEnv = append(seedEnv, TimeZoneEnv+"="+o.TimeZone)
+	}
 	if o.OwnerPasswordHash != "" {
 		seedEnv = append(seedEnv, OwnerPasswordHashEnv+"="+o.OwnerPasswordHash)
 	}
@@ -907,6 +916,10 @@ func Plan(o Options) (Spec, error) {
 	}
 	if o.Presentation != "" {
 		spec.Server.Cmd = append(spec.Server.Cmd, "--presentation", o.Presentation)
+	}
+	// The server starts and ends meetings on the clock the simulators keep (#4301).
+	if o.SimClockOffset != 0 {
+		spec.Server.Env = append(spec.Server.Env, simoutpost.ClockOffsetEnv+"="+o.SimClockOffset.String())
 	}
 	// The seed writes the lab's omnibot recording (#2121), a scale lab's
 	// too (#2298), and the server plays it when no live model is configured.
@@ -1191,6 +1204,14 @@ func SortedKeys[V any](m map[string]V) []string {
 // start the learner's lab (ADR-2863), which names only what it changed of
 // the default. A public lab's names --public --keep (#3577).
 func RestartCommand(o Options) string {
+	cmd := restartCommand(o)
+	if o.TimeZoneNamed {
+		cmd += " --time-zone " + o.TimeZone
+	}
+	return cmd
+}
+
+func restartCommand(o Options) string {
 	cmd := "omniglass lab run"
 	if !o.Scale() {
 		// The empty install's lab names its scenario, or a bare run would start

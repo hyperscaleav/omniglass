@@ -149,6 +149,19 @@ export class RedirectedAnswer extends Error {
 // A 307 or 308 carries the write through, so these two still hear a refusal.
 const SIGNS_IN_OR_OUT = /\/auth\/(login|guest|logout)$/;
 
+// brokenOff says a body never finished arriving.
+const brokenOff = (reply: Response) =>
+  reply
+    .clone()
+    .text()
+    .then(
+      () => false,
+      (e: unknown) => {
+        if ((e as { name?: string } | null)?.name === "AbortError") throw e;
+        return true;
+      },
+    );
+
 // fromServer turns a reply that is not the server's own into a lost answer
 // (#4212, #4398). An error from 500 up, and a 408, is a refusal only with the
 // server's mark: a proxy's page says nothing about what the server did. So is a
@@ -161,6 +174,10 @@ async function fromServer(reply: Response, request: Request): Promise<Response> 
   if (reply.status === 408 || reply.status >= 500) {
     if (await ownRefusal(reply)) return reply;
   } else if (!reply.ok || (await ownSuccess(reply, request))) {
+    return reply;
+  } else if (/\/auth\/guest$/.test(new URL(request.url).pathname) && (await brokenOff(reply))) {
+    // A guest's cookie comes with the head, so this may have signed in: the
+    // caller goes on to ask who is (lib/auth).
     return reply;
   }
   throw new Error(`a ${reply.status} that is not the server's own`);
@@ -185,6 +202,12 @@ async function answered<T>(reply: Promise<T>, url: string, init: RequestInit): P
 let onUnauthorized: (() => void) | null = null;
 export function setUnauthorizedHandler(fn: () => void): void {
   onUnauthorized = fn;
+}
+
+// onSaved hears of each write the server took.
+let onSaved: (() => void) | null = null;
+export function setSavedHandler(fn: (() => void) | null): void {
+  onSaved = fn;
 }
 
 // pageOver closes a page whose View as or Act as session the server says has
@@ -303,15 +326,21 @@ async function send(url: string, init: RequestInit): Promise<{ request: Request;
     }
     if (!passes && !again && unasked()) return { request, response: notDone() };
     const at = gateTurn();
-    const token = getToken();
-    if (token) request.headers.set("Authorization", `Bearer ${token}`);
+    // cookieOnly asks as the cookie's holder, leaving a stored token alone.
+    const token = (init as { cookieOnly?: boolean }).cookieOnly ? "" : getToken();
+    // A sign-in goes out with no token: a stored one stays for the other tabs
+    // until the server takes the sign-in (lib/auth).
+    if (token && !/^\/auth\/(login|guest)$/.test(url)) request.headers.set("Authorization", `Bearer ${token}`);
     const reply = globalThis.fetch(request).then((r) => fromServer(r, request));
     if (!again) track(reply, deed, passes);
     const ask = answered(reply, url, init);
     if (passes) return { request, response: await ask };
     const response = await quietly(ask);
     if (response.status !== 401) {
-      if (response.ok) stillIn(at);
+      if (response.ok) {
+        stillIn(at);
+        if (!again) onSaved?.();
+      }
       return { request, response };
     }
     // Not the person's own sign-in: nobody needs to sign in again.
@@ -343,7 +372,7 @@ function textOf(response: Response, url: string, init: RequestInit, passes: bool
 
 // sendRaw is send for a caller that reads the response itself, a streamed one
 // included (omnibot's :run event stream).
-export function sendRaw(url: string, init: RequestInit): Promise<Response> {
+export function sendRaw(url: string, init: RequestInit & { cookieOnly?: boolean }): Promise<Response> {
   return counted(async () => (await send(url, init)).response);
 }
 

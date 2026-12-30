@@ -3,6 +3,7 @@ import type { CapacityBody, CapacityPlanBody, CapacityQueueBody, CapacityRoleBod
 import { describeError, fmtCount } from "./format";
 import { formProblems, type FormProblem } from "./form_problems";
 import { query } from "@solidjs/router";
+import { TOO_LARGE, tooLarge } from "./whole_number";
 
 // The capacity page's data layer (#3281): the live read of every measured queue
 // and the sizing over volumes you name. Both return one shape, so the page
@@ -266,11 +267,13 @@ export function whatIfErrors(d: WhatIfDraft): Partial<Record<WhatIfKey, string>>
   if (used.length === 0) e.systems = "Add at least one system type with a count.";
   else if (used.some((r) => !r.type)) e.systems = "Choose a type for each count.";
   else if (used.some((r) => !WHOLE.test(r.count.trim()))) e.systems = "Each count is a whole number.";
+  else if (used.some((r) => tooLarge(r.count))) e.systems = TOO_LARGE;
   else if (new Set(used.map((r) => r.type)).size !== used.length) e.systems = "Each type appears once.";
   else if (used.every((r) => Number(r.count) === 0)) e.systems = "Add at least one system.";
   for (const k of ["standards", "drivers"] as const) {
     const v = d[k].trim();
     if (v && !WHOLE.test(v)) e[k] = "A whole number, or leave it empty.";
+    else if (tooLarge(v)) e[k] = TOO_LARGE;
   }
   return e;
 }

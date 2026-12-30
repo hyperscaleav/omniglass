@@ -111,6 +111,21 @@ describe("a redirected sign-in or sign-out", () => {
     });
   }
 
+  it("asks by the cookie alone, and keeps the stored token when the server names nobody", async () => {
+    setToken("ogp_another_tabs");
+    const sent: (string | null)[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const req = input as Request;
+      if (req.url.endsWith("/auth/login")) return Promise.resolve(sentOn({ ok: true }, 200));
+      sent.push(req.headers.get("Authorization"));
+      // The token is good; there is no cookie.
+      return Promise.resolve(req.headers.get("Authorization") ? jsonResponse(me, 200) : jsonResponse({ status: 401 }, 401));
+    });
+    expect((await renderHook(useLogin).result("dev", "dev")).ok).toBe(false);
+    expect(sent).toEqual([null]);
+    expect(getToken()).toBe("ogp_another_tabs");
+  });
+
   it("still hears a wrong password through a 307", async () => {
     server("/auth/login", () => sentOn({ status: 401 }, 401), false);
     expect(await renderHook(useLogin).result("dev", "no")).toMatchObject({ ok: false, message: "Invalid username or password." });
@@ -185,6 +200,12 @@ describe("auth hooks", () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({}, 401));
     const bad = await renderHook(useTokenLogin).result("ogp_bad_token");
     expect(bad.ok).toBe(false);
+    // Somebody is signed in by the first token: a refusal leaves it where it was.
+    expect(getToken()).toBe("ogp_good_token");
+
+    localStorage.clear();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({}, 401));
+    await renderHook(useTokenLogin).result("ogp_bad_token");
     expect(getToken()).toBe(""); // a rejected token is not left behind
   });
 

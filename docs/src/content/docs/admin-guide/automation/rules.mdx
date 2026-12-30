@@ -619,7 +619,39 @@ elsewhere is not touched. Moving a component (a new location, parent or primary 
 same way by what it now resolves. The last row of a variable a rule reads cannot be deleted, on its own
 or with its owner (409, naming the rules you may read); change the rule first.
 
+## Correlation rules
+
+When a switch dies, everything behind it alarms too. A **correlation rule** says one event caused another,
+so the alarms are grouped and people are told once
+([a parent's outage explains its dependents' alarms](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
+One list serves the whole platform. Three rules ship, and you can switch each off:
+
+```bash
+omniglass correlation-rule list
+omniglass correlation-rule update builtin/upstream-down --enabled=false
+```
+
+Switching a rule moves no open alarm. One it already grouped stays grouped, and quiet, until its cause
+clears or it is checked again for another reason. A shipped rule takes no other change. To add your own, name both events by the value they
+read, what the connection between the two components carries, and the longest time between the events:
+
+```bash
+omniglass correlation-rule create --name network-lost --label "Network lost" \
+  --event '{"sample_key":"signal-state"}' \
+  --related-event '{"sample_key":"endpoint-reachable","alarm_effect":"outage"}' \
+  --relationship '{"side":"upstream","protocols":["network"]}' \
+  --time-limit 10m --cause
+omniglass correlation-rule update network-lost --enabled
+```
+
+This one says a component with no signal lost it because what gives it its network stopped answering. A
+new rule is off until you switch it on. The time limit is from one minute to seven days. Writing one takes
+`rule:create` on a grant over the whole install. To learn why an alarm was grouped, or why not, ask for its
+correlation: `omniglass component alarm correlation display-1 <alarm-id>`.
+
 ## Limits today
 
+- **Correlation rules are written outside the console.** There is no page for them, so use the CLI or the API. Tracked in [#3759](https://github.com/hyperscaleav/omniglass/issues/3759).
+- **Switching a correlation rule off does not split up alarms it already grouped.** That waits for a preview of what would change. Tracked in [#4197](https://github.com/hyperscaleav/omniglass/issues/4197).
 - **Trend rules are written outside the console.** The console drawer does not edit a sample window, so a trend rule is written from the CLI or the API. Tracked in [#2315](https://github.com/hyperscaleav/omniglass/issues/2315).
 - **A product binding does not count a key another component sends.** Bind the rule to each component that gets the key instead. Tracked in [#3859](https://github.com/hyperscaleav/omniglass/issues/3859).

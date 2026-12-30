@@ -9,6 +9,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/migrate"
+	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
@@ -515,6 +516,10 @@ func TestTheUpgradeTellsAnAlarmStrandedBeforeIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := migrate.Run(r.dsn); err != nil {
+		t.Fatal(err)
+	}
+	// A server writes the correlation rules as it starts, before it sweeps.
+	if err := seed.Run(r.ctx, r.gw); err != nil {
 		t.Fatal(err)
 	}
 	r.keepDown(t, "display-1")

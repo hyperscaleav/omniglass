@@ -915,6 +915,38 @@ export type FleetAboveBody = {
   name: string;
 };
 
+export type AlarmRelationshipBody = {
+  /** The upstream component's uuid */
+  id: string;
+  /** What an operator reads for it; absent when it has no label, and the name stands in */
+  label?: string;
+  /** Its current name */
+  name: string;
+  /** The port of the upstream component the connection comes from; absent when it is not known */
+  port?: string;
+  /** What the connection between them carries, a protocol of the connection catalog */
+  protocol: string;
+};
+
+export type AlarmCauseBody = {
+  /** The alarm that caused this one; absent when the caller may not read its component, and once that alarm is gone */
+  alarm_id?: string;
+  /** The component whose alarm caused this one, by name */
+  component: string;
+  /** That component's uuid; absent when the caller may not read it (component:read), who then sees its name and label alone (ADR-3869) */
+  component_id?: string;
+  /** That component's current label; absent when it has none */
+  component_label?: string;
+  /** The relationship it went through, from this alarm's component to the one it depends on there: the cause's own component, or one on the way to it that has no alarm. Absent when the caller may not read that component (component:read) */
+  relationship?: AlarmRelationshipBody;
+  /** The correlation rule that linked the two alarms, by name; absent once that rule is deleted */
+  rule?: string;
+  /** That rule's uuid */
+  rule_id?: string;
+  /** That rule's label */
+  rule_label?: string;
+};
+
 export type UpstreamComponentBody = {
   /** The managing component's uuid, the stable form of name, so a link survives a rename; left out when the caller may not read the managing component (component:read), who then sees its name and label alone, as plain text (ADR-3869) */
   id?: string;
@@ -976,7 +1008,9 @@ export type AlarmBody = {
   /** Who acknowledged it, by name; empty while unacknowledged, or once that user has been purged (the audit log keeps the name) */
   acknowledged_by?: string;
   active: boolean;
-  /** Whether another alarm caused this one. A component's alarm is caused only where the cause is defined: a component it depends on stopped answering, so it stopped answering too or has no signal, or the switch port it is plugged into went dark. A system's is caused by the alarms of its members, or by a rule that explains it. A caused alarm is grouped under root_alarm, and its notifications are written suppressed as caused by an upstream outage while it is one (its clear too, unless its raise was told). False for a root */
+  /** What a component's alarm was put down to directly: the alarm that caused it, the correlation rule that linked the two and the relationship it went through. root_alarm names the start of the chain, which may be further up. Kept once the alarm stands on its own (promoted_at), as root_alarm is. Absent for an alarm nothing caused and for a system's own */
+  cause?: AlarmCauseBody;
+  /** Whether another alarm caused this one. A component's alarm is caused only where a correlation rule that is on links it to an alarm on something it depends on (cause names the two). A system's is caused by the alarms of its members, or by a rule that explains it. A caused alarm is grouped under root_alarm, and its notifications are written suppressed as caused by an upstream outage while it is one (its clear too, unless its raise was told). False for a root */
   caused?: boolean;
   /** Null while the alarm is active */
   cleared_at?: string;
@@ -1046,6 +1080,56 @@ export type AlarmBody = {
      * @nullable
      */
   systems?: string[] | null;
+};
+
+/**
+ * The first thing that did not fit, checked in this order. off: the rule is switched off. event: the alarm is about another event. relationship: nothing its component depends on is joined by such a connection. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is evaluated again
+ */
+export type CorrelationVerdictBodyFailed = typeof CorrelationVerdictBodyFailed[keyof typeof CorrelationVerdictBodyFailed];
+
+
+export const CorrelationVerdictBodyFailed = {
+  off: 'off',
+  event: 'event',
+  relationship: 'relationship',
+  related_event: 'related_event',
+  alarm_effect: 'alarm_effect',
+  same_port: 'same_port',
+  time_limit: 'time_limit',
+  loop: 'loop',
+} as const;
+
+export type CorrelationVerdictBody = {
+  /** The related alarm the rule found there; absent when it found none */
+  alarm_id?: string;
+  /** The first thing that did not fit, checked in this order. off: the rule is switched off. event: the alarm is about another event. relationship: nothing its component depends on is joined by such a connection. related_event: no such alarm is open there. alarm_effect: the alarm there does less to its component. same_port: it is about another port, or a port is not known. time_limit: the two events are too far apart. loop: this alarm is what caused that one. Absent when all of it fits, as far as the caller may read, so the rule links the alarm if it is evaluated again */
+  failed?: CorrelationVerdictBodyFailed;
+  /** The relationship the rule came closest along; absent when it found none */
+  relationship?: AlarmRelationshipBody;
+  /** The correlation rule, by name */
+  rule: string;
+  /** The rule's uuid */
+  rule_id: string;
+  /** The rule's label */
+  rule_label?: string;
+};
+
+export type AlarmCorrelationOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  alarm_id: string;
+  /** Why it is grouped: its direct cause, the rule that linked it and the relationship. On an alarm that stands on its own again, what once caused it */
+  cause?: AlarmCauseBody;
+  /** Whether another alarm caused this one now */
+  caused: boolean;
+  component: string;
+  /** The root it is grouped under, as the alarm's own read names it */
+  root_alarm?: AlarmRootBody;
+  /**
+     * Why it is not grouped: each correlation rule, by name, and the first thing that did not fit. Judged now, from the components the caller may read alone. Empty for a caused alarm and for a cleared one
+     * @nullable
+     */
+  rules: CorrelationVerdictBody[] | null;
 };
 
 export type AlarmFactBody = {
@@ -4079,6 +4163,61 @@ export type ComponentTypeBody = {
   stem?: string;
 };
 
+export type CorrelationEventBody = {
+  /** The property or metric the event's rule reads */
+  sample_key?: string;
+};
+
+export type CorrelationRelatedBody = {
+  /** What the related event's alarm does to its component: outage or degraded, as its severity level says; absent for either */
+  alarm_effect?: string;
+  /** The property or metric the related event's rule reads */
+  sample_key?: string;
+};
+
+export type CorrelationRelationshipBody = {
+  /**
+     * What the connection between the two carries: one or more protocols of the connection catalog, any of which will do
+     * @nullable
+     */
+  protocols: string[] | null;
+  /** Whether the related event must be about the very port the connection comes from. Never true when either port is not known */
+  same_port?: boolean;
+  /** Where the related event's component is from the event's: upstream, the component the event's depends on */
+  side: string;
+};
+
+/**
+ * A rule that says one event caused another, by what the two events are, the relationship between their components and the longest time between them.
+ */
+export type CorrelationRuleBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** Whether the related event caused the event: the alarms are grouped and people are told about the root alone */
+  cause: boolean;
+  created_at: string;
+  description?: string;
+  /** Whether the rule is on. Switching it changes no open alarm at once: each is evaluated by the rules there are when it is next evaluated */
+  enabled: boolean;
+  /** The event being explained */
+  event: CorrelationEventBody;
+  /** The rule's uuid, the stable form of name */
+  id: string;
+  label?: string;
+  name: string;
+  /** The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name} */
+  namespace: string;
+  /** Shipped with Omniglass by the boot seed: only its enabled switch is the operator's, and it cannot be deleted */
+  official: boolean;
+  /** The event that explains it */
+  related_event: CorrelationRelatedBody;
+  /** What joins the two events' components */
+  relationship: CorrelationRelationshipBody;
+  /** The longest time allowed between the two events, such as 10m0s */
+  time_limit: string;
+  updated_at: string;
+};
+
 export type CreateActionRuleInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -4345,6 +4484,40 @@ export type CreateComponentTypeInputBody = {
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   stem?: string;
+};
+
+export type CreateCorrelationRuleInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** That the related event caused the event. Must be true */
+  cause: boolean;
+  /** What it says happened, and why */
+  description?: string;
+  /** Whether the rule is on (default false) */
+  enabled?: boolean;
+  /** The event being explained */
+  event: CorrelationEventBody;
+  /** A human label */
+  label?: string;
+  /**
+     * The rule's name (lowercase kebab)
+     * @minLength 1
+     */
+  name: string;
+  /**
+     * The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
+     * @pattern ^[a-z0-9][a-z0-9-]*$
+     */
+  namespace?: string;
+  /** The event that explains it */
+  related_event: CorrelationRelatedBody;
+  /** What joins the two events' components */
+  relationship: CorrelationRelationshipBody;
+  /**
+     * The longest time allowed between the two events, from 1m to 168h, such as 10m. An event may also be noticed up to five minutes before its cause, and never more than this
+     * @minLength 1
+     */
+  time_limit: string;
 };
 
 export type CreateDriverInputBody = {
@@ -8124,6 +8297,13 @@ export type ListComponentsOutputBody = {
   next_page_token?: string;
   /** How many components matched the filters, before limit capped the page. With no filter, how many the caller may read. */
   total: number;
+};
+
+export type ListCorrelationRulesOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** @nullable */
+  correlation_rules: CorrelationRuleBody[] | null;
 };
 
 export type ListDashboardsOutputBody = {
@@ -12974,6 +13154,44 @@ export type SimFleetOutputBody = {
   outposts: SimOutpostBody[] | null;
 };
 
+/**
+ * How it came to be: booked ahead, or people who walked in.
+ */
+export type SimMeetingBodyOrigin = typeof SimMeetingBodyOrigin[keyof typeof SimMeetingBodyOrigin];
+
+
+export const SimMeetingBodyOrigin = {
+  booked: 'booked',
+  'walk-in': 'walk-in',
+} as const;
+
+export type SimMeetingBody = {
+  /** How many people are in it; 0 for a booked meeting nobody came to. */
+  attendees: number;
+  /** A person started it. False for a meeting of the lab's own calendar, whose people cannot be changed. */
+  by_hand: boolean;
+  /** When it ends by itself. */
+  end: string;
+  /** How it came to be: booked ahead, or people who walked in. */
+  origin: SimMeetingBodyOrigin;
+  /** When it began, on the simulated room's clock. */
+  start: string;
+};
+
+export type SimMeetingOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * What the caller may do: update, when they may start, change and end a meeting here.
+     * @nullable
+     */
+  actions?: string[] | null;
+  /** The meeting running in the room now; absent when none is. */
+  meeting?: SimMeetingBody;
+  /** The component is in a simulated room that holds meetings. */
+  room: boolean;
+};
+
 export type SimOperationResult = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -13144,6 +13362,36 @@ export type StartSelfLinkOutputBody = {
   readonly $schema?: string;
   /** The provider's sign-in page to send the browser to; signing in there links that identity to you and returns to your profile */
   url: string;
+};
+
+/**
+ * booked shows on the booking service too; walk-in is people using the room with no booking
+ */
+export type StartSimMeetingInputBodyOrigin = typeof StartSimMeetingInputBodyOrigin[keyof typeof StartSimMeetingInputBodyOrigin];
+
+
+export const StartSimMeetingInputBodyOrigin = {
+  booked: 'booked',
+  'walk-in': 'walk-in',
+} as const;
+
+export type StartSimMeetingInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * How many people are in the room
+     * @minimum 1
+     * @maximum 1000
+     */
+  attendees: number;
+  /**
+     * How long it runs unless it is ended first
+     * @minimum 1
+     * @maximum 480
+     */
+  minutes?: number;
+  /** booked shows on the booking service too; walk-in is people using the room with no booking */
+  origin?: StartSimMeetingInputBodyOrigin;
 };
 
 export type SwapSlotPositionsInputBody = {
@@ -13770,6 +14018,27 @@ export type UpdateComponentTypeInputBody = {
   stem?: string;
 };
 
+export type UpdateCorrelationRuleInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** That the related event caused the event. Must be true */
+  cause?: boolean;
+  /** What it says happened, and why */
+  description?: string;
+  /** Whether the rule is on. Switching it changes no open alarm at once */
+  enabled?: boolean;
+  /** The event being explained (replaces it) */
+  event?: CorrelationEventBody;
+  /** A human label (empty clears it) */
+  label?: string;
+  /** The event that explains it (replaces it) */
+  related_event?: CorrelationRelatedBody;
+  /** What joins the two events' components (replaces it) */
+  relationship?: CorrelationRelationshipBody;
+  /** The longest time allowed between the two events, from 1m to 168h, such as 10m */
+  time_limit?: string;
+};
+
 /**
  * The version of the document format variables and widgets are written in. Required to change either
  */
@@ -14217,6 +14486,17 @@ export type UpdateSeverityLevelInputBody = {
   name?: string;
   /** Its position among the levels; unique */
   rank?: number;
+};
+
+export type UpdateSimMeetingInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * How many people are in the room
+     * @minimum 1
+     * @maximum 1000
+     */
+  attendees: number;
 };
 
 export type UpdateStandardInputBody = {
@@ -19832,6 +20112,52 @@ export const acknowledgeComponentAlarm = async (name: string,
 
 
 
+export type getComponentAlarmCorrelationResponse200 = {
+  data: AlarmCorrelationOutputBody
+  status: 200
+}
+
+export type getComponentAlarmCorrelationResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getComponentAlarmCorrelationResponseSuccess = (getComponentAlarmCorrelationResponse200) & {
+  headers: Headers;
+};
+export type getComponentAlarmCorrelationResponseError = (getComponentAlarmCorrelationResponseDefault) & {
+  headers: Headers;
+};
+
+export type getComponentAlarmCorrelationResponse = (getComponentAlarmCorrelationResponseSuccess | getComponentAlarmCorrelationResponseError)
+
+export const getGetComponentAlarmCorrelationUrl = (name: string,
+    id: string,) => {
+
+
+
+
+  return `/components/${name}/alarms/${id}:correlation`
+}
+
+/**
+ * For an alarm another caused: its direct cause, the correlation rule that linked the two and the relationship it went through. For an open alarm that stands alone: each correlation rule and the first thing about it that did not fit, evaluated now. A component the caller may not read is left out before the rules are asked, so a rule whose only fit is on one reads as finding no relationship. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.
+ * @summary Read why an alarm is grouped, or why it is not
+ */
+export const getComponentAlarmCorrelation = async (name: string,
+    id: string, options?: Parameters<typeof ogFetch>[1]): Promise<getComponentAlarmCorrelationResponse> => {
+
+  return ogFetch<getComponentAlarmCorrelationResponse>(getGetComponentAlarmCorrelationUrl(name,id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
 export type snoozeComponentAlarmResponse200 = {
   data: AlarmBody
   status: 200
@@ -21690,6 +22016,180 @@ export const getComponentSimulation = async (name: string, options?: Parameters<
 
 
 
+export type endComponentSimulationMeetingResponse204 = {
+  data: void
+  status: 204
+}
+
+export type endComponentSimulationMeetingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type endComponentSimulationMeetingResponseSuccess = (endComponentSimulationMeetingResponse204) & {
+  headers: Headers;
+};
+export type endComponentSimulationMeetingResponseError = (endComponentSimulationMeetingResponseDefault) & {
+  headers: Headers;
+};
+
+export type endComponentSimulationMeetingResponse = (endComponentSimulationMeetingResponseSuccess | endComponentSimulationMeetingResponseError)
+
+export const getEndComponentSimulationMeetingUrl = (name: string,) => {
+
+
+
+
+  return `/components/${name}/simulation/meeting`
+}
+
+/**
+ * Ends the meeting running now in the simulated room the component is in, one a person started or one of the lab's own calendar: everyone leaves, and every simulated component goes idle as it does after any meeting. The meeting stays on the lab calendar as one that ended now. Audited. No meeting running is a 409. Gated by simulation:update, which must reach every simulated component in the room, since they all act the meeting out: a component outside the caller's component:read is a non-disclosing 404, and a room with one they may not change is a 403. A component in no simulated room that holds meetings is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.
+ * @summary End the meeting in a simulated component's room
+ */
+export const endComponentSimulationMeeting = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<endComponentSimulationMeetingResponse> => {
+
+  return ogFetch<endComponentSimulationMeetingResponse>(getEndComponentSimulationMeetingUrl(name),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type getComponentSimulationMeetingResponse200 = {
+  data: SimMeetingOutputBody
+  status: 200
+}
+
+export type getComponentSimulationMeetingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getComponentSimulationMeetingResponseSuccess = (getComponentSimulationMeetingResponse200) & {
+  headers: Headers;
+};
+export type getComponentSimulationMeetingResponseError = (getComponentSimulationMeetingResponseDefault) & {
+  headers: Headers;
+};
+
+export type getComponentSimulationMeetingResponse = (getComponentSimulationMeetingResponseSuccess | getComponentSimulationMeetingResponseError)
+
+export const getGetComponentSimulationMeetingUrl = (name: string,) => {
+
+
+
+
+  return `/components/${name}/simulation/meeting`
+}
+
+/**
+ * The meeting running now in the simulated room the component is in, whether the lab's own calendar holds it or a person started it (by_hand). room is false for a component in no room that holds meetings, and on a server that is not a lab. Gated by simulation:read, which must reach the component: one outside the caller's component:read is a non-disclosing 404, and one it can open without simulation:read covering it is a 403.
+ * @summary Get the meeting in a simulated component's room
+ */
+export const getComponentSimulationMeeting = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getComponentSimulationMeetingResponse> => {
+
+  return ogFetch<getComponentSimulationMeetingResponse>(getGetComponentSimulationMeetingUrl(name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type updateComponentSimulationMeetingResponse200 = {
+  data: SimMeetingOutputBody
+  status: 200
+}
+
+export type updateComponentSimulationMeetingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type updateComponentSimulationMeetingResponseSuccess = (updateComponentSimulationMeetingResponse200) & {
+  headers: Headers;
+};
+export type updateComponentSimulationMeetingResponseError = (updateComponentSimulationMeetingResponseDefault) & {
+  headers: Headers;
+};
+
+export type updateComponentSimulationMeetingResponse = (updateComponentSimulationMeetingResponseSuccess | updateComponentSimulationMeetingResponseError)
+
+export const getUpdateComponentSimulationMeetingUrl = (name: string,) => {
+
+
+
+
+  return `/components/${name}/simulation/meeting`
+}
+
+/**
+ * Sets how many people are in the meeting a person started in the simulated room the component is in, while it runs. Audited. No such meeting is a 409, a meeting of the lab's own calendar included: end that one and start another. Gated by simulation:update, which must reach every simulated component in the room, since they all act the meeting out: a component outside the caller's component:read is a non-disclosing 404, and a room with one they may not change is a 403. A component in no simulated room that holds meetings is a 409.
+ * @summary Set how many people are in a simulated room's meeting
+ */
+export const updateComponentSimulationMeeting = async (name: string,
+    updateSimMeetingInputBody: NonReadonly<UpdateSimMeetingInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<updateComponentSimulationMeetingResponse> => {
+
+  return ogFetch<updateComponentSimulationMeetingResponse>(getUpdateComponentSimulationMeetingUrl(name),
+  {
+    ...options,
+    ...jsonRequestOptions('PATCH', updateSimMeetingInputBody, options?.headers)
+  }
+);}
+
+
+
+export type startComponentSimulationMeetingResponse201 = {
+  data: SimMeetingOutputBody
+  status: 201
+}
+
+export type startComponentSimulationMeetingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type startComponentSimulationMeetingResponseSuccess = (startComponentSimulationMeetingResponse201) & {
+  headers: Headers;
+};
+export type startComponentSimulationMeetingResponseError = (startComponentSimulationMeetingResponseDefault) & {
+  headers: Headers;
+};
+
+export type startComponentSimulationMeetingResponse = (startComponentSimulationMeetingResponseSuccess | startComponentSimulationMeetingResponseError)
+
+export const getStartComponentSimulationMeetingUrl = (name: string,) => {
+
+
+
+
+  return `/components/${name}/simulation/meeting`
+}
+
+/**
+ * Starts a meeting now in the simulated room the component is in: people come in, and every simulated component in the room, the meeting platform and, for a booked one, the booking service act it out from their simulator's next pull. It ends by itself after minutes, or when it is ended. Meetings the lab's calendar would begin while it runs are not held. Audited. A meeting with people in it already running is a 409 that says so: end it first. Gated by simulation:update, which must reach every simulated component in the room, since they all act the meeting out: a component outside the caller's component:read is a non-disclosing 404, and a room with one they may not change is a 403. A component in no simulated room that holds meetings is a 409.
+ * @summary Start a meeting in a simulated component's room
+ */
+export const startComponentSimulationMeeting = async (name: string,
+    startSimMeetingInputBody: NonReadonly<StartSimMeetingInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<startComponentSimulationMeetingResponse> => {
+
+  return ogFetch<startComponentSimulationMeetingResponse>(getStartComponentSimulationMeetingUrl(name),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', startSimMeetingInputBody, options?.headers)
+  }
+);}
+
+
+
 export type fireComponentSimulationResponse200 = {
   data: SimOperationResult
   status: 200
@@ -22346,6 +22846,229 @@ export const renderComponentLabel = async (renderComponentLabelInputBody: NonRea
   {
     ...options,
     ...jsonRequestOptions('POST', renderComponentLabelInputBody, options?.headers)
+  }
+);}
+
+
+
+export type listCorrelationRuleResponse200 = {
+  data: ListCorrelationRulesOutputBody
+  status: 200
+}
+
+export type listCorrelationRuleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listCorrelationRuleResponseSuccess = (listCorrelationRuleResponse200) & {
+  headers: Headers;
+};
+export type listCorrelationRuleResponseError = (listCorrelationRuleResponseDefault) & {
+  headers: Headers;
+};
+
+export type listCorrelationRuleResponse = (listCorrelationRuleResponseSuccess | listCorrelationRuleResponseError)
+
+export const getListCorrelationRuleUrl = () => {
+
+
+
+
+  return `/correlation-rules`
+}
+
+/**
+ * Lists every correlation rule, by name: which event can cause which, over what relationship, and within what time. Gated by rule:read.
+ * @summary List correlation rules
+ */
+export const listCorrelationRule = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listCorrelationRuleResponse> => {
+
+  return ogFetch<listCorrelationRuleResponse>(getListCorrelationRuleUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type createCorrelationRuleResponse201 = {
+  data: CorrelationRuleBody
+  status: 201
+}
+
+export type createCorrelationRuleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type createCorrelationRuleResponseSuccess = (createCorrelationRuleResponse201) & {
+  headers: Headers;
+};
+export type createCorrelationRuleResponseError = (createCorrelationRuleResponseDefault) & {
+  headers: Headers;
+};
+
+export type createCorrelationRuleResponse = (createCorrelationRuleResponseSuccess | createCorrelationRuleResponseError)
+
+export const getCreateCorrelationRuleUrl = () => {
+
+
+
+
+  return `/correlation-rules`
+}
+
+/**
+ * Adds a rule that says one event, on a component another depends on, caused the other's. When both events opened alarms the two are grouped, and people are told about the root alone. It is off until enabled. An unknown value or protocol, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform. rule:create counts only from a grant over the whole install.
+ * @summary Create a correlation rule
+ */
+export const createCorrelationRule = async (createCorrelationRuleInputBody: NonReadonly<CreateCorrelationRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createCorrelationRuleResponse> => {
+
+  return ogFetch<createCorrelationRuleResponse>(getCreateCorrelationRuleUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', createCorrelationRuleInputBody, options?.headers)
+  }
+);}
+
+
+
+export type deleteCorrelationRuleResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteCorrelationRuleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deleteCorrelationRuleResponseSuccess = (deleteCorrelationRuleResponse204) & {
+  headers: Headers;
+};
+export type deleteCorrelationRuleResponseError = (deleteCorrelationRuleResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteCorrelationRuleResponse = (deleteCorrelationRuleResponseSuccess | deleteCorrelationRuleResponseError)
+
+export const getDeleteCorrelationRuleUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/correlation-rules/${namespace}/${name}`
+}
+
+/**
+ * Removes a rule. An alarm it linked keeps its cause and no longer names the rule. A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete on an all-scope grant. rule:delete counts only from a grant over the whole install. Hard delete: the row is removed.
+ * @summary Delete a correlation rule
+ */
+export const deleteCorrelationRule = async (namespace: string,
+    name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteCorrelationRuleResponse> => {
+
+  return ogFetch<deleteCorrelationRuleResponse>(getDeleteCorrelationRuleUrl(namespace,name),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type getCorrelationRuleResponse200 = {
+  data: CorrelationRuleBody
+  status: 200
+}
+
+export type getCorrelationRuleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getCorrelationRuleResponseSuccess = (getCorrelationRuleResponse200) & {
+  headers: Headers;
+};
+export type getCorrelationRuleResponseError = (getCorrelationRuleResponseDefault) & {
+  headers: Headers;
+};
+
+export type getCorrelationRuleResponse = (getCorrelationRuleResponseSuccess | getCorrelationRuleResponseError)
+
+export const getGetCorrelationRuleUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/correlation-rules/${namespace}/${name}`
+}
+
+/**
+ * Returns one correlation rule by name or uuid. Gated by rule:read.
+ * @summary Get a correlation rule
+ */
+export const getCorrelationRule = async (namespace: string,
+    name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getCorrelationRuleResponse> => {
+
+  return ogFetch<getCorrelationRuleResponse>(getGetCorrelationRuleUrl(namespace,name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type updateCorrelationRuleResponse200 = {
+  data: CorrelationRuleBody
+  status: 200
+}
+
+export type updateCorrelationRuleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type updateCorrelationRuleResponseSuccess = (updateCorrelationRuleResponse200) & {
+  headers: Headers;
+};
+export type updateCorrelationRuleResponseError = (updateCorrelationRuleResponseDefault) & {
+  headers: Headers;
+};
+
+export type updateCorrelationRuleResponse = (updateCorrelationRuleResponseSuccess | updateCorrelationRuleResponseError)
+
+export const getUpdateCorrelationRuleUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/correlation-rules/${namespace}/${name}`
+}
+
+/**
+ * Patches a rule (an absent field is unchanged; event, related_event and relationship are replaced whole). It moves no open alarm at once: each is evaluated by the rules there are when it is next evaluated. A shipped (official) rule takes only enabled; anything else is a 409. Audited. Gated by rule:update on an all-scope grant. rule:update counts only from a grant over the whole install.
+ * @summary Update a correlation rule
+ */
+export const updateCorrelationRule = async (namespace: string,
+    name: string,
+    updateCorrelationRuleInputBody: NonReadonly<UpdateCorrelationRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<updateCorrelationRuleResponse> => {
+
+  return ogFetch<updateCorrelationRuleResponse>(getUpdateCorrelationRuleUrl(namespace,name),
+  {
+    ...options,
+    ...jsonRequestOptions('PATCH', updateCorrelationRuleInputBody, options?.headers)
   }
 );}
 
@@ -24580,7 +25303,7 @@ export const getGetLabCalendarUrl = (params: GetLabCalendarParams,) => {
 }
 
 /**
- * The lab calendar (#2757) for a window: the meetings and scripted problems every simulated room acts out, the ground truth to lay beside what Omniglass detected. Derived from the lab's scenario and seed (the same calendar the simulator computes), never stored or learned from collected data. Lab only: a server that is not a lab answers 404. Gated by simulation:read; entries are limited to rooms whose system is in the caller's system read scope. The window is at most 31 days; a wider one is a 422. site, building, room and system narrow it further.
+ * The lab calendar (#2757) for a window: the meetings and scripted problems every simulated room acts out, the ground truth to lay beside what Omniglass detected. Derived from the lab's scenario and seed (the same calendar the simulator computes), with the meetings people started by hand laid over it, never learned from collected data. Lab only: a server that is not a lab answers 404. Gated by simulation:read; entries are limited to rooms whose system is in the caller's system read scope. The window is at most 31 days; a wider one is a 422. site, building, room and system narrow it further.
  * @summary What the lab's simulator intends in a window
  */
 export const getLabCalendar = async (params: GetLabCalendarParams, options?: Parameters<typeof ogFetch>[1]): Promise<getLabCalendarResponse> => {

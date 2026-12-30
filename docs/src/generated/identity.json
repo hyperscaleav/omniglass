@@ -262,6 +262,18 @@
       "labelled": false
     },
     {
+      "table": "correlation_rule",
+      "shape": "key-bearing",
+      "reason": "switch-port-down, a rule an alarm names as what linked it to its cause",
+      "labelled": true
+    },
+    {
+      "table": "correlation_rule_version",
+      "shape": "id only",
+      "reason": "one row, a number that goes up with every write to the correlation rules (#4174), so a server knows when the rules it keeps in memory are old; never named",
+      "labelled": false
+    },
+    {
       "table": "credential",
       "shape": "id only",
       "labelled": false
@@ -748,6 +760,12 @@
     {
       "table": "sim_impairment",
       "shape": "id only",
+      "labelled": false
+    },
+    {
+      "table": "sim_meeting",
+      "shape": "id only",
+      "reason": "a meeting started by hand in a simulated room, reached through a component in the room; nothing addresses it by name",
       "labelled": false
     },
     {

@@ -48,7 +48,7 @@ var Subsystems = []Cluster{
 		"property_type", "metric_type", "metric", "metric_series", "metric_declared", "metric_trend", "metric_trend_dirty", "metric_trend_mark", "metric_block", "metric_block_mark", "property",
 		// The property time-in-state rollup (#3169), the trend tier's twin.
 		"property_state_trend", "property_state_trend_dirty", "property_state_trend_end", "property_state_trend_mark",
-		"event_type", "event", "log_line", "alarm", "alarm_snooze", "severity_level", "component_event_rule", "component_event_rule_state", "component_event_rule_live", "component_event_due", "evaluation_partition_pass", "health_recompute_due", "alarm_root_recheck_due",
+		"event_type", "event", "log_line", "alarm", "alarm_snooze", "severity_level", "component_event_rule", "component_event_rule_state", "component_event_rule_live", "component_event_due", "evaluation_partition_pass", "health_recompute_due", "alarm_root_recheck_due", "correlation_rule", "correlation_rule_version",
 		// Each change to an owner's health, kept for as long as the owner exists
 		// (#4170).
 		"health_transition",
@@ -88,6 +88,8 @@ var Subsystems = []Cluster{
 		// sim_impairment is what an operator broke on a simulated device (#889),
 		// applied by the simulator beside its outpost.
 		"sim_impairment",
+		// sim_meeting is a meeting a person started in a simulated room (#4301).
+		"sim_meeting",
 		// The webhook transport (#1024): a webhook endpoint's token binding,
 		// and the inbox of senders no endpoint claims.
 		"webhook_token", "unclaimed_source",

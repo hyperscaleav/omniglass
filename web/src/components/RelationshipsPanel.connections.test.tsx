@@ -116,7 +116,14 @@ const flat = (el: Element) => {
 const rows = (q: Mounted) => [...q.container.querySelectorAll<HTMLElement>("[role=row][data-key]")];
 const cell = (el: Element, col: string) => el.querySelectorAll<HTMLElement>("[role=gridcell]")[[...el.closest("[role=treegrid]")!.querySelectorAll("[role=columnheader]")].map(flat).indexOf(col)]!;
 // The row of one component, by its name and how it is joined.
-const lineOf = (q: Mounted, name: string, how: RegExp) => rows(q).find((r) => flat(cell(r, "Name")).startsWith(name) && how.test(flat(cell(r, "Relationship"))))!;
+// What the connection cell says to a screen reader, and on its tip.
+const said = (el: Element) => cell(el, "Connection").querySelector("[role=img]")?.getAttribute("aria-label") ?? "";
+// What the cell shows: the way it is joined, which way the arrow points, the port, and a bolt.
+const drawn = (el: Element) => {
+  const mark = cell(el, "Connection").querySelector<HTMLElement>("[data-way]")!;
+  return [mark.dataset.way, mark.dataset.arrow ?? "", flat(mark), mark.querySelector("[data-poe]") ? "poe" : ""];
+};
+const lineOf = (q: Mounted, name: string, how: RegExp) => rows(q).find((r) => flat(cell(r, "Name")).startsWith(name) && how.test(said(r)))!;
 const rowOf = (q: Mounted, name: string, how: RegExp) => within(lineOf(q, name, how));
 const open = async (q: Mounted, name: string, how: RegExp, panel = "connection-panel") => {
   fireEvent.click(lineOf(q, name, how));
@@ -128,19 +135,40 @@ const add = (q: Mounted) => q.getByRole("button", { name: "Add relationship" }) 
 describe("the connections on a Relationships tab", () => {
   it("lists what it relies on and then what relies on it, a row for each way, with how each one is", async () => {
     const q = await mount();
-    expect(rows(q).map((r) => ["Name", "Relationship", "Connection", "Status"].map((c) => flat(cell(r, c))))).toEqual([
-      ["Power conditioner", "powered by, outlet 1", "Power cord: AC power", ""],
-      ["Room display", "connected to", "Network link: Network", "outage"],
-      ["Touch panel", "connected to", "Network link: Network", "degraded"],
-      ["Touch panel", "hosts", "", "degraded"],
+    expect(rows(q).map((r) => [flat(cell(r, "Name")), said(r), flat(cell(r, "Status"))])).toEqual([
+      ["Power conditioner", "Powered by Power conditioner, outlet 1. Power cord: AC power", ""],
+      ["Room display", "Connected to Room display. Network link: Network", "outage"],
+      ["Touch panel", "Connected to Touch panel. Network link: Network", "degraded"],
+      ["Touch panel", "Hosts Touch panel", "degraded"],
     ]);
-    // Nothing here has a place or a record.
-    expect(q.getAllByRole("columnheader").map(flat)).toEqual(["Name", "Relationship", "Connection", "Status"]);
+    // Nothing here has a record.
+    expect(q.getAllByRole("columnheader").map(flat)).toEqual(["Name", "Connection", "Status"]);
+  });
+
+  it("draws the kind, an arrow toward the end that is fed, and the port", async () => {
+    const q = await mount({ rels: [cord, conn("bar-a", "display-1", "network-link", "ge2"), conn("bar-a", "panel-1", "rs232-control", "1")] });
+    expect(rows(q).map(drawn)).toEqual([
+      ["power-cord", "in", "1", ""],
+      // A control cable feeds neither end.
+      ["rs232-control", "", "1", ""],
+      ["network-link", "out", "ge2", ""],
+      ["host", "out", "", ""],
+    ]);
+  });
+
+  it("says the full words on a tip that the keyboard reaches, from the row that has the focus", async () => {
+    const q = await mount();
+    const marks = rows(q).map((r) => cell(r, "Connection").querySelector<HTMLElement>("[role=img]")!);
+    // One tab stop: the row the arrow keys are on.
+    expect(marks.map((m) => m.tabIndex)).toEqual([0, -1, -1, -1]);
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    marks[0]!.focus();
+    expect((await screen.findByRole("tooltip")).textContent).toBe("Powered by Power conditioner, outlet 1. Power cord: AC power");
   });
 
   it("states what the connection is in the panel, keeps what it means on the (i), and links the other's page", async () => {
     const q = await mount();
-    const panel = await open(q, "Room display", /connected to/);
+    const panel = await open(q, "Room display", /^Connected to/);
     expect(flat(panel)).toBe("RelationshipConnected to Room displayConnectionNetwork linkCarriesNetworkStatusoutage");
     expect(await tipOf(within(panel).getByRole("button", { name: "More about Relationship" }))).toContain("Room display gets its network from this component.");
     expect(screen.getByTestId("related-open-page").getAttribute("href")).toBe(`/components/${DISPLAY}?tab=relationships`);
@@ -148,22 +176,23 @@ describe("the connections on a Relationships tab", () => {
 
   it("reads as a sentence in the panel: what feeds it, and from which port", async () => {
     const q = await mount({ rels: [cord, conn("switch-1", "bar-a", "network-link", "ge2", { port_state: "up" })] });
-    expect(flat(await open(q, "Power conditioner", /powered/))).toContain("Powered by Power conditioner, outlet 1");
+    expect(flat(await open(q, "Power conditioner", /^Powered/))).toContain("Powered by Power conditioner, outlet 1");
     fireEvent.click(inPanel("Close"));
     await waitFor(() => expect(screen.queryByTestId("connection-panel")).toBeNull());
-    expect(flat(await open(q, "Core switch", /connected/))).toContain("Connected to Core switch, port ge2");
+    expect(flat(await open(q, "Core switch", /^Connected/))).toContain("Connected to Core switch, port ge2");
   });
 
   it("says a link carries PoE when the port gives power", async () => {
     const q = await mount({ rels: [conn("switch-1", "bar-a", "network-link", "ge2", { port_state: "up", carries: ["network", "poe"].map((protocol) => ({ protocol, direction: "forward", provider: "from" })) as Relationship["carries"] })] });
-    expect(flat(cell(rows(q)[0]!, "Connection"))).toBe("Network link: Network, PoE");
+    expect(drawn(rows(q)[0]!)).toEqual(["network-link", "in", "ge2", "poe"]);
+    expect(said(rows(q)[0]!)).toBe("Connected to Core switch, port ge2. Network link: Network, PoE");
   });
 
   it("names what feeds it when the reader cannot open that, with its port, and nothing to open or end", async () => {
     const q = await mount({ canUpdate: false, rels: [conn("pdu-9", "bar-a", "power-cord", "3", { upstream_id: undefined, upstream_label: "Rack PDU" })], deps: noHosts });
-    expect(rows(q).map((r) => ["Name", "Relationship", "Connection", "Status"].map((c) => flat(cell(r, c))))).toEqual([["Rack PDU", "powered by, outlet 3", "Power cord: AC power", ""]]);
+    expect(rows(q).map((r) => [flat(cell(r, "Name")), said(r), flat(cell(r, "Status"))])).toEqual([["Rack PDU", "Powered by Rack PDU, outlet 3. Power cord: AC power", ""]]);
     expect(q.queryByRole("link")).toBeNull();
-    const panel = await open(q, "Rack PDU", /powered/);
+    const panel = await open(q, "Rack PDU", /^Powered/);
     expect(flat(panel)).toContain("Powered by Rack PDU, outlet 3");
     expect(screen.queryByTestId("related-open-page")).toBeNull();
     expect(screen.queryByRole("button", { name: /^End / })).toBeNull();
@@ -173,7 +202,7 @@ describe("the connections on a Relationships tab", () => {
 
   it("marks a holder the reader cannot open on its own row, by its name", async () => {
     const q = await mount({ rels: [conn("pdu-9", "bar-a", "power-cord", "3", { upstream_id: undefined, upstream_label: "Rack PDU" })], holdBy: "", holder: { component: "pdu-9", component_label: "Rack PDU" } });
-    expect(rowOf(q, "Rack PDU", /powered/).getByTestId("holding")).toBeTruthy();
+    expect(rowOf(q, "Rack PDU", /^Powered/).getByTestId("holding")).toBeTruthy();
     expect(q.queryByTestId("held-through")).toBeNull();
   });
 
@@ -206,9 +235,9 @@ describe("the connections on a Relationships tab", () => {
 
   it("marks the upstream that is holding this component right now, and says so in its panel", async () => {
     const q = await mount({ holdBy: PDU });
-    expect(rowOf(q, "Power conditioner", /powered/).getByTestId("holding")).toBeTruthy();
+    expect(rowOf(q, "Power conditioner", /^Powered/).getByTestId("holding")).toBeTruthy();
     expect(q.getAllByTestId("holding")).toHaveLength(1);
-    const panel = await open(q, "Power conditioner", /powered/);
+    const panel = await open(q, "Power conditioner", /^Powered/);
     expect(flat(panel)).toContain("holding this");
     expect(await tipOf(within(panel).getByRole("button", { name: "More about holding this" }))).toBe("It does not answer, so checks on this component pause until it does.");
   });
@@ -250,7 +279,7 @@ describe("the connections on a Relationships tab", () => {
   it("is read-only for a viewer: no add, no remove", async () => {
     const q = await mount({ canUpdate: false, routes: () => ({ "/components": { components: comps.map((c) => ({ ...c, actions: ["read"] })) } }) });
     expect(q.queryByRole("button", { name: "Add relationship" })).toBeNull();
-    await open(q, "Power conditioner", /powered/);
+    await open(q, "Power conditioner", /^Powered/);
     expect(screen.queryByRole("button", { name: /^(End|Remove) / })).toBeNull();
   });
 
@@ -311,7 +340,7 @@ describe("the connections on a Relationships tab", () => {
     const posts = () => q.server.callsTo("POST", "/relationships");
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posts()[0].body).toEqual({ type: "connection", kind: "network-link", upstream: SWITCH, downstream_kind: "component", downstream: BAR, upstream_port: "ge3" });
-    await waitFor(() => expect(lineOf(q, "Core switch", /^connected to, port ge3$/)).toBeTruthy());
+    await waitFor(() => expect(lineOf(q, "Core switch", /^Connected to Core switch, port ge3\./)).toBeTruthy());
     expect(q.queryByTestId("relationship-form")).toBeNull();
   });
 
@@ -353,8 +382,8 @@ describe("the connections on a Relationships tab", () => {
 
   // Update on either end ends one, so the bar's own editor may end what it feeds too.
   it.each([
-    ["what feeds it", "Power conditioner", /powered/, cord, 'End "Powered by Power conditioner, outlet 1"?'],
-    ["what it feeds", "Room display", /connected/, cables[1]!, 'End "Connected to Room display"?'],
+    ["what feeds it", "Power conditioner", /^Powered/, cord, 'End "Powered by Power conditioner, outlet 1"?'],
+    ["what it feeds", "Room display", /^Connected/, cables[1]!, 'End "Connected to Room display"?'],
   ])("ends the connection to %s after a confirm, and the list loses the row", async (_which, name, how, gone, asks) => {
     const asked = answerConfirms(true);
     const q = await mount({
@@ -375,14 +404,14 @@ describe("the connections on a Relationships tab", () => {
 
   it("offers End to someone who may update the other end alone", async () => {
     const q = await mount({ canUpdate: false });
-    await open(q, "Room display", /connected/);
+    await open(q, "Room display", /^Connected/);
     expect(inPanel("End Room display")).toBeTruthy();
   });
 
   it("ends nothing when the confirm is cancelled, and shows a refusal in the panel", async () => {
     answerConfirms(false);
     const q = await mount({ routes: () => ({ "DELETE /relationships/{id}": reply({ status: 403, title: "Forbidden", detail: "You are missing component:update on either end." }, 403) }) });
-    const panel = await open(q, "Power conditioner", /powered/);
+    const panel = await open(q, "Power conditioner", /^Powered/);
     fireEvent.click(inPanel("End Power conditioner"));
     await q.server.settle();
     expect(q.server.calls.filter((c) => c.method !== "GET")).toHaveLength(0);
@@ -402,11 +431,11 @@ describe("the connections on a Relationships tab", () => {
         },
       }),
     });
-    await open(q, "Touch panel", /hosts/);
+    await open(q, "Touch panel", /^Hosts/);
     expect(screen.queryByRole("button", { name: /^(End|Remove) / })).toBeNull();
     fireEvent.click(inPanel("Close"));
     await waitFor(() => expect(screen.queryByTestId("connection-panel")).toBeNull());
-    await open(q, "Core switch", /hosted by/);
+    await open(q, "Core switch", /^Hosted by/);
     fireEvent.click(inPanel("Remove Core switch"));
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText(/is no longer shown as what this component runs on/)).toBeTruthy();
@@ -419,8 +448,8 @@ describe("the connections on a Relationships tab", () => {
   // reports down explains it (#2875).
   it("marks a port the switch reports down, in the row and in the panel", async () => {
     const q = await mount(fedBy(conn("switch-1", "bar-a", "network-link", "ge3", { port_state: "down" })));
-    expect(rowOf(q, "Core switch", /^connected to, port ge3$/).getByTestId("port-down")).toBeTruthy();
-    const panel = await open(q, "Core switch", /^connected to/);
+    expect(rowOf(q, "Core switch", /^Connected to Core switch, port ge3\./).getByTestId("port-down")).toBeTruthy();
+    const panel = await open(q, "Core switch", /^Connected to/);
     expect(flat(panel)).toContain("Portge3port down");
     expect(await tipOf(within(panel).getByRole("button", { name: "More about port down" }))).toContain("Core switch reports it down");
   });
@@ -434,22 +463,22 @@ describe("the connections on a Relationships tab", () => {
   it("says so when the switch reports no link on the named port, so a mistyped port is visible", async () => {
     const q = await mount(fedBy(conn("switch-1", "bar-a", "network-link", "Ge3", { port_state: "unknown" })));
     expect(q.queryByTestId("port-down")).toBeNull();
-    expect(rowOf(q, "Core switch", /^connected to, port Ge3$/).getByTestId("port-unknown")).toBeTruthy();
-    expect(flat(await open(q, "Core switch", /^connected to/))).toContain("PortGe3no link reported");
+    expect(rowOf(q, "Core switch", /^Connected to Core switch, port Ge3\./).getByTestId("port-unknown")).toBeTruthy();
+    expect(flat(await open(q, "Core switch", /^Connected to/))).toContain("PortGe3no link reported");
   });
 
   it("marks the ports of what is plugged into it, on the switch's own page", async () => {
     const q = await mount({ rels: [conn("bar-a", "panel-1", "network-link", "ge2", { port_state: "down" }), conn("bar-a", "display-1", "network-link", "ge33", { port_state: "unknown" })] });
-    expect(rowOf(q, "Touch panel", /^connected to, on port ge2/).getByTestId("port-down")).toBeTruthy();
-    expect(rowOf(q, "Room display", /^connected to, on port ge33/).getByTestId("port-unknown")).toBeTruthy();
+    expect(rowOf(q, "Touch panel", /^Connected to Touch panel, on port ge2/).getByTestId("port-down")).toBeTruthy();
+    expect(rowOf(q, "Room display", /^Connected to Room display, on port ge33/).getByTestId("port-unknown")).toBeTruthy();
   });
 
   it("lists what is on a switch's ports in port order, not by the name of what is plugged in", async () => {
     const q = await mount({ deps: noHosts, rels: [conn("bar-a", "power-1", "network-link", "ge10"), conn("bar-a", "display-1", "network-link", "ge2"), conn("bar-a", "panel-1", "network-link", "ge1")] });
-    expect(rows(q).map((r) => ["Name", "Relationship"].map((c) => flat(cell(r, c))))).toEqual([
-      ["Touch panel", "connected to, on port ge1"],
-      ["Room display", "connected to, on port ge2"],
-      ["Power conditioner", "connected to, on port ge10"],
+    expect(rows(q).map((r) => [flat(cell(r, "Name")), flat(cell(r, "Connection"))])).toEqual([
+      ["Touch panel", "ge1"],
+      ["Room display", "ge2"],
+      ["Power conditioner", "ge10"],
     ]);
   });
 
@@ -476,8 +505,8 @@ describe("the connections on a Relationships tab", () => {
   it("lists an open proposal as pending, with its evidence in its panel", async () => {
     const q = await mount({ proposals: [proposal()] });
     const [first] = rows(q);
-    expect(["Name", "Relationship", "Status"].map((c) => flat(cell(first!, c)))).toEqual(["Core switch", "connected to, port ge1", "pending"]);
-    const panel = within(await open(q, "Core switch", /connected to/, "pending-panel"));
+    expect([flat(cell(first!, "Name")), said(first!), flat(cell(first!, "Status"))]).toEqual(["Core switch", "Connected to Core switch, port ge1. Network link", "pending"]);
+    const panel = within(await open(q, "Core switch", /^Connected to/, "pending-panel"));
     expect(panel.getByText(/names itself bar-a/)).toBeTruthy();
     expect(panel.getByText(/learned this component's MAC address 02:00:00:00:00:01 on ge1/)).toBeTruthy();
   });
@@ -486,7 +515,7 @@ describe("the connections on a Relationships tab", () => {
     const p = proposal();
     p.evidence![1].port = "ge4";
     const q = await mount({ proposals: [p] });
-    expect(within(await open(q, "Core switch", /connected to/, "pending-panel")).getByTestId("proposal-disagrees").textContent).toContain("ge4");
+    expect(within(await open(q, "Core switch", /^Connected to/, "pending-panel")).getByTestId("proposal-disagrees").textContent).toContain("ge4");
   });
 
   it("approves a proposal from the list, and the link it records takes its place", async () => {
@@ -504,7 +533,7 @@ describe("the connections on a Relationships tab", () => {
     fireEvent.click(q.getByRole("checkbox", { name: "Pick Core switch" }));
     fireEvent.click(q.getByRole("button", { name: "Approve 1" }));
     await waitFor(() => expect(q.server.callsTo("POST", `/dependency-proposals/${uuidFor("prop-1")}:accept`)).toHaveLength(1));
-    await waitFor(() => expect(lineOf(q, "Core switch", /^connected to, port ge1$/).getAttribute("data-state")).toBe("linked"));
+    await waitFor(() => expect(lineOf(q, "Core switch", /^Connected to Core switch, port ge1\./).getAttribute("data-state")).toBe("linked"));
   });
 
   it("rejects a proposal from its panel, recording nothing", async () => {
@@ -517,7 +546,7 @@ describe("the connections on a Relationships tab", () => {
         },
       }),
     });
-    await open(q, "Core switch", /connected to/, "pending-panel");
+    await open(q, "Core switch", /^Connected to/, "pending-panel");
     fireEvent.click(inPanel("Reject"));
     await waitFor(() => expect(q.server.callsTo("POST", `/dependency-proposals/${uuidFor("prop-1")}:dismiss`)).toHaveLength(1));
     await waitFor(() => expect(screen.queryByTestId("pending-panel")).toBeNull());
@@ -531,7 +560,7 @@ describe("the connections on a Relationships tab", () => {
         "POST /dependency-proposals/{id}:accept": reply({ status: 403, title: "Forbidden", detail: "outside your component:update scope" }, 403),
       }),
     });
-    const panel = await open(q, "Core switch", /connected to/, "pending-panel");
+    const panel = await open(q, "Core switch", /^Connected to/, "pending-panel");
     fireEvent.click(inPanel("Approve"));
     await waitFor(() => expect(within(panel).getByRole("status").textContent).toContain("Not allowed"));
     expect(rows(q)).toHaveLength(5);
@@ -540,7 +569,7 @@ describe("the connections on a Relationships tab", () => {
   it("shows proposals read-only to a viewer who cannot decide them", async () => {
     const q = await mount({ canUpdate: false, canDecide: false, proposals: [proposal()] });
     expect(q.queryByRole("checkbox")).toBeNull();
-    await open(q, "Core switch", /connected to/, "pending-panel");
+    await open(q, "Core switch", /^Connected to/, "pending-panel");
     expect(screen.queryByRole("button", { name: /^(Approve|Reject)/ })).toBeNull();
   });
 });

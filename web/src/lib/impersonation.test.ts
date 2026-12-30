@@ -230,6 +230,39 @@ describe("starting one", () => {
   });
 });
 
+// Another tab loads fresh the moment it hears, so what it says about why must be
+// stored before (#4254).
+describe("what the other tabs are told first", () => {
+  it.each(["view_as", "act_as"] as const)("is stored before they hear of %s", async (mode) => {
+    localStorage.setItem("og-token", "own");
+    answer = () => json({ token: "imp" }, 201);
+    const p = await page();
+    const writes: string[] = [];
+    const set = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, k: string, v: string) {
+      writes.push(k);
+      set.call(this, k, v);
+    });
+    await p.impersonate("u1", "alice", mode);
+    expect(writes.indexOf("og-started-as")).toBeGreaterThanOrEqual(0);
+    expect(writes.indexOf("og-started-as")).toBeLessThan(writes.indexOf("og-user"));
+    expect(JSON.parse(localStorage.getItem("og-started-as")!)).toMatchObject({ as: "u1", mode });
+  });
+
+  // A stop is not a place to delete it: tabs are loading then, and Chromium
+  // crashed them now and then when it was. A real sign-in is where it goes.
+  it.each(["a sign-in", "leaving for single sign-on"])("is forgotten at %s", async (how) => {
+    localStorage.setItem("og-token", "own");
+    answer = () => json({ token: "imp" }, 201);
+    const p = await page();
+    await p.impersonate("u1", "alice", "act_as");
+    const gate = await import("./session_gate");
+    if (how === "a sign-in") gate.startSignIn({ read: () => "", write: () => {} });
+    else gate.leavingToSignIn();
+    expect(localStorage.getItem("og-started-as")).toBeNull();
+  });
+});
+
 describe("signing out", () => {
   it("sends the session's token, forgets it, and is not told the session ended", async () => {
     as("view_as", "own");

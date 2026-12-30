@@ -17,6 +17,13 @@ export type Joined = {
   verb: string;
   // The port it is joined on, from this page: "outlet 1", "on port ge2".
   on: string;
+  // How it is joined, as ConnectionIcon draws it: a connection's kind, or "manages",
+  // "schedules" or "host"; empty for a record linked to nothing.
+  way: string;
+  // The port's own name: "1", "ge2".
+  port: string;
+  // Whether the port it is joined on also gives power.
+  poe: boolean;
   // What it means when one of the two goes down, given the name of the other.
   hint?: (other: string) => string;
   // What the connection is: "Network link".
@@ -37,7 +44,7 @@ export type Joined = {
 };
 
 type Side = "up" | "down";
-export type Words = Pick<Joined, "verb" | "on" | "hint" | "cable" | "carries">;
+export type Words = Pick<Joined, "verb" | "on" | "way" | "port" | "poe" | "hint" | "cable" | "carries">;
 
 const capital = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 
@@ -66,9 +73,11 @@ export function joinedBy(kind: string | undefined, side: Side, port?: string, pr
   const at = port ? `${k?.portWord ?? "port"} ${port}` : "";
   const says = OUTAGES[kind ?? ""];
   const hint = says && ((other: string) => (side === "up" ? says("this component", other, at) : says(other, "this component", at)));
-  if (kind === "host") return { verb: side === "up" ? "hosted by" : "hosts", on: "", hint, cable: "", carries: "" };
+  const way = { way: kind ?? "", port: port ?? "", poe: protocols.includes("poe") };
+  if (kind === "host") return { ...way, verb: side === "up" ? "hosted by" : "hosts", on: "", port: "", hint, cable: "", carries: "" };
   const own = k?.portWord === "outlet" ? "from" : "on";
   return {
+    ...way,
     verb: (side === "up" ? k?.downstreamVerb : k?.upstreamVerb) ?? "connected to",
     on: at && side === "down" ? `${own} ${at}` : at,
     hint,
@@ -85,6 +94,14 @@ export const joinedSentence = (row: Pick<Joined, "verb" | "on">, label: string):
   const said = `${row.verb} ${label}${row.on ? `, ${row.on}` : ""}`;
   return capital(said);
 };
+
+// What a connection is and what it carries: "Network link: Network, PoE".
+export const connectionWords = (row: Pick<Joined, "cable" | "carries">): string => (row.carries ? `${row.cable}: ${row.carries}` : row.cable);
+
+// A row in full, for its icon's tip and a screen reader: "Powers Main Display 1, from
+// outlet 1. Power cord: AC power".
+export const fullWords = (row: Pick<Joined, "verb" | "on" | "cable" | "carries">, label: string): string =>
+  [joinedSentence(row, label), connectionWords(row)].filter(Boolean).join(". ");
 
 // What ending a connection changes, from the one fed to the one that feeds it. another is
 // whether something else still joins the two and explains the same outage.
@@ -131,6 +148,9 @@ export function joinRows(kind: SubjectKind, subjectId: string, relationships: Re
         other: end.other,
         verb: end.rows[0]!.verb,
         on: "",
+        way: end.rows[0]!.rel.type,
+        port: "",
+        poe: false,
         cable: "",
         carries: "",
         relies: end.side === "downstream",

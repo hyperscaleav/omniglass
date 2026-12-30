@@ -16,6 +16,10 @@ import (
 // MaxLabCalendarWindow is the widest window GET /lab/calendar answers.
 const MaxLabCalendarWindow = 31 * 24 * time.Hour
 
+// labMeetingsKept reads every meeting started by hand that is kept: the calendar
+// answers any window, the past month's included.
+const labMeetingsKept = MaxLabCalendarWindow + 24*time.Hour
+
 type labCalendarInput struct {
 	Start    time.Time `query:"start" required:"true" doc:"Start of the window (RFC 3339)."`
 	End      time.Time `query:"end" required:"true" doc:"End of the window (RFC 3339), after start and at most 31 days past it."`
@@ -76,7 +80,7 @@ func registerLabCalendarRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 		Method:      http.MethodGet,
 		Path:        "/lab/calendar",
 		Summary:     "What the lab's simulator intends in a window",
-		Description: "The lab calendar (#2757) for a window: the meetings and scripted problems every simulated room acts out, the ground truth to lay beside what Omniglass detected. Derived from the lab's scenario and seed (the same calendar the simulator computes), never stored or learned from collected data. Lab only: a server that is not a lab answers 404. Gated by simulation:read; entries are limited to rooms whose system is in the caller's system read scope. The window is at most 31 days; a wider one is a 422. site, building, room and system narrow it further.",
+		Description: "The lab calendar (#2757) for a window: the meetings and scripted problems every simulated room acts out, the ground truth to lay beside what Omniglass detected. Derived from the lab's scenario and seed (the same calendar the simulator computes), with the meetings people started by hand laid over it, never learned from collected data. Lab only: a server that is not a lab answers 404. Gated by simulation:read; entries are limited to rooms whose system is in the caller's system read scope. The window is at most 31 days; a wider one is a 422. site, building, room and system narrow it further.",
 	}, "simulation", "read"), func(ctx context.Context, in *labCalendarInput) (*labCalendarOutput, error) {
 		if !a.lab {
 			return nil, huma.Error404NotFound("not found")
@@ -93,6 +97,11 @@ func registerLabCalendarRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 		if src == nil {
 			return out, nil
 		}
+		hand, err := gw.SimMeetings(ctx, labMeetingsKept)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("read the meetings started by hand")
+		}
+		src := src.WithHandMeetings(hand)
 		systems, err := gw.ListSystems(ctx, a.scopeFor(ctx, "system", "read"))
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list systems")

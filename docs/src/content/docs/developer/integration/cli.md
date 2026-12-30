@@ -134,6 +134,8 @@ omniglass tag create --name rack-position --applies-to '["location"]'          #
 
 A bare word that is not valid JSON falls back to itself, so the common case needs no quoting
 (`--value HDMI1`); a string that would parse as JSON is quoted to force a string (`--value '"30"'`).
+A large whole number is sent with the digits you typed, and the server
+[refuses one too large to keep](/developer/integration/api/#the-shape-of-the-contract).
 
 A name is renameable, and a rename is its own command rather than a flag on `update`: `component`,
 `system`, `location`, and `user-group` each carry one, and so do the catalogs `vendor`,

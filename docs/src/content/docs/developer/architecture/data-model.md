@@ -473,6 +473,14 @@ telemetry: {
     binding_id: uuid {constraint: foreign_key}
     rule_id: uuid {constraint: foreign_key}
   }
+  correlation_rule: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+  }
+  correlation_rule_version: {
+    shape: sql_table
+    only_row: boolean {constraint: primary_key}
+  }
   evaluation_partition_pass: {
     shape: sql_table
     partition: integer {constraint: primary_key}
@@ -915,6 +923,10 @@ collection: {
   sim_impairment: {
     shape: sql_table
     component_id: uuid {constraint: primary_key}
+  }
+  sim_meeting: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
   }
   table_instance: {
     shape: sql_table

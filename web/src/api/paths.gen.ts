@@ -766,6 +766,16 @@ export interface paths {
       error: og.acknowledgeComponentAlarmResponseError["data"];
     };
   };
+  "/components/{name}/alarms/{id}:correlation": {
+    get: {
+      path: { "name": string; "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getComponentAlarmCorrelationResponseSuccess["data"];
+      error: og.getComponentAlarmCorrelationResponseError["data"];
+    };
+  };
   "/components/{name}/alarms/{id}:snooze": {
     post: {
       path: { "name": string; "id": string };
@@ -1148,6 +1158,40 @@ export interface paths {
       error: og.getComponentSimulationResponseError["data"];
     };
   };
+  "/components/{name}/simulation/meeting": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getComponentSimulationMeetingResponseSuccess["data"];
+      error: og.getComponentSimulationMeetingResponseError["data"];
+    };
+    post: {
+      path: { "name": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.startComponentSimulationMeeting>[1]>;
+      bodyRequired: true;
+      data: og.startComponentSimulationMeetingResponseSuccess["data"];
+      error: og.startComponentSimulationMeetingResponseError["data"];
+    };
+    delete: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.endComponentSimulationMeetingResponseSuccess["data"];
+      error: og.endComponentSimulationMeetingResponseError["data"];
+    };
+    patch: {
+      path: { "name": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.updateComponentSimulationMeeting>[1]>;
+      bodyRequired: true;
+      data: og.updateComponentSimulationMeetingResponseSuccess["data"];
+      error: og.updateComponentSimulationMeetingResponseError["data"];
+    };
+  };
   "/components/{name}/simulation:fire": {
     post: {
       path: { "name": string };
@@ -1296,6 +1340,50 @@ export interface paths {
       bodyRequired: true;
       data: og.renderComponentLabelResponseSuccess["data"];
       error: og.renderComponentLabelResponseError["data"];
+    };
+  };
+  "/correlation-rules": {
+    get: {
+      path: never;
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listCorrelationRuleResponseSuccess["data"];
+      error: og.listCorrelationRuleResponseError["data"];
+    };
+    post: {
+      path: never;
+      query: never;
+      body: NonNullable<Parameters<typeof og.createCorrelationRule>[0]>;
+      bodyRequired: true;
+      data: og.createCorrelationRuleResponseSuccess["data"];
+      error: og.createCorrelationRuleResponseError["data"];
+    };
+  };
+  "/correlation-rules/{namespace}/{name}": {
+    get: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getCorrelationRuleResponseSuccess["data"];
+      error: og.getCorrelationRuleResponseError["data"];
+    };
+    delete: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.deleteCorrelationRuleResponseSuccess["data"];
+      error: og.deleteCorrelationRuleResponseError["data"];
+    };
+    patch: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.updateCorrelationRule>[2]>;
+      bodyRequired: true;
+      data: og.updateCorrelationRuleResponseSuccess["data"];
+      error: og.updateCorrelationRuleResponseError["data"];
     };
   };
   "/dashboards": {

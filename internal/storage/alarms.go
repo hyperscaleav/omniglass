@@ -97,6 +97,9 @@ type Alarm struct {
 	RootComponentID    string
 	RootComponentName  string
 	RootComponentLabel string
+	// Cause is the alarm's direct cause (#4174): nil for one nothing caused, and
+	// for a system's.
+	Cause *AlarmCause
 	// Services names the components the values holding the alarm's rule
 	// firing came through (#3633), by current name, sorted by name, each with
 	// how it relates. It is the last set the firing held while the alarm was
@@ -180,6 +183,27 @@ const insertAlarmSlotsSQL = `insert into alarm_slot (alarm_id, slot_name, compon
 	from unnest($1::text[], $2::text[], $3::text[], $4::bool[]) as t(a, s, c, k)
 	cross join lateral (select nullif(t.c, '')::uuid as id) m
 	cross join lateral (select t.k or exists (select 1 from system sy where sy.id = m.id) as child) x`
+
+// AlarmCause is what an alarm was put down to: the alarm that directly caused
+// it and the component that one is on, the correlation rule that linked the two,
+// and the relationship it went through, the alarm's own component's to Via, by
+// what it carries and the port of Via it comes from. Via is the cause's
+// component, or one on the way to it. An alarm or a rule that is gone since is
+// "". The caller scrubs what its reader may not open.
+type AlarmCause struct {
+	AlarmID        string `json:"alarm_id"`
+	ComponentID    string `json:"component_id"`
+	ComponentName  string `json:"component"`
+	ComponentLabel string `json:"component_label"`
+	RuleID         string `json:"rule_id"`
+	RuleName       string `json:"rule"`
+	RuleLabel      string `json:"rule_label"`
+	ViaID          string `json:"via_id"`
+	ViaName        string `json:"via"`
+	ViaLabel       string `json:"via_label"`
+	Protocol       string `json:"protocol"`
+	Port           string `json:"port"`
+}
 
 // Active reports whether the alarm is still raised.
 func (a Alarm) Active() bool { return a.ClearedAt == nil }
@@ -307,7 +331,17 @@ var alarmCols = `a.id, coalesce(a.component_id::text, ''), coalesce((select c.na
 	` + rootCol("(select coalesce(c.label, '') from component c where c.id = r.component_id)") + `,
 	a.promoted_at, a.owner_kind, coalesce(a.system_id::text, ''), coalesce((select s.name from system s where s.id = a.system_id), ''),
 	case when a.system_event_rule_id is not null then 'system_event_rule' when a.raised_by_rule_id is not null then 'component_event_rule' else '' end,
-	` + alarmServicesSQL
+	` + alarmServicesSQL + `, ` + alarmCauseSQL
+
+// alarmCauseSQL reads an alarm's direct cause (AlarmCause) as one json object,
+// null for an alarm nothing caused, the common case, which reads nothing more.
+const alarmCauseSQL = `case when a.cause_component_id is not null then (select jsonb_build_object(
+		'alarm_id', coalesce(ca.id::text, ''), 'component_id', coalesce(cc.id::text, ''), 'component', coalesce(cc.name, ''), 'component_label', coalesce(cc.label, ''),
+		'rule_id', coalesce(cr.id::text, ''), 'rule', coalesce(cr.name, ''), 'rule_label', coalesce(cr.label, ''),
+		'via_id', coalesce(v.id::text, ''), 'via', coalesce(v.name, ''), 'via_label', coalesce(v.label, ''),
+		'protocol', coalesce(a.cause_protocol, ''), 'port', coalesce(a.cause_port, ''))
+	from (select) one left join alarm ca on ca.id = a.cause_alarm_id left join component cc on cc.id = ca.component_id
+	left join correlation_rule cr on cr.id = a.correlation_rule_id left join component v on v.id = a.cause_component_id) end`
 
 // alarmServicesSQL reads the components named on the alarm (#3633) as a json
 // list of {id, name, label, relationship_type}, by their current names. An
@@ -382,18 +416,23 @@ func scanAlarmWith(row pgx.Row, extra ...any) (*Alarm, error) {
 	var a Alarm
 	var ackUsername, ackServiceName, ackOutpostName *string
 	var snzUsername, snzServiceName, snzOutpostName *string
-	var managedBy []byte
+	var managedBy, cause []byte
 	dest := append([]any{&a.ID, &a.ComponentID, &a.ComponentName, &a.Severity, &a.Message,
 		&a.DedupKey, &a.RaisedAt, &a.ClearedAt, &a.RaisedByRuleID, &a.RaisedByRule, &a.AcknowledgedAt, &ackUsername, &ackServiceName, &ackOutpostName,
 		&a.SnoozedUntil, &snzUsername, &snzServiceName, &snzOutpostName, &a.InstanceMissingSince,
 		&a.RootAlarmID, &a.RootComponentID, &a.RootComponentName, &a.RootComponentLabel, &a.PromotedAt,
-		&a.OwnerKind, &a.SystemID, &a.SystemName, &a.RaisedByRuleKind, &managedBy}, extra...)
+		&a.OwnerKind, &a.SystemID, &a.SystemName, &a.RaisedByRuleKind, &managedBy, &cause}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return nil, err
 	}
 	if len(managedBy) > 0 {
 		if err := json.Unmarshal(managedBy, &a.Services); err != nil {
 			return nil, fmt.Errorf("storage: read the services on an alarm: %w", err)
+		}
+	}
+	if len(cause) > 0 {
+		if err := json.Unmarshal(cause, &a.Cause); err != nil {
+			return nil, fmt.Errorf("storage: read the cause of an alarm: %w", err)
 		}
 	}
 	a.AcknowledgedBy = userIdent(ackUsername, ackServiceName, ackOutpostName)
@@ -473,11 +512,11 @@ func (p *PG) raiseAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, compon
 		Message: spec.Message, DedupKey: spec.DedupKey, RaisedByRuleID: ruleID}
 	var eventID int64
 	err := tx.QueryRow(ctx, `
-		insert into alarm (component_id, severity, message, dedup_key, raised_by_rule_id, opening_event_id)
-		values ($1::uuid, $2, $3, coalesce(nullif($4, ''), gen_random_uuid()::text), $5::uuid, coalesce(nullif($6::bigint, 0), `+nextEventIDSQL+`))
+		insert into alarm (component_id, severity, message, dedup_key, raised_by_rule_id, opening_event_id, event_at)
+		values ($1::uuid, $2, $3, coalesce(nullif($4, ''), gen_random_uuid()::text), $5::uuid, coalesce(nullif($6::bigint, 0), `+nextEventIDSQL+`), $7)
 		on conflict (component_id, dedup_key) where cleared_at is null do nothing
 		returning id, raised_at, dedup_key, opening_event_id`,
-		component.ID, spec.Severity, spec.Message, spec.DedupKey, ruleID, opening.eventID).Scan(&a.ID, &a.RaisedAt, &a.DedupKey, &eventID)
+		component.ID, spec.Severity, spec.Message, spec.DedupKey, ruleID, opening.eventID, opening.at).Scan(&a.ID, &a.RaisedAt, &a.DedupKey, &eventID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// The severity names a level in the catalog (#917). A raise that
 		// lands on an open alarm's dedup key inserts nothing, so the foreign
@@ -520,7 +559,7 @@ func (p *PG) raiseAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, compon
 	// the root. The components whose alarms it adopted are marked, not
 	// recomputed here: their health locks would be waited on while their
 	// alarm rows are held (#3102). The sweep recomputes them.
-	roots, err := rootRoundTx(ctx, tx, []string{a.ID}, true)
+	roots, err := p.rootRoundTx(ctx, tx, []string{a.ID}, true)
 	if err != nil {
 		return nil, false, err
 	}

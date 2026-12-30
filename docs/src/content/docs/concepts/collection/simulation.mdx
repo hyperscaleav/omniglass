@@ -774,7 +774,8 @@ The scenario declares meetings in its `calendar.meetings` block, a set of knobs 
 `walk_in_rate`, `hours`, `recording_rate`, and the room's timing, `wake_lead_seconds`,
 `cooldown_seconds`, `recording_tail_seconds` and `sharing`, [below](#the-room-phase)); a bad block is refused at load naming the field
 ([the lab guide](/developer/contributing/lab/scale/#scale-lab-scenarios)). Each room's day is generated whole from its
-seed, its room key and the day on the lab's clock (its scenario's time zone, UTC when none is declared), so a day reads the same whichever window asks for it, across
+seed, its room key and the day on its site's clock (the time zone of its location, or
+[the one the lab was started with](/developer/contributing/lab/running/#the-clock-its-rooms-keep)), so a day reads the same whichever window asks for it, across
 runs and across engines:
 
 - a slot opens on every 15-minute boundary where its length (15, 30 or 60 minutes, weighted by
@@ -1082,6 +1083,26 @@ and a **family test** (`sim/behave_family_test.go`) that drives the family throu
 day, runs the primitive from the typed state the component holds with a twin of its random source, and compares every
 path the primitive owns. The two cannot drift apart unseen: a tick that draws a different number of times fails the
 next comparison.
+
+#### Meetings started by hand
+
+A lesson often needs a meeting now, not at the calendar's next one. In a lab, a person can start a meeting in a simulated
+room, change how many people are in it, and end it, from the simulated component's drawer or with
+`omniglass component meeting` (#4301). The people counter, the video bar, the touch panel and the meeting platform
+all act it out, as they do the calendar's own. A **booked** meeting shows on the booking service too. A
+**walk-in** does not, which is how a room comes to be used with no booking.
+
+- A meeting ends by itself, after 60 minutes unless you say otherwise and 8 hours at most.
+- While it runs, the room holds no other meeting. One the calendar would have begun is not held.
+- Ending a meeting of the calendar's own works too. Only its people cannot be changed.
+- After it ends, the room takes the same few minutes to go idle as after any meeting.
+
+The server keeps these meetings in its database and hands them to every simulator on its next pull, about ten
+seconds later. A simulator lays them over the calendar it works out, so a restart of either loses nothing.
+The calendar route below lists them with the rest.
+
+Every component in the room acts a meeting out, so you need `simulation:update` for all of them, not just the one
+whose drawer you opened.
 
 #### Reading the calendar back
 

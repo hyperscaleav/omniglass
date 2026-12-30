@@ -2,8 +2,8 @@
 title: "The lab calendar is derived, not stored, and a scripted source feeds it problems"
 date: 2026-11-26
 status: Accepted
-summary: "A lab's meetings are one calendar every simulated room acts out, a pure function of the scenario's calendar block, a seed and a window, so every simulator and the server compute the same one with nothing stored or shipped; services that span rooms read it by room key; a scripted problem source joins it on the same clock as a second entry kind."
-refs: [2757, 2764, 2769, 2773, 2797, 2798]
+summary: "A lab's meetings are one calendar every simulated room acts out, a pure function of the scenario's calendar block, a seed and a window, so every simulator and the server compute the same one; only the meetings people start by hand are stored; services that span rooms read it by room key; a scripted problem source joins it on the same clock as a second entry kind."
+refs: [2757, 2764, 2769, 2773, 2797, 2798, 4301]
 ---
 
 - **Date:** 2026-11-26 | **Status:** Accepted | **Pages:** [simulation](/concepts/collection/simulation/)
@@ -116,3 +116,21 @@ refs: [2757, 2764, 2769, 2773, 2797, 2798]
   `call_active` and `sharing` still follow the meetings, because a problem is something done to a device, not
   a reason for the room to stop meeting. The sharing stretch is whole numbers (parts of a meeting), not
   fractions, so it is exact at every second.
+- **Amended (#4301): every site keeps the time of its own location.** The corporate scenario met 08:00 to
+  18:00 UTC at every site, which left its rooms empty for much of a working day elsewhere. Each kind of
+  corporate site now declares a zone: the headquarters New York, a regional office Chicago, a branch Los
+  Angeles. The zone of the computer that starts the lab plays no part. A run may put every site on one zone
+  (`--time-zone`, else `OMNIGLASS_LAB_TIME_ZONE`), and `local` names that computer's. The seed writes the zone
+  into each site's world, the file that site's outpost and the server both read, so the calendar is still
+  derived and every process still computes the same one: the zone is an input, like the seed. A run's zone
+  travels to the seed in a variable rather than a flag, so an older image still starts. The speed tests always
+  ask for UTC, so their baselines hold. A real location's zone is a separate setting (#3676).
+- **Amended (#4301): a meeting started by hand is stored, and laid over the calendar.** A teacher needs a meeting
+  now, and nothing derived can know that. So the calendar stays derived, and the few meetings people start are rows
+  (`sim_meeting`: a room as the world names it, an origin, a head count, a start and an end) that the server hands
+  each simulator with its device list. Both lay them over the same calendar with one function
+  (`Calendar.WithHandMeetings`), so a room, a service and `GET /lab/calendar` still agree. They are stored, not
+  held in memory, so a restart of the server or a simulator does not empty a room mid-lesson, and every one has an
+  end, so a forgotten one cannot run for days. A generated meeting running at the start of one is cut there, and one
+  that would begin during it is dropped whole, so nothing resumes afterwards. A row of no length ends the calendar's own meeting.
+  Changing a room's meeting needs `simulation:update` for every component in the room, since all of them act it out.

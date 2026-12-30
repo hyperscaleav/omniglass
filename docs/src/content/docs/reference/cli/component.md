@@ -34,6 +34,25 @@ Example:
 omniglass component alarm acknowledge <name> <id>
 ```
 
+#### `omniglass component alarm correlation`
+
+Read why an alarm is grouped, or why it is not
+
+```
+omniglass component alarm correlation <name> <id>
+```
+
+For an alarm another caused: its direct cause, the correlation rule that linked the two and the relationship it went through. For an open alarm that stands alone: each correlation rule and the first thing about it that did not fit, evaluated now. A component the caller may not read is left out before the rules are asked, so a rule whose only fit is on one reads as finding no relationship. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.
+
+Arguments:
+  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass component alarm correlation <name> <id>
+```
+
 #### `omniglass component alarm create`
 
 Raise an alarm on a component
@@ -853,6 +872,96 @@ Example:
 
 ```sh
 omniglass component log list <name>
+```
+
+### `omniglass component meeting`
+
+Commands for the meeting resource
+
+#### `omniglass component meeting end`
+
+End the meeting in a simulated component's room
+
+```
+omniglass component meeting end <name>
+```
+
+Ends the meeting running now in the simulated room the component is in, one a person started or one of the lab's own calendar: everyone leaves, and every simulated component goes idle as it does after any meeting. The meeting stays on the lab calendar as one that ended now. Audited. No meeting running is a 409. Gated by simulation:update, which must reach every simulated component in the room, since they all act the meeting out: a component outside the caller's component:read is a non-disclosing 404, and a room with one they may not change is a 403. A component in no simulated room that holds meetings is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.
+
+Arguments:
+  <name>  The simulated component's name, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass component meeting end <name>
+```
+
+#### `omniglass component meeting get`
+
+Get the meeting in a simulated component's room
+
+```
+omniglass component meeting get <name>
+```
+
+The meeting running now in the simulated room the component is in, whether the lab's own calendar holds it or a person started it (by_hand). room is false for a component in no room that holds meetings, and on a server that is not a lab. Gated by simulation:read, which must reach the component: one outside the caller's component:read is a non-disclosing 404, and one it can open without simulation:read covering it is a 403.
+
+Arguments:
+  <name>  The simulated component's name, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass component meeting get <name>
+```
+
+#### `omniglass component meeting set`
+
+Set how many people are in a simulated room's meeting
+
+```
+omniglass component meeting set <name> [flags]
+```
+
+Sets how many people are in the meeting a person started in the simulated room the component is in, while it runs. Audited. No such meeting is a 409, a meeting of the lab's own calendar included: end that one and start another. Gated by simulation:update, which must reach every simulated component in the room, since they all act the meeting out: a component outside the caller's component:read is a non-disclosing 404, and a room with one they may not change is a 403. A component in no simulated room that holds meetings is a 409.
+
+Arguments:
+  <name>  A simulated component in the room: its name, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--attendees` | int | `0` | How many people are in the room |
+
+Example:
+
+```sh
+omniglass component meeting set <name> --attendees <int>
+```
+
+#### `omniglass component meeting start`
+
+Start a meeting in a simulated component's room
+
+```
+omniglass component meeting start <name> [flags]
+```
+
+Starts a meeting now in the simulated room the component is in: people come in, and every simulated component in the room, the meeting platform and, for a booked one, the booking service act it out from their simulator's next pull. It ends by itself after minutes, or when it is ended. Meetings the lab's calendar would begin while it runs are not held. Audited. A meeting with people in it already running is a 409 that says so: end it first. Gated by simulation:update, which must reach every simulated component in the room, since they all act the meeting out: a component outside the caller's component:read is a non-disclosing 404, and a room with one they may not change is a 403. A component in no simulated room that holds meetings is a 409.
+
+Arguments:
+  <name>  A simulated component in the room: its name, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--attendees` | int | `0` | How many people are in the room |
+| `--minutes` | int | `0` | How long it runs unless it is ended first |
+| `--origin` | string | (none) | booked shows on the booking service too; walk-in is people using the room with no booking |
+
+Example:
+
+```sh
+omniglass component meeting start <name> --attendees <int>
 ```
 
 ### `omniglass component membership`

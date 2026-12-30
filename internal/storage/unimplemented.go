@@ -15,6 +15,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/settings"
 	"github.com/hyperscaleav/omniglass/internal/tail"
+	"github.com/hyperscaleav/omniglass/sim/calendar"
 	"github.com/hyperscaleav/omniglass/sim/impair"
 )
 
@@ -618,6 +619,21 @@ func (UnimplementedGateway) GetSimImpairment(context.Context, string) (impair.Im
 }
 func (UnimplementedGateway) SetSimImpairment(context.Context, string, string, impair.Impairment, ...SimAlso) (impair.Impairment, error) {
 	return impair.Impairment{}, nil
+}
+func (UnimplementedGateway) SimMeetings(context.Context, time.Duration) ([]SimMeeting, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) StartSimMeeting(context.Context, string, calendar.Room, calendar.HandMeeting) (SimMeeting, error) {
+	return SimMeeting{}, nil
+}
+func (UnimplementedGateway) SetSimMeetingAttendees(context.Context, string, calendar.Room, time.Time, int) (SimMeeting, error) {
+	return SimMeeting{}, nil
+}
+func (UnimplementedGateway) EndSimMeeting(context.Context, string, calendar.Room, time.Time) (SimMeeting, error) {
+	return SimMeeting{}, nil
+}
+func (UnimplementedGateway) ComponentsNamed(context.Context, []string) ([]string, error) {
+	return nil, nil
 }
 func (UnimplementedGateway) ComponentSimOutpost(context.Context, string) (string, error) {
 	return "", nil
@@ -1631,6 +1647,28 @@ func (UnimplementedGateway) EgressPolicy(context.Context) (egress.Policy, error)
 	return egress.Policy{}, nil
 }
 
+func (UnimplementedGateway) ExplainAlarm(context.Context, string, string, scope.Set) (*Alarm, []CorrelationVerdict, error) {
+	return nil, nil, ErrAlarmNotFound
+}
+
+func (UnimplementedGateway) ListCorrelationRules(context.Context) ([]CorrelationRule, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) GetCorrelationRule(context.Context, string) (*CorrelationRule, error) {
+	return nil, ErrCorrelationRuleNotFound
+}
+func (UnimplementedGateway) CreateCorrelationRule(context.Context, string, CorrelationRuleSpec, scope.Set) (*CorrelationRule, error) {
+	return nil, ErrCorrelationRuleNotFound
+}
+func (UnimplementedGateway) UpsertCorrelationRule(context.Context, CorrelationRuleSpec) error {
+	return nil
+}
+func (UnimplementedGateway) UpdateCorrelationRule(context.Context, string, string, CorrelationRulePatch, scope.Set) (*CorrelationRule, error) {
+	return nil, ErrCorrelationRuleNotFound
+}
+func (UnimplementedGateway) DeleteCorrelationRule(context.Context, string, string, scope.Set) error {
+	return ErrCorrelationRuleNotFound
+}
 func (UnimplementedGateway) ListActionRules(context.Context) ([]ActionRule, error) { return nil, nil }
 func (UnimplementedGateway) GetActionRule(context.Context, string) (*ActionRule, error) {
 	return nil, ErrActionRuleNotFound
