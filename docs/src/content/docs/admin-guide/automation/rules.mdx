@@ -280,6 +280,12 @@ evaluated, by `owner` and `owner_id`, under `owners_judged`, `owners_total`, `ow
 `truncated`; an event rule's row holds its `in_force`, `transitions` and `state_unknown` series and whether it
 was `evaluated` whole.
 
+**A preview keeps overrides.** Say one projector has its own fire criteria, because it runs hotter
+than the rest. You change the rule's fire criteria and press **Preview**. That projector is still
+previewed with its own, because **Save** changes the rule and leaves overrides alone. Every other
+component shows what your new criteria would do. The same holds for a system event rule and a system
+or standard that overrides it. To change what the projector does, edit its override on the rule's blade.
+
 A preview refuses a [trend rule](#write-a-trend-rule)'s criteria (those that read `window` or `age`):
 it judges each sample alone, so it could only ever answer that a trend never fires.
 

@@ -52,15 +52,12 @@ var rulePreviewOwnerCap = RulePreviewOwnerCap
 // on every component. Sustains are not part of it: a preview ignores them.
 type RulePreviewSpec struct {
 	SampleKey string
-	Fire      rules.Criteria
-	Clear     *rules.Criteria
-	// FireGiven and ClearGiven say the draft gave the criteria: they stand
-	// in for those in force on every series. A saved rule's criteria the
-	// draft leaves alone are read on each series as its bindings make them
-	// (each override field by field), as the system tier's preview reads
-	// them (#3333). ClearGiven with a nil Clear is a clear given as none:
-	// the negation of the fire criteria (clear_negates).
-	FireGiven, ClearGiven bool
+	// Fire and Clear are the rule's own criteria as a save would leave them:
+	// the saved rule's, with the draft's in place of those it gives. A nil
+	// Clear is the negation of the fire criteria. Each series is evaluated
+	// as its bindings make them, overrides on top (#3333, #4458).
+	Fire  rules.Criteria
+	Clear *rules.Criteria
 	// RuleID is the saved rule the candidate edits, "" for a new one: with
 	// no point, the preview evaluates on the components its bindings reach.
 	RuleID string
@@ -285,9 +282,10 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 			return nil, err
 		}
 	}
-	// Each series is evaluated by the criteria in force on it (#3333): a
-	// saved rule as the bindings reaching its component and instance make
-	// it, the draft's criteria standing in for those it gives; a series its
+	// Each series is evaluated by the criteria that would be in force on it
+	// after a save (#3333, #4458): a saved rule as the bindings reaching its
+	// component and instance make it, their overrides on top of the draft,
+	// since a save writes the rule's own criteria alone; a series its
 	// bindings switch the rule off on is not evaluated, nor one whose
 	// criteria in force read window or age. Criteria reading variables
 	// evaluate each component by its own (#3255), and only a component the
@@ -316,14 +314,7 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 			if (!on && reached) || (!reached && !previewHasPoint(spec)) {
 				continue
 			}
-			fire, clear := e.FireCriteria, e.ClearCriteria
-			if spec.FireGiven {
-				fire = spec.Fire
-			}
-			if spec.ClearGiven {
-				clear = spec.Clear
-			}
-			if j, err = judges.of(fire, clear); err != nil || previewUnjudgeable(j) {
+			if j, err = judges.of(e.FireCriteria, e.ClearCriteria); err != nil || previewUnjudgeable(j) {
 				continue
 			}
 		}

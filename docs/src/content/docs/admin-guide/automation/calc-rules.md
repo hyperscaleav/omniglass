@@ -248,4 +248,6 @@ instead, on a component or a system rule ([windows and folds](/concepts/rules/ca
 
 ## Limits today
 
+- **A preview with a new reduce skips overrides.** An owner that overrides the reduce still previews
+  yours, and keeps its own after you save. Tracked in [#4467](https://github.com/hyperscaleav/omniglass/issues/4467).
 - **Windowed inputs are written outside the console.** The console form does not show a window, so a windowed input is written from the CLI or the API. Tracked in [#1143](https://github.com/hyperscaleav/omniglass/issues/1143).

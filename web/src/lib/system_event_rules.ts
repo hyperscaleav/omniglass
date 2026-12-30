@@ -105,12 +105,11 @@ export type SystemPreviewPoint = { kind: "standard" | "system"; ref: string };
 // systemPreviewBody is a preview's request: the saved rule, the point, and
 // the draft's criteria. `rule` is the rule as the server has it now, and `base` the criteria
 // the form is compared with when it saves. A side the person changed is sent.
-// A side they left alone is not, so it is read on each system as its bindings
-// make it there, overrides included (#3333), except when a save would write it
-// over what the server has now: a save sends both criteria together. An empty
-// clear over a saved one rides as clear_negates (the negation of fire). For a
-// system that overrides a sent side the answer can differ from a save: a sent
-// side stands in place of the override, which a save leaves in force.
+// A side they left alone is not, so the server reads the saved one, except when
+// a save would write it over what the server has now: a save sends both
+// criteria together. An empty clear over a saved one rides as clear_negates (the
+// negation of fire). The server reads a sent side as the rule's own, so a system
+// that overrides it keeps its override, as after a save (#4458).
 export function systemPreviewBody(rule: SystemEventRule | undefined, at: SystemPreviewPoint | null, draft?: { fire: string; clear: string }, base?: { fire: string; clear: string }) {
   const point = at ? { [at.kind]: at.ref } : {};
   if (!draft) return { ...(rule ? { name: rule.name } : {}), ...point };
