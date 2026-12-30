@@ -48,10 +48,6 @@ const retryLaterSQL = `update alarm_root_recheck_due set tries = tries + 1,
 	next_try_at = $2::timestamptz + make_interval(secs => least($3::float8 * power(2, least(tries + 1, 30)), $4::float8))
 	where failed_alarm_id = any($1::uuid[])`
 
-func retryLaterArgs(alarms []string, now time.Time) []any {
-	return []any{alarms, now, retryFirst.Seconds(), retryLast.Seconds()}
-}
-
 // retryCauseChecks runs again, as of now, the checks that are due, together and
 // in a transaction of its own. A mark another server holds is skipped: that
 // server is running it. The check is run inside a savepoint, so one that fails
@@ -103,10 +99,7 @@ func (p *PG) retryCauseChecks(ctx context.Context, now time.Time) error {
 	if _, err := tx.Exec(ctx, `delete from alarm_root_recheck_due where failed_alarm_id = any($1::uuid[])`, done); err != nil {
 		return fmt.Errorf("storage: drop %d checks for a cause: %w", len(done), err)
 	}
-	// Each try doubles the pause, from retryFirst to retryLast.
-	if _, err := tx.Exec(ctx, `update alarm_root_recheck_due set tries = tries + 1,
-		next_try_at = $2::timestamptz + make_interval(secs => least($3::float8 * power(2, least(tries + 1, 30)), $4::float8))
-		where failed_alarm_id = any($1::uuid[])`, later, now, retryFirst.Seconds(), retryLast.Seconds()); err != nil {
+	if _, err := tx.Exec(ctx, retryLaterSQL, later, now, retryFirst.Seconds(), retryLast.Seconds()); err != nil {
 		return fmt.Errorf("storage: put off %d checks for a cause: %w", len(later), err)
 	}
 	if err := tx.Commit(ctx); err != nil {
