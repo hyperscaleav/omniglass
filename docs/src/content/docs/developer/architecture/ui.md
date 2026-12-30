@@ -229,7 +229,7 @@ Rows are grouped under their device, so a key read once per endpoint names just 
 Each row also shows the age of its value behind a clock, with the words on its hover, and has the menu a value has in the Telemetry list:
 Source, History (which opens the value on its page) and "Alarm on this".
 
-Up is drawn in the standard green, the color of healthy, and the word beside it tells them apart. On, true and yes are drawn in the platform teal, and off, false, no and idle in grey. Other values take a color
+Up is drawn in the standard green, the color of healthy, and the word beside it tells them apart, and down in red, on every property. On, true and yes are drawn in the platform teal, and off, false, no and idle in grey. Other values take a color
 from their position in the property type's declared values, so each is the same in every row. A session
 state takes the color of its pill on the Endpoints list: up in green, establishing and recovering in blue,
 down in red and rejected in amber.

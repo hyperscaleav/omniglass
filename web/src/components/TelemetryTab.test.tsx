@@ -12,7 +12,7 @@ import { axeViolations } from "../test-axe";
 import { uuidFor } from "../lib/testids";
 import { DEFAULT_RANGE } from "../lib/time_range";
 import { seriesId } from "../lib/telemetry_trends";
-import { STEADY_TONE, stateTone } from "../lib/state_palette";
+import { STEADY_TONE } from "../lib/state_palette";
 import type { ChartBucket } from "../lib/chart";
 import type { ValueSpan } from "../lib/timeline_lanes";
 import { serve, type Req, type Server, type Table } from "../testing/server";
@@ -506,9 +506,9 @@ describe("TelemetryTab", () => {
     expect(steady.querySelector(`.${CSS.escape(STEADY_TONE.split(" ")[0])}`)).not.toBeNull();
     const ge2 = within(screen.getByTestId("item-row-link-state-ge2")).getByTestId("trend-strip");
     expect(ge2.dataset.changes).toBe("1");
-    // The catalog declares down first, so down is the first colour; up is always green.
+    // Down is red and up green, whatever order the catalog declares them in.
     const tones = [...ge2.querySelectorAll(".og-statestrip > div > div > div")].map((d) => d.className);
-    expect(tones).toEqual(["bg-healthy", stateTone(0)]);
+    expect(tones).toEqual(["bg-healthy", "bg-error"]);
   });
 
   it("shares one cursor: a hairline in every row, the readout only on the focused row, its time in the Trend header", async () => {

@@ -83,6 +83,21 @@ describe("PropertyDistribution", () => {
     await waitFor(() => expect(screen.getByRole("tooltip").textContent).toBe("1 time, last 3m ago"));
   });
 
+  it("keeps a value's entry, and the focus on it, through a live change", async () => {
+    const s = widgetServer(history);
+    const r = render(() => <PropertyDistribution binding={binding} options={{}} hub={s.hub} />);
+    await waitFor(() => expect(r.getAllByTestId("property-row")).toHaveLength(2));
+    const entry = within(r.getAllByTestId("property-row")[0]).getAllByTestId("share-entry")[1];
+    const trigger = entry.querySelector<HTMLElement>("[tabindex='0']")!;
+    trigger.focus();
+    await waitFor(() => expect(s.opened).toHaveLength(1));
+    s.push(change(AMP, "usbc"));
+    s.push(change(DISPLAY, "usbc"));
+    await waitFor(() => expect(r.getAllByTestId("property-row")[1].textContent).toContain("usbc"));
+    expect(entry.isConnected).toBe(true);
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it("counts the values under 1% behind a short mark, their words on its hover", async () => {
     const brief = () =>
       result({

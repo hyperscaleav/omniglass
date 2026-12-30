@@ -73,10 +73,11 @@ describe("values that carry a meaning", () => {
     for (const v of ["on", "true", "yes"]) expect(color(v)).toBe("var(--og-up)");
   });
 
-  it("keys no other property on those words", () => {
+  it("reads up and down alike on every property, and no other session word", () => {
     expect(color("recovering", ["up", "recovering"], "link-state")).toBe(STATE_COLORS[1]);
     expect(color("up", ["up", "down"], "link-state")).toBe("var(--og-healthy)");
-    expect(color("down", ["up", "down"], "link-state")).toBe(STATE_COLORS[1]);
+    expect(color("down", ["down", "up"], "link-state")).toBe("var(--color-error)");
+    expect(color("down")).toBe("var(--color-error)");
   });
 
   it("has no orange among the values that only differ", () => {

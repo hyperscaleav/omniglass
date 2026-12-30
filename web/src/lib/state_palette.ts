@@ -11,7 +11,8 @@
 // On, true and yes are the platform teal; off, false, no and idle are grey: the
 // two read as a state that holds and one that does not, never as good and bad.
 // Up is the standard green (UP, which the session pill wears too): it shares the
-// colour with healthy, and the word beside it tells them apart.
+// colour with healthy, and the word beside it tells them apart. Down is red.
+// Both go by the word, on every property.
 // Values that only differ (HDMI 1, HDMI 2) take teal, violet and berry, none
 // of them a warning colour. Those three pass the dataviz validator with every
 // pair in play on both themes, but for the teal token's lightness on dark
@@ -71,7 +72,7 @@ export function stateFill(index: number): string {
 // the console already colours.
 export function valueColorIndex(declared: readonly string[] | undefined, value: string, seen: readonly string[] = [], key?: string): number {
   if (key === "session-state" && value in SESSION) return SESSION[value];
-  if (value === "up") return SESSION.up;
+  if (value === "up" || value === "down") return SESSION[value];
   if (ON.has(value)) return 0;
   if (OFF.has(value)) return GREY;
   const d = declared ?? [];

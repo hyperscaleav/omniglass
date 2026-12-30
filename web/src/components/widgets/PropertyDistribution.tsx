@@ -3,8 +3,9 @@
 // under it each value and its share. How many times it was taken and when it
 // was last held are on the value's hover, and said to a screen reader. Values
 // under 1% are counted behind one short mark.
-import { For, Show } from "solid-js";
+import { Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
+import KeyedFor from "../KeyedFor";
 import StateStrip from "../StateStrip";
 import Tooltip from "../ui/Tooltip";
 import { fmtTime, rel } from "../../lib/format";
@@ -67,17 +68,17 @@ function Row(props: { row: PropertyRow; view: PropertyViewModel; words: Property
           height="h-3"
         />
         <ul class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-0.5 text-xs">
-          <For each={shares().filter((s) => s.share >= 0.01)}>
+          <KeyedFor each={shares().filter((s) => s.share >= 0.01)} by={(s) => s.value}>
             {(s) => (
               <li data-testid="share-entry" class="flex min-w-0">
-                <Hover words={`${times(s.times)}, ${last(s)}`}>
-                  <span aria-hidden="true" class={`inline-block size-2 shrink-0 rounded-full ${tone(s.value)}`} />
-                  <span class="min-w-0 font-data [overflow-wrap:anywhere]">{s.value}</span>
-                  <span class="tnum font-data">{percent(s.share)}</span>
+                <Hover words={`${times(s().times)}, ${last(s())}`}>
+                  <span aria-hidden="true" class={`inline-block size-2 shrink-0 rounded-full ${tone(s().value)}`} />
+                  <span class="min-w-0 font-data [overflow-wrap:anywhere]">{s().value}</span>
+                  <span class="tnum font-data">{percent(s().share)}</span>
                 </Hover>
               </li>
             )}
-          </For>
+          </KeyedFor>
           <Show when={small().length}>
             <li data-testid="share-small" class="flex text-faint">
               <Hover words={`${small().length} more under 1%: ${small().map((s) => `${s.value}: ${times(s.times)}, ${last(s)}`).join("; ")}`}>
