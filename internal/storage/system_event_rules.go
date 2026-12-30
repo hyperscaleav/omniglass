@@ -1058,8 +1058,10 @@ type SystemEventRulePreviewSpec struct {
 	// or dotted address within the read scope); at most one.
 	Standard, System string
 	// FireCriteria and ClearCriteria are draft criteria, previewed in place
-	// of those in force; a new rule must give fire criteria. A ClearCriteria
-	// of "" is a clear given as none: the negation of the fire criteria.
+	// of the rule's own, as a save would leave them: a system whose bindings
+	// override a side keeps its override (#4458). A new rule must give fire
+	// criteria. A ClearCriteria of "" is a clear given as none: the negation
+	// of the fire criteria.
 	FireCriteria, ClearCriteria *string
 }
 
@@ -1107,7 +1109,8 @@ type SystemEventRuleSlotReading struct {
 // PreviewSystemEventRule evaluates a rule against the systems it reaches as
 // they read now, writing nothing (#3329): the saved rule as the bindings
 // reaching each system make it (its own fields where none does), or a new
-// rule, with the draft's criteria in place of those in force. The draft
+// rule, with the draft's criteria in place of the rule's own, the bindings'
+// overrides on top. The draft
 // compiles alone against the catalog first (ErrSystemEventRuleInvalid, with
 // its position); against a system's standard it may still not compile
 // there, which that system's Error says. Systems resolve in read (a system
@@ -1217,14 +1220,23 @@ func previewSystems(ctx context.Context, q querier, ruleID string, spec SystemEv
 func (p *PG) previewOnSystem(ctx context.Context, r *SystemEventRule, sysID, sysName, standardID string, draft SystemEventRulePreviewSpec,
 	read, compRead, varRead scope.Set) (*SystemEventRulePreview, error) {
 	pv := &SystemEventRulePreview{SystemID: sysID, System: sysName, Fills: []SystemEventRuleFill{}}
-	e := *r
+	// The rule as a save would leave it: the draft in place of its own
+	// criteria. A save writes nothing else, so overrides go on top (#4458).
+	saved := *r
+	if draft.FireCriteria != nil {
+		saved.FireCriteria = *draft.FireCriteria
+	}
+	if draft.ClearCriteria != nil {
+		saved.ClearCriteria = *draft.ClearCriteria
+	}
+	e := saved
 	if r.ID != "" {
 		reaching, err := systemBindingsReaching(ctx, p.pool, sysID, r.ID)
 		if err != nil {
 			return nil, err
 		}
 		var on bool
-		e, on = effectiveSystemRule(*r, levelsOf(reaching[r.ID]))
+		e, on = effectiveSystemRule(saved, levelsOf(reaching[r.ID]))
 		pv.Bound = len(reaching[r.ID]) > 0
 		if pv.Bound && !on && r.Enabled {
 			// Its bindings switch the rule off here: not evaluated, as on
@@ -1232,18 +1244,11 @@ func (p *PG) previewOnSystem(ctx context.Context, r *SystemEventRule, sysID, sys
 			return nil, nil
 		}
 	}
-	fire, clear := e.FireCriteria, e.ClearCriteria
-	if draft.FireCriteria != nil {
-		fire = *draft.FireCriteria
-	}
-	if draft.ClearCriteria != nil {
-		clear = *draft.ClearCriteria
-	}
 	spec, err := systemEnvSpec(ctx, p.pool, sysID)
 	if err != nil {
 		return nil, err
 	}
-	j, err := rules.CompileStandard(spec, fire, clear)
+	j, err := rules.CompileStandard(spec, e.FireCriteria, e.ClearCriteria)
 	if err != nil {
 		pv.Error = err.Error()
 		return pv, nil

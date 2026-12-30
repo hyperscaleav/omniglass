@@ -201,8 +201,9 @@ func TestEveryRuleKindPreviewsAtAPointOrItsBindings(t *testing.T) {
 			t.Errorf("%s: where a binding switches it off the preview reads %+v, want nothing evaluated", k.route, got)
 		}
 	}
-	// A binding's overriding criteria or reduce is the one in force there,
-	// unless the body gives its own.
+	// A binding's overriding criteria or reduce is the one in force there. An
+	// event rule's preview keeps it under criteria the body gives, which stand
+	// in for the rule's own as a save would (#4458).
 	c.do(owner, http.MethodPatch, "/event-rules/local/pp-ce/bindings/"+bindingAt["/event-rules"], map[string]any{"fire_criteria": map[string]any{"expr": "value > 50"}}, http.StatusOK)
 	c.do(owner, http.MethodPatch, "/calc-rules/local/pp-cc/bindings/"+bindingAt["/calc-rules"], map[string]any{"reduce": map[string]any{"expr": "max(t) + 1"}}, http.StatusOK)
 	var ev struct {
@@ -220,8 +221,8 @@ func TestEveryRuleKindPreviewsAtAPointOrItsBindings(t *testing.T) {
 	if err := json.Unmarshal(c.do(owner, http.MethodPost, "/event-rules:preview", map[string]any{"name": "pp-ce", "fire_criteria": map[string]any{"expr": "value > 30"}}, http.StatusOK), &ev); err != nil {
 		t.Fatal(err)
 	}
-	if len(ev.Owners) != 1 || len(ev.Owners[0].InForce) != 1 {
-		t.Errorf("the body's value > 30 stands in for the binding's; the preview reads %+v", ev.Owners)
+	if len(ev.Owners) != 1 || len(ev.Owners[0].InForce) != 0 {
+		t.Errorf("the body's value > 30 is the rule's, and the binding's value > 50 stays on top; the preview reads %+v", ev.Owners)
 	}
 	var cc struct {
 		Owners []struct {
