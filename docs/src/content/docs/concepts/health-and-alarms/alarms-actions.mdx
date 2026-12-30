@@ -803,7 +803,8 @@ rule says what it is about.
   component out, and its rule must read `endpoint-reachable`. So with the shipped rules a switch that runs hot explains
   nothing behind it, however severe its alarm. A rule of your own names its own related event and effect.
   Among several at one distance, one that opened more than five minutes before the others wins. Closer than
-  that, a component that stopped answering wins over a port. An upstream whose alarm is itself caused passes its
+  that, a component that stopped answering wins over a port. The alarm on the port a component is plugged into
+  is the last choice: it is the root only when the search finds no other cause, however far away. An upstream whose alarm is itself caused passes its
   own root on, so when a PDU takes down a switch and the switch takes down a display, both alarms name
   the PDU's. A shipped rule speaks of the shipped keys: an alarm on a key of your own with the same name is
   not one it covers.
@@ -902,7 +903,7 @@ rule says what it is about.
   A component's alarm can lose its root the same way: the root's component is deleted, or a
   connection between them is ended or changed so the root no longer explains it. When a connection
   is ended or changed, the open caused alarms below its component are checked again on the next rule
-  sweep. One that another open alarm still explains moves under that alarm and nobody is told. If
+  sweep. When a component is deleted, so are the alarms on the switch whose port it was plugged into. One that another open alarm still explains moves under that alarm and nobody is told. If
   nothing explains it, it is promoted and told once, with no wait for a clear, so long as its rule is
   still firing and not holding a clear. An alarm that is closing when it loses its root tells nobody,
   and an alarm that never had a root is never promoted by this.

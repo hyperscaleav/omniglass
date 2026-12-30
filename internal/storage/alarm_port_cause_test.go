@@ -288,6 +288,28 @@ func TestAPortIsAskedAgainWhenItsCauseIsUnplugged(t *testing.T) {
 	}
 }
 
+// The panel is deleted, and its alarm and connections with it. The port's alarm
+// stays open for the phone on the same port, and nothing explains it any more.
+func TestAPortIsAskedAgainWhenItsCauseIsDeleted(t *testing.T) {
+	t.Parallel()
+	r := panelOnStrip(t)
+	r.wire(t, "phone-1 < sw-1 "+connection.KindNetworkLink+" ge1")
+	open := map[string]*storage.Alarm{}
+	for _, n := range []string{"strip-1", "panel-1", "sw-1:ge1"} {
+		open[n] = r.failsAs(t, n)
+	}
+	r.under(t, "plugged in", open, map[string]string{"sw-1:ge1": "strip-1"})
+	r.sent(t)
+	mustExec(t, r.conn, `delete from component where name = 'panel-1'`)
+	for range 3 {
+		r.sweep(t)
+	}
+	r.under(t, "deleted", open, map[string]string{"strip-1": "", "sw-1:ge1": ""})
+	if sent := r.sent(t); sent[open["sw-1:ge1"].ID] == 0 {
+		t.Errorf("sent %v, want the port told", sent)
+	}
+}
+
 // unplug takes a connection off the record and sweeps.
 func (r *causeRig) unplug(t *testing.T, comp, kind, from string) {
 	t.Helper()

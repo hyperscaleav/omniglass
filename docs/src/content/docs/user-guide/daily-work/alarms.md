@@ -207,9 +207,9 @@ the same way: pull the cable under a codec and the switch raises one **Port link
 port (a shipped rule, only for ports something is connected to), and that alarm caused the codec's.
 The console, the API and the docs all call such an alarm a **caused alarm**.
 
-**What counts as a cause.** Omniglass says one alarm caused another only when it knows how. There are
-four ways, each a [correlation rule](/admin-guide/automation/rules/#correlation-rules) an admin can switch off or add to, and each
-follows what the components are [connected to](/user-guide/basics/fleet/) or run on:
+**What counts as a cause.** Omniglass says one alarm caused another only when it knows how. Each
+way is a [correlation rule](/admin-guide/automation/rules/#correlation-rules) an admin can switch off or add to, and each
+follows what the components are [connected to](/user-guide/basics/fleet/) or run on. For example:
 
 - A component stops answering, so what depends on it for its network, its power or its host stops answering.
 - A switch port goes dark, so what is plugged into that port stops answering.

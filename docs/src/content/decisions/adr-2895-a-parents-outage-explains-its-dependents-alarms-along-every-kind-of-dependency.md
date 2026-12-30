@@ -1,9 +1,9 @@
 ---
 title: "A parent's outage explains its dependents' alarms, along every kind of dependency"
 date: 2026-12-03
-status: "Accepted, amended (#3697, #3737, #3741, #3752, #4132, #4170)"
+status: "Accepted, amended (#3697, #3737, #3741, #3752, #4132, #4166, #4170)"
 summary: "A fourth dependency kind, signal, says a component's function depends on its upstream, with a role (media, audio, control) for wording (since #3752, a control edge explains no alarm); it holds nothing. An alarm whose upstream (any kind, transitively) is in outage is consequential (since #3737, only where that cause is defined): it names its root alarm (the nearest upstream in outage, a chain flattened to one root), stays its own row, and its notifications are written suppressed with a neutral reason, the root named at read time within the reader's scope, its clear only when its raise was. When the root clears, a consequence that cleared closes quietly, and one still failing once its rule's fire sustain has run since is promoted to a root and notifies. Health is severity plus a cause: each recorded transition carries own or impacted and the root it sits under, which is what #2607's availability reads."
-refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927, 3741, 3752, 4132, 4170]
+refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927, 3741, 3752, 4132, 4166, 4170]
 ---
 
 - **Date:** 2026-12-03 | **Status:** Accepted | **Pages:** [core entities](/concepts/fleet/core-entities/#connections-and-hosts-what-a-component-needs), [alarms and actions](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms), [health](/concepts/health-and-alarms/health/#health-carries-its-cause), [alarms](/user-guide/daily-work/alarms/#one-outage-not-a-storm)
@@ -90,7 +90,9 @@ refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927, 3
       `average` (the architect, 2026-12-04: a dark port is the switch's problem, so the switch reads
       degraded, not out; a ruling for High on 2026-12-03 was reverted), clearing on up or once
       nothing is declared on the port. An alarm about a port explains that port's dependents alone,
-      whatever its level, so no level of port alarm roots anything on the switch's other ports. The
+      whatever its level, so no level of port alarm roots anything on the switch's other ports (**Amended (2026-12-30, #4166):** it can
+      now, through what is plugged into it, such as a power strip that also feeds the devices on the other ports,
+      [ADR-4166](/developer/architecture/decisions/adr-4166/)). The
       queue lists the root above its consequences by correlation. Known gap: the root's severity
       can sit below its consequences' (an Average port under two High reachability alarms); the
       severity of a cause against that of its impact is designed next in #3108 (a root alarm ranks by the impact of its consequential alarms and names what it took down). The criteria environment
