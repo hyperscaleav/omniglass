@@ -156,7 +156,9 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
   // it, so it does not resurrect on the next pencil press.
   const [editingSlot, setEditingSlot] = createSignal<string | null>(null);
   const gone = goneNotice();
-  let typed = () => false;
+  let typed: () => boolean | null = () => null;
+  // Typing that was never sent (see SlotEditor).
+  const unsent = (name: string) => typed() === true && !rowSaving(slotReadKey({ kind: "system", name: props.system }), name);
   createEffect(() => props.canUpdate, (can) => {
     if (can) return;
     setEditingSlot(null);
@@ -170,7 +172,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
     },
     (name) => {
       if (!name) return;
-      if (typed()) gone.say(name, "this slot was removed", true);
+      if (typed() !== null) gone.missing(name, "this slot was removed", unsent(name));
       setEditingSlot(null);
     },
   );
@@ -285,11 +287,12 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
   };
   const withdraw = async (slot: string) => {
     if (!(await confirmAction({ title: `Withdraw "${slot}" from this system?`, body: "Everything assigned to it is unassigned.", confirmLabel: "Withdraw slot", tone: "danger" }))) return;
-    return run(slot, async () => {
-      await deleteSystemSlot(props.system, slot);
-      // Closed before the re-read (see ContractEditor's withdraw).
-      if (editingSlot() === slot) setEditingSlot(null);
-    });
+    // Closed before the re-read, so this is not reported back as a removal.
+    return run(slot, () => gone.withdraw(slot, "this slot was removed", () => deleteSystemSlot(props.system, slot), {
+      open: () => (editingSlot() === slot ? unsent(slot) : null),
+      listed: () => adhoc().some((r) => r.name === slot),
+      close: () => { if (editingSlot() === slot) setEditingSlot(null); },
+    }));
   };
 
   const assign = (slot: string) => {

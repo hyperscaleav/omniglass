@@ -1,3 +1,4 @@
+import { revalidated } from "../lib/read";
 import { staffingLabel } from "../lib/system_slots";
 import { createSignal } from "solid-js";
 import { describe, it, expect, vi, afterEach } from "vitest";
@@ -1235,5 +1236,92 @@ describe("a slot that holds systems", () => {
     fireEvent.change(getByLabelText("System to fill half"), { target: { value: uuidFor("half-b") } });
     fireEvent.click(getByLabelText("Assign to half"));
     expect((await findByRole("alert")).textContent).toBe("You may not change both this system and the child system, so the slot stays as it was.");
+  });
+});
+
+describe("SlotsPanel: what the gone-row message may claim", () => {
+  const gate = () => {
+    let answer!: (v: unknown) => void;
+    const held = new Promise<unknown>((r) => (answer = r));
+    return { held, answer };
+  };
+  async function setUp(routes: { patch?: () => unknown; del?: () => unknown }) {
+    answerConfirms(true);
+    let now = [slots[2]];
+    const server = serve({
+      "/auth/me": owner,
+      "/systems/{name}/slots": () => ({ system: "boardroom", slots: now }),
+      ...(routes.patch && { "PATCH /systems/{name}/slots/{slot}": routes.patch }),
+      ...(routes.del && { "DELETE /systems/{name}/slots/{slot}": routes.del }),
+      "/components": { components },
+      "/systems": { systems: [system] },
+      "/component-types": { component_types: [] },
+      "/products": { products: [] },
+      "/standards": { standards: [] },
+      "/systems/{name}/relationships": { system: "boardroom", relationships: [] },
+      "/systems/{name}/health": health,
+    });
+    const r = render(() => <SlotsPanel system="boardroom" canUpdate={true} />);
+    await server.settle();
+    const type = () => {
+      fireEvent.click(r.getByLabelText("Edit spare-panel"));
+      fireEvent.input(r.getByLabelText("Name for spare-panel"), { target: { value: "Mine" } });
+    };
+    return {
+      ...r,
+      server,
+      drop: () => (now = []),
+      typeAndSave: () => (type(), fireEvent.click(r.getByLabelText("Save spare-panel"))),
+      typeAndWithdraw: () => (type(), fireEvent.click(r.getByLabelText("Withdraw spare-panel"))),
+    };
+  }
+  const removed = "spare-panel: this slot was removed.";
+  const unsaved = `${removed} What you typed was not saved.`;
+
+  it("says nothing while the person's own withdraw is out, whatever is read", async () => {
+    const del = gate();
+    const r = await setUp({ del: () => del.held });
+    r.typeAndWithdraw();
+    r.drop();
+    await revalidated();
+    await r.server.settle();
+    expect(r.queryByRole("alert")).toBeNull();
+    del.answer(reply(null, 204));
+    await r.server.settle();
+    expect(r.queryByRole("alert")).toBeNull();
+  });
+
+  it("says it after all when that withdraw fails and the row is gone", async () => {
+    const del = gate();
+    const r = await setUp({ del: () => del.held });
+    r.typeAndWithdraw();
+    r.drop();
+    await revalidated();
+    await r.server.settle();
+    del.answer(reply({ status: 404, detail: "not found" }, 404));
+    await waitFor(() => expect(r.getByRole("alert").textContent).toBe(unsaved));
+  });
+
+  it("says only that the row was removed while its save is out", async () => {
+    const save = gate();
+    const r = await setUp({ patch: () => save.held });
+    r.typeAndSave();
+    r.drop();
+    await revalidated();
+    await waitFor(() => expect(r.getByRole("alert").textContent).toBe(removed));
+    // Answered, so the row is not left saving for the next test.
+    save.answer(reply({ status: 404, detail: "not found" }, 404));
+    await r.server.settle();
+  });
+
+  it("says only that the row was removed when its save got no answer", async () => {
+    const r = await setUp({ patch: () => reply({ status: 504, detail: "gateway timeout" }, 504) });
+    r.typeAndSave();
+    await r.server.settle();
+    r.drop();
+    await revalidated();
+    await waitFor(() => expect(r.queryByLabelText("Name for spare-panel")).toBeNull());
+    expect(r.getByText(removed)).toBeTruthy();
+    expect(r.queryByText(unsaved)).toBeNull();
   });
 });

@@ -1,3 +1,4 @@
+import { revalidated } from "../lib/read";
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, waitFor, within } from "../testing/render";
 import SlotEditor from "./SlotEditor";
@@ -634,5 +635,83 @@ describe("SlotEditor closes a row that is gone", () => {
     await waitFor(() => expect(r.queryByText("table-mic")).toBeNull());
     await r.server.settle();
     expect(r.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("SlotEditor: what the gone-row message may claim", () => {
+  const gate = () => {
+    let answer!: (v: unknown) => void;
+    const held = new Promise<unknown>((r) => (answer = r));
+    return { held, answer };
+  };
+  async function setUp(routes: { patch?: () => unknown; del?: () => unknown }) {
+    answerConfirms(true);
+    let now = declared;
+    const r = await mount({
+      routes: {
+        "/standards/{namespace}/{id}/slots": () => ({ slots: now }),
+        ...(routes.patch && { [`PATCH ${SLOT}`]: routes.patch }),
+        ...(routes.del && { [`DELETE ${SLOT}`]: routes.del }),
+      },
+    });
+    const type = () => {
+      fireEvent.click(r.getByLabelText("Edit table-mic"));
+      fireEvent.input(r.getByLabelText("Name for table-mic"), { target: { value: "Mine" } });
+    };
+    return {
+      ...r,
+      drop: () => (now = [declared[1]]),
+      typeAndSave: () => (type(), fireEvent.click(r.getByLabelText("Save table-mic"))),
+      typeAndWithdraw: () => (type(), fireEvent.click(r.getByLabelText("Withdraw table-mic"))),
+    };
+  }
+  const removed = "table-mic: this slot was removed.";
+  const unsaved = `${removed} What you typed was not saved.`;
+
+  it("says nothing while the person's own withdraw is out, whatever is read", async () => {
+    const del = gate();
+    const r = await setUp({ del: () => del.held });
+    r.typeAndWithdraw();
+    r.drop();
+    await revalidated();
+    await r.server.settle();
+    expect(r.queryByRole("alert")).toBeNull();
+    del.answer(reply(null, 204));
+    await r.server.settle();
+    expect(r.queryByRole("alert")).toBeNull();
+  });
+
+  it("says it after all when that withdraw fails and the row is gone", async () => {
+    const del = gate();
+    const r = await setUp({ del: () => del.held });
+    r.typeAndWithdraw();
+    r.drop();
+    await revalidated();
+    await r.server.settle();
+    del.answer(reply({ status: 404, detail: "not found" }, 404));
+    await waitFor(() => expect(r.getByRole("alert").textContent).toBe(unsaved));
+  });
+
+  it("says only that the row was removed while its save is out", async () => {
+    const save = gate();
+    const r = await setUp({ patch: () => save.held });
+    r.typeAndSave();
+    r.drop();
+    await revalidated();
+    await waitFor(() => expect(r.getByRole("alert").textContent).toBe(removed));
+    // Answered, so the row is not left saving for the next test.
+    save.answer(reply({ status: 404, detail: "not found" }, 404));
+    await r.server.settle();
+  });
+
+  it("says only that the row was removed when its save got no answer", async () => {
+    const r = await setUp({ patch: () => reply({ status: 504, detail: "gateway timeout" }, 504) });
+    r.typeAndSave();
+    await r.server.settle();
+    r.drop();
+    await revalidated();
+    await waitFor(() => expect(r.queryByLabelText("Name for table-mic")).toBeNull());
+    expect(r.getByText(removed)).toBeTruthy();
+    expect(r.queryByText(unsaved)).toBeNull();
   });
 });

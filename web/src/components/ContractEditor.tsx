@@ -3,7 +3,7 @@ import type { JSX } from "@solidjs/web";
 import { catalogAddress, findCatalogRow, type CatalogIdRef, type CatalogNameRef } from "../lib/catalog_key";
 import { revalidated, updateRead, useRead } from "../lib/read";
 import { rowSaving, writeRow } from "../lib/row_write";
-import { goneNotice } from "../lib/gone_row";
+import { goneNotice, mayHaveLanded } from "../lib/gone_row";
 import Button from "./Button";
 import { Check, Pencil, Plus, Trash, X } from "./icons";
 import { propertiesQuery } from "../lib/properties";
@@ -270,6 +270,11 @@ export default function ContractEditor(props: {
   let opening = 0;
   const gone = goneNotice();
   let openName = "";
+  let unsure = false;
+  // Typing that was never sent: a save that is out, or got no answer, may
+  // well have stored it.
+  const dirty = () => hasChanges(changedFields(opened, { default_value: draftDefault().trim(), required: draftRequired() }));
+  const unsent = (line: string) => dirty() && !unsure && !rowSaving(key(), line);
   // A read without the open line closes it, so a line declared again does not
   // come back open with the old typing in it.
   createEffect(
@@ -279,7 +284,7 @@ export default function ContractEditor(props: {
     },
     (open) => {
       if (!open) return;
-      if (hasChanges(changedFields(opened, { default_value: draftDefault().trim(), required: draftRequired() }))) gone.say(openName, "this line was removed", true);
+      if (dirty()) gone.missing(openName, "this line was removed", unsent(open));
       setEditing(null);
     },
   );
@@ -309,6 +314,7 @@ export default function ContractEditor(props: {
     opened = { default_value: text.trim(), required: r.line.required };
     opening++;
     openName = r.name;
+    unsure = false;
     setDraftDefault(text);
     setDraftRequired(r.line.required);
     setErr(null);
@@ -377,7 +383,10 @@ export default function ContractEditor(props: {
       // Stay open if more was typed while the save was on its way.
       if (!hasChanges(changedFields(opened, { default_value: draftDefault().trim(), required: draftRequired() }))) setEditing(null);
     } catch (e) {
-      if ((e as { status?: number }).status !== 404) return void setErr(describeError(e));
+      if ((e as { status?: number }).status !== 404) {
+        unsure = mayHaveLanded(e);
+        return void setErr(describeError(e));
+      }
       // The line is gone: close it, say so above the list, and read again.
       gone.say(r.name, describeError(e), true);
       if (editing() === r.key) setEditing(null);
@@ -408,10 +417,13 @@ export default function ContractEditor(props: {
     setBusy(true);
     setErr(null);
     try {
-      await lane().del(props.classifier, parentRef(), r.ref);
       // Closed before the re-read, so the person's own withdraw is not reported
       // back to them as the line having been removed.
-      if (editing() === r.key) setEditing(null);
+      await gone.withdraw(r.name, "this line was removed", () => lane().del(props.classifier, parentRef(), r.ref), {
+        open: () => (editing() === r.key ? unsent(r.key) : null),
+        listed: () => rows().some((x) => x.key === r.key),
+        close: () => { if (editing() === r.key) setEditing(null); },
+      });
       await revalidated(key());
     } catch (e) {
       setErr(describeError(e));

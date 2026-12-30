@@ -10,7 +10,7 @@ import { standardsQuery } from "../lib/standards";
 import SegmentedControl from "./ui/SegmentedControl";
 import { updateRead, useRead } from "../lib/read";
 import { rowSaving, writeRow } from "../lib/row_write";
-import { goneNotice } from "../lib/gone_row";
+import { goneNotice, mayHaveLanded } from "../lib/gone_row";
 import {
   deleteStandardSlot,
   deleteSystemSlot,
@@ -467,7 +467,7 @@ export function SlotEditForm(p: {
   onGone: (message: string) => void;
   // Hands the host a way to ask whether anything typed here is unsaved, for
   // when a read shows the slot gone.
-  watchTyped?: (typed: () => boolean) => void;
+  watchTyped?: (typed: () => boolean | null) => void;
 }): JSX.Element {
   const start = draftOf(p.slot);
   const [draft, setDraft] = createSignal<SlotDraft>(start);
@@ -479,9 +479,12 @@ export function SlotEditForm(p: {
   // A save can land after Cancel closed this form; it must not close the next.
   let gone = false;
   onCleanup(() => { gone = true; });
+  // A save whose result is not known: the typing may be stored.
+  let unsure = false;
+  // Null with nothing typed; false when what was typed may be stored.
   p.watchTyped?.(() => {
     const spec = buildSpec(draft());
-    return typeof spec === "string" || changedSpec(opened, spec) !== null;
+    return typeof spec === "string" || changedSpec(opened, spec) !== null ? !unsure : null;
   });
 
   async function save() {
@@ -500,7 +503,10 @@ export function SlotEditForm(p: {
       if (typeof after !== "string" && !changedSpec(opened, after)) p.onClose();
     } catch (e) {
       if ((e as { status?: number }).status === 404) p.onGone(describeError(e));
-      else setErr(describeError(e));
+      else {
+        unsure = mayHaveLanded(e);
+        setErr(describeError(e));
+      }
     } finally {
       setBusy(false);
     }
@@ -627,7 +633,9 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
   // The slot whose row is open for editing (one at a time).
   const [editing, setEditing] = createSignal<string | null>(null);
   const gone = goneNotice();
-  let typed = () => false;
+  let typed: () => boolean | null = () => null;
+  // Typing that was never sent; while a save is out it may well be stored.
+  const unsent = (name: string) => typed() === true && !rowSaving(slotReadKey(owner()), name);
   // A read without the open slot closes its row, so a slot declared again
   // under that name does not come back already open.
   createEffect(
@@ -637,7 +645,7 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
     },
     (name) => {
       if (!name) return;
-      if (typed()) gone.say(name, "this slot was removed", true);
+      if (typed() !== null) gone.missing(name, "this slot was removed", unsent(name));
       setEditing(null);
     },
   );
@@ -662,9 +670,12 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
     setBusy(true);
     setErr(null);
     try {
-      await withdrawSlot(owner(), slot);
+      await gone.withdraw(slot, "this slot was removed", () => withdrawSlot(owner(), slot), {
+        open: () => (editing() === slot ? unsent(slot) : null),
+        listed: () => rows().some((r) => r.name === slot),
+        close: () => { if (editing() === slot) setEditing(null); },
+      });
       refresh();
-      if (editing() === slot) setEditing(null);
     } catch (e) {
       setErr(describeError(e));
     } finally {
