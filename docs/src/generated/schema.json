@@ -8785,7 +8785,7 @@
       "nullable": false
      },
      {
-      "name": "official",
+      "name": "rule_official",
       "type": "boolean",
       "nullable": false
      },

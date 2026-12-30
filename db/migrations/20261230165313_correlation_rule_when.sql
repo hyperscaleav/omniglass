@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS public.correlation_rule_past (
     same_port boolean NOT NULL,
     time_limit interval NOT NULL,
     "when" text NOT NULL,
-    official boolean NOT NULL,
+    rule_official boolean NOT NULL,
     since bigint NOT NULL,
     until bigint NOT NULL,
     included boolean NOT NULL DEFAULT false,

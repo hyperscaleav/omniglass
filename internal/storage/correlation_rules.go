@@ -494,7 +494,7 @@ func keepPastRule(ctx context.Context, tx pgx.Tx, before, after *CorrelationRule
 // insertPastRule keeps r, as the database has it, as the form in force until version.
 func insertPastRule(ctx context.Context, tx pgx.Tx, r *CorrelationRule, version int64, included bool) error {
 	if _, err := tx.Exec(ctx, `insert into correlation_rule_past (rule_id, rule_name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side,
-			protocols, same_port, time_limit, "when", official, since, until, included)
+			protocols, same_port, time_limit, "when", rule_official, since, until, included)
 		select id, name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side, protocols, same_port, time_limit, "when", official, since, $2, $3
 		from correlation_rule where id = $1::uuid`, r.ID, version, included); err != nil {
 		return fmt.Errorf("storage: keep correlation rule %q for the open alarms: %w", r.Name, err)

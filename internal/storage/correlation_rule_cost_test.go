@@ -78,7 +78,7 @@ func BenchmarkOwnCorrelationRules(b *testing.B) {
 					fmt.Sprintf("own-%d", i), fmt.Sprintf(`event.value["battery-charge"] < %v && related_event.type != "x"`, map[bool]float64{false: 0.1, true: 0.9}[i == c.own-1]))
 			}
 			for i := range c.forms {
-				run(`insert into correlation_rule_past (rule_id, rule_name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side, protocols, same_port, time_limit, "when", official, since, until)
+				run(`insert into correlation_rule_past (rule_id, rule_name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side, protocols, same_port, time_limit, "when", rule_official, since, until)
 					select id, name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side, protocols, same_port, time_limit, "when", official, 0, $1::bigint + 1
 					from correlation_rule where namespace = 'local' order by name offset $1::bigint % $2 limit 1`, i, c.own)
 			}
@@ -86,7 +86,7 @@ func BenchmarkOwnCorrelationRules(b *testing.B) {
 			if c.stand > 0 {
 				run(`insert into component (name, product_id) select 'stood-' || i, (select id from product where name = 'generic-device') from generate_series(1, $1::int) i`, c.stand)
 				run(unreachableSQL, "stood-%")
-				run(`update alarm a set root_alarm_id = s.id, cause_alarm_id = s.id, correlation_rule_id = (select id from correlation_rule where name = 'own-0')
+				run(`update alarm a set root_alarm_id = s.id, cause_alarm_id = s.id, correlation_own = true, correlation_rule_id = (select id from correlation_rule where name = 'own-0')
 					from alarm s join component sc on sc.id = s.component_id, component c where sc.name = 'strip-0' and c.id = a.component_id and c.name like 'stood-%'`)
 			}
 			rows, err := conn.Query(ctx, `select id::text from component where name like 'item-%'`)
