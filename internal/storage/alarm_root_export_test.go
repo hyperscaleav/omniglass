@@ -34,3 +34,9 @@ func (p *PG) ExportRoundTakes(ctx context.Context, alarmID string) ([]string, er
 	round, _, err := p.readRound(ctx, tx, []string{alarmID}, true, 0)
 	return round.Adopt, err
 }
+
+// ExportTendPastCorrelationRules runs the part of the sweep that looks after the earlier
+// forms of correlation rules.
+func (p *PG) ExportTendPastCorrelationRules(ctx context.Context) error {
+	return p.tendPastCorrelationRules(ctx)
+}

@@ -538,10 +538,14 @@ func checkOwnRuleLimit(ctx context.Context, q querier, before, after *Correlatio
 // committed. It goes by the database: this server may not have read the rules since.
 // The sweep calls it.
 func (p *PG) tendPastCorrelationRules(ctx context.Context) error {
-	const done = `p.replaced_at < now() - interval '10 minutes' and (p.included or not exists (select 1 from alarm a
-		where a.cleared_at is null and a.component_id is not null and coalesce(a.correlation_version, 0) >= p.since and coalesce(a.correlation_version, 0) < p.until))`
+	// The versions open alarms opened at are read once, and only when a form is old
+	// enough to go: there may be many forms, and thousands of alarms.
+	const (
+		held = `with held as materialized (select distinct coalesce(a.correlation_version, 0) as version from alarm a where a.cleared_at is null and a.component_id is not null) `
+		done = `p.replaced_at < now() - interval '10 minutes' and (p.included or not exists (select 1 from held where held.version >= p.since and held.version < p.until))`
+	)
 	var due bool
-	if err := p.pool.QueryRow(ctx, `select exists (select 1 from correlation_rule_past p where `+askIncludedDue+` or `+done+`)`).Scan(&due); err != nil || !due {
+	if err := p.pool.QueryRow(ctx, held+`select exists (select 1 from correlation_rule_past p where `+askIncludedDue+` or `+done+`)`).Scan(&due); err != nil || !due {
 		return err
 	}
 	_, err := inRuleTx(ctx, p, "clean up after", func(tx pgx.Tx) (*CorrelationRule, error) {
@@ -552,7 +556,7 @@ func (p *PG) tendPastCorrelationRules(ctx context.Context) error {
 		if err := askIncludedAgain(ctx, tx); err != nil {
 			return nil, err
 		}
-		_, err := tx.Exec(ctx, `delete from correlation_rule_past p where `+done)
+		_, err := tx.Exec(ctx, held+`delete from correlation_rule_past p where `+done)
 		return nil, err
 	})
 	return err

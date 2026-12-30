@@ -299,6 +299,49 @@ func TestQueryCostOfAnOutageAskingARuleOfYourOwn(t *testing.T) {
 	})
 }
 
+// The sweep looks after fifty earlier forms of rules, each kept for one open alarm of
+// thousands (#4197). It reads the open alarms once, not once for each form.
+func TestQueryCostOfKeepingEarlierFormsOfRules(t *testing.T) {
+	t.Parallel()
+	const forms = 50
+	r := querycost.Check(t, querycost.Path{
+		Name:         "a sweep keeps the earlier forms of rules that open alarms need",
+		LogEveryPlan: true,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'leaf-' || lpad(n::text, 6, '0'), (select id from product limit 1) from generate_series(1, $1::int) n`, items+forms)
+			db.Exec(t, unreachableSQL, `leaf-%`)
+			db.Exec(t, `update alarm set correlation_version = 1000000`)
+			db.Exec(t, `update alarm a set correlation_version = o.n from (select id, row_number() over (order by component_id desc) as n from alarm) o where o.id = a.id and o.n <= $1`, forms)
+			db.Exec(t, `insert into correlation_rule_past (rule_id, rule_name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side, protocols, same_port, time_limit, "when", rule_official, since, until, replaced_at)
+				select r.id, r.name, r.event_sample_key, r.related_sample_key, r.related_alarm_effect, r.related_caused, r.side, r.protocols, r.same_port, r.time_limit, r."when", r.official, n, n + 1, now() - interval '1 day'
+				from correlation_rule r, generate_series(1, $1::int) n where r.name = 'upstream-down'`, forms)
+			db.Exec(t, `vacuum analyze`)
+			return func() error { return gw.ExportTendPastCorrelationRules(ctx) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var kept int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from correlation_rule_past`).Scan(&kept); err != nil {
+				t.Fatal(err)
+			}
+			if kept != forms {
+				t.Errorf("%d earlier forms are kept, want all %d: an open alarm needs each", kept, forms)
+			}
+		},
+	})
+	open, read := int64(r.Large.Items+forms), int64(0)
+	for _, c := range r.Large.Costs {
+		read = max(read, querycost.RowsRead(c.Plan, "correlation_rule_past"))
+	}
+	if read < open || read > 2*open {
+		t.Errorf("the sweep read %d rows of alarms, want about the %d open ones, once", read, open)
+	}
+}
+
 // One more port goes dark below a switch that already explains thousands, with a rule
 // of an operator's own on (#4197). Counting that rule's group reads none of the rest.
 func TestQueryCostOfOneMoreAlarmUnderALargeGroup(t *testing.T) {
