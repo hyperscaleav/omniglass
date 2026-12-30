@@ -12,6 +12,7 @@ import Outline, { DetailText, HealthSlots, OUTLINE_COLS, NARROW_HIDDEN, OUTLINE_
 import { Plus, resolveIcon } from "./icons";
 import SubjectIcon from "./SubjectIcon";
 import { can, canFleet, useMe } from "../lib/auth";
+import { isDenied } from "../api/client";
 import { useBlades } from "../lib/blades";
 import { useDrawerAddress } from "../lib/drawer_address";
 import { EXPANDED_PARAM, expandedFromParam, expandedParam } from "../lib/explore_address";
@@ -92,7 +93,8 @@ export default function OutlineWorkspace(props: { rootId?: string; cards?: boole
     ["products", products],
     ["component types", componentTypes],
   ] as const;
-  const lost = () => lists.filter(([, r]) => r.error);
+  // A refusal is not a failed load: Retry could not change it.
+  const lost = () => lists.filter(([, r]) => r.error && !isDenied(r.error));
   const retryFailed = () => {
     for (const r of [view, ...lists.map(([, r]) => r)]) if (r.error) r.refetch();
   };

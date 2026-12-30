@@ -414,6 +414,11 @@ describe("an endpoint's panel", () => {
     expect(says()).toContain("This endpoint is no longer available.");
   });
 
+  it("says no secret is bound only once the driver is read", async () => {
+    await panel(ui, { ...table, "/drivers": down });
+    expect(says()).not.toContain("no secret bound");
+  });
+
   it("says nothing was read by a poll only once the readings answered", async () => {
     const polls = { drivers: [{ ...driver, spec: { polls: [{ name: "status", schedule: { every: "30s" }, emits: [{ name: "power" }] }] } }] };
     const { server } = await panel(ui, { ...table, "/drivers": polls, "/components/{name}/metrics": down });
@@ -503,6 +508,15 @@ describe("a list this person may not read", () => {
     expect(says()).not.toContain("Could not load");
     expect(says()).not.toContain("Loading…");
     expect(screen.getByTestId("explore-counts").textContent).not.toMatch(/\d+\s*systems?/);
+  });
+
+  it("offers no Retry on Explore for a list the server refuses", async () => {
+    window.history.pushState({}, "", "/web/explore");
+    const refused = () => reply({ status: 403, title: "Forbidden", detail: "missing product:read" }, 403);
+    await page(() => <Explore />, { ...fleet, "/products": refused });
+    expect(says()).toContain("HQ");
+    expect(says()).not.toContain("Could not load");
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
   it("leaves a notification target with no Used by", async () => {

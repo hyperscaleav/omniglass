@@ -270,7 +270,7 @@ export default function EndpointDetail(props: {
 
             <section data-field="secrets" class="flex flex-col gap-1">
               <Eyebrow label="Secrets bound" hint="The names of the secrets this endpoint keeps. A value is never shown here. A secret marked deleted, does not apply or pick again is not sent: edit the endpoint and pick one." />
-              <Show when={secrets().length} fallback={none("no secret bound")}>
+              <Show when={secrets().length} fallback={driverUnread() ? waiting(drivers.error) : none("no secret bound")}>
                 <ul class="flex flex-wrap gap-1.5">
                   <For each={secrets()}>
                     {(s) => (
