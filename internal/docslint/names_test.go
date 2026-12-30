@@ -34,6 +34,11 @@ func TestScanNamesInFence(t *testing.T) {
 		{"  type: object", 0, "likewise"},
 		{"omniglass property create --name serial-number", 0, "legal via CLI"},
 
+		// A correlation rule's type is one of a few fixed words. A name spelled so is
+		// still refused.
+		{"omniglass correlation-rule create --type caused_by", 0, "a correlation rule's type"},
+		{"omniglass correlation-rule create --name caused_by", 1, "the same word as a name"},
+
 		// Not name positions: a label is free text and a description is prose, so
 		// neither is validated. Firing here would be the lint's worst failure,
 		// since the fix would be to mangle correct English.
