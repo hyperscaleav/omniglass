@@ -114,7 +114,15 @@ export default function GrantBuilder(props: {
     const nodes = props.entities(pendKind());
     const byValue = new Map(nodes.map((n) => [n.value, n]));
     const tree = flattenTree(nodes);
-    if (!t) return tree.map((o) => ({ kind: "entity", value: o.value, label: o.label, depth: o.depth, detail: byValue.get(o.value)?.tell }) as Suggestion);
+    // An indented row already says what it is inside, so only what the indent
+    // cannot say is added to it.
+    if (!t) {
+      return tree.map((o) => {
+        const n = byValue.get(o.value);
+        const detail = o.depth > 0 && n?.tell === n?.under ? undefined : n?.tell;
+        return { kind: "entity", value: o.value, label: o.label, depth: o.depth, detail } as Suggestion;
+      });
+    }
     // A search drops rows, so an indent would point at a parent that may not be
     // there. Each match says what it is inside instead.
     return tree
@@ -350,7 +358,7 @@ export default function GrantBuilder(props: {
                       role="option"
                       aria-selected={sel() === i() ? "true" : "false"}
                       content={s.kind === "role" ? s.title : undefined}
-                      class={["flex w-full items-center gap-2 rounded-field px-2 py-1.5 text-left text-sm", { "bg-primary/15": sel() === i(), "tree-glyph": s.kind === "entity" && s.depth > 0 }]}
+                      class={["flex w-full items-center gap-2 rounded-field px-2 py-1.5 text-left text-sm", { "bg-primary/15": sel() === i(), "flex-wrap": s.kind === "entity", "tree-glyph": s.kind === "entity" && s.depth > 0 }]}
                       style={s.kind === "entity" ? { "padding-left": `${0.5 + s.depth}rem` } : undefined}
                       onMouseDown={(e) => {
                         e.preventDefault();

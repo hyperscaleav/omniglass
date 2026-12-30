@@ -90,9 +90,12 @@ describe.each(pages)("what a role covers, for $name (#4443)", ({ page: Page, url
     return { box, type, rows };
   }
 
-  it("shows an inner location under the outer one, and tells two of the same name apart", async () => {
-    const { rows } = await open("location");
-    expect(rows()).toEqual(["East", "> LabEast", "West", "> LabWest"]);
+  // The indent already says what an inner row is inside, so it says no more.
+  it("shows an inner location under the outer one, and a search tells two of the same name apart", async () => {
+    const { type, rows } = await open("location");
+    expect(rows()).toEqual(["East", "> Lab", "West", "> Lab"]);
+    type("lab");
+    expect(rows()).toEqual(["LabEast", "LabWest"]);
   });
 
   it("shows an inner system under the outer one, and keeps one whose parent is not listed", async () => {
