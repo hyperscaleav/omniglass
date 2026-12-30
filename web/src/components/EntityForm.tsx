@@ -648,7 +648,13 @@ export default function EntityForm(props: {
                     }
                     await refresh();
                   }}
-                  onPartial={async () => {
+                  onPartial={async (to) => {
+                    // They chose it, so it is wanted, whether or not the read
+                    // below works: a removal still unanswered gives way.
+                    if (to) {
+                      clickSystem(to, true);
+                      setRemovedMembers((prev) => new Set([...prev].filter((id) => id !== to)));
+                    }
                     // Keep the staged changes: Save skips the ones already stored.
                     // Only a primary the move itself changed outdates the draft.
                     const primary = () => memberList().find((m) => m.primary)?.system_id;
@@ -656,8 +662,6 @@ export default function EntityForm(props: {
                     await refresh();
                     const now = primary();
                     if (props.kind === "component" && now !== was) {
-                      // The person chose it as where to move: they want it.
-                      if (now) clickSystem(now, true);
                       setPrimaryDraft(undefined);
                       setRemovedMembers((prev) => new Set([...prev].filter((id) => id !== now)));
                     }

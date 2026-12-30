@@ -38,7 +38,7 @@ const called = (c: Cell) =>
 function network(cell: Cell) {
   // skip: how many writes get through before the one that is lost.
   // allow: how many writes get through before the refusals start.
-  const net = { down: false, armed: false, skip: 0, refuse: false, allow: 0 };
+  const net = { down: false, armed: false, skip: 0, refuse: false, allow: 0, blind: false };
   const lost = (): never => {
     throw new TypeError("network error");
   };
@@ -47,7 +47,11 @@ function network(cell: Cell) {
     read: <T,>(body: () => T) => () => (net.down ? lost() : body()),
     write: (apply: (req: Req) => unknown) => (req: Req) => {
       if (net.down) lost();
-      if (net.refuse && net.allow-- <= 0) return reply({ detail: "Not allowed." }, 403);
+      if (net.refuse && net.allow-- <= 0) {
+        // Blind: the reads after the refusal fail too.
+        net.down = net.blind;
+        return reply({ detail: "Not allowed." }, 403);
+      }
       if (!net.armed || net.skip-- > 0) return apply(req) ?? reply(null, 204);
       net.armed = false;
       net.down = !cell.reread;
@@ -67,7 +71,7 @@ type Thing = {
 };
 type Run = {
   server: Server;
-  net: { down: boolean; armed: boolean; skip: number; refuse: boolean; allow: number };
+  net: { down: boolean; armed: boolean; skip: number; refuse: boolean; allow: number; blind: boolean };
   ask(): void | Promise<void>;
   takeBack(): void | Promise<void>;
   pickOther(): void | Promise<void>;
@@ -562,8 +566,9 @@ describe("after a removal that got no answer (#4184)", () => {
       expect({ ...state(f), closed: f.run.closed() }).toEqual({ ...both, closed: true });
     });
 
-    it(`${how}: a half-done move to it keeps it`, async () => {
+    for (const blind of [false, true]) it(`${how}: a half-done move to it keeps it${blind ? ", read or no read" : ""}`, async () => {
       const f = await removedBeta(arrived);
+      f.run.net.blind = blind;
       // The move joins Beta and makes it primary; leaving Alpha is refused.
       f.run.net.refuse = true;
       f.run.net.allow = arrived ? 2 : 1;
@@ -574,6 +579,7 @@ describe("after a removal that got no answer (#4184)", () => {
       await f.run.server.settle();
       expect(state(f)).toEqual(both);
       f.run.net.refuse = false;
+      f.run.net.down = false;
       await f.run.save();
       expect({ ...state(f), closed: f.run.closed() }).toEqual({ ...both, closed: true });
     });

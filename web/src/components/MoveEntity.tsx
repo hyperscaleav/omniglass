@@ -57,7 +57,8 @@ export default function MoveEntity(props: {
   onMoved: () => void | Promise<void>;
   // Called after a move that may have stored only part (#4184): read again,
   // and keep what the person staged.
-  onPartial: () => void | Promise<void>;
+  // Given the system, when the move was to one: the person asked for it.
+  onPartial: (system?: string) => void | Promise<void>;
 }): JSX.Element {
   const [open, setOpen] = createSignal(false);
   const [mode, setMode] = createSignal<Mode>("place");
@@ -201,7 +202,7 @@ export default function MoveEntity(props: {
           const left = before?.leave ?? [primary];
           setOwed({ leave: [...new Set([...left, ...(had.includes(to) ? [] : [to])])].filter(Boolean), had });
         }
-        await props.onPartial();
+        await props.onPartial(system ? to : undefined);
       }
     } finally {
       setBusy(false);
