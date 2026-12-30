@@ -189,6 +189,10 @@ sits.
   never match), and a metric value must be a plain decimal (`40`, `-2.5`). Beneath it the form shows
   the **expression the comparison is stored as** (`value == "down"`, `value > 40.0`), so the builder
   teaches the language.
+  The builder holds a criterion only when it would save it back exactly as it is stored. Any other
+  one opens as its expression, so saving never rewrites a part you did not change. That covers empty
+  text (`value == ""`), text with a space at an end, and a number spelled another way (`value > 40`,
+  where the builder writes `value > 40.0`).
 - **Write as an expression**: switches the criteria to an expression, starting from the one the
   comparison lowers to. Write any true-or-false expression over the sample: `value`, `key`,
   `instance`, and the `component` with its `name` and `type`, with comparisons, `&&`, `||`, `!` and a
@@ -243,6 +247,10 @@ sits.
   ones marked. **Every instance** evaluates each one on its own; naming one stores the criteria wrapped
   in it, `instance == "3" && (value == "off")`, the shape the outlet migration wrote for the rules
   that named `outlet-3-state`, and such a rule opens back into the instance and the comparison inside.
+  The clear criteria follow the instance when both sides were about the same one. When they differ
+  (the rule fires on outlet 3 and its clear names outlet 4, or names no outlet), the form says which
+  one each side is about, keeps the clear as its whole stored expression, and changing **Instance**
+  changes only the fire criteria.
 - **Message**, **Description**, **Enabled**.
 
 Every field is checked as you type. **Create rule** is never greyed: pressed with the rule not
