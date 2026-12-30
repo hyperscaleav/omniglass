@@ -37,11 +37,18 @@ func newBlockRig(t *testing.T) *blockRig {
 	return newBlockRigAt(t, time.Time{})
 }
 
-// newBlockRigAt is newBlockRig over a database whose clock is pinned to at
-// (#1567); a zero at leaves the real clock.
+// newBlockRigAt is newBlockRig over a database whose clock is stopped at at
+// (#1567), the real instant when at is zero. Stopped, because a bucket grid
+// starts from the database's now: two reads compared bucket for bucket, an
+// hour turning between them, would start an hour apart (#4461). A test that
+// needs the clock to move pins it again.
 func newBlockRigAt(t *testing.T, at time.Time) *blockRig {
 	t.Helper()
+	if at.IsZero() {
+		at = time.Now()
+	}
 	f := newPruneFixtureAt(t, at)
+	f.now = storagetest.StopClock(t, f.dsn, at)
 	mustExec(t, f.conn, `update metric_type set retention_days = $1 where name = 'prune-rtt'`, blockLaneDays)
 	from := f.now().UTC().Add(-(blockLaneDays - 3) * 24 * time.Hour).Truncate(24 * time.Hour)
 	week := from.AddDate(0, 0, (8-int(from.Weekday()))%7)
