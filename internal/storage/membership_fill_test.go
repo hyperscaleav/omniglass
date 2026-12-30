@@ -161,11 +161,10 @@ func TestDeletingAFillerEndsItsFillAndNeedsNoWriteOnTheSlotsSystem(t *testing.T)
 	}
 }
 
-// Membership widens no grant (ADR-3624 decision 9): a grant on a component
-// does not reach the system it is a member of, a grant on a system reaches
-// none of its members, and a location grant reaches a component placed only
-// through its primary system.
-func TestMembershipWidensNoGrant(t *testing.T) {
+// Membership carries a grant one way (ADR-4464): a grant on a system reaches
+// its members, a grant on a component does not reach the system it is in, and a
+// location grant reaches a component placed only through its primary system.
+func TestMembershipCarriesAGrantFromTheSystemOnly(t *testing.T) {
 	t.Parallel()
 	f := newSysAlarmFixture(t)
 	vendorTech := scope.Set{IDs: []string{f.projector}}
@@ -176,11 +175,12 @@ func TestMembershipWidensNoGrant(t *testing.T) {
 		t.Fatalf("a grant on proj-1 reading room-101 = %v, want not found", err)
 	}
 	systemGrant := scope.Set{IDs: []string{f.sysID}}
+	onItsMembers := scope.Set{SystemIDs: []string{f.sysID}}
 	if _, err := f.gw.GetSystem(f.ctx, "room-101", systemGrant); err != nil {
 		t.Fatalf("a grant on room-101 reads it = %v, want read", err)
 	}
-	if _, err := f.gw.GetComponent(f.ctx, f.projectorN, systemGrant); !errors.Is(err, storage.ErrComponentNotFound) {
-		t.Fatalf("a grant on room-101 reading proj-1 = %v, want not found", err)
+	if _, err := f.gw.GetComponent(f.ctx, f.projectorN, onItsMembers); err != nil {
+		t.Fatalf("a grant on room-101 reading proj-1 = %v, want read", err)
 	}
 	hq := f.rows(t, `select id::text from location where name = 'hq'`)
 	locationGrant := scope.Set{LocationIDs: hq}

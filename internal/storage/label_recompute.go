@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/hyperscaleav/omniglass/internal/label"
@@ -164,25 +165,13 @@ type labelNarrow struct {
 // cascade, which is the rest of a write the operator already made rather than a
 // query they asked for.
 func labelScanQuery(tbl scopeTable, cols string, read, action scope.Set, n labelNarrow) (string, []any) {
-	readRoots, _, readSelf := arcScopeArgs(read)
-	actionRoots, _, actionSelf := arcScopeArgs(action)
+	rf := newNamedReadFilter(tbl, read, 1, "rsub")
+	af := newNamedReadFilter(tbl, action, 1+len(rf.Args), "asub")
+	args := slices.Concat(rf.Args, af.Args)
 	t := string(tbl)
-	args := []any{readRoots, readSelf, actionRoots, actionSelf, read.All, action.All}
-	sql := `
-		with recursive rsub(id) as (
-			select id from ` + t + ` where id = any($1::uuid[])
-			union all
-			select x.id from ` + t + ` x join rsub on x.parent_id = rsub.id
-		) cycle id set is_cycle using path,
-		asub(id) as (
-			select id from ` + t + ` where id = any($3::uuid[])
-			union all
-			select x.id from ` + t + ` x join asub on x.parent_id = asub.id
-		) cycle id set is_cycle using path
+	sql := joinReadFilters(rf, af) + `
 		select ` + cols + ` from ` + t + `
-		where label_generated
-		  and ($5::boolean or id in (select id from rsub) or id = any($2::uuid[]))
-		  and ($6::boolean or id in (select id from asub) or id = any($4::uuid[]))`
+		where label_generated and ` + rf.Pred(t+".id") + ` and ` + af.Pred(t+".id")
 	next := func(v any) string {
 		args = append(args, v)
 		return "$" + strconv.Itoa(len(args))

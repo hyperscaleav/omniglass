@@ -7,7 +7,11 @@
 // unit-testable without a database.
 package scope
 
-import "github.com/hyperscaleav/omniglass/internal/rbac"
+import (
+	"slices"
+
+	"github.com/hyperscaleav/omniglass/internal/rbac"
+)
 
 // Scope operators. A grant's ScopeOp says HOW its ScopeID matches the tree.
 // Empty is treated as OpSubtree (the default, and the value a row that predates
@@ -45,16 +49,14 @@ type Grant struct {
 // a self grant re-adds after an exclusion stripped it. All false with every list
 // empty means nothing is in scope.
 //
-// LocationIDs are cross-tier roots (#1498): location ids whose subtree places a
-// system or component in scope. They are populated only for the system,
-// component, endpoint and simulation resources (an endpoint matched by its
-// owning component's placement, #2687, a simulation by its component's,
-// ADR-4076), only for read and create (plus an endpoint's run, #3873, so a tech
-// can test the device they added, and a simulation's update), and only from
-// subtree-op location grants, so a field tech holding a location grant can
-// build out, commission, test and see the systems and components placed in it while
-// every modify action keeps its own tier (#10). They are location-table ids, never compared against the
-// target's own ancestor chain: the gateway matches a row by its placement.
+// LocationIDs and SystemIDs are how a grant reaches what sits in the place it
+// names (ADR-4464), for every resource and every action alike. LocationIDs are
+// locations whose systems, components, and what those own are in scope: those
+// placed there or below, and the components in those systems wherever they are
+// placed. SystemIDs are systems whose components are in scope, wherever those are
+// placed: one step, so not a component's other systems and not a system inside
+// that system. They are never compared with the target's own ancestors: the
+// gateway matches a row by where it sits (placedCTEs in internal/storage).
 //
 // Resource is the resource Resolve resolved the set for, so the gateway can ask
 // Covers whether the set may be checked against the table in front of it (#754):
@@ -68,13 +70,14 @@ type Set struct {
 	ExcludeRootIDs []string
 	SelfIDs        []string
 	LocationIDs    []string
+	SystemIDs      []string
 	Resource       string
 }
 
 // Empty reports whether the set admits nothing (no all flag, no roots of any op,
-// no cross-tier location roots).
+// no place whose contents it reaches).
 func (s Set) Empty() bool {
-	return !s.All && len(s.IDs) == 0 && len(s.SelfIDs) == 0 && len(s.LocationIDs) == 0
+	return !s.All && len(s.IDs) == 0 && len(s.SelfIDs) == 0 && len(s.LocationIDs) == 0 && len(s.SystemIDs) == 0
 }
 
 // AdmitsChain reports whether one row is inside s, judged from its ancestry:
@@ -84,9 +87,9 @@ func (s Set) Empty() bool {
 // the tree once and resolves each user here, purely (#1341, the
 // queue-time recipient filter): the row is a self root, or it or an ancestor
 // is an inclusive subtree root, or a strict ancestor is an excluded root. It
-// ignores LocationIDs: a chain is one tier's ancestry and carries no placement,
-// so a set admitted only across tiers admits nothing here (fail closed).
-// AdmitsPlacement is its cross-tier half (#2554).
+// ignores LocationIDs and SystemIDs: a chain is one tier's ancestry and does not
+// say where the row sits, so a set that reaches it only by its place admits
+// nothing here (fail closed). AdmitsPlacement is that half (#2554).
 func (s Set) AdmitsChain(chain []string) bool {
 	if s.All {
 		return true
@@ -117,37 +120,36 @@ func (s Set) AdmitsChain(chain []string) bool {
 	return false
 }
 
-// AdmitsPlacement reports whether a system or component whose effective
-// placement is locChain (the locations it is placed in, each with its
-// ancestors, any order) is inside s through a cross-tier location root, or s is
-// all. An empty chain is an unplaced row, which no location root admits. It is
-// the placement counterpart of AdmitsChain; a caller admits a row when either
-// does (#2554).
-func (s Set) AdmitsPlacement(locChain []string) bool {
+// AdmitsPlacement reports whether a system or component that sits in places is
+// inside s because of where it sits, or s is all. places holds the locations it
+// is in, each with those above it, and, for a component, the systems it is in
+// (any order). A row that sits nowhere has none, and no place admits it. It is
+// the other half of AdmitsChain; a caller admits a row when either does (#2554).
+func (s Set) AdmitsPlacement(places []string) bool {
 	if s.All {
 		return true
 	}
-	roots := make(map[string]bool, len(s.LocationIDs))
-	for _, id := range s.LocationIDs {
+	roots := make(map[string]bool, len(s.LocationIDs)+len(s.SystemIDs))
+	for _, id := range append(slices.Clone(s.LocationIDs), s.SystemIDs...) {
 		roots[id] = true
 	}
-	for _, id := range locChain {
-		if roots[id] {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(places, func(id string) bool { return roots[id] })
 }
 
 // Resolve computes visible_set(P, action) for resource. A grant contributes only
 // when its role carries resource:action (per the role index, including the :read
 // floor) and its scope_kind can contain the resource. A scope_kind of "all"
-// yields Set{All: true}; a kind naming the resource's own tier or an ancestor
-// tier yields that scope id. A grant scoped to a tier below the resource (a
-// system scope does not confer location access) does not apply. A location
-// grant also reaches across tiers for system, component and endpoint read and
-// create, endpoint run (#3873), and simulation read and update (ADR-4076)
-// (crossTierLocation): its root lands in LocationIDs.
+// yields Set{All: true}; a kind naming a tier the resource sits on yields that
+// scope id. A grant on a tier below the resource (a system scope does not confer
+// location access) does not apply.
+//
+// One rule carries a grant to what sits in the place it names (ADR-4464), and it
+// asks only where the resource sits, never which resource or action it is. A
+// location grant reaches whatever sits on a system or a component (LocationIDs),
+// and a system grant whatever sits on a component (SystemIDs). A self grant
+// reaches nothing in its place. A subtree_excl_root grant on a location leaves
+// out the location's own row alone, so what is placed there is in. On a system it
+// reaches the components for exactly the actions it reaches the system for.
 //
 // tier is the rest of a deeper permission: Resolve(..., "audit", "read", "admin")
 // counts only the grants that carry audit:read:admin, not a plain audit:read.
@@ -173,8 +175,13 @@ func resolve(grants []Grant, permissionsOf func(role string) rbac.Set, resource,
 	inclusive := map[string]bool{} // a root a subtree op admits in full for this action
 	excluded := map[string]bool{}  // a root a subtree_excl_root op strips for this action
 	self := map[string]bool{}      // a root a self op admits as its own row only
-	crossTier := crossTierLocation(resource, action)
-	locSeen := map[string]bool{}
+	inSystem, onComponent := kinds["system"], kinds["component"]
+	add := func(ids []string, id string) []string {
+		if slices.Contains(ids, id) {
+			return ids
+		}
+		return append(ids, id)
+	}
 	for _, g := range grants {
 		if !permissionsOf(g.Role).Allows(permission...) {
 			continue // the role does not carry this action: the over-permit fix
@@ -183,19 +190,19 @@ func resolve(grants []Grant, permissionsOf func(role string) rbac.Set, resource,
 			set.All = true
 			continue
 		}
-		if crossTier && g.ScopeKind == "location" && g.ScopeID != "" && g.ScopeOp != OpSelf {
-			// Both subtree ops keep the root for the actions that cross (an
-			// update of a simulation too, which edits no component), so either
-			// places beneath the location itself. self grows nothing on any
-			// tier, so it reaches no system or component.
-			if !locSeen[g.ScopeID] {
-				locSeen[g.ScopeID] = true
-				set.LocationIDs = append(set.LocationIDs, g.ScopeID)
-			}
-			continue
+		if g.ScopeID == "" {
+			continue // malformed
 		}
-		if !kinds[g.ScopeKind] || g.ScopeID == "" {
-			continue // scope kind cannot contain this resource, or malformed
+		if g.ScopeOp != OpSelf {
+			switch {
+			case g.ScopeKind == "location" && (inSystem || onComponent):
+				set.LocationIDs = add(set.LocationIDs, g.ScopeID)
+			case g.ScopeKind == "system" && onComponent && (!excludes || g.ScopeOp != OpSubtreeExclRoot):
+				set.SystemIDs = add(set.SystemIDs, g.ScopeID)
+			}
+		}
+		if !kinds[g.ScopeKind] {
+			continue // the resource does not sit on this tier
 		}
 		op := g.ScopeOp
 		if op == "" {
@@ -241,32 +248,6 @@ func resolve(grants []Grant, permissionsOf func(role string) rbac.Set, resource,
 	return set
 }
 
-// crossTierLocation reports whether a location grant reaches resource for
-// action across tiers (#1498): the systems and components placed under the
-// location, and the endpoints on those components (#2687, so the device a
-// location grant places can be commissioned to collect), for read and create
-// only, plus an endpoint's run (#3873), so a tech can test the device they
-// added, and a simulation's read and update (ADR-4076), so an operator of one
-// location breaks and drives the simulated components there. An endpoint resolves on the component tier, so its roots match the
-// components placed under the location exactly as a component's do. The modify
-// actions, the other resources that hang off a component, and the group scope
-// kind stay on their own tier until the rest of the cross-tier expansion lands
-// (#10).
-func crossTierLocation(resource, action string) bool {
-	if resource == "endpoint" && action == "run" {
-		// The test step of Add a component runs a poll on the endpoint it
-		// just created, so run reaches what create reaches (#3873).
-		return true
-	}
-	if resource == "simulation" {
-		// A change to a simulated component is a test of what monitoring does
-		// about it, never an edit of the component, so it reaches what the read
-		// does and not the narrower reach of component:update (ADR-4076).
-		return action == "read" || action == "update"
-	}
-	return (resource == "system" || resource == "component" || resource == "endpoint") && (action == "read" || action == "create")
-}
-
 // Covers reports whether a scope RESOLVED for resource (Resolve's own
 // resource argument, e.g. what a.scopeFor(ctx, "component", "read") was
 // called with) can be checked against a target tree tier (a storage
@@ -304,11 +285,9 @@ func Covers(resource, target string) bool {
 // resource gets the empty map, and Registered says no for it: every gated
 // resource must land in one of the cases below, which
 // TestEveryGatedResourceRegistersItsScope (internal/api) enforces over the live
-// route set. Each fleet tree entity is scoped by its own kind here; the one
-// cross-tier reach (a location grant reading and creating the systems and
-// components placed beneath it, #1498, and running their endpoints, #3873)
-// rides in Set.LocationIDs instead, so
-// these same-tier ids are never compared against another tier's chain.
+// route set. It names the tiers a resource sits on, and Resolve works out from
+// that alone what a grant on a location or a system above reaches, so a new
+// resource follows the rule from the day it is registered (ADR-4464).
 // interface and task are the exception:
 // they are not tree entities of their own, they hang off a component (an
 // interface owns a component, a task owns an interface), so they cascade through
@@ -357,8 +336,7 @@ func applicableKinds(resource string) map[string]bool {
 		//
 		// A simulation is its component's (ADR-4076): simulation:read and
 		// simulation:update resolve from the grants that carry them, over the
-		// components those same grants cover. A system grant covers no component
-		// (#10), so it carries no simulation either.
+		// components those same grants cover.
 		//
 		// A notification is about an alarm, so it is the alarm's case again
 		// (#618): notification:retry resolves on the component tier from the

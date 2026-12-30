@@ -328,10 +328,12 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   mismatch, or a taken name at the destination, naming both parties) leaves them saved. With a new
   name too, it sends the type and the move, then the name, then the label, so a refused move saves
   neither the name nor the label.
-- **Moving something needs the rights you would have over it after the move.** If the move would give
-  you a right you don't hold now, over it or anything that comes along, it is refused. Ask someone who
-  holds the same rights at both ends to make it
+- **Moving something needs the right to move it at both ends, and the rights you would have over it after the
+  move.** If the move would give you a right you don't hold now, over it or anything that comes along, it is
+  refused. Ask someone who holds the same rights at both ends to make it
   ([what a move needs](/concepts/access/identity-access/#what-a-move-needs)).
+- **A component in more than one system is shared.** You can edit it, send it commands and take it out of your own
+  system. To delete or move it, you need that right on every system it is in.
 - A **location**'s edit mode makes its **Parent** editable, the console's one live placement picker
   (with the move permission): the Placement section swaps its read-only fact for a picker
   narrowed to the location type's allowed parents (or, when unconstrained, every location), excluding

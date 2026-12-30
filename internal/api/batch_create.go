@@ -243,7 +243,7 @@ func registerBatchCreateRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 		Summary:       "Create many components in one write",
 		Description: "Creates components in one transaction: each request is the body POST /components takes, run as that create runs it, in order, so a component may name as its parent one an earlier request creates, and its system and location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /components maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. " +
 			fmt.Sprintf("A batch carries at most %d requests; more is a 413 naming the limit, so split a bigger import (by building). ", batchRowLimit) +
-			"Gated by component:create; each request is held to that scope, its location resolves within your location:read scope, and a request naming a system also needs system:update over it, as its single create does.",
+			"Gated by component:create; each request is held to that scope, its location resolves within your location:read scope, and a request naming a system also needs system:update over it, and must give you no right over the component that you do not hold now, as its single create does.",
 	}, "component", "create"), "system", "update"), func(ctx context.Context, in *batchCreateComponentsInput) (*batchCreateComponentsOutput, error) {
 		ctx, id, status, err := batchStart(ctx, len(in.Body.Requests), in.Body.ValidateOnly)
 		if err != nil {

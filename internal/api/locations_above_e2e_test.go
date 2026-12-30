@@ -105,6 +105,10 @@ func TestEveryReadThatSaysWhereAThingIsNamesTheLocationsAbove(t *testing.T) {
 	inRoom := append(closed[:3:3], open("hq-room", "Room 301"))
 	inVault := append(closed[:3:3], ref("hq-vault", "Secret Vault"))
 	at := func(kind, name string) grant { return grant{role: "viewer", scopeKind: kind, scopeID: ids[name]} }
+	// just is a role on the system and on none of the components in it.
+	just := func(name string) grant {
+		return grant{role: "viewer", scopeKind: "system", scopeID: ids[name], scopeOp: "self"}
+	}
 
 	type places map[string][]map[string]any
 	for _, tc := range []struct {
@@ -125,7 +129,7 @@ func TestEveryReadThatSaysWhereAThingIsNamesTheLocationsAbove(t *testing.T) {
 		told []string
 	}{
 		{
-			who: "one-system", grants: []grant{at("system", "boardroom")},
+			who: "one-system", grants: []grant{just("boardroom")},
 			components: places{}, alarms: places{"boardroom": closed},
 			refused: []string{"hq", "hq-main", "hq-floor", "hq-room", "hq-annex", "hq-vault"}, words: true,
 		},
@@ -163,9 +167,16 @@ func TestEveryReadThatSaysWhereAThingIsNamesTheLocationsAbove(t *testing.T) {
 			refused: []string{"hq", "hq-main", "hq-floor", "hq-room"}, words: true,
 		},
 		{
+			// A role on a system reaches the components in it (ADR-4464), and says
+			// where each is by the same rule.
+			who: "a-system-and-what-is-in-it", grants: []grant{at("system", "boardroom")},
+			components: places{"loose": nil, "shared": nil}, alarms: places{"loose": closed, "shared": closed, "boardroom": closed},
+			refused: []string{"hq", "hq-main", "hq-floor", "hq-room", "hq-annex", "hq-vault"}, words: true,
+		},
+		{
 			// The first system by name has no location of its own: it is where the
 			// system around it is, which this reader may not open (#4030).
-			who: "shared-and-its-systems", grants: []grant{at("component", "shared"), at("system", "a-inner"), at("system", "boardroom")},
+			who: "shared-and-its-systems", grants: []grant{at("component", "shared"), just("a-inner"), just("boardroom")},
 			components: places{"shared": nil}, alarms: places{"shared": inVault, "boardroom": closed, "a-inner": inVault},
 			told:    []string{"Secret Vault", "hq-vault"},
 			refused: []string{"hq", "hq-main", "hq-floor", "hq-room", "hq-vault"}, words: true,
@@ -177,15 +188,16 @@ func TestEveryReadThatSaysWhereAThingIsNamesTheLocationsAbove(t *testing.T) {
 			refused: []string{"hq", "hq-main", "hq-floor", "hq-room"}, words: true,
 		},
 		{
-			who: "loose-and-its-system", grants: []grant{at("component", "loose"), at("system", "boardroom")},
+			who: "loose-and-its-system", grants: []grant{at("component", "loose"), just("boardroom")},
 			components: places{"loose": nil}, alarms: places{"loose": closed, "boardroom": closed},
 			refused: []string{"hq", "hq-main", "hq-floor", "hq-room"}, words: true,
 		},
 		{
 			// Whoever may read a component's location gets no more on its row than
-			// before: the location's own row places it.
+			// before: the location's own row places it. The card in the rack has a
+			// location of its own, outside this one, so it is not theirs.
 			who: "partway", grants: []grant{at("location", "hq-room")},
-			components: places{"mic": nil, "rack": nil, "module": inRoom, "card": closed[:3], "loose": nil},
+			components: places{"mic": nil, "rack": nil, "module": inRoom, "loose": nil, "shared": nil},
 			alarms:     nil,
 			refused:    []string{"hq", "hq-main", "hq-floor", "hq-annex", "hq-vault"}, words: true,
 		},

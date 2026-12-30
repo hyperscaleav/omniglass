@@ -48,3 +48,5 @@ summary: "`POST /components/{name}/commands:issue` fences its write with `visibl
 - **Proved in the conformance matrix, not beside it**, so the `mixed` principal (readable, outside
   the action scope) drives the route automatically. The RED was not a wrong status: it was a **200
   with a recorded invocation** on a component outside the caller's issue scope.
+- **Amended ([ADR-4464](/developer/architecture/decisions/adr-4464/)):** a role on a location or a system now
+  reaches the components there, so its `command:issue` commands them. The rest stands.

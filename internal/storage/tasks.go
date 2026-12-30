@@ -118,39 +118,20 @@ func loadTask(ctx context.Context, q querier, id string) (*Task, *string, error)
 }
 
 // ListTasks returns the tasks whose endpoint's owning component is in the
-// caller's read scope, ordered by id. A component-scoped read (the cascade)
-// expands the component subtree and matches tasks joined through their endpoint;
-// an all read returns every task; an empty scope returns none.
+// caller's read scope, ordered by id: the component list's own filter, matched
+// through the task's endpoint. An all read returns every task; an empty scope
+// returns none.
 func (p *PG) ListTasks(ctx context.Context, read scope.Set) ([]Task, error) {
 	if read.Empty() {
 		return nil, nil
 	}
-	var (
-		rows pgx.Rows
-		err  error
-	)
-	if read.All {
-		rows, err = p.pool.Query(ctx, `select `+taskSelectJoin+` from task t join endpoint i on i.id = t.endpoint_id
-			join endpoint_placement pl on pl.endpoint_id = i.id order by t.id`)
-	} else {
-		roots := uuidRoots(read.IDs)
-		selfIDs := uuidRoots(read.SelfIDs)
-		if len(roots) == 0 && len(selfIDs) == 0 {
-			return nil, nil
-		}
-		rows, err = p.pool.Query(ctx, `
-			with recursive sub(id) as (
-				select id from component where id = any($1::uuid[])
-				union all
-				select c.id from component c join sub on c.parent_id = sub.id
-			) cycle id set is_cycle using path
-			select `+taskSelectJoin+` from task t
-			join endpoint i on i.id = t.endpoint_id
-			join endpoint_placement pl on pl.endpoint_id = i.id
-			join component c on c.id = i.component
-			where c.id in (select id from sub) or c.id = any($2::uuid[])
-			order by t.id`, roots, selfIDs)
+	f := newReadFilter(componentTable, read, 1)
+	where := ""
+	if !read.All {
+		where = ` where ` + f.Pred("i.component")
 	}
+	rows, err := p.pool.Query(ctx, f.With+`select `+taskSelectJoin+` from task t join endpoint i on i.id = t.endpoint_id
+			join endpoint_placement pl on pl.endpoint_id = i.id`+where+` order by t.id`, f.Args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list tasks: %w", err)
 	}

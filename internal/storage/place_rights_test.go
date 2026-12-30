@@ -3,6 +3,9 @@ package storage_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -90,9 +93,12 @@ func TestAMoveCountsEverythingThatComesAlong(t *testing.T) {
 	r.system("closet", "", "wing")
 	r.component("amp", "", "", "closet")
 	r.component("card", "", "amp", "")
-	// A component inside amp with a location of its own: a grant that reaches
-	// amp reaches it too.
+	// Inside amp, with a location of its own: a role on a location reaches it
+	// there and not through amp, so it stays where it was and never counts.
 	r.component("panel", "here", "amp", "")
+	// In a system that moves and placed elsewhere: a role on where the system
+	// goes will reach it (ADR-4464).
+	r.component("desk", "here", "", "closet")
 	r.component("rack", "here-b", "", "")
 
 	name := func(s string) *string { return &s }
@@ -122,9 +128,9 @@ func TestAMoveCountsEverythingThatComesAlong(t *testing.T) {
 		move                           func(context.Context) error
 		locations, systems, components []string
 	}{
-		{"a system to a location", system, nil, []string{"wing", "closet"}, []string{"amp", "card", "panel"}},
-		{"a component to a location", component, nil, nil, []string{"amp", "card", "panel"}},
-		{"a location to another", building, []string{"here-b"}, []string{"wing", "closet"}, []string{"rack", "amp", "card", "panel"}},
+		{"a system to a location", system, nil, []string{"wing", "closet"}, []string{"amp", "card", "desk"}},
+		{"a component to a location", component, nil, nil, []string{"amp", "card"}},
+		{"a location to another", building, []string{"here-b"}, []string{"wing", "closet"}, []string{"rack", "amp", "card", "desk"}},
 	} {
 		there := []string{r.ids["there"]}
 		for _, missing := range append(append(append([]string{""}, c.locations...), c.systems...), c.components...) {
@@ -145,7 +151,7 @@ func TestAMoveCountsEverythingThatComesAlong(t *testing.T) {
 		ctx := withRights(r.ctx, scope.Rights{
 			Locations:  []scope.Set{{IDs: []string{r.ids["there"]}, SelfIDs: without([]string{"here-b"}, "")}},
 			Systems:    []scope.Set{{LocationIDs: []string{r.ids["there"]}, SelfIDs: without([]string{"wing", "closet"}, "")}},
-			Components: []scope.Set{{LocationIDs: []string{r.ids["there"]}, SelfIDs: without([]string{"amp", "card", "panel", "rack"}, "")}},
+			Components: []scope.Set{{LocationIDs: []string{r.ids["there"]}, SelfIDs: without([]string{"amp", "card", "desk", "rack"}, "")}},
 		})
 		r.must(c(ctx))
 	}
@@ -221,7 +227,7 @@ func TestTheMoveCheckCostsNothingToACallerWithEverything(t *testing.T) {
 	}
 	system := moves(r.ctx, "there")
 	moves(r.ctx, "here")
-	if n := moves(withRights(r.ctx, scope.Rights{}), "there"); n != system {
+	if n := moves(withRights(r.ctx, scope.Rights{MoveComponents: scope.Set{All: true}}), "there"); n != system {
 		t.Errorf("a caller with everything sent %d statements, want %d", n, system)
 	}
 	moves(r.ctx, "here")
@@ -289,6 +295,96 @@ func TestQueryCostOfMovingALocationFullOfComponents(t *testing.T) {
 	}
 }
 
+// What is placed under a location is what the database says is there, one row at
+// a time, for every way a component or a system gets its place.
+func TestWhatIsPlacedUnderALocationIsWhereEachRowSays(t *testing.T) {
+	t.Parallel()
+	r := newPlaceRig(t)
+	r.system("wing", "here-b", "")
+	r.system("closet", "", "wing")
+	r.system("annex", "there", "wing")
+	r.system("suite", "there", "")
+	r.system("adrift", "", "")
+	r.component("rack", "here-b", "", "")
+	r.component("card", "", "rack", "")
+	r.component("card-away", "there", "rack", "")
+	r.component("chip", "", "card-away", "")
+	r.component("amp", "", "", "closet")
+	r.component("amp-card", "", "amp", "")
+	r.component("amp-card-member", "", "amp", "wing")
+	r.component("card-member", "", "rack", "suite")
+	r.component("desk", "there", "", "wing")
+	r.component("tv", "", "", "annex")
+	r.component("shared", "", "", "suite")
+	_, err := r.conn.Exec(r.ctx, `insert into membership_relationship (downstream_system_id, upstream_component_id, is_primary, by) values ($1, $2, false, 'hand')`, r.ids["wing"], r.ids["shared"])
+	r.must(err)
+	r.component("loose", "", "", "adrift")
+	for _, at := range []string{"here", "here-b", "there", "there-b"} {
+		components, systems, err := storage.PlacedUnder(r.ctx, r.gw, r.ids[at])
+		r.must(err)
+		for table, got := range map[string][]string{"component": components, "system": systems} {
+			rows, err := r.conn.Query(r.ctx, `select id::text from `+table+` where location_within(`+table+`_place(id), $1) order by 1`, r.ids[at])
+			r.must(err)
+			want, err := pgx.CollectRows(rows, pgx.RowTo[string])
+			r.must(err)
+			slices.Sort(got)
+			if !slices.Equal(got, want) {
+				t.Errorf("%ss under %s: %v, want %v", table, at, got, want)
+			}
+		}
+	}
+}
+
+// A small location moves in a fleet that grows: finding what it brings along
+// reads what is in it, not the fleet.
+func TestQueryCostOfMovingASmallLocationInALargeFleet(t *testing.T) {
+	t.Parallel()
+	report := querycost.Check(t, querycost.Path{
+		Name:  "move a small location in a large fleet",
+		Items: 3000,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, gw := context.Background(), db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			at := map[string]string{}
+			for _, l := range [][3]string{{"here", "campus", ""}, {"there", "campus", ""}, {"tower", "building", "here"}, {"hut", "building", "here"}} {
+				loc, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: l[0], LocationType: l[1], ParentName: nameOrNil(l[2])}, all, all)
+				if err != nil {
+					t.Fatal(err)
+				}
+				at[l[0]] = loc.ID
+			}
+			// Ten to a system, half placed by it. The first system is in the hut.
+			db.Exec(t, `insert into system (name, location_id) select 's-' || n, case when n = 0 then $3::uuid else $2::uuid end from generate_series(0, $1::int / 10) n`, items, at["tower"], at["hut"])
+			db.Exec(t, `insert into component (name, product_id, location_id)
+				select 'c-' || n, (select id from product limit 1), case when n % 2 = 0 then s.location_id end from generate_series(1, $1::int) n join system s on s.name = 's-' || (n / 10)`, items)
+			db.Exec(t, `insert into membership_relationship (downstream_system_id, upstream_component_id, is_primary, by)
+				select s.id, c.id, true, 'hand' from generate_series(1, $1::int) n join component c on c.name = 'c-' || n join system s on s.name = 's-' || (n / 10)`, items)
+			db.Exec(t, `analyze`)
+			roots := []string{at["here"], at["there"]}
+			ctx = withRights(ctx, scope.Rights{MoveComponents: scope.Set{LocationIDs: roots}})
+			there := "there"
+			return func() error {
+				_, err := gw.MoveLocation(ctx, "", "hut", storage.LocationMove{ParentName: &there}, all, all)
+				return err
+			}
+		},
+	})
+	pages := func(r querycost.Run) (n int64) {
+		for _, c := range r.Costs {
+			if strings.Contains(c.SQL, "with recursive sub(id)") {
+				n += c.Pages
+			}
+		}
+		return n
+	}
+	small, large := pages(report.Small), pages(report.Large)
+	if small == 0 || large > 2*small {
+		t.Errorf("finding what a location brings along reads %d pages in a fleet of %d and %d in one of %d", small, report.Small.Items, large, report.Large.Items)
+	}
+}
+
 // What changes where something sits takes its locks in the order of Locking.
 func TestEveryWriterThatChangesAPlaceTakesItsLocksInOrder(t *testing.T) {
 	t.Parallel()
@@ -326,5 +422,192 @@ func TestEveryWriterThatChangesAPlaceTakesItsLocksInOrder(t *testing.T) {
 	} {
 		counter.Reset()
 		w.holdToOrder(t, counter, gw)
+	}
+}
+
+// Whether joining its system gives the caller a right is asked of a component
+// before it is there (gainsByJoining). The answer is the one its place gives
+// once made: reached in the system, and not out of it.
+func TestJoiningAsAComponentIsMadeAnswersAsItsPlaceDoes(t *testing.T) {
+	t.Parallel()
+	r := newPlaceRig(t)
+	r.system("suite", "here-b", "")
+	r.system("inner", "", "suite")
+	r.system("loose", "", "")
+	r.component("rack", "there-b", "", "")
+	r.component("shelf", "", "rack", "")
+	r.component("card", "", "", "suite")
+	at := func(kind string) scope.Set {
+		return map[string]scope.Set{
+			"here":           {LocationIDs: []string{r.ids["here"]}},
+			"there":          {LocationIDs: []string{r.ids["there"]}},
+			"suite":          {SystemIDs: []string{r.ids["suite"]}},
+			"suite, there":   {SystemIDs: []string{r.ids["suite"]}, LocationIDs: []string{r.ids["there-b"]}},
+			"loose, rack":    {SystemIDs: []string{r.ids["loose"]}, IDs: []string{r.ids["rack"]}},
+			"suite, in rack": {SystemIDs: []string{r.ids["suite"]}, IDs: []string{r.ids["rack"]}, ExcludeRootIDs: []string{r.ids["rack"]}},
+			"suite, rack":    {SystemIDs: []string{r.ids["suite"]}, SelfIDs: []string{r.ids["rack"]}},
+		}[kind]
+	}
+	n, refused := 0, 0
+	for _, kind := range []string{"here", "there", "suite", "suite, there", "loose, rack", "suite, in rack", "suite, rack"} {
+		ctx := withRights(r.ctx, scope.Rights{Components: []scope.Set{at(kind)}})
+		for _, place := range [][2]string{{"", ""}, {"here-b", ""}, {"there-b", ""}, {"", "rack"}, {"", "shelf"}, {"", "card"}, {"here-b", "rack"}, {"there-b", "card"}} {
+			for _, system := range []string{"suite", "inner", "loose"} {
+				create := func(ctx context.Context, name, system string) (string, error) {
+					n++
+					c, err := r.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: fmt.Sprintf("%s-%d", name, n), LocationName: nameOrNil(place[0]),
+						ParentName: nameOrNil(place[1]), SystemName: nameOrNil(system)}, all, all, all, all, all)
+					if err != nil {
+						return "", err
+					}
+					return c.ID, nil
+				}
+				out, err := create(r.ctx, "out", "")
+				r.must(err)
+				in, err := create(r.ctx, "in", system)
+				r.must(err)
+				reached, err := r.gw.InScopeIDs(r.ctx, "component", []string{out, in}, at(kind))
+				r.must(err)
+				_, err = create(ctx, "asks", system)
+				if err != nil && !errors.Is(err, storage.ErrPlaceRights) {
+					t.Fatal(err)
+				}
+				if gains := reached[in] && !reached[out]; gains != (err != nil) {
+					t.Errorf("a right on %s, a component at %q in %s: it gains %v and the create answers %v", kind, place, system, gains, err)
+				}
+				if err != nil {
+					refused++
+				}
+			}
+		}
+	}
+	if refused < 20 {
+		t.Errorf("only %d creates were refused: the cases no longer try the check", refused)
+	}
+}
+
+// A batch asks once for all its rows, each in a system of its own.
+func TestABatchAsksOnceWhetherItsSystemsGiveARight(t *testing.T) {
+	t.Parallel()
+	r := newPlaceRig(t)
+	ctx := withRights(r.ctx, over(r.ids["here"]))
+	statements := func(rows int) int {
+		specs := make([]storage.ComponentSpec, rows)
+		for i := range specs {
+			name := fmt.Sprintf("s-%d-%d", rows, i)
+			r.system(name, "here-b", "")
+			specs[i] = storage.ComponentSpec{Name: "c-" + name, LocationName: nameOrNil("here-b"), SystemName: &name}
+		}
+		counter := querycount.New()
+		gw, err := storage.NewPG(r.ctx, r.dsn, storage.WithQueryTracer(counter))
+		r.must(err)
+		defer gw.Close()
+		_, err = gw.BatchCreateComponents(ctx, "", specs, all, all, all, all, all, false)
+		r.must(err)
+		n := 0
+		for _, sql := range counter.Statements() {
+			if strings.Contains(sql, "as (select id from system where") || strings.Contains(sql, "subx where not is_root") {
+				n++
+			}
+		}
+		return n
+	}
+	if few, many := statements(2), statements(12); few != many || few == 0 {
+		t.Errorf("the check ran %d statements for 2 rows and %d for 12", few, many)
+	}
+}
+
+// A batch takes the placement lock before any row's name lock, as a move does.
+// A row that joins a system may come after one that took a name, and a move
+// into that location waits on the name with the placement lock held.
+func TestABatchTakesThePlacementLockBeforeAnyName(t *testing.T) {
+	t.Parallel()
+	r := newPlaceRig(t)
+	r.system("room", "here-b", "")
+	counter := querycount.New()
+	gw, err := storage.NewPG(r.ctx, r.dsn, storage.WithQueryTracer(counter))
+	r.must(err)
+	t.Cleanup(gw.Close)
+	_, err = r.conn.Exec(r.ctx, `
+		with d as (insert into driver (name, label, spec) values ('matcher', 'Matcher', '{"provides": [{"match": ["true"]}]}') returning id)
+		insert into product (name, label, kind, component_type_id, driver_id)
+		select 'matcher', 'Matcher', p.kind, p.component_type_id, d.id from d, product p where p.name = 'generic-device'`)
+	r.must(err)
+	product, matcher, at, room := "generic-device", "matcher", "here-b", "room"
+	for what, second := range map[string]storage.ComponentSpec{
+		"joins a system":             {ProductName: &product, LocationName: &at, SystemName: &room},
+		"has a product that matches": {ProductName: &matcher, LocationName: &at, Match: storage.MatchUse{ComponentUpdate: all, SystemUpdate: all}},
+	} {
+		counter.Reset()
+		_, err = gw.BatchCreateComponents(withRights(r.ctx, over(r.ids["here"])), "",
+			[]storage.ComponentSpec{{ProductName: &product, LocationName: &at}, second}, all, all, all, all, all, false)
+		r.must(err)
+		var locks []string
+		for _, c := range counter.Calls() {
+			if strings.Contains(c.SQL, advisory) {
+				locks = append(locks, fmt.Sprint(c.Args...))
+			}
+		}
+		if len(locks) < 3 || !strings.Contains(locks[0], "label/") || !strings.Contains(locks[1], "placement/write") {
+			t.Errorf("a batch whose second row %s takes its locks in the order %q, want the label and the placement lock first", what, locks)
+		}
+	}
+}
+
+// A product may start to match after a batch has read that none of its products
+// do. The row that names it then takes the placement lock with a name held, and
+// can deadlock with a move. The batch runs again, whole.
+func TestABatchRunsAgainWhenItDeadlocksWithAMove(t *testing.T) {
+	t.Parallel()
+	r := newPlaceRig(t)
+	_, err := r.conn.Exec(r.ctx, `
+		with d as (insert into driver (name, label, spec) values ('matcher', 'Matcher', '{"provides": [{"match": ["true"]}]}') returning id)
+		insert into product (name, label, kind, component_type_id)
+		select 'late', 'Late', kind, component_type_id from product where name = 'generic-device'`)
+	r.must(err)
+	begin := func() pgx.Tx {
+		tx, err := connectDSN(t, r.dsn).Begin(r.ctx)
+		r.must(err)
+		t.Cleanup(func() { _ = tx.Rollback(r.ctx) })
+		return tx
+	}
+	lock := func(tx pgx.Tx, key string) error {
+		_, err := tx.Exec(r.ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, key)
+		return err
+	}
+	name := "component_name/location/" + r.ids["here-b"]
+
+	// The batch has read its products, and its first row waits for a name.
+	first := begin()
+	r.must(lock(first, name))
+	product, late, at := "generic-device", "late", "here-b"
+	done := make(chan error, 1)
+	go func() {
+		_, err := r.gw.BatchCreateComponents(r.ctx, "", []storage.ComponentSpec{{ProductName: &product, LocationName: &at},
+			{ProductName: &late, LocationName: &at, Match: storage.MatchUse{ComponentUpdate: all, SystemUpdate: all}}}, all, all, all, all, all, false)
+		done <- err
+	}()
+	waitForLock(t, r.conn, 1, done)
+	_, err = r.conn.Exec(r.ctx, `update product set driver_id = (select id from driver where name = 'matcher') where name = 'late'`)
+	r.must(err)
+
+	// A move holds the placement lock and wants the name the batch now has. It
+	// is the batch that finds the deadlock.
+	move := begin()
+	_, err = move.Exec(r.ctx, `set local deadlock_timeout = '1min'`)
+	r.must(err)
+	r.must(lock(move, "label/recompute"))
+	r.must(lock(move, "placement/write"))
+	r.must(first.Commit(r.ctx))
+	waitForLock(t, r.conn, 1, done)
+	r.must(lock(move, name))
+	r.must(move.Commit(r.ctx))
+	if err := <-done; err != nil {
+		t.Fatalf("the batch failed: %v", err)
+	}
+	var n int
+	r.must(r.conn.QueryRow(r.ctx, `select count(*) from component where location_id = $1`, r.ids["here-b"]).Scan(&n))
+	if n != 2 {
+		t.Errorf("the batch made %d components, want 2", n)
 	}
 }
