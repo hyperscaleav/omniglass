@@ -687,8 +687,8 @@ without `ac_power`, or it still groups both.
 | `relationship` | `protocol`, and the port at each end: `event_port` and `related_event_port` |
 
 - **The values are those from when each alarm opened.** They are saved then, and a later reading changes nothing.
-- **A value from several parts must name one.** For a receiver with two battery packs, write
-  `event.value["battery-charge"]["1"]`.
+- **A value from several parts must name one.** A receiver with two battery packs reports two charges. Put the
+  pack's name after the key: `value["battery-charge"]["1"]`.
 - **When in doubt, no link.** If a value is missing or the expression fails, the rule does not fit. The alarm
   stands alone and people are told.
 
