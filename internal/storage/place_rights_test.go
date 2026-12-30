@@ -288,3 +288,43 @@ func TestQueryCostOfMovingALocationFullOfComponents(t *testing.T) {
 		})
 	}
 }
+
+// What changes where something sits takes its locks in the order of Locking.
+func TestEveryWriterThatChangesAPlaceTakesItsLocksInOrder(t *testing.T) {
+	t.Parallel()
+	r := newPlaceRig(t)
+	counter := querycount.New()
+	gw, err := storage.NewPG(r.ctx, r.dsn, storage.WithQueryTracer(counter))
+	r.must(err)
+	t.Cleanup(gw.Close)
+	r.system("room", "here", "")
+	r.system("suite", "here", "")
+	r.component("amp", "", "", "room")
+	_, err = r.gw.SetSystemSlot(r.ctx, "", "system", "suite", storage.SystemSlotSpec{Name: "display"})
+	r.must(err)
+	there := "there"
+	for _, w := range []lockWriter{
+		{"slot assign", []int{2, 3, 13}, func() error {
+			return gw.AssignSlot(r.ctx, "", "suite", "display", "amp", all, all, all, all)
+		}},
+		{"a new primary", []int{3}, func() error { return gw.SetPrimaryMember(r.ctx, "", "suite", "amp", all, all, all, all) }},
+		{"leave", []int{3}, func() error { return gw.RemoveMember(r.ctx, "", "room", "amp", all, all, all, all) }},
+		{"join", []int{3}, func() error { return gw.AddMember(r.ctx, "", "room", "amp", all, all, all, all) }},
+		{"system move", []int{3}, func() error {
+			_, err := gw.MoveSystem(r.ctx, "", "room", storage.SystemMove{LocationName: &there}, all, all, all)
+			return err
+		}},
+		{"component move", []int{3}, func() error {
+			_, err := gw.MoveComponent(r.ctx, "", "amp", storage.ComponentMove{LocationName: &there}, all, all, all)
+			return err
+		}},
+		{"location move", []int{3}, func() error {
+			_, err := gw.MoveLocation(r.ctx, "", "here-b", storage.LocationMove{ParentName: &there}, all, all)
+			return err
+		}},
+		{"system delete", []int{2, 3}, func() error { return gw.DeleteSystem(r.ctx, "", "suite", all, all) }},
+	} {
+		counter.Reset()
+		w.holdToOrder(t, counter, gw)
+	}
+}

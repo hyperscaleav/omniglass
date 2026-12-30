@@ -580,6 +580,7 @@ func TestScopedCreateBindsCrossTierSystemAndLocation(t *testing.T) {
 	t.Parallel()
 	gw := openGateway(t)
 	ctx := context.Background()
+	ctx = withRights(ctx, scope.Rights{}) // what a move gives its caller is not judged here
 
 	container, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "container"}, all, all, all, all, all)
 	if err != nil {
@@ -730,6 +731,7 @@ func TestAssignSlotComponentAmbiguityNeverLeaksCandidates(t *testing.T) {
 	t.Parallel()
 	dsn := storagetest.NewDSN(t)
 	ctx := context.Background()
+	ctx = withRights(ctx, scope.Rights{}) // what a move gives its caller is not judged here
 	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {
 		t.Fatalf("open gateway: %v", err)
@@ -824,6 +826,7 @@ func TestUnassignSlotResolvesFleetWideDuplicateWithinOccupancy(t *testing.T) {
 	t.Parallel()
 	dsn := storagetest.NewDSN(t)
 	ctx := context.Background()
+	ctx = withRights(ctx, scope.Rights{}) // what a move gives its caller is not judged here
 	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {
 		t.Fatalf("open gateway: %v", err)
@@ -901,6 +904,7 @@ func TestUnassignSlotStillRefusesWhenBothDuplicatesOccupyTheSameSlot(t *testing.
 	t.Parallel()
 	dsn := storagetest.NewDSN(t)
 	ctx := context.Background()
+	ctx = withRights(ctx, scope.Rights{}) // what a move gives its caller is not judged here
 	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {
 		t.Fatalf("open gateway: %v", err)
@@ -966,6 +970,7 @@ func TestRemoveMemberResolvesFleetWideDuplicateWithinMembership(t *testing.T) {
 	t.Parallel()
 	dsn := storagetest.NewDSN(t)
 	ctx := context.Background()
+	ctx = withRights(ctx, scope.Rights{}) // what a move gives its caller is not judged here
 	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {
 		t.Fatalf("open gateway: %v", err)

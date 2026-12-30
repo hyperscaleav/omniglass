@@ -75,6 +75,7 @@ func TestSystemReparentScope(t *testing.T) {
 	t.Parallel()
 	gw := storagetest.NewDB(t)
 	ctx := context.Background()
+	ctx = withRights(ctx, scope.Rights{}) // what a move gives its caller is not judged here
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
@@ -108,6 +109,7 @@ func TestSystemScopedUserCannotLiftToRoot(t *testing.T) {
 	t.Parallel()
 	gw := storagetest.NewDB(t)
 	ctx := context.Background()
+	ctx = withRights(ctx, scope.Rights{}) // what a move gives its caller is not judged here
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatalf("seed: %v", err)
 	}

@@ -138,6 +138,7 @@ func TestASystemParentOutsideReadIsNotDisclosed(t *testing.T) {
 func TestALocationDraftAndMoveAgreeWithTheCreateOnTheParent(t *testing.T) {
 	t.Parallel()
 	gw, ctx := seededGateway(t)
+	ctx = withRights(ctx, scope.Rights{}) // what a move gives its caller is not judged here
 
 	east := mustCreate(t, gw, storage.LocationSpec{Name: "east", LocationType: "campus"}, all)
 	west := mustCreate(t, gw, storage.LocationSpec{Name: "west", LocationType: "campus"}, all)
