@@ -226,7 +226,12 @@ export function GroupDetail(props: { id: string }) {
           if (mappingsAt === "last") await removeMappings();
           // Leaving the group takes their rights with it: last of all. Never
           // part of a swap, so this holds there too.
-          await removeMembers(people.removes.filter((m) => m.id === self));
+          // A mapping removal that took an SSO member out has already done it.
+          const gone = leavesNone && maps.removes.some((m) => m.issuer === issuer);
+          for (const m of people.removes.filter((m) => m.id === self)) {
+            if (gone) done.push(() => setStagedMembers((s) => unstage(s, m, sameMember)));
+            else await removeMembers([m]);
+          }
         });
       } catch (e) {
         // Show what is stored now. The slot says why beside Save (SaveError).

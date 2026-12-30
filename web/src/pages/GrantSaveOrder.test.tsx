@@ -53,6 +53,7 @@ function fake(start: Partial<Held>, saver?: "user" | "group", sso = false, as = 
     if (method === "POST" && list === "mappings" && held.grants.includes("owner")) return reply({ detail: OWNER_GUARD }, 409);
     if (method === "POST" && list === "grants" && item === "owner" && held.mappings.length) return reply({ detail: OWNER_GUARD }, 409);
     writes.push(`${method} ${list} ${item}`);
+    if (method === "DELETE" && !held[list].includes(item)) return reply({ detail: "not found" }, 404);
     held[list] = method === "POST" ? [...held[list], item] : held[list].filter((n) => n !== item);
     if (sso && method === "DELETE" && list === "mappings" && !held.mappings.length) held.members = held.members.filter((n) => n !== "ann");
     return reply(method === "POST" ? {} : null, method === "POST" ? 201 : 204);
@@ -400,6 +401,17 @@ describe("a Save that changes the saver's own access adds first (#4385)", () => 
     await save(f.server);
     expect(f.writes).toEqual(["POST grants operator", "DELETE grants viewer", "DELETE mappings old"]);
     expect({ closed: closed(), held: f.held }).toEqual({ closed: true, held: { members: [], mappings: [], grants: ["admin", "operator"] } });
+  });
+
+  // Removing the last mapping already takes them out: asking again is refused.
+  it("does not remove an SSO member's row the mapping removal already took", async () => {
+    const f = fake({ members: ["ann"], mappings: ["old"] }, undefined, true, U);
+    await open("group", f.server);
+    removeRow("old");
+    removeRow("ann");
+    await save(f.server);
+    expect(f.writes).toEqual(["DELETE mappings old"]);
+    expect({ closed: closed(), held: f.held }).toEqual({ closed: true, held: { members: [], mappings: [], grants: [] } });
   });
 
   // The new mapping keeps them in, so removing the old one takes nothing: it
