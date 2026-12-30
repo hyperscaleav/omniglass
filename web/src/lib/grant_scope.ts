@@ -8,7 +8,7 @@ import { componentsQuery, type Component } from "./components";
 import { locationTreeNodes } from "./location_tree";
 import type { TypeShape } from "./location_type_graph";
 import { entityLabel } from "./entities";
-import { pathTo, type TreeNode } from "./treeselect";
+import { pathsIn, type TreeNode } from "./treeselect";
 
 // What a grant can be made on, for the two places one is made (a person and a
 // user group, #4443). Each kind nests by parent_id, as the other pickers do.
@@ -47,6 +47,7 @@ interface Draft {
 
 export function scopeNodes(kind: ScopeKindTree, rows: ScopeRows): ScopeNode[] {
   const places = locationTreeNodes(rows.locations, rows.types);
+  const placeOf = pathsIn(places);
   let drafts: Draft[];
   if (kind === "location") {
     drafts = places.map((node, i) => ({ node, name: rows.locations[i].name, unlisted: "", place: "" }));
@@ -57,28 +58,32 @@ export function scopeNodes(kind: ScopeKindTree, rows: ScopeRows): ScopeNode[] {
       node: { id: r.id, value: r.id, label: entityLabel(r), parentId: r.parent_id },
       name: r.name,
       unlisted: r.parent_id && listed.has(r.parent_id) ? "" : (r.parent_label || r.parent) ?? "",
-      place: (r.location_id && pathTo(places, r.location_id).join(" / ")) || r.location_label || r.location || "",
+      place: (r.location_id && placeOf(r.location_id).join(" / ")) || r.location_label || r.location || "",
     }));
   }
 
-  const tree = drafts.map((d) => d.node);
-  const sameLabel = new Map<string, { id: string; says: string[] }[]>();
+  const pathOf = pathsIn(drafts.map((d) => d.node));
   const out = drafts.map((d) => {
-    const under = pathTo(tree, d.node.id).slice(0, -1).join(" / ") || d.unlisted;
+    const under = pathOf(d.node.id).slice(0, -1).join(" / ") || d.unlisted;
     // The ways to tell it apart, best first. The name comes last.
     const says = [under, d.place, under && d.place ? `${under}, at ${d.place}` : "", d.name];
-    const group = sameLabel.get(d.node.label) ?? [];
-    group.push({ id: d.node.id, says });
-    sameLabel.set(d.node.label, group);
     return { d, under, says };
   });
 
+  // How many rows share a label, and how many of those say the same thing.
+  const count = new Map<string, number>();
+  const key = (...parts: (string | number)[]) => JSON.stringify(parts);
+  const add = (k: string) => count.set(k, (count.get(k) ?? 0) + 1);
+  for (const { d, says } of out) {
+    add(key(d.node.label));
+    says.forEach((s, i) => add(key(d.node.label, i, s)));
+  }
+
   return out.map(({ d, under, says }) => {
     const label = d.node.label;
-    const others = sameLabel.get(label)!.filter((o) => o.id !== d.node.id);
     let at = -1;
-    if (others.length) {
-      at = says.findIndex((s, i) => s !== "" && others.every((o) => o.says[i] !== s));
+    if (count.get(key(label))! > 1) {
+      at = says.findIndex((s, i) => s !== "" && count.get(key(label, i, s)) === 1);
       if (at < 0) at = says.length - 1;
     }
     const tell = at < 0 ? "" : says[at];

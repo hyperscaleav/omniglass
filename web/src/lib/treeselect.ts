@@ -42,16 +42,24 @@ export interface FlatOption {
 // the set does not contain is an empty path, which every caller renders as "the
 // chosen one" rather than as "no placement".
 export function pathTo(nodes: TreeNode[], id: string): string[] {
+  return pathsIn(nodes)(id);
+}
+
+// pathsIn is pathTo for a caller that asks about many nodes of one set: the set
+// is indexed once, not once per question.
+export function pathsIn(nodes: TreeNode[]): (id: string) => string[] {
   const byId = new Map(nodes.map((n) => [n.id, n] as const));
-  const out: string[] = [];
-  const seen = new Set<string>();
-  let cur = byId.get(id);
-  while (cur && !seen.has(cur.id)) {
-    seen.add(cur.id);
-    out.unshift(cur.label);
-    cur = cur.parentId ? byId.get(cur.parentId) : undefined;
-  }
-  return out;
+  return (id) => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    let cur = byId.get(id);
+    while (cur && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      out.unshift(cur.label);
+      cur = cur.parentId ? byId.get(cur.parentId) : undefined;
+    }
+    return out;
+  };
 }
 
 const bySibling = (a: TreeNode, b: TreeNode): number =>

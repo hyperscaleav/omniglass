@@ -90,6 +90,16 @@ describe("scopeNodes", () => {
     expect(one(nodes, "m1").tell).toBe("Bar, at east");
   });
 
+  // A fleet with thousands of components is ordinary, so this must not grow
+  // with the square of the rows. One index, then a walk per row.
+  it("builds a large fleet's rows quickly", () => {
+    const locations = [row("east")];
+    const components = Array.from({ length: 20_000 }, (_, i) => row(`display-${i}`, { label: "Display", location_id: uuidFor("east") }));
+    const started = performance.now();
+    scopeNodes("component", rows({ locations, components }));
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
   it("falls back to the name when two are alike in every other way", () => {
     const locations = [row("east")];
     const components = [row("display-1", { label: "Display", location_id: uuidFor("east") }), row("display-2", { label: "Display", location_id: uuidFor("east") })];
