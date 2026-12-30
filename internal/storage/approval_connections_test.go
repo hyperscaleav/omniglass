@@ -295,6 +295,66 @@ func TestTheFiltersFindAProposedConnectionByEitherEnd(t *testing.T) {
 	}
 }
 
+// The list finds what a person may see in its own query, and a decision looks
+// again. The two agree for every kind of grant: an item is listed exactly when
+// deciding it is not answered "not found".
+func TestTheListAndADecisionAgreeOnWhoMaySeeAnItem(t *testing.T) {
+	t.Parallel()
+	r := newSwitchRig(t)
+	conn := connectDSN(t, r.dsn)
+	mustExec(t, conn, `insert into location (name, location_type) select 'room-r', id from location_type limit 1`)
+	mustExec(t, conn, `update component set location_id = (select id from location where name = 'room-r') where name in ('bar-r', 'sw-r')`)
+	mustExec(t, conn, `update component set parent_id = $1 where name = 'cam-r'`, r.ids["bar-r"])
+	mustExec(t, conn, `insert into connection_proposal (from_component_id, from_port, to_component_id, kind, source, port_neighbors)
+		select sw.id, c.name, c.id, 'network-link', 'switch-tables', 1 from component c, component sw where sw.name = 'sw-r' and c.name in ('bar-r', 'cam-r', 'tp-r')`)
+	room := textRows(t, conn, `select id::text from location where name = 'room-r'`)
+	bar, sw, tp := r.ids["bar-r"], r.ids["sw-r"], r.ids["tp-r"]
+	grants := map[string]scope.Set{
+		"everything":                           {All: true},
+		"nothing":                              {},
+		"the switch and the bar":               {IDs: []string{sw, bar}},
+		"the switch and the bar, bar left out": {IDs: []string{sw, bar}, ExcludeRootIDs: []string{bar}},
+		"the switch, switch left out":          {IDs: []string{sw}, ExcludeRootIDs: []string{sw}},
+		"only what is left out is named":       {ExcludeRootIDs: []string{bar}},
+		"the bar alone and the panel":          {SelfIDs: []string{bar}, IDs: []string{tp}},
+		"the bar alone, and left out":          {SelfIDs: []string{bar}, IDs: []string{bar}, ExcludeRootIDs: []string{bar}},
+		"the room":                             {LocationIDs: room},
+		"the room, bar left out":               {LocationIDs: room, ExcludeRootIDs: []string{bar}},
+	}
+	all := r.pending(t, allApprovalScopes())
+	if len(all) != 3 {
+		t.Fatalf("%d items, want 3", len(all))
+	}
+	seen := 0
+	for readName, read := range grants {
+		for updateName, update := range grants {
+			sc := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: read, ComponentUpdate: update}}
+			var listed, found []string
+			for _, a := range r.pending(t, sc) {
+				listed = append(listed, a.ID)
+			}
+			// No one here may send commands, so nothing is ever decided.
+			for i, res := range r.decide(t, false, sc, all...) {
+				if res.Err == nil {
+					t.Fatalf("reads %s, edits %s: %s was decided", readName, updateName, all[i].ID)
+				}
+				if !errors.Is(res.Err, storage.ErrApprovalNotFound) {
+					found = append(found, all[i].ID)
+				}
+			}
+			slices.Sort(listed)
+			slices.Sort(found)
+			seen += len(found)
+			if !slices.Equal(listed, found) {
+				t.Errorf("reads %s, edits %s: %d listed, and a decision finds %d", readName, updateName, len(listed), len(found))
+			}
+		}
+	}
+	if seen == 0 {
+		t.Error("no grant sees anything, so this compared nothing")
+	}
+}
+
 // The location filter finds a component where the console says it is: at its own
 // location, else its parent's, else where its primary system is. It works that
 // out for every pending component at once: nothing runs for each of them, or a

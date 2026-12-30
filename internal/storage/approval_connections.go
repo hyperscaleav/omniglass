@@ -96,11 +96,15 @@ func (c connectionProposal) links() []linkEnds {
 // the whole of their read and update grants, so an item they may not see never
 // takes the place of one they may.
 func (connectionApprovals) List(ctx context.Context, tx pgx.Tx, f ApprovalFilter, sc ApprovalScopes) ([]Approval, error) {
-	own, err := rootsLeftOut(ctx, tx, sc.ComponentUpdate)
+	readable, err := rootsLeftOut(ctx, tx, sc.ComponentRead)
 	if err != nil {
 		return nil, err
 	}
-	query, args := pendingConnectionsSQL(f, sc.ComponentRead, own)
+	editable, err := rootsLeftOut(ctx, tx, sc.ComponentUpdate)
+	if err != nil {
+		return nil, err
+	}
+	query, args := pendingConnectionsSQL(f, readable, editable)
 	ids, err := queryIDs(ctx, tx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the proposed connections: %w", err)
@@ -110,9 +114,10 @@ func (connectionApprovals) List(ctx context.Context, tx pgx.Tx, f ApprovalFilter
 
 // rootsLeftOut is a component grant with each root it leaves out replaced by
 // that root's children. It covers the same components, and a read filter, which
-// does not look at excluded roots, then holds to it exactly.
+// does not look at excluded roots, then holds to it exactly. A grant that names
+// nothing but what it leaves out covers nothing, as inScopeTreeMany says.
 func rootsLeftOut(ctx context.Context, tx pgx.Tx, set scope.Set) (scope.Set, error) {
-	if set.All || len(set.ExcludeRootIDs) == 0 {
+	if set.All || len(set.ExcludeRootIDs) == 0 || len(set.IDs)+len(set.SelfIDs)+len(set.LocationIDs) == 0 {
 		return set, nil
 	}
 	out := uuidRoots(set.ExcludeRootIDs)
