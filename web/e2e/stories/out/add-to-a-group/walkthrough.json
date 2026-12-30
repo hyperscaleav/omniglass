@@ -1,0 +1,110 @@
+{
+  "id": "add-to-a-group",
+  "title": "Adding someone to a user group",
+  "description": "Adding a member takes the same rights as granting the group's roles directly.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "Two groups. Night Shift gives the operator role.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "click",
+      "caption": "Sign in as an administrator.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "type",
+      "caption": "An administrator signs in.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "type",
+      "caption": "An administrator signs in.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "press",
+      "caption": "An administrator signs in.",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "wait",
+      "caption": "Signed in as an administrator.",
+      "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "goto",
+      "caption": "An administrator holds everything Night Shift gives.",
+      "still": "step-07.png"
+    },
+    {
+      "n": 8,
+      "kind": "select",
+      "caption": "Pick a person.",
+      "still": "step-08.png"
+    },
+    {
+      "n": 9,
+      "kind": "click",
+      "caption": "Add them.",
+      "still": "step-09.png"
+    },
+    {
+      "n": 10,
+      "kind": "click",
+      "caption": "Save.",
+      "still": "step-10.png"
+    },
+    {
+      "n": 11,
+      "kind": "wait",
+      "caption": "The person is in Night Shift.",
+      "still": "step-11.png"
+    },
+    {
+      "n": 12,
+      "kind": "goto",
+      "caption": "Platform Owners gives the owner role.",
+      "still": "step-12.png"
+    },
+    {
+      "n": 13,
+      "kind": "select",
+      "caption": "Pick the same person.",
+      "still": "step-13.png"
+    },
+    {
+      "n": 14,
+      "kind": "click",
+      "caption": "Add them.",
+      "still": "step-14.png"
+    },
+    {
+      "n": 15,
+      "kind": "click",
+      "caption": "Save.",
+      "still": "step-15.png"
+    },
+    {
+      "n": 16,
+      "kind": "wait",
+      "caption": "An owner adds people here. The console says why.",
+      "still": "step-16.png"
+    }
+  ],
+  "poster": "step-16.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 83.3,
+    "bytes": 792081,
+    "previewBytes": 577744
+  }
+}
