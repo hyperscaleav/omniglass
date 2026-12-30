@@ -41,6 +41,7 @@ const components = [row("codec", "Codec"), row("camera", "Camera", { key: "codec
 function api() {
   return serve({
     "/auth/me": me,
+    "/auth/status": { bootstrapped: true, lab: false, guest_enabled: false, sso_providers: ["default"] },
     "/users": { users: [alice] },
     "/users/{id}": alice,
     "/users/{id}/identity-links": { links: [] },

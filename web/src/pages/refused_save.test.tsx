@@ -87,6 +87,7 @@ function fake(over: Partial<Store> = {}) {
   };
   const server = serve({
     "/auth/me": me,
+    "/auth/status": { bootstrapped: true, lab: false, guest_enabled: false, sso_providers: ["default"] },
     "/user-groups": () => read({ groups: [group()] }),
     "/user-groups/{group}": () => read(group()),
     "PATCH /user-groups/{group}": (req: Req) => {
