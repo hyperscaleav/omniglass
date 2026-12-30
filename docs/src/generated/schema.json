@@ -8839,6 +8839,12 @@
       "default": "false"
      },
      {
+      "name": "asked",
+      "type": "integer",
+      "nullable": false,
+      "default": "0"
+     },
+     {
       "name": "replaced_at",
       "type": "timestamp with time zone",
       "nullable": false,

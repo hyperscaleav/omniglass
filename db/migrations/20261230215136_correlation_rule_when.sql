@@ -27,7 +27,7 @@ ALTER TABLE public.correlation_rule DROP COLUMN IF EXISTS cause;
 --
 -- included is a form that applies to no alarm any more: the change took in the open
 -- ones. It is kept for some minutes so that the sweep can ask again an alarm that a
--- round put under a root by it at that very moment.
+-- round put under a root by it at that very moment. asked is how often it has.
 CREATE TABLE IF NOT EXISTS public.correlation_rule_past (
     id uuid DEFAULT uuidv7() PRIMARY KEY,
     rule_id uuid NOT NULL,
@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS public.correlation_rule_past (
     since bigint NOT NULL,
     until bigint NOT NULL,
     included boolean NOT NULL DEFAULT false,
+    asked integer NOT NULL DEFAULT 0,
     replaced_at timestamp with time zone NOT NULL DEFAULT now(),
     CONSTRAINT correlation_rule_past_range_check CHECK (since < until)
 );
@@ -66,8 +67,46 @@ ALTER TABLE public.alarm
     ADD COLUMN IF NOT EXISTS correlation_facts jsonb,
     ADD COLUMN IF NOT EXISTS correlation_own boolean NOT NULL DEFAULT false;
 
+-- Counting what an operator's rules hold under a root reads those alarms alone, not
+-- the thousands a shipped rule may have put there. The preview reads the alarms that
+-- cleared in the last days, out of all there ever were.
+CREATE INDEX IF NOT EXISTS alarm_root_own_idx ON public.alarm (root_alarm_id)
+    WHERE correlation_own AND cleared_at IS NULL AND promoted_at IS NULL;
+CREATE INDEX IF NOT EXISTS alarm_cleared_idx ON public.alarm (cleared_at) WHERE cleared_at IS NOT NULL;
+
+-- A "when" is compiled against the catalog of values, and servers keep it compiled. So
+-- a key that comes, goes or changes its type counts as a change to the rules, while
+-- some rule has a "when" at all.
+CREATE OR REPLACE FUNCTION public.correlation_catalog_changed() RETURNS trigger LANGUAGE plpgsql AS $f$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.correlation_rule WHERE "when" <> '')
+      OR EXISTS (SELECT 1 FROM public.correlation_rule_past WHERE "when" <> '') THEN
+    UPDATE public.correlation_rule_version SET version = version + 1;
+  END IF;
+  RETURN NULL;
+END
+$f$;
+
+CREATE OR REPLACE TRIGGER correlation_property_type_added AFTER INSERT OR DELETE ON public.property_type
+  FOR EACH ROW EXECUTE FUNCTION public.correlation_catalog_changed();
+CREATE OR REPLACE TRIGGER correlation_property_type_changed AFTER UPDATE ON public.property_type
+  FOR EACH ROW WHEN ((OLD.namespace, OLD.name, OLD.data_type) IS DISTINCT FROM (NEW.namespace, NEW.name, NEW.data_type))
+  EXECUTE FUNCTION public.correlation_catalog_changed();
+CREATE OR REPLACE TRIGGER correlation_metric_type_added AFTER INSERT OR DELETE ON public.metric_type
+  FOR EACH ROW EXECUTE FUNCTION public.correlation_catalog_changed();
+CREATE OR REPLACE TRIGGER correlation_metric_type_changed AFTER UPDATE ON public.metric_type
+  FOR EACH ROW WHEN ((OLD.namespace, OLD.name) IS DISTINCT FROM (NEW.namespace, NEW.name))
+  EXECUTE FUNCTION public.correlation_catalog_changed();
+
 -- migrate:down
 
+DROP TRIGGER IF EXISTS correlation_metric_type_changed ON public.metric_type;
+DROP TRIGGER IF EXISTS correlation_metric_type_added ON public.metric_type;
+DROP TRIGGER IF EXISTS correlation_property_type_changed ON public.property_type;
+DROP TRIGGER IF EXISTS correlation_property_type_added ON public.property_type;
+DROP FUNCTION IF EXISTS public.correlation_catalog_changed();
+DROP INDEX IF EXISTS public.alarm_cleared_idx;
+DROP INDEX IF EXISTS public.alarm_root_own_idx;
 ALTER TABLE public.alarm
     DROP COLUMN IF EXISTS correlation_own,
     DROP COLUMN IF EXISTS correlation_facts,

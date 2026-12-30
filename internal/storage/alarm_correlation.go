@@ -48,8 +48,6 @@ type ruleSet struct {
 	texts map[correlationForm]string
 	// own is whether an operator's rule is among them: what those group is counted.
 	own bool
-	// included is whether a change took in the open alarms lately (keepPastRule).
-	included bool
 }
 
 func newRuleSet(version int64, rules []correlate.Rule, whens *correlationWhens) *ruleSet {
@@ -66,8 +64,7 @@ func readRuleSet(ctx context.Context, q querier) (*ruleSet, error) {
 	const read = ` and (r.side = 'upstream' and r.related_caused is null or r.side = 'downstream' and r.related_caused and r.same_port)`
 	rows, err := q.Query(ctx, `select coalesce((select version from correlation_rule_version), 0), coalesce(r.id::text, ''), coalesce(r.name, ''), coalesce(r.official, false),
 			coalesce(r.event_sample_key, ''), coalesce(r.related_sample_key, ''), coalesce(r.related_alarm_effect, ''), r.protocols, coalesce(r.same_port, false), coalesce(r.time_limit, interval '0'),
-			coalesce(r.side = 'downstream', false), coalesce(r.related_caused, false), coalesce(r."when", ''), coalesce(r.since, 0), coalesce(r.until, 0),
-			exists (select 1 from correlation_rule_past where included)
+			coalesce(r.side = 'downstream', false), coalesce(r.related_caused, false), coalesce(r."when", ''), coalesce(r.since, 0), coalesce(r.until, 0)
 		from (select) one left join (
 			select r.id, r.name, r.official, r.event_sample_key, r.related_sample_key, r.related_alarm_effect, r.protocols, r.same_port, r.time_limit, r.side, r.related_caused, r."when", r.since, 0::bigint as until
 			from correlation_rule r where r.enabled and r.type = 'caused_by' and r.event_event_type = '' and r.related_event_type = ''`+read+`
@@ -80,12 +77,11 @@ func readRuleSet(ctx context.Context, q querier) (*ruleSet, error) {
 		return nil, fmt.Errorf("storage: read the correlation rules: %w", err)
 	}
 	var version int64
-	var included bool
 	var rules []correlate.Rule
 	var r correlate.Rule
 	var when string
 	whens := map[correlationForm]string{}
-	if _, err := pgx.ForEachRow(rows, []any{&version, &r.ID, &r.Name, &r.Shipped, &r.Event, &r.Related, &r.Effect, &r.Protocols, &r.SamePort, &r.TimeLimit, &r.Downstream, &r.Caused, &when, &r.Since, &r.Until, &included}, func() error {
+	if _, err := pgx.ForEachRow(rows, []any{&version, &r.ID, &r.Name, &r.Shipped, &r.Event, &r.Related, &r.Effect, &r.Protocols, &r.SamePort, &r.TimeLimit, &r.Downstream, &r.Caused, &when, &r.Since, &r.Until}, func() error {
 		if r.ID != "" {
 			rules = append(rules, r)
 			if when != "" {
@@ -102,7 +98,7 @@ func readRuleSet(ctx context.Context, q querier) (*ruleSet, error) {
 		return nil, err
 	}
 	set := newRuleSet(version, rules, compiled)
-	set.texts, set.included = whens, included
+	set.texts = whens
 	return set, nil
 }
 

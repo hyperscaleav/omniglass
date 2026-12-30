@@ -1330,7 +1330,7 @@ func (p *PG) sweepEventRulesWith(ctx context.Context, now time.Time, streaks fun
 	if err := p.recomputeHealthDue(ctx); err != nil {
 		return err
 	}
-	if err := p.dropPastCorrelationRules(ctx); err != nil {
+	if err := p.tendPastCorrelationRules(ctx); err != nil {
 		slog.Warn("the earlier forms of the correlation rules could not be cleaned up; the next sweep tries again", "facility", "rules", "error", err.Error())
 	}
 	// The same tick evaluates the systems whose standard rules a write moved

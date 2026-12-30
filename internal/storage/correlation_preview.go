@@ -430,7 +430,7 @@ func (p *PG) PreviewCorrelationRule(ctx context.Context, change CorrelationRuleC
 	if after != nil {
 		name = after.Name
 	}
-	if read.All {
+	if read.All && change.New == nil {
 		if out.Mark, err = o.mark(after); err != nil {
 			return nil, err
 		}

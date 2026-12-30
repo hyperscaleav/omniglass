@@ -532,44 +532,52 @@ func checkOwnRuleLimit(ctx context.Context, q querier, before, after *Correlatio
 	return nil
 }
 
-// dropPastCorrelationRules removes the earlier forms of rules that no open alarm
-// opened under. One replaced a moment ago stays: an alarm may have opened under it
-// and not have committed. The sweep calls it.
-func (p *PG) dropPastCorrelationRules(ctx context.Context) error {
-	set := p.correlation.Load()
-	if set == nil || !set.included && !slices.ContainsFunc(set.rules, func(r correlate.Rule) bool { return r.Until != 0 }) {
-		return nil
-	}
-	if err := p.askIncludedAgain(ctx); err != nil {
+// tendPastCorrelationRules asks again what a change that took in the open alarms may
+// have missed, and removes the earlier forms of rules that no open alarm opened under.
+// One replaced a moment ago stays: an alarm may have opened under it and not have
+// committed. It goes by the database: this server may not have read the rules since.
+// The sweep calls it.
+func (p *PG) tendPastCorrelationRules(ctx context.Context) error {
+	const done = `p.replaced_at < now() - interval '10 minutes' and (p.included or not exists (select 1 from alarm a
+		where a.cleared_at is null and a.component_id is not null and coalesce(a.correlation_version, 0) >= p.since and coalesce(a.correlation_version, 0) < p.until))`
+	var due bool
+	if err := p.pool.QueryRow(ctx, `select exists (select 1 from correlation_rule_past p where `+askIncludedDue+` or `+done+`)`).Scan(&due); err != nil || !due {
 		return err
 	}
-	done, err := collectStrings(ctx, p.pool, `select p.id::text from correlation_rule_past p where p.replaced_at < now() - interval '10 minutes'
-		and (p.included or not exists (select 1 from alarm a where a.cleared_at is null and a.component_id is not null
-			and coalesce(a.correlation_version, 0) >= p.since and coalesce(a.correlation_version, 0) < p.until))`)
-	if err != nil || len(done) == 0 {
-		return err
-	}
-	_, err = inRuleTx(ctx, p, "clean up after", func(tx pgx.Tx) (*CorrelationRule, error) {
+	_, err := inRuleTx(ctx, p, "clean up after", func(tx pgx.Tx) (*CorrelationRule, error) {
 		// The version first, as every write to the rules takes it.
 		if _, err := nextCorrelationVersion(ctx, tx); err != nil {
 			return nil, err
 		}
-		_, err := tx.Exec(ctx, `delete from correlation_rule_past where id = any($1::uuid[])`, done)
+		if err := askIncludedAgain(ctx, tx); err != nil {
+			return nil, err
+		}
+		_, err := tx.Exec(ctx, `delete from correlation_rule_past p where `+done)
 		return nil, err
 	})
 	return err
 }
 
+// The alarms a change could not see are asked again four times: at the next sweep, then
+// 15 seconds, a minute and ten minutes after the change. A round waits 5 seconds for
+// what it reads (correlationWait), so the second finds all but the odd one.
+const (
+	askIncludedTimes = `case when p.replaced_at > now() - interval '15 seconds' then 1 when p.replaced_at > now() - interval '1 minute' then 2
+		when p.replaced_at >= now() - interval '10 minutes' then 3 else 4 end`
+	askIncludedDue = `(p.included and p.asked < ` + askIncludedTimes + `)`
+)
+
 // askIncludedAgain marks, for the sweep's root check, the alarms that were put under a
-// root by a form of a rule after a change ended it for the open alarms too: a round
-// that had read the rules just before and committed just after. The change could not
-// see them.
-func (p *PG) askIncludedAgain(ctx context.Context) error {
-	if _, err := p.pool.Exec(ctx, `insert into alarm_root_recheck_due (component_id)
-		select distinct a.component_id from correlation_rule_past p
-		join alarm a on (a.correlation_rule_id = p.rule_id or a.correlation_own) and coalesce(a.correlation_version, 0) < p.until
-			and a.updated_at > p.replaced_at - interval '10 minutes'
-		where p.included and a.cleared_at is null and a.promoted_at is null and a.root_alarm_id is not null and a.component_id is not null`); err != nil {
+// root by the rules of before a change that took in the open alarms, by a round that
+// had read the rules just before and committed just after. The change could not see
+// them. What the change itself wrote has its very moment, and is left alone.
+func askIncludedAgain(ctx context.Context, tx pgx.Tx) error {
+	if _, err := tx.Exec(ctx, `with due as (
+			update correlation_rule_past p set asked = `+askIncludedTimes+` where `+askIncludedDue+` returning p.until, p.replaced_at)
+		insert into alarm_root_recheck_due (component_id)
+		select distinct a.component_id from due join alarm a on coalesce(a.correlation_version, 0) < due.until
+			and a.updated_at > due.replaced_at - interval '10 minutes' and a.updated_at <> due.replaced_at
+		where a.cleared_at is null and a.promoted_at is null and a.root_alarm_id is not null and a.component_id is not null`); err != nil {
 		return fmt.Errorf("storage: mark the alarms a changed correlation rule left: %w", err)
 	}
 	return nil

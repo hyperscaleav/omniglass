@@ -72,11 +72,11 @@ type previewCorrelationRuleOutput struct {
 		ClosedAlarms struct {
 			CorrelationOutcomeBody
 			From             time.Time `json:"from" doc:"The alarms that cleared since then were asked"`
-			Truncated        bool      `json:"truncated" doc:"There were more than one preview asks, so only the newest were, or what they reach is more than it follows"`
+			Truncated        bool      `json:"truncated" doc:"Whether some cleared alarms were left out: there were more than a preview reads, so only the newest were asked, or they reach further than it follows"`
 			HostLinksPartial bool      `json:"host_links_partial" doc:"The rule goes along host links, which keep no history: one removed since is missing here, so an alarm it would have explained reads as standing alone"`
 		} `json:"closed_alarms" doc:"What the change would have done to the alarms that cleared in the last seven days, each asked by the connections and the alarms there were when it happened"`
 		TellsPeople bool   `json:"tells_people" doc:"Whether told is given: the caller may read notifications"`
-		Preview     string `json:"preview,omitempty" doc:"What an update or a delete with include_open_alarms sends to say that this is the change it means. Absent for a caller who may not read every component, who cannot include the open alarms"`
+		Preview     string `json:"preview,omitempty" doc:"What an update or a delete with include_open_alarms sends to say that this is the change it means. Absent for a new rule, which has to be saved first, and for a caller who may not read every component, who cannot include the open alarms"`
 		Failed      string `json:"failed,omitempty" doc:"Why the rule's when could not be run on some alarm, when it failed. Each such alarm is taken not to fit"`
 	}
 }
@@ -108,7 +108,7 @@ func registerCorrelationRulePreviewRoute(api huma.API, a *authenticator, gw stor
 		Method:      http.MethodPost,
 		Path:        "/correlation-rules:preview",
 		Summary:     "Preview a change to a correlation rule",
-		Description: "Shows what a change to a correlation rule would do, writing nothing: a saved rule (name) with the fields the body gives standing in for its own (enabled to switch it on or off), or deleted (delete), or a new one, as switched on. For the alarms open now it says which would be grouped, come apart or move, under which root, and who their raise goes to while they stand alone: what an update or delete with include_open_alarms and this answer's preview field then does, or refuses to. For those that cleared in the last seven days it says what would have happened, by the connections there were then. A rule's when reads the values saved as each alarm opened, never those of now. Everything the caller may not read is left out before the rule is asked, so no name and no count tells of it. A change that a write would refuse is refused the same way. Gated by rule:read, and by alarm:read since it lists alarms (a 403).",
+		Description: "Shows what a change to a correlation rule would do, writing nothing: a saved rule (name) with the fields the body gives standing in for its own (enabled to switch it on or off), or deleted (delete), or a new one, as switched on. For the alarms open now it says which would be grouped, come apart or move, under which root, and who their raise goes to while they stand alone: what an update or delete with include_open_alarms and this answer's preview field then does, or refuses to. For those that cleared in the last seven days it says what would have happened, by the connections there were then. A rule's when reads the values saved as each alarm opened, never those of now. Everything the caller may not read is left out before the rule is asked, so no name and no count tells of it. A change that a write would refuse is refused the same way, but for one thing: while too many earlier forms of rules are kept for open alarms, a write that switches a rule on or changes it has to include the open alarms, and a preview does not say so. Gated by rule:read, and by alarm:read since it lists alarms (a 403).",
 	}, "rule", "read"), func(ctx context.Context, in *previewCorrelationRuleInput) (*previewCorrelationRuleOutput, error) {
 		if !a.allows(ctx, "alarm", "read") {
 			return nil, huma.Error403Forbidden("a preview lists alarms, so it needs alarm:read")

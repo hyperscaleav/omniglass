@@ -299,6 +299,46 @@ func TestQueryCostOfAnOutageAskingARuleOfYourOwn(t *testing.T) {
 	})
 }
 
+// One more port goes dark below a switch that already explains thousands, with a rule
+// of an operator's own on (#4197). Counting that rule's group reads none of the rest.
+func TestQueryCostOfOneMoreAlarmUnderALargeGroup(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "one more alarm goes under a root that already explains many",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into correlation_rule (namespace, name, event_sample_key, related_sample_key, related_alarm_effect, side, protocols, same_port, time_limit, type, enabled, "when")
+				values ('local', 'battery-ran-out', 'endpoint-reachable', 'endpoint-reachable', 'outage', 'upstream', '{ac_power}', false, interval '1 day', 'caused_by', true, 'event.value["battery-charge"] < 0.1')`)
+			db.Exec(t, `insert into component (name, product_id) select n, (select id from product limit 1) from unnest('{core,last}'::text[]) n`)
+			db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+			db.Exec(t, networkLinksSQL(`from component c join component u on u.name = 'core' where c.name like 'leaf-%' or c.name = 'last'`))
+			db.Exec(t, unreachableSQL, `core`)
+			db.Exec(t, unreachableSQL, `leaf-%`)
+			db.Exec(t, `update alarm a set root_alarm_id = r.id, cause_alarm_id = r.id from alarm r join component c on c.id = r.component_id where c.name = 'core' and a.id <> r.id`)
+			db.Exec(t, unreachableSQL, `last`)
+			db.Exec(t, `analyze`)
+			var last string
+			if err := db.Conn.QueryRow(ctx, `select a.id::text from alarm a join component c on c.id = a.component_id where c.name = 'last'`).Scan(&last); err != nil {
+				t.Fatal(err)
+			}
+			return func() error { return gw.ExportRootRound(ctx, last) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var under int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from alarm where root_alarm_id is not null`).Scan(&under); err != nil {
+				t.Fatal(err)
+			}
+			if under != items+1 {
+				t.Errorf("%d alarms are under the switch, want %d", under, items+1)
+			}
+		},
+	})
+}
+
 // The sweep after that outage checks what it marked: the smaller switch alone,
 // not the alarms behind it (#4132).
 func TestQueryCostOfTheSweepAfterAnOutageMovesAlarms(t *testing.T) {

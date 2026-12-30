@@ -19,7 +19,8 @@ refs: [4197, 4174, 4229, 3638, 3759]
      write holds one of the alarms, nothing is changed and the person previews again. An alarm that people were
      told of once it came apart stands alone for good, so neither the preview nor the change moves it. The audit keeps
      how many alarms moved. A round that read the rules just before the change can group an alarm just after it. The
-     sweep looks for those for ten minutes and asks them again.
+     sweep asks those again, at once and then 15 seconds, a minute and ten minutes after the change. A new rule has
+     no mark: it is saved first.
   3. **Only a person who may read every component can include them.** Such a change can move alarms anywhere, and a
      person should not move an alarm they cannot see. This goes one step past the grant over the whole
      install that writing a rule already takes ([ADR-4229](/developer/architecture/decisions/adr-4229/)). Anyone

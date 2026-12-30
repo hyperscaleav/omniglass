@@ -80,6 +80,9 @@ func TestAnAlarmGroupedAsItsRuleWasSwitchedOffComesApart(t *testing.T) {
 	if err := tx.Commit(r.ctx); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := r.conn.Exec(r.ctx, `update correlation_rule_past set replaced_at = replaced_at - interval '15 seconds'`); err != nil {
+		t.Fatal(err)
+	}
 	r.sweep(t)
 	r.sweep(t)
 	if got := r.root(t, late); got != "" {
@@ -283,5 +286,125 @@ func TestAPreviewListsTheAlarmsOtherRulesGrouped(t *testing.T) {
 				t.Errorf("the rule says %q of an alarm older than it, want %q", said[own], correlate.MissNewer)
 			}
 		})
+	}
+}
+
+// asks counts, from now on, how many times each component is marked to be asked again.
+func (r *causeRig) asks(t *testing.T) func() map[string]int {
+	t.Helper()
+	if _, err := r.conn.Exec(r.ctx, `create table asked_log (component_id uuid);
+		create function log_asked() returns trigger language plpgsql as $$ begin insert into asked_log values (new.component_id); return null; end $$;
+		create trigger log_asked after insert on alarm_root_recheck_due for each row execute function log_asked()`); err != nil {
+		t.Fatal(err)
+	}
+	return func() map[string]int {
+		rows, err := r.conn.Query(r.ctx, `select c.name, count(*) from asked_log l join component c on c.id = l.component_id group by 1`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, name, n := map[string]int{}, "", 0
+		if _, err := pgx.ForEachRow(rows, []any{&name, &n}, func() error { out[name] = n; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+}
+
+// The sweep asks again what a change with the open alarms could not see, a few times
+// and not at every tick. What the change itself moved it leaves alone.
+func TestTheSweepDoesNotAskAChangesOwnMovesAgain(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	r.cameras(t, map[string]float64{"c1": -1, "c2": -1})
+	r.own(t, powerRule(""))
+	r.down(t, "strip-1")
+	r.down(t, "c1")
+	const name = "camera-lost-power"
+	longer := storage.CorrelationRulePatch{TimeLimit: new(time.Duration)}
+	*longer.TimeLimit = 2 * time.Hour
+	r.include(t, name, false)
+	r.include(t, name, true) // c1 goes back under the strip, by the change
+	p := r.preview(t, storage.CorrelationRuleChange{Ref: name, Patch: longer}, r.all)
+	if _, err := r.gw.UpdateCorrelationRule(r.ctx, "", name, longer, storage.CorrelationInclude{OpenAlarms: true, Preview: p.Mark, Read: r.all}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.sweep(t)
+	asked := r.asks(t)
+	for range 4 {
+		r.sweep(t)
+	}
+	if n := asked()["c1"]; n != 0 {
+		t.Errorf("four sweeps asked c1 again %d times, want none: the change placed it", n)
+	}
+}
+
+// Another server made the change, and this one's sweep still holds the rules as they
+// were. It goes by the database, so the trace of the change does not stay.
+func TestASweepWithOlderRulesStillCleansUp(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	r.cameras(t, nil)
+	r.own(t, powerRule(""))
+	if _, err := r.conn.Exec(r.ctx, `delete from correlation_rule_past`); err != nil {
+		t.Fatal(err)
+	}
+	r.down(t, "strip-1") // this server reads the rules
+	for range 4 {        // and has nothing left to ask, so it does not read them again
+		r.sweep(t)
+	}
+	mine := r.gw
+	other, err := storage.NewPG(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(other.Close)
+	r.gw = other
+	r.include(t, "camera-lost-power", false)
+	r.gw = mine
+	if _, err := r.conn.Exec(r.ctx, `update correlation_rule_past set replaced_at = now() - interval '1 hour'`); err != nil {
+		t.Fatal(err)
+	}
+	r.sweep(t)
+	var kept int
+	if err := r.conn.QueryRow(r.ctx, `select count(*) from correlation_rule_past`).Scan(&kept); err != nil || kept != 0 {
+		t.Errorf("%d traces are kept (%v), want none", kept, err)
+	}
+}
+
+// A rule's when reads a key of the operator's own. The key is deleted, a server
+// reads the rules without it, and the key is made again: the rule works again.
+func TestAWhenReadsAKeyThatWasMadeAgain(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	r.cameras(t, map[string]float64{"c1": -1, "c2": -1})
+	key := func() {
+		t.Helper()
+		if _, err := r.conn.Exec(r.ctx, `insert into property_type (name, label, data_type) values ('own-key', 'Own key', 'string')`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key()
+	r.own(t, powerRule(`!event.has["own-key"]`))
+	r.down(t, "strip-1")
+	if _, err := r.conn.Exec(r.ctx, `delete from property_type where name = 'own-key'`); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.root(t, r.down(t, "c1")); got != "" {
+		t.Errorf("with its key gone, the rule put c1 under %q, want it alone", got)
+	}
+	key()
+	if got := r.root(t, r.down(t, "c2")); got != "strip-1" {
+		t.Errorf("with its key back, c2 is under %q, want strip-1", got)
+	}
+}
+
+// A new rule has no mark: nothing can take in the open alarms before it is saved.
+func TestAPreviewOfANewRuleHasNoMark(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	r.cameras(t, nil)
+	spec := powerRule("")
+	if p := r.preview(t, storage.CorrelationRuleChange{New: &spec}, r.all); p.Mark != "" {
+		t.Errorf("the mark is %q, want none", p.Mark)
 	}
 }
