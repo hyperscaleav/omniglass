@@ -3521,6 +3521,68 @@ func TestQueryCostOfWorkingOutValuesFromRecords(t *testing.T) {
 	})
 }
 
+// Once the links end, each component lost what the rules read. What each has left is
+// read for a round in one statement an input, however many lost one (#4369).
+func TestQueryCostOfWorkingOutValuesBehindEndedLinks(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name:         "work out two values on each of many components whose links ended",
+		Items:        200,
+		LogEveryPlan: true,
+		LocksPerItem: "a round holds the state of each component it works out until it commits",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			all := scope.Set{All: true}
+			gw, _ := twoRecordsEach(t, db, rules.OwnerComponent, items, func(gw *storage.PG) {
+				for _, r := range []struct{ name, in, reduce string }{{"in-call", "call-state", `any(x, # == "s19") ? 1.0 : 0.0`}, {"most", "participant-count", "max(x)"}} {
+					if _, err := gw.CreateMetricType(ctx, "", storage.MetricTypeSpec{Name: r.name, DataType: "float"}); err != nil {
+						t.Fatal(err)
+					}
+					if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: all, Name: r.name, OwnerKind: rules.OwnerComponent,
+						Inputs: []rules.CalcInput{{Alias: "x", Key: r.in}}, Reduce: rules.CalcReduce{Expr: r.reduce}, OutputKey: r.name}, all); err != nil {
+						t.Fatal(err)
+					}
+					if err := gw.BindCalcRuleEverywhere(ctx, rules.OwnerComponent, r.name); err != nil {
+						t.Fatal(err)
+					}
+				}
+			})
+			ev, err := gw.Evaluator("production")
+			if err != nil {
+				t.Fatal(err)
+			}
+			tick := func() error {
+				for {
+					d, err := ev.CalcTick(ctx)
+					if err != nil || d.Served == 0 {
+						return err
+					}
+				}
+			}
+			if err := tick(); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into value_lost (component_id, metric_type_id, property_type_id, said_at, lost_at)
+				select c.id, m.id, p.id, now(), now() from component c cross join (values ('participant-count', null), (null, 'call-state')) k (m, p)
+				left join metric_type m on m.name = k.m left join property_type p on p.name = k.p
+				where exists (select 1 from manages_relationship r where r.downstream_component_id = c.id)`)
+			db.Exec(t, `update manages_relationship set ended_at = now()`)
+			db.Exec(t, `insert into component_calc_rule_pending (rule_id, component_id, eval_key) select rule_id, component_id, '' from component_calc_rule_state on conflict do nothing`)
+			db.Exec(t, `analyze`)
+			return tick
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var n int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from component_calc_rule_state where value is null`).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n != 2*items {
+				t.Errorf("%d values are over, want %d", n, 2*items)
+			}
+		},
+	})
+}
+
 // A system rule reads a property and a metric that a service's records say of
 // each system, and asks whether the link each came through still stands (#4369).
 func TestQueryCostOfEvaluatingSystemRulesOnRecords(t *testing.T) {

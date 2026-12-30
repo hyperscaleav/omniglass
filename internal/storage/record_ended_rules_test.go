@@ -977,6 +977,90 @@ func TestACalculatedValueGoesOnWithoutARemovedInput(t *testing.T) {
 	}
 }
 
+// An input that still had a value after a link took one of its values did not go with
+// that link. When the rest goes later, it is a removal only if a link took that too.
+func TestAnOldLossIsNotBlamedForALaterGap(t *testing.T) {
+	t.Parallel()
+	const component, system = "another instance", "another member"
+	for _, c := range []struct{ name, key, expr string }{
+		{"property", "power-state", `any(n, # == "off") ? 1.0 : 0.0`},
+		{"metric", "participant-count", `any(n, # > 50) ? 1.0 : 0.0`},
+	} {
+		for _, left := range []string{component, system} {
+			for _, linked := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%s/linked=%v", c.name, left, linked), func(t *testing.T) {
+					t.Parallel()
+					r := newEndedRig(t)
+					in := rules.CalcInput{Alias: "n", Key: c.key}
+					report := func(record, instance string) {
+						r.soon()
+						r.must(landRecordsAt(r.ctx, r.gw, r.ids["cloud"], "cloud", r.next(), instance, []sent{{record, "off", 90, r.at.Add(-100 * time.Millisecond)}}))
+					}
+					on, at, second := "codec-1", "1", "codec-1"
+					if left == system {
+						on, at, second = "codec-2", "", "codec-2"
+						_, err := r.gw.SetSystemSlot(r.ctx, "", "system", "room", storage.SystemSlotSpec{Name: "seat", Label: "Seat", Quorum: new(0)})
+						r.must(err)
+						for _, m := range []string{"codec-1", "codec-2"} {
+							r.must(r.gw.AssignSlot(r.ctx, "", "room", "seat", m, all, all, all, all))
+						}
+						_, err = r.gw.CreateMetricType(r.ctx, "", storage.MetricTypeSpec{Name: "trouble", DataType: "float"})
+						r.must(err)
+						_, err = r.gw.CreateCalcRule(r.ctx, "", storage.CalcRuleSpec{ComponentRead: all, Name: "trouble", OwnerKind: rules.OwnerSystem,
+							Inputs: []rules.CalcInput{in}, Reduce: rules.CalcReduce{Expr: c.expr}, OutputKey: "trouble"}, all)
+						r.must(err)
+						r.must(r.gw.BindCalcRuleEverywhere(r.ctx, rules.OwnerSystem, "trouble"))
+						r.systemAlarm("room", `system["trouble"] > 0`)
+					} else {
+						r.calcAlarmOn(c.expr, in)
+					}
+					for record, x := range map[string]struct{ component, instance string }{"a": {"codec-1", "3"}, "b": {second, at}} {
+						if left == system && record == "a" {
+							x.instance = ""
+						}
+						if record == "b" && !linked {
+							r.soon()
+							r.own(on, at, "off", 90)
+							continue
+						}
+						r.must(landRecordsAt(r.ctx, r.gw, r.ids["cloud"], "cloud", r.next(), x.instance, []sent{{record, "off", 90, r.hour(0)}}))
+						r.hand(record, x.component)
+						report(record, x.instance)
+					}
+					r.settled()
+					open := func(when string, want int) {
+						t.Helper()
+						if n := r.alarms(); n != want {
+							t.Errorf("%s: %d open alarms, want %d", when, n, want)
+						}
+					}
+					open("both have it", 1)
+					r.unlink("a")
+					open("one is left", 1)
+					// The clock stands still here, so the loss is moved to before what looked at it.
+					_, err := r.conn.Exec(r.ctx, `update value_lost set lost_at = lost_at - interval '1 second'`)
+					r.must(err)
+					if linked {
+						r.unlink("b")
+						r.wantEnded("both were removed")
+						return
+					}
+					// It goes, and no link had to do with it.
+					for _, sql := range []string{`delete from property where component_id = $1::uuid`, `delete from metric_series where owner_id = $1::uuid and provenance = 'observed'`} {
+						_, err := r.conn.Exec(r.ctx, sql, r.ids[on])
+						r.must(err)
+					}
+					_, err = r.conn.Exec(r.ctx, `with c as (insert into component_calc_rule_pending (rule_id, component_id, eval_key) select rule_id, component_id, '' from component_calc_rule_state on conflict do nothing)
+						insert into system_calc_rule_pending (rule_id, system_id) select rule_id, system_id from system_calc_rule_state on conflict do nothing`)
+					r.must(err)
+					r.settled()
+					open("the rest went for another reason", 1)
+				})
+			}
+		}
+	}
+}
+
 // What a window or a sum over days reads counts as what is left too, beside an input
 // that was removed.
 func TestACalculatedValueGoesOnWithItsWindow(t *testing.T) {

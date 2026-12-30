@@ -801,6 +801,9 @@ type calcOutcome struct {
 	// over is whether the output can't be worked out without an input whose value
 	// was removed (#4369), so the last one worked out is over.
 	over bool
+	// removed names the inputs with no value because it was removed, what the next
+	// computation tells a new gap by (calcBefore). Nil when it did not get that far.
+	removed []string
 	// noMembers is a system with no slot-bound member.
 	noMembers bool
 	err       string
@@ -1025,12 +1028,22 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 	if err != nil {
 		return calcOutcome{}, err
 	}
+	var before calcBefore
+	if len(removed) > 0 {
+		if before, err = calcStateBefore(ctx, tx, r, owner); err != nil {
+			return calcOutcome{}, err
+		}
+	}
+	wentWithALink := func(i int) bool { // why an input has no value, when it has none
+		return slices.ContainsFunc(members, func(m calcMember) bool { return before.explains(removed, m.id, typed[i]) })
+	}
+	gone := []string{}
 	lost := make([]bool, len(typed)) // the inputs with no value that lost it
 	waits := false                   // an input has none for another reason
 	back := map[string]map[string]map[string]string{}
 	none := func(i int, stale bool) {
 		out.missing = append(out.missing, typed[i].Name())
-		lost[i] = !stale && slices.ContainsFunc(members, func(m calcMember) bool { return len(removed.lost(m.id, typed[i])) > 0 })
+		lost[i] = !stale && wentWithALink(i)
 		waits = waits || !lost[i]
 	}
 	chained := false // an input is another calc rule's output
@@ -1100,6 +1113,9 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 					return calcOutcome{}, err
 				}
 				addValues(back, map[string]map[string]map[string]string{owner.id: {in.KeyID: got.instances}})
+				if len(got.instances) == 0 && wentWithALink(i) {
+					gone = append(gone, in.Name())
+				}
 			}
 			continue
 		}
@@ -1134,8 +1150,12 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 		}
 		if len(values[i]) == 0 {
 			none(i, stale)
+			if lost[i] {
+				gone = append(gone, in.Name())
+			}
 		}
 	}
+	out.removed = gone
 	if plan.keep {
 		if err := takeBack(ctx, tx, removed, back); err != nil {
 			return calcOutcome{}, err
@@ -1368,31 +1388,54 @@ const (
 	calcReadLeft                       // what an owner that lost one of them has left
 )
 
-// calcLeftSQL is readCalcInput's statement on a component that lost a value of the
-// key: it passes over what an endpoint since deleted once read, as noteLost did, so
-// that is not taken for the value come back. args is how many arguments come before
-// transportNames and nativeKeys.
-func calcLeftSQL(lane rules.Lane, one, seen, writer string, args int, days string) string {
-	transports, native := fmt.Sprintf("$%d::text[]", args+1), fmt.Sprintf("$%d::text[]", args+2)
-	only := ""
-	if lane == rules.LaneMetric {
-		if one != "" {
-			only = ` and s.instance = ` + one
-		}
-		return `select distinct on (s.instance) s.instance, n.value::text, n.ts, ` + metricSeenSQL(componentCalc) + `, ` + calcMetricWriterSQL + `
+// readCalcLeft is readCalcInput's read on the components that lost a value of the key,
+// in one statement: it passes over what an endpoint since deleted once read, as
+// noteLost did, so that is not taken for the value come back.
+func readCalcLeft(ctx context.Context, tx pgx.Tx, owners []string, in rules.TypedInput, days string) (map[string][]calcInputRow, error) {
+	out := make(map[string][]calcInputRow, len(owners))
+	for _, o := range owners {
+		out[o] = nil
+	}
+	// As in noteLost: it is priced far above what it costs.
+	if err := noJIT(ctx, tx); err != nil {
+		return nil, err
+	}
+	args := []any{owners, in.KeyID, transportNames(), nativeKeys()}
+	only, instances := "", `with recursive inst(instance) as (
+			(select x.instance from property x where x.component_id = o.id and x.property_type_id = $2::uuid order by x.instance limit 1)
+			union all
+			select (select x.instance from property x where x.component_id = o.id and x.property_type_id = $2::uuid and x.instance > inst.instance
+				order by x.instance limit 1) from inst where inst.instance is not null)
+		select inst.instance from inst where inst.instance is not null`
+	if in.Instance != "" {
+		args = append(args, in.Instance)
+		only, instances = ` and s.instance = $5`, `select $5::text as instance`
+	}
+	sql := `select n.owner_id::text, n.instance, n.value #>> '{}', n.ts, ` + propertySeenSQL(componentCalc, "n", "n.owner_id") + `, ` + calcWriterSQL("n") + `
+		from (select o.id as owner_id, $2::uuid as property_type_id, i.instance from unnest($1::uuid[]) o(id) cross join lateral (` + instances + `) i) d
+		cross join lateral (` + standingRowSQL(rules.OwnerComponent, "", liveRowSQL("$3::text[]", "$4::text[]")) + `) n
+		order by 1, 2`
+	if in.Lane == rules.LaneMetric {
+		sql = `select distinct on (s.owner_id, s.instance) s.owner_id::text, s.instance, n.value::text, n.ts, ` + metricSeenSQL(componentCalc) + `, ` + calcMetricWriterSQL + `
 			from metric_series s cross join lateral (` + metricNewestSQL("s.id", days) + `) n
-			where s.owner_id = $1::uuid and s.metric_type_id = $2::uuid and s.provenance in ('observed', 'calculated')` + only + `
-				and ` + seriesStandsSQL("s", "n.ts") + ` and ` + liveSampleSQL(transports, native) + `
-			order by s.instance, n.ts desc, n.id desc`
+			where s.owner_id = any($1::uuid[]) and s.metric_type_id = $2::uuid and s.provenance in ('observed', 'calculated')` + only + `
+				and ` + seriesStandsSQL("s", "n.ts") + ` and ` + liveSampleSQL("$3::text[]", "$4::text[]") + `
+			order by s.owner_id, s.instance, n.ts desc, n.id desc`
 	}
-	if one != "" {
-		only = ` and p.instance = ` + one
+	rows, err := tx.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, fmt.Errorf("storage: read what is left of calc input %s: %w", in.Key, err)
 	}
-	return `select n.instance, n.value #>> '{}', n.ts, ` + seen + `, ` + writer + ` from (
-			select distinct p.component_id as owner_id, p.property_type_id, p.instance from property p
-			where p.component_id = $1::uuid and p.property_type_id = $2::uuid and p.provenance in ('observed', 'calculated')` + only + `) d
-		cross join lateral (` + standingRowSQL(rules.OwnerComponent, "", liveRowSQL(transports, native)) + `) n
-		order by n.instance`
+	defer rows.Close()
+	for rows.Next() {
+		var o string
+		var x calcInputRow
+		if err := rows.Scan(&o, &x.instance, &x.raw, &x.ts, &x.seen, &x.writer); err != nil {
+			return nil, fmt.Errorf("storage: read what is left of calc input %s: %w", in.Key, err)
+		}
+		out[o] = append(out[o], x)
+	}
+	return out, rows.Err()
 }
 
 // readCalcInput is one key's current values on an owner, each the newest whose
@@ -1457,10 +1500,13 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 				order by s.instance, n.ts desc, n.id desc) x
 			order by x.instance`
 	}
-	got, cached := calcPrefetchFrom(ctx).input(calcInputKey{owner: owner.id, keyID: in.KeyID, instance: in.Instance, one: one != ""})
-	if mode == calcReadLeft {
-		sql, got, cached = calcLeftSQL(in.Lane, one, seen, writer, len(args), days), nil, false
-		args = append(args, transportNames(), nativeKeys())
+	got, cached := calcPrefetchFrom(ctx).input(calcInputKey{owner: owner.id, keyID: in.KeyID, instance: in.Instance, one: one != "", left: mode == calcReadLeft})
+	if mode == calcReadLeft && !cached {
+		left, err := readCalcLeft(ctx, tx, []string{owner.id}, in, days)
+		if err != nil {
+			return calcRead{}, err
+		}
+		got, cached = left[owner.id], true
 	}
 	if !cached {
 		rows, err := tx.Query(ctx, sql, args...)
@@ -1725,9 +1771,9 @@ func recordCalcState(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner
 	}
 	t := calcTierOf(r.OwnerKind)
 	tag, err := tx.Exec(ctx, `insert into `+t.state+` (rule_id, `+owner.col()+`, computed_at, rule_version, value, missing, stale, skipped, error,
-			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through, inputs_captured_at, inputs_changed_at, inputs_print)
+			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through, inputs_captured_at, inputs_changed_at, inputs_print, removed)
 		select $1::uuid, $2::uuid, now(), $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8, case when $9::bool then now() end, least($10::timestamptz, now() + nullif($17::interval, interval '0')),
-			$11::timestamptz, $12::timestamptz, $13::timestamptz, $14::timestamptz, $15::timestamptz, $15::timestamptz, nullif($16, '')
+			$11::timestamptz, $12::timestamptz, $13::timestamptz, $14::timestamptz, $15::timestamptz, $15::timestamptz, nullif($16, ''), to_jsonb($18::text[])
 		from `+string(t.ownerTable)+` o where o.id = $2::uuid and `+t.boundSQL("$1::uuid", "o")+calcMayLookBackSQL(r)+`
 		on conflict on constraint `+t.state+`_key do update set computed_at = excluded.computed_at, rule_version = excluded.rule_version,
 			value = excluded.value, missing = excluded.missing, stale = excluded.stale, skipped = excluded.skipped, error = excluded.error,
@@ -1736,10 +1782,10 @@ func recordCalcState(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner
 			covered_from = excluded.covered_from, covered_through = excluded.covered_through,
 			inputs_captured_at = excluded.inputs_captured_at,
 			inputs_changed_at = `+calcInputsChangedSQL(t.state)+`,
-			inputs_print = excluded.inputs_print
+			inputs_print = excluded.inputs_print, removed = excluded.removed
 		`,
 		r.ID, owner.id, r.Version, value, jsonList(out.missing, len(out.missing)), jsonList(out.stale, len(out.stale)),
-		jsonList(out.skipped, len(out.skipped)), out.err, out.noMembers, out.windowDue, spanStart, spanEnd, coveredFrom, coveredThrough, zeroNil(out.capturedAt), out.inputsPrint, out.recheck)
+		jsonList(out.skipped, len(out.skipped)), out.err, out.noMembers, out.windowDue, spanStart, spanEnd, coveredFrom, coveredThrough, zeroNil(out.capturedAt), out.inputsPrint, out.recheck, out.removed)
 	if err != nil {
 		return false, fmt.Errorf("storage: record calc state: %w", err)
 	}

@@ -1384,11 +1384,14 @@ func recordCalcStates(ctx context.Context, tx pgx.Tx, t calcTier, r CalcRule, st
 	noMembers := make([]bool, n)
 	windowDue, start, end, from, through := make([]*time.Time, n), make([]*time.Time, n), make([]*time.Time, n), make([]*time.Time, n), make([]*time.Time, n)
 	captured, prints := make([]*time.Time, n), make([]string, n)
-	recheck := make([]time.Duration, n)
+	recheck, removed := make([]time.Duration, n), make([]*string, n)
 	for i, s := range states {
 		out := s.out
 		captured[i], prints[i] = zeroNil(out.capturedAt), out.inputsPrint
 		recheck[i] = out.recheck
+		if out.removed != nil {
+			removed[i] = new(jsonList(out.removed, len(out.removed)))
+		}
 		owners[i], versions[i], errs[i], noMembers[i], windowDue[i] = s.owner, s.e.Version, out.err, out.noMembers, out.windowDue
 		if out.value != nil {
 			b, _ := json.Marshal(out.value)
@@ -1404,12 +1407,12 @@ func recordCalcStates(ctx context.Context, tx pgx.Tx, t calcTier, r CalcRule, st
 		}
 	}
 	rows, err := tx.Query(ctx, `insert into `+t.state+` (rule_id, `+t.ownerCol+`, computed_at, rule_version, value, missing, stale, skipped, error,
-			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through, inputs_captured_at, inputs_changed_at, inputs_print)
+			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through, inputs_captured_at, inputs_changed_at, inputs_print, removed)
 		select $1::uuid, k.o, now(), k.ver, k.v::jsonb, k.m::jsonb, k.st::jsonb, k.sk::jsonb, k.e, case when k.nm then now() end, least(k.wd, now() + nullif(k.rc, interval '0')),
-			k.ws, k.we, k.cf, k.ct, k.ic, k.ic, nullif(k.ip, '')
+			k.ws, k.we, k.cf, k.ct, k.ic, k.ic, nullif(k.ip, ''), k.rm::jsonb
 		from unnest($2::uuid[], $3::int[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::bool[],
-			$10::timestamptz[], $11::timestamptz[], $12::timestamptz[], $13::timestamptz[], $14::timestamptz[], $15::timestamptz[], $16::text[], $17::interval[])
-			as k(o, ver, v, m, st, sk, e, nm, wd, ws, we, cf, ct, ic, ip, rc)
+			$10::timestamptz[], $11::timestamptz[], $12::timestamptz[], $13::timestamptz[], $14::timestamptz[], $15::timestamptz[], $16::text[], $17::interval[], $18::text[])
+			as k(o, ver, v, m, st, sk, e, nm, wd, ws, we, cf, ct, ic, ip, rc, rm)
 		join `+string(t.ownerTable)+` o on o.id = k.o
 		where `+t.boundSQL("$1::uuid", "o")+calcMayLookBackSQL(r)+`
 		on conflict on constraint `+t.state+`_key do update set computed_at = excluded.computed_at, rule_version = excluded.rule_version,
@@ -1419,9 +1422,9 @@ func recordCalcStates(ctx context.Context, tx pgx.Tx, t calcTier, r CalcRule, st
 			covered_from = excluded.covered_from, covered_through = excluded.covered_through,
 			inputs_captured_at = excluded.inputs_captured_at,
 			inputs_changed_at = `+calcInputsChangedSQL(t.state)+`,
-			inputs_print = excluded.inputs_print
+			inputs_print = excluded.inputs_print, removed = excluded.removed
 		returning `+t.ownerCol+`::text`,
-		r.ID, owners, versions, values, missing, stale, skipped, errs, noMembers, windowDue, start, end, from, through, captured, prints, recheck)
+		r.ID, owners, versions, values, missing, stale, skipped, errs, noMembers, windowDue, start, end, from, through, captured, prints, recheck, removed)
 	if err != nil {
 		return nil, fmt.Errorf("storage: record calc states: %w", err)
 	}
@@ -1552,6 +1555,7 @@ type calcInputRow struct {
 type calcInputKey struct {
 	owner, keyID, instance string
 	one                    bool
+	left                   bool // what a component that lost a value of the key has left
 }
 
 // calcPrefetch is a batch's set-based reads: each system's members and
@@ -1561,7 +1565,9 @@ type calcPrefetch struct {
 	removed removedValues // the members' inputs that were removed, by key id
 	// stated is the owners the rule has a state on: one without (its binding
 	// was taken away and given back) is computed whatever its fingerprint.
-	stated  map[string]bool
+	stated map[string]bool
+	// before is what the rule's last computation on each stated owner knew.
+	before  map[string]calcBefore
 	members map[string][]calcMember
 	inputs  map[calcInputKey][]calcInputRow
 	// windows are each owner's windowed input's samples, newest first, as
@@ -1639,16 +1645,12 @@ func (pf *calcPrefetch) print(t calcTier, owner string, e CalcRule) string {
 // systems' members, each input's rows on every owner or member, and the
 // output's current value on every owner.
 func (p *PG) prefetchCalc(ctx context.Context, tx pgx.Tx, t calcTier, owners []string, plan calcPlan, r CalcRule) (*calcPrefetch, error) {
-	pf := &calcPrefetch{stated: map[string]bool{}, members: map[string][]calcMember{}, inputs: map[calcInputKey][]calcInputRow{}, windows: map[calcInputKey][]calcInputRow{}}
-	have, err := tx.Query(ctx, `select `+t.ownerCol+`::text from `+t.state+` where rule_id = $1::uuid and `+t.ownerCol+` = any($2::uuid[])`, r.ID, owners)
-	if err != nil {
-		return nil, fmt.Errorf("storage: prefetch calc states: %w", err)
+	pf := &calcPrefetch{stated: map[string]bool{}, before: map[string]calcBefore{}, members: map[string][]calcMember{}, inputs: map[calcInputKey][]calcInputRow{}, windows: map[calcInputKey][]calcInputRow{}}
+	var err error
+	if pf.before, err = calcStatesBefore(ctx, tx, t, r.ID, owners); err != nil {
+		return nil, err
 	}
-	ids, err := pgx.CollectRows(have, pgx.RowTo[string])
-	if err != nil {
-		return nil, fmt.Errorf("storage: prefetch calc states: %w", err)
-	}
-	for _, o := range ids {
+	for o := range pf.before {
 		pf.stated[o] = true
 	}
 	comps := owners
@@ -1689,6 +1691,21 @@ func (p *PG) prefetchCalc(ctx context.Context, tx pgx.Tx, t calcTier, owners []s
 		return nil, err
 	}
 	for _, in := range plan.typed {
+		var lost []string
+		for _, c := range comps {
+			if !in.Folded() && len(pf.removed.lost(c, in)) > 0 {
+				lost = append(lost, c)
+			}
+		}
+		if len(lost) > 0 {
+			left, err := readCalcLeft(ctx, tx, lost, in, plan.days)
+			if err != nil {
+				return nil, err
+			}
+			for o, rows := range left {
+				pf.inputs[calcInputKey{owner: o, keyID: in.KeyID, instance: in.Instance, one: in.Instance != "", left: true}] = rows
+			}
+		}
 		if in.Window > 0 {
 			// A windowed input is a component rule's (rules.checkWindow): the
 			// owners' own samples over the window.

@@ -305,3 +305,57 @@ func (r removedValues) lost(owner string, in rules.TypedInput) []string {
 	}
 	return slices.Sorted(maps.Keys(r[owner][in.KeyID]))
 }
+
+// calcBefore is what a calc rule's last computation on an owner knew: when it was, and
+// which inputs had no value because it was removed. known is false when there was
+// none, or it did not get that far.
+type calcBefore struct {
+	at      time.Time
+	removed []string
+	known   bool
+}
+
+// explains is whether what an owner lost of an input is why the input has no value now.
+// It is when the loss is no older than the last computation, or that one had already found
+// the input gone. Else the input had a value left after the loss, from another instance
+// or another component, and what became of that is another matter.
+func (b calcBefore) explains(removed removedValues, owner string, in rules.TypedInput) bool {
+	lost := removed.lost(owner, in)
+	if len(lost) == 0 || !b.known || slices.Contains(b.removed, in.Name()) {
+		return len(lost) > 0
+	}
+	return slices.ContainsFunc(lost, func(i string) bool { return !removed[owner][in.KeyID][i].at.Before(b.at) })
+}
+
+// calcStateBefore is what the rule's last computation on an owner knew. A batch read it for all
+// its owners at once.
+func calcStateBefore(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner) (calcBefore, error) {
+	if r.candidate {
+		return calcBefore{}, nil
+	}
+	if pf := calcPrefetchFrom(ctx); pf != nil {
+		return pf.before[owner.id], nil
+	}
+	got, err := calcStatesBefore(ctx, tx, calcTierOf(owner.kind), r.ID, []string{owner.id})
+	return got[owner.id], err
+}
+
+// calcStatesBefore is calcStateBefore by owner, with an entry for each the rule has a state on.
+func calcStatesBefore(ctx context.Context, tx pgx.Tx, t calcTier, rule string, owners []string) (map[string]calcBefore, error) {
+	rows, err := tx.Query(ctx, `select `+t.ownerCol+`::text, computed_at, removed from `+t.state+` where rule_id = $1::uuid and `+t.ownerCol+` = any($2::uuid[])`, rule, owners)
+	if err != nil {
+		return nil, fmt.Errorf("storage: read calc states: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]calcBefore{}
+	for rows.Next() {
+		var o string
+		var b calcBefore
+		if err := rows.Scan(&o, &b.at, &b.removed); err != nil {
+			return nil, fmt.Errorf("storage: read calc states: %w", err)
+		}
+		b.known = b.removed != nil
+		out[o] = b
+	}
+	return out, rows.Err()
+}

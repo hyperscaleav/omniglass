@@ -8010,6 +8010,11 @@
       "name": "inputs_print",
       "type": "text",
       "nullable": true
+     },
+     {
+      "name": "removed",
+      "type": "jsonb",
+      "nullable": true
      }
     ],
     "checks": [
@@ -11181,6 +11186,11 @@
      {
       "name": "inputs_print",
       "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "removed",
+      "type": "jsonb",
       "nullable": true
      }
     ],

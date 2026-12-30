@@ -38,7 +38,15 @@ CREATE INDEX IF NOT EXISTS value_lost_property_type_idx ON public.value_lost (pr
 -- so what it holds is not taken for having stood on that value (#4369).
 ALTER TABLE public.system_event_rule_firing ADD COLUMN IF NOT EXISTS kept_at timestamp with time zone;
 
+-- Which inputs a calc rule had no value of when it was last worked out, a link having
+-- taken it (#4369). One that did still have a value then, and has none now, did not
+-- lose it to that link. Null is not known.
+ALTER TABLE public.component_calc_rule_state ADD COLUMN IF NOT EXISTS removed jsonb;
+ALTER TABLE public.system_calc_rule_state ADD COLUMN IF NOT EXISTS removed jsonb;
+
 -- migrate:down
 
+ALTER TABLE public.system_calc_rule_state DROP COLUMN IF EXISTS removed;
+ALTER TABLE public.component_calc_rule_state DROP COLUMN IF EXISTS removed;
 ALTER TABLE public.system_event_rule_firing DROP COLUMN IF EXISTS kept_at;
 DROP TABLE IF EXISTS public.value_lost;

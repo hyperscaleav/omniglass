@@ -65,6 +65,8 @@ refs: [3820, 3624, 3739, 3760, 3778, 3889, 3773, 3840, 3879, 3987, 1282, 2865]
      false, `count` is 0, `all` is true. An alarm the shorter list closes says `link_ended`. A row in `value_lost` goes once anything gives the value again.
      The `members` of a system's calc rule leave one out the same way when the rule reads the value it lost, but
      not when the rule asks `.has` for it: that rule already says what to do without a value.
+     A calc rule's state keeps which inputs were gone this way. An input that still had a value after a link
+     ended, and has none later, did not lose it to that link, so the rule waits as it always did.
   9. **Deleting a service deletes everything it reported,** and the console, the API and the CLI say first how
      many components and systems lose history. It is a count with no names, since some may be outside what the
      person may read. That a person learns how many there are outside their access is accepted: leaving them out
