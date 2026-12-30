@@ -2979,6 +2979,11 @@
       "name": "end_reason",
       "type": "text",
       "nullable": true
+     },
+     {
+      "name": "last_outpost_read_at",
+      "type": "timestamp with time zone",
+      "nullable": true
      }
     ],
     "checks": [

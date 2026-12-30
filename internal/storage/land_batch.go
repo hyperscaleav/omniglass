@@ -503,12 +503,12 @@ func recordTableReads(ctx context.Context, tx pgx.Tx, reads []tableRead) error {
 				on conflict (endpoint_id, function_name) do update set read_at = excluded.read_at, stale_since = null,
 					refused_instances = excluded.refused_instances, refused_digest = excluded.refused_digest
 				returning endpoint_id, function_name, read_at)
-			insert into table_instance (endpoint_id, function_name, instance, last_observed_at)
-			select t.endpoint_id, t.function_name, i.instance, t.read_at from t,
+			insert into table_instance (endpoint_id, function_name, instance, last_observed_at, last_outpost_read_at)
+			select t.endpoint_id, t.function_name, i.instance, t.read_at, $5::timestamptz from t,
 				(select distinct instance from unnest($2::text[]) as u(instance)) i
 			on conflict (endpoint_id, function_name, instance) do update set last_observed_at = excluded.last_observed_at,
-				missing_since = null, ended_at = null, end_reason = null`,
-			r.task, instances, r.read.Refused, r.read.RefusedDigest); err != nil {
+				last_outpost_read_at = excluded.last_outpost_read_at, missing_since = null, ended_at = null, end_reason = null`,
+			r.task, instances, r.read.Refused, r.read.RefusedDigest, outpostTime(r.read.ReadAt)); err != nil {
 			return fmt.Errorf("storage: land batch: record table read of task %s: %w", r.task, err)
 		}
 		if _, err := tx.Exec(ctx, `update table_instance ti set missing_since = tr.read_at
@@ -522,6 +522,15 @@ func recordTableReads(ctx context.Context, tx pgx.Tx, reads []tableRead) error {
 		}
 	}
 	return nil
+}
+
+// outpostTime is a read's time as a column value: null when the outpost said
+// none.
+func outpostTime(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
 }
 
 // stampEndpointsSeen stamps ids seen as the batch's last statement before

@@ -590,7 +590,11 @@ func tableReadOf(g *ogv1.TaskGroup, outpost string) *storage.TableReadWrite {
 			return nil
 		}
 	}
-	return &storage.TableReadWrite{Instances: rows}
+	read := &storage.TableReadWrite{Instances: rows}
+	if ts := g.GetTs(); ts != nil {
+		read.ReadAt = ts.AsTime()
+	}
+	return read
 }
 
 // recordReadOf is a group's complete read of a service's record list (#3633)
