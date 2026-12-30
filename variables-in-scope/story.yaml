@@ -1,0 +1,24 @@
+title: Variables show to someone whose role covers one location
+description: The page lists the variables that person may read, instead of an error.
+setup:
+  - post: /variables
+    body: { name: door-code-hint, label: Door code hint, value_type: string, owner_kind: location, owner: hq, value: ask the front desk }
+  - post: /variables
+    body: { name: quiet-hours-start, label: Quiet hours start, value_type: int, owner_kind: location, owner: hq-tower, value: 19 }
+  - post: /variables
+    body: { name: branch-contact, label: Branch contact, value_type: string, owner_kind: location, owner: branch-01, value: branch desk }
+steps:
+  - goto: /variables
+    caption: The owner sees every variable, at every site and the platform.
+  - click: { role: button, name: Sign out }
+    caption: Now someone whose role covers only HQ.
+  - type: { target: '#login-username', text: viewer-hq }
+    caption: They sign in.
+  - type: { target: '#login-password', text: dev }
+    caption: They sign in.
+  - click: { role: button, name: Sign in }
+    caption: They sign in.
+  - goto: /variables
+    caption: This page used to say "forbidden".
+  - wait: { text: Quiet hours start }
+    caption: Now it lists the HQ variables, and nothing from elsewhere.
