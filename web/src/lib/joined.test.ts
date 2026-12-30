@@ -65,10 +65,13 @@ describe("joinRows", () => {
   it("says of an outage what the catalog and the correlation rules say", () => {
     const read = (f: string) => JSON.parse(readFileSync(resolve(process.cwd(), "../docs/src/generated", f), "utf8"));
     const { kinds, protocols } = read("connections.json") as { kinds: { name: string; reached_through: boolean; carries: { protocol: string }[] }[]; protocols: { name: string; takes_down: string }[] };
-    const { rules } = read("correlation-rules.json") as { rules: { event: { sample_key: string }; relationship: { protocols: string[]; same_port?: boolean } }[] };
+    const { rules } = read("correlation-rules.json") as { rules: { event: { sample_key: string }; relationship: { protocols: string[]; side: string; same_port?: boolean } }[] };
     const ways = [...kinds.map((k) => ({ name: k.name, waits: k.reached_through, carries: k.carries.map((c) => c.protocol) })), { name: "host", waits: false, carries: ["host"] }];
     for (const way of ways) {
-      const along = rules.filter((r) => r.relationship.protocols.some((p) => way.carries.includes(p)));
+      const joining = rules.filter((r) => r.relationship.protocols.some((p) => way.carries.includes(p)));
+      // A rule reads the end the event's component leans on, or what is plugged into its port.
+      const along = joining.filter((r) => r.relationship.side === "upstream");
+      const plugged = joining.some((r) => r.relationship.side === "downstream");
       const restarts = protocols.some((p) => way.carries.includes(p.name) && p.takes_down === "reboot");
       for (const side of ["up", "down"] as const) {
         const hint = joinedBy(way.name, side, "ge2").hint?.("switch-1") ?? "";
@@ -76,6 +79,7 @@ describe("joinRows", () => {
         expect(/shown as the cause/.test(hint), `${at}: names a cause`).toBe(along.length > 0);
         expect(/signal/.test(hint), `${at}: no signal`).toBe(along.some((r) => r.event.sample_key === "signal-state"));
         expect(/the port goes down/.test(hint), `${at}: a dark port`).toBe(along.some((r) => r.relationship.same_port === true));
+        expect(/cause of the dark port/.test(hint), `${at}: what is plugged in explains the port`).toBe(side === "down" && plugged);
         expect(/checks on .* pause/.test(hint), `${at}: polls wait`).toBe(way.waits);
         expect(/restart/.test(hint), `${at}: a restart`).toBe(restarts);
       }
@@ -86,6 +90,9 @@ describe("joinRows", () => {
     const say = (kind: string, side: "up" | "down", port?: string) => joinedBy(kind, side, port).hint!("Network Switch");
     expect(say("network-link", "up", "ge2")).toBe(
       "This component gets its network from port ge2 of Network Switch. If the port goes down or Network Switch stops answering, that is shown as the cause when this component stops answering. While Network Switch does not answer, checks on this component from the same outpost pause.",
+    );
+    expect(say("network-link", "down", "ge2")).toBe(
+      "Network Switch gets its network from port ge2 of this component. If the port goes down or this component stops answering, that is shown as the cause when Network Switch stops answering. While this component does not answer, checks on Network Switch from the same outpost pause. If something else takes Network Switch down, such as lost power, it is shown as the cause of the dark port too.",
     );
     expect(say("network-link", "down")).toBe(
       "Network Switch gets its network from this component. If this component stops answering, that is shown as the cause when Network Switch stops answering. While this component does not answer, checks on Network Switch from the same outpost pause.",

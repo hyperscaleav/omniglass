@@ -30,6 +30,7 @@ type correlationRuleDoc struct {
 	Related struct {
 		SampleKey   string `yaml:"sample_key" json:"sample_key"`
 		AlarmEffect string `yaml:"alarm_effect" json:"alarm_effect"`
+		Caused      *bool  `yaml:"caused" json:"caused,omitempty"`
 	} `yaml:"related_event" json:"related_event"`
 	Relationship struct {
 		Side      string   `yaml:"side" json:"side"`
@@ -68,7 +69,7 @@ func CorrelationRules() ([]storage.CorrelationRuleSpec, error) {
 		}
 		out[i] = storage.CorrelationRuleSpec{Name: r.Name, Label: r.Label, Description: r.Description,
 			Event:        storage.CorrelationEvent{SampleKey: r.Event.SampleKey},
-			Related:      storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: r.Related.SampleKey}, AlarmEffect: r.Related.AlarmEffect},
+			Related:      storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: r.Related.SampleKey}, AlarmEffect: r.Related.AlarmEffect, Caused: r.Related.Caused},
 			Relationship: storage.CorrelationRelationship{Side: r.Relationship.Side, Protocols: r.Relationship.Protocols, SamePort: r.Relationship.SamePort},
 			TimeLimit:    limit, Cause: r.Cause, Enabled: true}
 	}

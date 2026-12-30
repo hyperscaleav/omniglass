@@ -66,6 +66,39 @@ func TestQueryCostOfCheckingAlarmsBelowARemovedRelationship(t *testing.T) {
 	})
 }
 
+// One connection goes in a fleet with many open alarms elsewhere: the sweep reads
+// what is below it, and none of the others (#4166).
+func TestQueryCostOfCheckingOneMarkAmongManyAlarms(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name:  "check one marked component among many open alarms",
+		Items: 2000, // fewer, and Postgres scans the few pages there are
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select n, (select id from product limit 1) from unnest(array['core', 'panel']) n`)
+			db.Exec(t, `insert into component (name, product_id) select 'far-' || n, (select id from product limit 1) from generate_series(1, 10 * $1::int) n`, items)
+			db.Exec(t, networkLinksSQL(`from component c join component u on u.name = 'core' where c.name = 'panel'`))
+			for _, name := range []string{"core", "panel", "far-%"} {
+				db.Exec(t, unreachableSQL, name)
+			}
+			db.Exec(t, `update alarm set root_alarm_id = (select a.id from alarm a join component c on c.id = a.component_id where c.name = 'core')
+				where component_id = (select id from component where name = 'panel')`)
+			db.Exec(t, `insert into alarm_root_recheck_due (component_id) select id from component where name = 'core'`)
+			db.Exec(t, `analyze`)
+			return func() error { return gw.ExportRecheckRoots(ctx) }
+		},
+	})
+	for sql, large := range r.Large.Costs {
+		if small := r.Small.Costs[sql]; strings.HasPrefix(sql, "with recursive") && large.Pages > 2*small.Pages+20 {
+			t.Errorf("it read %d pages among %d alarms and %d among %d, want no growth: %s", small.Pages, 10*r.Small.Items, large.Pages, 10*r.Large.Items, sql)
+		}
+	}
+}
+
 // networkLinksSQL connects component c to the network through component u, for
 // each pair ends (a FROM clause) gives, as the write rule stores such a link.
 func networkLinksSQL(ends string) string {
@@ -86,6 +119,104 @@ func networkLinksSQL(ends string) string {
 const unreachableSQL = `insert into alarm (owner_kind, component_id, severity, message, dedup_key, raised_by_rule_id)
 	select 'component', c.id, 'high', 'down', 'rule:' || r.id || ':tcp', r.id from component c, component_event_rule r
 	where c.name like $1 and r.name = 'reachability-lost'`
+
+// darkPortsSQL opens a Port link down alarm for every component whose name is
+// like $1, on its switch, about the port of its own name.
+const darkPortsSQL = `insert into alarm (owner_kind, component_id, severity, message, dedup_key, raised_by_rule_id)
+	select 'component', s.id, 'average', 'dark', 'rule:' || r.id || ':' || c.name, r.id
+	from component c join connection_edge e on e.dependent_component_id = c.id and e.provider_port = c.name
+	join component s on s.id = e.provider_component_id, component_event_rule r
+	where c.name like $1 and r.name = 'port-link-down'`
+
+// portFleet is items displays, each fed by one power strip and plugged into a
+// port of a switch, 20 to a switch, their outages and their dark ports open, and the alarm of
+// the component root opened last. It returns that alarm.
+func portFleet(t testing.TB, db *querycost.DB, items int, root string) (*storage.PG, string) {
+	ctx := context.Background()
+	gw := db.Gateway(t)
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	db.Exec(t, `insert into component (name, product_id) select 'strip', (select id from product limit 1)`)
+	db.Exec(t, `insert into component (name, product_id) select 'switch-' || n, (select id from product limit 1) from generate_series(0, $1::int / 20) n`, items)
+	db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+	db.Exec(t, networkLinksSQL(`from component c join component u on u.name = 'switch-' || (substr(c.name, 6)::int / 20) where c.name like 'leaf-%'`))
+	db.Exec(t, `update connection_edge e set provider_port = c.name from component c where c.id = e.dependent_component_id`)
+	db.Exec(t, strings.ReplaceAll(strings.ReplaceAll(networkLinksSQL(`from component c join component u on u.name = 'strip' where c.name like 'leaf-%'`),
+		"'network-link', 'cat6', true", "'power-cord', 'power-cord', false"), "'network'", "'ac_power'"))
+	for _, name := range []string{"leaf-%", "strip"} {
+		if name != root {
+			db.Exec(t, unreachableSQL, name)
+		}
+	}
+	db.Exec(t, darkPortsSQL, "leaf-%")
+	// The rest of the fleet, the same at both sizes: without it the tables are a
+	// few pages long, and Postgres scans them whole as the cheaper read.
+	db.Exec(t, `insert into component (name, product_id) select 'far-switch-' || n, (select id from product limit 1) from generate_series(0, 100) n`)
+	db.Exec(t, `insert into component (name, product_id) select 'far-leaf-' || n, (select id from product limit 1) from generate_series(1, 2000) n`)
+	db.Exec(t, networkLinksSQL(`from component c join component u on u.name = 'far-switch-' || (substr(c.name, 10)::int / 20) where c.name like 'far-leaf-%'`))
+	db.Exec(t, unreachableSQL, "far-leaf-%")
+	if root == "strip" {
+		db.Exec(t, unreachableSQL, root)
+	} else {
+		db.Exec(t, `update alarm set root_alarm_id = (select a.id from alarm a join component c on c.id = a.component_id where c.name = 'strip')
+			where component_id in (select id from component where name like 'leaf-%')`)
+	}
+	db.Exec(t, `analyze`)
+	var alarm string
+	if err := db.Conn.QueryRow(ctx, `select a.id::text from alarm a join component c on c.id = a.component_id where c.name = $1 and $1 = 'strip' or c.name = 'switch-0' and a.dedup_key like '%:' || $1`, root).Scan(&alarm); err != nil {
+		t.Fatal(err)
+	}
+	return gw, alarm
+}
+
+// A power strip dies under everything it feeds, and each switch port facing one
+// is dark: its one raise takes them all in (#4166).
+func TestQueryCostOfAStripTakingInDarkPorts(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "a power strip takes in its loads and their dark ports",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw, strip := portFleet(t, db, items, "strip")
+			return func() error { return gw.ExportRootRound(context.Background(), strip) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var moved int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from alarm a join alarm r on r.id = a.root_alarm_id
+				join component c on c.id = r.component_id where c.name = 'strip'`).Scan(&moved); err != nil {
+				t.Fatal(err)
+			}
+			if moved != 2*items {
+				t.Errorf("the strip took in %d alarms, want %d and their %d ports", moved, items, items)
+			}
+		},
+	})
+}
+
+// One port goes dark on a switch with many other dark ports. What finding its
+// cause reads does not grow with them.
+func TestQueryCostOfOneDarkPortAmongMany(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name: "find the cause of one dark port among many",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw, port := portFleet(t, db, items, "leaf-1")
+			return func() error { return gw.ExportRootRound(context.Background(), port) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var root string
+			if err := db.Conn.QueryRow(context.Background(), `select c.name from alarm a join alarm r on r.id = a.root_alarm_id
+				join component c on c.id = r.component_id where a.dedup_key like '%:leaf-1'`).Scan(&root); err != nil || root != "strip" {
+				t.Errorf("the port is under %q (%v), want the strip", root, err)
+			}
+		},
+	})
+	for sql, large := range r.Large.Costs {
+		if small := r.Small.Costs[sql]; large.Pages > 2*small.Pages+20 {
+			t.Errorf("it read %d pages among %d ports and %d among %d, want no growth: %s", small.Pages, r.Small.Items, large.Pages, r.Large.Items, sql)
+		}
+	}
+}
 
 // A switch stops answering above a fleet of open alarms, each already grouped
 // under the smaller switch between: its one raise moves them all.

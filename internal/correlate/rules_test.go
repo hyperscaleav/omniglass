@@ -3,6 +3,7 @@ package correlate_test
 import (
 	"fmt"
 	"math/rand"
+	"slices"
 	"testing"
 	"time"
 
@@ -253,7 +254,7 @@ func TestAnUnknownPortIsNeverTheSamePort(t *testing.T) {
 
 // The video bar on a PDU and a switch port (#3752): the PDU loses its mains, so
 // the bar stops answering and its switch port goes dark. Whichever of the three
-// is noticed first, the bar is under the PDU.
+// is noticed first, the bar is under the PDU, and so is its port (#4166).
 func TestAPortThatWentDarkWithItsDeviceIsNotTheCause(t *testing.T) {
 	t.Parallel()
 	edges := []correlate.Edge{edge("bar", "pdu", "ac_power"), {Dependent: "bar", Upstream: "a-switch", Protocol: "network", Port: "ge4"}}
@@ -265,8 +266,8 @@ func TestAPortThatWentDarkWithItsDeviceIsNotTheCause(t *testing.T) {
 				{ID: "port", Component: "a-switch", Key: correlate.LinkKey, Instance: "ge4", Since: at(20 * k)},
 			}[i])
 		}
-		if got := o.roots(); got["bar"] != "pdu" || got["pdu"] != "" || got["port"] != "" {
-			t.Errorf("opened in order %v: roots %v, want the bar under the PDU", order, got)
+		if got := o.roots(); got["bar"] != "pdu" || got["pdu"] != "" || got["port"] != "pdu" {
+			t.Errorf("opened in order %v: roots %v, want the bar and its port under the PDU", order, got)
 		}
 	}
 }
@@ -301,6 +302,11 @@ func someRules(rng *rand.Rand, least time.Duration) []correlate.Rule {
 			SamePort: rng.Intn(4) == 0, TimeLimit: least + time.Duration(rng.Intn(600))*time.Second}
 		if rng.Intn(2) == 0 {
 			r.Effect = someEffects[rng.Intn(3)]
+		}
+		// The value a port reports about itself is the event of a rule that
+		// looks at what is plugged into it (#4166).
+		if rng.Intn(3) == 0 {
+			r.Event, r.SamePort, r.Downstream, r.Caused = correlate.LinkKey, true, true, true
 		}
 		for _, p := range someProtocols {
 			if rng.Intn(2) == 0 {
@@ -403,13 +409,13 @@ func TestOneOutageGivesOneAnswerInAnyOrder(t *testing.T) {
 }
 
 // No set of rules makes an alarm its own root, or roots it on its own
-// component, whatever loops the relationships make, whenever the alarms open,
+// component but for one about a port, whatever loops the relationships make, whenever the alarms open,
 // and whatever is rechecked after.
 func TestNoRulesMakeAnAlarmItsOwnRoot(t *testing.T) {
 	t.Parallel()
 	fleets := 30000
 	if testing.Short() {
-		fleets = 3000
+		fleets = 6000
 	}
 	grouped := 0
 	for seed := range int64(fleets) {
@@ -453,7 +459,11 @@ func TestNoRulesMakeAnAlarmItsOwnRoot(t *testing.T) {
 					continue
 				}
 				grouped++
-				if comp[a.Root] == a.Component || comp[a.Cause.Alarm] == a.Component {
+				// Only an alarm about a port may be under another of its own
+				// component, by what is plugged into the port, and never under
+				// itself.
+				byPort := a.Instance != "" && slices.ContainsFunc(o.rules, func(r correlate.Rule) bool { return r.ID == a.Cause.Rule && r.Downstream })
+				if a.Root == a.ID || comp[a.Cause.Alarm] == a.Component || comp[a.Root] == a.Component && !byPort {
 					t.Fatalf("seed %d, %s, rules %+v, edges %v: %s names %s by %s, on its own component", seed, when, o.rules, o.edges, a.ID, a.Root, a.Cause.Alarm)
 				}
 			}
