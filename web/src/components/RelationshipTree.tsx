@@ -315,12 +315,12 @@ function TreeLine(props: {
             <Show when={!props.open}><Inside of={l().node?.unhealthy} word="not healthy" /></Show>
           </span>
           <Show when={nearest() || joinedRow()}>
-            <span data-testid="under" class={["min-w-0 items-center gap-2 text-[11px] leading-[14px] text-muted", nearest() ? "flex" : "hidden @max-[40rem]:flex"]}>
+            <span data-testid="under" class={["min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-[14px] text-muted", nearest() ? "flex" : "hidden @max-[40rem]:flex"]}>
               {/* A phone has no Connection column, so its mark leads this line. */}
               <Show when={joinedRow()}>{(row) => <span class="hidden flex-none @max-[40rem]:flex"><ConnectionMark row={row()} tabbable={props.tabbable} /></span>}</Show>
               <Show when={nearest()}>
                 {(p) => (
-                  <Tooltip through as="span" data-testid="row-location" tabIndex={props.tabbable ? 0 : -1} class="min-w-0 truncate" content={p().path}>
+                  <Tooltip through as="span" data-testid="row-location" tabIndex={props.tabbable ? 0 : -1} class="min-w-0 truncate @max-[40rem]:whitespace-normal @max-[40rem]:break-words" content={p().path}>
                     {p().name}
                   </Tooltip>
                 )}

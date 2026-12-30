@@ -195,7 +195,14 @@ export default function RelationshipsPanel(props: {
     return wherePaths([...things.values()].map((t) => ({ key: t.id, label: entityLabel(t), name: t.name, path: whereChain(t) })));
   });
   // Each location, said only where it is not where this page's subject is (#4412).
-  const nearestAt = createMemo(() => nearestFinder(fleet.data, components.data && componentById(), of()));
+  // What is listed here, with the systems that head it: two with one label say more of their path.
+  const listed = createMemo(() => {
+    const things = [...linked(), ...pending()].flatMap((r) => (r.other?.id ? [{ kind: r.other.kind, id: r.other.id, label: named(r) || r.what || r.record }] : []));
+    const ids = new Set(things.map((t) => t.id));
+    const holding = (fleet.data?.systems ?? []).filter((x) => (x.dots ?? []).some((d) => ids.has(d.component)));
+    return [...things, ...holding.map((x) => ({ kind: "system", id: x.id, label: entityLabel(x) }))];
+  });
+  const nearestAt = createMemo(() => nearestFinder(fleet.data, components.data && componentById(), of(), listed()));
   // The systems each component is in, from the one read of the fleet: every membership
   // of every system the reader may open, not only the primary one. Made once, so a row
   // looks its component up. A platform is no system here, as it is not in Explore.

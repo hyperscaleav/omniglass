@@ -32,6 +32,17 @@ describe("the location under a row's name", () => {
     expect(nearestOf([hq, hall], [hq], "Auditorium")).toBeUndefined();
   });
 
+  it("says as much of the path as tells apart two things with one name", () => {
+    const room = { id: "r1", label: "Huddle 1" };
+    const other = [{ id: "r", label: "Regional" }, floor, { id: "r2", label: "Huddle 1" }];
+    // Both rooms are named for their systems and sit on a Floor 1.
+    expect(nearestOf([hq, floor, room], [], "Huddle 1", "", [other])?.name).toBe("Headquarters / Floor 1 / Huddle 1");
+    expect(nearestOf([hq, hall], [], "Codec", "", [[hq, floor]])?.name).toBe("Auditorium");
+    // One in the very same location is no rival here: the added name tells those apart.
+    expect(nearestOf([hq, room], [], "Huddle 1", "", [[hq, room]])).toBeUndefined();
+    expect(nearestOf([hq, room], [hq, room], "Huddle 1", "", [other])).toBeUndefined();
+  });
+
   it("adds the name of a thing that reads like another, with or without a location to say", () => {
     expect(nearestOf([hq, hall], [], "Codec 1", "codec-2")).toEqual({ name: "Auditorium (codec-2)", path: "Headquarters / Auditorium (codec-2)" });
     expect(nearestOf([hq], [hq], "Codec 1", "codec-2")).toEqual({ name: "codec-2", path: "codec-2" });

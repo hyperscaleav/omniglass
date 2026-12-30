@@ -507,6 +507,15 @@ describe("RelationshipsPanel", () => {
       expect([under(row(q, rels[0]!)), under(row(q, rels[1]!))]).toEqual(["Hq", "Regional 01"]);
     });
 
+    it("still says where two systems are when each is named for its location", async () => {
+      const sites = ["Hq", "Regional 01"].map((label) => ({ id: uuidFor(label), name: label.toLowerCase().replace(" ", "-"), label }) as unknown as Location);
+      const rooms = sites.map((site) => ({ id: uuidFor(`room-${site.name}`), name: `room-${site.name}`, label: "Huddle 1", parent_id: site.id }) as unknown as Location);
+      const huddles = rooms.map((room) => ({ ...systems[0]!, id: uuidFor(`h-${room.name}`), name: `h-${room.name}`, label: "Huddle 1", location_id: room.id }));
+      const rels = huddles.map((s) => onSystem(`zr-${s.name}`, s.name, s.label));
+      const q = await mount({ rels: { relationships: rels }, systems: [...systems, ...huddles], locations: [...sites, ...rooms] });
+      expect(things(q).map(under)).toEqual(["Hq / Huddle 1", "Regional 01 / Huddle 1"]);
+    });
+
     it("tells the path in the side panel, where there is room for all of it", async () => {
       const campus = { id: uuidFor("campus"), name: "campus", label: "Campus" } as unknown as Location;
       const placed = systems.map((s) => ({ ...s, location_id: campus.id }));
