@@ -18,7 +18,7 @@ import (
 
 // TestEndpointShowsItsSecretByName: an endpoint keeps the exact secret picked
 // for it and shows that secret's name, never its id (#820): before and after
-// another secret of the same name is made nearer to its component, after a
+// another secret of the same name is made nearer to its component, and
 // when the secret was picked by its id. A deleted secret is marked.
 func TestEndpointShowsItsSecretByName(t *testing.T) {
 	t.Parallel()
