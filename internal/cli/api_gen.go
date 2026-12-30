@@ -6934,6 +6934,47 @@ func generatedCommands() []*cobra.Command {
 				cmd := func() *cobra.Command {
 					var fDefaultValue string
 					var fRequired bool
+					var fUpdateMask string
+					cmd := &cobra.Command{
+						Use:     "patch <id> <metric>",
+						Short:   "Change part of a declared metric on a location type",
+						Long:    "Changes only the fields the body carries (or that update_mask names) on a line a custom location type already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official location types are read-only (422). Gated by location_type:update. location_type:update counts only from a grant over the whole install.",
+						Example: "  omniglass location-type metric patch building <metric>",
+						Args:    pathArgs(2),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "location-types", args[0])
+							if err != nil {
+								return err
+							}
+							ns1, key1, err := catalogAddress(cmd, "metric-types", args[1])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/location-types/%s/%s/metrics/%s/%s", ns0, key0, ns1, key1)
+							body := map[string]any{}
+							if cmd.Flags().Changed("default-value") {
+								body["default_value"] = jsonOrString(fDefaultValue)
+							}
+							if cmd.Flags().Changed("required") {
+								body["required"] = fRequired
+							}
+							if cmd.Flags().Changed("update-mask") {
+								body["update_mask"] = jsonOrString(fUpdateMask)
+							}
+							return runAPICommand(cmd, "PATCH", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fDefaultValue, "default-value", "", "The contract default, validated against the data_type; name default_value in update_mask with no value here to clear it")
+					cmd.Flags().BoolVar(&fRequired, "required", false, "Whether an instance must carry it")
+					cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here to write it even when the body leaves it empty, which clears it; send [\"*\"] to replace both (a JSON array)")
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fDefaultValue string
+					var fRequired bool
 					cmd := &cobra.Command{
 						Use:     "update <id> <metric>",
 						Short:   "Declare a metric on a location type",
@@ -7015,6 +7056,47 @@ func generatedCommands() []*cobra.Command {
 							return runAPICommand(cmd, "GET", path, nil)
 						},
 					}
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fDefaultValue string
+					var fRequired bool
+					var fUpdateMask string
+					cmd := &cobra.Command{
+						Use:     "patch <id> <property>",
+						Short:   "Change part of a declared property on a location type",
+						Long:    "Changes only the fields the body carries (or that update_mask names) on a line a custom location type already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official location types are read-only (422). Gated by location_type:update. location_type:update counts only from a grant over the whole install.",
+						Example: "  omniglass location-type property patch building <property>",
+						Args:    pathArgs(2),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "location-types", args[0])
+							if err != nil {
+								return err
+							}
+							ns1, key1, err := catalogAddress(cmd, "property-types", args[1])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/location-types/%s/%s/properties/%s/%s", ns0, key0, ns1, key1)
+							body := map[string]any{}
+							if cmd.Flags().Changed("default-value") {
+								body["default_value"] = jsonOrString(fDefaultValue)
+							}
+							if cmd.Flags().Changed("required") {
+								body["required"] = fRequired
+							}
+							if cmd.Flags().Changed("update-mask") {
+								body["update_mask"] = jsonOrString(fUpdateMask)
+							}
+							return runAPICommand(cmd, "PATCH", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fDefaultValue, "default-value", "", "The contract default, validated against the data_type; name default_value in update_mask with no value here to clear it")
+					cmd.Flags().BoolVar(&fRequired, "required", false, "Whether an instance must carry it")
+					cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here to write it even when the body leaves it empty, which clears it; send [\"*\"] to replace both (a JSON array)")
 					return cmd
 				}()
 				return cmd
@@ -8727,6 +8809,47 @@ func generatedCommands() []*cobra.Command {
 				cmd := func() *cobra.Command {
 					var fDefaultValue string
 					var fRequired bool
+					var fUpdateMask string
+					cmd := &cobra.Command{
+						Use:     "patch <id> <metric>",
+						Short:   "Change part of a declared metric on a product",
+						Long:    "Changes only the fields the body carries (or that update_mask names) on a line a custom product already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official products are read-only (422). Gated by product:update. product:update counts only from a grant over the whole install.",
+						Example: "  omniglass product metric patch boreal-edge-55 <metric>",
+						Args:    pathArgs(2),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "products", args[0])
+							if err != nil {
+								return err
+							}
+							ns1, key1, err := catalogAddress(cmd, "metric-types", args[1])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/products/%s/%s/metrics/%s/%s", ns0, key0, ns1, key1)
+							body := map[string]any{}
+							if cmd.Flags().Changed("default-value") {
+								body["default_value"] = jsonOrString(fDefaultValue)
+							}
+							if cmd.Flags().Changed("required") {
+								body["required"] = fRequired
+							}
+							if cmd.Flags().Changed("update-mask") {
+								body["update_mask"] = jsonOrString(fUpdateMask)
+							}
+							return runAPICommand(cmd, "PATCH", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fDefaultValue, "default-value", "", "The contract default, validated against the data_type; name default_value in update_mask with no value here to clear it")
+					cmd.Flags().BoolVar(&fRequired, "required", false, "Whether an instance must carry it")
+					cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here to write it even when the body leaves it empty, which clears it; send [\"*\"] to replace both (a JSON array)")
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fDefaultValue string
+					var fRequired bool
 					cmd := &cobra.Command{
 						Use:     "update <id> <metric>",
 						Short:   "Declare a metric on a product",
@@ -8808,6 +8931,47 @@ func generatedCommands() []*cobra.Command {
 							return runAPICommand(cmd, "GET", path, nil)
 						},
 					}
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fDefaultValue string
+					var fRequired bool
+					var fUpdateMask string
+					cmd := &cobra.Command{
+						Use:     "patch <id> <property>",
+						Short:   "Change part of a declared property on a product",
+						Long:    "Changes only the fields the body carries (or that update_mask names) on a line a custom product already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official products are read-only (422). Gated by product:update. product:update counts only from a grant over the whole install.",
+						Example: "  omniglass product property patch boreal-edge-55 <property>",
+						Args:    pathArgs(2),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "products", args[0])
+							if err != nil {
+								return err
+							}
+							ns1, key1, err := catalogAddress(cmd, "property-types", args[1])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/products/%s/%s/properties/%s/%s", ns0, key0, ns1, key1)
+							body := map[string]any{}
+							if cmd.Flags().Changed("default-value") {
+								body["default_value"] = jsonOrString(fDefaultValue)
+							}
+							if cmd.Flags().Changed("required") {
+								body["required"] = fRequired
+							}
+							if cmd.Flags().Changed("update-mask") {
+								body["update_mask"] = jsonOrString(fUpdateMask)
+							}
+							return runAPICommand(cmd, "PATCH", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fDefaultValue, "default-value", "", "The contract default, validated against the data_type; name default_value in update_mask with no value here to clear it")
+					cmd.Flags().BoolVar(&fRequired, "required", false, "Whether an instance must carry it")
+					cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here to write it even when the body leaves it empty, which clears it; send [\"*\"] to replace both (a JSON array)")
 					return cmd
 				}()
 				return cmd
@@ -10414,6 +10578,47 @@ func generatedCommands() []*cobra.Command {
 				cmd := func() *cobra.Command {
 					var fDefaultValue string
 					var fRequired bool
+					var fUpdateMask string
+					cmd := &cobra.Command{
+						Use:     "patch <id> <metric>",
+						Short:   "Change part of a declared metric on a standard",
+						Long:    "Changes only the fields the body carries (or that update_mask names) on a line a custom standard already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official standards are read-only (422). Gated by standard:update. standard:update counts only from a grant over the whole install.",
+						Example: "  omniglass standard metric patch meeting-room <metric>",
+						Args:    pathArgs(2),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "standards", args[0])
+							if err != nil {
+								return err
+							}
+							ns1, key1, err := catalogAddress(cmd, "metric-types", args[1])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/standards/%s/%s/metrics/%s/%s", ns0, key0, ns1, key1)
+							body := map[string]any{}
+							if cmd.Flags().Changed("default-value") {
+								body["default_value"] = jsonOrString(fDefaultValue)
+							}
+							if cmd.Flags().Changed("required") {
+								body["required"] = fRequired
+							}
+							if cmd.Flags().Changed("update-mask") {
+								body["update_mask"] = jsonOrString(fUpdateMask)
+							}
+							return runAPICommand(cmd, "PATCH", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fDefaultValue, "default-value", "", "The contract default, validated against the data_type; name default_value in update_mask with no value here to clear it")
+					cmd.Flags().BoolVar(&fRequired, "required", false, "Whether an instance must carry it")
+					cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here to write it even when the body leaves it empty, which clears it; send [\"*\"] to replace both (a JSON array)")
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fDefaultValue string
+					var fRequired bool
 					cmd := &cobra.Command{
 						Use:     "update <id> <metric>",
 						Short:   "Declare a metric on a standard",
@@ -10495,6 +10700,47 @@ func generatedCommands() []*cobra.Command {
 							return runAPICommand(cmd, "GET", path, nil)
 						},
 					}
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fDefaultValue string
+					var fRequired bool
+					var fUpdateMask string
+					cmd := &cobra.Command{
+						Use:     "patch <id> <property>",
+						Short:   "Change part of a declared property on a standard",
+						Long:    "Changes only the fields the body carries (or that update_mask names) on a line a custom standard already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official standards are read-only (422). Gated by standard:update. standard:update counts only from a grant over the whole install.",
+						Example: "  omniglass standard property patch meeting-room <property>",
+						Args:    pathArgs(2),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "standards", args[0])
+							if err != nil {
+								return err
+							}
+							ns1, key1, err := catalogAddress(cmd, "property-types", args[1])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/standards/%s/%s/properties/%s/%s", ns0, key0, ns1, key1)
+							body := map[string]any{}
+							if cmd.Flags().Changed("default-value") {
+								body["default_value"] = jsonOrString(fDefaultValue)
+							}
+							if cmd.Flags().Changed("required") {
+								body["required"] = fRequired
+							}
+							if cmd.Flags().Changed("update-mask") {
+								body["update_mask"] = jsonOrString(fUpdateMask)
+							}
+							return runAPICommand(cmd, "PATCH", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fDefaultValue, "default-value", "", "The contract default, validated against the data_type; name default_value in update_mask with no value here to clear it")
+					cmd.Flags().BoolVar(&fRequired, "required", false, "Whether an instance must carry it")
+					cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here to write it even when the body leaves it empty, which clears it; send [\"*\"] to replace both (a JSON array)")
 					return cmd
 				}()
 				return cmd
@@ -10616,6 +10862,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := func() *cobra.Command {
 					var fAcceptedStandards string
 					var fAcceptedTypes string
+					var fAllowMissing bool
 					var fAlternate string
 					var fCapacity int
 					var fExpectedInput string
@@ -10643,6 +10890,9 @@ func generatedCommands() []*cobra.Command {
 							}
 							if cmd.Flags().Changed("accepted-types") {
 								body["accepted_types"] = jsonOrString(fAcceptedTypes)
+							}
+							if cmd.Flags().Changed("allow-missing") {
+								body["allow_missing"] = fAllowMissing
 							}
 							if cmd.Flags().Changed("alternate") {
 								body["alternate"] = fAlternate
@@ -10676,6 +10926,7 @@ func generatedCommands() []*cobra.Command {
 					}
 					cmd.Flags().StringVar(&fAcceptedStandards, "accepted-standards", "", "For a slot that holds systems: the standards, by name or uuid, a filling system must be built to; replaces the set wholesale when written, and an empty set accepts any system. Clearing it means naming accepted_standards in update_mask (a JSON array)")
 					cmd.Flags().StringVar(&fAcceptedTypes, "accepted-types", "", "The component_types a filling component's product must be classified within (self or a descendant); replaces the accepted set wholesale when written, and an empty set accepts any type. Clearing it means naming accepted_types in update_mask (a JSON array)")
+					cmd.Flags().BoolVar(&fAllowMissing, "allow-missing", false, "Whether a slot that is not there is declared by this write. Absent or true declares it; false only revises, so a slot withdrawn meanwhile is a 404 and is not brought back")
 					cmd.Flags().StringVar(&fAlternate, "alternate", "", "The choice/alternate this slot joins, addressed as \"choice-name/alternate-name\" (#626). An empty string detaches the slot, making it unconditional; an unknown choice or alternate is a 422")
 					cmd.Flags().IntVar(&fCapacity, "capacity", 0, "The most components the slot will accept; must be at least quorum, and unbounded on first declare. Name capacity in update_mask with no value here to clear it back to unbounded")
 					cmd.Flags().StringVar(&fExpectedInput, "expected-input", "", "The input a display or projector slot is expected to show (for example hdmi1), which a system event rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask")
@@ -12060,6 +12311,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := func() *cobra.Command {
 					var fAcceptedStandards string
 					var fAcceptedTypes string
+					var fAllowMissing bool
 					var fAlternate string
 					var fCapacity int
 					var fExpectedInput string
@@ -12083,6 +12335,9 @@ func generatedCommands() []*cobra.Command {
 							}
 							if cmd.Flags().Changed("accepted-types") {
 								body["accepted_types"] = jsonOrString(fAcceptedTypes)
+							}
+							if cmd.Flags().Changed("allow-missing") {
+								body["allow_missing"] = fAllowMissing
 							}
 							if cmd.Flags().Changed("alternate") {
 								body["alternate"] = fAlternate
@@ -12116,6 +12371,7 @@ func generatedCommands() []*cobra.Command {
 					}
 					cmd.Flags().StringVar(&fAcceptedStandards, "accepted-standards", "", "For a slot that holds systems: the standards, by name or uuid, a filling system must be built to; replaces the set wholesale when written, and an empty set accepts any system. Clearing it means naming accepted_standards in update_mask (a JSON array)")
 					cmd.Flags().StringVar(&fAcceptedTypes, "accepted-types", "", "The component_types a filling component's product must be classified within (self or a descendant); replaces the accepted set wholesale when written, and an empty set accepts any type. Clearing it means naming accepted_types in update_mask (a JSON array)")
+					cmd.Flags().BoolVar(&fAllowMissing, "allow-missing", false, "Whether a slot that is not there is declared by this write. Absent or true declares it; false only revises, so a slot withdrawn meanwhile is a 404 and is not brought back")
 					cmd.Flags().StringVar(&fAlternate, "alternate", "", "The choice/alternate this slot joins, addressed as \"choice-name/alternate-name\" (#626). An empty string detaches the slot, making it unconditional; an unknown choice or alternate is a 422")
 					cmd.Flags().IntVar(&fCapacity, "capacity", 0, "The most components the slot will accept; must be at least quorum, and unbounded on first declare. Name capacity in update_mask with no value here to clear it back to unbounded")
 					cmd.Flags().StringVar(&fExpectedInput, "expected-input", "", "The input a display or projector slot is expected to show (for example hdmi1), which a system event rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask")

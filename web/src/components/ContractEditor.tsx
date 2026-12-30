@@ -10,13 +10,16 @@ import {
   CLASSIFIER_RESOURCE,
   classifierPropertiesQuery,
   deleteClassifierProperty,
+  patchClassifierProperty,
   setClassifierProperty,
   type ClassifierKind,
+  type PatchContractLine,
   type SetClassifierProperty,
 } from "../lib/classifier_properties";
 import {
   classifierMetricsQuery,
   deleteClassifierMetric,
+  patchClassifierMetric,
   setClassifierMetric,
 } from "../lib/classifier_metrics";
 import { displayValue, parseInput, type ValueType } from "../lib/variables";
@@ -24,6 +27,7 @@ import { isLifecycleDate } from "../lib/lifecycle";
 import { useMe, can } from "../lib/auth";
 import { BladeEditContext } from "../lib/blades";
 import { describeError } from "../lib/format";
+import { changedFields, hasChanges } from "../lib/changes";
 import { confirmAction } from "../lib/confirm";
 import CatalogKey from "./CatalogKey";
 
@@ -44,8 +48,9 @@ import CatalogKey from "./CatalogKey";
 // the routes, the catalog the picker offers, and the copy; the row mechanics
 // are shared.
 //
-// Each line is addressed by name, so a write is a PUT (idempotent: an edit
-// revises the line in place) and a withdraw is a DELETE. Writes are immediate, like
+// Each line is addressed by name. Declaring is a PUT of the whole line, an edit
+// is a PATCH of only what the person changed (#4208), and a withdraw is a
+// DELETE. Writes are immediate, like
 // the tag panel, so the panel has no Save of its own; the blade's edit slot still
 // gates it (#621): the controls render only while the hosting blade is in edit
 // mode, and in read mode the declared lines render as facts alone. Declaring needs
@@ -124,6 +129,7 @@ type laneConfig = {
   copy: Record<ClassifierKind, ContractCopy>;
   key: (kind: ClassifierKind, ref: CatalogIdRef) => string;
   set: (kind: ClassifierKind, parent: CatalogIdRef, line: CatalogNameRef, body: SetClassifierProperty) => Promise<unknown>;
+  patch: (kind: ClassifierKind, parent: CatalogIdRef, line: CatalogNameRef, body: PatchContractLine) => Promise<unknown>;
   del: (kind: ClassifierKind, parent: CatalogIdRef, line: CatalogNameRef) => Promise<void>;
   nameOf: (line: contractLine) => string;
   pickerLabel: string;
@@ -139,6 +145,7 @@ const LANES: Record<ContractLane, laneConfig> = {
     copy: CONTRACT_COPY,
     key: (kind, ref) => classifierPropertiesQuery.keyFor(kind, ref.namespace, ref.id),
     set: setClassifierProperty,
+    patch: patchClassifierProperty,
     del: deleteClassifierProperty,
     nameOf: (line) => line.property_type_name ?? "",
     pickerLabel: "Property to declare",
@@ -152,6 +159,7 @@ const LANES: Record<ContractLane, laneConfig> = {
     copy: METRIC_CONTRACT_COPY,
     key: (kind, ref) => classifierMetricsQuery.keyFor(kind, ref.namespace, ref.id),
     set: setClassifierMetric,
+    patch: patchClassifierMetric,
     del: deleteClassifierMetric,
     nameOf: (line) => line.metric_type_name ?? "",
     pickerLabel: "Metric to declare",
@@ -252,6 +260,11 @@ export default function ContractEditor(props: {
   const [editing, setEditing] = createSignal<string | null>(null);
   const [draftDefault, setDraftDefault] = createSignal("");
   const [draftRequired, setDraftRequired] = createSignal(false);
+  // What the open line's form opened with, never the newest line the page holds
+  // (#4208), and which opening it is: a save that lands after the form was
+  // opened again leaves the new one alone.
+  let opened = { default_value: "", required: false };
+  let opening = 0;
   // The add row's draft: the picked entry, its default, and its required flag.
   const [addName, setAddName] = createSignal("");
   const [addDefault, setAddDefault] = createSignal("");
@@ -260,7 +273,7 @@ export default function ContractEditor(props: {
   // Leaving blade edit mode (Save or Cancel alike) discards the panel's open
   // drafts and clears any stale error. Without this, a draft typed before
   // Cancel resurrects pre-filled on the next pencil press, and a reflexive
-  // confirm click would PUT a line the operator believed discarded. Writes
+  // confirm click would write a line the operator believed discarded. Writes
   // here are immediate-apply, so an open draft at footer Save is dropped, not
   // flushed: the blade's Save concerns the fields it staged, never these.
   createEffect(bladeEditing, (now, was) => {
@@ -273,7 +286,10 @@ export default function ContractEditor(props: {
 
   function openEdit(r: ContractRow) {
     setEditing(r.key);
-    setDraftDefault(displayValue(r.line.default_value));
+    const text = displayValue(r.line.default_value);
+    opened = { default_value: text.trim(), required: r.line.required };
+    opening++;
+    setDraftDefault(text);
     setDraftRequired(r.line.required);
     setErr(null);
   }
@@ -298,11 +314,11 @@ export default function ContractEditor(props: {
     }
   }
 
-  async function write(ref: CatalogNameRef, body: SetClassifierProperty, after: () => void) {
+  async function write(send: () => Promise<unknown>, after: () => void) {
     setBusy(true);
     setErr(null);
     try {
-      await lane().set(props.classifier, parentRef(), ref, body);
+      await send();
       await revalidated(key());
       after();
     } catch (e) {
@@ -312,11 +328,32 @@ export default function ContractEditor(props: {
     }
   }
 
+  // An edit sends only what differs from what the form opened with, so a field
+  // nobody here touched is never written over someone else's change (#4208).
   async function saveEdit(r: ContractRow) {
     setErr(null);
-    const body = buildBody(dataTypeOf(r.meta), draftDefault(), draftRequired(), r.name);
-    if (!body) return;
-    await write(r.ref, body, () => setEditing(null));
+    const mine = opening;
+    const now = { default_value: draftDefault().trim(), required: draftRequired() };
+    const changes = changedFields(opened, now);
+    if (!hasChanges(changes)) return setEditing(null);
+    const body: PatchContractLine = { update_mask: Object.keys(changes) };
+    if (changes.required !== undefined) body.required = now.required;
+    // An emptied default is named with no value, which clears it.
+    if (changes.default_value !== undefined) {
+      const typed = buildBody(dataTypeOf(r.meta), now.default_value, now.required, r.name);
+      if (!typed) return;
+      body.default_value = typed.default_value;
+    }
+    await write(
+      async () => {
+        await lane().patch(props.classifier, parentRef(), r.ref, body);
+        if (mine === opening) opened = now;
+      },
+      // Stay open if more was typed while the save was on its way.
+      () => {
+        if (mine === opening && !hasChanges(changedFields(opened, { default_value: draftDefault().trim(), required: draftRequired() }))) setEditing(null);
+      },
+    );
   }
 
   async function declare() {
@@ -325,7 +362,7 @@ export default function ContractEditor(props: {
     setErr(null);
     const body = buildBody(dataTypeOf(row), addDefault(), addRequired(), row.name);
     if (!body) return;
-    await write({ namespace: row.namespace, name: row.name }, body, resetAdd);
+    await write(() => lane().set(props.classifier, parentRef(), { namespace: row.namespace, name: row.name }, body), resetAdd);
   }
 
   async function withdraw(r: ContractRow) {

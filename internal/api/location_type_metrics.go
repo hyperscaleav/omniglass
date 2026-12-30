@@ -60,6 +60,12 @@ type setLocationTypeMetricInput struct {
 	}
 }
 
+type patchLocationTypeMetricInput struct {
+	ID     string `path:"id" doc:"The location type, by name or uuid" example:"building"`
+	Metric string `path:"metric" doc:"The metric name"`
+	Body   contractPatchBody
+}
+
 // registerLocationTypeMetricRoutes wires the location type's declared-metric
 // contract. The catalog it hangs off is gated by location_type:*, so the
 // contract keeps that permission story: the read rides the location_type:read
@@ -109,6 +115,29 @@ func registerLocationTypeMetricRoutes(api huma.API, a *authenticator, gw storage
 			return nil, mapLocationTypeMetricErr(err)
 		}
 		return &locationTypeMetricOutput{Body: toLocationTypeMetricBody(lm)}, nil
+	})
+
+	huma.Register(api, a.gated(huma.Operation{
+		OperationID: "patch-location-type-metric",
+		Method:      http.MethodPatch,
+		Path:        "/location-types/{namespace}/{id}/metrics/{metric_namespace}/{metric}",
+		Summary:     "Change part of a declared metric on a location type",
+		Description: "Changes only the fields the body carries (or that update_mask names) on a line a custom location type already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official location types are read-only (422). Gated by location_type:update.",
+	}, "location_type", "update"), func(ctx context.Context, in *patchLocationTypeMetricInput) (*locationTypeMetricOutput, error) {
+		patch, def, required, err := contractPatch(in.Body)
+		if err != nil {
+			return nil, err
+		}
+		line, err := gw.SetLocationTypeMetric(ctx, actorID(ctx), in.ID, storage.LocationTypeMetricSpec{
+			MetricTypeName: in.Metric,
+			DefaultValue:   def,
+			Required:       required,
+			Patch:          patch,
+		})
+		if err != nil {
+			return nil, mapLocationTypeMetricErr(err)
+		}
+		return &locationTypeMetricOutput{Body: toLocationTypeMetricBody(line)}, nil
 	})
 
 	huma.Register(api, a.gated(removes(removalHard, huma.Operation{

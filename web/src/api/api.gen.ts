@@ -4079,6 +4079,20 @@ export type ComponentTypeBody = {
   stem?: string;
 };
 
+export type ContractPatchBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The contract default, validated against the data_type; name default_value in update_mask with no value here to clear it */
+  default_value?: unknown;
+  /** Whether an instance must carry it */
+  required?: boolean;
+  /**
+     * Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here to write it even when the body leaves it empty, which clears it; send ["*"] to replace both
+     * @nullable
+     */
+  update_mask?: string[] | null;
+};
+
 export type CreateActionRuleInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -13088,6 +13102,8 @@ export type SlotSpecBody = {
      * @nullable
      */
   accepted_types?: string[] | null;
+  /** Whether a slot that is not there is declared by this write. Absent or true declares it; false only revises, so a slot withdrawn meanwhile is a 404 and is not brought back */
+  allow_missing?: boolean;
   /** The choice/alternate this slot joins, addressed as "choice-name/alternate-name" (#626). An empty string detaches the slot, making it unconditional; an unknown choice or alternate is a 422 */
   alternate?: string;
   /**
@@ -24869,6 +24885,55 @@ export const deleteLocationTypeMetric = async (namespace: string,
 
 
 
+export type patchLocationTypeMetricResponse200 = {
+  data: LocationTypeMetricBody
+  status: 200
+}
+
+export type patchLocationTypeMetricResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type patchLocationTypeMetricResponseSuccess = (patchLocationTypeMetricResponse200) & {
+  headers: Headers;
+};
+export type patchLocationTypeMetricResponseError = (patchLocationTypeMetricResponseDefault) & {
+  headers: Headers;
+};
+
+export type patchLocationTypeMetricResponse = (patchLocationTypeMetricResponseSuccess | patchLocationTypeMetricResponseError)
+
+export const getPatchLocationTypeMetricUrl = (namespace: string,
+    id: string,
+    metricNamespace: string,
+    metric: string,) => {
+
+
+
+
+  return `/location-types/${namespace}/${id}/metrics/${metricNamespace}/${metric}`
+}
+
+/**
+ * Changes only the fields the body carries (or that update_mask names) on a line a custom location type already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official location types are read-only (422). Gated by location_type:update. location_type:update counts only from a grant over the whole install.
+ * @summary Change part of a declared metric on a location type
+ */
+export const patchLocationTypeMetric = async (namespace: string,
+    id: string,
+    metricNamespace: string,
+    metric: string,
+    contractPatchBody: NonReadonly<ContractPatchBody>, options?: Parameters<typeof ogFetch>[1]): Promise<patchLocationTypeMetricResponse> => {
+
+  return ogFetch<patchLocationTypeMetricResponse>(getPatchLocationTypeMetricUrl(namespace,id,metricNamespace,metric),
+  {
+    ...options,
+    ...jsonRequestOptions('PATCH', contractPatchBody, options?.headers)
+  }
+);}
+
+
+
 export type setLocationTypeMetricResponse200 = {
   data: LocationTypeMetricBody
   status: 200
@@ -25009,6 +25074,55 @@ export const deleteLocationTypeProperty = async (namespace: string,
     method: 'DELETE'
 
 
+  }
+);}
+
+
+
+export type patchLocationTypePropertyResponse200 = {
+  data: LocationTypePropertyBody
+  status: 200
+}
+
+export type patchLocationTypePropertyResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type patchLocationTypePropertyResponseSuccess = (patchLocationTypePropertyResponse200) & {
+  headers: Headers;
+};
+export type patchLocationTypePropertyResponseError = (patchLocationTypePropertyResponseDefault) & {
+  headers: Headers;
+};
+
+export type patchLocationTypePropertyResponse = (patchLocationTypePropertyResponseSuccess | patchLocationTypePropertyResponseError)
+
+export const getPatchLocationTypePropertyUrl = (namespace: string,
+    id: string,
+    propertyNamespace: string,
+    property: string,) => {
+
+
+
+
+  return `/location-types/${namespace}/${id}/properties/${propertyNamespace}/${property}`
+}
+
+/**
+ * Changes only the fields the body carries (or that update_mask names) on a line a custom location type already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official location types are read-only (422). Gated by location_type:update. location_type:update counts only from a grant over the whole install.
+ * @summary Change part of a declared property on a location type
+ */
+export const patchLocationTypeProperty = async (namespace: string,
+    id: string,
+    propertyNamespace: string,
+    property: string,
+    contractPatchBody: NonReadonly<ContractPatchBody>, options?: Parameters<typeof ogFetch>[1]): Promise<patchLocationTypePropertyResponse> => {
+
+  return ogFetch<patchLocationTypePropertyResponse>(getPatchLocationTypePropertyUrl(namespace,id,propertyNamespace,property),
+  {
+    ...options,
+    ...jsonRequestOptions('PATCH', contractPatchBody, options?.headers)
   }
 );}
 
@@ -28953,6 +29067,55 @@ export const deleteProductMetric = async (namespace: string,
 
 
 
+export type patchProductMetricResponse200 = {
+  data: ProductMetricBody
+  status: 200
+}
+
+export type patchProductMetricResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type patchProductMetricResponseSuccess = (patchProductMetricResponse200) & {
+  headers: Headers;
+};
+export type patchProductMetricResponseError = (patchProductMetricResponseDefault) & {
+  headers: Headers;
+};
+
+export type patchProductMetricResponse = (patchProductMetricResponseSuccess | patchProductMetricResponseError)
+
+export const getPatchProductMetricUrl = (namespace: string,
+    id: string,
+    metricNamespace: string,
+    metric: string,) => {
+
+
+
+
+  return `/products/${namespace}/${id}/metrics/${metricNamespace}/${metric}`
+}
+
+/**
+ * Changes only the fields the body carries (or that update_mask names) on a line a custom product already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official products are read-only (422). Gated by product:update. product:update counts only from a grant over the whole install.
+ * @summary Change part of a declared metric on a product
+ */
+export const patchProductMetric = async (namespace: string,
+    id: string,
+    metricNamespace: string,
+    metric: string,
+    contractPatchBody: NonReadonly<ContractPatchBody>, options?: Parameters<typeof ogFetch>[1]): Promise<patchProductMetricResponse> => {
+
+  return ogFetch<patchProductMetricResponse>(getPatchProductMetricUrl(namespace,id,metricNamespace,metric),
+  {
+    ...options,
+    ...jsonRequestOptions('PATCH', contractPatchBody, options?.headers)
+  }
+);}
+
+
+
 export type setProductMetricResponse200 = {
   data: ProductMetricBody
   status: 200
@@ -29093,6 +29256,55 @@ export const deleteProductProperty = async (namespace: string,
     method: 'DELETE'
 
 
+  }
+);}
+
+
+
+export type patchProductPropertyResponse200 = {
+  data: ProductPropertyBody
+  status: 200
+}
+
+export type patchProductPropertyResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type patchProductPropertyResponseSuccess = (patchProductPropertyResponse200) & {
+  headers: Headers;
+};
+export type patchProductPropertyResponseError = (patchProductPropertyResponseDefault) & {
+  headers: Headers;
+};
+
+export type patchProductPropertyResponse = (patchProductPropertyResponseSuccess | patchProductPropertyResponseError)
+
+export const getPatchProductPropertyUrl = (namespace: string,
+    id: string,
+    propertyNamespace: string,
+    property: string,) => {
+
+
+
+
+  return `/products/${namespace}/${id}/properties/${propertyNamespace}/${property}`
+}
+
+/**
+ * Changes only the fields the body carries (or that update_mask names) on a line a custom product already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official products are read-only (422). Gated by product:update. product:update counts only from a grant over the whole install.
+ * @summary Change part of a declared property on a product
+ */
+export const patchProductProperty = async (namespace: string,
+    id: string,
+    propertyNamespace: string,
+    property: string,
+    contractPatchBody: NonReadonly<ContractPatchBody>, options?: Parameters<typeof ogFetch>[1]): Promise<patchProductPropertyResponse> => {
+
+  return ogFetch<patchProductPropertyResponse>(getPatchProductPropertyUrl(namespace,id,propertyNamespace,property),
+  {
+    ...options,
+    ...jsonRequestOptions('PATCH', contractPatchBody, options?.headers)
   }
 );}
 
@@ -31201,6 +31413,55 @@ export const deleteStandardMetric = async (namespace: string,
 
 
 
+export type patchStandardMetricResponse200 = {
+  data: StandardMetricBody
+  status: 200
+}
+
+export type patchStandardMetricResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type patchStandardMetricResponseSuccess = (patchStandardMetricResponse200) & {
+  headers: Headers;
+};
+export type patchStandardMetricResponseError = (patchStandardMetricResponseDefault) & {
+  headers: Headers;
+};
+
+export type patchStandardMetricResponse = (patchStandardMetricResponseSuccess | patchStandardMetricResponseError)
+
+export const getPatchStandardMetricUrl = (namespace: string,
+    id: string,
+    metricNamespace: string,
+    metric: string,) => {
+
+
+
+
+  return `/standards/${namespace}/${id}/metrics/${metricNamespace}/${metric}`
+}
+
+/**
+ * Changes only the fields the body carries (or that update_mask names) on a line a custom standard already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official standards are read-only (422). Gated by standard:update. standard:update counts only from a grant over the whole install.
+ * @summary Change part of a declared metric on a standard
+ */
+export const patchStandardMetric = async (namespace: string,
+    id: string,
+    metricNamespace: string,
+    metric: string,
+    contractPatchBody: NonReadonly<ContractPatchBody>, options?: Parameters<typeof ogFetch>[1]): Promise<patchStandardMetricResponse> => {
+
+  return ogFetch<patchStandardMetricResponse>(getPatchStandardMetricUrl(namespace,id,metricNamespace,metric),
+  {
+    ...options,
+    ...jsonRequestOptions('PATCH', contractPatchBody, options?.headers)
+  }
+);}
+
+
+
 export type setStandardMetricResponse200 = {
   data: StandardMetricBody
   status: 200
@@ -31341,6 +31602,55 @@ export const deleteStandardProperty = async (namespace: string,
     method: 'DELETE'
 
 
+  }
+);}
+
+
+
+export type patchStandardPropertyResponse200 = {
+  data: StandardPropertyBody
+  status: 200
+}
+
+export type patchStandardPropertyResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type patchStandardPropertyResponseSuccess = (patchStandardPropertyResponse200) & {
+  headers: Headers;
+};
+export type patchStandardPropertyResponseError = (patchStandardPropertyResponseDefault) & {
+  headers: Headers;
+};
+
+export type patchStandardPropertyResponse = (patchStandardPropertyResponseSuccess | patchStandardPropertyResponseError)
+
+export const getPatchStandardPropertyUrl = (namespace: string,
+    id: string,
+    propertyNamespace: string,
+    property: string,) => {
+
+
+
+
+  return `/standards/${namespace}/${id}/properties/${propertyNamespace}/${property}`
+}
+
+/**
+ * Changes only the fields the body carries (or that update_mask names) on a line a custom standard already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official standards are read-only (422). Gated by standard:update. standard:update counts only from a grant over the whole install.
+ * @summary Change part of a declared property on a standard
+ */
+export const patchStandardProperty = async (namespace: string,
+    id: string,
+    propertyNamespace: string,
+    property: string,
+    contractPatchBody: NonReadonly<ContractPatchBody>, options?: Parameters<typeof ogFetch>[1]): Promise<patchStandardPropertyResponse> => {
+
+  return ogFetch<patchStandardPropertyResponse>(getPatchStandardPropertyUrl(namespace,id,propertyNamespace,property),
+  {
+    ...options,
+    ...jsonRequestOptions('PATCH', contractPatchBody, options?.headers)
   }
 );}
 

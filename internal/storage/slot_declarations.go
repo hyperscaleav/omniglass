@@ -362,6 +362,9 @@ func (p *PG) setSystemSlotOnce(ctx context.Context, actorID, ownerKind, ownerID 
 		ownerKind, ownerArg, spec.Name))
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
+		if spec.MustExist {
+			return nil, ErrSlotNotFound
+		}
 	case err != nil:
 		return nil, fmt.Errorf("storage: load slot %s/%s/%s: %w", ownerKind, ownerID, spec.Name, err)
 	default:

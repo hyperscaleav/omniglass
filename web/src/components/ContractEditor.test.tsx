@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render, fireEvent, waitFor, cleanup } from "../testing/render";
+import { render, fireEvent, waitFor, cleanup, within } from "../testing/render";
 import ContractEditor from "./ContractEditor";
 import { type ClassifierKind, type ClassifierProperty } from "../lib/classifier_properties";
 import { type ClassifierMetric } from "../lib/classifier_metrics";
@@ -105,10 +105,10 @@ describe("ContractEditor on a standard", () => {
     expect(calls()[0].body).toEqual({ required: false, default_value: true }); // coerced to bool
   });
 
-  it("edits a line in place, PUTting the revised default", async () => {
-    const put = "PUT /standards/{namespace}/{id}/properties/{property_namespace}/{property}";
+  it("edits a line in place, PATCHing only the revised default", async () => {
+    const patch = "PATCH /standards/{namespace}/{id}/properties/{property_namespace}/{property}";
     const { getByLabelText, server } = await mount("standard", {
-      over: { [put]: reply({ property_type_name: "display_count", property_type_id: "display_count-id", default_value: 3, required: false }) },
+      over: { [patch]: reply({ property_type_name: "display_count", property_type_id: "display_count-id", default_value: 3, required: false }) },
     });
     fireEvent.click(getByLabelText("Edit display_count"));
     const input = getByLabelText("Default for display_count") as HTMLInputElement;
@@ -116,9 +116,9 @@ describe("ContractEditor on a standard", () => {
     fireEvent.input(input, { target: { value: "3" } });
     fireEvent.click(getByLabelText("Save display_count"));
 
-    const calls = () => server.callsTo("PUT", `${base("standard")}/properties/builtin/display_count`);
+    const calls = () => server.callsTo("PATCH", `${base("standard")}/properties/builtin/display_count`);
     await waitFor(() => expect(calls()).toHaveLength(1));
-    expect(calls()[0].body).toEqual({ required: false, default_value: 3 });
+    expect(calls()[0].body).toEqual({ update_mask: ["default_value"], default_value: 3 });
   });
 
   it("withdraws a line after confirmation, calling DELETE", async () => {
@@ -377,5 +377,86 @@ describe("ContractEditor drafts die with the edit session", () => {
     await Promise.resolve();
     expect(queryByLabelText("Default for seat_count")).toBeNull();
     expect((getByLabelText("Property to declare") as HTMLSelectElement).value).toBe("");
+  });
+});
+
+// Two people have the standard open (#4208). This page is the older one, so what
+// it sends is all it may write.
+describe("ContractEditor saves only what changed", () => {
+  const PATCH = "PATCH /standards/{namespace}/{id}/properties/{property_namespace}/{property}";
+  const line = { property_type_name: "display_count", property_type_id: "display_count-id", default_value: 2, required: false };
+  const path = `${base("standard")}/properties/builtin/display_count`;
+
+  async function open(answer: (n: number) => unknown = () => line) {
+    let n = 0;
+    const r = await mount("standard", { over: { [PATCH]: () => answer(++n) } });
+    fireEvent.click(r.getByLabelText("Edit display_count"));
+    const calls = () => r.server.callsTo("PATCH", path);
+    const save = () => r.getByLabelText("Save display_count") as HTMLButtonElement;
+    const type = (v: string) => fireEvent.input(r.getByLabelText("Default for display_count"), { target: { value: v } });
+    const require = () => fireEvent.click(within(save().parentElement as HTMLElement).getByRole("checkbox"));
+    return { ...r, calls, save, type, require };
+  }
+
+  it("sends required alone, not the default the page opened with", async () => {
+    const r = await open();
+    r.require();
+    fireEvent.click(r.save());
+    await waitFor(() => expect(r.calls()).toHaveLength(1));
+    expect(r.calls()[0].body).toEqual({ update_mask: ["required"], required: true });
+  });
+
+  it("clears the default by naming it with no value", async () => {
+    const r = await open();
+    r.type("");
+    fireEvent.click(r.save());
+    await waitFor(() => expect(r.calls()).toHaveLength(1));
+    expect(r.calls()[0].body).toEqual({ update_mask: ["default_value"] });
+  });
+
+  it("sends nothing, and closes, when nothing changed", async () => {
+    const r = await open();
+    fireEvent.click(r.save());
+    await waitFor(() => expect(r.queryByLabelText("Save display_count")).toBeNull());
+    expect(r.calls()).toHaveLength(0);
+  });
+
+  it("sends the same change again after a refusal, and no more", async () => {
+    const r = await open((n) => (n === 1 ? reply({ status: 404, detail: "standard property not found" }, 404) : line));
+    r.type("9");
+    fireEvent.click(r.save());
+    await waitFor(() => expect(r.getByRole("alert").textContent).toBe("standard property not found"));
+    fireEvent.click(r.save());
+    await waitFor(() => expect(r.calls()).toHaveLength(2));
+    expect(r.calls()[1].body).toEqual(r.calls()[0].body);
+  });
+
+  it("keeps what is typed during a save, and sends only that next", async () => {
+    let land!: () => void;
+    const gate = new Promise<void>((done) => (land = done));
+    const r = await open((n) => (n === 1 ? gate.then(() => line) : line));
+    r.type("9");
+    fireEvent.click(r.save());
+    await waitFor(() => expect(r.calls()).toHaveLength(1));
+    r.require();
+    land();
+    await waitFor(() => expect(r.save().getAttribute("aria-disabled")).toBeNull());
+    fireEvent.click(r.save());
+    await waitFor(() => expect(r.calls()).toHaveLength(2));
+    expect(r.calls()[1].body).toEqual({ update_mask: ["required"], required: true });
+  });
+
+  it("leaves a line opened again alone when an earlier save lands", async () => {
+    let land!: () => void;
+    const gate = new Promise<void>((done) => (land = done));
+    const r = await open(() => gate.then(() => line));
+    r.type("9");
+    fireEvent.click(r.save());
+    await waitFor(() => expect(r.calls()).toHaveLength(1));
+    fireEvent.click(r.getByLabelText("Cancel"));
+    fireEvent.click(r.getByLabelText("Edit display_count"));
+    land();
+    await r.server.settle();
+    expect(r.getByLabelText("Save display_count")).toBeTruthy();
   });
 });

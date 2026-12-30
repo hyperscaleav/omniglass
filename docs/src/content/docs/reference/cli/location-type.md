@@ -105,6 +105,28 @@ Example:
 omniglass location-type metric list room
 ```
 
+#### `omniglass location-type metric patch`
+
+Change part of a declared metric on a location type
+
+```
+omniglass location-type metric patch <id> <metric> [flags]
+```
+
+Changes only the fields the body carries (or that update_mask names) on a line a custom location type already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official location types are read-only (422). Gated by location_type:update. location_type:update counts only from a grant over the whole install.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--default-value` | string | (none) | The contract default, validated against the data_type; name default_value in update_mask with no value here to clear it |
+| `--required` | bool | `false` | Whether an instance must carry it |
+| `--update-mask` | string | (none) | Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here to write it even when the body leaves it empty, which clears it; send ["*"] to replace both (a JSON array) |
+
+Example:
+
+```sh
+omniglass location-type metric patch building <metric>
+```
+
 #### `omniglass location-type metric update`
 
 Declare a metric on a location type
@@ -160,6 +182,28 @@ Example:
 
 ```sh
 omniglass location-type property list room
+```
+
+#### `omniglass location-type property patch`
+
+Change part of a declared property on a location type
+
+```
+omniglass location-type property patch <id> <property> [flags]
+```
+
+Changes only the fields the body carries (or that update_mask names) on a line a custom location type already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official location types are read-only (422). Gated by location_type:update. location_type:update counts only from a grant over the whole install.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--default-value` | string | (none) | The contract default, validated against the data_type; name default_value in update_mask with no value here to clear it |
+| `--required` | bool | `false` | Whether an instance must carry it |
+| `--update-mask` | string | (none) | Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here to write it even when the body leaves it empty, which clears it; send ["*"] to replace both (a JSON array) |
+
+Example:
+
+```sh
+omniglass location-type property patch building <property>
 ```
 
 #### `omniglass location-type property update`

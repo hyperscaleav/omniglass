@@ -395,8 +395,16 @@ var nameOverride = map[string]([]string){
 	"add-outpost-simulation-system":     {"simulation", "add-system"},
 	"get-component-simulation":          {"component", "simulation", "get"},
 	"fire-component-simulation":         {"component", "simulation", "fire"},
-	"login":                             {"auth", "login"},
-	"logout":                            {"auth", "logout"},
+	// A contract line has a PUT that writes all of it and a PATCH that changes
+	// part of it (#4208): the PUT keeps `update`, the PATCH is `patch`.
+	"patch-standard-property":      {"standard", "property", "patch"},
+	"patch-standard-metric":        {"standard", "metric", "patch"},
+	"patch-location-type-property": {"location-type", "property", "patch"},
+	"patch-location-type-metric":   {"location-type", "metric", "patch"},
+	"patch-product-property":       {"product", "property", "patch"},
+	"patch-product-metric":         {"product", "metric", "patch"},
+	"login":                        {"auth", "login"},
+	"logout":                       {"auth", "logout"},
 }
 
 func buildCommands(doc spec, base string) []command {

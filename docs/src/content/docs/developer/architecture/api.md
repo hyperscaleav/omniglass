@@ -149,6 +149,17 @@ value sets it. A nullable object always clears through the mask, since `{}` is a
 `null` looks like an omitted key
 ([ADR-0106](/developer/architecture/decisions/adr-0106/)).
 
+The console saves an edit with the fields the person changed, so a page that was opened earlier does
+not write back what someone else has changed since. Two routes help it do that:
+
+- A contract line (a property or metric on a product, standard or location type) has a `PUT` that
+  writes the whole line, and a `PATCH` that changes part of it. The `PATCH` never declares a line, so
+  one withdrawn meanwhile is a 404.
+- A slot's `PATCH` declares the slot when it is not there. Send `allow_missing: false` to only revise,
+  so a slot withdrawn meanwhile is a 404.
+
+Two people changing the same field still write one over the other.
+
 ## Errors: one problem+json shape
 
 Every error is RFC 9457 `application/problem+json` in Huma's stock shape: `title`, `status`, `detail`,

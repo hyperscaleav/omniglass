@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, useContext } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { revalidate } from "@solidjs/router";
 import Button from "./Button";
@@ -22,6 +22,7 @@ import {
 import { useMe, can } from "../lib/auth";
 import { BladeEditContext } from "../lib/blades";
 import { describeError } from "../lib/format";
+import { changedFields } from "../lib/changes";
 import { confirmAction } from "../lib/confirm";
 
 // SlotEditor is the standard detail-blade panel for curating the SLOTS a standard
@@ -51,7 +52,8 @@ import { confirmAction } from "../lib/confirm";
 //
 // Each slot is addressed by name, so a write is a PATCH (idempotent: an edit
 // revises the slot in place, and declaring is the same route) and a withdraw is
-// a DELETE. Writes are immediate, but the blade's edit slot still gates the
+// a DELETE. A declare writes every field; an edit writes only what the person
+// changed (#4208). Writes are immediate, but the blade's edit slot still gates the
 // controls (#621): they render only while the
 // hosting blade is in edit mode, and in read mode the declared slots render as
 // facts alone. Declaring needs the standard's :update, withdrawing its :delete,
@@ -98,9 +100,10 @@ export const emptyDraft = (): SlotDraft => ({
   positionLabels: [],
 });
 
-// EDITOR_FIELDS is what this editor owns, and therefore exactly what its save
-// declares in the update mask (#666). Naming them makes the save say what it
-// means in both directions: a field the operator EMPTIED (the last pinned
+// EDITOR_FIELDS is what this editor owns: a declare names all of them in the
+// update mask (#666), and an edit names the ones the person changed, never one
+// outside this list. Naming a field makes the save say what it means in both
+// directions: a field the operator EMPTIED (the last pinned
 // product, a capacity, the labels) is written empty rather than read as
 // "unchanged", and a field the editor has no control for is left off the mask
 // and so cannot be touched at all. alternate is deliberately absent: it has a
@@ -148,6 +151,38 @@ export function buildSpec(draft: SlotDraft): SlotSpec | string {
     capacity,
     position_labels: draft.positionLabels,
   };
+}
+
+// fieldsOf states a spec with each emptied field written as empty, which is
+// what changedFields compares.
+const fieldsOf = (s: SlotSpec) => ({
+  label: s.label ?? "",
+  quorum: s.quorum,
+  capacity: s.capacity ?? null,
+  position_labels: s.position_labels,
+  holds: s.holds,
+  accepted_standards: s.accepted_standards,
+  accepted_types: s.accepted_types,
+  pinned_products: s.pinned_products,
+});
+
+// changedSpec is the write an edit makes: the fields that differ from what the
+// form opened with, so a field nobody here touched is never written over what
+// someone else has saved since (#4208). Null when nothing differs. Two sets of
+// fields go together. The accepted types and pinned products are one question,
+// what may fill the slot: one person's types beside another's pins could leave
+// a slot nothing fits. And a change of what the slot holds carries the whole
+// guard. The server refuses a guard that does not fit what the slot holds, so a
+// changed guard does not send holds, which would switch it back. It says the
+// write may not declare, so a slot withdrawn meanwhile stays withdrawn.
+export function changedSpec(opened: SlotSpec, now: SlotSpec): SlotSpec | null {
+  const named = new Set<string>(Object.keys(changedFields(fieldsOf(opened), fieldsOf(now))));
+  if (named.has("holds")) for (const f of ["accepted_standards", "accepted_types", "pinned_products"]) named.add(f);
+  else if (named.has("accepted_types") || named.has("pinned_products")) named.add("accepted_types").add("pinned_products");
+  const mask = EDITOR_FIELDS.filter((f) => named.has(f));
+  if (!mask.length) return null;
+  const values = Object.fromEntries(mask.filter((f) => now[f] !== undefined).map((f) => [f, now[f]]));
+  return { ...values, update_mask: mask, allow_missing: false };
 }
 
 // The party a slot is declared on: a standard (every conforming system inherits
@@ -391,26 +426,39 @@ const ErrorAlert = (p: { message: string | null }): JSX.Element => (
 // SlotEditForm is the open edit of one declared slot: its own draft, its own
 // error (the server's refusal, verbatim), saved in place by a PATCH on the
 // owner. onWritten refreshes whatever the host reads the slots from; onClose
-// closes the form, on Cancel and after a successful save.
+// closes the form, on Cancel and after a successful save, unless more was typed
+// while the save was on its way.
 export function SlotEditForm(p: {
   owner: SlotOwner;
   slot: EditableSlot & { name: string };
   onWritten: () => unknown;
   onClose: () => void;
 }): JSX.Element {
-  const [draft, setDraft] = createSignal<SlotDraft>(draftOf(p.slot));
+  const start = draftOf(p.slot);
+  const [draft, setDraft] = createSignal<SlotDraft>(start);
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
+  // What the form opened with, never the newest row the page holds (#4208). A
+  // save that lands moves only the fields it sent.
+  let opened = buildSpec(start) as SlotSpec;
+  // A save can land after Cancel closed this form; it must not close the next.
+  let gone = false;
+  onCleanup(() => { gone = true; });
 
   async function save() {
     setErr(null);
     const spec = buildSpec(draft());
     if (typeof spec === "string") { setErr(spec); return; }
+    const write = changedSpec(opened, spec);
+    if (!write) { p.onClose(); return; }
     setBusy(true);
     try {
-      await writeSlot(p.owner, p.slot.name, spec);
+      await writeSlot(p.owner, p.slot.name, write);
+      opened = { ...opened, ...Object.fromEntries((write.update_mask as (keyof SlotSpec)[]).map((f) => [f, spec[f]])) };
       await p.onWritten();
-      p.onClose();
+      if (gone) return;
+      const after = buildSpec(draft());
+      if (typeof after !== "string" && !changedSpec(opened, after)) p.onClose();
     } catch (e) {
       setErr(describeError(e));
     } finally {

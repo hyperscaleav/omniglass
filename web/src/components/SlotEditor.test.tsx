@@ -92,14 +92,12 @@ describe("SlotEditor on a standard", () => {
     expect(table.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  // The editor owns a fixed set of fields and sends them all, so its save has
-  // to name them all in the mask: without one, a field the operator EMPTIED
-  // (the last pinned product, a capacity, the labels) arrives as an empty
-  // value, which the API reads as "unchanged", and the removal is silently
-  // dropped. The mask must stop at what the editor owns: alternate has no
-  // control here (#640 gave it a read, not an editor), so naming it would clear
-  // a slot's alternate on an unrelated edit, the exact #626 defect.
-  it("names every field it owns in the update mask, and nothing it does not", async () => {
+  // A save names the fields the person changed, so a field EMPTIED (the last
+  // pinned product) is named and written empty, and every other field, the
+  // alternate that has no control here among them, is not named at all (#4208).
+  // The pinned products and accepted types are one question, what may fill the
+  // slot, so the two go together.
+  it("names an emptied set in the update mask, with the set beside it and nothing else", async () => {
     let patch: Req | undefined;
     const { getByLabelText } = await mount({
       routes: {
@@ -110,17 +108,11 @@ describe("SlotEditor on a standard", () => {
       },
     });
     fireEvent.click(getByLabelText("Edit main-display"));
-    // Empty the pinned set: the operator's removal is the case that needs the
-    // mask to survive the round trip.
     fireEvent.click(getByLabelText("Stop pinning samsung-qm55"));
     fireEvent.click(getByLabelText("Save main-display"));
 
     await waitFor(() => expect(patch).toBeTruthy());
-    const body = patch!.body as { update_mask: string[]; pinned_products: string[] };
-    expect([...body.update_mask].sort()).toEqual([
-      "accepted_standards", "accepted_types", "capacity", "holds", "label", "pinned_products", "position_labels", "quorum",
-    ]);
-    expect(body.pinned_products).toEqual([]);
+    expect(patch!.body).toEqual({ update_mask: ["accepted_types", "pinned_products"], allow_missing: false, accepted_types: ["display"], pinned_products: [] });
   });
 
   it("declares a slot, patching its name, label, quorum, and typed-slot guard", async () => {
@@ -176,14 +168,11 @@ describe("SlotEditor on a standard", () => {
     await waitFor(() => expect(put).toBeTruthy());
     expect(put!.path).toBe("/standards/local/meeting-room/slots/main-display");
     expect(put!.body).toEqual({
-      update_mask: ["label", "quorum", "capacity", "position_labels", "holds", "accepted_standards", "accepted_types", "pinned_products"],
-      holds: "components",
-      accepted_standards: [],
+      update_mask: ["quorum", "accepted_types", "pinned_products"],
+      allow_missing: false,
       quorum: 2,
-      label: "Main display",
       accepted_types: ["display"],
       pinned_products: [],
-      position_labels: [],
     });
   });
 
@@ -330,18 +319,14 @@ describe("a slot that holds systems", () => {
     expect(within(row).queryByText("any type")).toBeNull();
   });
 
-  it("keeps holding systems when only its quorum changes", async () => {
+  it("sends only the quorum of a slot that holds systems, so what it holds is left as it is", async () => {
     const { seen, routes } = captured();
     const { getByLabelText } = await mount({ rows: [childSlot], routes });
     fireEvent.click(getByLabelText("Edit half"));
     fireEvent.input(getByLabelText("Quorum for half"), { target: { value: "1" } });
     fireEvent.click(getByLabelText("Save half"));
     await waitFor(() => expect(seen).toHaveLength(1));
-    const body = seen[0].body as Body;
-    expect(body.holds).toBe("systems");
-    expect(body.accepted_standards).toEqual(["divisible-half"]);
-    expect(body.update_mask).toContain("holds");
-    expect(body.update_mask).toContain("accepted_standards");
+    expect(seen[0].body).toEqual({ update_mask: ["quorum"], allow_missing: false, quorum: 1 });
   });
 
   it("offers standards and no component controls while it holds systems", async () => {
@@ -362,6 +347,7 @@ describe("a slot that holds systems", () => {
     await waitFor(() => expect(seen).toHaveLength(1));
     const body = seen[0].body as Body;
     expect(body.holds).toBe("systems");
+    expect(body.update_mask).toEqual(["holds", "accepted_standards", "accepted_types", "pinned_products"]);
     expect(body.accepted_standards).toEqual(["huddle"]);
     expect(body.accepted_types).toEqual([]);
     expect(body.pinned_products).toEqual([]);
@@ -377,5 +363,101 @@ describe("a slot that holds systems", () => {
     await waitFor(() => expect(getByLabelText("Accept a component type…")).toBeTruthy());
     fireEvent.click(getByLabelText("Save half"));
     await waitFor(() => expect(getByRole("alert").textContent).toBe("the slot has members; unassign them before changing what it holds"));
+  });
+});
+
+// Two people have the standard open (#4208). This page is the older one, so what
+// it sends is all it may write.
+describe("SlotEditor saves only what changed", () => {
+  const slot = { name: "table-mic", label: "Table microphone", quorum: 2 };
+  const capture = (answer: (n: number) => unknown = () => slot) => {
+    const seen: Req[] = [];
+    return { seen, routes: { [`PATCH ${SLOT}`]: (req: Req) => { seen.push(req); return answer(seen.length); } } as Table };
+  };
+  const open = async (routes: Table, rows: DeclaredSlot[] = declared, name = "table-mic") => {
+    const r = await mount({ routes, rows });
+    fireEvent.click(r.getByLabelText(`Edit ${name}`));
+    return r;
+  };
+  const rename = (r: Awaited<ReturnType<typeof open>>, to: string) => fireEvent.input(r.getByLabelText("Name for table-mic"), { target: { value: to } });
+
+  it("sends a changed name alone, not the quorum the page opened with", async () => {
+    const { seen, routes } = capture();
+    const r = await open(routes);
+    rename(r, "Ceiling mic");
+    fireEvent.click(r.getByLabelText("Save table-mic"));
+    await waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0].body).toEqual({ update_mask: ["label"], allow_missing: false, label: "Ceiling mic" });
+  });
+
+  it("sends nothing, and closes, when nothing changed", async () => {
+    const { seen, routes } = capture();
+    const r = await open(routes);
+    fireEvent.click(r.getByLabelText("Save table-mic"));
+    await waitFor(() => expect(r.queryByLabelText("Save table-mic")).toBeNull());
+    expect(seen).toHaveLength(0);
+  });
+
+  it("clears a capacity by naming it with no value", async () => {
+    const { seen, routes } = capture();
+    const r = await open(routes, [{ ...declared[0], capacity: 4 }]);
+    fireEvent.input(r.getByLabelText("Capacity for table-mic"), { target: { value: "" } });
+    fireEvent.click(r.getByLabelText("Save table-mic"));
+    await waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0].body).toEqual({ update_mask: ["capacity"], allow_missing: false });
+  });
+
+  it("counts a change of order alone as a change", async () => {
+    const { seen, routes } = capture();
+    const r = await open(routes, [{ ...declared[0], position_labels: ["left", "right"] }]);
+    fireEvent.click(r.getByLabelText("Remove position label left"));
+    const add = r.getByLabelText("Label a position, e.g. Left channel…");
+    fireEvent.input(add, { target: { value: "left" } });
+    fireEvent.keyDown(add, { key: "Enter" });
+    fireEvent.click(r.getByLabelText("Save table-mic"));
+    await waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0].body).toEqual({ update_mask: ["position_labels"], allow_missing: false, position_labels: ["right", "left"] });
+  });
+
+  it("sends the same change again after a refusal, and no more", async () => {
+    const { seen, routes } = capture((n) => (n === 1 ? reply({ status: 409, detail: "no" }, 409) : slot));
+    const r = await open(routes);
+    rename(r, "Ceiling mic");
+    fireEvent.click(r.getByLabelText("Save table-mic"));
+    await waitFor(() => expect(r.getByRole("alert").textContent).toBe("no"));
+    fireEvent.click(r.getByLabelText("Save table-mic"));
+    await waitFor(() => expect(seen).toHaveLength(2));
+    expect(seen[1].body).toEqual(seen[0].body);
+  });
+
+  it("keeps what is typed during a save, and sends only that next", async () => {
+    let land!: () => void;
+    const gate = new Promise<void>((done) => (land = done));
+    const { seen, routes } = capture((n) => (n === 1 ? gate.then(() => slot) : slot));
+    const r = await open(routes);
+    rename(r, "Ceiling mic");
+    fireEvent.click(r.getByLabelText("Save table-mic"));
+    await waitFor(() => expect(seen).toHaveLength(1));
+    fireEvent.input(r.getByLabelText("Quorum for table-mic"), { target: { value: "3" } });
+    land();
+    await waitFor(() => expect(r.getByLabelText("Save table-mic").getAttribute("aria-disabled")).toBeNull());
+    fireEvent.click(r.getByLabelText("Save table-mic"));
+    await waitFor(() => expect(seen).toHaveLength(2));
+    expect(seen[1].body).toEqual({ update_mask: ["quorum"], allow_missing: false, quorum: 3 });
+  });
+
+  it("leaves a form opened again alone when an earlier save lands", async () => {
+    let land!: () => void;
+    const gate = new Promise<void>((done) => (land = done));
+    const { seen, routes } = capture(() => gate.then(() => slot));
+    const r = await open(routes);
+    rename(r, "Ceiling mic");
+    fireEvent.click(r.getByLabelText("Save table-mic"));
+    await waitFor(() => expect(seen).toHaveLength(1));
+    fireEvent.click(r.getByLabelText("Cancel slot edit"));
+    fireEvent.click(r.getByLabelText("Edit table-mic"));
+    land();
+    await r.server.settle();
+    expect(r.getByLabelText("Save table-mic")).toBeTruthy();
   });
 });

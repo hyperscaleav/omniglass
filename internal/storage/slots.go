@@ -152,6 +152,9 @@ type SystemSlotSpec struct {
 	// caller that predates the mask gets. A NON-NIL empty set is a caller
 	// naming no fields, and writes nothing.
 	Write updatemask.Fields
+	// MustExist refuses a write of a slot the owner does not declare
+	// (ErrSlotNotFound) instead of declaring it (#4208).
+	MustExist bool
 }
 
 // Populated is the spec's implied mask: the fields it carries a non-empty

@@ -337,7 +337,9 @@ describe("SlotsPanel", () => {
       fireEvent.click(getByLabelText("Save spare-panel"));
       const patches = () => server.callsTo("PATCH", "/systems/boardroom/slots/spare-panel");
       await waitFor(() => expect(patches()).toHaveLength(1));
-      expect(patches()[0].body).toMatchObject({ label: "Back panel", quorum: 2 });
+      // The quorum is not sent, so neither the override in force nor the declared
+      // value is written back (#4208).
+      expect(patches()[0].body).toEqual({ update_mask: ["label"], allow_missing: false, label: "Back panel" });
     });
 
     it("withdraws an ad hoc slot after confirmation with a DELETE", async () => {

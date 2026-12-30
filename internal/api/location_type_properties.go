@@ -60,6 +60,12 @@ type setLocationTypePropertyInput struct {
 	}
 }
 
+type patchLocationTypePropertyInput struct {
+	ID       string `path:"id" doc:"The location type, by name or uuid" example:"building"`
+	Property string `path:"property" doc:"The property name"`
+	Body     contractPatchBody
+}
+
 // registerLocationTypePropertyRoutes wires the location type's declared-property
 // contract. The catalog it hangs off is gated by location_type:*, so the
 // contract keeps that permission story: the read rides the location_type:read
@@ -109,6 +115,29 @@ func registerLocationTypePropertyRoutes(api huma.API, a *authenticator, gw stora
 			return nil, mapLocationTypePropertyErr(err)
 		}
 		return &locationTypePropertyOutput{Body: toLocationTypePropertyBody(lp)}, nil
+	})
+
+	huma.Register(api, a.gated(huma.Operation{
+		OperationID: "patch-location-type-property",
+		Method:      http.MethodPatch,
+		Path:        "/location-types/{namespace}/{id}/properties/{property_namespace}/{property}",
+		Summary:     "Change part of a declared property on a location type",
+		Description: "Changes only the fields the body carries (or that update_mask names) on a line a custom location type already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official location types are read-only (422). Gated by location_type:update.",
+	}, "location_type", "update"), func(ctx context.Context, in *patchLocationTypePropertyInput) (*locationTypePropertyOutput, error) {
+		patch, def, required, err := contractPatch(in.Body)
+		if err != nil {
+			return nil, err
+		}
+		line, err := gw.SetLocationTypeProperty(ctx, actorID(ctx), in.ID, storage.LocationTypePropertySpec{
+			PropertyTypeName: in.Property,
+			DefaultValue:     def,
+			Required:         required,
+			Patch:            patch,
+		})
+		if err != nil {
+			return nil, mapLocationTypePropertyErr(err)
+		}
+		return &locationTypePropertyOutput{Body: toLocationTypePropertyBody(line)}, nil
 	})
 
 	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
