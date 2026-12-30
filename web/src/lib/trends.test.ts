@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChartBucket } from "./chart";
-import { busyLimit, envelope, metricAt, readoutMany, readoutOne, shareOverTime, stripModel, trendBuckets } from "./trends";
+import { busyLimit, envelope, metricAt, readoutMany, readoutOne, shareOverTime, stackBands, stripModel, trendBuckets } from "./trends";
 import type { ValueSpan } from "./timeline_lanes";
 
 // The Telemetry list's trends (#3094), pure: what each trend draws and what
@@ -134,5 +134,28 @@ describe("readouts", () => {
   });
   it("says when no instance reported at the cursor", () => {
     expect(readoutMany({ lane: "metric", values: [], total: 8, noun: "ports" }, T0)).toMatch(/^no data at /);
+  });
+});
+
+describe("stackBands", () => {
+  const inside = (bands: { y: number; h: number }[], height: number) => {
+    for (const b of bands) {
+      expect(b.h).toBeGreaterThanOrEqual(1);
+      expect(b.y).toBeGreaterThanOrEqual(0);
+      expect(b.y + b.h).toBeLessThanOrEqual(height + 1e-9);
+    }
+  };
+
+  it("keeps a small share inside the bar and tall enough to see, first or last", () => {
+    for (const counts of [[47, 1], [1, 47], [44, 4], [30, 1, 1]]) {
+      inside(stackBands(counts, counts.reduce((a, b) => a + b, 0), 10), 10);
+    }
+  });
+
+  it("parts two tall bands with a gap, and takes it from the taller of a tall and a sliver", () => {
+    expect(stackBands([1, 1], 2, 10)).toEqual([{ y: 0, h: 5 }, { y: 6, h: 4 }]);
+    expect(stackBands([47, 1], 48, 10)).toEqual([{ y: 0, h: 8 }, { y: 9, h: 1 }]);
+    expect(stackBands([1, 47], 48, 10)).toEqual([{ y: 0, h: 1 }, { y: 2, h: 8 }]);
+    expect(stackBands([1], 1, 10)).toEqual([{ y: 0, h: 10 }]);
   });
 });

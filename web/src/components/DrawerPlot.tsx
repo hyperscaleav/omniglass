@@ -5,7 +5,7 @@ import type { Cursor } from "../lib/cursor";
 import { cursorText, snapCursor, stepCursor, laneTransitions } from "../lib/plot_cursor";
 import { stateFill } from "../lib/state_palette";
 import type { ValueSpan } from "../lib/timeline_lanes";
-import { shareOverTime, trendBuckets, type EnvelopePoint } from "../lib/trends";
+import { shareOverTime, stackBands, trendBuckets, type EnvelopePoint } from "../lib/trends";
 import { formatValue, valueWords } from "../lib/value_format";
 import type { ColorOf } from "./TelemetryTrend";
 import { createSizeWatch } from "../lib/size_watch";
@@ -236,16 +236,13 @@ export default function DrawerPlot(p: {
           <g data-testid="plot-all">
             <For each={share()}>
               {(b) => {
-                let acc = 0;
+                const bands = stackBands(b.counts.map(([, k]) => k), b.total, ALL_H);
                 return (
                   <For each={b.counts}>
-                    {([v, k]) => {
-                      const y0 = (acc / b.total) * ALL_H;
-                      acc += k;
+                    {([v], i) => (
                       // Half a pixel over the next bucket: adjacent buckets leave no seam.
-                      const gap = y0 > 0 ? 1 : 0;
-                      return <rect x={x(b.t0)} y={y0 + gap} width={Math.max(x(b.t1) - x(b.t0), 0.5) + 0.5} height={Math.max((k / b.total) * ALL_H - gap, 0.5)} style={{ fill: fill(v) }} />;
-                    }}
+                      <rect x={x(b.t0)} y={bands[i()].y} width={Math.max(x(b.t1) - x(b.t0), 0.5) + 0.5} height={bands[i()].h} style={{ fill: fill(v) }} />
+                    )}
                   </For>
                 );
               }}

@@ -195,3 +195,23 @@ export function readoutMany(
   const rank = x.order ?? (() => 0);
   return `${[...c.entries()].sort((a, b) => rank(a[0]) - rank(b[0])).map(([v, k]) => `${v} ${k}`).join(", ")} of ${x.total} ${x.noun} at ${when}`;
 }
+
+// The bands of a stacked share `height` tall, first at the top. A small share is
+// raised to one unit so it is seen, taken from the others, and the taller of two
+// neighbours gives up one unit between them, so a band never leaves the bar.
+export function stackBands(counts: readonly number[], total: number, height: number): { y: number; h: number }[] {
+  const raised = counts.map((k) => Math.max((k / total) * height, 1));
+  const over = Math.max(raised.reduce((a, b) => a + b, 0) - height, 0);
+  const spare = raised.reduce((a, b) => a + b - 1, 0);
+  const sizes = raised.map((h) => (over && spare ? h - ((h - 1) * over) / spare : h));
+  let y = 0;
+  const bands = sizes.map((h) => ({ y: (y += h) - h, h }));
+  for (let i = 1; i < bands.length; i++) {
+    if (sizes[i] >= sizes[i - 1] && bands[i].h >= 2) {
+      bands[i].y += 1;
+      bands[i].h -= 1;
+    } else if (bands[i - 1].h >= 2) bands[i - 1].h -= 1;
+  }
+  const round = (n: number) => Math.round(n * 1000) / 1000;
+  return bands.map((b) => ({ y: round(b.y), h: round(b.h) }));
+}

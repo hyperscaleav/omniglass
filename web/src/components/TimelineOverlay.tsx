@@ -468,8 +468,8 @@ export default function TimelineOverlay(props: {
         const w = () => Math.max(x(s.to) - x(s.from), 1);
         return (
           <g onMouseEnter={() => setHovered(spanTip(s))} onMouseLeave={() => setHovered(undefined)}>
-            {/* The stroke is a hairline of card, so two bands never touch. */}
-            <rect x={x(s.from)} y={2} width={w()} height={p.height - 4} rx="2" style={{ fill: p.fill(s.value), stroke: "var(--color-base-100)", "stroke-width": "1" }}>
+            {/* A hairline of card parts two bands, where the band can spare it. */}
+            <rect x={x(s.from)} y={2} width={w() >= 3 ? w() - 1 : w()} height={p.height - 4} rx="2" style={{ fill: p.fill(s.value) }}>
               <title>{spanTip(s)}</title>
             </rect>
             <Show when={p.labels && w() > s.value.length * 6 + 8}>

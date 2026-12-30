@@ -150,6 +150,16 @@ describe("TimelineOverlay", () => {
     expect(fills(reach)).toEqual(["var(--og-fill-up)", "var(--og-fill-down)", "var(--og-fill-up)"]);
   });
 
+  // A hairline drawn as a stroke covers half a unit of each side, so a
+  // narrow stretch showed none of its own colour.
+  it("parts its bands without painting over one", async () => {
+    stub([]);
+    mount(() => hour);
+    const health = await screen.findByTestId("timeline-health-row");
+    await waitFor(() => expect(health.querySelectorAll("rect").length).toBeGreaterThan(0));
+    for (const rect of health.querySelectorAll("rect")) expect((rect as SVGElement).style.stroke).toBe("");
+  });
+
   it("names the managing component an event came through where the event opens, linked to it (#3739)", async () => {
     stub([]);
     mount(() => hour);

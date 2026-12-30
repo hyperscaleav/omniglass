@@ -6,7 +6,7 @@ import Tooltip from "./ui/Tooltip";
 import { useCursor } from "../lib/cursor";
 import { BUSY_TONE, EMPTY_TONE, stateFill, stateTone } from "../lib/state_palette";
 import { cursorStep } from "../lib/timeline_lanes";
-import { atWords, envelope, seriesReach, envelopeAt, shareOverTime, stripModel, trendBuckets, type TrendWindow } from "../lib/trends";
+import { atWords, envelope, seriesReach, envelopeAt, shareOverTime, stackBands, stripModel, trendBuckets, type TrendWindow } from "../lib/trends";
 import type { RowTrend } from "../lib/telemetry_trends";
 import { createSizeWatch } from "../lib/size_watch";
 
@@ -235,15 +235,10 @@ function Share(p: { trend: Extract<RowTrend, { kind: "share" }>; window: TrendWi
       <svg width={w()} height={H} viewBox={`0 0 ${w()} ${H}`} class="block w-full" aria-hidden="true" preserveAspectRatio="none">
         <For each={model().buckets}>
           {(b) => {
-            let acc = 0;
+            const bands = stackBands(b.counts.map(([, k]) => k), b.total, H);
             return (
               <For each={b.counts}>
-                {([v, k]) => {
-                  const y0 = (acc / b.total) * H;
-                  acc += k;
-                  const gap = y0 > 0 ? 1 : 0;
-                  return <rect data-value={v} x={x(b.t0)} y={y0 + gap} width={Math.max(x(b.t1) - x(b.t0), 0.5)} height={Math.max((k / b.total) * H - gap, 0.5)} style={{ fill: stateFill(order(v)) }} />;
-                }}
+                {([v], i) => <rect data-value={v} x={x(b.t0)} y={bands[i()].y} width={Math.max(x(b.t1) - x(b.t0), 0.5)} height={bands[i()].h} style={{ fill: stateFill(order(v)) }} />}
               </For>
             );
           }}
