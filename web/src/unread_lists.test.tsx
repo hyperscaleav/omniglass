@@ -132,6 +132,56 @@ describe("Explore", () => {
   });
 });
 
+describe("Retry on Explore", () => {
+  const table: Table = {
+    "/views/fleet": { locations: [{ id: uuidFor("hq"), name: "hq", label: "HQ", location_type: "site" }], systems: [] },
+    "/locations": { locations: [] },
+    "/location-types": { location_types: [] },
+    "/systems": { systems: [] },
+    "/components": { components: [] },
+    "/component-types": { component_types: [] },
+    "/products": { products: [] },
+    "/standards": { standards: [] },
+    "/alarms": { alarms: [] },
+    "/tags": { tags: [] },
+  };
+
+  for (const [what, failed] of [["every read", ["/views/fleet", "/components"]], ["the components alone", ["/components"]]] as const) {
+    it(`asks again for what failed, when ${what} failed`, async () => {
+      window.history.pushState({}, "", "/web/explore");
+      const { server } = await page(() => <Explore />, { ...table, ...Object.fromEntries(failed.map((p) => [p, down])) });
+      for (const p of failed) server.set(p, table[p]);
+      const retries = screen.getAllByRole("button", { name: "Retry" });
+      expect(retries).toHaveLength(1);
+      fireEvent.click(retries[0]);
+      await server.settle();
+      expect(says()).not.toContain("the database is down");
+      expect(says()).toContain("HQ");
+    });
+  }
+});
+
+describe("a list still on its way", () => {
+  const never = () => new Promise<never>(() => {});
+
+  it("Files does not say nothing matches", async () => {
+    window.history.pushState({}, "", "/web/files");
+    serve({ "/auth/me": me, "/severity-levels": { severity_levels: [] }, "/files": never });
+    render(() => <SignedIn><Files /></SignedIn>);
+    expect(await screen.findByText("Loading…")).toBeInTheDocument();
+    expect(says()).not.toContain("No files");
+  });
+
+  it("Alarms does not count zero", async () => {
+    window.history.pushState({}, "", "/web/alarms");
+    serve({ "/auth/me": me, "/severity-levels": { severity_levels: [] }, "/alarms": never });
+    render(() => <SignedIn><Alarms /></SignedIn>);
+    expect(await screen.findByTestId("alarm-queue")).toBeInTheDocument();
+    await screen.findAllByTestId("list-loading-row");
+    expect(screen.queryByTestId("alarm-count")).toBeNull();
+  });
+});
+
 describe("lists inside detail pages", () => {
   const cannot = /the database is down/;
   const failed = { detail: "the database is down" };

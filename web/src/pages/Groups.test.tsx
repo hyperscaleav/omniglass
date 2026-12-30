@@ -82,6 +82,16 @@ describe("Groups page", () => {
     expect(blade.textContent).not.toContain("\u2014");
   });
 
+  it("says a group's grants could not load, not that it has none (#4398)", async () => {
+    const { server } = await mount();
+    server.set("/user-groups/{group}/grants", () => reply({ title: "Internal Server Error", status: 500, detail: "the database is down" }, 500));
+    fireEvent.click(screen.getByText("Help Desk"));
+    await server.settle();
+    const blade = asides()[0] as HTMLElement;
+    expect(blade.textContent).toContain("Could not load grants: the database is down");
+    expect(blade.textContent).not.toContain("No grants yet");
+  });
+
   it("shows a group's name once when it carries no label", async () => {
     await mount({ rows: [{ id: uuidFor("g-bare"), name: "night-ops" } as Group] });
     // The label IS the name, so rendering it twice would be noise.

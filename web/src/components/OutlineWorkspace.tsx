@@ -80,6 +80,12 @@ export default function OutlineWorkspace(props: { rootId?: string; cards?: boole
   const products = useRead(productsQuery);
   const componentTypes = useRead(componentTypesQuery);
 
+  // One Retry asks again for every read that failed, not only the one whose
+  // message carries the button (#4398).
+  const retryFailed = () => {
+    for (const r of [view, components, systems, locations, types, standards, products, componentTypes]) if (r.error) r.refetch();
+  };
+
   // Only Explore itself owns the page's address: a rooted outline sits on
   // another page, or in a panel over this one.
   const addressed = !props.rootId && !inBlade;
@@ -347,13 +353,14 @@ export default function OutlineWorkspace(props: { rootId?: string; cards?: boole
           <Show when={!props.rootId && view.error}>
             <div role="alert" class="alert alert-error alert-soft text-sm">
               <span class="flex-1">{describeError(view.error)}</span>
-              <Button reads size="xs" loading={view.isFetching} onClick={() => void view.refetch()}>Retry</Button>
+              <Button reads size="xs" loading={view.isFetching} onClick={retryFailed}>Retry</Button>
             </div>
           </Show>
           <Show when={!view.isError || view.data !== undefined}>
             <div class="flex flex-col gap-3">
               <Show when={components.error}>
-                <LoadFailed what="components" error={components.error} />
+                {/* One button: the view's message above has it when both failed. */}
+                <LoadFailed what="components" error={components.error} retrying={components.isFetching} onRetry={!props.rootId && view.error ? undefined : retryFailed} />
               </Show>
               <div data-testid="explore-counts" class="flex flex-wrap items-center gap-4 text-sm">
                 {/* Left out for a reader who may not read every system: it could be too low (#4100). */}

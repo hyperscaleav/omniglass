@@ -196,12 +196,15 @@ export default function Alarms() {
           detail: (a) => ({ title: alarmTitle(a), wide: true, body: <AlarmDetail alarm={a} surface={`${SURFACE}:drawer`} /> }),
           footer: ({ shown, total, filtering, rows }) => (
             <>
-              <span data-testid="alarm-count">
-                {shown}
-                <Show when={filtering}> of {total} loaded</Show> {STATE_WORD[state()]}
-                <Show when={folded(rows)}>{(n) => <>, {n()} folded under a cause</>}</Show>
-                <Show when={queue.data?.more}>, more below</Show>
-              </span>
+              {/* No count of rows still on their way: it would read zero. */}
+              <Show when={!queue.isLoading || total > 0}>
+                <span data-testid="alarm-count">
+                  {shown}
+                  <Show when={filtering}> of {total} loaded</Show> {STATE_WORD[state()]}
+                  <Show when={folded(rows)}>{(n) => <>, {n()} folded under a cause</>}</Show>
+                  <Show when={queue.data?.more}>, more below</Show>
+                </span>
+              </Show>
               <Show when={queue.data?.more}>
                 <Button reads class="min-w-28 text-xs" disabled={queue.isFetching} onClick={() => setPages(pages() + 1)}>
                   {queue.isFetching ? "Loading…" : `Load ${FLEET_ALARMS_PAGE} more`}

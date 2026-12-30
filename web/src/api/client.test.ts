@@ -426,6 +426,28 @@ describe("client, a 2xx that is not the server's own (#4398)", () => {
     await expect(api.GET("/vendors")).rejects.toMatchObject({ name: "AbortError" });
   });
 
+  // A gateway that answers a write with a 302 or 303 sends the browser on with
+  // a GET, and the server's answer to that reads like the write's own.
+  const redirected = (status: number) => {
+    const r = new Response(JSON.stringify({ $schema: "http://host/api/v1/schemas/Vendor.json" }), { status, headers: JSON_TYPE });
+    Object.defineProperty(r, "redirected", { value: true });
+    return r;
+  };
+
+  it.each(["POST", "PATCH", "DELETE"] as const)("does not read a redirected %s as done, whatever answered it", async (method) => {
+    for (const status of [200, 201, 404]) {
+      answer(() => redirected(status));
+      const write = api[method] as unknown as (path: string, init: object) => Promise<{ error?: unknown }>;
+      const sent = write("/vendors", { body: {} });
+      expect(await words(sent as never)).toBe(may(method === "DELETE" ? "removed" : "saved"));
+    }
+  });
+
+  it("still takes a redirected read", async () => {
+    answer(() => redirected(200));
+    expect(await words(api.GET("/vendors"))).toBe("answered");
+  });
+
   it("tells a closed form the same, not that it went through", async () => {
     answer(() => new Response('{"login":"https://sso.example"}', { status: 200, headers: JSON_TYPE }));
     const sending = vendor().catch(() => {});

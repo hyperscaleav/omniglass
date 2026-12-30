@@ -59,6 +59,8 @@ the server wrote a reply:
   every JSON answer.
 - **A success with no body** is a 204.
 - **A live stream** counts only for a request that asked for one.
+- **A redirected write** never counts. The server does not redirect one, so what comes back answers a
+  different request, such as a list read in place of a save.
 
 Anything else reads as "the server could not be reached".
 

@@ -142,8 +142,12 @@ async function ownSuccess(reply: Response, request: Request): Promise<boolean> {
 // fromServer turns a reply that is not the server's own into a lost answer
 // (#4212, #4398). An error from 500 up, and a 408, is a refusal only with the
 // server's mark: a proxy's page says nothing about what the server did. So is a
-// success.
+// success. The server never redirects a write, so what answers a redirected one
+// (a GET the browser made in its place) is not its answer.
 async function fromServer(reply: Response, request: Request): Promise<Response> {
+  if (reply.redirected && request.method !== "GET" && request.method !== "HEAD") {
+    throw new Error("a write that was redirected");
+  }
   if (reply.status === 408 || reply.status >= 500) {
     if (await ownRefusal(reply)) return reply;
   } else if (!reply.ok || (await ownSuccess(reply, request))) {

@@ -309,7 +309,8 @@ function GroupGrantEditor(props: { id: string; editing: boolean; canGrant: boole
       canGrant={props.editing && props.canGrant}
       canRevoke={props.editing && props.canRevoke}
       onSave={onSave}
-      emptyText="No grants yet. Members of this group inherit nothing from it."
+      // Unread is not none: this is a statement about access (#4398).
+      emptyText={grants.isPending ? "Loading…" : grants.error && !grants.data ? `Could not load grants: ${describeError(grants.error)}` : "No grants yet. Members of this group inherit nothing from it."}
       bind={props.onBind}
     />
   );

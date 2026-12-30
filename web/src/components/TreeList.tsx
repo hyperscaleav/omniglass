@@ -580,7 +580,7 @@ export default function TreeList<N extends ListNode>(props: { config: ListConfig
                   <Show when={!failed()}>
                     <tr>
                       <td colspan={visible().length + 2} class="py-8 text-center text-faint">
-                        No {cfg.entity.plural.toLowerCase()} match the filter.
+                        {cfg.loading?.() ? "Loading…" : `No ${cfg.entity.plural.toLowerCase()} match the filter.`}
                       </td>
                     </tr>
                   </Show>
