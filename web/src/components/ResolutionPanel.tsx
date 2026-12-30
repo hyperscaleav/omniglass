@@ -143,7 +143,7 @@ export default function ResolutionPanel(props: { component: string }): JSX.Eleme
         fallback={
           <Show when={!failed()}>
             <p class="rounded-box border border-dashed border-base-300 px-3 py-3 text-center text-[12px] text-faint">
-              {reading() ? "Loading…" : platformCount() > 0 ? "Only platform values apply." : "No values reach this component."}
+              {reading() ? "Loading…" : platformCount() > 0 ? "Only platform values apply." : can(me.data, "secret", "read") ? "No values reach this component." : "No values you can see reach this component."}
             </p>
           </Show>
         }

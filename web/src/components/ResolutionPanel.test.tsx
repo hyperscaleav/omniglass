@@ -53,9 +53,9 @@ describe("ResolutionPanel", () => {
   });
 
   // A read that is never sent never answers: the panel must not wait on it.
-  it("says no values reach the component to a reader who may not read secrets", async () => {
+  it("says only that none it can see reach the component, to a reader who may not read secrets", async () => {
     const { container } = await mount({ as: person(["*:read"]), members: solo, name: "solo-bar", rows: [] });
-    expect(container.textContent).toContain("No values reach this component.");
+    expect(container.textContent).toContain("No values you can see reach this component.");
     expect(container.textContent).not.toContain("Loading");
   });
 
