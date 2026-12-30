@@ -29,8 +29,9 @@ func (s *syncBuffer) String() string {
 }
 
 // A bus that comes back under another CA is refused, and the outpost's log says
-// once what brings it back. Not parallel: it reads the default logger.
+// once what brings it back.
 func TestARunningOutpostSaysWhenTheCAWasReplaced(t *testing.T) {
+	// Serial: it swaps the process's default logger and shortens the reconnect wait.
 	f := newSpoolFixture(t)
 	other, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, f.gw)
 	if err != nil {

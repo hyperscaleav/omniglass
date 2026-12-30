@@ -290,8 +290,8 @@ no way to turn it off ([ADR-1250](/developer/architecture/decisions/adr-1250/)).
   private key sealed under the encryption key. Each server signs its own bus certificate with it, and renews
   it before it ends.
 - **The outpost checks the server.** The part of the enrollment token after the dot is the CA's fingerprint.
-  An outpost trusts the CA with that fingerprint and no other, so a stranger who answers in the server's
-  place is refused, even when the claim itself ran over plain HTTP.
+  An outpost trusts the CA with that fingerprint and no other, so a stranger who answers instead of
+  the server is refused, even when the claim itself ran over plain HTTP.
 - **The bus's address does not matter.** The check is of the CA, not of a host name, so the bus can sit
   behind a load balancer or a tunnel. That hop has to pass TLS through, not end it.
 
