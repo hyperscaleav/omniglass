@@ -14,6 +14,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/relationship"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -91,51 +92,44 @@ func (c connectionProposal) links() []linkEnds {
 	return out
 }
 
-// List reads which proposals the caller may see, newest first and a page at a
-// time, and holds each to the whole of their update grant, until it has as many
-// as the inbox shows. So an item they may not see never takes the place of one
-// they may. The SQL leaves out all but the grant's own excluded roots, so
-// almost always the first page is enough.
+// List reads the newest proposals the caller may see. The query holds each to
+// the whole of their read and update grants, so an item they may not see never
+// takes the place of one they may.
 func (connectionApprovals) List(ctx context.Context, tx pgx.Tx, f ApprovalFilter, sc ApprovalScopes) ([]Approval, error) {
-	query, args := pendingConnectionsSQL(f, sc)
-	type pair struct{ id, from, to string }
-	var ids []string
-	for offset := 0; len(ids) < approvalsMost; offset += approvalsMost {
-		rows, err := tx.Query(ctx, query, append(args, offset)...)
-		if err != nil {
-			return nil, fmt.Errorf("storage: read the proposed connections: %w", err)
-		}
-		found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (p pair, err error) { return p, row.Scan(&p.id, &p.from, &p.to) })
-		if err != nil {
-			return nil, fmt.Errorf("storage: read the proposed connections: %w", err)
-		}
-		var comps []string
-		for _, p := range found {
-			comps = append(comps, p.from, p.to)
-		}
-		slices.Sort(comps)
-		may, err := inScopeTreeMany(ctx, tx, componentTable, slices.Compact(comps), sc.ComponentUpdate)
-		if err != nil {
-			return nil, err
-		}
-		for _, p := range found {
-			if may[p.from] || may[p.to] {
-				ids = append(ids, p.id)
-			}
-		}
-		if len(found) < approvalsMost {
-			break
-		}
+	own, err := rootsLeftOut(ctx, tx, sc.ComponentUpdate)
+	if err != nil {
+		return nil, err
 	}
-	return describeProposedConnections(ctx, tx, ids[:min(len(ids), approvalsMost)], sc)
+	query, args := pendingConnectionsSQL(f, sc.ComponentRead, own)
+	ids, err := queryIDs(ctx, tx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("storage: read the proposed connections: %w", err)
+	}
+	return describeProposedConnections(ctx, tx, ids, sc)
 }
 
-// pendingConnectionsSQL reads one page of the pending proposals the filter
-// keeps, newest first: approvalsMost of them, after as many as the one argument
-// it leaves to the caller, the last.
-func pendingConnectionsSQL(f ApprovalFilter, sc ApprovalScopes) (string, []any) {
-	read := newNamedReadFilter(componentTable, sc.ComponentRead, 1, "vis_comp")
-	own := newNamedReadFilter(componentTable, sc.ComponentUpdate, 1+len(read.Args), "own_comp")
+// rootsLeftOut is a component grant with each root it leaves out replaced by
+// that root's children. It covers the same components, and a read filter, which
+// does not look at excluded roots, then holds to it exactly.
+func rootsLeftOut(ctx context.Context, tx pgx.Tx, set scope.Set) (scope.Set, error) {
+	if set.All || len(set.ExcludeRootIDs) == 0 {
+		return set, nil
+	}
+	out := uuidRoots(set.ExcludeRootIDs)
+	children, err := queryIDs(ctx, tx, `select id::text from component where parent_id = any($1::uuid[])`, out)
+	if err != nil {
+		return set, fmt.Errorf("storage: read what is under an excluded root: %w", err)
+	}
+	set.IDs, set.ExcludeRootIDs = append(subtractRoots(uuidRoots(set.IDs), out), children...), nil
+	return set, nil
+}
+
+// pendingConnectionsSQL reads the ids of the pending proposals the filter
+// keeps, newest first and at most approvalsMost: those with both ends in
+// readable and one of them in editable.
+func pendingConnectionsSQL(f ApprovalFilter, readable, editable scope.Set) (string, []any) {
+	read := newNamedReadFilter(componentTable, readable, 1, "vis_comp")
+	own := newNamedReadFilter(componentTable, editable, 1+len(read.Args), "own_comp")
 	args := slices.Concat(read.Args, own.Args)
 	bind := func(v any) string {
 		args = append(args, v)
@@ -155,9 +149,8 @@ func pendingConnectionsSQL(f ApprovalFilter, sc ApprovalScopes) (string, []any) 
 		filters = append(filters, readFilter{cte: placedWithinCTEs(bind(f.within))})
 		where += ` and p.to_component_id in (select id from placed_within)`
 	}
-	return joinReadFilters(filters...) + ` select p.id::text, p.from_component_id::text, p.to_component_id::text
-		from connection_proposal p where ` + where + ` order by p.proposed_at desc, p.id
-		limit ` + strconv.Itoa(approvalsMost) + ` offset $` + strconv.Itoa(len(args)+1), args
+	return joinReadFilters(filters...) + ` select p.id::text from connection_proposal p where ` + where + ` order by p.proposed_at desc, p.id
+		limit ` + strconv.Itoa(approvalsMost), args
 }
 
 // placedWithinCTEs ends in placed_within(id): the components with a pending

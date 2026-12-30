@@ -341,9 +341,10 @@ func TestTheLocationFilterFindsAComponentWhereItIs(t *testing.T) {
 	same(t, "at empty-r", at("empty-r"))
 }
 
-// The list reads a page at a time. A page of items the caller turns out not to
-// see never hides an older one they do.
-func TestAPageTheCallerMayNotSeeHidesNoOlderItem(t *testing.T) {
+// The list keeps the newest. Items the caller may not see, however many, never
+// hide an older one they may. A grant that leaves its root out still covers what
+// is under the root.
+func TestItemsTheCallerMayNotSeeHideNoOlderOne(t *testing.T) {
 	t.Parallel()
 	r := newSwitchRig(t)
 	conn := connectDSN(t, r.dsn)
@@ -354,6 +355,10 @@ func TestAPageTheCallerMayNotSeeHidesNoOlderItem(t *testing.T) {
 	sc := allApprovalScopes()
 	sc.ComponentUpdate = scope.Set{IDs: []string{r.ids["sw-r"], r.ids["bar-r"]}, ExcludeRootIDs: []string{r.ids["sw-r"]}}
 	same(t, "listed", proposed(r.pending(t, sc)), "bar-r@bar-r")
+	mustExec(t, conn, `update component set parent_id = (select id from component where name = 'n-2') where name = 'bar-r'`)
+	mustExec(t, conn, `update component set parent_id = $1 where name = 'n-2'`, r.ids["cam-r"])
+	sc.ComponentUpdate = scope.Set{IDs: []string{r.ids["cam-r"]}, ExcludeRootIDs: []string{r.ids["cam-r"]}}
+	same(t, "listed under the root left out", proposed(r.pending(t, sc)), "bar-r@bar-r", "n-2@n-2")
 }
 
 // A switch that sees one device on a port can propose two components there, when

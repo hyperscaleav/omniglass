@@ -39,31 +39,34 @@ func TestQueryCostOfListingProposedConnections(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		f    storage.ApprovalFilter
-		// scoped is whether the caller edits the components, but not the switch,
-		// by a grant on the location.
-		scoped bool
+		// update is the caller's update grant, given the ids of the location and
+		// the switch; nil for everything.
+		update func(room, sw string) scope.Set
 		want   func(items int) int
 	}{
-		{"list the connections a switch proposes", storage.ApprovalFilter{Kind: storage.ApprovalProposedConnection, Upstream: "sw"}, false, func(items int) int { return min(items, storage.ApprovalsMost) }},
-		{"list the connections proposed for one component", storage.ApprovalFilter{Component: "n-1"}, false, func(int) int { return 1 }},
-		{"list the connections proposed at one location", storage.ApprovalFilter{Location: "room"}, false, func(items int) int { return min(items, storage.ApprovalsMost) }},
-		{"list the connections proposed to someone who edits one location", storage.ApprovalFilter{}, true, func(items int) int { return min(items, storage.ApprovalsMost) }},
+		{"list the connections a switch proposes", storage.ApprovalFilter{Kind: storage.ApprovalProposedConnection, Upstream: "sw"}, nil, func(items int) int { return min(items, storage.ApprovalsMost) }},
+		{"list the connections proposed for one component", storage.ApprovalFilter{Component: "n-1"}, nil, func(int) int { return 1 }},
+		{"list the connections proposed at one location", storage.ApprovalFilter{Location: "room"}, nil, func(items int) int { return min(items, storage.ApprovalsMost) }},
+		{"list the connections proposed to someone who edits one location", storage.ApprovalFilter{}, func(room, _ string) scope.Set { return scope.Set{LocationIDs: []string{room}} }, func(items int) int { return min(items, storage.ApprovalsMost) }},
+		{"list the connections proposed to someone whose grant leaves the switch out", storage.ApprovalFilter{}, func(_, sw string) scope.Set {
+			return scope.Set{IDs: []string{sw}, ExcludeRootIDs: []string{sw}}
+		}, func(int) int { return 0 }},
 	} {
 		querycost.Check(t, querycost.Path{
 			Name: c.name,
 			Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 				gw := proposingSwitch(t, db, items)
 				sc := storagetest.EveryApprovalRight()
-				if c.scoped {
-					var room string
-					if err := db.Conn.QueryRow(context.Background(), `select id::text from location where name = 'room'`).Scan(&room); err != nil {
+				if c.update != nil {
+					var room, sw string
+					if err := db.Conn.QueryRow(context.Background(), `select l.id::text, c.id::text from location l, component c where l.name = 'room' and c.name = 'sw'`).Scan(&room, &sw); err != nil {
 						t.Fatal(err)
 					}
-					sc.ComponentUpdate = scope.Set{LocationIDs: []string{room}}
+					sc.ComponentUpdate = c.update(room, sw)
 				}
 				return func() error {
 					got, err := gw.ListApprovals(context.Background(), c.f, sc)
-					if err == nil && (len(got) != c.want(items) || len(got[0].Connection.Ends) != 1) {
+					if err == nil && (len(got) != c.want(items) || len(got) > 0 && len(got[0].Connection.Ends) != 1) {
 						err = fmt.Errorf("%d items listed, want %d, each a move", len(got), c.want(items))
 					}
 					return err
