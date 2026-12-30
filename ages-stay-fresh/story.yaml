@@ -1,0 +1,17 @@
+title: A value that is still checked no longer reads as old
+description: A system with no value of its own stays open. One of its two components has just been unplugged.
+setup:
+  - put: /components/hq-ds55-1-panel-1/impairment
+    body: { unplugged: true }
+  - pause: 40
+steps:
+  - goto: /systems/hq-ds55-1
+    caption: A system with no value of its own. All it shows comes from its components. Its panel was just unplugged.
+    hold: 4000
+  - wait: { selector: '[data-testid=stale-marker] >> nth=0', timeout: 60000 }
+    caption: Keep the page open. Only the panel's values grow old and turn amber.
+    hold: 4000
+  - wait: { text: 'Playback State' }
+    caption: The player is still being read, so its ages stay fresh. Before, they grew too.
+    poster: true
+    hold: 4000
