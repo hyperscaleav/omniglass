@@ -16,9 +16,9 @@ import (
 )
 
 // newSimCmd is the simulator run mode's group. `sim run` serves the devices
-// placed on an outpost, beside that outpost, with that outpost's credential; it reads
-// the same OMNIGLASS_* identity env as `outpost run`, so a sidecar in the
-// outpost's pod needs no secret of its own.
+// placed on an outpost, beside that outpost, with that outpost's certificate; it
+// reads the same OMNIGLASS_* identity env as `outpost run` and shares its
+// identity folder, so a sidecar in the outpost's pod needs no secret of its own.
 func newSimCmd() *cobra.Command {
 	group := &cobra.Command{
 		Use:   "sim",
@@ -28,6 +28,7 @@ func newSimCmd() *cobra.Command {
 		serverURL   string
 		name        string
 		token       string
+		identityDir string
 		portOffset  int
 		poll        time.Duration
 		impairments bool
@@ -50,8 +51,8 @@ func newSimCmd() *cobra.Command {
 			if token == "" {
 				token = config.Get("OMNIGLASS_OUTPOST_TOKEN")
 			}
-			if serverURL == "" || name == "" || token == "" {
-				return fmt.Errorf("sim: --server, --name, and --token are the outpost's (or set OMNIGLASS_SERVER / OMNIGLASS_OUTPOST_NAME / OMNIGLASS_OUTPOST_TOKEN)")
+			if serverURL == "" || name == "" {
+				return fmt.Errorf("sim: --server and --name are the outpost's (or set OMNIGLASS_SERVER / OMNIGLASS_OUTPOST_NAME), and so is --token (or OMNIGLASS_OUTPOST_TOKEN) the first time")
 			}
 			pushers, err := simoutpost.ParsePushers(config.Get(simoutpost.PushersEnv))
 			if err != nil {
@@ -68,7 +69,7 @@ func newSimCmd() *cobra.Command {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			return simoutpost.Run(ctx, simoutpost.Config{
-				ServerURL: serverURL, Name: name, Token: token,
+				ServerURL: serverURL, Name: name, Token: token, IdentityDir: identityDirFrom(identityDir, name, config.Get),
 				PortOffset: portOffset, Poll: poll, Impairments: impairments,
 				Pushers: pushers, World: world, ClockOffset: clockOffset,
 			})
@@ -76,7 +77,8 @@ func newSimCmd() *cobra.Command {
 	}
 	run.Flags().StringVar(&serverURL, "server", "", "Omniglass server base URL (env OMNIGLASS_SERVER)")
 	run.Flags().StringVar(&name, "name", "", "the outpost this simulator runs beside (env OMNIGLASS_OUTPOST_NAME)")
-	run.Flags().StringVar(&token, "token", "", "that outpost's enrollment token (env OMNIGLASS_OUTPOST_TOKEN)")
+	run.Flags().StringVar(&token, "token", "", "that outpost's enrollment token, needed the first time (env OMNIGLASS_OUTPOST_TOKEN)")
+	run.Flags().StringVar(&identityDir, "identity-dir", "", "the outpost's own identity folder, shared with it: the token works once, so the two sign in with one certificate (env OMNIGLASS_OUTPOST_IDENTITY_DIR; default identity/<name> under OMNIGLASS_DATA_DIR)")
 	run.Flags().IntVar(&portOffset, "port-offset", 0, "lift the simulated ports below 1024 by this much, to serve without the privilege to bind them")
 	run.Flags().DurationVar(&poll, "poll", 10*time.Second, "how often to re-pull the device list")
 	run.Flags().BoolVar(&impairments, "impairments", false, "apply impairments (unplug, latency, loss) and truthful ping by rewriting the firewall and traffic shaping of this network namespace; needs NET_ADMIN, and is meant for a namespace of the simulator's own (a pod or container)")

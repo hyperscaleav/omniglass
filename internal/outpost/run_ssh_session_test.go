@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"net"
 	"net/http/httptest"
 	"strings"
@@ -105,7 +106,7 @@ func TestOutpostSSHSessionPinsTheHostKeyAndRefusesAChange(t *testing.T) {
 	runCtx, stop := context.WithCancel(ctx)
 	ran := make(chan error, 1)
 	go func() {
-		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-h", Token: enrollment(t, token, srv), HeartbeatEvery: 100 * time.Millisecond, ProbeEvery: 100 * time.Millisecond})
+		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-h", Token: enrollment(t, token, srv), IdentityDir: identitytest.Dir(t, token), HeartbeatEvery: 100 * time.Millisecond, ProbeEvery: 100 * time.Millisecond})
 		ran <- err
 	}()
 	defer func() {

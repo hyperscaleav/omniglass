@@ -386,7 +386,7 @@ gated collector from a retrying one.
 The simulator runs beside an outpost and holds that outpost's credential,
 so it can pull only that outpost's components, report hits only on them, and answer only the operations
 the server asks of that outpost's simulator. `omniglass sim run` reads the same `OMNIGLASS_SERVER`,
-`OMNIGLASS_OUTPOST_NAME` and `OMNIGLASS_OUTPOST_TOKEN` as `outpost run`.
+`OMNIGLASS_OUTPOST_NAME` and `OMNIGLASS_OUTPOST_TOKEN` as `outpost run`, and has to use the same identity folder.
 
 Every pull (`--poll`, ten seconds by default) asks the server for each component with an endpoint on
 the outpost, its product and the host its endpoints target, and serves the ones a family serves at a
@@ -471,7 +471,7 @@ The same tally carries how long the outpost's poll runs took, per protocol, whic
 by side under one context (`simoutpost.RunWithOutpost`). Loopback addresses belong to a network
 namespace, and the kernel never routes `127.0.0.0/8` off `lo`, so in one process the simulated components
 sit on the loopback the outpost collects from by construction. Both halves share the outpost's name
-and token, so there is no second enrollment. `--impairments`, `--port-offset` and `--poll` are the
+and certificate, so there is no second enrollment. `--impairments`, `--port-offset` and `--poll` are the
 simulator's flags, refused without `--simulate`. When either half stops, the other is stopped.
 
 With `--impairments`, root and `NET_ADMIN` sit on the outpost process, so the mode belongs in a

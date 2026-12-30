@@ -2858,7 +2858,7 @@ export type ClaimOutputBody = {
   ca_certificate: string;
   /** The NATS URL the outpost dials */
   nats_url: string;
-  /** The outpost's NATS username (its outpost name). Its password is the secret in its enrollment token, which this reply never repeats */
+  /** The outpost's NATS username (its outpost name). It signs in with the certificate it trades its enrollment token for on the bus */
   username: string;
 };
 
@@ -28955,8 +28955,8 @@ export const getClaimOutpostUrl = () => {
 }
 
 /**
- * The outpost-facing exchange: an outpost presents the hash of its enrollment token's secret and receives the bus's address and the certificate authority to check it by. Neither side sends a secret. Public (the hash is the authentication); one that matches no outpost is a 401.
- * @summary Claim an outpost identity in exchange for its NATS credential
+ * The outpost-facing exchange: an outpost presents the hash of its enrollment token's secret and receives the bus's address and the certificate authority to check it by. Neither side sends a secret, and the reply holds no credential: the outpost gets its certificate over the encrypted bus. A token whose certificate was already issued is still answered here, since the outpost it belongs to asks again when it restarts. Public (the hash is the authentication); one that matches no outpost is a 401.
+ * @summary Tell an outpost where the bus is and which certificate authority to check it by
  */
 export const claimOutpost = async (claimOutpostInputBody: NonReadonly<ClaimOutpostInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<claimOutpostResponse> => {
 

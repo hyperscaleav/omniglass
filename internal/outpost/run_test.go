@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"log/slog"
 	"net"
 	"net/http/httptest"
@@ -79,7 +80,7 @@ func TestOutpostRunOnce(t *testing.T) {
 
 	// Run the outpost once: claim, pull, heartbeat.
 	stop := chatter()
-	wl, err := outpost.Run(ctx, outpost.Config{ServerURL: apiSrv.URL, Name: "site-a", Token: enrollment(t, token, srv), Once: true})
+	wl, err := outpost.Run(ctx, outpost.Config{ServerURL: apiSrv.URL, Name: "site-a", Token: enrollment(t, token, srv), IdentityDir: identitytest.Dir(t, token), Once: true})
 	stop()
 	if err != nil {
 		t.Fatalf("outpost run: %v", err)
@@ -261,7 +262,7 @@ func TestOutpostVerdictPerInterface(t *testing.T) {
 	defer apiSrv.Close()
 
 	// Run the outpost once: it probes both interfaces and publishes a verdict per task.
-	wl, err := outpost.Run(ctx, outpost.Config{ServerURL: apiSrv.URL, Name: "site-a", Token: enrollment(t, token, srv), Once: true})
+	wl, err := outpost.Run(ctx, outpost.Config{ServerURL: apiSrv.URL, Name: "site-a", Token: enrollment(t, token, srv), IdentityDir: identitytest.Dir(t, token), Once: true})
 	if err != nil {
 		t.Fatalf("outpost run: %v", err)
 	}

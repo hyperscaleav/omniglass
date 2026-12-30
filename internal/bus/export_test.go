@@ -251,3 +251,11 @@ func WireRoundTrip(v any) any {
 // Interest is how many subscriptions this node knows for subject, its own and
 // the ones its peers told it about over the routes.
 func (s *Server) Interest(subject string) int { return s.ns.GlobalAccount().Interest(subject) }
+
+// SetEndedLoginsEvery sets how often open connections are checked, and returns
+// what puts it back.
+func SetEndedLoginsEvery(d time.Duration) (restore func()) {
+	was := endedLoginsEvery
+	endedLoginsEvery = d
+	return func() { endedLoginsEvery = was }
+}

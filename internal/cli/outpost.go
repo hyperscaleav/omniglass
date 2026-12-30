@@ -16,7 +16,27 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// newOutpostRunCmd is the edge run mode: enroll (claim the NATS credential), pull
+// identityDirFrom is the folder an outpost keeps its key and certificate in
+// (#1250): the flag when given, else OMNIGLASS_OUTPOST_IDENTITY_DIR, else
+// identity/<name> under the data folder. The simulator beside an outpost reads
+// the same one, so both sign in as that outpost.
+func identityDirFrom(flag, name string, env func(string) string) string {
+	if flag != "" {
+		return flag
+	}
+	if v := env("OMNIGLASS_OUTPOST_IDENTITY_DIR"); v != "" {
+		return v
+	}
+	dataDir := env("OMNIGLASS_DATA_DIR")
+	if dataDir == "" {
+		dataDir = config.DefaultDataDir
+	}
+	return filepath.Join(dataDir, "identity", name)
+}
+
+const identityDirUsage = "the folder that keeps this outpost's key and certificate, on a volume that outlives its container: an outpost that loses it is enrolled again (env OMNIGLASS_OUTPOST_IDENTITY_DIR; default identity/<name> under OMNIGLASS_DATA_DIR)"
+
+// newOutpostRunCmd is the edge run mode: enroll (get its certificate), pull
 // the worklist, and heartbeat. Outbound-only: the outpost dials the server, never
 // the reverse. Flags fall back to the OMNIGLASS_* env so a systemd unit or
 // container can supply them without putting the token on the command line.
@@ -41,6 +61,8 @@ func newOutpostRunCmd(version string) *cobra.Command {
 		// sessionDials bounds the held sessions dialing at once (#1636).
 		sessionDials int
 		once         bool
+		// The folder of its key and certificate (#1250).
+		identityDir string
 		// The spool's folder and caps (#3413).
 		spool spoolFlags
 		// The simulator in process (--simulate) and its own settings, which
@@ -52,9 +74,11 @@ func newOutpostRunCmd(version string) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "run",
-		Short: "Run the edge outpost: claim, pull the worklist, and heartbeat over NATS",
-		Long: "Runs the edge outpost: claims its NATS credential with the enrollment token, pulls its worklist, " +
+		Short: "Run the edge outpost: enroll, pull the worklist, and heartbeat over NATS",
+		Long: "Runs the edge outpost: trades its enrollment token for a certificate the first time, pulls its worklist, " +
 			"collects, and heartbeats until interrupted. Outbound-only: the outpost dials the server, never the reverse.\n\n" +
+			"The token works once. The outpost keeps its certificate in --identity-dir, renews it by itself, and signs in " +
+			"with it from then on, so a later start needs no token.\n\n" +
 			"--simulate also runs the simulator in the same process, serving the simulated components placed on " +
 			"this outpost on its own loopback (each on its 127.x address), with this outpost's identity: one process, " +
 			"one enrollment, nothing to arrange between them. --impairments, --port-offset and --poll are the " +
@@ -79,9 +103,10 @@ func newOutpostRunCmd(version string) *cobra.Command {
 			if token == "" {
 				token = config.Get("OMNIGLASS_OUTPOST_TOKEN")
 			}
-			if serverURL == "" || name == "" || token == "" {
-				return fmt.Errorf("outpost: --server, --name, and --token are required (or set OMNIGLASS_SERVER / OMNIGLASS_OUTPOST_NAME / OMNIGLASS_OUTPOST_TOKEN)")
+			if serverURL == "" || name == "" {
+				return fmt.Errorf("outpost: --server and --name are required (or set OMNIGLASS_SERVER / OMNIGLASS_OUTPOST_NAME), and --token (or OMNIGLASS_OUTPOST_TOKEN) the first time")
 			}
+			identityDir = identityDirFrom(identityDir, name, config.Get)
 			if probeEvery <= 0 {
 				return fmt.Errorf("outpost: --probe-every %s: a probe runs on an interval of its own, so it must be positive", probeEvery)
 			}
@@ -102,7 +127,7 @@ func newOutpostRunCmd(version string) *cobra.Command {
 				return err
 			}
 			outpostCfg := outpost.Config{
-				ServerURL: serverURL, Name: name, Token: token, Version: version,
+				ServerURL: serverURL, Name: name, Token: token, Version: version, IdentityDir: identityDir,
 				SpoolDir: sp.dir, SpoolMaxBytes: sp.maxBytes, SpoolMaxAge: sp.maxAge,
 				HeartbeatEvery: heartbeat, ProbeEvery: probeEvery, LaneWorkers: lanes, WorklistEvery: worklistEvery,
 				SessionDials: dials, Once: once,
@@ -125,7 +150,7 @@ func newOutpostRunCmd(version string) *cobra.Command {
 				ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 				defer stop()
 				return simoutpost.RunWithOutpost(ctx, outpostCfg, simoutpost.Config{
-					ServerURL: serverURL, Name: name, Token: token,
+					ServerURL: serverURL, Name: name, Token: token, IdentityDir: identityDir,
 					PortOffset: portOffset, Poll: poll, Impairments: impairments,
 					Pushers: pushers, World: world, ClockOffset: clockOffset,
 					PeerAddr: config.Get(simoutpost.PeerAddrEnv), PeerToken: config.Get(simoutpost.PeerTokenEnv),
@@ -141,7 +166,8 @@ func newOutpostRunCmd(version string) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&serverURL, "server", "", "Omniglass server base URL (env OMNIGLASS_SERVER)")
 	cmd.Flags().StringVar(&name, "name", "", "this outpost's registered name (env OMNIGLASS_OUTPOST_NAME)")
-	cmd.Flags().StringVar(&token, "token", "", "enrollment token from POST /outposts/{name}:enroll (env OMNIGLASS_OUTPOST_TOKEN)")
+	cmd.Flags().StringVar(&token, "token", "", "enrollment token from POST /outposts/{name}:enroll, needed the first time and works once (env OMNIGLASS_OUTPOST_TOKEN)")
+	cmd.Flags().StringVar(&identityDir, "identity-dir", "", identityDirUsage)
 	cmd.Flags().DurationVar(&heartbeat, "heartbeat", outpost.DefaultHeartbeat, "heartbeat interval")
 	cmd.Flags().DurationVar(&probeEvery, "probe-every", outpost.DefaultProbeEvery, "how often each reachability probe runs, on the outpost's own timer, apart from the heartbeat. Keep it under the console's 150s staleness window, past which a probe-only endpoint reads stale between probes")
 	cmd.Flags().StringVar(&laneWorkers, "lane-workers", laneWorkersAuto, "how many endpoint lanes run at once, each sending one request to its endpoint at a time, an operator's ahead of the scheduled; auto sizes them from the CPU and memory the outpost may use (env OMNIGLASS_LANE_WORKERS)")

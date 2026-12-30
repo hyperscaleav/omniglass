@@ -8248,8 +8248,8 @@ func generatedCommands() []*cobra.Command {
 				var fTokenHash string
 				cmd := &cobra.Command{
 					Use:     "claim",
-					Short:   "Claim an outpost identity in exchange for its NATS credential",
-					Long:    "The outpost-facing exchange: an outpost presents the hash of its enrollment token's secret and receives the bus's address and the certificate authority to check it by. Neither side sends a secret. Public (the hash is the authentication); one that matches no outpost is a 401.",
+					Short:   "Tell an outpost where the bus is and which certificate authority to check it by",
+					Long:    "The outpost-facing exchange: an outpost presents the hash of its enrollment token's secret and receives the bus's address and the certificate authority to check it by. Neither side sends a secret, and the reply holds no credential: the outpost gets its certificate over the encrypted bus. A token whose certificate was already issued is still answered here, since the outpost it belongs to asks again when it restarts. Public (the hash is the authentication); one that matches no outpost is a 401.",
 					Example: "  omniglass outpost claim --name name --token-hash token_hash",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {

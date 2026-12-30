@@ -600,6 +600,15 @@ func (UnimplementedGateway) ClaimOutpost(context.Context, string, string) (*Outp
 func (UnimplementedGateway) AuthenticateOutpost(context.Context, string, string) (bool, error) {
 	return false, nil
 }
+func (UnimplementedGateway) UseEnrollmentToken(context.Context, string, string, string) error {
+	return nil
+}
+func (UnimplementedGateway) OutpostKeyHolds(context.Context, string, string) (bool, error) {
+	return false, nil
+}
+func (UnimplementedGateway) OutpostKeys(context.Context) (map[string]string, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) RecordHeartbeat(context.Context, string, string) error { return nil }
 func (UnimplementedGateway) RecordOrphanedBatches(context.Context, string, int64, time.Time) error {
 	return nil

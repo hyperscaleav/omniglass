@@ -17,7 +17,6 @@ import (
 
 	"github.com/nats-io/nats.go"
 
-	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/outpost"
 	"github.com/hyperscaleav/omniglass/sim"
@@ -37,6 +36,9 @@ type Config struct {
 	// simulator without the privilege to bind them can still serve (the
 	// outpost's endpoints must target the lifted ports); the rest stay put.
 	PortOffset int
+	// IdentityDir is the folder the outpost keeps its key and certificate in,
+	// which the simulator beside it signs in with too (#1250).
+	IdentityDir string
 	// Poll is how often the simulator re-pulls its component list; FlushEvery
 	// how often it publishes the hits it saw. Zero takes the defaults.
 	Poll       time.Duration
@@ -107,7 +109,7 @@ func Run(ctx context.Context, cfg Config) error {
 	var creds outpost.Credentials
 	var refused error
 	if err := retryUntil(ctx, time.Second, 30*time.Second, func() error {
-		c, err := outpost.Claim(ctx, cfg.ServerURL, cfg.Name, cfg.Token)
+		c, err := outpost.SignIn(ctx, outpost.SignInConfig{ServerURL: cfg.ServerURL, Name: cfg.Name, Token: cfg.Token, IdentityDir: cfg.IdentityDir})
 		if errors.Is(err, outpost.ErrClaimRejected) {
 			refused = err
 			return nil
@@ -125,18 +127,20 @@ func Run(ctx context.Context, cfg Config) error {
 		return refused
 	}
 	// Reconnect for as long as it runs: a server restart must not end it.
-	nc, err := nats.Connect(creds.NatsURL,
-		busca.Trust(creds.CACert),
-		nats.UserInfo(creds.Username, creds.Password),
+	nc, err := nats.Connect(creds.NatsURL, append(creds.Options(),
+		nats.IgnoreAuthErrorAbort(),
 		nats.CustomInboxPrefix(collection.InboxPrefix(cfg.Name)),
 		nats.Name("omniglass-sim-"+cfg.Name),
 		nats.MaxReconnects(-1),
 		nats.ReconnectWait(2*time.Second),
-	)
+	)...)
 	if err != nil {
 		return fmt.Errorf("sim: connect bus at %s: %w", creds.NatsURL, err)
 	}
 	defer nc.Close()
+	renewing, stopRenewing := context.WithCancel(ctx)
+	defer stopRenewing()
+	go outpost.KeepRenewed(renewing, creds.Identity, nc, log)
 
 	caps := detectCapabilities(cfg.PortOffset)
 	log.Info("simulator connected", "url", creds.NatsURL, "low_ports", caps.LowPorts,

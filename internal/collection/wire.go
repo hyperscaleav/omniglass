@@ -26,6 +26,10 @@ const (
 	// TelemetryWildcard is the server-side JetStream stream subject: every outpost's
 	// telemetry publish (single-token outpost wildcard), mirroring WorklistWildcard.
 	TelemetryWildcard = subjectPrefix + "telemetry.*"
+	// EnrollWildcard / RenewWildcard are the server-side subscriptions for an
+	// outpost's certificate (#1250): its first, and each renewal.
+	EnrollWildcard = subjectPrefix + "enroll.*"
+	RenewWildcard  = subjectPrefix + "renew.*"
 	// APITelemetrySubject is the trusted push lane: the API publishes a batch here
 	// after it has authorized the caller against the declared owner, so the consumer
 	// believes that owner. Only the server's own credential can publish here (an outpost
@@ -64,6 +68,40 @@ func CommandSubject(outpost string) string { return subjectPrefix + "command." +
 
 // CommandStatusSubject is where an outpost reports a command's execution outcome.
 func CommandStatusSubject(outpost string) string { return subjectPrefix + "commandstatus." + outpost }
+
+// EnrollSubject is where an outpost asks for its first certificate. A
+// connection signed in with an enrollment token may use this subject and no
+// other.
+func EnrollSubject(outpost string) string { return subjectPrefix + "enroll." + outpost }
+
+// RenewSubject is where an outpost signed in with its certificate asks for one
+// that lasts longer.
+func RenewSubject(outpost string) string { return subjectPrefix + "renew." + outpost }
+
+// EnrollInboxPrefix is where the answer to an enrollment arrives. It is not
+// the outpost's own inbox: a token that was already used can still ask, and
+// must not hear the replies meant for the outpost (its worklist has secrets).
+func EnrollInboxPrefix(outpost string) string { return "_ENROLL." + outpost }
+
+// CertificateRequest asks for an outpost's certificate.
+type CertificateRequest struct {
+	// Request is the PKCS #10 certificate request, in DER.
+	Request []byte `json:"request"`
+	// Secret is the enrollment token's secret, sent inside TLS alone. Its hash
+	// would not do: the claim sends that, maybe over plain HTTP. A renewal has
+	// none.
+	Secret string `json:"secret,omitempty"`
+}
+
+// CertificateReply answers a CertificateRequest with one of its fields.
+type CertificateReply struct {
+	// Certificate is the signed certificate, in PEM.
+	Certificate string `json:"certificate,omitempty"`
+	// Refused is why the server will never sign this request.
+	Refused string `json:"refused,omitempty"`
+	// Failed is why it could not this time; asking again may work.
+	Failed string `json:"failed,omitempty"`
+}
 
 // InboxPrefix is an outpost's private request-reply inbox namespace, so an outpost's
 // subscribe grant covers only its own reply inboxes, never another outpost's.

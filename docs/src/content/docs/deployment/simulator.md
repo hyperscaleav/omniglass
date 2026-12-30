@@ -17,7 +17,7 @@ placed on that outpost whose product it has a profile for, each on its own loopb
 ([simulation](/concepts/collection/simulation/), and the operator's walk-through in
 [simulate a fleet](/user-guide/platform/simulation/)). One process means one network namespace, so the
 simulated components sit on the loopback the outpost collects from by construction, and one identity:
-the simulator uses the outpost's own name and token, with no second enrollment.
+the simulator uses the outpost's own name and certificate, with no second enrollment.
 
 ```bash
 omniglass outpost run --name edge-hq --token "$OUTPOST_TOKEN" --simulate
@@ -29,10 +29,12 @@ restarts it (a container restart policy, as the [lab](/developer/contributing/la
 
 To keep the simulator a process of its own beside an outpost, `omniglass sim run` does the same with the
 outpost's identity. It must share the outpost's loopback: the same host, or the same container or pod
-network namespace. With Docker, run it in the outpost container's namespace:
+network namespace. It must also share the outpost's identity folder, since the token works once. With Docker, start the
+outpost with a volume for its data folder (`-v omniglass-outpost:/var/lib/omniglass`), then run the simulator in the
+outpost container's namespace with the same volume:
 
 ```bash
-docker run -d --name omniglass-sim --network container:omniglass-outpost \
+docker run -d --name omniglass-sim --network container:omniglass-outpost -v omniglass-outpost:/var/lib/omniglass \
   -e OMNIGLASS_SERVER -e OMNIGLASS_OUTPOST_NAME -e OMNIGLASS_OUTPOST_TOKEN \
   ghcr.io/hyperscaleav/omniglass sim run
 ```

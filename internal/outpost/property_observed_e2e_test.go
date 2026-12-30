@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -102,7 +103,7 @@ func TestAPropertySaysWhenItWasLastObserved(t *testing.T) {
 	defer apiSrv.Close()
 	run := func() {
 		t.Helper()
-		if _, err := outpost.Run(ctx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-o", Token: enrollment(t, token, srv), Once: true}); err != nil {
+		if _, err := outpost.Run(ctx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-o", Token: enrollment(t, token, srv), IdentityDir: identitytest.Dir(t, token), Once: true}); err != nil {
 			t.Fatalf("outpost run: %v", err)
 		}
 	}

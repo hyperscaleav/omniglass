@@ -21,11 +21,17 @@ import (
 type fakeStore struct {
 	validName    string
 	validHashHex string
+	validKeyHex  string
 }
 
 func (f fakeStore) AuthenticateOutpost(_ context.Context, name, hashHex string) (bool, error) {
 	return name == f.validName && hashHex == f.validHashHex, nil
 }
+func (f fakeStore) UseEnrollmentToken(context.Context, string, string, string) error { return nil }
+func (f fakeStore) OutpostKeyHolds(_ context.Context, name, keyHashHex string) (bool, error) {
+	return name == f.validName && keyHashHex == f.validKeyHex, nil
+}
+func (f fakeStore) OutpostKeys(context.Context) (map[string]string, error) { return nil, nil }
 func (f fakeStore) PendingOutpostCommands(context.Context, string) ([]storage.CommandDelivery, error) {
 	return nil, nil
 }
@@ -228,8 +234,10 @@ func TestAuthCheck(t *testing.T) {
 	if !a.Check(c) || c.registered == nil {
 		t.Fatalf("outpost right creds: want admit")
 	}
-	if got := c.registered.Permissions.Publish.Allow; got[1] != "og.v1.heartbeat.outpost-a" {
-		t.Fatalf("outpost perms not scoped to outpost-a: %v", got)
+	// The token opens the request for a certificate and nothing else (#1250).
+	if p := c.registered.Permissions; len(p.Publish.Allow) != 1 || p.Publish.Allow[0] != "og.v1.enroll.outpost-a" ||
+		len(p.Subscribe.Allow) != 1 || p.Subscribe.Allow[0] != "_ENROLL.outpost-a.>" {
+		t.Fatalf("a token's grant: %v and %v, want its enrollment alone", p.Publish.Allow, p.Subscribe.Allow)
 	}
 	// Outpost: wrong password -> reject, no registration.
 	c = &fakeClientAuth{opts: &server.ClientOpts{Username: "outpost-a", Password: "wrong"}}

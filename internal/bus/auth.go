@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/clock"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"time"
@@ -20,6 +21,11 @@ import (
 // the auth callback and handlers can be unit-tested with a fake.
 type Store interface {
 	AuthenticateOutpost(ctx context.Context, name, tokenHashHex string) (bool, error)
+	// An outpost's certificate (#1250): the token traded for it, whether a key
+	// is still the outpost's, and every key that is.
+	UseEnrollmentToken(ctx context.Context, name, tokenHashHex, keyHashHex string) error
+	OutpostKeyHolds(ctx context.Context, name, keyHashHex string) (bool, error)
+	OutpostKeys(ctx context.Context) (map[string]string, error)
 	OutpostWorklist(ctx context.Context, name string) (storage.Worklist, error)
 	// OutpostSimDevices lists the components a simulator beside the outpost serves.
 	OutpostSimDevices(ctx context.Context, name string, read, simRead scope.Set) ([]storage.SimDevice, error)
@@ -191,14 +197,16 @@ type Store interface {
 }
 
 // outpostAuth implements server.Authentication (the in-process
-// CustomClientAuthentication callback). It admits three kinds of client: the
+// CustomClientAuthentication callback). It admits four kinds of client: the
 // server's own internal client (token = the boot secret, full permissions), the
 // server's own collection engine (username = the server token, password = a
-// secret made at boot, the subjects of that name only), and an
-// outpost (username = outpost.name, password = enrollment token), which it validates
-// against the store and registers with outpost-scoped subject permissions.
+// secret made at boot, the subjects of that name only), an outpost by its
+// certificate, with outpost-scoped subject permissions, and an outpost that is
+// enrolling (username = outpost.name, password = the enrollment token's secret),
+// which may ask for its certificate and do nothing else (#1250).
 type outpostAuth struct {
 	store         Store
+	ca            *busca.CA
 	internalToken string
 	// serverSecret is the password of the server's own collection engine
 	// (#3513), which logs in under storage.ServerToken.
@@ -220,10 +228,12 @@ func (a *outpostAuth) Check(c server.ClientAuthentication) bool {
 		return false
 	}
 
-	// An outpost authenticates with username = outpost.name, password = enrollment token.
 	name, pass := opts.Username, opts.Password
-	if name == "" || pass == "" {
+	if name == "" {
 		return false
+	}
+	if pass == "" {
+		return a.checkCertificate(c, name)
 	}
 	// The server's own collection engine (#3513) is no outpost: it logs in
 	// under the server token with the secret the server made at boot, held in
@@ -240,6 +250,23 @@ func (a *outpostAuth) Check(c server.ClientAuthentication) bool {
 	defer cancel()
 	ok, err := a.store.AuthenticateOutpost(ctx, name, hex.EncodeToString(sum[:]))
 	if err != nil || !ok {
+		return false
+	}
+	c.RegisterUser(&server.User{Username: name, Permissions: enrollPermissions(name)})
+	return true
+}
+
+// checkCertificate admits an outpost by the certificate it showed. The
+// certificate says which outpost it is, and the store whether its key still is
+// that outpost's.
+func (a *outpostAuth) checkCertificate(c server.ClientAuthentication, name string) bool {
+	named, key, err := a.ca.VerifyOutpost(c.GetTLSConnectionState(), time.Now())
+	if err != nil || named != name || storage.IsServerToken(name) {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), authDeadline)
+	defer cancel()
+	if ok, err := a.store.OutpostKeyHolds(ctx, name, key); err != nil || !ok {
 		return false
 	}
 	c.RegisterUser(&server.User{Username: name, Permissions: outpostPermissions(name)})

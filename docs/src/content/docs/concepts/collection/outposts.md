@@ -168,10 +168,7 @@ version in yellow as a reminder to put both on the same version when you can. It
 warning alarm, **Outpost version differs**, which clears when the versions match, or gives way to
 **Outpost upgrade required** if the two fall out of step.
 
-The credential is a shared secret: the part of the enrollment token before the dot is the outpost's bus
-password. It is sent only inside the encrypted connection ([below](#an-encrypted-connection)).
-The decentralized nkey and JWT model is deferred
-([ADR-0036](/developer/architecture/decisions/adr-0036/)).
+An outpost signs in with a [certificate of its own](#a-certificate-for-each-outpost).
 
 ### Commands: a durable server queue, a stateless edge
 
@@ -279,7 +276,8 @@ and never writes them; a rotated secret moves the connection fingerprint and rec
 An outpost is created server-side first. Pressing **Enroll** mints a per-outpost enrollment token
 (`POST /outposts/{name}:enroll`), and the outpost claims its identity on first connect
 (`POST /outposts:claim`). It sends the hash of the token's secret, never the secret, and is told where the
-bus is and which certificate authority to check it by.
+bus is and which certificate authority to check it by. It then trades the token for its own certificate over the
+encrypted bus.
 
 ### An encrypted connection
 
@@ -298,9 +296,31 @@ no way to turn it off ([ADR-1250](/developer/architecture/decisions/adr-1250/)).
 An outpost started with a token that does not name the server's CA stops and says to enroll it again. That
 happens after an upgrade from a release without TLS, and after the CA is
 [replaced](/deployment/production/#replacing-the-bus-ca). One already running when the CA is replaced logs the
-same advice and keeps trying. Either way the old tokens no longer sign in.
+same advice and keeps trying. Either way the old tokens and certificates no longer sign in.
 
 An outpost also checks the certificate's dates, so its clock has to be right to within a day.
+
+### A certificate for each outpost
+
+The server checks the outpost too. Each outpost signs in with its own certificate, so a token someone copies
+later opens nothing.
+
+- **The token works once.** On its first start the outpost makes a private key, saves it, and trades its token for a
+  certificate. The key never leaves the outpost. After that the token is refused for any other key.
+- **The certificate is for one outpost.** The server writes the outpost's name on it, and it signs in as that
+  outpost only.
+- **It renews on its own.** A certificate lasts 90 days, and a running outpost replaces it in the last 30.
+- **It can be ended.** Enrolling the outpost again, deleting it, or replacing the CA ends its certificate. An outpost
+  still connected is cut off within about 15 seconds.
+
+The key and certificate live in the outpost's **identity folder**: `identity/<name>` under the data folder, or
+`--identity-dir`. Keep the folder private, and on a volume that outlives the container. An outpost that loses it
+cannot use its old token, so enroll it again and start it with the new one. An outpost that cannot write the folder
+stops before it uses its token.
+
+An outpost that has its folder starts without a token. Leaving the token in its settings is still useful: if the
+outpost is cut off until its certificate ends, it trades the same token again, for the same key, and is back on its
+own. Without the token, enroll it again.
 
 ## Placement
 

@@ -34,8 +34,8 @@ needs an upgrade show "outpost upgrade required" in place of their collection st
   fleet address) and mints its **enrollment token**. The form also takes an optional
   **label** and **location**. The token is a secret shown **once**, in a
   copy-to-clipboard field with a "shown once, cannot be retrieved again" warning. Copy it now
-  and start the outpost with it. The outpost uses it to sign in, and to check that it is talking to your
-  server. The server stores only a hash of its secret and never logs it.
+  and start the outpost with it. It works once: the outpost trades it for its own certificate, and checks that it is
+  talking to your server. The server stores only a hash of its secret and never logs it.
 - The detail is **read-edit-save**, like a component or location. With `outpost:update`, **Edit**
   changes the outpost's **label**, **description**, and **location** (a descriptive
   placement picked from the fleet's locations, not a scope); the **name is immutable** (it is
@@ -46,7 +46,8 @@ needs an upgrade show "outpost upgrade required" in place of their collection st
   component and location details use. The outpost list shows a Tags column and filters by any tag key.
 - With `outpost:delete`, **Delete** (the destructive action, left of the footer) **decommissions** the outpost after a confirm: its endpoints, derived tasks, tags, and enrollment are removed. The telemetry it collected from a component's own endpoint stays. If its platform component reported about others, the confirm says how many lose that history, and the delete is refused unless you can edit each of them.
 - **Enroll** (or **Re-enroll**, if it is already enrolled) is a secondary action in the detail's
-  kebab: it re-mints the token, invalidating the previous one.
+  kebab: it makes a new token and ends the outpost's earlier token and certificate. Start the outpost with the
+  new one. Do this when an outpost lost its [identity folder](/concepts/collection/outposts/#a-certificate-for-each-outpost).
 - The detail also shows whether the outpost is enrolled, when it last sent a heartbeat and its version.
 
 ### What an outpost collects
@@ -94,8 +95,8 @@ console path above and this CLI path do the same things, in this order:
 omniglass outpost create --name edge-1
 omniglass outpost enroll edge-1
 
-# 2. Run the outpost with that token, in its own terminal or service. It claims its
-#    credential, pulls its worklist and starts probing.
+# 2. Run the outpost with that token, in its own terminal or service. It trades it
+#    for its own certificate, pulls its worklist and starts probing.
 omniglass outpost run --server http://localhost:8080 --name edge-1 --token <token>
 
 # 3. Assign the endpoint to the outpost. The endpoint's id and name are in the reachability read.

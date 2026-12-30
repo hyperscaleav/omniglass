@@ -40,7 +40,7 @@ A **user** is who a role is granted to, identified by an opaque uuid, never an e
 | kind | is | signs in with |
 | --- | --- | --- |
 | `person` | someone who signs in | a password and a session cookie, or single sign-on |
-| `machine` | a script, an integration, or an outpost | a bearer token; an outpost its enrollment |
+| `machine` | a script, an integration, or an outpost | a bearer token; an outpost its certificate |
 
 Each kind has a one-to-one detail table holding its own identifier, each unique, since each is the
 only handle its user has and each is copied into the audit trail:
@@ -51,7 +51,7 @@ minted for it, with at most that person's authority.
 
 ### Credentials
 
-A user holds any number of `credential` rows. `credential.kind` is `password`, `bearer` or `oidc`,
+A user holds any number of `credential` rows. `credential.kind` is `password`, `bearer`, `oidc` or `certificate`,
 and `purpose` tells a `session` from a `token`:
 
 | credential | kind | lifetime |
@@ -60,6 +60,7 @@ and `purpose` tells a `session` from a `token`:
 | API or CLI token | `bearer`, purpose `token` | 90 days by default, at most 365 |
 | password | `password`, one per person | argon2id, until changed |
 | identity provider link | `oidc` | until unlinked |
+| outpost's key | `certificate`, one per outpost | until it is enrolled again or deleted |
 
 - **A bearer token** is `ogp_<locator>_<secret>`: a prefix for secret scanners, a non-secret
   locator, and a 192-bit random secret. The server stores only its `sha256` and returns the token
@@ -165,8 +166,9 @@ What an outpost's batch may write is then held at the gateway: every row lands o
 task collects for, under the [writer class](/developer/architecture/storage/#every-key-has-one-writer) its keys
 admit.
 
-The enrollment token has two parts. The part before the dot is the outpost's bus password, sent only over the
-encrypted bus. The part after it is the fingerprint of the certificate authority the outpost checks the
+The enrollment token has two parts. The part before the dot is a secret the outpost trades, once, for a
+[certificate of its own](/concepts/collection/outposts/#a-certificate-for-each-outpost). The server stores only a hash
+of that certificate's key, and checks it at every sign-in. The part after the dot is the fingerprint of the certificate authority the outpost checks the
 server by ([an encrypted connection](/concepts/collection/outposts/#an-encrypted-connection)).
 
 ## Roles
@@ -949,7 +951,6 @@ Grants are read on every request, so a change applies at the next call.
 ## Limits today
 
 - **No custom roles.** Roles are the six built-in ones and are read-only; an admin cannot create or edit a role. Tracked in [#527](https://github.com/hyperscaleav/omniglass/issues/527).
-- **Outpost bus credential.** The enrollment token doubles as the outpost's bus password, so a leaked enrollment token can be replayed and re-enrolling does not cut the old credential off. Tracked in [#2616](https://github.com/hyperscaleav/omniglass/issues/2616).
 - **Single sign-on provisioning and protocols.** A first sign-in does not provision the person, password sign-in cannot be reserved for owners, and OpenID Connect is the only protocol (no SAML). Tracked in [#2364](https://github.com/hyperscaleav/omniglass/issues/2364) and [#2365](https://github.com/hyperscaleav/omniglass/issues/2365).
 - **Cross-tier modify actions and group scope.** A location grant does not rename, move or delete the systems and components placed in it, a system grant reaches none of the components in its slots (so it breaks no simulation either), and there is no `group` scope. Tracked in [#10](https://github.com/hyperscaleav/omniglass/issues/10).
 - **No permission cache.** Authorization reads the role index and grants from the database on every request. Tracked in [#527](https://github.com/hyperscaleav/omniglass/issues/527).

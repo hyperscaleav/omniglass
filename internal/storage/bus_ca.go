@@ -77,7 +77,7 @@ func (p *PG) sealBusCAKey(ctx context.Context, ca *busca.CA) ([]byte, error) {
 	return json.Marshal(env)
 }
 
-// ResetBusCA replaces the bus CA with a new one and ends every outpost's token:
+// ResetBusCA replaces the bus CA with a new one and ends every outpost's token and certificate:
 // whoever held the old CA's key could have read them.
 func (p *PG) ResetBusCA(ctx context.Context) (*busca.CA, error) {
 	ca, err := busca.New(time.Now())
@@ -85,7 +85,7 @@ func (p *PG) ResetBusCA(ctx context.Context) (*busca.CA, error) {
 		return nil, err
 	}
 	if err := p.setBusCA(ctx, ca, "reset", func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `delete from credential where kind = 'bearer' and user_id in (select user_id from outpost)`)
+		_, err := tx.Exec(ctx, `delete from credential where kind in ('bearer', 'certificate') and user_id in (select user_id from outpost)`)
 		return err
 	}); err != nil {
 		return nil, err
