@@ -23,15 +23,6 @@ func observedAsOf(ctx context.Context, q querier, ct *CommandType, ownerKind, ar
 	if ct.TargetPropertyType == "" {
 		return noLaterThan(observed, now), nil
 	}
-	_, _, gate, err := commandGate(ctx, q, id)
-	if err != nil {
-		return nil, err
-	}
-	// Only a settle delay makes a command wait on a table read; for any other
-	// value the server records no arrival, so the row's time stands.
-	if gate.After == nil && !observed.TS.After(issued) {
-		return observed, nil
-	}
 	changed, err := landedSince(ctx, q, ct, ownerKind, arc, id, observed)
 	if err != nil {
 		return nil, err
@@ -39,14 +30,13 @@ func observedAsOf(ctx context.Context, q querier, ct *CommandType, ownerKind, ar
 	if changed {
 		return noLaterThan(observed, now), nil
 	}
-	if gate.After != nil {
-		at, arrived, err := tableReadAt(ctx, q, ownerKind, arc, observed.Instance, ct.TargetPropertyType, observed.Source)
-		if err != nil {
-			return nil, err
-		}
-		if at != nil && (!arrived.Before(issued) || observed.TS.After(issued)) {
-			return atTime(observed, *at), nil
-		}
+	// A value not read from a table has no read here.
+	at, arrived, err := tableReadAt(ctx, q, ownerKind, arc, observed.Instance, ct.TargetPropertyType, observed.Source)
+	if err != nil {
+		return nil, err
+	}
+	if at != nil && (!arrived.Before(issued) || observed.TS.After(issued)) {
+		return atTime(observed, *at), nil
 	}
 	// Written before the command, so read before it, whatever its clock says.
 	return noLaterThan(observed, issued), nil

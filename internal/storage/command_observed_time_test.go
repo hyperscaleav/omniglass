@@ -448,3 +448,21 @@ func TestTheTimeComesFromTheEndpointThatSaidTheValue(t *testing.T) {
 	status, at := observedAt(t, r.gw, r.dsn, id)
 	wantObserved(t, status, "failed", at, before)
 }
+
+// A command type with no settle delay waits out its window instead of a table
+// read, and an unchanged table value it ends on was still read again since.
+func TestAnUnchangedTableValueWithNoSettleDelayShowsTheTimeOfTheLaterRead(t *testing.T) {
+	t.Parallel()
+	r := newGateRig(t)
+	before := longAgo()
+	r.confirm(t, "2", before)
+	r.observe(t, "2", "on", before)
+	r.exec(t, `update command_type set settle_after_seconds = null where name = 'set-outlet'`)
+	id, issued := r.issue(t, "set-outlet", `{"outlet": 2, "state": "on"}`, 100*time.Second)
+	r.exec(t, `update command set dispatched_at = executed_at where id = $1`, id)
+	at2 := issued.Add(30 * time.Second)
+	read(t, r, "2", at2)
+
+	status, at := observedAt(t, r.gw, r.dsn, id)
+	wantObserved(t, status, "settled", at, at2.Add(-time.Second))
+}
