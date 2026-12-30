@@ -251,10 +251,10 @@ sits.
   ones marked. **Every instance** evaluates each one on its own; naming one stores the criteria wrapped
   in it, `instance == "3" && (value == "off")`, the shape the outlet migration wrote for the rules
   that named `outlet-3-state`, and such a rule opens back into the instance and the comparison inside.
-  The clear criteria follow the instance when both sides were about the same one and the clear is a
-  comparison the boxes hold, or is wrapped in the outlet's brackets as above. A clear that names
-  `instance` some other way, such as `instance == "3" && value < 60.0`, stays as written when you
-  change **Instance**, so edit its expression too. When the two sides differ (the rule fires on
+  The clear criteria follow the instance when both sides were about the same outlet, or both about
+  every outlet, unless the clear names `instance` outside the outlet's brackets. One that does, such
+  as `instance == "3" && value < 60.0`, stays as written when you change **Instance**, so edit its
+  expression too. When the two sides differ (the rule fires on
   outlet 3 and its clear names outlet 4, or names no outlet), the form says which one each side is
   about, keeps the clear as its whole stored expression, and changing **Instance** changes only the
   fire criteria. A clear that names no outlet stays that way when you change its number in the
