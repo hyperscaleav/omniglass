@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  changedBody, createBody, draftFromRule, instancesApart, lowerShort, toBuilder, toExpression, updateBody, validateDraft,
+  changedBody, createBody, draftFromRule, instancesApart, lowerShort, previewBody, toBuilder, toExpression, updateBody, validateDraft,
   type EventRule, type RuleCriteriaInput, type RuleDraft, type RuleLane,
 } from "./event_rules";
 
@@ -130,5 +130,61 @@ describe("the form says which instance each side is about when they differ (#444
     ["no instance", "value > 90.0", "value < 60.0", null],
   ])("%s", (_, fire, clear, want) => {
     expect(apart(fire, clear)).toEqual(want);
+  });
+});
+
+// A comparison spelled another way that means the same still opens in the
+// boxes, and an untouched side keeps its own spelling.
+describe("a harmless spelling opens in the builder and is kept", () => {
+  it.each([
+    ["no point", "value > 40", "40"],
+    ["a point", "value > 40.0", "40"],
+    ["a trailing zero", "value > 40.50", "40.5"],
+    ["an exponent", "value > 1e3", "1000"],
+    ["a small exponent", "value > 1e-7", "0.0000001"],
+    ["no spaces", "value>40", "40"],
+    ["more spaces", "  value  >  40 ", "40"],
+    ["outer brackets", "(value > 40)", "40"],
+    ["two outer brackets", "((value>40.0))", "40"],
+  ])("%s", (_, text, box) => {
+    for (const [fire, clear] of [[text, "value < 35"], [on("3", text), on("3", "value < 35")]]) {
+      const r = rule("metric", fire, clear);
+      const d = draftFromRule(r);
+      expect([d.fireExpr, d.fireValue, d.clearExpr, d.clearValue]).toEqual([null, box, null, "35"]);
+      expect(updateBody({ ...d, label: "New" }, r)).toEqual({ label: "New" });
+      // A save sends both sides: the untouched one as it was stored.
+      const saved = changedBody({ ...d, clearValue: "30" }, d, undefined, "save");
+      expect(stored(saved.fire_criteria, "metric")).toBe(fire);
+      expect(stored(saved.clear_criteria, "metric")).toBe(clear.replace("35", "30.0"));
+      // So does a preview of it, and so does one with no saved rule.
+      expect(stored(previewBody(d).fire_criteria, "metric")).toBe(fire);
+      // Someone else raised it since: the preview of this form still sends the stored text.
+      expect(stored(previewBody(d, undefined, rule("metric", fire.replace(text, "value > 70.0"), clear), d).fire_criteria!, "metric")).toBe(fire);
+      // Typing the same number again is no change; another one is written the builder's way.
+      expect(updateBody({ ...d, fireValue: `${box}${box.includes(".") ? "0" : ".0"}` }, r)).toEqual({});
+      expect(stored(updateBody({ ...d, fireValue: "50" }, r).fire_criteria, "metric")).toBe(fire.startsWith("instance") ? on("3", "value > 50.0") : "value > 50.0");
+      // Looking at it as an expression shows the stored text.
+      const as = toExpression(d, "fire");
+      expect(updateBody(as, r)).toEqual({});
+      expect(updateBody(toBuilder(as, "fire"), r)).toEqual({});
+    }
+  });
+});
+
+describe("a spelling that could mean something else stays an expression", () => {
+  it.each<[string, RuleLane, string]>([
+    ["a number against text", "property", "value == 5"],
+    ["text against a number", "metric", 'value == "5"'],
+    ["a leading zero", "metric", "value > 007"],
+    ["a number too large to hold", "metric", "value > 9007199254740993"],
+    ["empty text", "property", 'value == ""'],
+    ["text with an end space", "property", '(value == "off ")'],
+    ["logic", "metric", "(value > 40) || (value < 2)"],
+    ["two comparisons", "metric", "value > 40 && value < 50"],
+    ["an instance without its brackets", "metric", 'instance == "3" && value > 90'],
+    ["the sides the other way round", "metric", "40 < value"],
+    ["a sum", "metric", "value > 40 + 2"],
+  ])("%s", (_, lane, text) => {
+    expect(draftFromRule(rule(lane, text)).fireExpr).toBe(text);
   });
 });

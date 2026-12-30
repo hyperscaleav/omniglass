@@ -189,10 +189,11 @@ sits.
   never match), and a metric value must be a plain decimal (`40`, `-2.5`). Beneath it the form shows
   the **expression the comparison is stored as** (`value == "down"`, `value > 40.0`), so the builder
   teaches the language.
-  The builder holds a criterion only when it would save it back exactly as it is stored. Any other
-  one opens as its expression, so saving never rewrites a part you did not change. That covers empty
-  text (`value == ""`), text with a space at an end, and a number spelled another way (`value > 40`,
-  where the builder writes `value > 40.0`).
+  A comparison spelled another way opens in the builder too, such as `value > 40` for
+  `value > 40.0`, spaces around the sign, or brackets around all of it. It is saved as you wrote it
+  until you change the number or the sign. A criterion the builder cannot say without changing its
+  meaning opens as its expression, such as empty text (`value == ""`), text with a space at an end,
+  or two comparisons joined.
 - **Write as an expression**: switches the criteria to an expression, starting from the one the
   comparison lowers to. Write any true-or-false expression over the sample: `value`, `key`,
   `instance`, and the `component` with its `name` and `type`, with comparisons, `&&`, `||`, `!` and a

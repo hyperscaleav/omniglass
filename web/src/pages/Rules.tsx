@@ -78,16 +78,15 @@ import {
   deleteEventRule,
   draftFromRule,
   instancesApart,
+  writtenAs,
   emptyDraft,
   fireWords,
   judgedWords,
   eventRulesQuery,
   ruleStateQuery,
   listEventRules,
-  lowerShort,
   opLabel,
   previewBody,
-  readValue,
   changedBody, ruleUnits,
   toBuilder,
   toExpression,
@@ -1030,15 +1029,12 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   // What a preview asks, and the rule it asks about: a memo, so a read that
   // changes neither keeps the answer.
   const previewAsked = createMemo(() => `${p.rule?.version}:${JSON.stringify(previewBody({ ...d, previewAt: null }, dataType(), p.rule))}`);
-  const lowered = (side: "fire" | "clear") =>
-    side === "fire"
-      ? lowerShort(d.fireOp, readValue(d.fireValue, d.lane).value, d.lane, dataType())
-      : lowerShort(d.clearOp, readValue(d.clearValue, d.lane).value, d.lane, dataType());
+  const lowered = (side: "fire" | "clear") => writtenAs(d, side, dataType());
   const setMode = (side: "fire" | "clear", expression: boolean) => {
     setExprOk((s) => { s[side] = undefined; });
     const next = expression ? toExpression(d, side, dataType()) : toBuilder(d, side);
     setD((s) => { Object.assign(s, { fireExpr: next.fireExpr, fireOp: next.fireOp, fireValue: next.fireValue, fireKept: next.fireKept,
-      clearExpr: next.clearExpr, clearWhole: next.clearWhole, clearOp: next.clearOp, clearValue: next.clearValue, clearKept: next.clearKept }); });
+      clearExpr: next.clearExpr, clearWhole: next.clearWhole, fireStored: next.fireStored, clearStored: next.clearStored, clearOp: next.clearOp, clearValue: next.clearValue, clearKept: next.clearKept }); });
   };
   const apart = createMemo(() => instancesApart(d, instanceWords().one));
   const About = (q: { side: "fire" | "clear" }) => (
