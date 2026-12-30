@@ -32,7 +32,7 @@ func secretFleet(t testing.TB, db *querycost.DB, items int) *storage.PG {
 		t.Fatal(err)
 	}
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{Name: "comm", SecretType: "snmp-community", OwnerKind: "location", OwnerName: strptr("hq"),
-		Fields: map[string]string{"community": "public"}}, all, true); err != nil {
+		Fields: map[string]string{"community": "public"}}, all, scope.Set{All: true}); err != nil {
 		t.Fatal(err)
 	}
 	db.Exec(t, `insert into location (name, location_type, parent_id) select 'cost-' || n, l.location_type, l.id from location l, generate_series(1, $1::int) n where l.name = 'hq'`, items)

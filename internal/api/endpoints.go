@@ -295,9 +295,9 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 				// admin tier, so it can only bind a secret the caller may itself
 				// bind (never another tenant's, never an admin-sensitive one without
 				// the tier, #2047).
-				SecretRead: use.Read,
-				SecretBind: use.Bind,
-				CanAdmin:   use.CanAdmin,
+				SecretRead:  use.Read,
+				SecretBind:  use.Bind,
+				SecretAdmin: use.Admin,
 				// component:read picks the refusal for a component outside the
 				// create scope: one the caller cannot read answers as a missing one
 				// does (#3022).
@@ -355,9 +355,9 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 			// An edit re-resolves every attached secret under the caller's own
 			// secret scopes and admin tier, as an attach does, so an edit cannot
 			// move a secret-bound endpoint's address without secret:bind.
-			SecretRead: use.Read,
-			SecretBind: use.Bind,
-			CanAdmin:   use.CanAdmin,
+			SecretRead:  use.Read,
+			SecretBind:  use.Bind,
+			SecretAdmin: use.Admin,
 
 			SimulationUpdate: a.scopeFor(ctx, "simulation", "update"),
 

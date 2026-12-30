@@ -3,8 +3,12 @@ package api_test
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
 // The create that covers its own slots (#4147, ADR-4147). Someone who may
@@ -315,6 +319,19 @@ func TestASecretAndAnOutpostKeepTheirOwnChecks(t *testing.T) {
 	if a != b {
 		t.Errorf("a secret the caller may not see answers %q and a missing one %q", a, b)
 	}
+	// An admin-only secret is seen where the caller's admin role applies (#4501).
+	sealed := true
+	if _, err := f.gw.CreateSecret(f.ctx, "", storage.SecretSpec{Name: "hq-comm", SecretType: "snmp-community", OwnerKind: "location", OwnerName: ptr("hq"),
+		AdminSensitive: &sealed, Fields: map[string]string{"community": "public"}}, scope.Set{All: true}, scope.Set{All: true}); err != nil {
+		t.Fatal(err)
+	}
+	user := append(places, everywhere("sr-endpoint"), everywhere("sr-bind"), everywhere("viewer"))
+	elsewhere := f.who(append(slices.Clone(user), f.at("admin", "annex"))...)
+	a = strings.ReplaceAll(f.everyWay(elsewhere, attach("edge-1", "hq-comm"), http.StatusUnprocessableEntity), "hq-comm", "NAME")
+	if a != b {
+		t.Errorf("an admin-only secret outside the caller's admin role answers %q and a missing one %q", a, b)
+	}
+	(&apiClient{t: t, ctx: f.ctx, base: f.base}).do(f.who(append(slices.Clone(user), f.at("admin", "hq"))...), http.MethodPost, "/systems", attach("edge-1", "hq-comm"), http.StatusCreated)
 	// An outpost that is not there refuses the whole create.
 	f.everyWay(f.who(append(places, everywhere("sr-endpoint"), everywhere("sr-bind"))...), attach("no-such", "std-comm"), http.StatusUnprocessableEntity)
 	if got := f.everyWay(f.who(places...), attach("edge-1", "std-comm"), http.StatusForbidden); !strings.Contains(got, "endpoint:create") {

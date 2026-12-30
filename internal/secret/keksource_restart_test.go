@@ -64,14 +64,14 @@ func TestSecretFromEnvKeySurvivesARestart(t *testing.T) {
 	created, err := before.CreateSecret(ctx, "", storage.SecretSpec{
 		Name: "snmp", SecretType: "snmp-community", OwnerKind: "platform",
 		Fields: map[string]string{"community": "s3cr3t-ro"},
-	}, all, true)
+	}, all, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("create secret: %v", err)
 	}
 	before.Close()
 
 	after := openWithEnvKey(t, dsn, getenv)
-	got, err := after.RevealSecret(ctx, "", created.ID, all, all, true)
+	got, err := after.RevealSecret(ctx, "", created.ID, all, all, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("reveal after restart: %v", err)
 	}

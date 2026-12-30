@@ -94,7 +94,7 @@ func TestDriverFixReachesTheNextPoll(t *testing.T) {
 	comp, drv, outpostName := "panel-f", "panel-fix", "edge-f"
 	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
 		Driver: &drv, Component: &comp, Outpost: &outpostName, Choice: storage.AnyOutpost,
-		Inputs: map[string]string{"host": host, "port": port}, SecretRead: all, SecretBind: all, CanAdmin: true,
+		Inputs: map[string]string{"host": host, "port": port}, SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true},
 	}, all)
 	if err != nil {
 		t.Fatal(err)
@@ -214,7 +214,7 @@ func TestOutpostHonorsThePollSchedule(t *testing.T) {
 	comp, drv, outpostName := "panel-s2", "panel-sched", "edge-s2"
 	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
 		Driver: &drv, Component: &comp, Outpost: &outpostName, Choice: storage.AnyOutpost,
-		Inputs: map[string]string{"host": host, "port": port}, SecretRead: all, SecretBind: all, CanAdmin: true,
+		Inputs: map[string]string{"host": host, "port": port}, SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true},
 	}, all); err != nil {
 		t.Fatal(err)
 	}

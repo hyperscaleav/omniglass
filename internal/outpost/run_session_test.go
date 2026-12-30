@@ -90,7 +90,7 @@ func TestOutpostHoldsASessionThroughADeviceOutage(t *testing.T) {
 	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
 		Driver: &drv, Component: &comp, Outpost: &outpostName, Choice: storage.AnyOutpost,
 		Inputs:     map[string]string{"host": panelIP, "port": fmt.Sprint(nvpPort)},
-		SecretRead: all, SecretBind: all, CanAdmin: true,
+		SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true},
 	}, all)
 	if err != nil {
 		t.Fatalf("attach newtron-panel-nvp: %v", err)
@@ -264,7 +264,7 @@ func TestOutpostLandsPushedSamplesThroughARecover(t *testing.T) {
 	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
 		Driver: &drv, Component: &comp, Outpost: &outpostName, Choice: storage.AnyOutpost,
 		Inputs:     map[string]string{"host": panelIP, "port": fmt.Sprint(nvpPort)},
-		SecretRead: all, SecretBind: all, CanAdmin: true,
+		SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true},
 	}, all)
 	if err != nil {
 		t.Fatalf("attach newtron-panel-nvp: %v", err)
@@ -547,7 +547,7 @@ func TestOutpostRestartHoldsFiftySessionsAndIsolatesAPanic(t *testing.T) {
 		ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
 			Driver: &drv, Component: &comp, Outpost: &outpostName, Choice: storage.AnyOutpost,
 			Inputs:     map[string]string{"host": ip, "port": fmt.Sprint(port)},
-			SecretRead: all, SecretBind: all, CanAdmin: true,
+			SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true},
 		}, all)
 		if err != nil {
 			t.Fatalf("attach newtron-panel-nvp to %s: %v", comp, err)

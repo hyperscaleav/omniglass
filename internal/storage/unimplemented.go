@@ -812,25 +812,25 @@ func (UnimplementedGateway) ListSecretTypes(context.Context) ([]SecretType, erro
 func (UnimplementedGateway) GetSecretType(context.Context, string) (*SecretType, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) ListSecrets(context.Context, scope.Set, bool) ([]Secret, error) {
+func (UnimplementedGateway) ListSecrets(context.Context, scope.Set, scope.Set) ([]Secret, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) CreateSecret(context.Context, string, SecretSpec, scope.Set, bool) (*Secret, error) {
+func (UnimplementedGateway) CreateSecret(context.Context, string, SecretSpec, scope.Set, scope.Set) (*Secret, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) UpdateSecret(context.Context, string, string, SecretPatch, scope.Set, scope.Set, bool, bool) (*Secret, error) {
+func (UnimplementedGateway) UpdateSecret(context.Context, string, string, SecretPatch, scope.Set, scope.Set, scope.Set, bool) (*Secret, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) DeleteSecret(context.Context, string, string, scope.Set, scope.Set, bool, bool) error {
+func (UnimplementedGateway) DeleteSecret(context.Context, string, string, scope.Set, scope.Set, scope.Set, bool) error {
 	return nil
 }
-func (UnimplementedGateway) RevealSecret(context.Context, string, string, scope.Set, scope.Set, bool) (map[string]string, error) {
+func (UnimplementedGateway) RevealSecret(context.Context, string, string, scope.Set, scope.Set, scope.Set) (map[string]string, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) CopySecret(context.Context, string, string, scope.Set, scope.Set, bool) (map[string]string, error) {
+func (UnimplementedGateway) CopySecret(context.Context, string, string, scope.Set, scope.Set, scope.Set) (map[string]string, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) ResolveSecrets(context.Context, string, scope.Set, bool) ([]ResolvedSecret, error) {
+func (UnimplementedGateway) ResolveSecrets(context.Context, string, scope.Set, scope.Set) ([]ResolvedSecret, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) ListVariables(context.Context, scope.Set) ([]Variable, error) {

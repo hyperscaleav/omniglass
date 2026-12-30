@@ -101,14 +101,19 @@ endpoint's input, a notification target, the mail relay) takes `secret:bind` on 
 Placement scope gives locality: a field tech scoped to Singapore works the secrets set on Singapore
 and the locations below it, not one owned at `platform`, and not one set on a device there without a
 grant on that device. The per-secret `admin_sensitive` flag gives same-scope
-sensitivity: when set, every action on that secret lifts to the `:admin` tier.
+sensitivity: when set, every action on that secret lifts to the `:admin` tier, held where the secret
+is owned ([ADR-4501](/developer/architecture/decisions/adr-4501/)): the grant whose role gives the tier
+must reach the owner, and a `platform` secret needs one over everything.
 
 - `secret` is a sensitive resource off the bare read floor: a viewer reads none, an operator holds a
   scoped `secret:read,reveal,bind,create,update`, and `admin` holds `secret:>`, which reaches the
   `:admin` tier.
-- The `/secrets` directory is scope-filtered and hides admin-sensitive rows from a caller without the
-  admin tier; revealing, updating or deleting one without it is the non-disclosing 404.
-- Creating an admin-sensitive secret needs `secret:create:admin`. Delete stays with admin and owner.
+- The `/secrets` directory is scope-filtered and hides admin-sensitive rows where the caller does not
+  hold the admin tier; revealing, updating or deleting one there is the non-disclosing 404. A
+  component's effective secrets leave them out too, so a one-location admin does not see an
+  admin-sensitive secret that comes from the platform or from a location above theirs.
+- Creating an admin-sensitive secret needs `secret:create:admin` over its owner. Delete stays with admin
+  and owner.
 
 **A platform secret may come from the environment**
 ([ADR-2223.2](/developer/architecture/decisions/adr-2223-2/)).

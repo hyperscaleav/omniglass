@@ -66,7 +66,7 @@ func TestOmnibotFactsSayReplayOrLive(t *testing.T) {
 
 	if _, err := p.gw.CreateSecret(p.ctx, "", storage.SecretSpec{
 		Name: "models-key", SecretType: "api-key", OwnerKind: "platform", Fields: map[string]string{"key": liveKey},
-	}, scope.Set{All: true}, true); err != nil {
+	}, scope.Set{All: true}, scope.Set{All: true}); err != nil {
 		t.Fatal(err)
 	}
 	p.c.do(p.owner, http.MethodPatch, "/settings/assistant", map[string]any{

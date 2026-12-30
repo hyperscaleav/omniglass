@@ -36,12 +36,12 @@ func newServerDriverRig(t *testing.T) *serverDriverRig {
 	}
 	r.drv = d
 	if _, err := r.gw.CreateSecret(ctx, "", storage.SecretSpec{Name: "lab-community", SecretType: "snmp-community", OwnerKind: "platform",
-		Fields: map[string]string{"community": "public"}}, all, true); err != nil {
+		Fields: map[string]string{"community": "public"}}, all, scope.Set{All: true}); err != nil {
 		t.Fatal(err)
 	}
 	drv, comp := "snmp-scalar", "comp-a1"
 	r.snmp, err = r.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp,
-		Inputs: map[string]string{"host": "10.20.4.40", "community": "lab-community"}, SecretRead: all, SecretBind: all, CanAdmin: true}, all)
+		Inputs: map[string]string{"host": "10.20.4.40", "community": "lab-community"}, SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true}}, all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestAPinBeatsTheDriversDeclaration(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := scope.Set{All: true}
-	if _, err := r.gw.UpdateEndpoint(context.Background(), "", r.snmp.ID, storage.EndpointPatch{Outpost: strptr("edge-b"), Choice: storage.AnyOutpost, SecretRead: all, SecretBind: all, CanAdmin: true}, all, all); err != nil {
+	if _, err := r.gw.UpdateEndpoint(context.Background(), "", r.snmp.ID, storage.EndpointPatch{Outpost: strptr("edge-b"), Choice: storage.AnyOutpost, SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true}}, all, all); err != nil {
 		t.Fatal(err)
 	}
 	if p := r.placement(t); p.SourceKind != storage.PlacementPin || p.Outpost == nil || *p.Outpost != "edge-b" {
@@ -190,7 +190,7 @@ func TestADriverDeclarationWorksWithNothingBound(t *testing.T) {
 	r.bind(t, "platform", "", strptr("edge-b"))
 	drv, comp := "snmp-scalar", "comp-b1"
 	later, err := r.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp,
-		Inputs: map[string]string{"host": "10.20.4.41", "community": "lab-community"}, SecretRead: all, SecretBind: all, CanAdmin: true}, all)
+		Inputs: map[string]string{"host": "10.20.4.41", "community": "lab-community"}, SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true}}, all)
 	if err != nil {
 		t.Fatal(err)
 	}

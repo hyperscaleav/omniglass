@@ -49,7 +49,7 @@ func TestTwoPlacementWritesCannotBothPassTheSecretGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{Name: "lab-community", SecretType: "snmp-community", OwnerKind: "platform",
-		Fields: map[string]string{"community": "public"}}, all, true); err != nil {
+		Fields: map[string]string{"community": "public"}}, all, scope.Set{All: true}); err != nil {
 		t.Fatal(err)
 	}
 	drv, comp := "snmp-scalar", "amp-c"
@@ -57,7 +57,7 @@ func TestTwoPlacementWritesCannotBothPassTheSecretGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp,
-		Inputs: map[string]string{"host": "10.20.4.40", "community": "lab-community"}, SecretRead: all, SecretBind: all, CanAdmin: true}, all)
+		Inputs: map[string]string{"host": "10.20.4.40", "community": "lab-community"}, SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true}}, all)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -85,7 +85,7 @@ func simAttachable(ctx context.Context, a *authenticator, gw storage.Gateway) fu
 		if !needs {
 			return true
 		}
-		secrets, err := gw.ListSecrets(ctx, a.scopeFor(ctx, "secret", "read"), a.canSecretAdmin(ctx, "read"))
+		secrets, err := gw.ListSecrets(ctx, a.scopeFor(ctx, "secret", "read"), a.secretAdmin(ctx, "read"))
 		if err != nil {
 			return false
 		}
@@ -316,7 +316,7 @@ func registerSimSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 					SystemCreate: a.scopeFor(ctx, "system", "create"), LocationRead: a.scopeFor(ctx, "location", "read"),
 					ComponentCreate: a.scopeFor(ctx, "component", "create"), SystemRead: a.scopeFor(ctx, "system", "read"),
 					SystemUpdate: a.scopeFor(ctx, "system", "update"), EndpointCreate: a.scopeFor(ctx, "endpoint", "create"),
-					SecretRead: use.Read, SecretBind: use.Bind, CanAdmin: use.CanAdmin,
+					SecretRead: use.Read, SecretBind: use.Bind, SecretAdmin: use.Admin,
 					ComponentRead: a.scopeFor(ctx, "component", "read"), ComponentUpdate: a.scopeFor(ctx, "component", "update"),
 					SimulationUpdate: a.scopeFor(ctx, "simulation", "update"), OutpostRead: a.scopeFor(ctx, "outpost", "read"),
 				})

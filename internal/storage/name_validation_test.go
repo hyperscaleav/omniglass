@@ -192,7 +192,7 @@ func provedByCreate(ctx context.Context, gw *storage.PG) map[string]func(key str
 		"secret": func(s string) error {
 			_, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 				Name: s, SecretType: "password", OwnerKind: "platform",
-			}, all, true)
+			}, all, scope.Set{All: true})
 			return err
 		},
 	}

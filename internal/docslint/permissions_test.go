@@ -127,9 +127,8 @@ func TestHandlerTierRegisterIsLive(t *testing.T) {
 		if err != nil {
 			t.Fatalf("register cites %s: %v", h.File, err)
 		}
-		want := `Allows("` + h.Resource + `", action, "admin")`
-		if !strings.Contains(string(b), want) {
-			t.Errorf("register entry %s: %s no longer contains %q; remove or re-point the entry", h.Resource, h.File, want)
+		if !strings.Contains(string(b), h.Check) {
+			t.Errorf("register entry %s: %s no longer contains %q; remove or re-point the entry", h.Resource, h.File, h.Check)
 		}
 	}
 }

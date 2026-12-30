@@ -191,7 +191,7 @@ func (s *gateStack) attach(comp, drv, outpostName string, port int) *storage.End
 	ep, err := s.gw.CreateEndpoint(s.ctx, "", storage.EndpointSpec{
 		Driver: &drv, Component: &comp, Outpost: &outpostName, Choice: storage.AnyOutpost,
 		Inputs:     map[string]string{"host": s.ip, "port": fmt.Sprint(port), "login": "panel-login"},
-		SecretRead: s.all, SecretBind: s.all, CanAdmin: true,
+		SecretRead: s.all, SecretBind: s.all, SecretAdmin: scope.Set{All: true},
 	}, s.all)
 	if err != nil {
 		s.t.Fatalf("attach %s: %v", drv, err)
@@ -212,7 +212,7 @@ func TestTheGateLiftsOnlyWhenTheFingerprintChanges(t *testing.T) {
 	login, err := s.gw.CreateSecret(s.ctx, "", storage.SecretSpec{
 		Name: "panel-login", SecretType: "basic-auth", OwnerKind: "platform",
 		Fields: map[string]string{"username": "admin", "password": "wrong"},
-	}, s.all, true)
+	}, s.all, scope.Set{All: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +262,7 @@ func TestTheGateLiftsOnlyWhenTheFingerprintChanges(t *testing.T) {
 
 	// The secret rotated in the store, the endpoint row untouched: up within
 	// a tick, and the gate published as lifted.
-	if _, err := s.gw.UpdateSecret(s.ctx, "", login.ID, storage.SecretPatch{Fields: map[string]string{"username": "admin", "password": "newtron"}}, s.all, s.all, true, true); err != nil {
+	if _, err := s.gw.UpdateSecret(s.ctx, "", login.ID, storage.SecretPatch{Fields: map[string]string{"username": "admin", "password": "newtron"}}, s.all, s.all, scope.Set{All: true}, true); err != nil {
 		t.Fatal(err)
 	}
 	s.waitFor("panel-1", ep.Name, "session-state", is("up"), "up after the rotation")
@@ -291,7 +291,7 @@ func TestAWrongPortIsUnreachableNeverAuth(t *testing.T) {
 	if _, err := s.gw.CreateSecret(s.ctx, "", storage.SecretSpec{
 		Name: "panel-login", SecretType: "basic-auth", OwnerKind: "platform",
 		Fields: map[string]string{"username": "admin", "password": "newtron"},
-	}, s.all, true); err != nil {
+	}, s.all, scope.Set{All: true}); err != nil {
 		t.Fatal(err)
 	}
 	ep := s.attach("panel-2", "newtron-nvp-telnet", "edge-p", 2399)
@@ -366,7 +366,7 @@ func TestADriverEndpointEditsItsAddressInPlace(t *testing.T) {
 		if _, err := s.gw.CreateSecret(s.ctx, "", storage.SecretSpec{
 			Name: name, SecretType: "basic-auth", OwnerKind: "platform",
 			Fields: map[string]string{"username": "admin", "password": pw},
-		}, s.all, true); err != nil {
+		}, s.all, scope.Set{All: true}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -374,7 +374,7 @@ func TestADriverEndpointEditsItsAddressInPlace(t *testing.T) {
 	ep, err := s.gw.CreateEndpoint(s.ctx, "", storage.EndpointSpec{
 		Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Inputs:     map[string]string{"host": s.ip, "port": "2399", "login": "stale-login"},
-		SecretRead: s.all, SecretBind: s.all, CanAdmin: true,
+		SecretRead: s.all, SecretBind: s.all, SecretAdmin: scope.Set{All: true},
 	}, s.all)
 	if err != nil {
 		t.Fatal(err)
@@ -382,7 +382,7 @@ func TestADriverEndpointEditsItsAddressInPlace(t *testing.T) {
 	s.runOutpost("edge-e")
 	edit := func(p storage.EndpointPatch) {
 		t.Helper()
-		p.SecretRead, p.SecretBind, p.CanAdmin = s.all, s.all, true
+		p.SecretRead, p.SecretBind, p.SecretAdmin = s.all, s.all, s.all
 		if _, err := s.gw.UpdateEndpoint(s.ctx, "", ep.ID, p, s.all, s.all); err != nil {
 			t.Fatalf("edit in place: %v", err)
 		}

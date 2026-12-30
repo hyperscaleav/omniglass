@@ -52,7 +52,7 @@ func TestDriverAttachAPI(t *testing.T) {
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 		Name: "lab-community", SecretType: "snmp-community", OwnerKind: "platform",
 		Fields: map[string]string{"community": "public"},
-	}, all, true); err != nil {
+	}, all, scope.Set{All: true}); err != nil {
 		t.Fatalf("create secret: %v", err)
 	}
 

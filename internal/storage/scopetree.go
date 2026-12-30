@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -398,6 +399,42 @@ func arcScopePredicate(alias string, self int) string {
 	return `(` + arm("component_id", "comp") + `
 		or ` + arm("system_id", "sys") + `
 		or ` + arm("location_id", "loc") + `)`
+}
+
+// adminFilter keeps an admin-sensitive row of an owned table to a caller who
+// holds the admin tier over its owner (ADR-4501): one read filter for each kind
+// of owner. A platform-owned row has no owner of any kind, so only an admin
+// scope over everything admits it.
+type adminFilter struct{ component, system, location readFilter }
+
+// newAdminFilter renders admin over the three kinds of owner, bound from $first.
+func newAdminFilter(admin scope.Set, first int) adminFilter {
+	var f adminFilter
+	f.component = newNamedReadFilter(componentTable, admin, first, "admin_comp")
+	f.system = newNamedReadFilter(systemTable, admin, first+len(f.component.Args), "admin_sys")
+	f.location = newNamedReadFilter(locationTable, admin, first+len(f.component.Args)+len(f.system.Args), "admin_loc")
+	return f
+}
+
+// With adds the filter's expansions to the query's own leading WITH RECURSIVE
+// ("" when it has none).
+func (f adminFilter) With(with string) string {
+	own := joinReadFilters(f.component, f.system, f.location)
+	if with == "" || own == "" {
+		return with + own
+	}
+	return with + ", " + strings.TrimPrefix(own, "with recursive ")
+}
+
+// Args is the bind values, in order.
+func (f adminFilter) Args() []any {
+	return slices.Concat(f.component.Args, f.system.Args, f.location.Args)
+}
+
+// Pred is the WHERE fragment over the row's table alias (e.g. "s").
+func (f adminFilter) Pred(alias string) string {
+	return `(not ` + alias + `.admin_sensitive or ` + f.component.Pred(alias+".component_id") +
+		` or ` + f.system.Pred(alias+".system_id") + ` or ` + f.location.Pred(alias+".location_id") + `)`
 }
 
 // readFilter is a read scope over one tree tier rendered as SQL, for a query

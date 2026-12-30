@@ -199,14 +199,14 @@ type ownedTable struct {
 	table    string
 	kind     string
 	notFound error
-	// sensitive is the expression over the row (aliased s) that fences it to
-	// the admin tier.
-	sensitive string
+	// sealed says some of its rows are fenced to the admin tier
+	// (admin_sensitive).
+	sealed bool
 }
 
 var (
-	secretOwned   = ownedTable{table: "secret", kind: "secret", notFound: ErrSecretNotFound, sensitive: "s.admin_sensitive"}
-	variableOwned = ownedTable{table: "variable", kind: "variable", notFound: ErrVariableNotFound, sensitive: "false"}
+	secretOwned   = ownedTable{table: "secret", kind: "secret", notFound: ErrSecretNotFound, sealed: true}
+	variableOwned = ownedTable{table: "variable", kind: "variable", notFound: ErrVariableNotFound}
 )
 
 // ownedCandidate is one visible row a name matched, as much of it as the owner
@@ -222,7 +222,7 @@ type ownedCandidate struct {
 // keeps the ones whose owner the owner part names. The matches are narrowed to
 // what the caller may read IN the query (the arc-scope primitive over the
 // owner, the platform tier only with the all scope, and an admin-sensitive row
-// only with canAdmin), one statement however many owners share the name, and
+// only where admin holds), one statement however many owners share the name, and
 // BEFORE the owner is matched or ambiguity judged, so neither step can be told
 // apart from absence for a row the caller cannot see.
 //
@@ -231,7 +231,7 @@ type ownedCandidate struct {
 // own owner: it resolves scope-blind, which is safe because it only ever
 // intersects with rows already proven visible, and it reports no outcome of its
 // own (a dotted address that misses its plane is simply no match).
-func ownedIDByRef(ctx context.Context, q querier, t ownedTable, ref string, read scope.Set, canAdmin bool) (string, error) {
+func ownedIDByRef(ctx context.Context, q querier, t ownedTable, ref string, read, admin scope.Set) (string, error) {
 	if isUUID(ref) {
 		return ref, nil
 	}
@@ -249,13 +249,19 @@ func ownedIDByRef(ctx context.Context, q querier, t ownedTable, ref string, read
 	}
 	sel := `
 		select s.id, s.owner_kind, coalesce(s.component_id, s.system_id, s.location_id)
-		from ` + t.table + ` s where s.name = $1 and (not ` + t.sensitive + ` or $2)`
-	args := []any{name, canAdmin}
+		from ` + t.table + ` s where s.name = $1`
+	args, with := []any{name}, ""
 	if !read.All {
 		inclusive, excluded, selfIDs := arcScopeArgs(read)
-		sel = arcScopeCTEs(3, 4) + sel + ` and ` + arcScopePredicate("s", 5)
+		with, sel = arcScopeCTEs(2, 3), sel+` and `+arcScopePredicate("s", 4)
 		args = append(args, inclusive, excluded, selfIDs)
 	}
+	if t.sealed {
+		sealed := newAdminFilter(admin, len(args)+1)
+		with, sel = sealed.With(with), sel+` and `+sealed.Pred("s")
+		args = append(args, sealed.Args()...)
+	}
+	sel = with + sel
 	rows, err := q.Query(ctx, sel+` order by s.id`, args...)
 	if err != nil {
 		return "", fmt.Errorf("storage: resolve %s %q: %w", t.kind, ref, err)

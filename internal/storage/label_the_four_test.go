@@ -287,11 +287,11 @@ func TestAnUnlabelledSecretSortsLast(t *testing.T) {
 		if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 			Name: r.name, Label: r.label, SecretType: "snmp-community", OwnerKind: "platform",
 			Fields: map[string]string{"community": "public"},
-		}, all, true); err != nil {
+		}, all, scope.Set{All: true}); err != nil {
 			t.Fatalf("create secret %q: %v", r.name, err)
 		}
 	}
-	secrets, err := gw.ListSecrets(ctx, all, true)
+	secrets, err := gw.ListSecrets(ctx, all, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("list secrets: %v", err)
 	}
@@ -339,7 +339,7 @@ func TestASecretsLabelReachesEveryProjectionThatCarriesItsName(t *testing.T) {
 	made, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 		Name: "poll-community", Label: label, SecretType: "snmp-community", OwnerKind: "location",
 		OwnerName: strptr("room"), Fields: map[string]string{"community": "public"},
-	}, all, true)
+	}, all, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("create secret: %v", err)
 	}
@@ -348,7 +348,7 @@ func TestASecretsLabelReachesEveryProjectionThatCarriesItsName(t *testing.T) {
 	}
 
 	// The directory.
-	listed, err := gw.ListSecrets(ctx, all, true)
+	listed, err := gw.ListSecrets(ctx, all, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("list secrets: %v", err)
 	}
@@ -367,7 +367,7 @@ func TestASecretsLabelReachesEveryProjectionThatCarriesItsName(t *testing.T) {
 
 	// The per-component cascade, which is the projection an operator actually
 	// reads on the component page.
-	resolved, err := gw.ResolveSecrets(ctx, comp.ID, all, true)
+	resolved, err := gw.ResolveSecrets(ctx, comp.ID, all, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("resolve secrets: %v", err)
 	}
@@ -385,7 +385,7 @@ func TestASecretsLabelReachesEveryProjectionThatCarriesItsName(t *testing.T) {
 	// The update, which returns the same shape the directory does.
 	updated, err := gw.UpdateSecret(ctx, "", made.ID, storage.SecretPatch{
 		Fields: map[string]string{"community": "private"},
-	}, all, all, true, true)
+	}, all, all, scope.Set{All: true}, true)
 	if err != nil {
 		t.Fatalf("update secret: %v", err)
 	}
@@ -396,7 +396,7 @@ func TestASecretsLabelReachesEveryProjectionThatCarriesItsName(t *testing.T) {
 	// The reveal and the copy carry no identity at all, so there is nothing for
 	// the label to be absent from. Pinned so a later change that adds identity to
 	// either one has to decide about the label deliberately.
-	fields, err := gw.RevealSecret(ctx, "", made.ID, all, all, true)
+	fields, err := gw.RevealSecret(ctx, "", made.ID, all, all, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("reveal: %v", err)
 	}
@@ -412,14 +412,14 @@ func TestASecretsLabelReachesEveryProjectionThatCarriesItsName(t *testing.T) {
 	// are bound to (owner, name, field) as AAD, so a write that touched the name
 	// would make them undecryptable.
 	relabelled := "SNMP community (read-only)"
-	moved, err := gw.UpdateSecret(ctx, "", made.ID, storage.SecretPatch{Label: &relabelled}, all, all, true, true)
+	moved, err := gw.UpdateSecret(ctx, "", made.ID, storage.SecretPatch{Label: &relabelled}, all, all, scope.Set{All: true}, true)
 	if err != nil {
 		t.Fatalf("relabel: %v", err)
 	}
 	if moved.Label != relabelled || moved.Name != "poll-community" || moved.ID != made.ID {
 		t.Errorf("relabel moved something else: %+v", moved)
 	}
-	after, err := gw.RevealSecret(ctx, "", made.ID, all, all, true)
+	after, err := gw.RevealSecret(ctx, "", made.ID, all, all, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("reveal after relabel: %v", err)
 	}

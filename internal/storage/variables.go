@@ -578,7 +578,7 @@ func (p *PG) variableRowForAction(ctx context.Context, q querier, ref string, re
 		comp, sys, loc *string
 		value          []byte
 	)
-	id, err := ownedIDByRef(ctx, q, variableOwned, ref, read, true)
+	id, err := ownedIDByRef(ctx, q, variableOwned, ref, read, scope.Set{})
 	if err != nil {
 		return variableRow{}, err
 	}

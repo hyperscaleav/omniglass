@@ -62,7 +62,7 @@ func TestOwnerArcsSurviveARename(t *testing.T) {
 	}
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 		Name: "admin", SecretType: "basic-auth", OwnerKind: "location", OwnerName: strptr("old-room"),
-		Fields: map[string]string{"username": "a", "password": "b"}}, all, true); err != nil {
+		Fields: map[string]string{"username": "a", "password": "b"}}, all, scope.Set{All: true}); err != nil {
 		t.Fatalf("secret: %v", err)
 	}
 
@@ -102,7 +102,7 @@ func TestOwnerArcsSurviveARename(t *testing.T) {
 	if n := ownerNamed(len(vars), func(i int) string { return vars[i].OwnerName }, "new-room"); n != 1 {
 		t.Errorf("variables owned by new-room = %d, want 1", n)
 	}
-	secs, err := gw.ListSecrets(ctx, all, true)
+	secs, err := gw.ListSecrets(ctx, all, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("list secrets: %v", err)
 	}

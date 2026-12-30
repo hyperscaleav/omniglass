@@ -22,10 +22,16 @@ type PlanRight struct {
 	Action   string
 	over     planRightOver
 	set      func(*PlanScopes) *scope.Set
+	tier     string // the tier the action is held at, empty for the plain one
 }
 
 // String is the permission as an operator writes it.
-func (r PlanRight) String() string { return r.Resource + ":" + r.Action }
+func (r PlanRight) String() string {
+	if r.tier != "" {
+		return r.Resource + ":" + r.Action + ":" + r.tier
+	}
+	return r.Resource + ":" + r.Action
+}
 
 // planRightOver is what a right must reach for the create to land.
 type planRightOver int
@@ -50,19 +56,20 @@ const (
 )
 
 var planRights = []PlanRight{
-	{"system", "create", overSystem, func(s *PlanScopes) *scope.Set { return &s.SystemCreate }},
-	{"system", "read", overSystem, func(s *PlanScopes) *scope.Set { return &s.SystemRead }},
-	{"system", "update", overNamed, func(s *PlanScopes) *scope.Set { return &s.SystemUpdate }},
-	{"component", "create", overComponent, func(s *PlanScopes) *scope.Set { return &s.ComponentCreate }},
-	{"component", "read", overComponent, func(s *PlanScopes) *scope.Set { return &s.ComponentRead }},
-	{"component", "update", overNamed, func(s *PlanScopes) *scope.Set { return &s.ComponentUpdate }},
-	{"endpoint", "create", overAttached, func(s *PlanScopes) *scope.Set { return &s.EndpointCreate }},
-	{"location", "create", overNamed, func(s *PlanScopes) *scope.Set { return &s.LocationCreate }},
-	{"location", "read", overNamed, func(s *PlanScopes) *scope.Set { return &s.LocationRead }},
-	{"secret", "read", overNamed, func(s *PlanScopes) *scope.Set { return &s.SecretRead }},
-	{"secret", "bind", overNamed, func(s *PlanScopes) *scope.Set { return &s.SecretBind }},
-	{"simulation", "update", overNamed, func(s *PlanScopes) *scope.Set { return &s.SimulationUpdate }},
-	{"outpost", "read", overNamed, func(s *PlanScopes) *scope.Set { return &s.OutpostRead }},
+	{"system", "create", overSystem, func(s *PlanScopes) *scope.Set { return &s.SystemCreate }, ""},
+	{"system", "read", overSystem, func(s *PlanScopes) *scope.Set { return &s.SystemRead }, ""},
+	{"system", "update", overNamed, func(s *PlanScopes) *scope.Set { return &s.SystemUpdate }, ""},
+	{"component", "create", overComponent, func(s *PlanScopes) *scope.Set { return &s.ComponentCreate }, ""},
+	{"component", "read", overComponent, func(s *PlanScopes) *scope.Set { return &s.ComponentRead }, ""},
+	{"component", "update", overNamed, func(s *PlanScopes) *scope.Set { return &s.ComponentUpdate }, ""},
+	{"endpoint", "create", overAttached, func(s *PlanScopes) *scope.Set { return &s.EndpointCreate }, ""},
+	{"location", "create", overNamed, func(s *PlanScopes) *scope.Set { return &s.LocationCreate }, ""},
+	{"location", "read", overNamed, func(s *PlanScopes) *scope.Set { return &s.LocationRead }, ""},
+	{"secret", "read", overNamed, func(s *PlanScopes) *scope.Set { return &s.SecretRead }, ""},
+	{"secret", "bind", overNamed, func(s *PlanScopes) *scope.Set { return &s.SecretBind }, ""},
+	{"secret", "bind", overNamed, func(s *PlanScopes) *scope.Set { return &s.SecretAdmin }, "admin"},
+	{"simulation", "update", overNamed, func(s *PlanScopes) *scope.Set { return &s.SimulationUpdate }, ""},
+	{"outpost", "read", overNamed, func(s *PlanScopes) *scope.Set { return &s.OutpostRead }, ""},
 }
 
 // PlanNeeds are the permissions a create of a system with components must
@@ -79,12 +86,17 @@ func PlanNeeds(attaches bool) []PlanRight {
 }
 
 // NewPlanScopes is a caller's scopes for every write a plan can make, each
-// right of the list resolved by scopeFor. secretAdmin is the bind admin tier.
+// right of the list resolved by scopeFor, with the tier it is held at when it has
+// one.
 // The plan covers its own rows (#4147): PlanNeeds asks no update over them.
-func NewPlanScopes(scopeFor func(resource, action string) scope.Set, secretAdmin bool) PlanScopes {
-	sc := PlanScopes{CanAdmin: secretAdmin, CoversOwnRows: true}
+func NewPlanScopes(scopeFor func(resource, action string, tier ...string) scope.Set) PlanScopes {
+	sc := PlanScopes{CoversOwnRows: true}
 	for _, r := range planRights {
-		*r.set(&sc) = scopeFor(r.Resource, r.Action)
+		var tier []string
+		if r.tier != "" {
+			tier = []string{r.tier}
+		}
+		*r.set(&sc) = scopeFor(r.Resource, r.Action, tier...)
 	}
 	return sc
 }
@@ -477,7 +489,7 @@ func (p *PG) planSecrets(ctx context.Context, systems []PlannedSystem, places []
 		c.secrets[asks[i]] = s
 	}
 	found = slices.DeleteFunc(found, func(s *heldSecret) bool { return s == nil })
-	c.rights, err = p.secretRights(ctx, p.pool, found, SecretUse{Read: sc.SecretRead, Bind: sc.SecretBind, CanAdmin: sc.CanAdmin})
+	c.rights, err = p.secretRights(ctx, p.pool, found, SecretUse{Read: sc.SecretRead, Bind: sc.SecretBind, Admin: sc.SecretAdmin})
 	return c, err
 }
 
@@ -526,7 +538,7 @@ func (c planSecretCheck) refusal(ctx context.Context, ps PlannedSystem, location
 
 // endpoint is a planned endpoint under the caller's scopes.
 func (sc PlanScopes) endpoint(e EndpointSpec) EndpointSpec {
-	e.SecretRead, e.SecretBind, e.CanAdmin = sc.SecretRead, sc.SecretBind, sc.CanAdmin
+	e.SecretRead, e.SecretBind, e.SecretAdmin = sc.SecretRead, sc.SecretBind, sc.SecretAdmin
 	e.ComponentRead, e.SimulationUpdate = sc.ComponentRead, sc.SimulationUpdate
 	e.Choice = OutpostChoice{Outposts: sc.OutpostRead, Locations: sc.LocationRead, Components: sc.ComponentRead}
 	return e

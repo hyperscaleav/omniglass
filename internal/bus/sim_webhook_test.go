@@ -65,12 +65,12 @@ func TestSimlistCarriesAWebhookSubscriptionToTheSimulatorAlone(t *testing.T) {
 		}
 		comp := name
 		if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{Name: "signing-" + name, SecretType: "hmac-key", OwnerKind: "component",
-			OwnerName: &comp, Fields: map[string]string{"key": key}}, all, true); err != nil {
+			OwnerName: &comp, Fields: map[string]string{"key": key}}, all, scope.Set{All: true}); err != nil {
 			t.Fatal(err)
 		}
 		drv := "ucc-webhook"
 		if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp,
-			Inputs: map[string]string{"signing-key": "signing-" + name}, SecretRead: all, SecretBind: all, CanAdmin: true}, all); err != nil {
+			Inputs: map[string]string{"signing-key": "signing-" + name}, SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true}}, all); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "tcp", Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
@@ -91,7 +91,7 @@ func TestSimlistCarriesAWebhookSubscriptionToTheSimulatorAlone(t *testing.T) {
 		}
 	}
 	token := func(comp string) string {
-		f, err := gw.RevealSecret(ctx, "", comp+"/"+storage.WebhookTokenSecret, all, all, true)
+		f, err := gw.RevealSecret(ctx, "", comp+"/"+storage.WebhookTokenSecret, all, all, scope.Set{All: true})
 		if err != nil {
 			t.Fatal(err)
 		}

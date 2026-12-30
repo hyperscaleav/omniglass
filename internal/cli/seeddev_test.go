@@ -121,7 +121,7 @@ func TestSeedDevSeedsTheCorporateWorldWithTheTrainingScene(t *testing.T) {
 		t.Errorf("the display's endpoint is placed %+v, want edge-hq from a location binding", p)
 	}
 	regional := "edge-regional-01"
-	if _, err := gw.SetOutpostBinding(ctx, "", "location", "hq-tower", &regional, storage.AnyOutpost, all, all, false, storage.SecretUse{Read: all, Bind: all, CanAdmin: true}); err != nil {
+	if _, err := gw.SetOutpostBinding(ctx, "", "location", "hq-tower", &regional, storage.AnyOutpost, all, all, false, storage.SecretUse{Read: all, Bind: all, Admin: scope.Set{All: true}}); err != nil {
 		t.Fatal(err)
 	}
 	moved, err := gw.GetEndpoint(ctx, probe.ID, all)
@@ -131,7 +131,7 @@ func TestSeedDevSeedsTheCorporateWorldWithTheTrainingScene(t *testing.T) {
 	if p := moved.Placement; p == nil || p.Outpost == nil || *p.Outpost != regional || p.SourceKind != "location" || p.SourceName != "hq-tower" {
 		t.Errorf("after binding hq-tower the endpoint is placed %+v, want %s from location hq-tower", p, regional)
 	}
-	if err := gw.DeleteOutpostBinding(ctx, "", "location", "hq-tower", all, all, false, storage.SecretUse{Read: all, Bind: all, CanAdmin: true}); err != nil {
+	if err := gw.DeleteOutpostBinding(ctx, "", "location", "hq-tower", all, all, false, storage.SecretUse{Read: all, Bind: all, Admin: scope.Set{All: true}}); err != nil {
 		t.Fatal(err)
 	}
 	for _, u := range []string{"operator", "viewer-hq", "tech-regional"} {

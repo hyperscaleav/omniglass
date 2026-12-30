@@ -476,7 +476,7 @@ func TestStoredSpecsAndTasksCarryNoReservedEmit(t *testing.T) {
 	}
 	comp, drv, outpost := "disp-1", "legacy-bar", "outpost-a"
 	ep, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
-		Inputs: map[string]string{"host": "10.0.0.9"}, SecretRead: all, SecretBind: all, CanAdmin: true}, all)
+		Inputs: map[string]string{"host": "10.0.0.9"}, SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true}}, all)
 	if err != nil {
 		t.Fatalf("attach: %v", err)
 	}

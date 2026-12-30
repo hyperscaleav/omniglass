@@ -250,6 +250,14 @@ acknowledge an alarm at site B. So the gateway's set is resolved per action:
 (`internal/scope`, pure). Reading is the widest set, since every grant carries the read floor, so a
 user can read a row it cannot act on, never the reverse.
 
+**The admin right on a secret counts where the role that gives it applies**
+([ADR-4501](/developer/architecture/decisions/adr-4501/)). An
+[admin-sensitive secret](/concepts/values/variables/#secret-an-encrypted-cascaded-value) needs the action at
+the admin tier, and the grant that gives it must reach the secret's owner. So an admin of one location works
+the admin-sensitive secrets there and below it, whatever other roles they hold elsewhere. One owned by the
+platform, or declared in the environment, needs a grant over everything. Anywhere else the secret is left out
+of lists, and opening it by name or id is a 404.
+
 ### Scopes and scope operators
 
 `scope_kind` is `all`, `location`, `system` or `component`, and a scope reaches its root and
