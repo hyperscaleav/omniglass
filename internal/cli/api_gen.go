@@ -4455,7 +4455,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create a correlation rule",
-					Long:    "Adds a rule that says one event, on a component another depends on, caused the other's. When both events opened alarms the two are grouped, and people are told about the root alone. It is off until enabled. An unknown value or protocol, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform. rule:create counts only from a grant over the whole install.",
+					Long:    "Adds a rule that says one event caused another, on a component joined to its own by a connection. When both events opened alarms the two are grouped, and people are told about the root alone. It is off until enabled. An unknown value or protocol, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform. rule:create counts only from a grant over the whole install.",
 					Example: "  omniglass correlation-rule create --cause <bool> --event <json> --name name --related-event <json> --relationship <json> --time-limit time_limit",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -15220,8 +15220,8 @@ func generatedCommands() []*cobra.Command {
 			cmd := func() *cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "list",
-					Short:   "List variables (admin directory)",
-					Long:    "Lists every variable. Requires an all-scope read. Gated by variable:read.",
+					Short:   "List variables",
+					Long:    "Lists the variables whose owner is in the caller's variable read scope, the way the secrets list does: a location, system or component grant reaches the variables set on that tier at and below it, and a platform variable shows only to a read over everything. A row never names an owner the caller may not read (its tier's read scope). Gated by variable:read.",
 					Example: "  omniglass variable list",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {

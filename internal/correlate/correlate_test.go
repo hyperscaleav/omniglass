@@ -23,7 +23,7 @@ func outage(id, comp string, since int) correlate.Alarm {
 	return correlate.Alarm{ID: id, Component: comp, Key: correlate.ReachableKey, Since: at(since), Effect: correlate.EffectOutage}
 }
 
-// shipped is the platform's own three rules, as the seed declares them (a test
+// shipped is the platform's own rules, as the seed declares them (a test
 // in internal/seed holds the two together).
 var shipped = []correlate.Rule{
 	{ID: "r-switch-port-down", Name: "switch-port-down", Shipped: true, Event: correlate.ReachableKey, Related: correlate.LinkKey,
@@ -32,6 +32,8 @@ var shipped = []correlate.Rule{
 		Effect: correlate.EffectOutage, Protocols: []string{"network", "ac_power", "host"}, TimeLimit: 10 * time.Minute},
 	{ID: "r-source-down", Name: "source-down", Shipped: true, Event: correlate.SignalKey, Related: correlate.ReachableKey,
 		Effect: correlate.EffectOutage, Protocols: []string{"video", "audio"}, TimeLimit: 10 * time.Minute},
+	{ID: "r-connected-component-down", Name: "connected-component-down", Shipped: true, Event: correlate.LinkKey, Related: correlate.ReachableKey,
+		Effect: correlate.EffectOutage, Protocols: []string{"network"}, SamePort: true, Downstream: true, Caused: true, TimeLimit: 10 * time.Minute},
 }
 
 // rootFrom is x's root by the shipped rules.

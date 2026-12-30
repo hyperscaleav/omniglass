@@ -176,6 +176,40 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 	r.link(t, sw, "ge99", "up")
 	r.reach(t, "up", c("camera"), c("scheduling-panel"))
 
+	// The PDU dark, and with it the codec, the video bar and the switch ports
+	// they are plugged into, while the switch itself answers (#4166): one root,
+	// whether the ports or the PDU are noticed first.
+	codecPort, barPort := r.linkOf(t, c("codec"), sw), r.linkOf(t, c("video-bar"), sw)
+	for name, portsFirst := range map[string]bool{"the ports of a dark pdu's loads, noticed first": true, "the ports of a dark pdu's loads, noticed last": false} {
+		from = r.now(t)
+		ports := func(value string) {
+			r.link(t, sw, codecPort, value)
+			r.link(t, sw, barPort, value)
+		}
+		if portsFirst {
+			ports("down")
+			r.sweep(t)
+		}
+		r.reach(t, "down", c("codec"), c("video-bar"))
+		r.sweep(t)
+		r.reach(t, "down", pdu)
+		r.sweep(t)
+		if !portsFirst {
+			ports("down")
+			r.sweep(t)
+		}
+		got[name] = r.roots(t, from)
+		var alone int
+		if err := r.conn.QueryRow(r.ctx, `select count(*) from alarm where component_id = $1::uuid and cleared_at is null and root_alarm_id is null`, r.ids[sw]).Scan(&alone); err != nil {
+			t.Fatal(err)
+		}
+		if alone != 0 {
+			t.Errorf("%s: %d port alarms stand alone, want none", name, alone)
+		}
+		ports("up")
+		r.reach(t, "up", pdu, c("codec"), c("video-bar"))
+	}
+
 	// An outlet switched off on purpose darkens the codec and the switch port
 	// it is plugged into: neither raises an alarm while the hold lasts.
 	from = r.now(t)
@@ -270,7 +304,15 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 	got["moved to another port of a dark switch"] = r.roots(t, from)
 	r.reach(t, "up", sw, c("camera"))
 
+	darkPorts := map[string]string{
+		c("codec") + " reachability-lost":     pdu + " reachability-lost",
+		c("video-bar") + " reachability-lost": pdu + " reachability-lost",
+		sw + " port-link-down":                pdu + " reachability-lost",
+		pdu + " reachability-lost":            "",
+	}
 	want := map[string]map[string]string{
+		"the ports of a dark pdu's loads, noticed first": darkPorts,
+		"the ports of a dark pdu's loads, noticed last":  darkPorts,
 		"a host link": {
 			c("people-counter") + " reachability-lost": c("touch-control") + " reachability-lost",
 			c("touch-control") + " reachability-lost":  "",

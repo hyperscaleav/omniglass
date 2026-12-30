@@ -176,6 +176,10 @@ type Heartbeat struct {
 // CommandDelivery is one command rendered for an outpost's queue (#815): what to
 // send (the rendered line), over which transport, to which target.
 type CommandDelivery struct {
+	// Redelivery says an outpost has been handed this command before. An
+	// outpost that runs it and does not remember the first time cannot know
+	// what that did, so a failure is Unanswered (#4253).
+	Redelivery  bool   `json:"redelivery,omitempty"`
 	ID          int64  `json:"id"`
 	CommandType string `json:"command_type"`
 	Transport   string `json:"transport"`
@@ -247,4 +251,10 @@ type CommandStatus struct {
 	// Reply is the device's answer to the command, which a binding that
 	// settles from the response reads on the server (ADR-0141).
 	Reply string `json:"reply,omitempty"`
+	// Unanswered says nobody knows whether the command ran: it went out and
+	// no answer says (AnswerLost), or this run repeats a delivery the
+	// outpost does not remember. The server does not fail a settleable
+	// command on such an Error (#4253). It is always sent; nil is an outpost
+	// from before the field, which cannot say.
+	Unanswered *bool `json:"unanswered"`
 }

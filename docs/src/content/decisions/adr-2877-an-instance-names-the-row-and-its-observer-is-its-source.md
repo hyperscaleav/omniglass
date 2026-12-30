@@ -205,7 +205,9 @@ the Consequences' instance read and console instance table (#2889).
      window, it times out, its reason naming the instance and since when it is missing (the alarm
      hold's spelling, "instance 3 missing since 2026-11-29 14:02 UTC"), or when it ended. Refusing
      would block the switch that may be the remedy (point 5's outlet that vanished while off), and a
-     held command could wait on a row that returns only once it runs.
+     held command could wait on a row that returns only once it runs. **Amended (#4253):** when the
+     component refuses the command, it fails at once instead, the reason still naming the absence
+     ([ADR-4253](/developer/architecture/decisions/adr-4253/)).
   10. **The PDU's outlets** (ruled). The four `outlet-N-state` types are backfilled to `outlet-state`
       instances and retired. **Amended (#2891, as built):** the PDU driver walks its outlet table's
       state column with no declared name column, so an outlet is named by its OID index, its

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -98,7 +99,8 @@ func openAlarm(alarms []causedAlarm, component, rule, instance string) *causedAl
 // raises port-link-down for ge2 and for no other port, and the camera's own
 // alarm is shown as caused by the port's. Putting the cable back clears both.
 // A PDU losing its mains goes dark with every component on its outlets, and
-// each of their alarms is shown as caused by the PDU's.
+// each of their alarms, and each switch port that goes dark with one, is shown as
+// caused by the PDU's, however often it happens (#4166).
 func TestIntegrationCorporateCableAndMainsFaultsGroupTheirAlarms(t *testing.T) {
 	ctx := context.Background()
 	const systems = 20
@@ -268,49 +270,72 @@ func TestIntegrationCorporateCableAndMainsFaultsGroupTheirAlarms(t *testing.T) {
 		})
 	})
 
-	t.Run("a PDU that loses its mains", func(t *testing.T) {
-		plant(pdu, `{"faults":[{"name":"mains-lost"}]}`)
-		for _, c := range append([]string{pdu}, loads...) {
-			waitUntil(t, 5*time.Minute, c+" reads down with the PDU's mains lost", func() bool { return verdicts(t, client, base, c) == "down" })
-		}
-		waitWhy(t, 5*time.Minute, "every load's alarms caused by the PDU's", func() (bool, string) {
-			got := alarms()
-			if len(openAlarms(got, pdu, "reachability-lost")) == 0 {
-				return false, "the PDU has no open reachability alarm"
+	// The switch is fed from elsewhere and stays up, so each of its ports facing
+	// a dark load loses its link too. All of it is one outage, the PDU's,
+	// whichever alarm opens first: the polls race, so each time is another order.
+	for try := range 3 {
+		t.Run(fmt.Sprintf("a PDU that loses its mains, time %d", try+1), func(t *testing.T) {
+			plant(pdu, `{"faults":[{"name":"mains-lost"}]}`)
+			for _, c := range append([]string{pdu}, loads...) {
+				waitUntil(t, 5*time.Minute, c+" reads down with the PDU's mains lost", func() bool { return verdicts(t, client, base, c) == "down" })
 			}
-			for _, a := range openAlarms(got, pdu, "reachability-lost") {
-				if a.Caused {
-					return false, "the PDU's own alarm is caused: " + a.Instance
+			waitWhy(t, 5*time.Minute, "every load's alarms and every dark port caused by the PDU's", func() (bool, string) {
+				got := alarms()
+				if len(openAlarms(got, pdu, "reachability-lost")) == 0 {
+					return false, "the PDU has no open reachability alarm"
+				}
+				for _, a := range openAlarms(got, pdu, "reachability-lost") {
+					if a.Caused {
+						return false, "the PDU's own alarm is caused: " + a.Instance
+					}
+				}
+				for _, c := range loads {
+					ok, why := causedBy(got, c, "reachability-lost", func(r *rootRef) bool {
+						return r.Component == pdu
+					})
+					if !ok {
+						return false, why
+					}
+				}
+				ports := openAlarms(got, sw, "port-link-down")
+				if len(ports) < 2 {
+					return false, fmt.Sprintf("%d ports of the switch are dark, want one for each load plugged into it", len(ports))
+				}
+				for _, a := range ports {
+					if !a.Caused || a.Root == nil || a.Root.Component != pdu {
+						return false, fmt.Sprintf("port-link-down on %s is not caused by the PDU: %+v", a.Instance, a.Root)
+					}
+				}
+				var under []string
+				for _, a := range got {
+					if a.Root != nil && a.Root.Component == pdu {
+						under = append(under, a.Component+" "+a.Rule+" "+a.Instance)
+					}
+				}
+				slices.Sort(under)
+				t.Logf("under the PDU: %s", strings.Join(under, ", "))
+				return true, ""
+			})
+			for _, c := range []string{sw, camera} {
+				if v := verdicts(t, client, base, c); v != "up" {
+					t.Errorf("%s reads %s, and it is fed by none of the PDU's outlets", c, v)
 				}
 			}
-			for _, c := range loads {
-				ok, why := causedBy(got, c, "reachability-lost", func(r *rootRef) bool {
-					return r.Component == pdu
-				})
-				if !ok {
-					return false, why
-				}
+			plant(pdu, `{}`)
+			for _, c := range append([]string{pdu}, loads...) {
+				waitUntil(t, 5*time.Minute, c+" reads up with the mains back", func() bool { return verdicts(t, client, base, c) == "up" })
 			}
-			return true, ""
+			waitUntil(t, 5*time.Minute, "the PDU's alarms and the ports' to clear", func() bool {
+				got := alarms()
+				for _, a := range got {
+					if a.Rule == "reachability-lost" && (a.Component == pdu || contains(loads, a.Component)) {
+						return false
+					}
+				}
+				return len(openAlarms(got, sw, "port-link-down")) == 0
+			})
 		})
-		for _, c := range []string{sw, camera} {
-			if v := verdicts(t, client, base, c); v != "up" {
-				t.Errorf("%s reads %s, and it is fed by none of the PDU's outlets", c, v)
-			}
-		}
-		plant(pdu, `{}`)
-		for _, c := range append([]string{pdu}, loads...) {
-			waitUntil(t, 5*time.Minute, c+" reads up with the mains back", func() bool { return verdicts(t, client, base, c) == "up" })
-		}
-		waitUntil(t, 5*time.Minute, "the PDU's alarms to clear", func() bool {
-			for _, a := range alarms() {
-				if a.Rule == "reachability-lost" && (a.Component == pdu || contains(loads, a.Component)) {
-					return false
-				}
-			}
-			return true
-		})
-	})
+	}
 }
 
 func contains(list []string, s string) bool {

@@ -283,7 +283,7 @@ func TestExecuteDeliveryNeverFallsBackForASessionOnlyEndpoint(t *testing.T) {
 	throwaway := &lineRecorder{}
 	d := collection.CommandDelivery{ID: 11, CommandType: "set-input", Transport: "tcp", Target: "10.0.0.5:23",
 		EndpointID: "ep-1", Line: "SET INPUT hdmi2", SessionOnly: true}
-	_, out := executeDelivery(t.Context(), &collection.Runner{Line: throwaway}, d, nil)
+	_, out, _ := executeDelivery(t.Context(), &collection.Runner{Line: throwaway}, d, nil)
 	if !strings.Contains(out, "no session") {
 		t.Fatalf("outcome = %q, want the missing session named", out)
 	}

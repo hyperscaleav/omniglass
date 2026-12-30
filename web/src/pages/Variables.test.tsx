@@ -274,3 +274,20 @@ describe("Variables page row names", () => {
     expect(screen.getByRole("button", { name: "Open room_poll" })).toBeTruthy();
   });
 });
+
+// The list holds what the caller may read (#4228), so an empty one says there
+// are none only to someone who reads them all.
+describe("Variables page empty list", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("says there are no variables to someone who reads everything", async () => {
+    await mount(owner, { variables: [] });
+    expect(await screen.findByText("No variables yet.")).toBeInTheDocument();
+  });
+
+  it("claims only what it can see to someone whose role covers one location", async () => {
+    await mount(siteOwner, { variables: [] });
+    expect(await screen.findByText("No variables you can see.")).toBeInTheDocument();
+    expect(screen.queryByText("No variables yet.")).not.toBeInTheDocument();
+  });
+});

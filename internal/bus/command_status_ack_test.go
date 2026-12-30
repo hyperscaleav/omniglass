@@ -146,7 +146,7 @@ func (r statusRig) reported(t *testing.T) (stamped bool, execErr, reply string) 
 // sendStatus is the outpost's report: a request on its status subject, and the
 // server's word.
 func sendStatus(nc *nats.Conn, id int64, execErr string, timeout time.Duration) (string, error) {
-	b, _ := json.Marshal(collection.CommandStatus{ID: id, Error: execErr})
+	b, _ := json.Marshal(collection.CommandStatus{ID: id, Error: execErr, Unanswered: new(bool)})
 	reply, err := nc.Request(collection.CommandStatusSubject(statusOutpost), b, timeout)
 	if err != nil {
 		return "", err
