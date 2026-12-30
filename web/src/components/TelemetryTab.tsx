@@ -123,6 +123,11 @@ export type TelemetryTabProps = {
   componentId: string;
   host: DetailHost;
   probes: ProbeRow[];
+  // The read the probes come from, while it is out or lost: without it the
+  // list is short, and so would a count be.
+  probesPending?: boolean;
+  probesError?: unknown;
+  onRetryProbes?: () => void;
   // The ids of the drivers its endpoints run: each key's poll interval comes from them.
   drivers: string[];
   // Who reports the instances, as the remove's confirm says it ("the PDU").
@@ -193,8 +198,14 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   const setActiveFor = (key: string, x: TelemetryItem | undefined) => setActive((a) => ({ ...a, [key]: x }));
   // The first of the value reads that failed with nothing to show. What did
   // load is listed, but a count of it would be short (#4398).
-  const failed = () => (props.glance ? undefined : [propsQ(), metricsQ(), ...(ofSystem() ? [] : [instancesQ])].find((q) => q.error && q.data === undefined)?.error);
-  const pending = () => !props.glance && (propsQ().isPending || metricsQ().isPending || (!ofSystem() && instancesQ.isPending));
+  const reads = () => [propsQ(), metricsQ(), ...(ofSystem() ? [] : [instancesQ])];
+  const lost = () => reads().filter((q) => q.error && q.data === undefined);
+  const failed = () => (props.glance ? undefined : (lost()[0]?.error ?? props.probesError ?? undefined));
+  const pending = () => !props.glance && (reads().some((q) => q.isPending) || !!props.probesPending);
+  const retry = () => {
+    for (const q of lost()) void q.refetch();
+    if (props.probesError) props.onRetryProbes?.();
+  };
 
   // The trends (#3094): every key the list holds over the page's range, in
   // one views run that follows the component's topic on the tab's stream
@@ -456,12 +467,12 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
             onInput={(e) => state.setText(e.currentTarget.value)}
           />
         </label>
-        <Show when={!failed()}>
+        <Show when={!failed() && !pending()}>
           <span data-testid="telemetry-count" class="text-xs text-faint">{shown().length} of {items().length} values</span>
         </Show>
       </div>
       <Show when={failed()}>
-        <LoadFailed what="every value" error={failed()} />
+        <LoadFailed what="every value" error={failed()} onRetry={retry} />
       </Show>
       <Show
         when={!pending() && !failed() && items().length === 0}

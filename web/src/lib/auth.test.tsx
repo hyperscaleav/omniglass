@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook } from "../testing/render";
-import { useLogin, useTokenLogin, useLogout, useUpdateProfile, useChangePassword, can, dropUser, type Me } from "./auth";
+import { useLogin, useTokenLogin, useLogout, useUpdateProfile, useChangePassword, can, dropUser, type Me, useGuestLogin } from "./auth";
 import { noteReadOnly, readOnly } from "./read_only";
 import { getToken, setToken } from "../api/client";
 import { marked } from "../testing/server";
@@ -83,11 +83,12 @@ describe("a redirected sign-in or sign-out", () => {
     Object.defineProperty(r, "redirected", { value: true });
     return r;
   };
-  const server = (path: string, answer: () => Response, signedIn: boolean) =>
+  const named = (username: string, read_only?: boolean) => ({ ...me, person: { username }, read_only });
+  const server = (path: string, answer: () => Response, signedIn: boolean, who: object = named("dev")) =>
     vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
       const url = (input as Request).url;
       if (url.endsWith(path)) return Promise.resolve(answer());
-      if (url.endsWith("/auth/me")) return Promise.resolve(signedIn ? jsonResponse(me, 200) : jsonResponse({ status: 401 }, 401));
+      if (url.endsWith("/auth/me")) return Promise.resolve(signedIn ? jsonResponse(who, 200) : jsonResponse({ status: 401 }, 401));
       return Promise.resolve(jsonResponse({}, 404));
     });
 
@@ -141,6 +142,20 @@ describe("a redirected sign-in or sign-out", () => {
       });
       expect(await renderHook(useLogout).result()).toBe(!cookie);
     }
+  });
+
+  // A redirect may hide a refusal: only the person who tried counts.
+  it("does not sign in as somebody else the cookie names", async () => {
+    server("/auth/login", () => sentOn({ ok: true }, 200), true);
+    expect(await renderHook(useLogin).result("viewer", "wrong")).toMatchObject({ ok: false, message: "Could not reach the server." });
+  });
+
+  it("signs a guest in after a redirect only when the cookie names the guest", async () => {
+    server("/auth/guest", () => sentOn(null, 204), true);
+    expect((await renderHook(useGuestLogin).result()).ok).toBe(false);
+    vi.restoreAllMocks();
+    server("/auth/guest", () => sentOn(null, 204), true, named("guest", true));
+    expect((await renderHook(useGuestLogin).result()).ok).toBe(true);
   });
 
   it("still hears a wrong password through a 307", async () => {

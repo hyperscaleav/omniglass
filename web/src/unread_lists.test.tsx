@@ -354,3 +354,68 @@ describe("lists inside detail pages", () => {
     expect(retried).toBe(1);
   });
 });
+
+// #4398: a list that could not load can be read again from where it says so.
+describe("Retry on a list that could not load", () => {
+  it("is on a flat list, and reads it again", async () => {
+    const { server } = await page(() => <Vendors />, { "/vendors": down, "/products": { products: [] } });
+    server.set("/vendors", { vendors: [] });
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await server.settle();
+    expect(says()).not.toContain("Could not load");
+  });
+
+  it("is on a tree list, and reads it again", async () => {
+    window.history.pushState({}, "", "/web/files");
+    const { server } = await page(() => <Files />, { "/files": down });
+    server.set("/files", { files: [] });
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await server.settle();
+    expect(says()).not.toContain("Could not load");
+  });
+});
+
+describe("Telemetry's count", () => {
+  const never = () => new Promise<never>(() => {});
+  const tab = (over: Table, owner: "components" | "systems" = "components", probes: { probesPending?: boolean; probesError?: unknown } = {}) =>
+    page(() => <TelemetryTab owner={owner} id="c1" componentId="c1" host="page" drivers={[]} probes={[]} {...probes} range={DEFAULT_RANGE} reporter="it" canRemove={false} onRemove={async () => {}} />, {
+      "/components/{name}/properties": { properties: [] },
+      "/components/{name}/metrics": { metrics: [] },
+      "/components/{name}/instances": { keys: [] },
+      "/systems/{name}/properties": { properties: [] },
+      "/systems/{name}/metrics": { metrics: [] },
+      "/property-types": { property_types: [] },
+      "POST /views:run": { results: [] },
+      "/views:watch": never,
+      ...over,
+    });
+
+  for (const owner of ["components", "systems"] as const) {
+    it(`is not said while the ${owner} values are being read`, async () => {
+      await tab({ [`/${owner}/{name}/metrics`]: never }, owner);
+      expect(screen.queryByTestId("telemetry-count")).toBeNull();
+    });
+  }
+
+  it("is not said while the probes are being read", async () => {
+    await tab({}, "components", { probesPending: true });
+    expect(screen.queryByTestId("telemetry-count")).toBeNull();
+    expect(says()).not.toContain("Nothing collected yet");
+  });
+
+  it("is not said when the probes could not be read, and why is", async () => {
+    await tab({}, "components", { probesError: { status: 500, detail: "the database is down" } });
+    expect(screen.queryByTestId("telemetry-count")).toBeNull();
+    expect(says()).toContain("Could not load every value: the database is down");
+    expect(says()).not.toContain("Nothing collected yet");
+  });
+
+  it("gives a system's failed values a Retry that reads them again", async () => {
+    const { server } = await tab({ "/systems/{name}/metrics": down }, "systems");
+    server.set("/systems/{name}/metrics", { metrics: [] });
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await server.settle();
+    expect(says()).not.toContain("Could not load");
+    expect(screen.getByTestId("telemetry-count")).toBeInTheDocument();
+  });
+});

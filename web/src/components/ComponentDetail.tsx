@@ -35,6 +35,7 @@ import SessionPill from "./SessionPill";
 import SessionNotice from "./SessionNotice";
 import PollTest from "./PollTest";
 import TelemetryTab from "./TelemetryTab";
+import LoadFailed from "./LoadFailed";
 import EffectiveRules from "./EffectiveRules";
 import { COMPONENT_INSTANCES_PREFIX, removeInstance } from "../lib/component_instances";
 import { useBlades } from "../lib/blades";
@@ -350,9 +351,11 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   // The fleet view failed with nothing loaded. On a page the page says so and
   // this body is not drawn; a blade has only this body to say it.
   const viewLost = () => !!view.error && view.data === undefined;
-  // The memberships read names every system; when it is refused, the
-  // component's own count still says it is in some.
-  const stripRefused = () => (memberships.error ? (component()?.system_count ?? 0) : 0);
+  // The memberships read names every system; when the server refuses it, the
+  // component's own count still says it is in some. Any other loss is said.
+  const refusal = () => [403, 404].includes((memberships.error as { status?: number } | null | undefined)?.status ?? 0);
+  const stripRefused = () => (refusal() ? (component()?.system_count ?? 0) : 0);
+  const systemsLost = () => !!memberships.error && memberships.data === undefined && !refusal();
 
   return (
     <DetailGate
@@ -372,7 +375,9 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
             opens it over this view. */}
         {/* Both are read off the fleet view: unread is not None (#4398). */}
         <Show when={!viewLost()}>
-          <SystemsStrip systems={stripSystems()} refused={stripRefused()} loading={view.isPending || memberships.isPending} onOpen={(id) => blades.push({ kind: "system", id })} />
+          <Show when={!systemsLost()} fallback={<LoadFailed what="its systems" error={memberships.error} retrying={memberships.isFetching} onRetry={() => void memberships.refetch()} />}>
+            <SystemsStrip systems={stripSystems()} refused={stripRefused()} loading={view.isPending || memberships.isPending} onOpen={(id) => blades.push({ kind: "system", id })} />
+          </Show>
           <LocationCard steps={steps()} locationId={locationId() ?? undefined} provenance={provenance()} path={props.host === "blade"} />
         </Show>
           <section data-testid="component-card" class="card overflow-hidden border border-base-300 bg-base-200 p-0">
@@ -436,6 +441,9 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 componentId={component()?.id ?? id()}
                 host={props.host}
                 probes={probes()}
+                probesPending={reach.isPending}
+                probesError={reach.data === undefined ? reach.error : undefined}
+                onRetryProbes={() => void reach.refetch()}
                 drivers={driverIds()}
                 reporter={component() ? entityLabel(component()!) : "the component"}
                 canRemove={canUpdate()}

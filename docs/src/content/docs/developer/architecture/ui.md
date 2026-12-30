@@ -62,6 +62,7 @@ the server wrote a reply:
 - **A redirected write** never counts. The server does not redirect one, so what comes back answers a
   different request, such as a list read in place of a save.
   After a redirected sign-in or sign-out the console asks `/auth/me` who is signed in, and goes by that.
+  A sign-in counts only when the answer names the person who tried.
 
 Anything else reads as "the server could not be reached".
 
@@ -72,7 +73,7 @@ from before this rule. So a proxy that answers a write with an empty 204 reads a
 
 "None" is a claim about what the server holds, so only an answer makes it. The shared lists, a
 person's panel and the Profile page's access cards say they are loading while a read is out, and say
-so when it fails. A person's panel, those cards and the system page also offer to read again.
+so when it fails. The shared lists, a person's panel, those cards and the system page also offer to read again.
 
 ## When the session ends
 

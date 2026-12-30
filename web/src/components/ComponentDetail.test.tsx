@@ -55,6 +55,7 @@ const iso = (secondsAgo: number) => ago(secondsAgo * 1000);
 // What a test changes about the world: the viewer, the component row, the
 // reads under the page. Anything else is a route in `over`.
 type World = {
+  memberships?: unknown;
   actions?: string[];
   me?: Me;
   view?: FleetView;
@@ -89,7 +90,7 @@ function world(w: World = {}): Table {
     "/location-types": { location_types: [] },
     "/tags": { tags: [] },
     "/systems/{name}/slots": { slots: [{ name: "conf-bar", label: "Conferencing Bar", assigned_to: ["videobar-1"] }] },
-    "/components/{name}/memberships": { memberships: [{ component: "videobar-1", system: "boardroom", system_id: SID, primary: true, system_count: 1 }] },
+    "/components/{name}/memberships": w.memberships ?? { memberships: [{ component: "videobar-1", system: "boardroom", system_id: SID, primary: true, system_count: 1 }] },
     "/components/{name}/reachability": w.reach ?? { component: "videobar-1", endpoints: [] },
     "/components/{name}/alarms": {
       alarms: [{ id: "al-1", component: "videobar-1", component_id: CID, severity: "high", message: "No route to host", raised_at: iso(9600), active: true, acknowledged: false, raised_by_rule: "icmp-unreachable" }],
@@ -1369,5 +1370,30 @@ describe("the Ports card", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+// #4398: only the server's refusal hides a component's systems.
+describe("a component whose systems could not be read", () => {
+  const fail = (status: number) => () => reply({ status, title: "x", detail: "the database is down" }, status);
+
+  it("does not call them hidden, says why, and Retry reads them", async () => {
+    const { server } = await mountPage(undefined, { component: { system_count: 1 }, memberships: fail(500) });
+    expect(document.body.textContent).not.toContain("Hidden from you");
+    expect(document.body.textContent).toContain("Could not load its systems: the database is down");
+    server.set("/components/{name}/memberships", world()["/components/{name}/memberships"]);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await server.settle();
+    expect(screen.getAllByTestId("strip-system")).toHaveLength(1);
+  });
+
+  it("calls them hidden when the server refuses", async () => {
+    await mountPage(undefined, { component: { system_count: 1 }, memberships: fail(403) });
+    expect(screen.getByTestId("strip-none").textContent).toBe("Hidden from you");
+  });
+
+  it("does not show a bare dash for them on Configure", async () => {
+    await mountBlade(undefined, { memberships: fail(500) });
+    expect(screen.getByRole("dialog").textContent).toContain("Could not load its systems: the database is down");
   });
 });

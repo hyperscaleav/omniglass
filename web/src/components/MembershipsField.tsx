@@ -1,4 +1,5 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
+import LoadFailed from "./LoadFailed";
 import type { JSX } from "@solidjs/web";
 import BladeField, { EMPTY_VALUE } from "./BladeField";
 import Picker, { type PickerOption } from "./ui/Picker";
@@ -33,6 +34,9 @@ import type { BladeEdit } from "../lib/blades";
 // that scope): the memberships still read, and `why` says what to ask for.
 export default function MembershipsField(props: {
   slot: BladeEdit;
+  // Why they could not be read, and how to ask again.
+  lost?: unknown;
+  onRetry?: () => void;
   // The component's memberships as the server has them.
   members: () => Member[];
   // Every system the caller can read, for labels and for the picker.
@@ -94,7 +98,12 @@ export default function MembershipsField(props: {
   const read = (
     <Show
       when={props.members().length > 0}
-      fallback={<span class="text-faint">{EMPTY_VALUE}</span>}
+      fallback={
+        // Not read is not none (#4398).
+        <Show when={props.lost} fallback={<span class="text-faint">{EMPTY_VALUE}</span>}>
+          <LoadFailed what="its systems" error={props.lost} onRetry={props.onRetry} />
+        </Show>
+      }
     >
       <span class="flex flex-wrap items-center gap-1.5">
         <For each={[...props.members()].sort((a, b) => Number(b.primary) - Number(a.primary))}>

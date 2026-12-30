@@ -191,10 +191,12 @@ function dropToken(stale: string) {
 }
 
 // afterRedirect asks by the cookie alone who is signed in: a stored token would
-// answer for itself. The token goes only when the server names somebody.
-async function afterRedirect(accepted: () => void, stale: string, next?: string): Promise<SignInResult> {
+// answer for itself. A redirect may hide a refusal, so only the person who tried
+// counts: somebody else's cookie was there before.
+async function afterRedirect(accepted: () => void, stale: string, tried: string, next?: string): Promise<SignInResult> {
   const who = await throughGate(() => sendRaw("/auth/me", { method: "GET", cookieOnly: true }));
-  if (!who.ok) return { ok: false, message: NOT_REACHED };
+  const named = who.ok ? ((await who.json()) as Me).person?.username : undefined;
+  if (named !== tried) return { ok: false, message: NOT_REACHED };
   accepted();
   dropToken(stale);
   return arrive(next);
@@ -206,7 +208,7 @@ export function useLogin() {
   return (username: string, password: string, next?: string): Promise<SignInResult> => signingIn(async (accepted) => {
     const stale = getToken();
     const sent = await throughGate(() => api.POST("/auth/login", { body: { username, password } })).catch(unlessRedirected);
-    if (!sent) return afterRedirect(accepted, stale, next);
+    if (!sent) return afterRedirect(accepted, stale, username, next);
     const { error, response } = sent;
     if (response.status === 403) {
       // The password was correct but the account is disabled (a distinct 403).
@@ -227,6 +229,9 @@ export function useLogin() {
   });
 }
 
+// The one account every guest signs in as (platformGuestUsername, iam.go).
+const GUEST_USERNAME = "guest";
+
 // useGuestLogin starts a guest session (#3226): POST /auth/guest, which the
 // server answers only while guest sign-in is on, setting the session cookie
 // as a password sign-in does.
@@ -236,7 +241,7 @@ export function useGuestLogin() {
     // Only the answer's head is read: the cookie comes with it, so a sign-in
     // that gets no head has changed nothing.
     const response = await throughGate(() => sendRaw("/auth/guest", { method: "POST" })).catch(unlessRedirected);
-    if (!response) return afterRedirect(accepted, stale, next);
+    if (!response) return afterRedirect(accepted, stale, GUEST_USERNAME, next);
     if (response.status === 404) {
       return { ok: false, message: "Guest sign-in is off.", refused: true };
     }

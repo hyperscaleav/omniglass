@@ -2,6 +2,7 @@ import { type Accessor, type Component, For, Show, createEffect, createMemo, cre
 import type { JSX } from "@solidjs/web";
 import { Dynamic } from "@solidjs/web";
 import { useMe, can } from "../lib/auth";
+import { revalidated } from "../lib/read";
 import { describeError } from "../lib/format";
 import { resolveFilterKeys, type Chip, type FilterKeys } from "../lib/predicate";
 import {
@@ -635,7 +636,8 @@ export default function TreeList<N extends ListNode>(props: { config: ListConfig
     <BladesContext value={blades}>
       <Show when={cfg.error?.()}>
         <div role="alert" class="alert alert-error alert-soft mb-4 text-sm">
-          <span>Could not load {cfg.entity.plural.toLowerCase()}: {describeError(cfg.error?.())}</span>
+          <span class="flex-1">Could not load {cfg.entity.plural.toLowerCase()}: {describeError(cfg.error?.())}</span>
+          <Button reads size="xs" onClick={() => void revalidated()}>Retry</Button>
         </div>
       </Show>
       <Show when={!focusMiss()} fallback={<FocusMissView />}>
