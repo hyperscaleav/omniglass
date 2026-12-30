@@ -1,0 +1,71 @@
+{
+  "rules": [
+    {
+      "name": "source-down",
+      "label": "Source down",
+      "description": "A component stopped answering, so a component it feeds has no signal.",
+      "event": {
+        "sample_key": "signal-state"
+      },
+      "related_event": {
+        "sample_key": "endpoint-reachable",
+        "alarm_effect": "outage"
+      },
+      "relationship": {
+        "side": "upstream",
+        "protocols": [
+          "video",
+          "audio"
+        ],
+        "same_port": false
+      },
+      "time_limit": "10m",
+      "cause": true
+    },
+    {
+      "name": "switch-port-down",
+      "label": "Switch port down",
+      "description": "A switch port lost its link, so the component plugged into it stopped answering.",
+      "event": {
+        "sample_key": "endpoint-reachable"
+      },
+      "related_event": {
+        "sample_key": "link-state",
+        "alarm_effect": ""
+      },
+      "relationship": {
+        "side": "upstream",
+        "protocols": [
+          "network"
+        ],
+        "same_port": true
+      },
+      "time_limit": "10m",
+      "cause": true
+    },
+    {
+      "name": "upstream-down",
+      "label": "Upstream down",
+      "description": "A component stopped answering, so a component that depends on it stopped answering.",
+      "event": {
+        "sample_key": "endpoint-reachable"
+      },
+      "related_event": {
+        "sample_key": "endpoint-reachable",
+        "alarm_effect": "outage"
+      },
+      "relationship": {
+        "side": "upstream",
+        "protocols": [
+          "network",
+          "ac_power",
+          "host"
+        ],
+        "same_port": false
+      },
+      "time_limit": "10m",
+      "cause": true
+    }
+  ],
+  "notice_gap": "5m"
+}

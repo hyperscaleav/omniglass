@@ -1,0 +1,48 @@
+# The shipped correlation rules (#4174, ADR-4174): which alarm can cause which.
+# A rule links two events on two components a connection joins: the related event
+# caused the event. Where no rule fits, an alarm stands alone and people are
+# told. The table in the docs is made from this file (make gen).
+#
+# All are official: the seed is authoritative on what a rule says on every boot,
+# refuses an edit of it and a delete, and leaves the enabled switch to the
+# operator, so a rule they turned off stays off across restarts and upgrades.
+#
+# Fields of a rule:
+#   event          sample_key is the value the caused alarm's rule reads
+#   related_event  sample_key is the value the cause's rule reads; alarm_effect is
+#                  what the cause's alarm does to its component (outage or
+#                  degraded; left out, anything)
+#   relationship   side is where the cause is from the caused alarm (upstream),
+#                  protocols what the connection carries, by the names in
+#                  internal/connection/catalog.yaml, and same_port whether the
+#                  cause is about the very port the connection comes from
+#   time_limit     the longest time between the two events
+#   cause          the related event caused the event
+# host is not a connection's protocol until #3635 moves it.
+correlation_rules:
+  - name: source-down
+    label: Source down
+    description: A component stopped answering, so a component it feeds has no signal.
+    event: { sample_key: signal-state }
+    related_event: { sample_key: endpoint-reachable, alarm_effect: outage }
+    relationship: { side: upstream, protocols: [video, audio] }
+    time_limit: 10m
+    cause: true
+
+  - name: switch-port-down
+    label: Switch port down
+    description: A switch port lost its link, so the component plugged into it stopped answering.
+    event: { sample_key: endpoint-reachable }
+    related_event: { sample_key: link-state }
+    relationship: { side: upstream, protocols: [network], same_port: true }
+    time_limit: 10m
+    cause: true
+
+  - name: upstream-down
+    label: Upstream down
+    description: A component stopped answering, so a component that depends on it stopped answering.
+    event: { sample_key: endpoint-reachable }
+    related_event: { sample_key: endpoint-reachable, alarm_effect: outage }
+    relationship: { side: upstream, protocols: [network, ac_power, host] }
+    time_limit: 10m
+    cause: true

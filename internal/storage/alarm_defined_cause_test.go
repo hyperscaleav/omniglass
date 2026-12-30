@@ -11,8 +11,8 @@ import (
 
 	"github.com/hyperscaleav/omniglass/db"
 	"github.com/hyperscaleav/omniglass/internal/connection"
-	"github.com/hyperscaleav/omniglass/internal/correlate"
 	"github.com/hyperscaleav/omniglass/internal/migrate"
+	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
@@ -549,10 +549,13 @@ func TestARoundTakesOnlyTheAlarmsItCouldMove(t *testing.T) {
 		t.Errorf("the server's round takes %v, want %v", got, want)
 	}
 	// An hour-old outage above the raise could be passed on to the hour-old
-	// alarm, so the round takes it now. The fresh one is grouped under the
-	// server's alarm already, which the switch's does not move.
+	// alarm, so the round takes it now. It takes the fresh one too, though the
+	// server's alarm is its root already: it is evaluated again, as if the
+	// switch had gone down first (#4174).
 	r.opened(t, server, time.Hour)
-	if got, want := takes(sw), []string{old.ID}; !slices.Equal(got, want) {
+	want = []string{fresh.ID, old.ID}
+	slices.Sort(want)
+	if got := takes(sw); !slices.Equal(got, want) {
 		t.Errorf("under an hour-old outage the switch's round takes %v, want %v", got, want)
 	}
 }
@@ -580,6 +583,13 @@ func TestTheUpgradeFreesAlarmsTheOutageCannotHaveCaused(t *testing.T) {
 		}
 	}
 	if err := migrate.Run(r.dsn); err != nil {
+		t.Fatal(err)
+	}
+	// A sweep before the server's first boot has written the rules moves nothing.
+	if err := r.gw.ExportRecheckRoots(r.ctx); err == nil {
+		t.Error("the sweep checked the marked alarms with no rule written, want it to say so and keep the marks")
+	}
+	if err := seed.Run(r.ctx, r.gw); err != nil {
 		t.Fatal(err)
 	}
 	told := map[string]int{}
@@ -659,6 +669,9 @@ func TestASystemFollowsAMemberAlarmThatIsNoLongerCaused(t *testing.T) {
 	if err := migrate.Run(f.dsn); err != nil {
 		t.Fatal(err)
 	}
+	if err := seed.Run(f.ctx, f.gw); err != nil {
+		t.Fatal(err)
+	}
 	f.settle(t)
 	if got, want := f.health(t), "outage own "+fault.ID; got != want {
 		t.Errorf("after the upgrade health = %q, want %q", got, want)
@@ -668,23 +681,5 @@ func TestASystemFollowsAMemberAlarmThatIsNoLongerCaused(t *testing.T) {
 	}
 	if n := f.paged(t); n != 0 {
 		t.Errorf("%d raises paged for the system, want none: its alarm is the projector's", n)
-	}
-}
-
-// Every value a defined cause names is one the platform ships, so a renamed
-// key cannot quietly stop a cause.
-func TestEveryDefinedCauseNamesAShippedValue(t *testing.T) {
-	t.Parallel()
-	r := newCauseRig(t)
-	for _, c := range correlate.Causes {
-		for _, key := range []string{c.Key, c.Causes} {
-			var ships bool
-			if err := r.conn.QueryRow(r.ctx, `select exists (select 1 from property_type where namespace = 'builtin' and name = $1)`, key).Scan(&ships); err != nil {
-				t.Fatal(err)
-			}
-			if !ships {
-				t.Errorf("a defined cause names %q, which is no shipped property", key)
-			}
-		}
 	}
 }

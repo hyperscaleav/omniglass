@@ -299,6 +299,11 @@ func Run(ctx context.Context, gw storage.Gateway) error {
 	if err := seedActionRules(ctx, gw); err != nil {
 		return err
 	}
+	// Which alarm can cause which (#4174), after the values the rules name and
+	// the connection catalog.
+	if err := seedCorrelationRules(ctx, gw); err != nil {
+		return err
+	}
 	// The variables the rules read before the rules: a rule's criteria are
 	// checked against the variable catalog at write.
 	if err := seedPlatformVariables(ctx, gw); err != nil {
