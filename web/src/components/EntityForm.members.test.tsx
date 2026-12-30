@@ -269,6 +269,19 @@ describe("what a move dropped stays said (#4397)", () => {
     });
   }
 
+  it("not after the change is made again and stored, though the rest of that Save is refused", async () => {
+    const f = await mount(["alpha", "beta", "gamma", "delta"]);
+    f.main("gamma");
+    await f.move("beta");
+    expect(f.note()).toContain("making Gamma primary");
+    f.main("gamma");
+    f.press("delta");
+    f.refuse.add("remove delta");
+    await expect(f.save()).rejects.toBeTruthy();
+    expect(f.primary()).toBe("gamma");
+    expect(f.note()).toBe("");
+  });
+
   it("until the change is made again", async () => {
     const f = await mount(["alpha", "beta"]);
     f.press("beta");

@@ -273,6 +273,10 @@ export default function EntityForm(props: {
     unsure.amend((m) => ("list" in m ? clicked<{ id: string }, { id: string }>({ id }, wants, (a, b) => a.id === b.id)(m) : m));
   const clickMember = (c: MemberClick) => {
     clickSystem(c.system, c.click === "add" || c.click === "primary");
+    // A change made again is no longer a dropped one. Its note goes here, not by
+    // what still waits, which a stored write clears.
+    const again = c.click === "primary" ? "primary" : c.click === "remove" ? "removal" : undefined;
+    if (again) setDropped((had) => had.filter((d) => d.change !== again || d.system !== c.system));
     putDraft(draftMember(memberDraft(), c, new Set(memberList().flatMap((m) => m.system_id ?? []))));
   };
   const droppedWords = (d: Dropped) => {
@@ -280,12 +284,8 @@ export default function EntityForm(props: {
     const name = hit ? entityLabel(hit) : d.system;
     return `Dropped by the move: ${d.change === "removal" ? `removing ${name}` : `making ${name} primary`}.`;
   };
-  // A move's notes, less any whose change has been made again since.
-  const notes = createMemo(() =>
-    dropped().filter((d) =>
-      d.change === "primary" ? primaryDraft() !== d.system : !removedMembers().has(d.system) && memberList().some((m) => m.system_id === d.system),
-    ),
-  );
+  // A move's notes, less a removal the component's systems no longer call for.
+  const notes = createMemo(() => dropped().filter((d) => d.change === "primary" || memberList().some((m) => m.system_id === d.system)));
   // A later move adds to what an earlier one dropped; it does not replace it.
   const addDropped = (more: Dropped[]) =>
     setDropped((had) => [...had.filter((d) => !more.some((m) => m.change === d.change && m.system === d.system)), ...more]);
