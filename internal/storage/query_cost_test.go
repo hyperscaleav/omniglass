@@ -66,6 +66,39 @@ func TestQueryCostOfCheckingAlarmsBelowARemovedRelationship(t *testing.T) {
 	})
 }
 
+// One connection goes in a fleet with many open alarms elsewhere: the sweep reads
+// what is below it, and none of the others (#4166).
+func TestQueryCostOfCheckingOneMarkAmongManyAlarms(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name:  "check one marked component among many open alarms",
+		Items: 2000, // fewer, and Postgres scans the few pages there are
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select n, (select id from product limit 1) from unnest(array['core', 'panel']) n`)
+			db.Exec(t, `insert into component (name, product_id) select 'far-' || n, (select id from product limit 1) from generate_series(1, 10 * $1::int) n`, items)
+			db.Exec(t, networkLinksSQL(`from component c join component u on u.name = 'core' where c.name = 'panel'`))
+			for _, name := range []string{"core", "panel", "far-%"} {
+				db.Exec(t, unreachableSQL, name)
+			}
+			db.Exec(t, `update alarm set root_alarm_id = (select a.id from alarm a join component c on c.id = a.component_id where c.name = 'core')
+				where component_id = (select id from component where name = 'panel')`)
+			db.Exec(t, `insert into alarm_root_recheck_due (component_id) select id from component where name = 'core'`)
+			db.Exec(t, `analyze`)
+			return func() error { return gw.ExportRecheckRoots(ctx) }
+		},
+	})
+	for sql, large := range r.Large.Costs {
+		if small := r.Small.Costs[sql]; strings.HasPrefix(sql, "with recursive") && large.Pages > 2*small.Pages+20 {
+			t.Errorf("it read %d pages among %d alarms and %d among %d, want no growth: %s", small.Pages, 10*r.Small.Items, large.Pages, 10*r.Large.Items, sql)
+		}
+	}
+}
+
 // networkLinksSQL connects component c to the network through component u, for
 // each pair ends (a FROM clause) gives, as the write rule stores such a link.
 func networkLinksSQL(ends string) string {

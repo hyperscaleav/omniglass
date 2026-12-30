@@ -6,6 +6,7 @@ import (
 	"math/rand"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/correlate"
 )
@@ -149,6 +150,12 @@ func TestADeadStripIsNoCauseWhileAnotherFeedIsLive(t *testing.T) {
 	apart := append(slices.Clone(two), fed("strip-a", "pdu", "1"), fed("strip-b", "ups", "2"))
 	inEveryOrder(t, "an outage above one feed", nil, apart,
 		[]correlate.Alarm{gone("pdu", 0), gone("display", 3), linkDown("switch", "ge1", 1)}, map[string]string{"display": "pdu"})
+	// A transfer switch on two PDUs is up while one of them is: it is live, though
+	// an outage is above it. With both PDUs out it is dead.
+	ats := append(slices.Clone(two), fed("strip-a", "pdu-1", "1"), fed("strip-b", "pdu-1", "2"), fed("strip-b", "pdu-2", "1"))
+	oneOut := []correlate.Alarm{gone("pdu-1", 0), gone("display", 3), linkDown("switch", "ge1", 1)}
+	inEveryOrder(t, "the other feed has a live feed of its own", nil, ats, oneOut, map[string]string{"display": "pdu-1"})
+	inEveryOrder(t, "the other feed has lost both of its own", nil, ats, append(slices.Clone(oneOut), gone("pdu-2", 3)), map[string]string{"display": "pdu-1", "switch:ge1": "pdu-1"})
 	// Two cords from one strip are both dead with it.
 	inEveryOrder(t, "two cords on one strip", nil, append(slices.Clone(one), fed("display", "strip-a", "2")),
 		[]correlate.Alarm{gone("strip-a", 0), gone("display", 3), linkDown("switch", "ge1", 1)}, map[string]string{"display": "strip-a", "switch:ge1": "strip-a"})
@@ -163,6 +170,31 @@ func TestAStripOnTheSameSwitchLeavesItsPortTheRoot(t *testing.T) {
 		[]correlate.Edge{plugged("strip", "switch", "ge9"), fed("display", "strip", "1"), plugged("display", "switch", "ge1"), fed("codec", "strip", "2"), plugged("codec", "switch", "ge2")},
 		[]correlate.Alarm{linkDown("switch", "ge9", 1), gone("strip", 0), gone("display", 3), linkDown("switch", "ge1", 2), gone("codec", 4), linkDown("switch", "ge2", 5)},
 		map[string]string{"strip": "switch:ge9", "display": "switch:ge9", "switch:ge1": "switch:ge9", "codec": "switch:ge9", "switch:ge2": "switch:ge9"})
+}
+
+// A PDU feeds the switch its own management port is on. The one that went first
+// stays the root, as it does with no dark port about, whatever their names.
+func TestAnOutageInALoopStaysTheRootBesideADarkPort(t *testing.T) {
+	t.Parallel()
+	for _, n := range [][2]string{{"a-pdu", "b-switch"}, {"b-pdu", "a-switch"}} {
+		pdu, sw := n[0], n[1]
+		edges := []correlate.Edge{fed(sw, pdu, "1"), plugged(pdu, sw, "mgmt"), plugged("display", sw, "ge1")}
+		dark, display := linkDown(sw, "ge1", 0), gone("display", 0)
+		dark.Since, display.Since = at(0).Add(-2*time.Hour), at(0).Add(-2*time.Hour)
+		alarms := []correlate.Alarm{dark, display, gone(pdu, 0), gone(sw, 20)}
+		o := &opener{edges: edges}
+		for _, a := range alarms {
+			o.open(a)
+		}
+		if got := o.roots(); got[pdu] != "" || got[sw] != pdu {
+			t.Errorf("%s feeds %s: roots %v, want the first outage the root of the second", pdu, sw, got)
+		}
+		all := &opener{edges: edges}
+		all.open(alarms...)
+		if got := all.roots(); got[pdu] != "" || got[sw] != pdu {
+			t.Errorf("%s feeds %s, in one round: roots %v, want the first outage the root of the second", pdu, sw, got)
+		}
+	}
 }
 
 // Deeper chains: the strip takes down an access switch and what is behind it,
@@ -362,6 +394,36 @@ func TestATangleGivesOneAnswerInAnyOrder(t *testing.T) {
 	}
 	if ports < fleets/4 {
 		t.Errorf("%d ports have a root: the fleets prove too little", ports)
+	}
+}
+
+// The same with a connection back up, so the wiring loops: whatever is the root,
+// no alarm is its own, at any depth.
+func TestATangleWithALoopNeverRootsAnAlarmInItself(t *testing.T) {
+	t.Parallel()
+	for seed := range int64(1500) {
+		rng := rand.New(rand.NewSource(seed))
+		edges, alarms := tangle(rng)
+		e := edges[rng.Intn(len(edges))]
+		edges = append(edges, correlate.Edge{Dependent: e.Upstream, Upstream: e.Dependent, Protocol: []string{"network", "ac_power"}[rng.Intn(2)], Port: "p3"})
+		o := &opener{edges: edges}
+		var ids []string
+		for k, i := range rng.Perm(len(alarms)) {
+			a := alarms[i]
+			a.Since = at(k * 240 / len(alarms))
+			o.open(a)
+			ids = append(ids, a.ID)
+			got := o.roots()
+			if id := loops(got); id != "" {
+				t.Fatalf("seed %d, edges %v, opened %v: roots %v: %s's chain never ends", seed, edges, ids, got, id)
+			}
+			for id, now := range correlate.Recheck(correlate.Round{Rules: shipped, Edges: edges, Alarms: o.alarms, Raised: ids}) {
+				got[id] = now.Root
+			}
+			if id := loops(got); id != "" {
+				t.Fatalf("seed %d, edges %v, opened %v, after a recheck: roots %v: %s's chain never ends", seed, edges, ids, got, id)
+			}
+		}
 	}
 }
 

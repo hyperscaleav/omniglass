@@ -2,6 +2,7 @@ package correlate
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -139,25 +140,45 @@ func (g *graph) fedOtherwise(a Alarm, r Rule) bool {
 	})
 }
 
-// unpowered reports whether a feed shows an outage by then, on it or on what
-// feeds it, as r's related event says one.
+// unpowered reports whether a feed is out by then: it shows an outage, as r's
+// related event says one, or it has feeds of its own and every one is out. A
+// feed that has lost one of two still gives power. Feeds that lead only to each
+// other are not out.
 func (g *graph) unpowered(feed string, r Rule, by time.Time) bool {
-	seen := map[string]bool{feed: true}
-	for todo := []string{feed}; len(todo) > 0; todo = todo[1:] {
-		if slices.ContainsFunc(g.byComp[todo[0]], func(i int) bool {
-			a := g.alarms[i]
-			return !g.hidden[a.ID] && r.misses(a, Edge{}) == "" && !by.Before(a.Since)
-		}) {
-			return true
+	feeds := map[string][]string{}
+	order := []string{feed}
+	for i := 0; i < len(order); i++ {
+		c := order[i]
+		if _, had := feeds[c]; had {
+			continue
 		}
-		for _, e := range g.up[todo[0]] {
-			if powers()[e.Protocol] && !seen[e.Upstream] {
-				seen[e.Upstream] = true
-				todo = append(todo, e.Upstream)
+		feeds[c] = nil
+		for _, e := range g.up[c] {
+			if powers()[e.Protocol] {
+				feeds[c] = append(feeds[c], e.Upstream)
+				order = append(order, e.Upstream)
 			}
 		}
 	}
-	return false
+	out := map[string]bool{}
+	for again := true; again; {
+		again = false
+		// The furthest first: what is out up there settles what is below it.
+		for i := len(order) - 1; i >= 0; i-- {
+			c := order[i]
+			if out[c] {
+				continue
+			}
+			shows := slices.ContainsFunc(g.byComp[c], func(i int) bool {
+				a := g.alarms[i]
+				return !g.hidden[a.ID] && r.misses(a, Edge{}) == "" && !by.Before(a.Since)
+			})
+			if shows || len(feeds[c]) > 0 && !slices.ContainsFunc(feeds[c], func(f string) bool { return !out[f] }) {
+				out[c], again = true, true
+			}
+		}
+	}
+	return out[feed]
 }
 
 // portsOf is the open alarms x could itself cause by a Downstream rule: those
@@ -210,21 +231,75 @@ func (g *graph) leads(a Alarm, to map[string]bool) bool {
 	return false
 }
 
+// wiringLoops names the loop each component wired in one is in, by the first of
+// its components by name: those each above the other. A component in none is left
+// out. The connections do not change in a round, so it is worked out once.
+func (g *graph) wiringLoops() map[string]string {
+	if g.loops != nil {
+		return g.loops
+	}
+	g.loops = map[string]string{}
+	// Tarjan's algorithm: low is the earliest component met that one leads back to.
+	met, low, on := map[string]int{}, map[string]int{}, map[string]bool{}
+	var path []string
+	var visit func(c string)
+	visit = func(c string) {
+		met[c] = len(met) + 1
+		low[c] = met[c]
+		path, on[c] = append(path, c), true
+		for _, e := range g.up[c] {
+			if met[e.Upstream] == 0 {
+				visit(e.Upstream)
+				low[c] = min(low[c], low[e.Upstream])
+			} else if on[e.Upstream] {
+				low[c] = min(low[c], met[e.Upstream])
+			}
+		}
+		if low[c] != met[c] {
+			return
+		}
+		at := slices.Index(path, c)
+		loop := path[at:]
+		path = path[:at]
+		first := slices.Min(loop)
+		for _, m := range loop {
+			on[m] = false
+			if len(loop) > 1 {
+				g.loops[m] = first
+			}
+		}
+	}
+	for _, c := range slices.Sorted(maps.Keys(g.up)) {
+		if met[c] == 0 {
+			visit(c)
+		}
+	}
+	return g.loops
+}
+
 // afresh asks alarms, and the ports among them, for their roots from nothing:
 // each is let go first, so what it was given before says nothing and the answer
 // is the one the wiring gives, in whatever order the alarms opened. The components
-// are asked until none moves, then the ports, until neither does. Both go in one
-// order, by what the alarm is about: where two dark ports could each explain the
-// other, the first asked goes under the second.
+// are asked until none moves, then the ports, until neither does. Where two could
+// each explain the other, the first asked goes under the second. The order is by
+// what each alarm is about, which says nothing of when it opened. Only components
+// wired in a loop, each above the other, are asked newest first: the outage that
+// came first stays the root.
 //
 // With keep, an alarm nothing explains now whose cause has closed keeps the root
 // it was under while that is open: its end decides what becomes of it.
 func (g *graph) afresh(components, ports []int, keep bool) {
 	was := map[int]Alarm{}
+	loop := g.wiringLoops()
 	for _, list := range [][]int{components, ports} {
 		slices.SortFunc(list, func(i, j int) int {
 			a, b := g.alarms[i], g.alarms[j]
-			return cmp.Or(cmp.Compare(a.Component, b.Component), cmp.Compare(a.Key, b.Key), cmp.Compare(a.Instance, b.Instance),
+			la, lb := cmp.Or(loop[a.Component], a.Component), cmp.Or(loop[b.Component], b.Component)
+			newest := 0
+			if la == lb && loop[a.Component] != "" && !g.aboutPort(a) {
+				newest = b.Since.Compare(a.Since)
+			}
+			return cmp.Or(cmp.Compare(la, lb), newest, cmp.Compare(a.Component, b.Component), cmp.Compare(a.Key, b.Key), cmp.Compare(a.Instance, b.Instance),
 				cmp.Compare(a.EventRule, b.EventRule), cmp.Compare(a.ID, b.ID))
 		})
 		for _, i := range list {

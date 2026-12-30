@@ -37,7 +37,7 @@ refs: [4174, 2895, 3737, 3752, 3869, 4196, 3635, 3638, 4166, 4197, 4198]
      distance, one that opened more than five minutes before the other wins. Closer than that, their order is only
      the order they were noticed in, so a component that stopped answering wins over a port, and then the
      component's own id decides. In a real loop of dependencies, the alarm that opened first stays the root.
-     **Amended (#4166):** what a dark port is under never hangs on the order
+     **Amended (#4166):** what a dark port is under does not hang on the order, unless the connections loop
      ([ADR-4166](/developer/architecture/decisions/adr-4166/)).
 - **How it is read:** a server keeps the rules that are on in memory, already made into the one statement that
   reads a round's alarms. That statement also reads a number that goes up with every write to the rules.

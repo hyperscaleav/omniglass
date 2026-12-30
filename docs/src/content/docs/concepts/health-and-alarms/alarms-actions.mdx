@@ -832,7 +832,8 @@ rule says what it is about.
   stays the root.
   A device with two power supplies needs more care. While one of its power feeds shows no outage, on it
   or above it, a dead strip on another does not count as the device's cause for this rule. So when the cable of
-  such a display is pulled, its port alarm stays a root. The answer is the same whichever alarm opens first.
+  such a display is pulled, its port alarm stays a root. A feed that has two feeds of its own is dead only when both
+  are. The answer is the same whichever alarm opens first, unless the connections loop.
 - **It is checked when the alarm opens, and when an outage opens above it.** When an alarm that can cause
   others opens, every open alarm below it that it could have caused is checked again. One already
   under another root is checked too, as if the new outage had opened first, so the order they open in does not
@@ -873,8 +874,8 @@ rule says what it is about.
   roots nothing. The open alarms a new outage takes in are moved under it in one write for the
   round, however many there are. Where the connections loop (a switch powered by a PDU whose
   management port is on that switch), the alarm that opened first stays the root: a new outage
-  never takes in an alarm that its own root leads back to, so two alarms never name each other. Port alarms
-  are the exception to who is first: what caused a dark port is found again each time, from the wiring alone.
+  never takes in an alarm that its own root leads back to, so two alarms never name each other. In such a
+  loop, which alarm opened first can also decide what a dark port is under.
 - **It stays its own row.** A caused alarm keeps its timeline, its acknowledgement and its
   health effect; nothing is lost. What changes is who is told: its notifications are written
   `suppressed` because it is caused by an upstream outage, the
@@ -1144,5 +1145,6 @@ with the targets it sends to and its opt-outs, and the `notification` delivery r
 - **Nothing shows what a correlation rule would do before you switch it on or off.** So a switch moves no open alarm. One already grouped by a rule you switch off or delete stays grouped, and people are not told about it, until its cause clears or something else has it checked. Tracked in [#4197](https://github.com/hyperscaleav/omniglass/issues/4197).
 - **A second way up is not weighed.** A display with two power supplies is grouped under a PDU that failed in the last ten minutes even when the other still feeds it, and a display is grouped under a failed core switch even when the switch between them still answers. Tracked in [#3638](https://github.com/hyperscaleav/omniglass/issues/3638).
 - **A second power feed that is dead but not seen leaves an extra root.** A display has two power strips and both are dead, but nothing reports the second one. The display's switch port then keeps an alarm of its own beside the first strip's. Tracked in [#3637](https://github.com/hyperscaleav/omniglass/issues/3637).
+- **A port keeps its cause when a second power strip comes back.** A display's two strips both die, then one returns and the display stays dark. The display's switch port stays grouped under the other strip, and people are not told about it, until that strip is back too. A new connection does not have open alarms checked again either. Tracked in [#3638](https://github.com/hyperscaleav/omniglass/issues/3638).
 - **No flows or lineage guard.** An action rule runs one `notify` step. There are no multi-step flows (notify, wait, re-check, escalate), no action runs a command, and there is no lineage guard that would suppress an action whose own command caused the event it reacts to. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344).
 - **No action-level grouping.** Each alarm dispatches its own notification: alarms that share an owner, a tag or a correlation are not coalesced into one ticket (an alarm caused by an upstream outage is suppressed, not merged), and notifications are not rolled up by location. Tracked in [#1345](https://github.com/hyperscaleav/omniglass/issues/1345).

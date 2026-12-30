@@ -620,7 +620,7 @@ func movedRootsSQL(rules []correlate.Rule) string {
 			or $2::boolean and exists (select 1 from back b join connection_edge d on d.dependent_component_id = a.component_id and d.protocol = any(b.protocols)
 				join alarm x on x.component_id = d.provider_component_id and x.cleared_at is null and x.promoted_at is null
 				join component_event_rule e on e.id = x.raised_by_rule_id and e.sample_key = b.event
-				where b.related = r.sample_key and d.provider_port <> '' and x.dedup_key like 'rule:%' and ` + ruleKeyInstanceSQL("x.dedup_key") + ` = d.provider_port
+				where b.related = r.sample_key and d.provider_port <> '' and x.dedup_key = 'rule:' || e.id || ':' || d.provider_port
 					and x.root_alarm_id is distinct from a.root_alarm_id and x.id is distinct from a.root_alarm_id)`
 	}
 	return `with cause(key, protocols, on_port, causes, effect) as (` + causeRowsSQL(look) + `
@@ -736,7 +736,9 @@ func markMovedRoots(ctx context.Context, tx pgx.Tx, set *ruleSet, moved []string
 //
 // Each path that gives an alarm a new root calls it, but for the sweep's own
 // check: that one reads everything below what it checks and moves it together.
-// A clear and a promotion need no mark: they give no alarm another root.
+// A clear and a promotion need no mark: they give no alarm another root. A port
+// under a dead strip keeps it when another strip that fed the same component
+// comes back (#4166): the first was the cause when the component went down.
 //
 // The moved alarms are read first, on their own. Joined to the alarms that name
 // them, the whole list was searched again for each of those: seconds, for an
@@ -1060,11 +1062,15 @@ var recheckSQL = `with recursive port_rule(id) as materialized (
 			select * from ` + fewRowsSQL("id, at, alarm", `select * from beyond`) + `
 		), met(id) as materialized (
 			select a.id from alarm a where a.component_id in (select id from down where at = '') and a.cleared_at is null and a.promoted_at is null
+		), ask(id, port) as (
+			select id, false from met
+			union
+			select a.id, false from met join alarm a on a.cause_alarm_id = met.id
+			union
+			select alarm, true from down where alarm is not null
 		)
-		select a.id::text from alarm a left join alarm r on r.id = a.root_alarm_id
-		where a.cleared_at is null and a.promoted_at is null and (
-			r.cleared_at is null and r.id is not null and (a.id in (select id from met) or a.cause_alarm_id in (select id from met))
-			or a.id in (select alarm from down where alarm is not null) and (r.id is null or r.cleared_at is null))
+		select distinct a.id::text from ask join alarm a on a.id = ask.id left join alarm r on r.id = a.root_alarm_id
+		where a.cleared_at is null and a.promoted_at is null and r.cleared_at is null and (r.id is not null or ask.port)
 		order by 1`
 
 // moveRoots writes the roots and causes recheckRoots decided, in one statement.

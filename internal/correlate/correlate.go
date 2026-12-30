@@ -165,6 +165,7 @@ type graph struct {
 	downstream []int
 	onPort     map[portID][]Edge
 	portAlarms map[portID][]int
+	loops      map[string]string // wiringLoops, once asked
 }
 
 func newGraph(rules []Rule, edges []Edge, alarms []Alarm) *graph {
