@@ -640,6 +640,8 @@ is safe to hand to the person who runs one site, as long as it stops at that sit
   the name and label of the one that answers, and nothing else of one they cannot see
   ([ADR-3869](/developer/architecture/decisions/adr-3869/)). Someone whose grant covers the one that answers may break it, and every component given its
   address goes with it, as real gear would. A component on two outposts is checked on both.
+- **A meeting reaches a whole room.** Every simulated component in the room acts out a meeting started by hand, so
+  starting, changing or ending one needs `simulation:update` for all of them.
 - **The server checks who may use a simulated address.** A new endpoint, or an edit that changes
   the address, is refused with a 403 when the simulated address belongs to another component that your
   `endpoint:create` (or `endpoint:update`) does not cover. When you may also change the simulation of the

@@ -67,6 +67,12 @@ export const Plus: Component<P> = (p) => (
 export const ArrowRight: Component<P> = (p) => (
   <Svg size={p.size}><path d="M5 12h14M13 6l6 6-6 6" /></Svg>
 );
+export const ArrowLeft: Component<P> = (p) => (
+  <Svg size={p.size}><path d="M19 12H5M11 6l-6 6 6 6" /></Svg>
+);
+export const Calendar: Component<P> = (p) => (
+  <Svg size={p.size}><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></Svg>
+);
 export const MapPin: Component<P> = (p) => (
   <Svg size={p.size}><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0" /><circle cx="12" cy="10" r="3" /></Svg>
 );

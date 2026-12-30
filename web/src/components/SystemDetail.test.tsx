@@ -1035,7 +1035,7 @@ describe("a system's Relationships panel (#3632)", () => {
     const tree = await screen.findByTestId("relationship-tree");
     expect(within(tree).getByText("ucc-platform")).toBeTruthy();
     // The one way it is joined, and the record the managing component knows it by.
-    expect(tree.textContent).toContain("managed by");
+    expect(within(tree).getAllByRole("img", { name: "Managed by ucc-platform" })[0]).toBeTruthy();
     expect(tree.textContent).toContain("R-415A");
     expect(tree.textContent).toContain("not reported yet");
     // A system has no dependency of its own to add.

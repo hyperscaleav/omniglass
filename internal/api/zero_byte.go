@@ -30,51 +30,64 @@ const keepZeroBytes = "omniglass-keep-zero-bytes"
 // maxZeroByteFields bounds the fields one refusal names.
 const maxZeroByteFields = 10
 
-// refuseZeroBytes is the OnAddOperation hook that appends the check to an
-// operation with a JSON body, after its own middleware, so a caller it would
-// refuse learns nothing about the body. A raw body (a webhook post, any bytes)
-// is not JSON here and is left alone, as is a route marked keepZeroBytes.
+// refuseZeroBytes is the OnAddOperation hook that checks every operation with a
+// JSON body. A raw body (a webhook post, any bytes) is not JSON here and is
+// left alone, as is a route marked keepZeroBytes.
 func refuseZeroBytes(api huma.API) huma.AddOpFunc {
 	return func(_ *huma.OpenAPI, op *huma.Operation) {
 		if op.RequestBody == nil || op.RequestBody.Content["application/json"] == nil || op.Metadata[keepZeroBytes] == true {
 			return
 		}
-		limit, timeout := op.MaxBodyBytes, op.BodyReadTimeout
-		op.Middlewares = append(op.Middlewares, func(ctx huma.Context, next func(huma.Context)) {
-			r, _ := humachi.Unwrap(ctx)
-			if timeout > 0 {
-				_ = ctx.SetReadDeadline(time.Now().Add(timeout))
+		checkJSONBody(api, op, func(body []byte) []*huma.ErrorDetail {
+			var found []*huma.ErrorDetail
+			for _, f := range zeroByteFields(body) {
+				found = append(found, &huma.ErrorDetail{Location: f, Message: "text cannot hold a zero byte"})
 			}
-			// One byte past the limit, and the rest left in place, so Huma
-			// still answers its own 413 or read error.
-			// A route with no limit (a negative one) is read whole.
-			src := io.Reader(r.Body)
-			if limit > 0 {
-				src = io.LimitReader(src, limit+1)
-			}
-			head, err := io.ReadAll(src)
-			rest := io.Reader(r.Body)
-			if err != nil {
-				rest = errReader{err}
-			}
-			r.Body = struct {
-				io.Reader
-				io.Closer
-			}{io.MultiReader(bytes.NewReader(head), rest), r.Body}
-			if err == nil && (limit <= 0 || int64(len(head)) <= limit) {
-				if fields := zeroByteFields(head); len(fields) > 0 {
-					errs := make([]error, len(fields))
-					for i, f := range fields {
-						errs[i] = &huma.ErrorDetail{Location: f, Message: "text cannot hold a zero byte"}
-					}
-					_ = huma.WriteErr(api, ctx, http.StatusUnprocessableEntity,
-						fields[0]+": text cannot hold a zero byte", errs...)
-					return
-				}
-			}
-			next(ctx)
+			return found
 		})
 	}
+}
+
+// checkJSONBody appends a middleware to op that shows check the body before
+// Huma reads it, and answers 422 naming what check found. It runs after the
+// operation's own middleware, so a caller that would refuse learns nothing
+// about the body.
+func checkJSONBody(api huma.API, op *huma.Operation, check func([]byte) []*huma.ErrorDetail) {
+	limit, timeout := op.MaxBodyBytes, op.BodyReadTimeout
+	op.Middlewares = append(op.Middlewares, func(ctx huma.Context, next func(huma.Context)) {
+		r, _ := humachi.Unwrap(ctx)
+		if timeout > 0 {
+			_ = ctx.SetReadDeadline(time.Now().Add(timeout))
+		}
+		// One byte past the limit, and the rest left in place, so Huma
+		// still answers its own 413 or read error.
+		// A route with no limit (a negative one) is read whole.
+		src := io.Reader(r.Body)
+		if limit > 0 {
+			src = io.LimitReader(src, limit+1)
+		}
+		head, err := io.ReadAll(src)
+		rest := io.Reader(r.Body)
+		if err != nil {
+			rest = errReader{err}
+		}
+		r.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.MultiReader(bytes.NewReader(head), rest), r.Body}
+		if err == nil && (limit <= 0 || int64(len(head)) <= limit) {
+			if found := check(head); len(found) > 0 {
+				errs := make([]error, len(found))
+				for i, f := range found {
+					errs[i] = f
+				}
+				_ = huma.WriteErr(api, ctx, http.StatusUnprocessableEntity,
+					found[0].Location+": "+found[0].Message, errs...)
+				return
+			}
+		}
+		next(ctx)
+	})
 }
 
 type errReader struct{ err error }

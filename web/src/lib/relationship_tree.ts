@@ -4,6 +4,7 @@ import { naturalCompare } from "./instance_groups";
 import { joinRows, joinedBy, joinedWords, type Joined } from "./joined";
 import { buildPredicate, type Chip, type FilterKey } from "./predicate";
 import type { Relationship, SubjectKind } from "./relationships";
+import type { Nearest } from "./relationship_location";
 import { whatItIs, type UnmatchedRecord } from "./service_records";
 
 // What a Relationships tab lists (#4036): everything a component or a system is joined
@@ -41,7 +42,7 @@ export type GridSource = {
   unmatched?: UnmatchedRecord[];
 };
 
-const BARE = { on: "", cable: "", carries: "", relies: false, record: "", through: "" };
+const BARE = { on: "", way: "", port: "", poe: false, cable: "", carries: "", relies: false, record: "", through: "" };
 
 function linkedRow(j: Joined): GridRow {
   return { ...j, state: "linked", kind: j.other.kind === "system" ? "system" : "component" };
@@ -61,9 +62,9 @@ function approvalRow(a: Approval, page: { kind: SubjectKind; id: string }): Grid
   if (page.kind === "component" && a.upstream?.id === page.id) {
     const only = a.kind === "ambiguous_match" ? undefined : a.choices?.[0];
     const kind = a.choices?.[0]?.kind ?? (a.permissions?.some((p) => p.permission === "system:update") ? "system" : "component");
-    return { ...base, verb: "manages", kind: kind as GridKind, other: only, choice: only?.id };
+    return { ...base, verb: "manages", way: "manages", kind: kind as GridKind, other: only, choice: only?.id };
   }
-  return { ...base, verb: "managed by", relies: true, kind: "component", other: a.upstream, choice: page.id };
+  return { ...base, verb: "managed by", way: "manages", relies: true, kind: "component", other: a.upstream, choice: page.id };
 }
 
 const unmatchedRow = (u: UnmatchedRecord): GridRow => ({
@@ -88,10 +89,12 @@ export function gridRows(s: GridSource): GridRow[] {
   ];
 }
 
-// A row as the list shows it. label is what its name reads. health is undefined when
+// A row as the list shows it. label is what its name reads. where is its whole path, and
+// nearest what the list says of it under the name, when the page is somewhere else. health is undefined when
 // the reader may not read it, and "unknown" when nothing has observed the thing.
-// also is the other systems a component is in, beside the one where says.
-export type ShownRow = GridRow & { label: string; where: string; health?: string; also?: string[] };
+// also is the other systems a component is in, beside the one where says. inSystem is what a row
+// folded under a system says under its name, read against that system and not the page.
+export type ShownRow = GridRow & { label: string; where: string; nearest?: Nearest; health?: string; also?: string[]; inSystem?: (system: string) => Nearest | undefined };
 
 const byText = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const RANK: Record<GridState, number> = { pending: 0, unmatched: 1, linked: 2 };
@@ -126,7 +129,7 @@ export function orderShown(rows: ShownRow[]): ShownRow[] {
 }
 
 // A system a component is in, as the tree heads it.
-export type TreeSystem = { id: string; label: string; where: string };
+export type TreeSystem = { id: string; label: string; where: string; nearest?: Nearest };
 
 // One top row of the tree, with what folds under it. row is undefined for a system that
 // is not linked itself and is here for the components in it that are.
@@ -134,11 +137,14 @@ export type TreeNode = {
   key: string;
   label: string;
   where: string;
+  nearest?: Nearest;
   row?: ShownRow;
   children: ShownRow[];
   // For a child that is in other systems too, those systems by label, by the child's
   // row key. A shared component is one link, drawn under each system it is in.
   also: Record<string, string[]>;
+  // By child row, what it says under its name in this system.
+  under: Record<string, Nearest | undefined>;
   // What inside it needs a look, by name: what is pending, which is a row of its own at
   // the top, and what is folded here and not healthy.
   pending: string[];
@@ -158,7 +164,7 @@ export const childLineKey = (head: string, row: ShownRow): string => `${head}>${
 // comes last. What this page relies on is never folded: it is not one of its own.
 // systemsOf answers for one component by ID, from a read made once.
 export function relationshipTree(rows: ShownRow[], systemsOf: (componentId: string) => TreeSystem[]): TreeNode[] {
-  const node = (r: ShownRow): TreeNode => ({ key: r.key, label: r.label, where: r.where, row: r, children: [], also: {}, pending: [], unhealthy: [] });
+  const node = (r: ShownRow): TreeNode => ({ key: r.key, label: r.label, where: r.where, nearest: r.nearest, row: r, children: [], also: {}, under: {}, pending: [], unhealthy: [] });
   const nodes = orderShown(rows).map(node);
   // The row each system's components fold under: its link when it has one, else what
   // is pending for it. A system joined in two ways still has a row for each.
@@ -188,11 +194,12 @@ export function relationshipTree(rows: ShownRow[], systemsOf: (componentId: stri
       for (const at of headed.length > 0 ? headed : all) {
         let head = heads.get(at.id);
         if (!head) {
-          head = { key: `system:${at.id}`, label: at.label, where: at.where, children: [], also: {}, pending: [], unhealthy: [] };
+          head = { key: `system:${at.id}`, label: at.label, where: at.where, nearest: at.nearest, children: [], also: {}, under: {}, pending: [], unhealthy: [] };
           heads.set(at.id, head);
           systems.push(head);
         }
         head.children.push(r);
+        head.under[r.key] = r.inSystem?.(at.id);
         const others = all.filter((s) => s.id !== at.id).map((s) => s.label);
         if (others.length > 0) head.also[r.key] = others;
         if (TROUBLE.has(r.health ?? "")) head.unhealthy.push(r.label);
@@ -226,7 +233,7 @@ export const FILTER_KEYS: FilterKey<ShownRow>[] = [
   { key: "status", type: "string", hint: "exact", get: statuses, values: (rows) => distinct(rows.flatMap(statuses)) },
   { key: "kind", type: "string", hint: "exact", get: (r) => r.kind ?? "", values: (rows) => distinct(rows.map((r) => r.kind)) },
   { key: "relationship", type: "string", hint: "exact", get: (r) => r.verb, values: (rows) => distinct(rows.map((r) => r.verb)) },
-  { key: "location", type: "string", hint: "substring", get: (r) => r.where },
+  { key: "location", type: "string", hint: "substring", get: (r) => [r.where, r.nearest?.path ?? ""] },
   { key: "record", type: "string", hint: "substring", get: (r) => r.record },
 ];
 

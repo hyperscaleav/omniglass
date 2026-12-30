@@ -34,6 +34,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/settings"
 	"github.com/hyperscaleav/omniglass/internal/tail"
+	"github.com/hyperscaleav/omniglass/sim/calendar"
 	"github.com/hyperscaleav/omniglass/sim/impair"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/multitracer"
@@ -1035,6 +1036,15 @@ type Gateway interface {
 	// PusherSimImpairments reads what an operator has broken on the simulated
 	// services named that only push their data (#3633), by name.
 	PusherSimImpairments(ctx context.Context, names []string) (map[string]impair.Impairment, error)
+	// SimMeetings, StartSimMeeting, SetSimMeetingAttendees and EndSimMeeting read
+	// and change the meetings people start in a simulated room (#4301), and
+	// ComponentsNamed is what a change to a whole room is checked against. The
+	// caller checks scope.
+	SimMeetings(ctx context.Context, within time.Duration) ([]SimMeeting, error)
+	StartSimMeeting(ctx context.Context, actorID string, room calendar.Room, h calendar.HandMeeting) (SimMeeting, error)
+	SetSimMeetingAttendees(ctx context.Context, actorID string, room calendar.Room, at time.Time, attendees int) (SimMeeting, error)
+	EndSimMeeting(ctx context.Context, actorID string, room calendar.Room, at time.Time) (SimMeeting, error)
+	ComponentsNamed(ctx context.Context, names []string) ([]string, error)
 	// WorklistChanges announces each outpost a committed write changed the
 	// worklist of (#1945), until ctx ends; the bus nudges that outpost to pull.
 	WorklistChanges(ctx context.Context) (<-chan string, error)

@@ -616,28 +616,46 @@ here is never folded under a system, so it has one row, marked **also in** too. 
 Each row is **one thing, joined in one way**. A thing joined in two ways has two rows. A column shows only when some
 row has something for it:
 
-- **Name**: the thing's label (its name when it has none). When every row is joined in the same way, the heading
-  says how, as in **Manages** on a platform.
-- **Location**: the whole path to it, the same trail the page's header shows, from the top down:
-  **Headquarters / Tower / Floor 12 / Auditorium**. A component's path ends with the system it is in. When
-  the path is too long for the column, the front is cut and the end stays, so the system stays in sight. Hover
-  to read all of it. A component folded under its system leaves it out, since it is where the system is.
-- **Relationship**: how the two are joined, in the type's own words from this page's side: **managed by** on a
-  codec, **manages** on the platform, **scheduled by** on a system. A connection reads the same way, with its
-  outlet or port after it: **powered by, outlet 1** on a display, **connected to, on port ge3** on a switch.
-- **Connection**: what the connection is and what it carries, such as **Network link: Network, PoE**. While this
-  column shows, the record is in the side panel.
+- **Name**: the thing's label (its name when it has none). When every row is joined in the same way and no
+  cable is listed, the heading says how, as in **Manages** on a platform. Under the name is where the thing is,
+  only when it is somewhere else (see below).
+- **Connection**: an icon for how the two are joined, an arrow, and the port or outlet, such as `ge3`.
 - **Record**: the ID the managing component knows the thing by, such as `dev-42`. A thing known by two
-  records shows both, and is still one row.
+  records shows both, and is still one row. When a cable is listed, the record is in the side panel.
 - **Status**: **pending**, **unmatched**, or how the linked thing is doing: healthy, degraded or outage. **unknown**
   is a thing nothing has reported on yet. It is blank when you may not see that thing's health. Hover to read what a
   match compared, or what comes through the link.
 
-On a phone the location and the relationship are on a second line, and the record is in the side panel.
+The icons tell the ways apart by shape:
+
+| Icon | How the two are joined |
+|---|---|
+| plug | a power cord |
+| connected boxes | a network link |
+| screen | an HDMI cable |
+| speaker | speaker wire |
+| sliders | an RS-232 control cable |
+| gear | one manages the other |
+| calendar | one schedules the other |
+| server | one hosts the other |
+
+The arrow points right when this one feeds the other, and left when the other one feeds this one. A platform
+that manages or schedules something feeds it in this sense, and so does a host. An RS-232 cable has no arrow,
+because it runs both ways. A bolt after the port means the switch says that port is giving power (PoE).
+
+Hover or focus the cell to read it in words, such as **Powers Main Display 1, from outlet 1. Power cord: AC
+power**. A screen reader reads the same words, and the side panel has them too.
+
+A location shows under a name when the thing is not in the same location as the component or system the page is
+about. It is the nearest location, such as **Headquarters**; hover or focus it to read the whole path. A page
+with no location of its own, such as a platform's, shows each row's location. A component folded under its system
+shows one only when it is not where the system is. On a phone, the connection and the location are on a second line
+under the name. Where two things have one name and are in different locations, each shows enough of its path to
+tell them apart, such as **Tower / Floor 1**.
 
 **To find something**, type in the filter over the list, the same one Explore has. Pick a field to narrow by:
 **status**, **kind** (system or component), **relationship**, **location** or **record**. A plain word looks at
-everything the row says. A filtered list is flat, so each row says where it is. The filter is in the address, so you
+everything the row says. A filtered list is flat, and a row shows a location by the same rule as above. The filter is in the address, so you
 can share it. The numbers on a component's Overview open the tab with the filter set, and each number is how many
 rows you then see.
 

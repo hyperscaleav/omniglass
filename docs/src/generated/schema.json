@@ -2870,6 +2870,72 @@
      }
     ]
    },
+   "sim_meeting": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "site",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "building",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "room",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "origin",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "attendees",
+      "type": "integer",
+      "nullable": false
+     },
+     {
+      "name": "started_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+     },
+     {
+      "name": "ends_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ],
+    "checks": [
+     {
+      "name": "sim_meeting_attendees_check",
+      "expr": "CHECK (((attendees \u003e= 0) AND (attendees \u003c= 1000)))"
+     },
+     {
+      "name": "sim_meeting_check",
+      "expr": "CHECK ((ends_at \u003e= started_at))"
+     },
+     {
+      "name": "sim_meeting_origin_check",
+      "expr": "CHECK ((origin = ANY (ARRAY['booked'::text, 'walk-in'::text])))"
+     }
+    ]
+   },
    "table_instance": {
     "columns": [
      {

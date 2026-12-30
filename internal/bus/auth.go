@@ -29,6 +29,8 @@ type Store interface {
 	// PusherSimImpairments reads what is broken on the simulated services that
 	// only push (#3633), by name.
 	PusherSimImpairments(ctx context.Context, names []string) (map[string]impair.Impairment, error)
+	// SimMeetings reads the meetings people started in simulated rooms (#4301).
+	SimMeetings(ctx context.Context, within time.Duration) ([]storage.SimMeeting, error)
 	RecordHeartbeat(ctx context.Context, name, release string) error
 	// GetOutpost reads the release an outpost last named, before a run is
 	// pushed to it (#3403).
