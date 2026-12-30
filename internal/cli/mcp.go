@@ -14,6 +14,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/mcp"
 	"github.com/hyperscaleav/omniglass/internal/mcp/skills"
+	"github.com/hyperscaleav/omniglass/internal/wholenumber"
 )
 
 // newMCPCmd is `omniglass mcp` (#1162): the stdio face of the server's MCP
@@ -91,11 +92,9 @@ func newMCPCallCmd(version string) *cobra.Command {
 		Example: `  omniglass mcp call get-component-reachability --args '{"name":"panel-1"}'`,
 		Args:    pathArgs(1),
 		RunE: func(cmd *cobra.Command, pos []string) error {
-			var arguments map[string]any
-			if strings.TrimSpace(args) != "" {
-				if err := json.Unmarshal([]byte(args), &arguments); err != nil {
-					return fmt.Errorf("--args must be a JSON object: %w", err)
-				}
+			arguments, err := toolArgs(args)
+			if err != nil {
+				return err
 			}
 			cs, err := stdioSession(cmd, version)
 			if err != nil {
@@ -213,4 +212,21 @@ func newMCPSkillCmd() *cobra.Command {
 			return err
 		},
 	}
+}
+
+// toolArgs reads --args, a JSON object, keeping a whole number too large for a
+// float64 as it was typed.
+func toolArgs(args string) (map[string]any, error) {
+	if strings.TrimSpace(args) == "" {
+		return nil, nil
+	}
+	v, err := wholenumber.Decode([]byte(args))
+	if err != nil {
+		return nil, fmt.Errorf("--args must be a JSON object: %w", err)
+	}
+	arguments, ok := v.(map[string]any)
+	if !ok && v != nil {
+		return nil, fmt.Errorf("--args must be a JSON object, not %s", args)
+	}
+	return arguments, nil
 }
