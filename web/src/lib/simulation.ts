@@ -27,6 +27,10 @@ export type SimSet = S.SimSetBody;
 export type SimCommand = S.SimCommandBody;
 export type SimOID = S.SimOIDBody;
 export type SimResult = S.SimOperationResult;
+// The meeting in a simulated component's room (#4301).
+export type SimMeeting = S.SimMeetingOutputBody;
+export type StartSimMeeting = Omit<S.StartSimMeetingInputBody, "$schema">;
+export type SimMeetingOrigin = NonNullable<StartSimMeeting["origin"]>;
 export type FireInput = Omit<S.FireSimInputBody, "$schema">;
 export type AddSimComponent = Omit<S.AddSimComponentInputBody, "$schema">;
 export type AddSimComponentResult = S.AddSimComponentOutputBody;
@@ -81,6 +85,7 @@ export const simulationQuery = query(getSimulation, SIMULATION_KEY);
 export const simProfilesQuery = query(listSimProfiles, `${SIMULATION_KEY}/profiles`);
 export const componentSimQuery = query(getComponentSim, `${SIMULATION_KEY}/component`);
 export const impairmentQuery = query(getImpairment, `${SIMULATION_KEY}/impairment`);
+export const simMeetingQuery = query(getSimMeeting, `${SIMULATION_KEY}/meeting`);
 export const simPlanQuery = query(planSimSystem, `${SIMULATION_KEY}/plan`);
 
 // How often each surface reads the fleet: the sidebar only needs to know a
@@ -177,6 +182,37 @@ export async function setImpairment(id: string, body: Impairment): Promise<Impai
   const { data, error } = await api.PUT("/components/{name}/impairment", { params: { path: { name: id } }, body });
   if (error) throw error;
   return toImpairment(data);
+}
+
+export async function getSimMeeting(id: string): Promise<SimMeeting> {
+  const { data, error } = await api.GET("/components/{name}/simulation/meeting", { params: { path: { name: id } } });
+  if (error) throw error;
+  return data as SimMeeting;
+}
+
+export async function startSimMeeting(id: string, body: StartSimMeeting): Promise<SimMeeting> {
+  const { data, error } = await api.POST("/components/{name}/simulation/meeting", { params: { path: { name: id } }, body });
+  if (error) throw error;
+  return data as SimMeeting;
+}
+
+export async function setSimMeetingPeople(id: string, attendees: number): Promise<SimMeeting> {
+  const { data, error } = await api.PATCH("/components/{name}/simulation/meeting", { params: { path: { name: id } }, body: { attendees } });
+  if (error) throw error;
+  return data as SimMeeting;
+}
+
+export async function endSimMeeting(id: string): Promise<void> {
+  const { error } = await api.DELETE("/components/{name}/simulation/meeting", { params: { path: { name: id } } });
+  if (error) throw error;
+}
+
+// wholeNumber reads a typed whole number in a range, or undefined.
+export function wholeNumber(text: string, min: number, max: number): number | undefined {
+  const t = text.trim();
+  if (!/^\d+$/.test(t)) return undefined;
+  const n = Number(t);
+  return n >= min && n <= max ? n : undefined;
 }
 
 // toImpairment fills the fields an answer left out with zero, which is what the

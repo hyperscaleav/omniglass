@@ -499,12 +499,13 @@ func (e Entry) Map() map[string]any {
 	return m
 }
 
-// Calendar is a seed and the knobs each room has: the whole lab's calendar,
-// derived on read.
+// Calendar is a seed, the knobs each room has and the meetings people started by
+// hand (hand.go): the whole lab's calendar, derived on read.
 type Calendar struct {
 	seed     int64
 	knobs    func(Room) (Knobs, bool)
 	problems func(Room) []ProblemSpec
+	hand     func(Room) []HandMeeting
 }
 
 // New makes a calendar of the seed. knobs says what a room's meetings are
@@ -532,7 +533,8 @@ func (c *Calendar) Entries(room Room, from, to time.Time, kinds Kinds) []Entry {
 	return out
 }
 
-// meetings is the room's generated meetings overlapping [from, to).
+// meetings is the room's meetings overlapping [from, to): the generated ones,
+// with any a person started laid over them.
 func (c *Calendar) meetings(room Room, from, to time.Time) []Entry {
 	if c.knobs == nil {
 		return nil
@@ -541,7 +543,13 @@ func (c *Calendar) meetings(room Room, from, to time.Time) []Entry {
 	if !ok {
 		return nil
 	}
-	return Generate(room, k, c.seed, from, to)
+	out := Generate(room, k, c.seed, from, to)
+	if c.hand != nil {
+		if hands := c.hand(room); len(hands) > 0 {
+			return withHand(out, hands, room, k, c.seed, from, to)
+		}
+	}
+	return out
 }
 
 // Active is the room's entries of the kinds running at t: those whose window

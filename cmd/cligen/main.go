@@ -368,6 +368,11 @@ var nameOverride = map[string]([]string){
 	"get-component-glance-view": {"component", "glance"},
 	"get-system-glance-view":    {"system", "glance"},
 	"set-component-impairment":  {"component", "impairment", "set"},
+	// The meeting in a simulated component's room (#4301), beside what is broken.
+	"get-component-simulation-meeting":    {"component", "meeting", "get"},
+	"start-component-simulation-meeting":  {"component", "meeting", "start"},
+	"update-component-simulation-meeting": {"component", "meeting", "set"},
+	"end-component-simulation-meeting":    {"component", "meeting", "end"},
 	// An owner has one placement binding (#3514): set it and delete it, not
 	// update and delete a list.
 	"set-component-outpost-binding":    {"component", "outpost-binding", "set"},
