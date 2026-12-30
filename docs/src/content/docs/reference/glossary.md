@@ -42,7 +42,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **port** | What a cable plugs into on a component, such as port ge2 of a switch or outlet 3 of a power unit, found by its driver in what the device reports and holding every value reported under its name. |  |  |  |
 | **presence** | Whether a reported row, such as an outlet, a port or a record, is still reported (live, missing, ended, never reported or unknown). |  |  |  |
 | **relationship** | How two things in the fleet are joined, such as a UCC platform that manages a system. | `/relationships` |  |  |
-| **root alarm** | An alarm that caused others on the components that depend on its own; it pages for them. |  |  |  |
+| **root alarm** | An alarm that caused others; people are told about it alone. |  |  |  |
 | **schedules** | A relationship type where a booking service places one of its calendar records on a system, so the system's bookings land there. Not the schedule catalog, which holds hours. |  |  |  |
 | **secret** | An encrypted credential set at one level of the fleet and inherited below it. | `/secrets` | `secret` |  |
 | **system** | The unit Omniglass monitors, a set of components in one location that works as one, with one health of its own. | `/systems` | `system` | the room as a system |

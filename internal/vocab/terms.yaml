@@ -577,7 +577,7 @@ terms:
     permission: rule
   - word: root alarm
     plural: root alarms
-    definition: An alarm that caused others on the components that depend on its own; it pages for them.
+    definition: An alarm that caused others; people are told about it alone.
     audience: operator
   - word: caused alarm
     plural: caused alarms
