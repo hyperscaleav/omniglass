@@ -61,10 +61,15 @@ func (r *endedRig) link(system bool, says ...sent) {
 }
 
 // soon moves the database clock just past the server's, as r.at. It stands still
-// otherwise, and what is reported or lost must come in order.
+// otherwise, and what is reported or lost must come in order. So it moves on by half a
+// second at least, however fast the machine is: what is said just before the new time
+// is then still newer than what was said at the last one.
 func (r *endedRig) soon() {
 	r.t.Helper()
-	r.at = time.Now().UTC().Add(2 * time.Second)
+	last := r.at.Add(500 * time.Millisecond)
+	if r.at = time.Now().UTC().Add(2 * time.Second); r.at.Before(last) {
+		r.at = last
+	}
 	r.day0 = r.at
 	r.day(0)
 }
