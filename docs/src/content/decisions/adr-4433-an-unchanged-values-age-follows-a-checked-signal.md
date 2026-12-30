@@ -20,10 +20,17 @@ refs: [4433, 2731, 3091]
   row shows belongs to the series the read picked among several observers, and a value another component
   reported has its source hidden from a reader who may not see that component. The stream would have to
   repeat both rules. The read already has them, so authorization and redaction stay in one place.
+- **A system hears its members.** A system's At a glance is mostly its members' values, and many
+  systems have none of their own. So an observed system topic also hears a check of any member the
+  caller's `component:read` admits, the members that read shows. The event names the system, never the
+  member. The stream reads the members when it opens, and again before it says a change to that system,
+  which is how a member joins or leaves.
 - **Cost:** An open page reads what shows its ages again at most once each 30 seconds while values
-  there are being read: a system's At a glance is one read (about 14 KB for one lab meeting room), and
-  a property widget up to three reads a followed device. A batch that stores a time pays one publish on
-  the bus, whether or not anyone follows.
-- **Limits:** A system topic is told only of the system's own values. Its At a glance also shows member
-  components' values; those follow because the same read carries them. A system with no value of its
-  own hears nothing, and its members' ages still grow.
+  there are being read: a system's At a glance is one read (about 14 KB for one lab meeting system), and
+  a property widget up to three reads a followed component. A batch that stores a time pays one publish
+  on the bus, whether or not anyone follows. Opening a watch that follows a system's checks, and each
+  change to that system after, reads its members: 4 statements, 12 rows returned for 12 members,
+  the same among 500 or 5,000 other components.
+- **Limits:** A member with no starred value is followed too, so its check can cost one read that
+  moves no age. A component that leaves the caller's scope without a change to the system stays
+  followed until the stream ends, at most 15 minutes, as its change notices do; the read refuses it.

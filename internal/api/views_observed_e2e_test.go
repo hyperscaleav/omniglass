@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/api"
+	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
 // checksQuery is a watch query following topics, and the check times of some.
@@ -105,4 +107,94 @@ func TestViewsWatchStopsCheckTimesWhenTheGrantMoves(t *testing.T) {
 	again.until(t, "the topic named gone", func(ev sseEvent) bool { return ev.Event == "gone" })
 	r.verdict(t, r.codecA, r.epA, "up")
 	again.quiet(t, "a check of a component now outside the location", time.Second, func(ev sseEvent) bool { return ev.Event == "observed" })
+}
+
+// A system's At a glance is mostly its members' values, and many systems have
+// none of their own. A watch following a system's check times hears of a
+// member's, named as the system: of the members the caller may read, as they
+// join and leave while the stream is open.
+func TestViewsWatchSaysAMembersValueWasCheckedAgain(t *testing.T) {
+	t.Parallel()
+	r := newOutpostRig(t)
+	all := scope.Set{All: true}
+	loc := "loc-a"
+	system := func(name string, members ...string) string {
+		sys, err := r.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: name, LocationName: &loc}, all, all, all)
+		if err != nil {
+			t.Fatalf("create %s: %v", name, err)
+		}
+		for _, m := range members {
+			if err := r.gw.AddMember(r.ctx, "", name, m, all, all, all, all); err != nil {
+				t.Fatalf("add %s to %s: %v", m, name, err)
+			}
+		}
+		return sys.ID
+	}
+	both := system("sys-both", "codec-a", "codec-b")
+	system("sys-join")
+	system("sys-leave", "codec-a")
+	at := time.Now().UTC().Add(-10 * time.Minute)
+	checks := 0
+	check := func(comp, ep string) {
+		checks++
+		r.verdictAt(t, comp, ep, "up", at.Add(time.Duration(checks)*time.Minute))
+	}
+	check(r.codecA, r.epA)
+	check(r.codecB, r.epB)
+
+	var locA string
+	if err := r.conn.QueryRow(r.ctx, `select id::text from location where name = 'loc-a'`).Scan(&locA); err != nil {
+		t.Fatal(err)
+	}
+	one := setupScopedViewer(t, r.ctx, r.dsn, "one-location-of-a-system", "viewer", "location", locA)
+	open := func(tok, name string) *watch {
+		w := r.openWatchQuery(t, tok, checksQuery("system:"+name, "system:"+name), "")
+		if w.status != http.StatusOK {
+			t.Fatalf("the watch of %s answered %d", name, w.status)
+		}
+		w.until(t, "the stream's opening mark", func(ev sseEvent) bool { return ev.Event == "mark" })
+		return w
+	}
+	isObserved := func(ev sseEvent) bool { return ev.Event == "observed" }
+	heard := func(topic, id string) func(sseEvent) bool {
+		return func(ev sseEvent) bool {
+			if !isObserved(ev) {
+				return false
+			}
+			var got struct{ Topic, Kind, ID string }
+			if err := json.Unmarshal([]byte(ev.Data), &got); err != nil {
+				t.Fatalf("decode observed %q: %v", ev.Data, err)
+			}
+			// The member is never named: only the topic the caller asked for.
+			if got.Topic != topic || got.Kind != "system" || (id != "" && got.ID != id) {
+				t.Fatalf("observed %s, want system %s as %s", ev.Data, id, topic)
+			}
+			return true
+		}
+	}
+	changed := func(ev sseEvent) bool { return ev.Event == "changed" }
+
+	// codec-b is outside the person's location: its check says nothing to them.
+	scoped := open(one, "sys-both")
+	owner := open(r.ownerTok, "sys-both")
+	check(r.codecB, r.epB)
+	owner.until(t, "the check of a member", heard("system:sys-both", both))
+	scoped.quiet(t, "a check of a member outside the person's location", time.Second, isObserved)
+	check(r.codecA, r.epA)
+	scoped.until(t, "the check of a member inside the location", heard("system:sys-both", both))
+
+	join := open(r.ownerTok, "sys-join")
+	leave := open(r.ownerTok, "sys-leave")
+	if err := r.gw.AddMember(r.ctx, "", "sys-join", "codec-b", all, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.gw.RemoveMember(r.ctx, "", "sys-leave", "codec-a", all, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	join.until(t, "the system's change on a join", changed)
+	leave.until(t, "the system's change on a leave", changed)
+	check(r.codecB, r.epB)
+	join.until(t, "the check of a member that joined", heard("system:sys-join", ""))
+	check(r.codecA, r.epA)
+	leave.quiet(t, "a check of a member that left", time.Second, isObserved)
 }

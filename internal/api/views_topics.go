@@ -121,12 +121,55 @@ type topicMatch struct {
 	byOwner map[string][]string
 	// observed are the topics, as named, whose check times the stream follows.
 	observed map[string]bool
+	// members are the components (component:uuid) that are members of a
+	// system whose check times the stream follows, each with that system's
+	// topics: a system's At a glance shows its members' values.
+	members map[string][]memberTopic
+}
+
+// memberTopic is a system topic a member's checks are reported under.
+type memberTopic struct{ topic, system string }
+
+// followMembers reads again which components' checks the stream reports under
+// its observed system topics: the members At a glance would show this caller,
+// those their component:read admits. A system gone or out of scope since the
+// stream resolved it has none.
+func (m *topicMatch) followMembers(ctx context.Context, a *authenticator, gw storage.Gateway) error {
+	members := map[string][]memberTopic{}
+	for owner, topics := range m.byOwner {
+		kind, id, _ := strings.Cut(owner, ":")
+		if kind != "system" {
+			continue
+		}
+		for _, topic := range topics {
+			if !m.observed[topic] {
+				continue
+			}
+			ms, err := gw.ListMembers(ctx, id, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "component", "read"))
+			if errors.Is(err, storage.ErrSystemNotFound) {
+				continue
+			}
+			if err != nil {
+				return fmt.Errorf("follow the members of %s: %w", topic, err)
+			}
+			for _, member := range ms {
+				key := "component:" + member.ComponentUUID
+				members[key] = append(members[key], memberTopic{topic: topic, system: id})
+			}
+		}
+	}
+	m.members = members
+	return nil
 }
 
 // watched are the uuids of the entities whose check times the stream follows.
 // A topic that did not resolve has none.
 func (m topicMatch) watched() []string {
 	var out []string
+	for owner := range m.members {
+		_, id, _ := strings.Cut(owner, ":")
+		out = append(out, id)
+	}
 	for owner, topics := range m.byOwner {
 		if slices.ContainsFunc(topics, func(t string) bool { return m.observed[t] }) {
 			_, id, _ := strings.Cut(owner, ":")
@@ -250,6 +293,10 @@ func (m topicMatch) checks(commits []tail.Commit, seqs []uint64) []viewChangedEv
 				if m.observed[topic] {
 					out = append(out, viewChangedEvent{Topic: topic, Kind: r.OwnerKind, ID: r.OwnerID, Op: r.Key, V: seqs[c]})
 				}
+			}
+			// A member's check names its system, never the member.
+			for _, s := range m.members[r.OwnerKind+":"+r.OwnerID] {
+				out = append(out, viewChangedEvent{Topic: s.topic, Kind: "system", ID: s.system, Op: r.Key, V: seqs[c]})
 			}
 		}
 	}

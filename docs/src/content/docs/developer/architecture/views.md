@@ -72,7 +72,8 @@ A value that is read again and has not changed stores nothing and moves no topic
 last observed. A watch that shows that time names the topic in `observed` too (`component:<ref>` or
 `system:<ref>`, each also in `topics`, so it takes no topic of its own)
 ([ADR-4433](/developer/architecture/decisions/adr-4433/)). The server then says `observed`, naming the
-topic, when one of its values is read again, at most once each 30 seconds a topic. It carries no value
+topic, when one of its values is read again, at most once each 30 seconds a topic. A system topic also
+hears its members' values, those the caller may read, and names only the system. It carries no value
 and no time; the reader reads again the route it already reads. An `observed` event has no id and does
 not resume: one that is missed only leaves an age older than it is until the next read of the value.
 The word reaches every server over the bus, and each keeps only what its own open streams follow.

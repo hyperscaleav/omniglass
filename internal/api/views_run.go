@@ -441,7 +441,7 @@ type viewResetEvent struct {
 type watchViewsInput struct {
 	Bindings        string `query:"bindings" maxLength:"32768" doc:"The bindings followed, as a JSON array: each the body of a /views:run binding plus its cursor (the result's cursor it resumes after; unset follows from now). Give bindings, topics, or both"`
 	Topics          string `query:"topics" maxLength:"8192" doc:"The entities whose changes the stream names, comma separated, each kind:ref (a component or a system by name, uuid or dotted address, or an outpost by name; at most 32). A changed event says one moved: refetch its route. Give bindings, topics, or both"`
-	Observed        string `query:"observed" maxLength:"8192" doc:"Which of the component and system topics the stream also says were checked again, comma separated, spelled as in topics. An observed event means a value was read again, changed or not: refetch what shows its age"`
+	Observed        string `query:"observed" maxLength:"8192" doc:"Which of the component and system topics the stream also says were checked again, comma separated, spelled as in topics. An observed event means a value was read again, changed or not: refetch what shows its age. A system topic also hears its members the caller may read, and names only the system"`
 	TopicsCursor    string `query:"topics_cursor" maxLength:"64" doc:"The position the topics resume after: the last event id the client received. Unset, Last-Event-ID; unset too, the topics follow from now"`
 	DurationSeconds int    `query:"duration_seconds" minimum:"1" maximum:"900" doc:"Ends the stream after this many seconds, for a script or the CLI reading a bounded tail. Unset, or past it, the stream ends at its 900 second lifetime, and the client reconnects from its position"`
 	LastEventID     string `header:"Last-Event-ID" maxLength:"64" doc:"The last event id the client received, sent by an EventSource on reconnect: every binding resumes from it or its own cursor, whichever is later, and the topics from it"`
@@ -767,6 +767,9 @@ func registerViewRunRoutes(api huma.API, a *authenticator, gw storage.Gateway, l
 			}
 			goneTopics = gone
 			follow = &topicMatch{byOwner: byOwner, observed: observed}
+			if err := follow.followMembers(ctx, a, gw); err != nil {
+				return nil, viewReadErr(ctx, log, err)
+			}
 			unwatch = hub.WatchObserved(follow.watched())
 			// The topics resume from the client's position; one this boot's
 			// tail cannot order (another boot's, or malformed) may have missed
@@ -802,7 +805,8 @@ func registerViewRunRoutes(api huma.API, a *authenticator, gw storage.Gateway, l
 		return &huma.StreamResponse{Body: func(hctx huma.Context) {
 			defer watches.release(user)
 			defer release()
-			defer unwatch()
+			// Read at the end: a membership change swaps it.
+			defer func() { unwatch() }()
 			defer startSSE(hctx, "no-store")()
 			w := newSSEWriter(hctx.BodyWriter())
 			stands := func() bool { return a.callerStands(ctx) }
@@ -815,6 +819,21 @@ func registerViewRunRoutes(api huma.API, a *authenticator, gw storage.Gateway, l
 					stop := context.AfterFunc(sctx, cancel)
 					defer stop()
 					return a.fillViewUpstreams(c, gw, v)
+				},
+				// The set is swapped on the stream's own goroutine: the new
+				// one is followed before the old is let go.
+				refollow: func(sctx context.Context) error {
+					c, cancel := context.WithCancel(context.WithoutCancel(ctx))
+					defer cancel()
+					stop := context.AfterFunc(sctx, cancel)
+					defer stop()
+					if err := follow.followMembers(c, a, gw); err != nil {
+						return err
+					}
+					old := unwatch
+					unwatch = hub.WatchObserved(follow.watched())
+					old()
+					return nil
 				}},
 				viewWatchClock{life: life, beat: limits.heartbeat, stands: stands, shutdown: shutdown.Done(), every: changeTopicEvery})
 		}}, nil
@@ -844,6 +863,9 @@ type viewStream struct {
 	// its id where the caller may not view it (#3739); nil leaves them as they
 	// are.
 	upstreams func(ctx context.Context, v viewUpstreamRows) error
+	// refollow reads again the members whose checks an observed system topic
+	// hears (#4433); nil when the stream follows none.
+	refollow func(ctx context.Context) error
 }
 
 // streamViews follows the tail for a watch's bindings and topics until the
@@ -929,6 +951,13 @@ func streamViews(ctx context.Context, hub *tail.Hub, w *sseWriter, s viewStream,
 			id := ""
 			if !waiting && len(rows) == 0 && i == len(ready)-1 {
 				id = cursor
+			}
+			// A change to a system is how a member joins or leaves it: follow
+			// its members afresh before the reader is told.
+			if s.refollow != nil && ev.Kind == "system" && s.topics.observed[ev.Topic] {
+				if err := s.refollow(ctx); err != nil {
+					return err
+				}
 			}
 			if err := w.send(id, "changed", ev); err != nil {
 				return err
