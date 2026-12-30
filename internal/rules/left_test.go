@@ -236,6 +236,78 @@ func TestAListLeavesOutAMemberWhoseValueWasRemoved(t *testing.T) {
 	}
 }
 
+// The system and a slot are read by name alone, so a read of a removed value off
+// either is always seen for one: no other way to it can be saved.
+func TestASystemAndASlotAreReadByNameAlone(t *testing.T) {
+	for _, reads := range []string{
+		`let s = system; s["state"]`, `(true ? system : system)["state"]`, `(system ?? system)["state"]`, `[system][0]["state"]`,
+		`let s = slot; s.seat["state"]`, `let s = slot.seat; s["state"]`, `(true ? slot.seat : slot.seat)["state"]`, `[slot.seat][0]["state"]`,
+	} {
+		if _, err := CompileStandard(leftSpec, reads+` != "good" || system["state"] == "x" || slot.seat["state"] == "x"`, ""); err == nil {
+			t.Errorf("%s compiles", reads)
+		}
+	}
+}
+
+// A rule that reads one place in a list can find nothing there once a member is left
+// out. That part of it is unknown: the rule clears, unless another part fires, and
+// never stays as it was for good.
+func TestAPlaceNobodyIsLeftInIsUnknown(t *testing.T) {
+	ok := ListMember{ID: "a", Member: "a", Values: map[string]string{"state": "ok"}}
+	down := ListMember{ID: "a", Member: "a", Values: map[string]string{"state": "ok"}, Effect: effectOutage}
+	gone := ListMember{ID: "g", Member: "g", Lost: map[string]bool{"state": true}}
+	const outage = ` || any(members, .alarm_effect == "outage")`
+	for _, c := range []struct {
+		fire, clear string
+		members     []ListMember
+		want        Action
+		fails       bool
+	}{
+		{`members[0]["state"] == "bad"`, "", []ListMember{gone}, Clear, false},
+		{`members[1]["state"] == "bad"`, "", []ListMember{ok, gone}, Clear, false},
+		{`members[1]["state"] != "bad"`, "", []ListMember{ok, gone}, Clear, false},
+		{`members[1]["state"] == "bad"` + outage, "", []ListMember{down, gone}, Fire, false},
+		{`members[1]["state"] == "bad"` + outage, "", []ListMember{ok, gone}, Clear, false},
+		{`any(members, #["state"] == "bad")`, `members[1]["state"] == "ok"`, []ListMember{ok, gone}, Clear, false},
+		// Nobody was left out, so the rule is at fault, as it always was.
+		{`members[1]["state"] == "bad"`, "", []ListMember{ok}, Hold, true},
+	} {
+		j, err := CompileStandard(leftSpec, c.fire, c.clear)
+		if err != nil {
+			t.Fatal(err)
+		}
+		action, needed, _, err := j.DecideLeft(Fill{All: c.members}, nil)
+		if action != c.want || (err != nil) != c.fails || needed != (c.want == Clear) {
+			t.Errorf("%s, clear %q, %d members: %v, needed %v, %v; want %v", c.fire, c.clear, len(c.members), action, needed, err, c.want)
+		}
+	}
+	in := []TypedInput{{Alias: "a", Key: "a", ValueType: ValueNumber}}
+	has := CalcMember{ID: "1", Name: "1", Values: [][]any{{5.0}}, Record: []any{5.0}, Lost: []bool{false}}
+	lost := CalcMember{ID: "2", Name: "2", Values: [][]any{nil}, Record: []any{nil}, Lost: []bool{true}}
+	none := CalcMember{ID: "2", Name: "2", Values: [][]any{nil}, Record: []any{nil}, Lost: []bool{false}}
+	for _, c := range []struct {
+		expr    string
+		members []CalcMember
+		want    any // nil when it can't be worked out
+		fails   bool
+	}{
+		{`members[1].value.a`, []CalcMember{has, lost}, nil, false},
+		{`members[0].value.a`, []CalcMember{has, lost}, 5.0, false},
+		{`sum(members, .value.a) / (len(members) - 1)`, []CalcMember{has, lost}, nil, false},
+		{`any(members, .value.a > 1) || members[1].value.a > 1 ? 1.0 : 0.0`, []CalcMember{has, lost}, 1.0, false},
+		{`members[2].value.a`, []CalcMember{has, none}, nil, true},
+	} {
+		p, err := CompileCalc(OwnerSystem, in, CalcReduce{Expr: c.expr}, ValueNumber)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, known, err := p.ReduceLeft(make([]any, 1), c.members, nil, []bool{false})
+		if out != c.want || known != (c.want != nil) || (err != nil) != c.fails {
+			t.Errorf("%s: %v, known %v, %v; want %v", c.expr, out, known, err, c.want)
+		}
+	}
+}
+
 // A member of a slot that has no value for any other reason holds the rule, though
 // another one's was removed.
 func TestAListWaitsForAValueNothingRemoved(t *testing.T) {

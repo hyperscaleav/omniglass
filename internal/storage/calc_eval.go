@@ -1182,7 +1182,11 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 			return calcOutcome{}, err
 		}
 	}
-	if len(out.missing) > 0 {
+	var short []string
+	if owner.kind == rules.OwnerSystem {
+		short = partlyLost(typed, read)
+	}
+	if len(out.missing) > 0 || len(short) > 0 {
 		// Worked out again on what is left, when it can be.
 		if owner.kind == rules.OwnerComponent {
 			read[0].Values = values // with its windows and folds, which are read apart
@@ -1195,6 +1199,9 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 			out.value, out.missing = v, nil
 		default:
 			out.over = true
+			if len(out.missing) == 0 {
+				out.missing = short
+			}
 		}
 		return out, nil
 	}
@@ -1210,6 +1217,17 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 	}
 	out.value = v
 	return out, nil
+}
+
+// partlyLost is the inputs some member lost its own value of with a link.
+func partlyLost(typed []rules.TypedInput, read []rules.CalcMember) []string {
+	var out []string
+	for i, in := range typed {
+		if slices.ContainsFunc(read, func(m rules.CalcMember) bool { return m.Lost[i] }) {
+			out = append(out, in.Name())
+		}
+	}
+	return out
 }
 
 // allFolded reports whether every input is a fold: a system rule reading

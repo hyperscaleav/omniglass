@@ -1,6 +1,7 @@
 package expression
 
 import (
+	"errors"
 	"reflect"
 	"slices"
 	"sync"
@@ -143,12 +144,13 @@ func (v nameVisitor) Visit(node *ast.Node) {
 
 // Run evaluates the expression on input, a value of the site's env struct type,
 // with the reads unknown is true of left out. known is false when the result needs
-// one of them.
-func (p *Partial) Run(input any, unknown func(read string) bool) (out any, known bool, err error) {
-	return p.run(p.root, input, unknown)
+// one of them. short is whether a list it reads went on without some of its items: a
+// part that then fails to run (it reads the second of a list of one) is unknown too.
+func (p *Partial) Run(input any, unknown func(read string) bool, short bool) (out any, known bool, err error) {
+	return p.run(p.root, input, unknown, short)
 }
 
-func (p *Partial) run(n *part, input any, unknown func(string) bool) (any, bool, error) {
+func (p *Partial) run(n *part, input any, unknown func(string) bool, short bool) (any, bool, error) {
 	if n.op == "" {
 		if slices.ContainsFunc(n.reads, unknown) {
 			return nil, false, nil
@@ -158,9 +160,12 @@ func (p *Partial) run(n *part, input any, unknown func(string) bool) (any, bool,
 			return nil, false, err
 		}
 		out, err := prog.Run(input)
+		if e := (*Error)(nil); short && errors.As(err, &e) && e.Phase == PhaseRun {
+			return nil, false, nil
+		}
 		return out, err == nil, err
 	}
-	first, known, err := p.run(n.kids[0], input, unknown)
+	first, known, err := p.run(n.kids[0], input, unknown, short)
 	if err != nil {
 		return nil, false, err
 	}
@@ -173,15 +178,15 @@ func (p *Partial) run(n *part, input any, unknown func(string) bool) (any, bool,
 		case !known:
 			return nil, false, nil
 		case yes:
-			return p.run(n.kids[1], input, unknown)
+			return p.run(n.kids[1], input, unknown, short)
 		}
-		return p.run(n.kids[2], input, unknown)
+		return p.run(n.kids[2], input, unknown, short)
 	}
 	decides := n.op == "or" // the side that settles it alone
 	if known && yes == decides {
 		return decides, true, nil
 	}
-	second, too, err := p.run(n.kids[1], input, unknown)
+	second, too, err := p.run(n.kids[1], input, unknown, short)
 	if known {
 		return second, too, err
 	}

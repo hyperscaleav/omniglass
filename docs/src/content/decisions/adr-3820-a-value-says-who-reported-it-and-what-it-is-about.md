@@ -65,7 +65,9 @@ refs: [3820, 3624, 3739, 3760, 3778, 3889, 3773, 3840, 3879, 3987, 1282, 2865]
      turned down: an average over three would close its alarm while the two left are still hot. The cost is taken
      on purpose: "fewer than 2 are OK" can open because one was unlinked. With every component unlinked the list
      is empty, and is evaluated as a list over the whole system that nothing reports to always was: `any` is
-     false, `count` is 0, `all` is true. An alarm the shorter list closes says `link_ended`. A row in `value_lost` goes once anything gives the value again.
+     false, `count` is 0, `all` is true. An alarm the shorter list closes says `link_ended`. A rule that reads
+     one member by its number, such as `members[1]`, can find none there once a component is left out. That part of
+     the rule is unknown, and the alarm closes unless another part still fires. A row in `value_lost` goes once anything gives the value again.
      The `members` of a system's calc rule leave one out the same way when the rule reads the value it lost, but
      not when the rule asks `.has` for it: that rule already says what to do without a value.
      A calc rule's state keeps which inputs were gone this way. An input that still had a value after a link

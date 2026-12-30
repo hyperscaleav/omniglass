@@ -1188,6 +1188,49 @@ func TestAListsAlarmStaysWhileAnotherMemberIsDown(t *testing.T) {
 	}
 }
 
+// A rule can read one place in a list, and nobody is in it once a component is left
+// out. Its alarm ends, and comes back with the link.
+func TestAnAlarmEndsWhenNobodyIsLeftInItsPlace(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		fire, calc string
+		says       []float64
+	}{
+		"the only one":                {`members[0]["power-state"] == "off"`, "", []float64{90}},
+		"the second":                  {`members[1]["power-state"] == "off"`, "", []float64{2, 90}},
+		"the second, or an outage":    {`members[1]["power-state"] == "off" || any(members, .alarm_effect == "outage")`, "", []float64{2, 90}},
+		"the only one, worked out":    {`system["trouble"] > 50`, `members[0].value.n`, []float64{90}},
+		"the second, worked out":      {`system["trouble"] > 50`, `members[1].value.n`, []float64{2, 90}},
+		"the last, worked out":        {`system["trouble"] > 50`, `members[-1].value.n`, []float64{2, 90}},
+		"the last by let, worked out": {`system["trouble"] > 50`, `let m = members[len(members) - 1]; m.value.n`, []float64{2, 90}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newEndedRig(t)
+			r.seats(c.says...)
+			if c.calc != "" {
+				_, err := r.gw.CreateMetricType(r.ctx, "", storage.MetricTypeSpec{Name: "trouble", DataType: "float"})
+				r.must(err)
+				_, err = r.gw.CreateCalcRule(r.ctx, "", storage.CalcRuleSpec{ComponentRead: all, Name: "trouble", OwnerKind: rules.OwnerSystem,
+					Inputs: []rules.CalcInput{{Alias: "n", Key: "participant-count"}}, Reduce: rules.CalcReduce{Expr: c.calc}, OutputKey: "trouble"}, all)
+				r.must(err)
+				r.must(r.gw.BindCalcRuleEverywhere(r.ctx, rules.OwnerSystem, "trouble"))
+			}
+			r.systemAlarm("room", c.fire)
+			r.settled()
+			r.onSystem("all are linked", true)
+			last := fmt.Sprintf("codec-%d", len(c.says))
+			r.unlink(last)
+			r.onSystem(last+" is unlinked", false)
+			r.soon()
+			r.hand(last, last)
+			r.sends("cloud", sent{last, "off", 90, r.at})
+			r.settled()
+			r.onSystem(last+" is linked again", true)
+		})
+	}
+}
+
 // A list whose every component was unlinked is empty. Nothing in it is off, and no
 // two of it are on.
 func TestAListWithEveryComponentUnlinkedIsEmpty(t *testing.T) {

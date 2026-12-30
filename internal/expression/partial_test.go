@@ -67,7 +67,7 @@ func TestAPartialResultHoldsWhateverTheUnknownSays(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", c.src, err)
 		}
-		out, known, err := p.Run(c.in, func(r string) bool { return slices.Contains(c.unknown, r) })
+		out, known, err := p.Run(c.in, func(r string) bool { return slices.Contains(c.unknown, r) }, false)
 		if err != nil {
 			t.Errorf("%s: %v", c.src, err)
 			continue
@@ -104,7 +104,7 @@ func TestAPartialWithNothingUnknownIsTheExpression(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, known, err := split.Run(in, func(string) bool { return false })
+			got, known, err := split.Run(in, func(string) bool { return false }, false)
 			if err != nil || !known || got != want {
 				t.Errorf("%s on %+v: %v (known %v, %v), want %v", src, in, got, known, err, want)
 			}

@@ -518,6 +518,8 @@ not true just because there is no state. If a value the rule reads is missing fo
 A rule that reads a [list of components](/concepts/rules/expressions/) leaves the unlinked one out and works from
 the rest. The average of three sensors becomes the average of two. A rule such as "fewer than 2 displays
 are on" can open an alarm because you unlinked one: there really is one fewer that says so.
+A rule can also read one component by its number in the list, such as the second one. If the list is now too short
+to have a second one, the alarm closes, unless another part of the rule still fires.
 
 **When you purge an ended relationship**, you say it was never true. The values that came through it leave the
 component and go back to the record, with their history. Link the record to the right component, and that one

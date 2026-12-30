@@ -792,10 +792,12 @@ func (j *StandardEvaluator) DecideLeft(f Fill, vars map[string]float64) (action 
 	if err != nil {
 		return Hold, false, true, err
 	}
-	if lost := j.lostReads(f); len(lost) > 0 {
-		action, needed, err = j.decideLeft(in, lost)
-	} else {
+	lost := j.lostReads(f)
+	if len(lost) == 0 {
 		action, err = j.decide(in)
+	}
+	if len(lost) > 0 || err != nil && j.shortened(f) {
+		action, needed, err = j.decideLeft(in, lost, j.shortened(f))
 	}
 	return action, needed || action == Clear && err == nil && j.shortened(f), true, err
 }

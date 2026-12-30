@@ -41,13 +41,14 @@ func newLeft(raw string, env expression.Env, read func(ast.Node, map[ast.Node]as
 	})
 }
 
-// run evaluates the expression with the reads in lost unknown.
-func (l leftOf) run(in any, lost map[string]bool) (out any, known bool, err error) {
+// run evaluates the expression with the reads in lost unknown. short is whether a list
+// went on without a member, as expression.Partial takes it.
+func (l leftOf) run(in any, lost map[string]bool, short bool) (out any, known bool, err error) {
 	p, err := l()
 	if err != nil {
 		return nil, false, err
 	}
-	return p.Run(in, func(r string) bool { return lost[r] })
+	return p.Run(in, func(r string) bool { return lost[r] }, short)
 }
 
 // The names of what a rule reads, for leftOf.
@@ -250,13 +251,14 @@ func (j *StandardEvaluator) RemovedOf(f Fill, r SlotRead) []string {
 	return out
 }
 
-// decideLeft decides a fill some of whose values were removed. The rule fires when
+// decideLeft decides a fill some of whose values were removed: those in lost, and those
+// of the members a list went on without, when it is short. The rule fires when
 // what is left shows it does. When it can't be shown without a removed value, the
 // cause is gone and it clears. Else what is left shows it does not fire, and its
 // clear criteria decide, unless they need a removed value, when it clears too.
 // needed is whether it clears for want of a removed value.
-func (j *StandardEvaluator) decideLeft(in any, lost map[string]bool) (action Action, needed bool, err error) {
-	fires, known, err := j.fireLeft.run(in, lost)
+func (j *StandardEvaluator) decideLeft(in any, lost map[string]bool, short bool) (action Action, needed bool, err error) {
+	fires, known, err := j.fireLeft.run(in, lost, short)
 	if err != nil {
 		return Hold, false, err
 	}
@@ -268,7 +270,7 @@ func (j *StandardEvaluator) decideLeft(in any, lost map[string]bool) (action Act
 	case j.clearLeft == nil:
 		return Clear, false, nil
 	}
-	clears, known, err := j.clearLeft.run(in, lost)
+	clears, known, err := j.clearLeft.run(in, lost, short)
 	if err != nil {
 		return Hold, false, err
 	}
@@ -280,7 +282,7 @@ func (j *StandardEvaluator) decideLeft(in any, lost map[string]bool) (action Act
 
 // ReduceLeft works out a calc rule's output on what is left, when the inputs that
 // have no value lost it with a link: lost is whether input i did. known is false
-// when the output needs one of them. The rest is as Reduce, or as ReduceSystemVars
+// when the output needs one of them, or a member that members went on without. The rest is as Reduce, or as ReduceSystemVars
 // for a system's rule.
 func (c *CalcProgram) ReduceLeft(own []any, members []CalcMember, vars map[string]float64, lost []bool) (out any, known bool, err error) {
 	if err := c.checkVars(vars); err != nil {
@@ -301,10 +303,17 @@ func (c *CalcProgram) ReduceLeft(own []any, members []CalcMember, vars map[strin
 	if err != nil {
 		return nil, false, err
 	}
-	v, known, err := c.left.run(in.Interface(), names)
+	stay, err := c.staying(slices.Clone(members))
+	if err != nil {
+		return nil, false, err
+	}
+	short := len(stay) < len(members)
+	v, known, err := c.left.run(in.Interface(), names, short)
 	if err != nil || !known {
 		return nil, false, err
 	}
-	out, err = c.finish(v, nil)
+	if out, err = c.finish(v, nil); err != nil && short {
+		return nil, false, nil // no number comes of the members left
+	}
 	return out, err == nil, err
 }
