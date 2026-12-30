@@ -323,7 +323,7 @@ func TestAUDPTerminalReplyGatesTheEndpoint(t *testing.T) {
 	// A poll and a command beneath the gate fail fast, sending nothing.
 	poll := udpPollTask("p1", "ep-1", udpParams(peer.addr()))
 	m.reconcile([]collection.TaskSpec{task, poll})
-	if _, out := executeDelivery(t.Context(), runner, collection.CommandDelivery{ID: 1, Transport: "udp", EndpointID: "ep-1", Line: "SET INPUT hdmi2"}, m); !strings.Contains(out, "gated") {
+	if _, out, _ := executeDelivery(t.Context(), runner, collection.CommandDelivery{ID: 1, Transport: "udp", EndpointID: "ep-1", Line: "SET INPUT hdmi2"}, m); !strings.Contains(out, "gated") {
 		t.Fatalf("a gated command = %q, want it refused as gated", out)
 	}
 	if peer.requests.Load() != sent {
@@ -361,13 +361,13 @@ func TestAUDPCommandIsSentOnceUnlessItDeclaresRetries(t *testing.T) {
 	m.reconcile([]collection.TaskSpec{udpPollTask("p1", "ep-1", udpParams(peer.addr()))})
 	runner := &collection.Runner{}
 	d := collection.CommandDelivery{ID: 1, Transport: "udp", EndpointID: "ep-1", Line: "SET INPUT hdmi2", Reply: &driver.Reply{Prefix: "INPUT "}}
-	reply, out := executeDelivery(t.Context(), runner, d, m)
+	reply, out, _ := executeDelivery(t.Context(), runner, d, m)
 	if out != "" || reply != "INPUT hdmi2" {
 		t.Fatalf("command = %q, %q; want the component's answer", reply, out)
 	}
 	peer.set(nvpAnswers, func(int32) bool { return true })
 	d.ID, d.Line = 2, "SET INPUT hdmi3"
-	if _, out := executeDelivery(t.Context(), runner, d, m); out == "" {
+	if _, out, _ := executeDelivery(t.Context(), runner, d, m); out == "" {
 		t.Fatal("a lost command reported success")
 	}
 	time.Sleep(50 * time.Millisecond)
@@ -377,14 +377,14 @@ func TestAUDPCommandIsSentOnceUnlessItDeclaresRetries(t *testing.T) {
 	base := peer.requests.Load()
 	peer.set(nvpAnswers, func(n int32) bool { return n == base+1 }) // the first send is lost
 	d.ID, d.Line, d.Retries = 3, "SET INPUT dp1", 2
-	if reply, out := executeDelivery(t.Context(), runner, d, m); out != "" || reply != "INPUT dp1" {
+	if reply, out, _ := executeDelivery(t.Context(), runner, d, m); out != "" || reply != "INPUT dp1" {
 		t.Fatalf("a command declaring retries = %q, %q; want it answered on a retry", reply, out)
 	}
 	// A refusal carries the component's text.
 	peer.set(func(string) []string { return []string{"-ERR no such input"} }, nil)
 	d.ID, d.Line, d.Retries = 4, "SET INPUT vga", 0
 	d.Reply = &driver.Reply{Prefix: "INPUT ", Error: &driver.Match{Prefix: "-ERR"}}
-	if reply, out := executeDelivery(t.Context(), runner, d, m); reply != "-ERR no such input" || !strings.Contains(out, "-ERR no such input") {
+	if reply, out, _ := executeDelivery(t.Context(), runner, d, m); reply != "-ERR no such input" || !strings.Contains(out, "-ERR no such input") {
 		t.Fatalf("a refused command = %q, %q", reply, out)
 	}
 }
