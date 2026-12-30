@@ -225,7 +225,7 @@ func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []series
 				join metric_series s on s.owner_id = k.c and s.owner_kind = 'component' and s.metric_type_id = t.id and s.instance = k.inst and s.source = k.src
 					and s.provenance in ('observed', 'calculated')
 				cross join lateral (` + metricNewestSQL("s.id", days) + `) n
-				where ` + linkStandsSQL("s.upstream_component_id", "s.record_id", "n.ts", "'component'", "s.owner_id") + `
+				where ` + seriesStandsSQL("s", "n.ts") + `
 				order by s.owner_id, t.name, s.instance, s.source, n.ts desc`
 		} else {
 			sql = `select k.c::text, t.name, k.inst, k.src, s.ts, s.value #>> '{}', coalesce(s.upstream_component_id::text, '')
@@ -233,7 +233,7 @@ func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []series
 				join property_type_in_effect() t on t.name = k.key
 				cross join lateral (select p.ts, p.value, p.upstream_component_id from property p
 					where p.component_id = k.c and p.property_type_id = t.id and p.instance = k.inst and p.source = k.src
-						and p.provenance in ('observed', 'calculated') and ` + linkStandsSQL("p.upstream_component_id", "p.record_id", "p.ts", "'component'", "p.component_id") + `
+						and p.provenance in ('observed', 'calculated') and ` + rowStandsSQL("p", rules.OwnerComponent) + `
 					order by p.ts desc, p.id desc limit 1) s`
 		}
 		rows, err := tx.Query(ctx, sql, comps, keys, insts, srcs)
@@ -1384,11 +1384,14 @@ func recordCalcStates(ctx context.Context, tx pgx.Tx, t calcTier, r CalcRule, st
 	noMembers := make([]bool, n)
 	windowDue, start, end, from, through := make([]*time.Time, n), make([]*time.Time, n), make([]*time.Time, n), make([]*time.Time, n), make([]*time.Time, n)
 	captured, prints := make([]*time.Time, n), make([]string, n)
-	recheck := make([]time.Duration, n)
+	recheck, removed := make([]time.Duration, n), make([]*string, n)
 	for i, s := range states {
 		out := s.out
 		captured[i], prints[i] = zeroNil(out.capturedAt), out.inputsPrint
 		recheck[i] = out.recheck
+		if out.removed != nil {
+			removed[i] = new(jsonList(out.removed, len(out.removed)))
+		}
 		owners[i], versions[i], errs[i], noMembers[i], windowDue[i] = s.owner, s.e.Version, out.err, out.noMembers, out.windowDue
 		if out.value != nil {
 			b, _ := json.Marshal(out.value)
@@ -1404,12 +1407,12 @@ func recordCalcStates(ctx context.Context, tx pgx.Tx, t calcTier, r CalcRule, st
 		}
 	}
 	rows, err := tx.Query(ctx, `insert into `+t.state+` (rule_id, `+t.ownerCol+`, computed_at, rule_version, value, missing, stale, skipped, error,
-			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through, inputs_captured_at, inputs_changed_at, inputs_print)
+			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through, inputs_captured_at, inputs_changed_at, inputs_print, removed)
 		select $1::uuid, k.o, now(), k.ver, k.v::jsonb, k.m::jsonb, k.st::jsonb, k.sk::jsonb, k.e, case when k.nm then now() end, least(k.wd, now() + nullif(k.rc, interval '0')),
-			k.ws, k.we, k.cf, k.ct, k.ic, k.ic, nullif(k.ip, '')
+			k.ws, k.we, k.cf, k.ct, k.ic, k.ic, nullif(k.ip, ''), k.rm::jsonb
 		from unnest($2::uuid[], $3::int[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::bool[],
-			$10::timestamptz[], $11::timestamptz[], $12::timestamptz[], $13::timestamptz[], $14::timestamptz[], $15::timestamptz[], $16::text[], $17::interval[])
-			as k(o, ver, v, m, st, sk, e, nm, wd, ws, we, cf, ct, ic, ip, rc)
+			$10::timestamptz[], $11::timestamptz[], $12::timestamptz[], $13::timestamptz[], $14::timestamptz[], $15::timestamptz[], $16::text[], $17::interval[], $18::text[])
+			as k(o, ver, v, m, st, sk, e, nm, wd, ws, we, cf, ct, ic, ip, rc, rm)
 		join `+string(t.ownerTable)+` o on o.id = k.o
 		where `+t.boundSQL("$1::uuid", "o")+calcMayLookBackSQL(r)+`
 		on conflict on constraint `+t.state+`_key do update set computed_at = excluded.computed_at, rule_version = excluded.rule_version,
@@ -1419,9 +1422,9 @@ func recordCalcStates(ctx context.Context, tx pgx.Tx, t calcTier, r CalcRule, st
 			covered_from = excluded.covered_from, covered_through = excluded.covered_through,
 			inputs_captured_at = excluded.inputs_captured_at,
 			inputs_changed_at = `+calcInputsChangedSQL(t.state)+`,
-			inputs_print = excluded.inputs_print
+			inputs_print = excluded.inputs_print, removed = excluded.removed
 		returning `+t.ownerCol+`::text`,
-		r.ID, owners, versions, values, missing, stale, skipped, errs, noMembers, windowDue, start, end, from, through, captured, prints, recheck)
+		r.ID, owners, versions, values, missing, stale, skipped, errs, noMembers, windowDue, start, end, from, through, captured, prints, recheck, removed)
 	if err != nil {
 		return nil, fmt.Errorf("storage: record calc states: %w", err)
 	}
@@ -1446,8 +1449,13 @@ func (p *PG) writeCalcOutputs(ctx context.Context, tx pgx.Tx, t calcTier, states
 	}
 	writes := map[lineage][]MetricSampleWrite{}
 	var order []lineage
+	var rule CalcRule
+	var lost []string
 	for _, s := range states {
 		out := s.out
+		if reached[s.owner] && out.over {
+			rule, lost = s.e, append(lost, s.owner)
+		}
 		if !reached[s.owner] || out.value == nil || out.err != "" || len(out.missing) > 0 {
 			continue
 		}
@@ -1485,9 +1493,11 @@ func (p *PG) writeCalcOutputs(ctx context.Context, tx pgx.Tx, t calcTier, states
 		}
 	}
 	if t.kind == rules.OwnerSystem {
-		return p.markSystemValueReaders(ctx, tx, owners, keys)
+		if err := p.markSystemValueReaders(ctx, tx, owners, keys); err != nil {
+			return err
+		}
 	}
-	return nil
+	return p.endCalcValues(ctx, tx, rule, lost, days)
 }
 
 // markSystemValueReaders marks due, durably, each system given whose bound
@@ -1545,15 +1555,19 @@ type calcInputRow struct {
 type calcInputKey struct {
 	owner, keyID, instance string
 	one                    bool
+	left                   bool // what a component that lost a value of the key has left
 }
 
 // calcPrefetch is a batch's set-based reads: each system's members and
 // each owner's input rows, which systemMembers and readCalcInput answer
 // from rather than reading again.
 type calcPrefetch struct {
+	removed removedValues // the members' inputs that were removed, by key id
 	// stated is the owners the rule has a state on: one without (its binding
 	// was taken away and given back) is computed whatever its fingerprint.
-	stated  map[string]bool
+	stated map[string]bool
+	// before is what the rule's last computation on each stated owner knew.
+	before  map[string]calcBefore
 	members map[string][]calcMember
 	inputs  map[calcInputKey][]calcInputRow
 	// windows are each owner's windowed input's samples, newest first, as
@@ -1605,6 +1619,11 @@ func (pf *calcPrefetch) print(t calcTier, owner string, e CalcRule) string {
 	}
 	cutoff := time.Now().Add(-CalcStaleAfter)
 	for _, in := range typedInputs(e) {
+		for _, c := range comps {
+			for _, i := range pf.removed.lost(c, in) {
+				fmt.Fprintf(&b, "%s/%s/%s removed;", c, in.KeyID, i)
+			}
+		}
 		if in.Window > 0 {
 			// A window's samples, each by its time: one aging out, or one
 			// arriving, moves the print.
@@ -1626,16 +1645,12 @@ func (pf *calcPrefetch) print(t calcTier, owner string, e CalcRule) string {
 // systems' members, each input's rows on every owner or member, and the
 // output's current value on every owner.
 func (p *PG) prefetchCalc(ctx context.Context, tx pgx.Tx, t calcTier, owners []string, plan calcPlan, r CalcRule) (*calcPrefetch, error) {
-	pf := &calcPrefetch{stated: map[string]bool{}, members: map[string][]calcMember{}, inputs: map[calcInputKey][]calcInputRow{}, windows: map[calcInputKey][]calcInputRow{}}
-	have, err := tx.Query(ctx, `select `+t.ownerCol+`::text from `+t.state+` where rule_id = $1::uuid and `+t.ownerCol+` = any($2::uuid[])`, r.ID, owners)
-	if err != nil {
-		return nil, fmt.Errorf("storage: prefetch calc states: %w", err)
+	pf := &calcPrefetch{stated: map[string]bool{}, before: map[string]calcBefore{}, members: map[string][]calcMember{}, inputs: map[calcInputKey][]calcInputRow{}, windows: map[calcInputKey][]calcInputRow{}}
+	var err error
+	if pf.before, err = calcStatesBefore(ctx, tx, t, r.ID, owners); err != nil {
+		return nil, err
 	}
-	ids, err := pgx.CollectRows(have, pgx.RowTo[string])
-	if err != nil {
-		return nil, fmt.Errorf("storage: prefetch calc states: %w", err)
-	}
-	for _, o := range ids {
+	for o := range pf.before {
 		pf.stated[o] = true
 	}
 	comps := owners
@@ -1672,7 +1687,25 @@ func (p *PG) prefetchCalc(ctx context.Context, tx pgx.Tx, t calcTier, owners []s
 			return nil, err
 		}
 	}
+	if pf.removed, err = removedInputs(ctx, tx, comps, plan.typed); err != nil {
+		return nil, err
+	}
 	for _, in := range plan.typed {
+		var lost []string
+		for _, c := range comps {
+			if !in.Folded() && len(pf.removed.lost(c, in)) > 0 {
+				lost = append(lost, c)
+			}
+		}
+		if len(lost) > 0 {
+			left, err := readCalcLeft(ctx, tx, lost, in, plan.days)
+			if err != nil {
+				return nil, err
+			}
+			for o, rows := range left {
+				pf.inputs[calcInputKey{owner: o, keyID: in.KeyID, instance: in.Instance, one: in.Instance != "", left: true}] = rows
+			}
+		}
 		if in.Window > 0 {
 			// A windowed input is a component rule's (rules.checkWindow): the
 			// owners' own samples over the window.
@@ -1717,6 +1750,7 @@ func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier,
 				select distinct on (s.owner_id, s.instance) s.owner_id::text as owner, s.instance, n.value::text as v, n.ts, ` + metricSeenSQL(t) + ` as seen, ` + calcMetricWriterSQL + ` as writer
 				from metric_series s cross join lateral (` + metricNewestSQL("s.id", days) + `) n
 				where s.owner_id = any($1::uuid[]) and s.metric_type_id = $2::uuid and s.provenance in ('observed', 'calculated') ` + only + `
+					and ` + seriesStandsSQL("s", "n.ts") + `
 				order by s.owner_id, s.instance, n.ts desc, n.id desc) x
 			order by x.owner, x.instance`
 	} else {
@@ -1724,13 +1758,13 @@ func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier,
 		if one {
 			only = `and p.instance = $3`
 		}
-		// The newest row of each instance first, then when its value was last
-		// seen, so the stamp is read once an instance and not once a row.
-		sql = `select p.` + col + `::text, p.instance, p.value #>> '{}', p.ts, ` + propertySeenSQL(t, "p", "p."+col) + `, ` + calcWriterSQL("p") + ` from (
-				select distinct on (p.` + col + `, p.instance) p.* from property p
-				where p.` + col + ` = any($1::uuid[]) and p.property_type_id = $2::uuid and p.provenance in ('observed', 'calculated') ` + only + `
-				order by p.` + col + `, p.instance, p.ts desc, p.id desc) p
-			order by p.` + col + `, p.instance`
+		// The newest row of each instance that stands first, then when its value was
+		// last seen, so the stamp is read once an instance and not once a row.
+		sql = `select n.owner_id::text, n.instance, n.value #>> '{}', n.ts, ` + propertySeenSQL(t, "n", "n.owner_id") + `, ` + calcWriterSQL("n") + ` from (` + newestStandingSQL(t.kind, `
+			select distinct on (p.`+col+`, p.instance) p.`+col+` as owner_id, `+propertyColumns+` from property p
+			where p.`+col+` = any($1::uuid[]) and p.property_type_id = $2::uuid and p.provenance in ('observed', 'calculated') `+only+`
+			order by p.`+col+`, p.instance, p.ts desc, p.id desc`) + `) n
+			order by n.owner_id, n.instance`
 	}
 	for _, o := range owners {
 		pf.inputs[calcInputKey{owner: o, keyID: keyID, instance: instance, one: one}] = nil

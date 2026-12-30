@@ -41,6 +41,40 @@ refs: [3820, 3624, 3739, 3760, 3778, 3889, 3773, 3840, 3879, 3987, 1282, 2865]
      were ([#3987](https://github.com/hyperscaleav/omniglass/issues/3987)).
   8. **A value counts as current while its own record's link stands.** Two records of one service on one
      component are two sources, and one ending leaves the other's value standing.
+     **Amended (#4369):** a calc rule and a system rule read by this too. Before, they went on with the ended
+     record's value. The change that ends a link, or deletes a service, now writes down in `value_lost` each
+     type the owner has no value of any more, by instance: outlet 3 can be lost while outlet 1 is not. Working the loss out
+     later, from the rows of ended links, was turned down. A purge or a delete takes those rows away, and an old
+     ended link would be blamed for a value that is missing for another reason. A calculated value stays stored,
+     and `ended_through` says up to when it is over. A windowed or folded input reads history, so it keeps what
+     the record sent while it was linked until the window has passed it.
+     Two links of one owner that end at the same moment are taken one after the other, so the second one sees
+     that nothing is left. A service with live links is deleted with every other link held still.
+     **Amended (#4369, architect ruling, 2026-12-29):** point 6 used to ask whether an alarm stood on the
+     record's value alone. Now a system rule or a calc rule that read the value is evaluated again on what is
+     left. If the rule still fires, the alarm stays open, and it closes when what is left recovers. If it does
+     not, its cause is gone and it clears. A part of the expression that needs the lost value is unknown: it is
+     never true, or false, for want of the value. `a || b` is true when `a` is, and `a && b` is not without `b`.
+     A clear criteria that needs the lost value does not hold the alarm open. An alarm closes as `link_ended`
+     when the loss closes it, and as `resolved` when what is left recovers later: the firing's `kept_at` says when
+     it was last seen to stand without the value. This is only for a value in `value_lost`. One that is missing
+     for any other reason holds the rule as before, and so does a mix of the two, since the rule can't tell what
+     the missing one would say.
+     **Amended (#4369, architect ruling, 2026-12-30):** a rule that reads a list of components leaves out one whose
+     value went with its link, and works from the rest. It is never unknown. Treating the whole list as unknown was
+     turned down: an average over three would close its alarm while the two left are still hot. The cost is taken
+     on purpose: "fewer than 2 are OK" can open because one was unlinked. With every component unlinked the list
+     is empty, and is evaluated as a list over the whole system that nothing reports to always was: `any` is
+     false, `count` is 0, `all` is true. An alarm the shorter list closes says `link_ended`. A rule that reads
+     one member by its number, such as `members[1]`, can find none there once a component is left out. That part of
+     the rule is unknown, and the alarm closes unless another part still fires. That holds only while the link is
+     why. When another component in the lists had a value and has none now for a reason that is no link's, the rule
+     waits, as it does with no link ended. A component that never had the value is not missing it, since a list over
+     a system holds components of every kind. A row in `value_lost` goes once anything gives the value again.
+     The `members` of a system's calc rule leave one out the same way when the rule reads the value it lost, but
+     not when the rule asks `.has` for it: that rule already says what to do without a value.
+     A calc rule's state keeps which inputs were gone this way. An input that still had a value after a link
+     ended, and has none later, did not lose it to that link, so the rule waits as it always did.
   9. **Deleting a service deletes everything it reported,** and the console, the API and the CLI say first how
      many components and systems lose history. It is a count with no names, since some may be outside what the
      person may read. That a person learns how many there are outside their access is accepted: leaving them out

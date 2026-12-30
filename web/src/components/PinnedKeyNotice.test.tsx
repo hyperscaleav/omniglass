@@ -6,7 +6,7 @@ import { type Me } from "../lib/auth";
 import { reachabilityQuery, type ReachEndpoint } from "../lib/reachability";
 import { markRetryPending } from "../lib/session";
 import { useRead } from "../lib/read";
-import { serve } from "../testing/server";
+import { serve, reply } from "../testing/server";
 import { uuidFor } from "../lib/testids";
 import { isOff } from "../test-tip";
 import { ago, freezeClock, FROZEN_NOW } from "../testing/clock";
@@ -159,10 +159,7 @@ describe("PinnedKeyNotice", async () => {
     await mount(
       hostKeyRejected(),
       operator,
-      new Response(JSON.stringify({ title: "Conflict", status: 409, detail: `the component now offers ${offeredAgain}, not the key sent` }), {
-        status: 409,
-        headers: { "Content-Type": "application/problem+json" },
-      }),
+      reply({ title: "Conflict", detail: `the component now offers ${offeredAgain}, not the key sent` }, 409),
     );
     fireEvent.click(trustButton());
     fireEvent.click(confirmButton());

@@ -171,8 +171,8 @@ subscriptions:
 # panel login planted at the two tiers below the platform, so the console's
 # effective-secrets view has a cascade to read: the conference room's copy wins
 # in its room, its touch panel's own copy wins on that panel. No endpoint in
-# that room names sim-panel-login (an outpost refuses a name with two copies
-# cascading onto one component, #820).
+# that room names sim-panel-login: it would take the nearest copy, which the
+# simulated device does not accept (#820).
 sim_secrets:
   - name: sim-panel-login
     label: Simulated panel login (before the rotation)

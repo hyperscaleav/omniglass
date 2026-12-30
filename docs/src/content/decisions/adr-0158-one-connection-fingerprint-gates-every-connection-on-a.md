@@ -89,3 +89,5 @@ summary: "One **connection fingerprint** gates every connection, held or statele
   udp request rung's snmp proof is #821; per-rung rtt, jitter and loss as driver toggles, stored as
   one observation per probe with statistics from windowed calc rules, are #1063 and #1065; a path
   rung (hop count, network path) is #1064; layer-2 presence is #1062.
+- **Amended by [ADR-0820](/developer/architecture/decisions/adr-0820/):** an endpoint's inputs hold each secret's id, so the
+  driver's inputs in the digest are secret ids, never names or values. Another secret of the same name does not move it.

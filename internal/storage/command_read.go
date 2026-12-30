@@ -474,7 +474,7 @@ func (p *PG) endpointMask(ctx context.Context, q querier, endpointID string) fun
 }
 
 // endpointSecretValues unseals the secret fields an endpoint authenticates
-// with, through the same cascade-confined lookup its outpost's worklist uses.
+// with, through the same lookup its outpost's worklist uses.
 // An error is a secret that may exist and could not be read.
 func (p *PG) endpointSecretValues(ctx context.Context, q querier, endpointID string) ([]string, error) {
 	var spec, inputs []byte
@@ -495,9 +495,8 @@ func (p *PG) endpointSecretValues(ctx context.Context, q querier, endpointID str
 	}
 	var out []string
 	for _, ref := range refs {
-		fields, _, shape, err := p.outpostSecretShaped(ctx, ref, *componentID)
-		var amb *ErrAmbiguousName
-		if errors.Is(err, ErrSecretNotFound) || errors.As(err, &amb) {
+		fields, shape, err := p.outpostSecretShaped(ctx, ref, *componentID)
+		if errors.Is(err, ErrSecretNotFound) {
 			continue // delivered to the outpost as absence: nothing of it to mask
 		}
 		if err != nil {

@@ -97,10 +97,11 @@ export async function effectiveVariables(name: string): Promise<ResolvedVariable
 // in a panel about resolution: the operator simply may not see credentials. It
 // resolves to nothing and the panel shows the other two kinds.
 export async function effectiveSecrets(name: string): Promise<ResolvedSecret[]> {
-  const { data, error } = await api.GET("/components/{name}/effective-secrets", {
+  const { data, error, response } = await api.GET("/components/{name}/effective-secrets", {
     params: { path: { name } },
   });
-  if (error) return [];
+  if (response.status === 403) return [];
+  if (error) throw error;
   return (data?.secrets ?? []) as ResolvedSecret[];
 }
 

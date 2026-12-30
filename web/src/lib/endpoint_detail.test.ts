@@ -54,6 +54,13 @@ describe("boundSecrets", () => {
     expect(boundSecrets(inputRows(ep(), spec))).toEqual([{ input: "login", secret: "sim-panel-login", type: "ssh-login" }]);
     expect(boundSecrets(inputRows(ep({ inputs: { host: "h" } }), spec))).toEqual([]);
   });
+  it("marks a secret the endpoint cannot use, with its name when it still has one", () => {
+    const held = (state: "deleted" | "does_not_apply" | "pick_again", name?: string) =>
+      boundSecrets(inputRows(ep({ inputs: { host: "h" }, secrets: [{ input: "login", state, ...(name ? { name } : {}) }] }), spec));
+    expect(held("deleted")).toEqual([{ input: "login", secret: "", type: "ssh-login", state: "deleted" }]);
+    expect(held("does_not_apply", "room-login")).toEqual([{ input: "login", secret: "room-login", type: "ssh-login", state: "does not apply" }]);
+    expect(held("pick_again", "old-login")).toEqual([{ input: "login", secret: "old-login", type: "ssh-login", state: "pick again" }]);
+  });
 });
 
 describe("paramRows", () => {

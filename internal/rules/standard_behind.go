@@ -103,7 +103,7 @@ func (j *StandardEvaluator) units(f Fill) []unit {
 // alone is f with only the unit in its lists, its members as ms gives them,
 // and every other slot read by name free of faults.
 func (u unit) alone(f Fill, ms []ListMember) Fill {
-	g := Fill{Members: f.Members, System: f.System, Slots: map[string]SlotState{}, All: ms}
+	g := Fill{Members: f.Members, System: f.System, SystemLost: f.SystemLost, Slots: map[string]SlotState{}, All: ms}
 	for n, s := range f.Slots {
 		if n == u.slot {
 			s.Members = ms
