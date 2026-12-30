@@ -331,7 +331,7 @@ export function GroupDetail(props: { id: string }) {
         add={editing() ? { placeholder: "Add a member...", options: addable().map((p) => ({ id: p.id, label: userName(p) })), onAdd: addMember, canAdd: true } : undefined}
       />
 
-      <div class="flex flex-col gap-1.5">
+      <div class="flex flex-col gap-1.5" data-testid="idp-groups">
         <RelatedList
           label="Identity provider groups"
           items={mappingItems()}
