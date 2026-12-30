@@ -1,5 +1,5 @@
 title: An answer the server did not write is not a success
-description: A stand-in proxy answers 200 with its own JSON. The console does not take it as saved, or as an empty list.
+description: A stand-in proxy answers for the server. The console does not take it as saved, or as an empty list.
 steps:
   - goto: /vendors
     caption: A proxy stands in. It answers saves and the user list itself.
@@ -17,4 +17,9 @@ steps:
     caption: Now the user list, answered by the proxy too
   - wait: { text: Could not load users, timeout: 30000 }
     caption: It says it could not load. No "none yet", no count.
+    hold: 1500
+  - goto: /products
+    caption: Now an error with an empty body, not the server's own
+  - wait: { text: Could not load products, timeout: 30000 }
+    caption: It says the list did not load. It used to say there were none.
     hold: 1500
