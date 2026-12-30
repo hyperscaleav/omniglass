@@ -1083,9 +1083,8 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
     touch("sampleKey");
     const sep = v.indexOf(":");
     if (sep < 0) return;
-    // Another key's instances are its own: a named one does not carry over.
     const key = v.slice(sep + 1);
-    setD((s) => { Object.assign(s, withLane({ ...d, instance: key === d.sampleKey ? d.instance : "" }, key, v.slice(0, sep) as RuleLane)); });
+    setD((s) => { Object.assign(s, withLane({ ...d }, key, v.slice(0, sep) as RuleLane)); });
   }
 
   const actions = useFormActions();

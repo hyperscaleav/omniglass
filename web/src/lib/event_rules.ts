@@ -446,10 +446,10 @@ export function draftFromRule(r: EventRule): RuleDraft {
 // SideFields is what the form shows for one side.
 type SideFields = { op: RuleOp; value: string; expr: string | null; kept: string | null };
 
-// Away is, for each side, how it was when the draft left the stored rule's key
-// (before), and how the form showed it on arriving at the key it is on now
+// Away is what the draft held when it left the stored rule's key: the instance,
+// and for each side how it was (before), and how the form showed it on arriving at the key it is on now
 // (left), null once changed by hand.
-export type Away = { lane: RuleLane; fire: { before: SideFields; left: SideFields | null }; clear: { before: SideFields; left: SideFields | null } };
+export type Away = { lane: RuleLane; instance: string; fire: { before: SideFields; left: SideFields | null }; clear: { before: SideFields; left: SideFields | null } };
 
 const sideFields = (d: RuleDraft, side: Side): SideFields =>
   side === "fire"
@@ -458,11 +458,12 @@ const sideFields = (d: RuleDraft, side: Side): SideFields =>
 
 // unchanged is whether two views of a side say the same: a press of the
 // expression switch, and the spelling it writes, change nothing.
-function unchanged(a: SideFields, b: SideFields): boolean {
+function unchanged(a: SideFields, b: SideFields, lane: RuleLane): boolean {
   const said = (s: SideFields) => {
     const text = s.expr || s.kept;
     const c = text ? boxes(text, "metric") ?? boxes(text, "property") : s;
-    return c ? `${c.op} ${DECIMAL.test(c.value) ? Number(c.value) : c.value}` : text;
+    // Text is compared exactly: "2.10" is not "2.1".
+    return c ? `${c.op} ${lane === "metric" && DECIMAL.test(c.value) ? Number(c.value) : c.value}` : text;
   };
   // Boxes typed in over an expression they could not hold are a change too.
   const typed = b.kept !== null && (a.op !== b.op || a.value !== b.value);
@@ -471,14 +472,16 @@ function unchanged(a: SideFields, b: SideFields): boolean {
 
 // withLane moves a draft to a new sample key's lane, pulling any op the new
 // lane cannot evaluate back to eq (a metric's "above" means nothing to text).
-// Coming back to the stored rule's key brings each side back as it was left,
-// unless it was changed by hand on the way.
+// Another key's instances are its own, so a change of key names none. Coming
+// back to the stored rule's key brings the instance back, and each side as it
+// was left, unless that side was changed by hand on the way.
 export function withLane(d: RuleDraft, sampleKey: string, lane: RuleLane): RuleDraft {
   const ok = OPS_BY_LANE[lane];
   const next: RuleDraft = {
     ...d,
     sampleKey,
     lane,
+    instance: sampleKey === d.sampleKey ? d.instance : "",
     fireOp: ok.includes(d.fireOp) ? d.fireOp : "eq",
     clearOp: ok.includes(d.clearOp) ? d.clearOp : "eq",
   };
@@ -486,17 +489,19 @@ export function withLane(d: RuleDraft, sampleKey: string, lane: RuleLane): RuleD
   const leaving = d.sampleKey === d.loadedKey;
   const trip = (side: Side) => {
     const was = leaving ? { before: sideFields(d, side), left: sideFields(d, side) } : d.away?.[side];
-    const same = !!was?.left && unchanged(was.left, sideFields(d, side));
+    const same = !!was?.left && unchanged(was.left, sideFields(d, side), d.lane);
     return was && { before: was.before, left: same ? sideFields(next, side) : null };
   };
   const fire = trip("fire");
   const clear = trip("clear");
   if (!fire || !clear) return next;
-  if (sampleKey !== d.loadedKey) return { ...next, away: { lane: leaving ? d.lane : d.away!.lane, fire, clear } };
+  const from = leaving ? d : d.away!;
+  if (sampleKey !== d.loadedKey) return { ...next, away: { lane: from.lane, instance: from.instance, fire, clear } };
   const f = fire.left && fire.before;
   const c = clear.left && clear.before;
   return {
     ...next,
+    instance: from.instance,
     away: null,
     ...(f ? { fireOp: f.op, fireValue: f.value, fireExpr: f.expr, fireKept: f.kept } : {}),
     ...(c ? { clearOp: c.op, clearValue: c.value, clearExpr: c.expr, clearKept: c.kept } : {}),

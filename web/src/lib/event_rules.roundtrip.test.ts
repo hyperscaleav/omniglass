@@ -359,8 +359,7 @@ describe("Reads away and back", () => {
     "one switch on a state": [reads("state", "property"), flip("fire"), flip("clear"), reads("k", "metric")],
   };
   const settled = (d: RuleDraft, r: EventRule) => {
-    // The instance is picked again, as the form asks.
-    let back: RuleDraft = { ...d, instance: draftFromRule(r).instance };
+    let back: RuleDraft = d;
     // Boxes that cannot hold a side are empty until the switch brings it back.
     if (back.fireExpr === null && back.fireKept !== null && validateDraft(back, r.name).fireValue) back = toExpression(back, "fire");
     if (back.clearExpr === null && back.clearKept !== null && validateDraft(back, r.name).clearValue) back = toExpression(back, "clear");
@@ -392,8 +391,23 @@ describe("Reads away and back", () => {
       let d = draftFromRule(r);
       const walk = Array.from({ length: next() % 9 }, () => next() % clicks.length);
       for (const i of walk) d = clicks[i](d);
-      settled({ ...reads("k", "metric")(d), clearMode: "custom" }, r);
+      // Only the instance click changes the instance by hand.
+      settled({ ...reads("k", "metric")(d), clearMode: "custom", instance: draftFromRule(r).instance }, r);
     }
+  });
+
+  it("brings the instance back with the key, and not to another one", () => {
+    const d = draftFromRule(rule("metric", on("3", "value > 90.0"), on("3", "value < 60.0")));
+    const away = withLane(d, "cpu", "metric");
+    expect(away.instance).toBe("");
+    expect(withLane({ ...away, instance: "7" }, "state", "property").instance).toBe("");
+    expect(withLane({ ...away, instance: "7" }, "k", "metric").instance).toBe("3");
+  });
+
+  it("compares text exactly when looking for a change by hand", () => {
+    const d = draftFromRule(rule("property", 'value == "2.10"'));
+    const away = withLane(d, "text", "property");
+    expect(withLane({ ...away, fireValue: "2.1" }, "k", "property").fireValue).toBe("2.1");
   });
 
   it("keeps what was changed by hand on the other kind, and says what the comparison was", () => {
