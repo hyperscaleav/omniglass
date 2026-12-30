@@ -3,17 +3,12 @@
 // its own: a caller says what time it is.
 import { foldMetricBuckets, type ViewBinding, type ViewResult, type ViewTail } from "./binding";
 import type { ChartBucket, ChartSample } from "./chart";
+import { entityNames, newestAfter, viewClock, windowAt, type ViewClock } from "./view_window";
 
 type Held = { entity: string; key: string; instance: string; samples?: ChartSample[]; buckets?: ChartBucket[] };
 
-export type MetricState = {
+export type MetricState = ViewClock & {
   entities: NonNullable<ViewResult["entities"]>;
-  // The range the history answered, and when this tab got it.
-  from: number;
-  to: number;
-  receivedAt: number;
-  // The newest live row's time, rows stamped far ahead left out.
-  newest: number;
   series: ReadonlyMap<string, Held>;
 };
 
@@ -33,11 +28,8 @@ const seriesId = (entity: string, key: string, instance: string) => `${entity}\u
 
 export function initMetricState(r: ViewResult, receivedAt: number): MetricState {
   return {
+    ...viewClock(r, receivedAt),
     entities: r.entities ?? [],
-    from: Date.parse(r.from),
-    to: Date.parse(r.to),
-    receivedAt,
-    newest: 0,
     series: new Map(
       (r.metric ?? []).map((m) => [
         seriesId(m.entity, m.key, m.instance),
@@ -47,23 +39,6 @@ export function initMetricState(r: ViewResult, receivedAt: number): MetricState 
   };
 }
 
-// How far a live row may end the window past the server's clock: enough for a
-// row that lands between two clock ticks. A fast device clock stamps further,
-// and must not push every other series out of the window.
-const AHEAD_MS = 30_000;
-
-// serverNow is the server's clock at this tab's clock: the history's end plus
-// the time since it arrived.
-const serverNow = (s: MetricState, clock: number) => s.to + Math.max(clock - s.receivedAt, 0);
-
-// windowAt is the range on screen at clock. A range with an end holds still.
-// Any other ends now, as the server's clock had it, so a browser set wrong
-// does not move the window.
-function windowAt(b: ViewBinding, s: MetricState, clock: number): { now: number; windowMs: number } {
-  const now = b.to ? s.to : Math.max(serverNow(s, clock), s.newest);
-  return { now, windowMs: b.window_seconds ? b.window_seconds * 1000 : Math.max(now - s.from, 1) };
-}
-
 export function foldMetricState(b: ViewBinding, s: MetricState, t: ViewTail, clock: number): MetricState {
   const landed = new Map<string, NonNullable<ViewTail["metric"]>>();
   for (const m of t.metric ?? []) {
@@ -71,8 +46,7 @@ export function foldMetricState(b: ViewBinding, s: MetricState, t: ViewTail, clo
     landed.set(id, [...(landed.get(id) ?? []), m]);
   }
   if (landed.size === 0) return s;
-  const limit = serverNow(s, clock) + AHEAD_MS;
-  const newest = Math.max(s.newest, ...(t.metric ?? []).map((m) => Date.parse(m.ts)).filter((ts) => ts <= limit));
+  const newest = newestAfter(s, (t.metric ?? []).map((m) => m.ts), clock);
   const { now, windowMs } = windowAt(b, { ...s, newest }, clock);
   const series = new Map(s.series);
   for (const [id, rows] of landed) {
@@ -94,14 +68,12 @@ export function metricView(b: ViewBinding, s: MetricState, clock: number): Metri
   const { now, windowMs } = windowAt(b, s, clock);
   const stepMs = b.step_seconds ? b.step_seconds * 1000 : undefined;
   const from = now - windowMs;
-  const names = new Map<string, number>();
-  for (const e of s.entities) names.set(e.name, (names.get(e.name) ?? 0) + 1);
+  const names = entityNames(s.entities);
   const slots = new Map<string, number>();
   const held = [...s.series.values()];
   const series: MetricSeries[] = [];
   for (const e of s.entities) {
-    // Two entities may share a name: the end of the id tells them apart.
-    const name = names.get(e.name)! > 1 ? `${e.name} (${e.id.slice(-4)})` : e.name;
+    const name = names.get(e.id)!;
     for (const key of b.keys ?? []) {
       const own = held.filter((h) => h.entity === e.id && h.key === key).sort((x, y) => x.instance.localeCompare(y.instance));
       for (const h of own.length ? own : [{ entity: e.id, key, instance: "" } as Held]) {

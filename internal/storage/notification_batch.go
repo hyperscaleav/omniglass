@@ -671,23 +671,25 @@ func componentPlaceChains(ctx context.Context, q querier, ids []string) (map[str
 		select distinct start::text, id::text from up where not is_cycle3 order by 1, 2`, ids)
 }
 
-// systemPlaceChains is, for each system, the location it is placed in (its
-// own, else the nearest system above it with one) and that location's
-// ancestors: the placement a location-rooted read scope admits it by.
+// systemPlaceChains is, for each system, the locations it is placed in, each
+// with its ancestors: its own location and that of every system above it. It
+// mirrors placedCTEs, where a location reaches the systems placed there and all
+// the systems inside them, so who is told is who can read (#4442). A system
+// placed nowhere has an empty chain, which no location root admits.
 func systemPlaceChains(ctx context.Context, q querier, ids []string) (map[string][]string, error) {
 	return ownerChains(ctx, q, "system placement", `
-		with recursive anc(start, id, parent_id, location_id, depth) as (
-			select id, id, parent_id, location_id, 0 from system where id = any($1::uuid[])
+		with recursive anc(start, id, parent_id, location_id) as (
+			select id, id, parent_id, location_id from system where id = any($1::uuid[])
 			union all
-			select anc.start, s.id, s.parent_id, s.location_id, anc.depth + 1 from system s join anc on s.id = anc.parent_id
+			select anc.start, s.id, s.parent_id, s.location_id from system s join anc on s.id = anc.parent_id
 		) cycle id set is_cycle using path,
-		placed as (select distinct on (start) start, location_id from anc where not is_cycle and location_id is not null order by start, depth),
-		locs(start, id, parent_id) as (
+		placed as (select distinct start, location_id from anc where location_id is not null),
+		up(start, id, parent_id) as (
 			select pl.start, l.id, l.parent_id from placed pl join location l on l.id = pl.location_id
 			union all
-			select locs.start, l.id, l.parent_id from location l join locs on l.id = locs.parent_id
+			select up.start, l.id, l.parent_id from location l join up on l.id = up.parent_id
 		) cycle id set loc_cycle using loc_path
-		select start::text, id::text from locs where not loc_cycle`, ids)
+		select start::text, id::text from up where not loc_cycle`, ids)
 }
 
 // alarmSnoozes is alarmSnooze for many alarms: the snooze in force on each,

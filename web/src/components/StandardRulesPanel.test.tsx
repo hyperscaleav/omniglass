@@ -1,3 +1,5 @@
+import { invalidateRuleReads } from "./RuleBindings";
+import { revalidated } from "../lib/read";
 import { catalogRuleQuery } from "../lib/standard_rules";
 import { revalidate as refetch } from "@solidjs/router";
 import "@testing-library/jest-dom/vitest";
@@ -247,6 +249,15 @@ describe("a standard's rules (#3211)", () => {
     expect(server.callsTo("PATCH", "/system-event-rules/local/no-picture")[0].body).toEqual({ label: "No picture" });
   });
 
+  it("saves a rule someone else renamed while it was edited, by its uuid", async () => {
+    const server = await mount({ editing: true });
+    server.set("/system-event-rules/{namespace}/{name}", () => ({ ...rules[0], id: uuidFor("ser-no-picture"), name: "no-picture", namespace: "local", severity: "warning", slots: [] }));
+    fireEvent.click(within(row("no-picture")).getByRole("button", { name: "Edit no-picture" }));
+    fireEvent.input(await screen.findByLabelText("Label for no-picture"), { target: { value: "No picture" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save no-picture" }));
+    await waitFor(() => expect(server.callsTo("PATCH", `/system-event-rules/local/${uuidFor("ser-no-picture")}`)).toHaveLength(1));
+  });
+
   it("saves a rule with no severity, one that writes its events alone", async () => {
     const server = await mount({ editing: true });
     fireEvent.input(screen.getByLabelText("New rule name"), { target: { value: "quiet" } });
@@ -391,3 +402,68 @@ describe("saving a standard's rule someone else has since changed (#4182)", () =
   });
 });
 
+
+describe("a standard's rule being edited while the rules are read again (#4239)", () => {
+  async function openEdit() {
+    const server = await mount({ editing: true });
+    fireEvent.click(within(row("no-picture")).getByRole("button", { name: "Edit no-picture" }));
+    const label = () => screen.getByLabelText("Label for no-picture") as HTMLInputElement;
+    await waitFor(() => expect(label().value).toBe("No picture on the display"));
+    const reread = async () => {
+      await invalidateRuleReads();
+      await revalidated(catalogRuleQuery.key);
+      await server.settle();
+    };
+    return { server, label, reread };
+  }
+  const changed = [rule({ label: "Relabelled elsewhere", fire_sustain: "45s" }), rules[1]];
+
+  it("keeps what was typed, and Save sends it alone", async () => {
+    const { server, label, reread } = await openEdit();
+    const input = label();
+    fireEvent.input(input, { target: { value: "No picture" } });
+    server.set(`/views/standards/${STD.namespace}/{id}/system-event-rules`, { system_event_rules: changed, actions: ["bind"] });
+    await reread();
+    expect(within(row("no-picture")).getByText("Relabelled elsewhere")).toBeInTheDocument();
+    expect(label().value).toBe("No picture");
+    expect(label()).toBe(input);
+    fireEvent.click(screen.getByRole("button", { name: "Save no-picture" }));
+    await waitFor(() => expect(server.callsTo("PATCH", "/system-event-rules/local/no-picture")).toHaveLength(1));
+    expect(server.callsTo("PATCH", "/system-event-rules/local/no-picture")[0].body).toEqual({ label: "No picture" });
+  });
+
+  it("shows new server data when nothing was typed", async () => {
+    const { server, label, reread } = await openEdit();
+    server.set("/system-event-rules/{namespace}/{name}", { ...rules[0], namespace: "local", slots: [], label: "Renamed elsewhere" });
+    await reread();
+    await waitFor(() => expect(label().value).toBe("Renamed elsewhere"));
+  });
+
+  it("shows what is stored after a space typed after the criteria", async () => {
+    const { server, label, reread } = await openEdit();
+    const criteria = () => screen.getByLabelText("Fire criteria for no-picture") as HTMLTextAreaElement;
+    fireEvent.input(criteria(), { target: { value: `${criteria().value} ` } });
+    server.set("/system-event-rules/{namespace}/{name}", { ...rules[0], namespace: "local", slots: [], fire_criteria: { expr: "theirs == 1" } });
+    await reread();
+    await waitFor(() => expect(criteria().value).toBe("theirs == 1"));
+    fireEvent.input(label(), { target: { value: "No picture" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save no-picture" }));
+    await waitFor(() => expect(server.callsTo("PATCH", "/system-event-rules/local/no-picture")).toHaveLength(1));
+    expect(server.callsTo("PATCH", "/system-event-rules/local/no-picture")[0].body).toEqual({ label: "No picture" });
+  });
+
+  it("keeps an override and a new rule half typed", async () => {
+    const server = await mount({ editing: true });
+    open("no-picture");
+    fireEvent.click(await screen.findByRole("button", { name: "Override For at least for no-picture" }));
+    const sustain = () => screen.getByLabelText("For at least for no-picture") as HTMLInputElement;
+    fireEvent.input(sustain(), { target: { value: "2m" } });
+    const name = () => screen.getByLabelText("New rule name") as HTMLInputElement;
+    fireEvent.input(name(), { target: { value: "quiet" } });
+    server.set(`/views/standards/${STD.namespace}/{id}/system-event-rules`, { system_event_rules: changed, actions: ["bind"] });
+    await invalidateRuleReads();
+    await server.settle();
+    expect(sustain().value).toBe("2m");
+    expect(name().value).toBe("quiet");
+  });
+});

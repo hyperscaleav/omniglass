@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/updatemask"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -34,6 +35,8 @@ type LocationTypeMetricSpec struct {
 	MetricTypeName string
 	DefaultValue   json.RawMessage
 	Required       bool
+	// Patch names the fields a partial write changes; nil writes the whole line.
+	Patch updatemask.Fields
 }
 
 const locationTypeMetricCols = `id, location_type_id, (select mt.name from metric_type mt where mt.id = location_type_metric.metric_type_id) as metric_type_name, location_type_metric.metric_type_id as metric_type_id, default_value, required, created_at, updated_at`
@@ -145,7 +148,7 @@ func (p *PG) SetLocationTypeMetric(ctx context.Context, actorID, locationTypeID 
 	// The before-image decides create vs update and gives the audit its old side.
 	var before any
 	prior, err := scanLocationTypeMetric(tx.QueryRow(ctx,
-		`select `+locationTypeMetricCols+` from location_type_metric where location_type_id = (select id from `+refRows("location_type", locationTypeID)+` location_type where `+catalogRefCol(locationTypeID)+` = $1) and metric_type_id = (select id from `+refRows("metric_type", spec.MetricTypeName)+` metric_type where `+catalogRefCol(spec.MetricTypeName)+` = $2)`,
+		`select `+locationTypeMetricCols+` from location_type_metric where location_type_id = (select id from `+refRows("location_type", locationTypeID)+` location_type where `+catalogRefCol(locationTypeID)+` = $1) and metric_type_id = (select id from `+refRows("metric_type", spec.MetricTypeName)+` metric_type where `+catalogRefCol(spec.MetricTypeName)+` = $2)`+contractLineLock(spec.Patch),
 		locationTypeID, spec.MetricTypeName))
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -153,6 +156,12 @@ func (p *PG) SetLocationTypeMetric(ctx context.Context, actorID, locationTypeID 
 		return nil, fmt.Errorf("storage: load location type metric %q/%q: %w", locationTypeID, spec.MetricTypeName, err)
 	default:
 		before = prior
+	}
+	if spec.Patch != nil {
+		if before == nil {
+			return nil, ErrTypeNotFound
+		}
+		keepContractFields(spec.Patch, prior.DefaultValue, prior.Required, &spec.DefaultValue, &spec.Required)
 	}
 
 	lm, err := upsertLocationTypeMetricRow(ctx, tx, locationTypeID, spec)

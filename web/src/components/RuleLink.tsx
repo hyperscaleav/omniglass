@@ -19,19 +19,23 @@ export const ruleHref = (ref: string) => drawerHref("event_rule", ref);
 // shown as plain text that says the rule is gone, never as a dead link. The
 // link carries the id, not the name: the name shown is the one the event was
 // written under, which a rename since (#977) has moved, and the id has not.
-export default function RuleLink(props: { name: string; id?: string }): JSX.Element {
+// noId is for a read that never carries the id (a view's rows): a missing id
+// then says nothing about the rule, so the name stands alone.
+export default function RuleLink(props: { name: string; id?: string; noId?: boolean }): JSX.Element {
   return (
     <span class="max-w-[16rem] shrink-0 truncate text-[11px] text-faint">
       by rule{" "}
-      <Show
-        when={props.id}
-        fallback={
-          <Tooltip as="span" tabIndex={0} class="text-muted" content="This rule has since been deleted; this is the name it had when it wrote the event">
-            <span class="font-data">{props.name}</span> (deleted)
-          </Tooltip>
-        }
-      >
-        <a href={withBase(ruleHref(props.id!))} class="font-data text-base-content/70 hover:underline">{props.name}</a>
+      <Show when={!props.noId} fallback={<span class="font-data text-muted">{props.name}</span>}>
+        <Show
+          when={props.id}
+          fallback={
+            <Tooltip as="span" tabIndex={0} class="text-muted" content="This rule has since been deleted; this is the name it had when it wrote the event">
+              <span class="font-data">{props.name}</span> (deleted)
+            </Tooltip>
+          }
+        >
+          <a href={withBase(ruleHref(props.id!))} class="font-data text-base-content/70 hover:underline">{props.name}</a>
+        </Show>
       </Show>
     </span>
   );

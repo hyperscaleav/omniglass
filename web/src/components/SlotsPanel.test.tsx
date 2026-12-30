@@ -1,3 +1,6 @@
+import { revalidated } from "../lib/read";
+import { staffingLabel } from "../lib/system_slots";
+import { createSignal } from "solid-js";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, waitFor, within } from "../testing/render";
 import SlotsPanel from "./SlotsPanel";
@@ -337,7 +340,164 @@ describe("SlotsPanel", () => {
       fireEvent.click(getByLabelText("Save spare-panel"));
       const patches = () => server.callsTo("PATCH", "/systems/boardroom/slots/spare-panel");
       await waitFor(() => expect(patches()).toHaveLength(1));
-      expect(patches()[0].body).toMatchObject({ label: "Back panel", quorum: 2 });
+      // The quorum is not sent, so neither the override in force nor the declared
+      // value is written back (#4208).
+      expect(patches()[0].body).toEqual({ update_mask: ["label"], allow_missing: false, label: "Back panel" });
+    });
+
+    it("sends the old name put back when the re-read after a save fails", async () => {
+      let reads = 0;
+      const { getByLabelText, queryByLabelText, server } = await mount({
+        routes: {
+          "/systems/{name}/slots": () => (++reads === 1 ? { system: "boardroom", slots } : reply({ status: 500, detail: "down" }, 500)),
+          "PATCH /systems/{name}/slots/{slot}": { ...slots[2], label: "Back panel" },
+        },
+      });
+      const save = (v: string) => {
+        fireEvent.input(getByLabelText("Name for spare-panel"), { target: { value: v } });
+        fireEvent.click(getByLabelText("Save spare-panel"));
+      };
+      fireEvent.click(getByLabelText("Edit spare-panel"));
+      save("Back panel");
+      await waitFor(() => expect(queryByLabelText("Save spare-panel")).toBeNull());
+      fireEvent.click(getByLabelText("Edit spare-panel"));
+      expect((getByLabelText("Name for spare-panel") as HTMLInputElement).value).toBe("Back panel");
+      save("Spare panel");
+      const patches = () => server.callsTo("PATCH", "/systems/boardroom/slots/spare-panel");
+      await waitFor(() => expect(patches()).toHaveLength(2));
+      expect(patches()[1].body).toEqual({ update_mask: ["label"], allow_missing: false, label: "Spare panel" });
+    });
+
+    // The save answers with the declaration, and the row is the slot as it
+    // resolves here: what an override set must stay (#4208).
+    it("keeps a system's override, and drops a cleared capacity, when the re-read after a save fails", async () => {
+      let reads = 0;
+      const own: EffectiveSlot = { ...slots[2], capacity: 4, expected_input: "hdmi2", expected_input_default: "hdmi1", expected_input_overridden: true };
+      const { getByLabelText, queryByLabelText, queryByText } = await mount({
+        routes: {
+          "/systems/{name}/slots": () => (++reads === 1 ? { system: "boardroom", slots: [own] } : reply({ status: 500, detail: "down" }, 500)),
+          // As the server answers: a cleared capacity is left out.
+          "PATCH /systems/{name}/slots/{slot}": { name: "spare-panel", label: "Spare panel", quorum: 1, expected_input: "hdmi1", position_labels: [], accepted_types: [], pinned_products: [], holds: "components", accepted_standards: [] },
+        },
+      });
+      expect(queryByText("hdmi2")).toBeTruthy();
+      fireEvent.click(getByLabelText("Edit spare-panel"));
+      fireEvent.input(getByLabelText("Capacity for spare-panel"), { target: { value: "" } });
+      fireEvent.click(getByLabelText("Save spare-panel"));
+      await waitFor(() => expect(queryByLabelText("Save spare-panel")).toBeNull());
+      expect(queryByText("hdmi2")).toBeTruthy();
+      fireEvent.click(getByLabelText("Edit spare-panel"));
+      expect((getByLabelText("Capacity for spare-panel") as HTMLInputElement).value).toBe("");
+    });
+
+    // An override can be the same number as the declaration. The flag says it is
+    // there, not the two values differing.
+    it("keeps a quorum override equal to the declared value when the re-read after a save fails", async () => {
+      let reads = 0;
+      const own: EffectiveSlot = { ...slots[2], quorum: 2, quorum_default: 2, quorum_overridden: true };
+      const { getByLabelText, queryByLabelText, getByText } = await mount({
+        rows: [own],
+        health: { ...health, slots: [] } as FleetHealth,
+        routes: {
+          "/systems/{name}/slots": () => (++reads === 1 ? { system: "boardroom", slots: [own] } : reply({ status: 500, detail: "down" }, 500)),
+          "PATCH /systems/{name}/slots/{slot}": { ...own, quorum: 3 },
+        },
+      });
+      expect(getByText(staffingLabel({ quorum: 2, assigned: own.assigned }))).toBeTruthy();
+      fireEvent.click(getByLabelText("Edit spare-panel"));
+      fireEvent.input(getByLabelText("Quorum for spare-panel"), { target: { value: "3" } });
+      fireEvent.click(getByLabelText("Save spare-panel"));
+      await waitFor(() => expect(queryByLabelText("Save spare-panel")).toBeNull());
+      expect(getByText(staffingLabel({ quorum: 2, assigned: own.assigned }))).toBeTruthy();
+    });
+
+    // With the slot gone there may be no pencil left to clear the reason with.
+    it("drops the not-found reason when edit mode ends", async () => {
+      let reads = 0;
+      const [can, setCan] = createSignal(true);
+      const server = serve({
+        "/auth/me": owner,
+        "/systems/{name}/slots": () => ({ system: "boardroom", slots: ++reads === 1 ? [slots[2]] : [] }),
+        "PATCH /systems/{name}/slots/{slot}": () => reply({ status: 404, detail: "slot not found" }, 404),
+        "/components": { components },
+        "/systems": { systems: [system] },
+        "/component-types": { component_types: [] },
+        "/products": { products: [] },
+        "/standards": { standards: [] },
+        "/systems/{name}/relationships": { system: "boardroom", relationships: [] },
+        "/systems/{name}/health": health,
+      });
+      const r = render(() => <SlotsPanel system="boardroom" canUpdate={can()} />);
+      await server.settle();
+      fireEvent.click(r.getByLabelText("Edit spare-panel"));
+      fireEvent.input(r.getByLabelText("Name for spare-panel"), { target: { value: "Back" } });
+      fireEvent.click(r.getByLabelText("Save spare-panel"));
+      await waitFor(() => expect(r.queryByText("spare-panel: slot not found. What you typed was not saved.")).toBeTruthy());
+      setCan(false);
+      await waitFor(() => expect(r.queryByText("spare-panel: slot not found. What you typed was not saved.")).toBeNull());
+    });
+
+    // Two slots of the system's own: withdrawing the second reads the list again.
+    async function goneSetUp() {
+      answerConfirms(true);
+      const other: EffectiveSlot = { ...slots[2], name: "cam", label: "Camera" };
+      let now = [slots[2], other];
+      const r = await mount({
+        routes: {
+          "/systems/{name}/slots": () => ({ system: "boardroom", slots: now }),
+          "PATCH /systems/{name}/slots/{slot}": () => reply({ status: 404, detail: "slot not found" }, 404),
+        },
+      });
+      const type = (v: string) => fireEvent.input(r.getByLabelText("Name for spare-panel"), { target: { value: v } });
+      const readAgain = async (names: string[]) => {
+        now = [slots[2], other].filter((s) => names.includes(s.name));
+        fireEvent.click(r.getByLabelText("Withdraw cam"));
+        await r.server.settle();
+      };
+      const set = (names: string[]) => (now = [slots[2], other].filter((s) => names.includes(s.name)));
+      return { ...r, type, readAgain, set };
+    }
+
+    it("stays closed when a slot that was not found is declared again, naming it once", async () => {
+      const r = await goneSetUp();
+      fireEvent.click(r.getByLabelText("Edit spare-panel"));
+      r.type("Mine");
+      r.set(["cam"]);
+      fireEvent.click(r.getByLabelText("Save spare-panel"));
+      await waitFor(() => expect(r.queryByText("spare-panel")).toBeNull());
+      expect(r.getAllByText("spare-panel: slot not found. What you typed was not saved.")).toHaveLength(1);
+      await r.readAgain(["spare-panel", "cam"]);
+      await waitFor(() => expect(r.getByLabelText("Edit spare-panel")).toBeTruthy());
+      expect(r.queryByLabelText("Save spare-panel")).toBeNull();
+      expect(r.queryByRole("alert")).toBeNull();
+    });
+
+    it("closes the form, and says so, when a read shows the open slot is gone", async () => {
+      const r = await goneSetUp();
+      fireEvent.click(r.getByLabelText("Edit spare-panel"));
+      r.type("Mine");
+      await r.readAgain(["cam"]);
+      await waitFor(() => expect(r.queryByText("spare-panel: this slot was removed. What you typed was not saved.")).toBeTruthy());
+      await r.readAgain(["spare-panel", "cam"]);
+      await waitFor(() => expect(r.getByLabelText("Edit spare-panel")).toBeTruthy());
+      expect(r.queryByLabelText("Save spare-panel")).toBeNull();
+    });
+
+    it("says nothing when the person withdraws the slot they are editing", async () => {
+      answerConfirms(true);
+      let now = [slots[2]];
+      const r = await mount({
+        routes: {
+          "/systems/{name}/slots": () => ({ system: "boardroom", slots: now }),
+          "DELETE /systems/{name}/slots/{slot}": () => ((now = []), reply(null, 204)),
+        },
+      });
+      fireEvent.click(r.getByLabelText("Edit spare-panel"));
+      fireEvent.input(r.getByLabelText("Name for spare-panel"), { target: { value: "Mine" } });
+      fireEvent.click(r.getByLabelText("Withdraw spare-panel"));
+      await waitFor(() => expect(r.queryByLabelText("Withdraw spare-panel")).toBeNull());
+      await r.server.settle();
+      expect(r.queryByRole("alert")).toBeNull();
     });
 
     it("withdraws an ad hoc slot after confirmation with a DELETE", async () => {
@@ -1076,5 +1236,108 @@ describe("a slot that holds systems", () => {
     fireEvent.change(getByLabelText("System to fill half"), { target: { value: uuidFor("half-b") } });
     fireEvent.click(getByLabelText("Assign to half"));
     expect((await findByRole("alert")).textContent).toBe("You may not change both this system and the child system, so the slot stays as it was.");
+  });
+});
+
+describe("SlotsPanel: what the gone-row message may claim", () => {
+  const gate = () => {
+    let answer!: (v: unknown) => void;
+    const held = new Promise<unknown>((r) => (answer = r));
+    return { held, answer };
+  };
+  async function setUp(routes: { patch?: () => unknown; del?: () => unknown }) {
+    answerConfirms(true);
+    let now = [slots[2]];
+    const server = serve({
+      "/auth/me": owner,
+      "/systems/{name}/slots": () => ({ system: "boardroom", slots: now }),
+      ...(routes.patch && { "PATCH /systems/{name}/slots/{slot}": routes.patch }),
+      ...(routes.del && { "DELETE /systems/{name}/slots/{slot}": routes.del }),
+      "/components": { components },
+      "/systems": { systems: [system] },
+      "/component-types": { component_types: [] },
+      "/products": { products: [] },
+      "/standards": { standards: [] },
+      "/systems/{name}/relationships": { system: "boardroom", relationships: [] },
+      "/systems/{name}/health": health,
+    });
+    const r = render(() => <SlotsPanel system="boardroom" canUpdate={true} />);
+    await server.settle();
+    const type = () => {
+      fireEvent.click(r.getByLabelText("Edit spare-panel"));
+      fireEvent.input(r.getByLabelText("Name for spare-panel"), { target: { value: "Mine" } });
+    };
+    return {
+      ...r,
+      server,
+      drop: () => (now = []),
+      typeAndSave: () => (type(), fireEvent.click(r.getByLabelText("Save spare-panel"))),
+      typeAndWithdraw: () => (type(), fireEvent.click(r.getByLabelText("Withdraw spare-panel"))),
+    };
+  }
+  const removed = "spare-panel: this slot was removed.";
+  const unsaved = `${removed} What you typed was not saved.`;
+
+  it("says nothing while the person's own withdraw is out, whatever is read", async () => {
+    const del = gate();
+    const r = await setUp({ del: () => del.held });
+    r.typeAndWithdraw();
+    r.drop();
+    await revalidated();
+    await r.server.settle();
+    expect(r.queryByRole("alert")).toBeNull();
+    del.answer(reply(null, 204));
+    await r.server.settle();
+    expect(r.queryByRole("alert")).toBeNull();
+  });
+
+  it("says it after all when that withdraw fails and the row is gone", async () => {
+    const del = gate();
+    const r = await setUp({ del: () => del.held });
+    r.typeAndWithdraw();
+    r.drop();
+    await revalidated();
+    await r.server.settle();
+    del.answer(reply({ status: 404, detail: "not found" }, 404));
+    await waitFor(() => expect(r.getByRole("alert").textContent).toBe(unsaved));
+  });
+
+  it("says only that the row was removed while its save is out", async () => {
+    const save = gate();
+    const r = await setUp({ patch: () => save.held });
+    r.typeAndSave();
+    r.drop();
+    await revalidated();
+    await waitFor(() => expect(r.getByRole("alert").textContent).toBe(removed));
+    // Answered, so the row is not left saving for the next test.
+    save.answer(reply({ status: 404, detail: "not found" }, 404));
+    await r.server.settle();
+  });
+
+  it.each([
+    ["got no answer", true],
+    ["is still out", false],
+  ])("says newer typing was not saved when the save %s", async (_, answered) => {
+    const save = gate();
+    const r = await setUp({ patch: () => (answered ? reply({ status: 504, detail: "gateway timeout" }, 504) : save.held) });
+    r.typeAndSave();
+    await r.server.settle();
+    fireEvent.input(r.getByLabelText("Name for spare-panel"), { target: { value: "8" } });
+    r.drop();
+    await revalidated();
+    await waitFor(() => expect(r.getByRole("alert").textContent).toBe(unsaved));
+    save.answer(reply({ status: 404, detail: "not found" }, 404));
+    await r.server.settle();
+  });
+
+  it("says only that the row was removed when its save got no answer", async () => {
+    const r = await setUp({ patch: () => reply({ status: 504, detail: "gateway timeout" }, 504) });
+    r.typeAndSave();
+    await r.server.settle();
+    r.drop();
+    await revalidated();
+    await waitFor(() => expect(r.queryByLabelText("Name for spare-panel")).toBeNull());
+    expect(r.getByText(removed)).toBeTruthy();
+    expect(r.queryByText(unsaved)).toBeNull();
   });
 });

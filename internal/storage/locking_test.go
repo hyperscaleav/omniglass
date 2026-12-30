@@ -37,7 +37,7 @@ var lockSteps = []lockStep{
 	{1, "variable names", regexp.MustCompile(advisory), regexp.MustCompile(`^variable`)},
 	{2, "slot positions", regexp.MustCompile(advisory + `(?s).*'slot_fill/'`), nil},
 	{2, "slot positions", regexp.MustCompile(advisory), regexp.MustCompile(`^(slot_fill|system/staffing)/`)},
-	{3, "the label, member and placement locks", regexp.MustCompile(advisory), regexp.MustCompile(`^(label/recompute|membership/)`)},
+	{3, "the label, member and placement locks", regexp.MustCompile(advisory), regexp.MustCompile(`^(label/recompute|membership/|placement/)`)},
 	{4, "a service's records", regexp.MustCompile(advisory), regexp.MustCompile(`^record-service/`)},
 	{5, "a component's or a product's row", regexp.MustCompile(`(?s)from (component|product)\s+where.*for (update|no key update|share|key share)\s*$`), nil},
 	{6, "a record", regexp.MustCompile(advisory), regexp.MustCompile(`^(record/|relationship:)`)},
@@ -183,6 +183,17 @@ type lockWriter struct {
 	write func() error
 }
 
+// lockCrossings are the ones Locking names, by writer.
+var lockCrossings = map[string]string{
+	"landing":        "a record (step 6)",
+	"slot assign":    "calc marks (step 9)",
+	"a new primary":  "calc marks (step 9)",
+	"leave":          "calc marks (step 9)",
+	"join":           "calc marks (step 9)",
+	"component move": "calc marks (step 9)",
+	"system delete":  "calc marks (step 9)",
+}
+
 // holdToOrder runs a writer and holds the locks it took to Locking's order.
 func (w lockWriter) holdToOrder(t *testing.T, counter *querycount.Counter, gw *storage.PG) {
 	t.Helper()
@@ -192,8 +203,7 @@ func (w lockWriter) holdToOrder(t *testing.T, counter *querycount.Counter, gw *s
 	storage.ExportWaitRecordValues(gw)
 	txs, wrong := lockOrder(counter.Calls())
 	for _, x := range wrong {
-		// The one crossing Locking names.
-		if w.name != "landing" || !strings.HasPrefix(x, "a record (step 6)") {
+		if c, ok := lockCrossings[w.name]; !ok || !strings.HasPrefix(x, c) {
 			t.Errorf("%s takes %s", w.name, x)
 		}
 	}

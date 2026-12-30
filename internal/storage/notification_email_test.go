@@ -140,7 +140,7 @@ func TestAPersonsEmailIsJudgedAgainAtSend(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, u := range []string{"carol", "dave", "erin"} {
-		if err := f.gw.AddGroupMember(f.ctx, "", "on-call", u, f.all); err != nil {
+		if err := f.gw.AddGroupMember(f.ctx, "", "on-call", u, f.all, coversAny); err != nil {
 			t.Fatal(err)
 		}
 	}

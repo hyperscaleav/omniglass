@@ -230,6 +230,9 @@ type slotSpecBody struct {
 	Alternate *string `json:"alternate,omitempty" doc:"The choice/alternate this slot joins, addressed as \"choice-name/alternate-name\" (#626). An empty string detaches the slot, making it unconditional; an unknown choice or alternate is a 422"`
 	// ExpectedInput is a declaration a system event rule reads (#3206).
 	ExpectedInput string `json:"expected_input,omitempty" doc:"The input a display or projector slot is expected to show (for example hdmi1), which a system event rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask"`
+	// AllowMissing is AIP-134's allow_missing with this route's own default:
+	// absent declares, as the route always has (#4208).
+	AllowMissing *bool `json:"allow_missing,omitempty" doc:"Whether a slot that is not there is declared by this write. Absent or true declares it; false only revises, so a slot withdrawn meanwhile is a 404 and is not brought back"`
 }
 
 // resolveSlotWrite turns the body's update_mask into the write set the write
@@ -468,7 +471,7 @@ func registerSystemSlotRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Path:          "/systems/{name}/slots/{slot}/assignments/{component}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Assign a component to a slot",
-		Description:   "Puts this component in the slot for this system. Refused with a 422 naming both parties when the component is not a typed match: its product's component_type outside every type the slot accepts, or (if the slot pins products) its product not one of them. A slot with no accepted types takes any type. The component becomes a member of the system. A service does not (a component whose product's kind is service, such as a UCC platform): it fills the slot through its link, a live manages relationship from one of its records to this system, and one with no such link is refused with a 409 that says so. Idempotent. Gated by system:update, and also needs component:update, because staffing a slot writes onto the component: each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403.",
+		Description:   "Puts this component in the slot for this system. Refused with a 422 naming both parties when the component is not a typed match: its product's component_type outside every type the slot accepts, or (if the slot pins products) its product not one of them. A slot with no accepted types takes any type. The component becomes a member of the system. A service does not (a component whose product's kind is service, such as a UCC platform): it fills the slot through its link, a live manages relationship from one of its records to this system, and one with no such link is refused with a 409 that says so. Idempotent. Gated by system:update, and also needs component:update, because staffing a slot writes onto the component: each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403. A component with no location of its own sits where its primary system does. Filling a slot in its first system moves it, and is refused (403) if that would give you a right over it that you do not hold now.",
 	}, "system", "update"), "component", "update"), func(ctx context.Context, in *slotAssignmentPathInput) (*struct{}, error) {
 		if err := requireComponentEndPermission(ctx, a); err != nil {
 			return nil, err
@@ -610,6 +613,7 @@ func slotSpec(name string, body slotSpecBody, altID *string) storage.SystemSlotS
 		PinnedProducts:    body.PinnedProducts,
 		Holds:             body.Holds,
 		AcceptedStandards: body.AcceptedStandards,
+		MustExist:         body.AllowMissing != nil && !*body.AllowMissing,
 		AlternateID:       altID,
 		ExpectedInput:     body.ExpectedInput,
 	}
@@ -774,6 +778,9 @@ func firstReadable(ctx context.Context, a *authenticator, gw storage.Gateway, ex
 // (or which product it is) and what the slot wants, so the operator can act
 // on the refusal rather than guess. A bare refusal would say nothing.
 func mapSlotErr(err error) error {
+	if errors.Is(err, storage.ErrPlaceRights) {
+		return huma.Error403Forbidden(storage.ErrPlaceRights.Error())
+	}
 	if platErr, ok := mapPlatformErr(err); ok {
 		return platErr
 	}

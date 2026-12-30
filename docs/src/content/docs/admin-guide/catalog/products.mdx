@@ -117,6 +117,8 @@ the product **is**, the contract says what it **carries**.
   catalog, since the contract only names it: mint it under
   [Catalog, under Telemetry: Properties](/admin-guide/catalog/properties/) first. Declaring is **idempotent**, so declaring a
   property already on the contract revises that line in place rather than adding a second.
+- **Edit a line** with its pencil. Save writes only what you changed, so it does not write back what
+  someone else changed while your page was open.
 - **The default is typed by the catalog, not here.** The panel labels the input with the property's
   data type, coerces what you type to it, and refuses a value that will not parse. Type and validation
   live on the property, so a product cannot redefine what `serial-number` means, only what a fresh
@@ -131,7 +133,8 @@ the product **is**, the contract says what it **carries**.
   product's declarations are the ones the table above lists, and they come with the release.
 
 From the CLI the contract is `omniglass product property list boreal-edge-55`,
-`omniglass product property update boreal-edge-55 <property>`, and
+`omniglass product property update boreal-edge-55 <property>` (writes the whole line),
+`omniglass product property patch boreal-edge-55 <property>` (changes part of it), and
 `omniglass product property delete boreal-edge-55 <property>`.
 
 ## Vendors

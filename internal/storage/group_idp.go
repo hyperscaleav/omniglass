@@ -122,9 +122,10 @@ func (p *PG) ListGroupIdPMappings(ctx context.Context, groupRef string, read sco
 
 // CreateGroupIdPMapping maps a claim value from issuer to a group, audited.
 // An empty issuer is the configured provider's. Requires an all-scope grant.
-// A group that carries an owner grant is ErrGroupMappingOwner; a duplicate
+// A group whose grants covers refuses is ErrGroupGrantsExceed, as for a member;
+// one that carries an owner grant is ErrGroupMappingOwner; a duplicate
 // ErrGroupMappingExists.
-func (p *PG) CreateGroupIdPMapping(ctx context.Context, actorID, groupRef, issuer, claimValue string, action scope.Set) (*GroupIdPMapping, error) {
+func (p *PG) CreateGroupIdPMapping(ctx context.Context, actorID, groupRef, issuer, claimValue string, action scope.Set, covers RoleCover) (*GroupIdPMapping, error) {
 	if !action.All {
 		return nil, ErrUserForbidden
 	}
@@ -133,8 +134,11 @@ func (p *PG) CreateGroupIdPMapping(ctx context.Context, actorID, groupRef, issue
 		return nil, fmt.Errorf("storage: begin create group mapping: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	groupID, err := lockGroup(ctx, tx, groupRef)
+	groupID, err := groupIDByRef(ctx, tx, groupRef)
 	if err != nil {
+		return nil, err
+	}
+	if err := admitToGroup(ctx, tx, groupID, covers); err != nil {
 		return nil, err
 	}
 	var owner bool

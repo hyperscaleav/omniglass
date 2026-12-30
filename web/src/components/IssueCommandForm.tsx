@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
+import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useNavigate } from "../lib/base";
 import { revalidated, setRead, useRead } from "../lib/read";
@@ -42,7 +42,10 @@ export default function IssueCommandForm(props: { component: string; name: strin
   const properties = useRead(propertiesQuery, undefined, { retry: false });
   const metrics = useRead(metricTypesQuery, undefined, { retry: false });
   const [typeName, setTypeName] = createSignal(props.types.length === 1 ? props.types[0] : "");
-  const [draft, setDraft] = createSignal<Draft>({});
+  // Only what was typed is held, under the command and component it was typed
+  // for: the choices being read again changes neither (#4203).
+  const owner = () => `${props.component}\n${typeName()}`;
+  const [typed, setTyped] = createSignal<{ owner: string; values: Draft }>({ owner: "", values: {} });
   const [touched, setTouched] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const [err, setErr] = createSignal<string | null>(null);
@@ -59,14 +62,14 @@ export default function IssueCommandForm(props: { component: string; name: strin
     const ct = chosen();
     return ct ? commandControls(ct, { properties: properties.data, metrics: metrics.data }, rows()) : [];
   }, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+  // A control nobody has touched starts afresh: a switch off, the rest empty.
+  const draft = createMemo<Draft>(() => ({ ...initialDraft(controls()), ...(typed().owner === owner() ? typed().values : {}) }));
   const read = createMemo(() => readDraft(controls(), draft()));
   const ready = () => !!chosen() && !read().error;
 
-  // A new command starts its controls afresh: a switch off, the rest empty.
-  createEffect(controls, (c) => { setDraft(initialDraft(c)); });
   // A field's refusal shows once it has been typed in or the form was tried.
   const shows = (field: string) => (touched() || (draft()[field] ?? "") !== "") && !!read().errors[field];
-  const set = (field: string, v: string) => setDraft((d) => ({ ...d, [field]: v }));
+  const set = (field: string, v: string) => setTyped((t) => ({ owner: owner(), values: { ...(t.owner === owner() ? t.values : {}), [field]: v } }));
 
   // The form says the command went itself, so a closed panel adds nothing.
   const saves = createFormSave(() => {});
@@ -132,7 +135,7 @@ export default function IssueCommandForm(props: { component: string; name: strin
         label="Command"
         info="What to tell the component. Only the commands a driver attached to one of its endpoints binds are offered: those are the ones that reach it."
       >
-        <select class="select select-bordered w-full font-data" aria-required="true" value={typeName()} onChange={(e) => { setTypeName(e.currentTarget.value); setTouched(false); }} disabled={busy()}>
+        <select class="select select-bordered w-full font-data" aria-required="true" value={typeName()} onChange={(e) => { setTypeName(e.currentTarget.value); setTyped({ owner: "", values: {} }); setTouched(false); }} disabled={busy()}>
           <option value="" disabled>Choose a command...</option>
           <For each={props.types}>{(t) => <option value={t}>{t}</option>}</For>
         </select>

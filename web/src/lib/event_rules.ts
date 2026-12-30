@@ -1,3 +1,4 @@
+import { changedKeys, untouched, type Units } from "./follow_server";
 import { api } from "../api/client";
 import type { CatalogNameRef } from "./catalog_key";
 import type { CreateEventRuleInputBody, CriteriaBody, CriteriaInput, EventRuleBody, EventRuleStateOutputBody, RuleFiringBody, RuleOpenAlarmBody, RuleStreakBody, UpdateEventRuleInputBody } from "../api/api.gen";
@@ -461,58 +462,80 @@ export function createBody(d: RuleDraft, dataType?: string): CreateEventRule {
   return body;
 }
 
-// sameCriteria compares the builder's short form with a stored expression by
-// reading the expression back (shortForm), not by re-lowering it here.
-const sameCriteria = (a: RuleCriteriaInput, b: RuleCriteria | null | undefined) => {
-  const sf = shortForm(b);
-  return !!sf && sf.op === a.op && JSON.stringify(sf.value) === JSON.stringify(a.value);
-};
-const sameSustain = (draft: string, stored: string | undefined) => sustainWords(sustainOut(draft)) === sustainWords(stored);
+const sustainSent = (s: string) => sustainWords(sustainOut(s));
 
-// updateBody: the PATCH an edit sends, carrying only what the edit changed
-// (absent is unchanged on the server). Restating an unchanged field is not
-// harmless: the server evaluates what it is sent. Choosing "the opposite" over a
-// rule that had a clear criterion says so with clear_negates, since an absent
-// clear_criteria changes nothing.
-export function updateBody(d: RuleDraft, was: EventRule, dataType?: string): UpdateEventRule {
+// What a rule reads and both its criteria, as a write states them, and the
+// draft's fields that make them: one field to a read and a save.
+const CRITERIA_FIELDS: (keyof RuleDraft)[] = [
+  "sampleKey", "lane", "instance",
+  "fireOp", "fireValue", "fireExpr", "fireKept", "fireBroken",
+  "clearMode", "clearOp", "clearValue", "clearExpr", "clearKept", "clearBroken",
+];
+const judged = (d: RuleDraft, dataType?: string) => ({
+  sample_key: d.sampleKey,
+  fire: fireOut(d, dataType),
+  clear: d.clearMode === "custom" ? clearOut(d, dataType) : null,
+});
+
+// A criterion as the server stores it, a comparison as its expression, so
+// looking at one as an expression is not a change. One with no value yet stays
+// as it is.
+const asStored = (c: RuleCriteriaInput | null, lane: RuleLane, dataType?: string) =>
+  c && (c.expr ?? lowerShort(c.op as RuleOp, c.value as string | number | undefined, lane, dataType) ?? c);
+const compared = (d: RuleDraft, dataType?: string) => {
+  const j = judged(d, dataType);
+  return { sample_key: j.sample_key, fire: asStored(j.fire, d.lane, dataType), clear: asStored(j.clear, d.lane, dataType) };
+};
+
+// ruleUnits is how a save makes the draft's fields (lib/follow_server).
+export const ruleUnits = (dataType?: string): Units<RuleDraft> => [
+  { keys: CRITERIA_FIELDS, sent: (d) => compared(d, dataType) },
+  { keys: ["name"], sent: (d) => d.name.trim() },
+  { keys: ["label"], sent: (d) => d.label.trim() },
+  { keys: ["description"], sent: (d) => d.description.trim() },
+  { keys: ["message"], sent: (d) => d.message.trim() },
+  { keys: ["fireSustain"], sent: (d) => sustainSent(d.fireSustain) },
+  { keys: ["clearSustain"], sent: (d) => sustainSent(d.clearSustain) },
+  // Where the preview looks is never saved.
+  { keys: ["previewAt"], sent: () => null },
+];
+
+// changedBody: the PATCH an edit sends, carrying only the fields that differ
+// from their base (lib/follow_server); absent is unchanged on the server.
+// Restating an unchanged field is not harmless: the server evaluates what it is
+// sent. A save sends what the rule reads and its criteria together when one
+// differs; a preview sends only the side that does, since a criterion it sends
+// stands in place of each owner's override. Choosing "the opposite" says so
+// with clear_negates, since an absent clear_criteria changes nothing.
+export function changedBody(d: RuleDraft, base: RuleDraft, dataType?: string, how: "save" | "preview" = "preview"): UpdateEventRule {
+  const changed = new Set(changedKeys(base, d, ruleUnits(dataType)));
   const body: UpdateEventRule = {};
-  if (d.label.trim() !== (was.label ?? "")) body.label = d.label.trim();
-  if (d.description.trim() !== (was.description ?? "")) body.description = d.description.trim();
-  if (d.message.trim() !== (was.message ?? "")) body.message = d.message.trim();
-  if (d.sampleKey !== was.sample_key) body.sample_key = d.sampleKey;
-  // An expression rides when it differs from the stored one; the builder's
-  // comparison when it differs from what the stored expression reads back as.
+  if (changed.has("label")) body.label = d.label.trim();
+  if (changed.has("description")) body.description = d.description.trim();
+  if (changed.has("message")) body.message = d.message.trim();
+  const now = judged(d, dataType);
+  const is = compared(d, dataType);
+  const was = compared(base, dataType);
+  const rides = (k: keyof typeof now) => (how === "save" ? changed.has("sampleKey") : !untouched(was[k], is[k]));
+  if (rides("sample_key")) body.sample_key = now.sample_key;
   // A side whose stored criteria do not compile always rides.
-  // On one instance the side is always an expression, sent when it differs
-  // from the stored one.
-  if (d.instance) {
-    const fire = fireOut(d, dataType);
-    if (d.fireBroken || fire.expr !== was.fire_criteria.expr) body.fire_criteria = fire;
-  } else if (d.fireExpr !== null) {
-    if (d.fireBroken || d.fireExpr !== was.fire_criteria.expr) body.fire_criteria = { expr: d.fireExpr };
-  } else {
-    const fire = criteria(d.fireOp, d.fireValue, d.lane);
-    if (d.fireBroken || !sameCriteria(fire, was.fire_criteria)) body.fire_criteria = fire;
+  if (rides("fire") || d.fireBroken) body.fire_criteria = now.fire;
+  if (rides("clear") || (d.clearBroken && now.clear)) {
+    if (now.clear) body.clear_criteria = now.clear;
+    // Also when the base had no clear: see the test of a grouped save.
+    else body.clear_negates = true;
   }
-  if (!sameSustain(d.fireSustain, was.fire_sustain)) body.fire_sustain = sustainOut(d.fireSustain);
-  if (!sameSustain(d.clearSustain, was.clear_sustain)) body.clear_sustain = sustainOut(d.clearSustain);
-  if (d.severity !== (was.severity ?? "")) body.severity = d.severity;
-  if (d.fireEventType !== was.fire_event_type) body.fire_event_type = d.fireEventType;
-  if (d.clearEventType !== (was.clear_event_type ?? "")) body.clear_event_type = d.clearEventType;
-  if (d.enabled !== was.enabled) body.enabled = d.enabled;
-  if (d.clearMode === "custom" && d.instance) {
-    const clear = clearOut(d, dataType);
-    if (d.clearBroken || clear.expr !== was.clear_criteria?.expr) body.clear_criteria = clear;
-  } else if (d.clearMode === "custom") {
-    if (d.clearExpr !== null) {
-      if (d.clearBroken || d.clearExpr !== was.clear_criteria?.expr) body.clear_criteria = { expr: d.clearExpr };
-    } else {
-      const clear = criteria(d.clearOp, d.clearValue, d.lane);
-      if (d.clearBroken || !sameCriteria(clear, was.clear_criteria)) body.clear_criteria = clear;
-    }
-  } else if (was.clear_criteria) body.clear_negates = true;
+  if (changed.has("fireSustain")) body.fire_sustain = sustainOut(d.fireSustain);
+  if (changed.has("clearSustain")) body.clear_sustain = sustainOut(d.clearSustain);
+  if (changed.has("severity")) body.severity = d.severity;
+  if (changed.has("fireEventType")) body.fire_event_type = d.fireEventType;
+  if (changed.has("clearEventType")) body.clear_event_type = d.clearEventType;
+  if (changed.has("enabled")) body.enabled = d.enabled;
   return body;
 }
+
+// updateBody is changedBody against a stored rule.
+export const updateBody = (d: RuleDraft, was: EventRule, dataType?: string): UpdateEventRule => changedBody(d, draftFromRule(was), dataType);
 
 // ---- criteria as expressions (#960) ------------------------------------------
 
@@ -593,22 +616,37 @@ export function toBuilder(d: RuleDraft, side: Side): RuleDraft {
 // previewBody is the draft as a candidate rule for POST /event-rules:preview,
 // the request every rule kind's preview takes (#3329): the saved rule it
 // edits (evaluated where it is bound when no point is picked), the point, and
-// what it reads and its criteria, as a save would send them. An edit sends
-// only the criteria the draft changed (#3333): a side it leaves alone is read
-// on each owner as that owner's bindings make it, overrides included. A saved
-// custom clear set back to the opposite rides as clear_negates, as the save
-// sends it.
-export function previewBody(d: RuleDraft, dataType?: string, saved?: EventRule): PreviewEventRule {
+// what it reads and its criteria. `saved` is the rule as the server has it now, and `base` what the
+// form is compared with when it saves.
+//
+// A side the person changed is sent. A side they left alone is not, so each
+// owner's override of it is used (#3333), except when a save would write it
+// over what the server has now: a save sends what the rule reads and both
+// criteria together, so another person's unread change to the other side is
+// replaced, and the preview says so by sending it too. A clear set back to the
+// opposite rides as clear_negates, as the save sends it.
+//
+// The answer can differ from a save for an owner who overrides a side: the
+// server puts a sent side in place of every override, and a save leaves
+// overrides in force.
+export function previewBody(d: RuleDraft, dataType?: string, saved?: EventRule, base?: RuleDraft): PreviewEventRule {
   const fire = fireOut(d, dataType);
   const clear = d.clearMode === "custom" ? clearOut(d, dataType) : undefined;
-  const changed = saved ? updateBody(d, saved, dataType) : undefined;
+  const point = d.previewAt ? { [d.previewAt.kind]: d.previewAt.id } : {};
+  if (!saved) return { ...point, sample_key: d.sampleKey, fire_criteria: fire, clear_criteria: clear };
+  const now = draftFromRule(saved);
+  const was = base ?? now;
+  const save = changedBody(d, was, dataType, "save");
+  const typed = changedBody(d, was, dataType);
+  const differs = changedBody(d, now, dataType);
+  const sends = (k: "fire_criteria" | "clear_criteria" | "clear_negates") => k in save && (k in typed || k in differs);
   return {
-    ...(saved ? { name: saved.name } : {}),
-    ...(d.previewAt ? { [d.previewAt.kind]: d.previewAt.id } : {}),
-    sample_key: d.sampleKey,
-    ...(!changed || "fire_criteria" in changed ? { fire_criteria: fire } : {}),
-    ...(!changed || "clear_criteria" in changed ? { clear_criteria: clear } : {}),
-    ...(changed?.clear_negates ? { clear_negates: true } : {}),
+    name: saved.name,
+    ...point,
+    sample_key: "sample_key" in save ? d.sampleKey : saved.sample_key,
+    ...(sends("fire_criteria") ? { fire_criteria: fire } : {}),
+    ...(sends("clear_criteria") ? { clear_criteria: clear } : {}),
+    ...(sends("clear_negates") ? { clear_negates: true } : {}),
   };
 }
 

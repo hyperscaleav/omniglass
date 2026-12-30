@@ -141,6 +141,28 @@ Example:
 omniglass standard metric list meeting-room
 ```
 
+#### `omniglass standard metric patch`
+
+Change part of a declared metric on a standard
+
+```
+omniglass standard metric patch <id> <metric> [flags]
+```
+
+Changes only the fields the body carries (or that update_mask names) on a line a custom standard already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official standards are read-only (422). Gated by standard:update. standard:update counts only from a grant over the whole install.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--default-value` | string | (none) | The contract default, validated against the data_type; name default_value in update_mask with no value here to clear it |
+| `--required` | bool | `false` | Whether an instance must carry it |
+| `--update-mask` | string | (none) | Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here to write it even when the body leaves it empty, which clears it; send ["*"] to replace both (a JSON array) |
+
+Example:
+
+```sh
+omniglass standard metric patch meeting-room <metric>
+```
+
 #### `omniglass standard metric update`
 
 Declare a metric on a standard
@@ -196,6 +218,28 @@ Example:
 
 ```sh
 omniglass standard property list meeting-room
+```
+
+#### `omniglass standard property patch`
+
+Change part of a declared property on a standard
+
+```
+omniglass standard property patch <id> <property> [flags]
+```
+
+Changes only the fields the body carries (or that update_mask names) on a line a custom standard already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official standards are read-only (422). Gated by standard:update. standard:update counts only from a grant over the whole install.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--default-value` | string | (none) | The contract default, validated against the data_type; name default_value in update_mask with no value here to clear it |
+| `--required` | bool | `false` | Whether an instance must carry it |
+| `--update-mask` | string | (none) | Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here to write it even when the body leaves it empty, which clears it; send ["*"] to replace both (a JSON array) |
+
+Example:
+
+```sh
+omniglass standard property patch meeting-room <property>
 ```
 
 #### `omniglass standard property update`
@@ -289,6 +333,7 @@ Declares a slot every conforming system needs filled, or revises it in place (th
 |---|---|---|---|
 | `--accepted-standards` | string | (none) | For a slot that holds systems: the standards, by name or uuid, a filling system must be built to; replaces the set wholesale when written, and an empty set accepts any system. Clearing it means naming accepted_standards in update_mask (a JSON array) |
 | `--accepted-types` | string | (none) | The component_types a filling component's product must be classified within (self or a descendant); replaces the accepted set wholesale when written, and an empty set accepts any type. Clearing it means naming accepted_types in update_mask (a JSON array) |
+| `--allow-missing` | bool | `false` | Whether a slot that is not there is declared by this write. Absent or true declares it; false only revises, so a slot withdrawn meanwhile is a 404 and is not brought back |
 | `--alternate` | string | (none) | The choice/alternate this slot joins, addressed as "choice-name/alternate-name" (#626). An empty string detaches the slot, making it unconditional; an unknown choice or alternate is a 422 |
 | `--capacity` | int | `0` | The most components the slot will accept; must be at least quorum, and unbounded on first declare. Name capacity in update_mask with no value here to clear it back to unbounded |
 | `--expected-input` | string | (none) | The input a display or projector slot is expected to show (for example hdmi1), which a system event rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask |

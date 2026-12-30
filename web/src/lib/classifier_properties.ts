@@ -38,6 +38,14 @@ export type SetClassifierProperty = {
   required: boolean;
 };
 
+// A partial write: update_mask names the fields it changes, and a named
+// default_value with no value clears it.
+export type PatchContractLine = {
+  update_mask: string[];
+  default_value?: unknown;
+  required?: boolean;
+};
+
 // The kind is the first argument, so two classifiers that share an id never
 // collide, and the classifier is keyed by its namespace and key (ADR-0318), so
 // a shipped classifier and the operator's of the same name never share an entry.
@@ -76,6 +84,25 @@ export async function setClassifierProperty(
       : kind === "location-type"
         ? await api.PUT("/location-types/{namespace}/{id}/properties/{property_namespace}/{property}", { params: { path }, body })
         : await api.PUT("/products/{namespace}/{id}/properties/{property_namespace}/{property}", { params: { path }, body });
+  if (res.error) throw res.error;
+  return res.data as ClassifierProperty;
+}
+
+// patchClassifierProperty changes part of a declared line and leaves the rest as it
+// is; a line withdrawn meanwhile is refused, never declared again (#4208).
+export async function patchClassifierProperty(
+  kind: ClassifierKind,
+  parent: CatalogIdRef,
+  property: CatalogNameRef,
+  body: PatchContractLine,
+): Promise<ClassifierProperty> {
+  const path = { namespace: parent.namespace, id: parent.id, property_namespace: property.namespace, property: property.name };
+  const res =
+    kind === "standard"
+      ? await api.PATCH("/standards/{namespace}/{id}/properties/{property_namespace}/{property}", { params: { path }, body })
+      : kind === "location-type"
+        ? await api.PATCH("/location-types/{namespace}/{id}/properties/{property_namespace}/{property}", { params: { path }, body })
+        : await api.PATCH("/products/{namespace}/{id}/properties/{property_namespace}/{property}", { params: { path }, body });
   if (res.error) throw res.error;
   return res.data as ClassifierProperty;
 }

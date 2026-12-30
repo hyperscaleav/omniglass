@@ -357,7 +357,7 @@ func TestAgentTokenCannotEscalateThroughIAM(t *testing.T) {
 		t.Errorf("an agent adding a member to a revealing group = %d %s, want 403", code, body)
 	}
 	c.do(agent.Token, http.MethodPost, "/user-groups/readers/members", map[string]any{"user_id": "mallory"}, http.StatusNoContent)
-	// The person, unconstrained, still may.
+	// The person, who holds the group's rights, may.
 	c.do(ownerTok, http.MethodPost, "/user-groups/ops/members", map[string]any{"user_id": "mallory"}, http.StatusNoContent)
 
 	c.do(ownerTok, http.MethodPost, "/users", map[string]string{"username": "carol", "password": "orange-boat-42x"}, http.StatusCreated)

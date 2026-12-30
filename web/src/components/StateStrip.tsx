@@ -1,4 +1,4 @@
-import { For, Show } from "solid-js";
+import { Repeat, Show, createMemo } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import Tooltip from "./ui/Tooltip";
 
@@ -45,6 +45,9 @@ export default function StateStrip(props: {
   // Telemetry list (#3094) draws on no track, a hairline between segments.
   track?: string;
 }) {
+  // A caller's `segments={build()}` is a getter, which builds the list again on
+  // every read: read it once.
+  const segments = createMemo(() => props.segments);
   return (
     // og-statestrip is a capture hook, not styling: the segment weights (and
     // the trailing hint) divide by the capture's own clock, so the shot
@@ -53,18 +56,23 @@ export default function StateStrip(props: {
     <div class="og-statestrip flex flex-col gap-0.5">
       <div class="flex items-center gap-2">
         <Tooltip as="div" class={`flex ${props.height ?? "h-2"} flex-1 overflow-hidden ${props.track ?? "rounded-full bg-base-300"}`} content={props.title}>
-          <For each={props.segments}>
-            {(s) => (
-              <Show
-                when={s.tip}
-                fallback={<Tooltip as="div" class={props.tone(s.value)} style={{ flex: `${Math.max(s.weight, 0.001)} 1 0%` }} content={s.title} />}
-              >
-                <Tooltip as="div" content={s.tip} class={props.tone(s.value)} style={{ flex: `${Math.max(s.weight, 0.001)} 1 0%` }} data-segment={s.tip}>
-                  {null}
-                </Tooltip>
-              </Show>
-            )}
-          </For>
+          {/* By position, not by object: a caller's clock hands new segments on
+              every tick, and a rebuilt one would drop its hover card. */}
+          <Repeat count={segments().length}>
+            {(i) => {
+              const s = () => segments()[i];
+              return (
+                <Show
+                  when={s()?.tip}
+                  fallback={<Tooltip as="div" class={props.tone(s()?.value)} style={{ flex: `${Math.max(s()?.weight ?? 0, 0.001)} 1 0%` }} content={s()?.title} />}
+                >
+                  <Tooltip as="div" content={s()?.tip} class={props.tone(s()?.value)} style={{ flex: `${Math.max(s()?.weight ?? 0, 0.001)} 1 0%` }} data-segment={s()?.tip}>
+                    {null}
+                  </Tooltip>
+                </Show>
+              );
+            }}
+          </Repeat>
         </Tooltip>
         {props.children}
       </div>

@@ -144,10 +144,11 @@ omniglass action-rule create --name page-on-call --on '["raised"]' \
 ```
 
 The group is read at every alarm, so adding someone to `on-call` is all it takes to page them next
-time. **Each member is told only about an alarm on a component they can read**: a member whose grants
-do not reach the component gets nothing about it, on any channel, and an email still waiting to send
-to a member who has since lost that component, or left the group, or after `email` was taken off the
-target, fails with the reason instead of sending. A person can read their own inbox (`omniglass auth me notification list`); who an entry was
+time. **Each member is told only about an alarm on a component or system they can read**: a member whose grants
+do not reach it gets nothing about it, on any channel, and an email still waiting to send
+to a member who has since lost it, or left the group, or after `email` was taken off the
+target, fails with the reason instead of sending. A role on a location covers the systems placed there and
+every system inside them, even one with a different location of its own. A person can read their own inbox (`omniglass auth me notification list`); who an entry was
 for is shown to them and to admins, and withheld from everyone else who can see the alarm.
 
 Only people are told: a machine user or an outpost in the group is skipped, as is an inactive or

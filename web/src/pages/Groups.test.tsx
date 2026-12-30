@@ -40,6 +40,7 @@ function api(state: State, opts: { members?: GroupMember[]; mappings?: GroupMapp
     "/users/{id}/identity-links": { links: [] },
     "/roles": { roles: [], permission_universe: [] },
     "/locations": { locations: [] },
+    "/location-types": { location_types: [] },
     "/systems": { systems: [] },
     "/components": { components: [] },
   });

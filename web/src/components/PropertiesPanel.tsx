@@ -1,3 +1,4 @@
+import { untouched } from "../lib/follow_server";
 import ValueOrigin, { ValueOriginLine } from "./ValueOrigin";
 import { CalcRuleLink } from "./RuleLink";
 import { entityLabel } from "../lib/entities";
@@ -143,7 +144,78 @@ export default function PropertiesPanel(
   // calculated value: nothing here to show or edit, so it stands in the
   // Reconciliation panel, which reads these same rows, and not in this one.
   const resolves = (p: EffectiveProperty) => p.from_contract || p.is_set || !!p.source_rule_id;
-  const rows = createMemo<EffectiveProperty[]>(() => (q.data ?? []).filter(resolves));
+  const live = createMemo<EffectiveProperty[]>(() => (q.data ?? []).filter(resolves));
+  // Each row as it stood when the person first changed it, and the ones kept on
+  // screen after someone else cleared them (#4203). Both go with edit mode.
+  const seen = new Map<string, EffectiveProperty>();
+  const kept = new Set<string>();
+  const rows = createMemo<EffectiveProperty[]>(() => {
+    const now = live();
+    if (!props.edit?.editing()) return now;
+    const here = new Set(now.map((p) => p.property_type_name));
+    const gone = [...Object.keys(drafts), ...Object.keys(overriding)].filter((name, i, all) => {
+      const was = base.get(name);
+      if (here.has(name) || !was || all.indexOf(name) !== i) return false;
+      const on = overriding[name];
+      const p = seen.get(name)!;
+      if (kept.has(name) || (on && !untouched(saved(p, was, was), saved(p, was, { on, draft: drafts[name] ?? was.draft })))) {
+        kept.add(name);
+        return true;
+      }
+      return false;
+    });
+    // Nothing declares or holds it now, so it reads as the owner's own.
+    return [...now, ...gone.map((name) => ({ ...seen.get(name)!, from_contract: false, is_set: false, required: false, set_value: undefined, default_value: undefined, source_rule: undefined, source_rule_id: undefined, value_origin: undefined, reconciliation: undefined }))];
+  });
+  // What a Save makes of a row: nothing for one left to inherit (or blank),
+  // else the value as read from the box. Two rows that save alike are the same
+  // (lib/follow_server).
+  // Blank counts as a value only on a row that was already set here: switching
+  // such a row off clears it.
+  const saved = (p: EffectiveProperty, was: { on: boolean }, f: { on: boolean; draft: string }) => {
+    if (!f.on || (!was.on && f.draft.trim() === "")) return null;
+    if (f.draft.trim() === "") return "";
+    try {
+      return parseInput(p.data_type as ValueType, f.draft, p.property_type_name);
+    } catch {
+      return f.draft;
+    }
+  };
+  // What an untouched row shows for the server's read of it.
+  const shown = (p: EffectiveProperty) => ({
+    on: p.required && !hasDefault(p) ? true : p.is_set,
+    draft: p.required && !hasDefault(p) && isReported(p) ? "" : resolvedStr(p),
+  });
+  // A row the person has touched is one field, its switch and value, and it
+  // follows the rule every form save does (lib/follow_server).
+  type Field = { on: boolean; draft: string };
+  const base = new Map<string, Field>();
+  const current = (p: EffectiveProperty): Field => ({ on: overridingOf(p), draft: draftOf(p) });
+  // Touching a row holds what it shows, so a read cannot move it from under.
+  const remember = (p: EffectiveProperty) => {
+    const name = p.property_type_name;
+    if (base.has(name)) return;
+    const was = current(p);
+    base.set(name, was);
+    seen.set(name, { ...p });
+    setOverriding((s) => { s[name] = was.on; });
+    setDrafts((s) => { s[name] = was.draft; });
+  };
+  // A read: a row that holds its base again is let go, and shows the server's.
+  createEffect(live, (now) => {
+    for (const p of now) {
+      const name = p.property_type_name;
+      const was = base.get(name);
+      if (!was || !untouched(saved(p, was, was), saved(p, was, current(p)))) continue;
+      // Nothing new from the server: the row is left as typed.
+      if (untouched(was, shown(p))) continue;
+      base.delete(name);
+      seen.delete(name);
+      kept.delete(name);
+      setOverriding((s) => { delete s[name]; });
+      setDrafts((s) => { delete s[name]; });
+    }
+  });
   const contract = createMemo(() => rows().filter((p) => p.from_contract));
   // A property a calc rule writes that nothing declares (#999, #1018): the
   // owner's value as the rule derived it, not one it set, so it is shown
@@ -189,6 +261,9 @@ export default function PropertiesPanel(
   // staged state so the rows re-seed from the effective values.
   createEffect(editing, (isEditing) => {
     if (!isEditing) {
+      seen.clear();
+      kept.clear();
+      base.clear();
       setOverriding(() => ({}));
       setDrafts(() => ({}));
       setErrs(() => ({}));
@@ -221,19 +296,18 @@ export default function PropertiesPanel(
     setErrs(() => ({}));
     const { kind, name } = owner();
     for (const p of rows()) {
-      const on = overridingOf(p);
-      const draft = draftOf(p);
+      const was = base.get(p.property_type_name);
+      if (!was) continue;
+      const sent = current(p);
+      if (untouched(saved(p, was, was), saved(p, was, sent))) continue;
       try {
-        if (!on || draft.trim() === "") {
+        if (!sent.on || sent.draft.trim() === "") {
           // Inherit: clear a declared value. An unset property is a no-op.
           if (p.is_set) await step(clearOwnerProperty(kind, name, p.property_type_name));
         } else {
-          // Override: set when new or the value changed (the set is idempotent).
-          const current = p.is_set ? displayValue(p.set_value) : null;
-          if (current === null || draft !== current) {
-            await step(setOwnerProperty(kind, name, p.property_type_name, parseInput(p.data_type as ValueType, draft, p.property_type_name)));
-          }
+          await step(setOwnerProperty(kind, name, p.property_type_name, parseInput(p.data_type as ValueType, sent.draft, p.property_type_name)));
         }
+        base.set(p.property_type_name, sent);
       } catch (e) {
         const msg = describeError(e);
         setErrs((s) => { s[p.property_type_name] = msg; });
@@ -263,8 +337,9 @@ export default function PropertiesPanel(
         invalid={invalid[p().property_type_name]}
         canToggle={canWrite()}
         canRevert={canWrite()}
-        onToggle={(on) => setOverriding((s) => { s[p().property_type_name] = on; })}
-        onInput={(v) => setDrafts((s) => { s[p().property_type_name] = v; })}
+        onToggle={(on) => { remember(p()); setOverriding((s) => { s[p().property_type_name] = on; }); }}
+        // Typing pins the switch on, so a row someone else clears keeps its input.
+        onInput={(v) => { remember(p()); setOverriding((s) => { s[p().property_type_name] = true; }); setDrafts((s) => { s[p().property_type_name] = v; }); }}
         onDrillIn={props.onOpen ? () => props.onOpen?.(p().property_type_name) : undefined}
         first={first()}
         aside={hasValue(p()) ? <ValueOrigin quiet noRule origin={p().value_origin} /> : undefined}
