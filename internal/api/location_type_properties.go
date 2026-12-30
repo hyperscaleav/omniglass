@@ -122,7 +122,7 @@ func registerLocationTypePropertyRoutes(api huma.API, a *authenticator, gw stora
 		Method:      http.MethodPatch,
 		Path:        "/location-types/{namespace}/{id}/properties/{property_namespace}/{property}",
 		Summary:     "Change part of a declared property on a location type",
-		Description: "Changes only the fields the body carries (or that update_mask names) on a line a custom location type already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official location types are read-only (422). Gated by location_type:update.",
+		Description: "Changes only the fields the body carries (or that update_mask names) on a line a location type already declares, and leaves the rest as they are. A shipped (official) type's line is writable too. A line the type does not declare is a 404, so this never declares one. Gated by location_type:update.",
 	}, "location_type", "update"), func(ctx context.Context, in *patchLocationTypePropertyInput) (*locationTypePropertyOutput, error) {
 		patch, def, required, err := contractPatch(in.Body)
 		if err != nil {

@@ -6938,7 +6938,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "patch <id> <metric>",
 						Short:   "Change part of a declared metric on a location type",
-						Long:    "Changes only the fields the body carries (or that update_mask names) on a line a custom location type already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official location types are read-only (422). Gated by location_type:update. location_type:update counts only from a grant over the whole install.",
+						Long:    "Changes only the fields the body carries (or that update_mask names) on a line a location type already declares, and leaves the rest as they are. A shipped (official) type's line is writable too. A line the type does not declare is a 404, so this never declares one. Gated by location_type:update. location_type:update counts only from a grant over the whole install.",
 						Example: "  omniglass location-type metric patch building <metric>",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -7068,7 +7068,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "patch <id> <property>",
 						Short:   "Change part of a declared property on a location type",
-						Long:    "Changes only the fields the body carries (or that update_mask names) on a line a custom location type already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official location types are read-only (422). Gated by location_type:update. location_type:update counts only from a grant over the whole install.",
+						Long:    "Changes only the fields the body carries (or that update_mask names) on a line a location type already declares, and leaves the rest as they are. A shipped (official) type's line is writable too. A line the type does not declare is a 404, so this never declares one. Gated by location_type:update. location_type:update counts only from a grant over the whole install.",
 						Example: "  omniglass location-type property patch building <property>",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {

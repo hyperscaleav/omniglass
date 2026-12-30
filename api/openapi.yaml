@@ -29443,7 +29443,7 @@ paths:
       x-omniglass-permission: location_type:delete
       x-removal: hard
     patch:
-      description: Changes only the fields the body carries (or that update_mask names) on a line a custom location type already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official location types are read-only (422). Gated by location_type:update. location_type:update counts only from a grant over the whole install.
+      description: Changes only the fields the body carries (or that update_mask names) on a line a location type already declares, and leaves the rest as they are. A shipped (official) type's line is writable too. A line the type does not declare is a 404, so this never declares one. Gated by location_type:update. location_type:update counts only from a grant over the whole install.
       operationId: patch-location-type-metric
       parameters:
         - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
@@ -29636,7 +29636,7 @@ paths:
       x-omniglass-permission: location_type:delete
       x-removal: hard
     patch:
-      description: Changes only the fields the body carries (or that update_mask names) on a line a custom location type already declares, and leaves the rest as they are. A line it does not declare is a 404, so this never declares one; official location types are read-only (422). Gated by location_type:update. location_type:update counts only from a grant over the whole install.
+      description: Changes only the fields the body carries (or that update_mask names) on a line a location type already declares, and leaves the rest as they are. A shipped (official) type's line is writable too. A line the type does not declare is a 404, so this never declares one. Gated by location_type:update. location_type:update counts only from a grant over the whole install.
       operationId: patch-location-type-property
       parameters:
         - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"

@@ -117,6 +117,13 @@ func TestContractLinePatchAPI(t *testing.T) {
 		})
 	}
 
+	// A shipped location type's contract is writable (#703), so its line patches.
+	for _, line := range []string{"/properties/builtin/model-number", "/metrics/builtin/room-temperature"} {
+		at := "/location-types/builtin/campus" + line
+		c.do(ownerTok, http.MethodPut, at, map[string]any{}, http.StatusOK)
+		c.do(ownerTok, http.MethodPatch, at, map[string]any{"required": true}, http.StatusOK)
+	}
+
 	// A shipped product's contract stays read-only.
 	var products struct {
 		Products []struct {
