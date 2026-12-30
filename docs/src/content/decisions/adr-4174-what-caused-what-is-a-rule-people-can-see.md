@@ -32,7 +32,8 @@ refs: [4174, 2895, 3737, 3752, 3869, 4196, 3635, 3638, 4166, 4197, 4198]
      alarm on its own, and people are told. An alarm must never be lost because a rule was slow.
      **Amended (#4413):** the check is not dropped. The alarm that opened is marked, and the rule sweep runs
      its check again, for up to fifteen seconds, with a pause that doubles from five seconds to five minutes.
-     One sweep runs at most 1,000 of them. The mark goes once the check works or the alarm has closed. A read
+     One sweep runs at most 1,000 of them, and when one is due the others go with it, in the order the alarms
+     opened, so point 8 holds for them too. The mark goes once the check works or the alarm has closed. A read
      of 20,000 alarms takes about half a second, so a check that runs past five seconds means a stalled or
      loaded database. Fifteen seconds gives it three times as long and stays at half of the thirty seconds
      after which a sweep that has not finished raises the server's own alarm. A server from before this

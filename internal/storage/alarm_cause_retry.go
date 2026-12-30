@@ -42,14 +42,16 @@ func markFailedCheck(ctx context.Context, tx pgx.Tx, raised []string) error {
 	return nil
 }
 
-// retryLaterSQL puts off the next try of the checks of the alarms $1, from $2,
-// by $3 seconds doubled for each try made, up to $4.
+// retryLaterSQL puts off the next try of the checks of the alarms $1 that were
+// due at $2, by $3 seconds doubled for each try made, up to $4.
 const retryLaterSQL = `update alarm_root_recheck_due set tries = tries + 1,
 	next_try_at = $2::timestamptz + make_interval(secs => least($3::float8 * power(2, least(tries + 1, 30)), $4::float8))
-	where failed_alarm_id = any($1::uuid[])`
+	where failed_alarm_id = any($1::uuid[]) and next_try_at <= $2::timestamptz`
 
-// retryCauseChecks runs again, as of now, the checks that are due, together and
-// in a transaction of its own. A mark another server holds is skipped: that
+// retryCauseChecks runs the failed checks again, together and in a transaction
+// of its own, once one is due at now. Those not due yet go with it, after those
+// that are: which alarm a loop of connections puts first hangs on judging them
+// in one round, and one judged alone would go under another still unchecked. A mark another server holds is skipped: that
 // server is running it. The check is run inside a savepoint, so one that fails
 // again, in its read or in a write, is put off for longer while this server
 // still holds its mark. A mark goes once its alarm is checked, or has closed.
@@ -62,21 +64,23 @@ func (p *PG) retryCauseChecks(ctx context.Context, now time.Time) error {
 	if err := noJIT(ctx, tx); err != nil {
 		return err
 	}
-	due, err := collectStrings(ctx, tx, `select failed_alarm_id::text from alarm_root_recheck_due
-		where failed_alarm_id is not null and next_try_at <= $1
-		order by next_try_at, failed_alarm_id limit $2 for update skip locked`, now, retryBatch)
+	taken, err := collectStrings(ctx, tx, `select failed_alarm_id::text from alarm_root_recheck_due
+		where failed_alarm_id is not null
+		order by next_try_at <= $1 desc, next_try_at, failed_alarm_id limit $2 for update skip locked`, now, retryBatch)
 	if err != nil {
 		return fmt.Errorf("storage: take the checks for a cause: %w", err)
 	}
-	if len(due) == 0 {
+	if len(taken) == 0 {
 		return nil
 	}
-	open, err := collectStrings(ctx, tx, `select id::text from alarm where id = any($1::uuid[]) and cleared_at is null order by id`, due)
+	// In the order they opened, which the chooser judges them in: in a loop of
+	// connections the first stays the root.
+	open, err := collectStrings(ctx, tx, `select id::text from alarm where id = any($1::uuid[]) and cleared_at is null order by raised_at, id`, taken)
 	if err != nil {
 		return fmt.Errorf("storage: alarms to check for a cause: %w", err)
 	}
 	// done are the marks that go: first those whose alarm has closed.
-	done := slices.DeleteFunc(slices.Clone(due), func(id string) bool { return slices.Contains(open, id) })
+	done := slices.DeleteFunc(slices.Clone(taken), func(id string) bool { return slices.Contains(open, id) })
 	var later []string
 	var failed error
 	if len(open) > 0 {

@@ -261,3 +261,72 @@ func TestAnOutageWhoseCheckWorkedLeavesNothingToRunAgain(t *testing.T) {
 		t.Errorf("%d checks wait to be run again, want none", marks)
 	}
 }
+
+// Checks run again are judged in the order the alarms opened, not the order
+// their ids sort, and together even when one comes due first: in a loop of
+// connections the alarm that opened first stays the root.
+func TestChecksRunAgainAreJudgedInTheOrderTheAlarmsOpened(t *testing.T) {
+	t.Parallel()
+	for _, switchOpenedFirst := range []bool{true, false} {
+		r := newCauseRig(t)
+		// The switch is powered by a strip whose network port is on the switch.
+		pdu, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "pdu-1"}, r.all, r.all, r.all, r.all, r.all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.comps["pdu-1"] = pdu.ID
+		for _, l := range []struct{ dep, up, kind string }{{"switch-1", "pdu-1", connection.KindPowerCord}, {"pdu-1", "switch-1", connection.KindNetworkLink}} {
+			port := ""
+			if l.kind == connection.KindPowerCord {
+				port = "1"
+			}
+			if _, err := storagetest.Connect(r.ctx, r.gw, "", l.dep, storagetest.Link{Upstream: l.up, Kind: l.kind, Port: port}, r.all); err != nil {
+				t.Fatal(err)
+			}
+		}
+		lift := tooSlow(t, r)
+		sw, strip := r.down(t, "switch-1"), r.down(t, "pdu-1")
+		lift()
+		first, second := sw, strip
+		if !switchOpenedFirst {
+			first, second = strip, sw
+		}
+		r.opened(t, first, 2*time.Minute)
+		r.opened(t, second, time.Minute)
+		if _, err := r.conn.Exec(r.ctx, `update alarm_root_recheck_due set next_try_at = now() + interval '1 hour' where failed_alarm_id = $1::uuid`, second.ID); err != nil {
+			t.Fatal(err)
+		}
+		r.sweepIn(t, 6*time.Second)
+		if got, under := r.root(t, first), r.root(t, second); got != "" || under != first.ComponentName {
+			t.Errorf("%s opened first: it is under %q and %s under %q, want it the root", first.ComponentName, got, second.ComponentName, under)
+		}
+	}
+}
+
+// A check that goes along early with one that is due, and fails, keeps its own
+// pause.
+func TestACheckForACauseNotYetDueKeepsItsPauseWhenItFails(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	lift := tooSlow(t, r)
+	defer lift()
+	r.down(t, "switch-1")
+	later := r.down(t, "amp-1")
+	// Not on r.conn, whose transaction holds the lock and would hold the mark.
+	other, err := pgx.Connect(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close(r.ctx)
+	if _, err := other.Exec(r.ctx, `update alarm_root_recheck_due set next_try_at = now() + interval '1 hour' where failed_alarm_id = $1::uuid`, later.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.sweepIn(t, 6*time.Second)
+	var tries, waiting int
+	if err := other.QueryRow(r.ctx, `select tries, extract(epoch from next_try_at - now())::int from alarm_root_recheck_due where failed_alarm_id = $1::uuid`, later.ID).Scan(&tries, &waiting); err != nil {
+		t.Fatal(err)
+	}
+	if tries != 0 || waiting < 3000 {
+		t.Errorf("the check not yet due has %d tries and waits %d s, want none and most of an hour", tries, waiting)
+	}
+}
