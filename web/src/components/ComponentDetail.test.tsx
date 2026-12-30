@@ -1409,6 +1409,17 @@ describe("a component whose systems could not be read", () => {
     expect(field()).not.toContain("In no system");
   });
 
+  it.each([403, 404])("calls them hidden in the field too on a %i, with no Retry", async (status) => {
+    const r = await mountBlade("/web/explore?tab=configure", { component: { system_count: 1 }, memberships: fail(status), systems: writable });
+    const blade = within(screen.getByRole("dialog"));
+    fireEvent.click(blade.getByRole("tab", { name: "Configure" }));
+    await waitFor(() => expect(field()).toMatch(/^Hidden from you/));
+    fireEvent.click(await blade.findByRole("button", { name: "Edit" }));
+    await r.server.settle();
+    expect(field()).toMatch(/^Hidden from you/);
+    expect(screen.getByRole("dialog").textContent).not.toContain("Could not load its systems");
+  });
+
   it("does not show a bare dash for them while they are being read", async () => {
     await mountBlade("/web/explore?tab=configure", { memberships: () => new Promise<never>(() => {}) });
     const blade = within(screen.getByRole("dialog"));

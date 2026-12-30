@@ -1,3 +1,4 @@
+import { isRefusal } from "../api/client";
 import { For, Show, createMemo, createSignal } from "solid-js";
 import LoadFailed from "./LoadFailed";
 import type { JSX } from "@solidjs/web";
@@ -102,8 +103,10 @@ export default function MembershipsField(props: {
       when={props.members().length > 0}
       fallback={
         // Not read is not none (#4398).
-        <Show when={props.lost} fallback={<span class="text-faint">{props.reading ? "Loading…" : EMPTY_VALUE}</span>}>
-          <LoadFailed what="its systems" error={props.lost} onRetry={props.onRetry} />
+        <Show when={!isRefusal(props.lost)} fallback={<span class="text-faint">Hidden from you</span>}>
+          <Show when={props.lost} fallback={<span class="text-faint">{props.reading ? "Loading…" : EMPTY_VALUE}</span>}>
+            <LoadFailed what="its systems" error={props.lost} onRetry={props.onRetry} />
+          </Show>
         </Show>
       }
     >

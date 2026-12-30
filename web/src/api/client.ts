@@ -24,6 +24,11 @@ export function clearToken(): void {
 const origin = typeof globalThis.location !== "undefined" ? globalThis.location.origin : "";
 const BASE_URL = `${origin}/api/v1`;
 
+// isRefusal: the server said no to this read. A 404 is how it hides a row.
+export function isRefusal(err: unknown): boolean {
+  return [403, 404].includes((err as { status?: number } | null | undefined)?.status ?? 0);
+}
+
 // A refusal (403) is an answer, not a fault: the person is signed in and the server
 // said no. The data layer throws the response body, so a caller tells a refusal
 // from a failure with isDenied (a Huma problem body carries status 403 already;

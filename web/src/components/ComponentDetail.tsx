@@ -1,3 +1,4 @@
+import { isRefusal } from "../api/client";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { useSearchParams } from "@solidjs/router";
 import { keyPrefix, revalidated, useRead, useReads } from "../lib/read";
@@ -352,7 +353,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   const viewLost = () => !!view.error && view.data === undefined;
   // The memberships read names every system; when the server refuses it, the
   // component's own count still says it is in some. Any other loss is said.
-  const refusal = () => [403, 404].includes((memberships.error as { status?: number } | null | undefined)?.status ?? 0);
+  const refusal = () => isRefusal(memberships.error);
   const stripRefused = () => (refusal() ? (component()?.system_count ?? 0) : 0);
   const systemsLost = () => !!memberships.error && memberships.data === undefined && !refusal();
 
