@@ -80,7 +80,7 @@ const metricSeriesDoubtFile = "20261229031935_metric_series_drops_a_doubtful_rec
 
 // endedLinksFile notes what old ended links took (#4369), which it reads from
 // metric_series.
-const endedLinksFile = "20261230010001_ended_links_look_again.sql"
+const endedLinksFile = "20261230120001_ended_links_look_again.sql"
 
 // belowNarrowMetric stands a fixture's database just below the narrow metric
 // lane (#1275): the backfill is frozen at the wide metric table it ran
