@@ -528,7 +528,7 @@ func (p *PG) DeliverNext(ctx context.Context, send SendFunc) (bool, error) {
 		// A clear is judged again too: its raise, queued ahead of it when
 		// the clear was written, may have been suppressed since.
 		var by string
-		if suppressed, by, err = judgeQueuedRow(ctx, tx, ns.AlarmID, ns.Transition, recipientID); err != nil {
+		if suppressed, by, err = decideQueuedRow(ctx, tx, ns.AlarmID, ns.Transition, recipientID); err != nil {
 			return true, err
 		}
 		// A raise sent past its cause names it, as one written that way does.

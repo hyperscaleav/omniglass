@@ -127,7 +127,7 @@ func TestACauseThatEndsSendsNoSecondMessage(t *testing.T) {
 	f.want(t, kid.ID, "cleared", "alice sent, bob sent, hook queued")
 }
 
-// A raise queued before its cause was known is judged again as it is sent: the
+// A raise queued before its cause was known is checked again as it is sent: the
 // person who cannot open the cause is still sent it, now naming the cause.
 func TestAQueuedRaiseNamesTheCauseFoundBeforeItIsSent(t *testing.T) {
 	t.Parallel()

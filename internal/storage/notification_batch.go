@@ -168,7 +168,7 @@ func (p *PG) queueNotificationsMany(ctx context.Context, tx pgx.Tx, kind, transi
 	// deliver is written suppressed with the reason instead, on every channel.
 	// A rule that failed stays failed, so a broken rule is still visible
 	// during a snooze. What an upstream's outage caused (#3100, ADR-2895) is
-	// judged row by row below (causedVerdict).
+	// decided row by row below (causedVerdict).
 	alarms := make([]string, len(all))
 	for i, j := range all {
 		alarms[i] = j.ask.alarm

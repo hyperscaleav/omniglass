@@ -12,7 +12,7 @@ import (
 // that is not a person. A person who cannot open the cause is told about their
 // own component or system instead, with the cause's name as plain text and
 // nothing else of it (ADR-3633). "Can open" is the cause's owner read on its
-// own tier, judged as the recipients of any alarm are (accessMany).
+// own tier, checked as the recipients of any alarm are (accessMany).
 
 // causeFact is the fact a row told past its cause carries: the cause's name.
 // It marks the row for the delivery tick and for the all-clear, which count
@@ -119,10 +119,10 @@ func causeOpeners(ctx context.Context, q querier, caused map[string]*causedAlarm
 	return out, nil
 }
 
-// judgeQueuedRow is causedVerdict for a row already queued, as the delivery
+// decideQueuedRow is causedVerdict for a row already queued, as the delivery
 // tick sends it: the reason it is suppressed, or "" with the cause to name
 // (in by) on a raise sent only because its person cannot open the cause.
-func judgeQueuedRow(ctx context.Context, q querier, alarmID, transition string, recipientID *string) (reason, by string, err error) {
+func decideQueuedRow(ctx context.Context, q querier, alarmID, transition string, recipientID *string) (reason, by string, err error) {
 	caused, err := causedRows(ctx, q, []string{alarmID})
 	if err != nil {
 		return "", "", err

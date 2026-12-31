@@ -97,14 +97,17 @@ describe("Inbox", () => {
     expect(within(meta).getByText("hq-signage").closest("a")!.getAttribute("href")).toBe("/systems/s-signage");
   });
 
-  // The message is read nowhere else, and a caused alarm's cause is its last
-  // line (#4510), so no clamp may cut it off, however long the message.
-  it("shows the whole message, the cause named at its end", async () => {
+  // A caused alarm's message ends by naming the cause (#4510). The message is
+  // cut short, and the cause is drawn outside the cut, once.
+  it("cuts a long message short and still shows the cause named at its end", async () => {
     const text = "one\ntwo\nthree\nfour\nfive\nsix\nseven\n\nCaused by switch-1.";
     await mount({ all: { notifications: [entry({ text })], unread: 1 } });
-    const shown = screen.getByTestId("inbox-entry-text");
-    expect(shown.textContent).toContain("Caused by switch-1.");
-    expect(shown.className).not.toContain("line-clamp");
+    const message = screen.getByTestId("inbox-entry-text");
+    expect(message.textContent).toBe("one\ntwo\nthree\nfour\nfive\nsix\nseven");
+    expect(message.className).toContain("line-clamp-2");
+    const cause = screen.getByTestId("inbox-entry-cause");
+    expect(cause.textContent).toBe("Caused by switch-1.");
+    expect(cause.className).not.toContain("line-clamp");
   });
 
   it("marks one entry read and refreshes the list", async () => {
