@@ -89,7 +89,8 @@ fault **on the system**, naming the components it evaluated. A rule can also rea
 such as a calc rule's output on it, so "the lecture hall is too hot" is a system alarm too. No rule
 reads `health` itself, by any path: a system's health is made from its alarms, so a rule that read it
 would loop, and it is refused at save. The system's health report lists its own open alarms beside its
-slots, each member named only where the reader can read it.
+slots. An alarm names a component it is about only where the reader can read it (the report's slots and
+members still give its name and label, see [reading health](#reading-health)).
 
 A system alarm opens at the time the newest change its rule read happened, never before its root opened
 and never before the system's last alarm change, so a system's history reads in order. When someone's change
@@ -368,8 +369,8 @@ an alarm and never moves health
 
 It also lists `members`: every component bound into the system, with its own health, its open alarms and
 the slot it fills, or `outside_slot`, and every system filling one of its slots, with `kind`
-`system` and its health by its own open alarms (what its slot counts). A child is listed only where the
-reader's system read scope admits it. A member outside every slot **counts**: nothing covers for it, so
+`system` and its health by its own open alarms (what its slot counts). A child is in this list only where the
+reader's system read scope admits it; one it does not is named under its slot's `unopened_occupants`. A member outside every slot **counts**: nothing covers for it, so
 an alarm on it that means outage or degraded raises an alarm on the system
 ([ADR-2459](/developer/architecture/decisions/adr-2459/)).
 

@@ -230,7 +230,7 @@ Cause before arithmetic:
   list below them; **Open** opens the member's panel, and on the page a value's **Show on
   Timeline** opens the member's Timeline (in a panel, **Open** is the way there). The cards are one
   read of the system, and re-read when the system's health is recomputed, not on each new value
-  (see [Limits today](#limits-today)). A member you cannot read is never listed, a member holding
+  (see [Limits today](#limits-today)). A member you cannot read has no card, a member holding
   no starred value has no card, and the section is absent when no card is left. Nothing adds
   members' values together here.
 - **Components** follow, as rows in the outline's idiom: the component, the **slot** it
@@ -724,8 +724,9 @@ Beside its name, a row is marked when something is wrong with it:
   holds it is further up a chain (a core switch behind the switch this one is plugged into), it is named under
   the list as **Held through**, as plain text when you cannot open it.
 
-If you cannot open what feeds a component, you still see its name and its port, as plain text. If you cannot open what
-a switch or a PDU feeds, its page leaves it out.
+A connection is listed from both sides, whether or not you can open the other end. If you cannot open what feeds a
+component, or what a switch or a PDU feeds, you see its name and label as plain text, with no link and no port on that
+end.
 
 ::screenshot{#fleet-component-dependencies}
 
