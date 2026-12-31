@@ -1,0 +1,46 @@
+title: A rule form keeps what you typed
+description: Open a rule on a standard, type in it, then move and rename the rule. The form stays open with the text, and Save writes to the renamed rule.
+setup:
+  - post: /system-event-rules
+    body:
+      name: display-dark
+      label: Display dark
+      standard: mr86
+      severity: high
+      fire_event_type: rule-fired
+      clear_event_type: rule-cleared
+      fire_criteria: { expr: 'slot["main-display"]["signal-state"] == "absent"' }
+steps:
+  - goto: /standards
+    caption: A standard holds the rules for a kind of room.
+  - click: 'text=Meeting Room 86'
+    caption: Open one.
+  - click: { role: button, name: Edit, exact: true }
+    caption: Turn on edit mode.
+  - click: { role: button, name: Edit display-dark, exact: true }
+    caption: Edit a rule.
+  - type: { target: { role: textbox, name: Message for display-dark, exact: true }, text: Check the display cable }
+    caption: Type a message, and do not save it.
+  - click: { role: button, name: Show how display-dark applies here, exact: true }
+    caption: Open the same row.
+  - click: { role: button, name: Override Severity for display-dark, exact: true }
+    caption: Change its severity here.
+  - select: { target: '[data-testid="rule-fields-display-dark"] select', value: warning }
+    caption: A Warning does not move health.
+  - click: { role: button, name: Save Severity for display-dark, exact: true }
+    caption: The rule moves to the other list.
+  - wait: { selector: '[aria-label="Other event rules"] textarea, [aria-label="Other event rules"] input[value], [aria-label="Other event rules"] [data-testid="effective-rule-display-dark"]', timeout: 15000 }
+    caption: The form moved with it.
+  - cli: { run: omniglass system-event-rule rename display-dark --name display-no-signal, shows: display-no-signal }
+    caption: Now someone else renames the rule.
+  - click: { role: button, name: Inherit Severity for display-dark, exact: true }
+    caption: The next read brings the new name.
+  - wait: { selector: '[aria-label="Health rules"] [data-testid="effective-rule-display-no-signal"]', timeout: 15000 }
+    caption: It moves back, under its new name.
+  - hover: '[data-testid="effective-rule-display-no-signal"] >> text="display-no-signal"'
+    caption: New name, and the message is still there.
+    poster: true
+  - click: { role: button, name: Save display-no-signal, exact: true }
+    caption: Save it.
+  - cli: { run: "omniglass system-event-rule get display-no-signal | grep -E 'name|message'", shows: Check the display cable }
+    caption: The renamed rule has the message.
