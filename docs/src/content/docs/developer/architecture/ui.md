@@ -51,6 +51,10 @@ and failed to read again keeps its rows.
 Explore has, names all that failed in one message. A count or a "none" that depends on a list still
 unread is left out.
 
+A form's choice list follows the same rule. `FieldRow` and `Picker` take the reads their choices come
+from (`read`) and draw `ListProblems` under the control, so an empty list says "none" only once it
+has loaded. A list the person may not see says so and offers no Retry, since asking again cannot work.
+
 ## Whose answer it is
 
 A proxy can answer for the server, with a success as well as an error. So `send` asks for proof that
