@@ -794,6 +794,9 @@ type Gateway interface {
 	// cannot be power cycled, to a reader whose component:read set is read
 	// (#3753).
 	ComponentPower(ctx context.Context, ref string, read scope.Set) (*ComponentPower, error)
+	// PowerFeeders are the ids of what feeds a component, for the server's own
+	// use: never a caller's read.
+	PowerFeeders(ctx context.Context, componentID string) ([]string, error)
 	CommandSettlement(ctx context.Context, ownerKind, ownerID, commandType, instance string) (Settlement, error)
 	// GetComponentCommand and ListComponentCommands read a component's
 	// commands back whole (#1155): the state machine with a time per

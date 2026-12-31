@@ -767,6 +767,9 @@ func registerViewRunRoutes(api huma.API, a *authenticator, gw storage.Gateway, l
 			}
 			goneTopics = gone
 			follow = &topicMatch{byOwner: byOwner, observed: observed}
+			if err := follow.followFeeders(ctx, gw); err != nil {
+				return nil, viewReadErr(ctx, log, err)
+			}
 			if err := follow.followMembers(ctx, a, gw); err != nil {
 				return nil, viewReadErr(ctx, log, err)
 			}

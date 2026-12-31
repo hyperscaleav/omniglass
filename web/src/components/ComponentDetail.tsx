@@ -5,6 +5,7 @@ import { keyPrefix, revalidated, useRead, useReads } from "../lib/read";
 import TabRail from "./TabRail";
 import ConfigureFace from "./ConfigureFace";
 import PortsCard from "./PortsCard";
+import PowerCard from "./PowerCard";
 import { portsQuery } from "../lib/ports";
 import { approvalsOnQuery, countText } from "../lib/approvals";
 import { RELATIONSHIPS_TAB, relationshipsPollMs, subjectRelationshipsQuery } from "../lib/relationships";
@@ -626,6 +627,8 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
             {/* Its ports, each with everything reported under it (#3808).
                 Nothing renders on a component with no ports. */}
             <PortsCard read={portsQ} />
+            {/* What feeds it, and its power cycle (#3753). */}
+            <Show when={component()}>{(c) => <PowerCard id={c().id} name={entityLabel(c())} />}</Show>
             {/* A simulated component says so, with its live hits (#890). */}
             <Show when={component()}>{(c) => <SimulationSection componentId={c().id} />}</Show>
               </div>

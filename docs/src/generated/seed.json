@@ -2090,6 +2090,16 @@
    "description": "Turn the power a network switch port gives to what is plugged into it on or off, or cycle it (off, then on again after the switch's cycle delay). A settleable command: it intends the state at the port's instance of poe-state (on, for a cycle) and settles when the switch reports that port in that state within the settle window; a cycle settles only once the port was seen off and then confirmed on after its delay."
   },
   {
+   "name": "power-cycle",
+   "label": "Power Cycle",
+   "description": "Turn a component off and on again at the PDU outlet that feeds it. Takes no params: the power connection says which outlet. Refused when the outlet also feeds something else, when the component has more than one power connection, when the outlet is off, never reported or gone, and when the PDU is down. It settles once the outlet was seen off and then confirmed on."
+  },
+  {
+   "name": "poe-cycle",
+   "label": "PoE Cycle",
+   "description": "Turn a component off and on again at the switch port that powers it over PoE. Takes no params: the network connection says which port. Refused when the port also feeds something else, when the component has more than one power connection, when the port is off, never reported or gone, and when the switch is down. It settles once the port was seen off and then confirmed on."
+  },
+  {
    "name": "set-volume",
    "label": "Set Volume",
    "description": "Tell a component its output volume, as a fraction of its range (0 to 1). A settleable command: it opens an intended volume and settles when the component reports it, or when its reply confirms the change."

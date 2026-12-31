@@ -459,6 +459,10 @@ func (UnimplementedGateway) UpdateCommandType(context.Context, string, string, C
 func (UnimplementedGateway) DeleteCommandType(context.Context, string, string) error {
 	return nil
 }
+func (UnimplementedGateway) PowerFeeders(context.Context, string) ([]string, error) {
+	return nil, nil
+}
+
 func (UnimplementedGateway) ComponentPower(context.Context, string, scope.Set) (*ComponentPower, error) {
 	return nil, nil
 }

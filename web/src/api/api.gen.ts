@@ -2904,7 +2904,7 @@ export const CommandBodySettleMode = {
 } as const;
 
 /**
- * What decided it, once terminal: its reply (for a fire-and-forget command, its outpost's execution report), an observation of its target, or its window closing on no evidence; issue marks a fire-and-forget command recorded before it waited on its report
+ * What decided it, once terminal: its reply (for a fire-and-forget command, its outpost's execution report), an observation of its target, or its window closing on no evidence; issue marks a fire-and-forget command recorded before it waited on its report; check is a power cycle the server did not send, because what feeds the component had changed
  */
 export type CommandBodySettledBy = typeof CommandBodySettledBy[keyof typeof CommandBodySettledBy];
 
@@ -2914,6 +2914,7 @@ export const CommandBodySettledBy = {
   reply: 'reply',
   observation: 'observation',
   window: 'window',
+  check: 'check',
 } as const;
 
 /**
@@ -2968,6 +2969,7 @@ export type CommandViaRelationshipType = typeof CommandViaRelationshipType[keyof
 
 export const CommandViaRelationshipType = {
   manages: 'manages',
+  connection: 'connection',
 } as const;
 
 export type CommandVia = {
@@ -3047,7 +3049,7 @@ export type CommandBody = {
   settle_window_seconds: number;
   /** When it reached its terminal status */
   settled_at?: string;
-  /** What decided it, once terminal: its reply (for a fire-and-forget command, its outpost's execution report), an observation of its target, or its window closing on no evidence; issue marks a fire-and-forget command recorded before it waited on its report */
+  /** What decided it, once terminal: its reply (for a fire-and-forget command, its outpost's execution report), an observation of its target, or its window closing on no evidence; issue marks a fire-and-forget command recorded before it waited on its report; check is a power cycle the server did not send, because what feeds the component had changed */
   settled_by?: CommandBodySettledBy;
   /** The event its terminal status put there: command-settled, command-failed or command-timed-out */
   settled_event_id?: number;
@@ -3059,7 +3061,7 @@ export type CommandBody = {
   target?: string;
   /** The lane of the value it sets; absent for a fire-and-forget command */
   target_kind?: CommandBodyTargetKind;
-  /** The component that sends it and the relationship it goes through, for a command sent by a component that manages this one; absent for the component's own command */
+  /** The component that sends it and the relationship it goes through, for a command sent by a component that manages this one or feeds it power; absent for the component's own command */
   via?: CommandVia;
 };
 
@@ -11286,6 +11288,65 @@ export type PollRunBody = {
   samples: RunSample[] | null;
   /** How long the poll took on the outpost */
   took_ms: number;
+};
+
+/**
+ * The command that cycles it: power-cycle for a PDU outlet, poe-cycle for a switch port
+ */
+export type PowerSupplyBodyCommandType = typeof PowerSupplyBodyCommandType[keyof typeof PowerSupplyBodyCommandType];
+
+
+export const PowerSupplyBodyCommandType = {
+  'power-cycle': 'power-cycle',
+  'poe-cycle': 'poe-cycle',
+} as const;
+
+/**
+ * What to call it
+ */
+export type PowerSupplyBodyPortWord = typeof PowerSupplyBodyPortWord[keyof typeof PowerSupplyBodyPortWord];
+
+
+export const PowerSupplyBodyPortWord = {
+  outlet: 'outlet',
+  port: 'port',
+} as const;
+
+export type PowerSupplyBody = {
+  /** The command that cycles it: power-cycle for a PDU outlet, poe-cycle for a switch port */
+  command_type: PowerSupplyBodyCommandType;
+  /** An outlet's measured current in amperes; absent when it reports none, and when the outlet also feeds something else and you may not read the PDU */
+  current?: number;
+  /** The PDU or switch that feeds the component, by name */
+  feeder: string;
+  /** Its uuid; absent where you may not read it (component:read) */
+  feeder_id?: string;
+  /** Its label; absent when it has none */
+  feeder_label?: string;
+  /** True when the PDU or switch is outside your component:read: it is named, and nothing else of it is given but this outlet or port */
+  hidden?: boolean;
+  /** The outlet or port, as the PDU or switch names it (4, ge3) */
+  port: string;
+  /** What to call it */
+  port_word: PowerSupplyBodyPortWord;
+  /** The outlet's or port's own reported on or off; absent when it has reported neither */
+  state?: string;
+};
+
+export type PowerOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The command that power cycles it; absent unless exactly one thing feeds it */
+  command_type?: string;
+  /** The component's name */
+  component: string;
+  /** Why it cannot be power cycled now, in words; absent when it can */
+  refusal?: string;
+  /**
+     * What its power connections say feeds it; empty when none does
+     * @nullable
+     */
+  supplies: PowerSupplyBody[] | null;
 };
 
 /**
@@ -20509,7 +20570,7 @@ export const getIssueComponentCommandUrl = (name: string,
 }
 
 /**
- * Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer). command:issue on this component is the whole check: the caller needs no grant on the managing component and gains none there. To a caller who may not read the managing component, via gives its name and label with no id (hidden is true), and a refusal gives its name. A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.
+ * Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer). command:issue on this component is the whole check: the caller needs no grant on the managing component and gains none there. To a caller who may not read the managing component, via gives its name and label with no id (hidden is true), and a refusal gives its name. A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component. power-cycle and poe-cycle take no instance, value or params: the component's power connection says which outlet or port, its PDU or switch sends it (via in the answer), and a 409 says why it cannot (GET power says the same before you send).
  * @summary Issue a command to a component
  */
 export const issueComponentCommand = async (name: string,
@@ -21551,6 +21612,50 @@ export const getListComponentPortsUrl = (name: string,) => {
 export const listComponentPorts = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentPortsResponse> => {
 
   return ogFetch<listComponentPortsResponse>(getListComponentPortsUrl(name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getComponentPowerResponse200 = {
+  data: PowerOutputBody
+  status: 200
+}
+
+export type getComponentPowerResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getComponentPowerResponseSuccess = (getComponentPowerResponse200) & {
+  headers: Headers;
+};
+export type getComponentPowerResponseError = (getComponentPowerResponseDefault) & {
+  headers: Headers;
+};
+
+export type getComponentPowerResponse = (getComponentPowerResponseSuccess | getComponentPowerResponseError)
+
+export const getGetComponentPowerUrl = (name: string,) => {
+
+
+
+
+  return `/components/${name}/power`
+}
+
+/**
+ * The PDU outlet or switch PoE port that feeds the component, as its power connections say, with the state and current that outlet or port reports, and why it cannot be power cycled now when it cannot. Issue the command it names (commands:issue) to cycle it. Gated by component:read; an out-of-scope component is a non-disclosing 404. A PDU or switch the reader may not read is given by name and label, with no id.
+ * @summary Read what feeds a component
+ */
+export const getComponentPower = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getComponentPowerResponse> => {
+
+  return ogFetch<getComponentPowerResponse>(getGetComponentPowerUrl(name),
   {
     ...options,
     method: 'GET'

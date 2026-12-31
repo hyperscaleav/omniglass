@@ -289,3 +289,19 @@ describe("askedWait", () => {
     expect(phaseHint(c)).toMatch(/reads 42/);
   });
 });
+
+// A power cycle names the outlet or port the server chose (#3753).
+describe("a power cycle in words", () => {
+  const power = { command_type: "power-cycle", params: { outlet: 4 } as unknown as Record<string, unknown> };
+  const poe = { command_type: "poe-cycle", params: { port: "ge3" } as unknown as Record<string, unknown> };
+
+  it("reads as its outlet or port", () => {
+    expect(askedText(power, undefined)).toBe("outlet 4");
+    expect(askedText(poe, undefined)).toBe("port ge3");
+  });
+
+  it("waits to see off, then on", () => {
+    expect(askedWait(power, undefined)).toBe("outlet 4 off, then on");
+    expect(askedWait(poe, undefined)).toBe("port ge3 off, then on");
+  });
+});

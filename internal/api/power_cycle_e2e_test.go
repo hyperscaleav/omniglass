@@ -429,3 +429,50 @@ func TestACycleIsSentAsThePDUsReboot(t *testing.T) {
 		t.Errorf("the outpost was handed %s, want a set-outlet reboot", b)
 	}
 }
+
+// walkOutlet lands what the PDU's walk reports of an outlet's state, as its
+// outpost would.
+func (p *powerFixture) walkOutlet(instance, state string) {
+	p.t.Helper()
+	conn, err := pgx.Connect(p.ctx, p.dsn)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	defer conn.Close(p.ctx)
+	var endpoint string
+	if err := conn.QueryRow(p.ctx, `select e.id::text from endpoint e join driver d on d.id = e.driver_id
+		where e.component = $1::uuid and d.name like '%-snmp'`, p.ids["rack-pdu"]).Scan(&endpoint); err != nil {
+		p.t.Fatal(err)
+	}
+	if _, err := p.pg.LandBatch(p.ctx, storage.IngestBatch{BatchID: fmt.Sprintf("walk-%d", time.Now().UnixNano()),
+		Writer: storage.OutpostWriter(p.ids["rack-pdu"], endpoint), Properties: []storage.PropertySampleWrite{
+			{OwnerKind: "component", OwnerID: p.ids["rack-pdu"], Key: "outlet-state", Instance: instance, Value: state, Source: "snmp", TS: time.Now()},
+		}}); err != nil {
+		p.t.Fatalf("land outlet-state: %v", err)
+	}
+}
+
+// The fed component's live read wakes when its outlet's values are read: a
+// watch on the component alone, by someone who may not read the PDU, hears it.
+func TestAWatchOnAFedComponentHearsItsOutletOverHTTP(t *testing.T) {
+	t.Parallel()
+	p := newPowerFixture(t)
+	tok := p.user("watches-codec", p.on("viewer", "codec-1"))
+	w := (&viewsFixture{ctx: p.ctx, base: p.c.base}).openWatchQuery(t, tok,
+		"topics=component%3Acodec-1&observed=component%3Acodec-1", "")
+	if w.status != http.StatusOK {
+		t.Fatalf("watch = %d", w.status)
+	}
+	w.until(t, "the stream's opening mark", func(ev sseEvent) bool { return ev.Event == "mark" })
+	p.walkOutlet("4", "off")
+	w.until(t, "the codec's topic to hear the outlet", func(ev sseEvent) bool {
+		if ev.Event != "observed" {
+			return false
+		}
+		c := changedOf(t, ev)
+		if strings.Contains(ev.Data, "rack-pdu") || strings.Contains(ev.Data, p.ids["rack-pdu"]) {
+			t.Errorf("the notice names the PDU: %s", ev.Data)
+		}
+		return c.Topic == "component:codec-1"
+	})
+}

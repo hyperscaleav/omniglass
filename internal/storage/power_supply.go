@@ -457,6 +457,22 @@ func (p *PG) ComponentPower(ctx context.Context, ref string, read scope.Set) (*C
 	return out, nil
 }
 
+// PowerFeeders are the PDUs and switches that feed a component, by id, for
+// the server's own use: a live page following the component hears when their
+// readings are taken, since that is where its outlet's state and current are.
+// Nothing of them is handed to the caller.
+func (p *PG) PowerFeeders(ctx context.Context, componentID string) ([]string, error) {
+	supplies, err := p.powerSupplies(ctx, p.pool, componentID)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, s := range supplies {
+		out = append(out, s.FeederID)
+	}
+	return out, nil
+}
+
 // lockSupply takes what keeps a supply as it was read until the transaction
 // ends: the connection writers' locks, so no connection is made or moved, and
 // a share lock on each live connection walked, so none of them ends.

@@ -7251,6 +7251,16 @@
       "name": "changed_by",
       "type": "text",
       "nullable": true
+     },
+     {
+      "name": "via_name",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "via_label",
+      "type": "text",
+      "nullable": true
      }
     ],
     "checks": [
@@ -7268,7 +7278,7 @@
      },
      {
       "name": "command_settled_by_check",
-      "expr": "CHECK (((settled_by IS NULL) OR (settled_by = ANY (ARRAY['issue'::text, 'reply'::text, 'observation'::text, 'window'::text]))))"
+      "expr": "CHECK (((settled_by IS NULL) OR (settled_by = ANY (ARRAY['issue'::text, 'reply'::text, 'observation'::text, 'window'::text, 'check'::text])))) NOT VALID"
      },
      {
       "name": "command_settlement_recorded_check",

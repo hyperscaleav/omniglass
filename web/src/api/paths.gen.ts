@@ -1060,6 +1060,16 @@ export interface paths {
       error: og.listComponentPortsResponseError["data"];
     };
   };
+  "/components/{name}/power": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getComponentPowerResponseSuccess["data"];
+      error: og.getComponentPowerResponseError["data"];
+    };
+  };
   "/components/{name}/properties": {
     get: {
       path: { "name": string };
