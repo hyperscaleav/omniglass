@@ -30,7 +30,7 @@ refs: [4174, 2895, 3737, 3752, 3869, 4196, 3635, 3638, 4166, 4197, 4198]
      ([ADR-4166](/developer/architecture/decisions/adr-4166/)).
   6. **When a rule cannot be asked, there is no link.** An error or a read that takes too long leaves the
      alarm on its own, and people are told. An alarm must never be lost because a rule was slow.
-     **Amended (#4413):** the check is not dropped. The alarm that opened is marked, and the rule sweep runs
+     **Amended (#4413):** the check is not dropped. The alarm that opened, or whose raise was being told, is marked, and the rule sweep runs
      its check again, for up to fifteen seconds, with a pause that doubles from five seconds to five minutes.
      The pause runs from when a check gives up. One sweep runs at most 1,000 of them, and when one is due the
      new ones go with it, in the order the alarms opened, so point 8 holds for them too. While the pause after

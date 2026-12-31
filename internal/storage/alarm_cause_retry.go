@@ -32,12 +32,13 @@ const (
 )
 
 // markFailedCheck marks the alarms of a round that could not be checked, to be
-// checked again. The pause runs from now, not from when the transaction began:
+// checked again, unless one waits for that already. The pause runs from now, not from when the transaction began:
 // the check that failed may have taken all of correlationWait.
 func markFailedCheck(ctx context.Context, tx pgx.Tx, raised []string) error {
 	if _, err := tx.Exec(ctx, `insert into alarm_root_recheck_due (component_id, failed_alarm_id, next_try_at)
 		select component_id, id, clock_timestamp() + make_interval(secs => $2) from alarm
-		where id = any($1::uuid[]) and component_id is not null`, raised, retryFirst.Seconds()); err != nil {
+		where id = any($1::uuid[]) and component_id is not null
+			and not exists (select 1 from alarm_root_recheck_due d where d.failed_alarm_id = alarm.id)`, raised, retryFirst.Seconds()); err != nil {
 		return fmt.Errorf("storage: mark %d alarms to check for a cause again: %w", len(raised), err)
 	}
 	return nil

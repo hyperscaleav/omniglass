@@ -549,8 +549,8 @@ const setCauseSQL = `cause_alarm_id = nullif(t.cause, '')::uuid, correlation_rul
 // every alarm that got one (markMovedRoots, #4132).
 //
 // When the inputs cannot be read, in time or at all, no alarm is linked: each
-// stands alone and people are told. With adopt, the raised alarms are marked so
-// the sweep runs the check again (markFailedCheck, #4413).
+// stands alone and people are told. The raised alarms are marked so the sweep
+// runs the check again (markFailedCheck, #4413).
 func (p *PG) rootRoundTx(ctx context.Context, tx pgx.Tx, raised []string, adopt bool) (map[string]string, error) {
 	if len(raised) == 0 {
 		return nil, nil
@@ -558,11 +558,7 @@ func (p *PG) rootRoundTx(ctx context.Context, tx pgx.Tx, raised []string, adopt 
 	round, set, err := p.readRound(ctx, tx, raised, adopt, correlationWait)
 	if errors.Is(err, errNotCorrelated) {
 		slog.Warn("alarms were not checked for a cause, so each stands alone", "facility", "rules", "alarms", len(raised), "error", err.Error())
-		// Without adopt the raise is being told, and has its mark already.
-		if adopt {
-			return nil, markFailedCheck(ctx, tx, raised)
-		}
-		return nil, nil
+		return nil, markFailedCheck(ctx, tx, raised)
 	}
 	if err != nil {
 		return nil, err

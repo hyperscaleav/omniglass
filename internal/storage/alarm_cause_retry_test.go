@@ -425,3 +425,40 @@ func TestACheckForACauseThatMeetsABusyAlarmDoesNotBackOff(t *testing.T) {
 		}
 	}
 }
+
+// A check that fails as a raise is being told is run again too: it may be the
+// only one left for an alarm that an earlier check skipped as busy.
+func TestACheckForACauseThatFailsAsARaiseIsToldIsRunAgain(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	display := r.down(t, "display-1")
+	tx, err := r.second(t).Begin(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(r.ctx, `select 1 from alarm where id = $1::uuid for no key update`, display.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.down(t, "switch-1")
+	if err := tx.Rollback(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.root(t, display); got != "" {
+		t.Fatalf("with its row busy the display is under %q, want it alone", got)
+	}
+	lift := tooSlow(t, r)
+	if sent := r.sent(t); sent[display.ID] == 0 {
+		t.Fatalf("sent %v, want the display's alarm told", sent)
+	}
+	lift()
+	r.sweepIn(t, 6*time.Second)
+	if got := r.root(t, display); got != "switch-1" {
+		t.Errorf("after the sweep the display is under %q, want switch-1", got)
+	}
+	if marks, _ := r.failed(t); marks != 0 {
+		t.Errorf("%d checks still wait, want none", marks)
+	}
+	if sent := r.sent(t); len(sent) != 0 {
+		t.Errorf("grouping sent %v again, want nothing", sent)
+	}
+}
