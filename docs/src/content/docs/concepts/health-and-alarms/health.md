@@ -373,16 +373,16 @@ reader's system read scope admits it. A member outside every slot **counts**: no
 an alarm on it that means outage or degraded raises an alarm on the system
 ([ADR-2459](/developer/architecture/decisions/adr-2459/)).
 
-The explanation names only what its reader may open. Every component it names, among the members and in
-a slot's assigned components, the ones down and their alarms, is one the caller's component read scope
-admits. A system in a slot is named by the caller's system read scope the same way. The health, the reason and each slot's counts are the system's own, counted over every one
-assigned, so they are the same for everyone who may read the system. A service in a slot is the exception: it is
+The explanation gives ids, health and alarms only for what its reader may open, by the caller's
+component read scope for components and system read scope for systems. The health, the reason and each
+slot's counts are the system's own, counted over every one assigned, so they are the same for everyone
+who may read the system. A service in a slot is the exception: it is
 listed apart, under the slot's `services`, by its name and label for every reader, with its id and its
-own health only for one who may read it. A reader who cannot open the
-component at fault sees the slot short with no name in `down`, and its `hidden` count says how many of those assigned the
-reader may not open: a number, never a name or an id, so the console draws those occupants as "N not
-visible to you" rather than as empty (#3021, #3033; the rule a
-location's explanation follows for the systems beneath it). The root that caused
+own health only for one who may read it. A reader who cannot open a
+component at fault sees the slot short with no name in `down`. Who fills the slot, and which loose
+members there are, is still listed: each one the reader cannot open is its name and label alone, in the
+slot's `unopened_occupants` or the report's `unopened_members`
+([ADR-4472](/developer/architecture/decisions/adr-4472/)). The root that caused
 the system's health is named to every reader too: `root_alarm` names that component by name and label alone, with no id, so the
 reader sees what is hurting the system
 ([ADR-3869](/developer/architecture/decisions/adr-3869/)).

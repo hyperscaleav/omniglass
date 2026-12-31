@@ -131,7 +131,7 @@ func TestAReaderSeesTheNamesOfWhatTheyCannotOpen(t *testing.T) {
 	} {
 		m := memberships[i].(map[string]any)
 		wants("a hidden membership", m, want)
-		if k := keysOf(m); k != "component,component_health,component_id,primary,system,system_count,system_label" {
+		if k := keysOf(m); k != "component,component_health,component_id,component_label,primary,system,system_count,system_label" {
 			t.Errorf("a hidden membership carries %s, want the system's name and label and the component's own fields", k)
 		}
 	}

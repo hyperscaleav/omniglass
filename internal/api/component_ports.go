@@ -16,7 +16,7 @@ import (
 // the rows the driver maps to it (an LLDP neighbor) and what is plugged into
 // it. Gated and scoped as the component's other reads: an out-of-scope
 // component is a non-disclosing 404, a plugged-in component the reader
-// cannot read is left out with no count (ADR-3633 point 4), and its system
+// cannot read is its name and label alone (ADR-4472), and its system
 // is named only when the reader can read the system.
 
 type listPortsInput struct {
@@ -64,6 +64,7 @@ type portBody struct {
 	Values    []portValueBody    `json:"values" doc:"Every value reported under the port's instance, in the order its reads lay them out"`
 	Rows      []portRowBody      `json:"rows" doc:"The live rows of other tables the driver maps to this port by its port_of lookup (an LLDP neighbor, a learned address)"`
 	PluggedIn []portEndBody      `json:"plugged_in" doc:"The components plugged into the port that the reader can read, by name"`
+	Unopened  []NameRef          `json:"unopened,omitempty" doc:"The components plugged into the port that the reader cannot open, by name and label alone (ADR-4472); absent when there are none"`
 }
 
 type listPortsOutput struct {
@@ -86,7 +87,7 @@ func toPortBodies(in []storage.Port) []portBody {
 	for _, p := range in {
 		b := portBody{Name: p.Name, Row: p.Row, Type: p.Type, TypeLabel: p.TypeLabel, Presence: p.Presence, StateKey: p.StateKey,
 			Protocols: make([]portProtocolBody, 0, len(p.Protocols)), Values: toPortValueBodies(p.Values),
-			Rows: make([]portRowBody, 0, len(p.Rows)), PluggedIn: make([]portEndBody, 0, len(p.PluggedIn))}
+			Rows: make([]portRowBody, 0, len(p.Rows)), PluggedIn: make([]portEndBody, 0, len(p.PluggedIn)), Unopened: nameRefs(p.Unopened)}
 		for _, pr := range p.Protocols {
 			b.Protocols = append(b.Protocols, portProtocolBody{Name: pr.Name, Label: pr.Label, Fact: pr.Fact})
 		}
@@ -107,7 +108,7 @@ func registerComponentPortRoutes(api huma.API, a *authenticator, gw storage.Gate
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/ports",
 		Summary:     "List a component's ports",
-		Description: "Every port of the component: each row of a table one of its endpoints' drivers declares as ports (`port:` on the poll), named by the instance its data is reported under (ge2, 3), with its port type, the protocols it carries, every value reported under it, the rows of other tables the driver maps to it (`port_of:`, an LLDP neighbor), and the components plugged into it. Nothing is stored for a port: it is read from what the device reports. Gated by component:read; an out-of-scope component is a non-disclosing 404, and a plugged-in component the reader cannot read is left out.",
+		Description: "Every port of the component: each row of a table one of its endpoints' drivers declares as ports (`port:` on the poll), named by the instance its data is reported under (ge2, 3), with its port type, the protocols it carries, every value reported under it, the rows of other tables the driver maps to it (`port_of:`, an LLDP neighbor), and the components plugged into it. Nothing is stored for a port: it is read from what the device reports. Gated by component:read; an out-of-scope component is a non-disclosing 404, and a plugged-in component the reader cannot read is its name and label alone, under unopened.",
 	}, "component", "read"), func(ctx context.Context, in *listPortsInput) (*listPortsOutput, error) {
 		ports, err := gw.ComponentPorts(ctx, in.Name, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "system", "read"))
 		if err != nil {

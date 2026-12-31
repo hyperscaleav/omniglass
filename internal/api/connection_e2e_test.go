@@ -147,8 +147,8 @@ func TestMakingAConnectionTakesRightsOnBothEndsOverHTTP(t *testing.T) {
 	}
 }
 
-// A reader of the codec alone sees what powers it by name and outlet, with no
-// id. A reader of the PDU sees nothing of a component they cannot open.
+// A reader of one end of a connection is told the other end's name and no more:
+// no id, and not the port on the end it cannot open (ADR-4472).
 func TestAHiddenEndOfAConnectionOverHTTP(t *testing.T) {
 	t.Parallel()
 	f := newDependencyE2E(t)
@@ -158,8 +158,8 @@ func TestAHiddenEndOfAConnectionOverHTTP(t *testing.T) {
 	got := f.connections(codecOnly, "codec-1")
 	slices.SortFunc(got, func(a, b connectionWire) int { return strings.Compare(a.Kind, b.Kind) })
 	if len(got) != 2 || got[0].Kind != "network-link" || got[0].PortState != "" ||
-		got[1].Upstream != "pdu-1" || got[1].UpstreamPort != "3" || got[1].UpstreamID != "" || got[1].DownstreamVerb != "powered by" {
-		t.Fatalf("what feeds the codec, to its reader = %+v, want the PDU's name and outlet 3, no id and no port state", got)
+		got[1].Upstream != "pdu-1" || got[1].UpstreamPort != "" || got[1].UpstreamID != "" || got[1].DownstreamVerb != "powered by" {
+		t.Fatalf("what feeds the codec, to its reader = %+v, want the PDU's name, no id, outlet or port state", got)
 	}
 	raw := string(f.c.do(codecOnly, http.MethodGet, "/components/codec-1/relationships", nil, http.StatusOK))
 	if strings.Contains(raw, f.ids["pdu-1"]) || strings.Contains(raw, `"upstream_id"`) {
@@ -167,8 +167,14 @@ func TestAHiddenEndOfAConnectionOverHTTP(t *testing.T) {
 	}
 	pduOnly := userWithGrants(t, f.ctx, f.dsn, "reads-the-pdu", []grant{{role: "viewer", scopeKind: "component", scopeID: f.ids["pdu-1"]}})
 	raw = string(f.c.do(pduOnly, http.MethodGet, "/components/pdu-1/relationships", nil, http.StatusOK))
-	if len(f.connections(pduOnly, "pdu-1")) != 0 || strings.Contains(raw, "codec-1") || strings.Contains(raw, "hidden") {
-		t.Errorf("the PDU's list to a reader who cannot open the codec = %s, want nothing of it and no count", raw)
+	fed := f.connections(pduOnly, "pdu-1")
+	if len(fed) != 2 || strings.Contains(raw, f.ids["codec-1"]) || strings.Contains(raw, `"downstream_id"`) {
+		t.Errorf("the PDU's list to a reader who cannot open the codec = %s, want the codec by name with no id", raw)
+	}
+	for _, c := range fed {
+		if c.Downstream != "codec-1" || c.UpstreamPort == "" {
+			t.Errorf("the PDU's connection = %+v, want the codec's name and the PDU's own port", c)
+		}
 	}
 }
 

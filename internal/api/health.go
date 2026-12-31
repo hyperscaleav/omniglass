@@ -119,7 +119,8 @@ type healthSlotBody struct {
 	Spare      int                     `json:"spare" doc:"How many occupants the slot has beyond quorum; zero at or below quorum"`
 	Impaired   bool                    `json:"impaired" doc:"True when satisfying is below quorum"`
 	AssignedTo []string                `json:"assigned_to" doc:"The assigned components the caller may read (component:read), or the child systems (system:read) in a slot that holds systems, by name; satisfying, short and spare count every one assigned"`
-	Hidden     int                     `json:"hidden" doc:"How many of those assigned the caller may not read (component:read, or system:read for a child system): counted, never named, so a reader sees that an occupant is outside its scope without learning which. A service is named in services instead, and not counted here. Zero for a caller who may read every occupant"`
+	Hidden     int                     `json:"hidden" doc:"How many of those assigned the caller may not read (component:read, or system:read for a child system): unopened_occupants names them. A service is in services instead, and not counted here. Zero for a caller who may read every occupant"`
+	Unopened   []NameRef               `json:"unopened_occupants,omitempty" doc:"Those assigned that the caller cannot open, by name and label alone (ADR-4472); absent when there are none"`
 	Services   []healthSlotServiceBody `json:"services,omitempty" doc:"The services that fill the slot through their link to the system, each with its own health. One the caller may not read is named here too, with no component_id (ADR-3869). Absent when the slot has none"`
 	Down       []string                `json:"down" doc:"Those assigned that the caller may read whose own health is outage, also when the slot has enough without them; empty when the slot is merely short-staffed or only degraded"`
 	Alarms     []healthAlarmBody       `json:"alarms" doc:"The active alarms on those down"`
@@ -186,6 +187,7 @@ type fleetHealthOutput struct {
 		Reason          string                 `json:"reason,omitempty" doc:"A system's health in words: the earliest-opened alarm holding it, with its slots (for example: alarm on slot display: ...), else that nothing holds it. Absent for a location"`
 		Slots           []healthSlotBody       `json:"slots" doc:"Every slot the system needs filled, as information: who fills it, how many are working and healthy, and whether it counts. It does not decide the health; the alarms do. Empty for a location"`
 		Members         []healthMemberBody     `json:"members" doc:"Every member of a system with its own health, its open alarms, and whether it fills a slot; empty for a location"`
+		UnopenedMembers []NameRef              `json:"unopened_members,omitempty" doc:"The members of a system that the caller cannot open and that fill no slot, by name and label alone (ADR-4472); one in a slot is named in the slot's unopened_occupants. Absent when there are none"`
 		Systems         []healthSystemBody     `json:"systems" doc:"The systems beneath a location with their health; empty for a system"`
 		Transitions     []healthTransitionBody `json:"transitions" doc:"The recorded transitions over the window, oldest first: one entry per change, never a sample"`
 		CarriedIn       string                 `json:"carried_in,omitempty" doc:"The health in force when the range opened: the last recorded transition before its start, whether the caller bounded the start (an explicit since, or the one derived from until) or the default window opened it. Absent when nothing was recorded before it. A timeline draws the stretch before the first transition from it, and uptime counts that stretch as it"`
@@ -208,6 +210,7 @@ func toHealthOutput(rep *storage.HealthReport) *fleetHealthOutput {
 		out.Body.Slots = append(out.Body.Slots, toHealthSlotBody(&rep.Slots[i]))
 	}
 	out.Body.Reason = rep.Reason
+	out.Body.UnopenedMembers = nameRefs(rep.UnopenedMembers)
 	out.Body.Members = make([]healthMemberBody, 0, len(rep.Members))
 	for _, m := range rep.Members {
 		out.Body.Members = append(out.Body.Members, healthMemberBody{
@@ -291,6 +294,7 @@ func toHealthSlotBody(r *storage.HealthSlot) healthSlotBody {
 		Impaired:   r.Impaired,
 		AssignedTo: nonNil(r.AssignedTo),
 		Hidden:     r.Hidden,
+		Unopened:   nameRefs(r.Unopened),
 		Down:       nonNil(r.Down),
 		Alarms:     toHealthAlarmBodies(r.Alarms),
 		Choice:     r.Choice,

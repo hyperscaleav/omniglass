@@ -234,7 +234,7 @@ Returns the system's own log lines, those a service reported about it, and the r
 
 List the components in a system
 
-The components bound into this system, ordered by name. Membership is what a slot attaches to: every component staffing a slot here is a member, and a member may also carry no slot at all (a power conditioner is in the system without filling a declared slot). A service that fills a slot through its link is no member and is not listed here: the system's slots name it. Each member carries its own health, so a system's view can poll its members' health here rather than reading the whole fleet. Lists only the members the caller's component:read admits. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+The components bound into this system, ordered by name. Membership is what a slot attaches to: every component staffing a slot here is a member, and a member may also carry no slot at all (a power conditioner is in the system without filling a declared slot). A service that fills a slot through its link is no member and is not listed here: the system's slots name it. Each member carries its own health, so a system's view can poll its members' health here rather than reading the whole fleet. Every member is listed: one outside the caller's component:read is its name and label alone, with no component_id, health or count. Gated by system:read; an out-of-scope system is a non-disclosing 404.
 
 - Route: `GET /api/v1/systems/{name}/members`
 - Gate: `system:read`
@@ -338,7 +338,7 @@ The change history behind the effective value for one property series, newest fi
 
 List a system's relationships
 
-This system's live relationships at either end, such as the components that manage it, the booking service that schedules it, the system it is a member of and its own members, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by system:read; a system outside it is a non-disclosing 404.
+This system's live relationships at either end, such as the components that manage it, the booking service that schedules it, the system it is a member of and its own members, each read as its type's verb, its other end and the row it is on. Every one is listed: an end the caller cannot open is its name and label alone, with no id, port, record or presence. Gated by system:read; a system outside it is a non-disclosing 404.
 
 - Route: `GET /api/v1/systems/{name}/relationships`
 - Gate: `system:read`

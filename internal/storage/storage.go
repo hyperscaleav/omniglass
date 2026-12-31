@@ -1351,8 +1351,9 @@ type Gateway interface {
 	// shared device belongs to every system it serves, which a single pointer on
 	// the component cannot express. Staffing a slot creates the membership, so the
 	// two can never disagree.
-	// Each read names only the far end the caller may read on its own tier
-	// (#3032): compRead is the component:read set, sysRead the system:read set.
+	// Each read lists every membership, and a far end outside the caller's read
+	// on its own tier by name and label alone (ADR-4472): compRead is the
+	// component:read set, sysRead the system:read set.
 	ListMembers(ctx context.Context, systemName string, read, compRead scope.Set) ([]Member, error)
 	ComponentMemberships(ctx context.Context, componentName string, read, sysRead scope.Set) ([]Member, error)
 	// The three writes take the read/action pair, not one write set (#736): the

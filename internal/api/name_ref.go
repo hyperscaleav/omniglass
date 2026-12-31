@@ -27,6 +27,18 @@ type NameRef struct {
 	Label string `json:"label,omitempty" doc:"What an operator reads for it; absent when it has no label, and the name stands in"`
 }
 
+// Where a list carries ids, health or a bare name for the rows its reader can
+// open (a slot's occupants, a system's loose members, what is plugged into a
+// port), the ones they cannot open are a list of their own beside it, of
+// NameRef alone (ADR-4472).
+func nameRefs(in []storage.NameOnly) []NameRef {
+	var out []NameRef
+	for _, n := range in {
+		out = append(out, NameRef{Name: n.Name, Label: n.Label})
+	}
+	return out
+}
+
 // upstream is r as a component something came through, with nothing to open.
 func (r NameRef) upstream() upstreamComponentBody { return upstreamComponentBody{NameRef: r} }
 
