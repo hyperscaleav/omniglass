@@ -10,7 +10,7 @@ var Subsystems = []Cluster{
 		"users", "person", "machine", "user_grant", "user_group",
 		"user_group_member", "user_group_idp_mapping", "impersonation_session",
 		"role", "system_slot", "slot_fill",
-		"system_slot_type", "system_slot_product", "system_slot_standard", "standard_connection", "system_connection_choice",
+		"system_slot_type", "system_slot_product", "system_slot_standard", "standard_connection",
 		"slot_choice", "choice_alternate",
 		// A system's own value of a slot declaration over its standard's
 		// (#3206): the expected input this room's slot shows.
@@ -27,6 +27,8 @@ var Subsystems = []Cluster{
 		// carries, who relies on it, and the derived table the alarm and polling
 		// reads walk.
 		"connection_relationship", "connection_relationship_protocol", "connection_claim", "connection_edge",
+		// What one system decided about a connection its standard declares (#3809).
+		"system_connection_choice",
 		// A connection a switch says is there, until someone decides it in
 		// Approvals, and what they decided (#4167).
 		"connection_proposal",

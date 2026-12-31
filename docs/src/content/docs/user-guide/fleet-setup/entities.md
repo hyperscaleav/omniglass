@@ -596,8 +596,24 @@ A system's **Relationships** tab lists the connections between its components, w
 end, and where each one comes from. A row with no label is a connection added on this system.
 
 - **From the standard.** The system's standard declares it.
-- **Changed here.** The two components are connected for this job, but not as the standard says. The
-  row shows what the standard names.
+- **Changed here.** This system uses another port, or the two components are connected for this job
+  but not as the standard says. The row shows what the standard names.
+- **Not wired here.** The standard declares it, and this system says it has no such connection.
+
+A system built differently from its standard can say so, one row at a time:
+
+- **Change ports** moves this system's connection to the ports you give.
+- **Not wired here** ends this system's part in the connection. A connection another system or a person
+  also uses stays.
+- **Use the standard** drops what this system chose and connects it as the standard says.
+
+What you choose stays when a slot is filled again, and when you apply later changes from the standard. If
+the standard removes the line altogether, the row reads **To apply: remove**.
+
+These take `system:update` and `component:update`. Making a connection also takes `component:update` and
+`command:issue` on both ends, and ending one `component:update` on either end. A change is refused, with
+nothing changed, when another connection you cannot move is in the way. From the CLI, the commands are
+under `omniglass system connection-choice`.
 
 Filling slots makes the [connections the standard declares](/admin-guide/catalog/standards/#connections-what-is-cabled-to-what),
 once both ends are filled. A row marked **To apply** is one the standard expects and nobody has made

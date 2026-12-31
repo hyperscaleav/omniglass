@@ -97,20 +97,21 @@ var reverseNameOnlyOK = map[string]bool{}
 // Schemas where a *_id field addresses something with no name to pair it with.
 // Each entry is a real decision: if the target has a name, carry the name too.
 var idOnlyIsCorrect = map[string]string{
-	"relationship_id":  "a relationship has no name: its type and its two ends say what it is (#3633)",
-	"resource_id":      "an audit row's target is polymorphic and may since have been deleted",
-	"binding_id":       "a rule binding has no name: its address is its point (product:<name>, component:<name>, transport:<name>), which the binding's own body carries",
-	"here_binding_id":  "the binding at the point read has no name of its own: its point is the entity the read is made at (#3257)",
-	"value_id":         "a stored property value has no name, only the property it answers",
-	"endpoint_id":      "an endpoint's name is unique only within its component: a body carries it beside the component, and the two are its address, <component>/<name> (#1133)",
-	"user_id":          "a user's identifier is per kind (a username, a machine user's name), so a body carries it in a kind-specific field, never a generic name pair",
-	"scope_id":         "a scope root is a uuid handle on a subtree",
-	"target_id":        "an impersonation target is a user, as above",
-	"outpost_id":       "an outpost is addressed by its enrollment identity, which is its primary key",
-	"caused_event_id":  "an event is addressed by its bigint id; an occurrence has no name handle",
-	"settled_event_id": "an event is addressed by its bigint id; an occurrence has no name handle",
-	"batch_id":         "a batch is not an entity: the id is the provenance handle a batch create stamps into its audit rows, with no name to pair it with",
-	"correlation_id":   "a freeform string that threads related log lines and events, not a reference to a named entity",
+	"standard_connection_id": "a connection a standard declares has no name: its two ends say what it is, and the row carries both (#3809)",
+	"relationship_id":        "a relationship has no name: its type and its two ends say what it is (#3633)",
+	"resource_id":            "an audit row's target is polymorphic and may since have been deleted",
+	"binding_id":             "a rule binding has no name: its address is its point (product:<name>, component:<name>, transport:<name>), which the binding's own body carries",
+	"here_binding_id":        "the binding at the point read has no name of its own: its point is the entity the read is made at (#3257)",
+	"value_id":               "a stored property value has no name, only the property it answers",
+	"endpoint_id":            "an endpoint's name is unique only within its component: a body carries it beside the component, and the two are its address, <component>/<name> (#1133)",
+	"user_id":                "a user's identifier is per kind (a username, a machine user's name), so a body carries it in a kind-specific field, never a generic name pair",
+	"scope_id":               "a scope root is a uuid handle on a subtree",
+	"target_id":              "an impersonation target is a user, as above",
+	"outpost_id":             "an outpost is addressed by its enrollment identity, which is its primary key",
+	"caused_event_id":        "an event is addressed by its bigint id; an occurrence has no name handle",
+	"settled_event_id":       "an event is addressed by its bigint id; an occurrence has no name handle",
+	"batch_id":               "a batch is not an entity: the id is the provenance handle a batch create stamps into its audit rows, with no name to pair it with",
+	"correlation_id":         "a freeform string that threads related log lines and events, not a reference to a named entity",
 }
 
 // References exempt from the both-forms rule, each for a reason of its own.
