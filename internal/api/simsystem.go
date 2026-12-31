@@ -9,6 +9,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/sim/simfleet"
 	"github.com/hyperscaleav/omniglass/sim/spec"
@@ -155,6 +156,23 @@ func planSimSystem(ctx context.Context, gw storage.Gateway, standard string, sto
 	}), nil
 }
 
+// simAddIs names the simulated system add where a refusal says what it takes.
+const simAddIs = "adding a simulated system"
+
+// mapSimReachErr maps what the check before the write refuses (#4138): a
+// permission that does not reach is named. Anything else answers as the write
+// would.
+func mapSimReachErr(err error) error {
+	var reach *storage.PlanReachError
+	switch {
+	case errors.As(err, &reach) && reach.Right.Action != "read":
+		return planReachRefusal(simAddIs, reach.Right)
+	case errors.Is(err, storage.ErrSystemRootForbidden):
+		return planReachRefusal(simAddIs, storage.PlanRight{Resource: "system", Action: "create"})
+	}
+	return mapSimSystemErr(err)
+}
+
 // mapSimSystemErr maps a simulated system's failure the way the failing
 // piece's own route maps it: a component refused is the component route's
 // 403, a slot shortfall the slot route's 422, and so on.
@@ -214,18 +232,24 @@ func registerSimSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 		Path:          "/outposts/{outpost}/simulation/systems",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Add a simulated system",
-		Description:   "Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, as is an address that is no longer available when the system is written, and a standard nothing simulated can staff a 422. Admission, as POST /systems: capacity_warnings names the queues the new system and its components' driver attaches take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and a configured capacity.plan_limit it would exceed refuses it with a 409 (plan-limit-exceeded).",
+		Description:   "Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope. Each permission must also reach what it covers, checked before anything is written: the system and its components at the location named (with none, the whole fleet), and outpost:read a grant over the whole install. One that does not reach is a 403 naming it. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, as is an address that is no longer available when the system is written, and a standard nothing simulated can staff a 422. Admission, as POST /systems: capacity_warnings names the queues the new system and its components' driver attaches take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and a configured capacity.plan_limit it would exceed refuses it with a 409 (plan-limit-exceeded).",
 	}), "simulation", "update"), "secret", "bind"), func(ctx context.Context, in *addSimSystemInput) (*addSimSystemOutput, error) {
-		needs := [][2]string{{"system", "create"}, {"system", "update"}, {"system", "read"}, {"component", "create"}, {"component", "update"}, {"endpoint", "create"}, {"outpost", "read"}}
+		// The permissions held at all, from the list the write runs under, then
+		// the outpost it names and any location.
+		scopes := storage.NewSimPlanScopes(func(resource, action string) scope.Set { return a.scopeFor(ctx, resource, action) }, a.canSecretAdmin(ctx, "bind"))
+		needs := append(scopes.Needs(true), storage.PlanRight{Resource: "outpost", Action: "read"})
 		if in.Body.Location != nil && *in.Body.Location != "" {
-			needs = append(needs, [2]string{"location", "read"})
+			needs = append(needs, storage.PlanRight{Resource: "location", Action: "read"})
 		}
-		for _, need := range needs {
-			if !a.allows(ctx, need[0], need[1]) {
-				return nil, huma.Error403Forbidden(fmt.Sprintf("adding a simulated system also needs %s:%s", need[0], need[1]))
+		if err := requireAlso(ctx, a, simAddIs, needs); err != nil {
+			return nil, err
+		}
+		if _, err := gw.GetOutpost(ctx, in.Outpost, scopes.OutpostRead); err != nil {
+			// An outpost is read from a grant over everything or not at all, so
+			// the refusal says nothing about which outposts exist.
+			if errors.Is(err, storage.ErrOutpostForbidden) {
+				return nil, huma.Error403Forbidden(simAddIs + " also needs outpost:read from a grant over the whole install: an outpost is not part of a location or a system. Ask for that grant.")
 			}
-		}
-		if _, err := gw.GetOutpost(ctx, in.Outpost, a.scopeFor(ctx, "outpost", "read")); err != nil {
 			return nil, mapOutpostErr(err)
 		}
 		var st struct {
@@ -306,20 +330,17 @@ func registerSimSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 				}
 				spec.Components = append(spec.Components, storage.SimSystemComponent{Slot: s.slot, Product: s.product, Endpoints: simEndpointSpecs(addrs[i].Endpoints)})
 			}
-			use := a.secretBind(ctx)
+			// Each permission has to reach what the add makes, asked before the
+			// write starts over the same plan and scopes (#4138).
+			if err := gw.CheckPlanReach(ctx, []storage.PlannedSystem{spec.Planned()}, scopes); err != nil {
+				return mapSimReachErr(err)
+			}
 			// Each staffed component is attached to its product's driver, so the
 			// system is admitted with those attaches, as POST /endpoints admits
 			// one, after a dry run of the create so its scope answers first
 			// (#3433).
 			made, warnings, err := admittedSystems(ctx, adm, func(ctx context.Context) (*storage.SimSystem, error) {
-				made, err := gw.CreateSimSystem(ctx, actorID(ctx), spec, storage.SimSystemScopes{
-					SystemCreate: a.scopeFor(ctx, "system", "create"), LocationRead: a.scopeFor(ctx, "location", "read"),
-					ComponentCreate: a.scopeFor(ctx, "component", "create"), SystemRead: a.scopeFor(ctx, "system", "read"),
-					SystemUpdate: a.scopeFor(ctx, "system", "update"), EndpointCreate: a.scopeFor(ctx, "endpoint", "create"),
-					SecretRead: use.Read, SecretBind: use.Bind, CanAdmin: use.CanAdmin,
-					ComponentRead: a.scopeFor(ctx, "component", "read"), ComponentUpdate: a.scopeFor(ctx, "component", "update"),
-					SimulationUpdate: a.scopeFor(ctx, "simulation", "update"), OutpostRead: a.scopeFor(ctx, "outpost", "read"),
-				})
+				made, err := gw.CreateSimSystem(ctx, actorID(ctx), spec, scopes)
 				if err != nil {
 					return nil, mapSimSystemErr(err)
 				}

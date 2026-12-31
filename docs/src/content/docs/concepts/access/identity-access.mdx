@@ -630,6 +630,11 @@ What was there before the create keeps its own check:
 - **A component that exists already** can't be named in a slot of a create. Assign it afterwards, with
   `system:update` and `component:update`.
 
+**Adding a simulated system** runs the same check over the same list, with two differences. It also
+takes `system:update` and `component:update` over the rows it makes, and `outpost:read` from a grant
+over the whole install, since an outpost is not part of a location or a system. So a role held only at a
+location cannot add one by itself.
+
 You never need to be given the two reads on their own: a role that may create or update a resource may
 read it too. A parent or a location you cannot see still answers as one that does not exist.
 

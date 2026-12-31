@@ -19,6 +19,13 @@ import (
 // same kind of answer (forbidden, or not found for a read).
 func TestPlanReachAgreesWithTheWrite(t *testing.T) {
 	t.Parallel()
+	checkPlanReachAgrees(t, storage.NewPlanScopes, 5)
+}
+
+// checkPlanReachAgrees walks every landing under the scopes newScopes builds,
+// whose plan needs count permissions.
+func checkPlanReachAgrees(t *testing.T, newScopes func(func(string, string) scope.Set, bool) storage.PlanScopes, count int) {
+	t.Helper()
 	gw, _ := planFixture(t)
 	ctx := context.Background()
 	all := scope.Set{All: true}
@@ -109,9 +116,9 @@ func TestPlanReachAgreesWithTheWrite(t *testing.T) {
 		}
 		return "left to the write: " + err.Error()
 	}
-	rights := storage.PlanNeeds(true)
-	if len(rights) != 5 {
-		t.Fatalf("a create given slots needs %v, want create and read on both kinds and endpoint:create", rights)
+	rights := newScopes(func(string, string) scope.Set { return all }, true).Needs(true)
+	if len(rights) != count {
+		t.Fatalf("the create needs %v, want %d permissions", rights, count)
 	}
 	// location:read decides what a row may name: the check must leave a place
 	// the caller cannot see to the write, never answer for it.
@@ -123,7 +130,7 @@ func TestPlanReachAgreesWithTheWrite(t *testing.T) {
 				if held.Action == "create" && len(set.SelfIDs) > 0 {
 					continue // a self grant never resolves to a create scope
 				}
-				sc := storage.NewPlanScopes(func(resource, action string) scope.Set {
+				sc := newScopes(func(resource, action string) scope.Set {
 					if resource == held.Resource && action == held.Action {
 						return set
 					}
@@ -160,6 +167,14 @@ func TestPlanReachAgreesWithTheWrite(t *testing.T) {
 			t.Errorf("no case had the check refuse %s as %s", r, want)
 		}
 	}
+}
+
+// TestPlanReachAgreesWithTheSimulatedSystemWrite (#4138): the same for the
+// scopes a simulated system runs under, which also take both updates over the
+// system and the components it makes.
+func TestPlanReachAgreesWithTheSimulatedSystemWrite(t *testing.T) {
+	t.Parallel()
+	checkPlanReachAgrees(t, storage.NewSimPlanScopes, 7)
 }
 
 // TestPlanReachLeavesARepeatedNameToTheWrite (#3306): a row whose parent is an
