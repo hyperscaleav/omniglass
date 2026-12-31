@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, useContext } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, untrack, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { revalidate } from "@solidjs/router";
 
@@ -145,12 +145,14 @@ function PortsForm(p: {
   onSave: (body: { from_port?: string; to_port?: string }) => void;
   onClose: () => void;
 }): JSX.Element {
-  const [from, setFrom] = createSignal(p.connection.from.port ?? "");
-  const [to, setTo] = createSignal(p.connection.to.port ?? "");
+  // What the form opened with: a later read does not rewrite what is typed.
+  const opened = untrack(() => ({ from: p.connection.from.port ?? "", to: p.connection.to.port ?? "" }));
+  const [from, setFrom] = createSignal(opened.from);
+  const [to, setTo] = createSignal(opened.to);
   const save = () => {
     const body: { from_port?: string; to_port?: string } = {};
-    if (from().trim() !== (p.connection.from.port ?? "")) body.from_port = from().trim();
-    if (to().trim() !== (p.connection.to.port ?? "")) body.to_port = to().trim();
+    if (from().trim() !== opened.from) body.from_port = from().trim();
+    if (to().trim() !== opened.to) body.to_port = to().trim();
     if (Object.keys(body).length) p.onSave(body);
     else p.onClose();
   };
