@@ -27,7 +27,7 @@
 // The script's own `lab: [sso]` adds --sso (walkthroughlib.mjs).
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { load } from 'js-yaml';
 import { idProblem } from './walkthroughlib.mjs';
@@ -131,16 +131,16 @@ export function clockOffset(clock, now) {
   return `${h * 60 + m - (now.getUTCHours() * 60 + now.getUTCMinutes())}m`;
 }
 
-/** @param {Result[]} results @returns {string} */
-export function formatReport(results) {
+/** @param {Result[]} results @param {string} [folder] where the stills and logs are @returns {string} */
+export function formatReport(results, folder) {
   const failed = results.filter((r) => !r.ok);
   const passed = `${results.length - failed.length} of ${results.length} passed.`;
-  if (!failed.length) return passed;
-  const lines = [`${passed} ${failed.length} failed:`];
+  const lines = [failed.length ? `${passed} ${failed.length} failed:` : passed];
   for (const r of failed) {
     lines.push(`  FAIL ${r.id}: ${r.why}`);
     if (r.picture) lines.push(`       picture: ${r.picture}`);
   }
+  if (folder) lines.push(`Stills and logs: ${folder}`);
   return lines.join('\n');
 }
 
@@ -187,7 +187,7 @@ function main([mode, ...args]) {
         const [status, id, why, picture] = l.split(SEP);
         return { id, ok: status === 'ok', why, picture };
       });
-    console.log(formatReport(results));
+    console.log(formatReport(results, dirname(resolve(args[0]))));
   } else {
     console.error('usage: node e2e/walkthroughcheck.mjs plan <dir> [id...] | offset <HH:MM> | report <results>');
     process.exit(2);

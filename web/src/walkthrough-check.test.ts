@@ -98,6 +98,9 @@ describe("report", () => {
       ].join("\n"),
     );
     expect(formatReport([{ id: "good", ok: true }])).toBe("1 of 1 passed.");
+    // The folder is named at the end, passing or not: the docs send a reader there.
+    expect(formatReport([{ id: "good", ok: true }], "/x/check")).toBe("1 of 1 passed.\nStills and logs: /x/check");
+    expect(formatReport([{ id: "early", ok: false, why: "w" }], "/x/check")).toBe("0 of 1 passed. 1 failed:\n  FAIL early: w\nStills and logs: /x/check");
   });
 });
 
