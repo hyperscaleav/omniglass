@@ -90,6 +90,9 @@ Choose **Power cycle** (an outlet) or **PoE cycle** (a switch port), and confirm
 turns off, then on again. The command appears in the component's history and settles once both were
 seen.
 
+If other devices get their network through the component, such as through a switch, the confirm box
+says how many lose it while it restarts.
+
 You need `command:issue` on the component only, not on the PDU or switch. When a cycle would not be
 safe or would not work, the button is disabled and the card says why: for example, the outlet also
 feeds something else, or it is already off.

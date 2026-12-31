@@ -711,3 +711,65 @@ func TestAPowerCycleKeepsADeletedPDUsNameOverHTTP(t *testing.T) {
 		t.Errorf("the history lost the PDU's name: %s", raw)
 	}
 }
+
+// Cycling a component takes the network from whatever gets it through that
+// component (#3753). The power read counts them, each once, however far down,
+// and names none of them.
+func TestThePowerReadCountsWhatLosesItsNetworkOverHTTP(t *testing.T) {
+	t.Parallel()
+	p := newPowerFixture(t)
+	p.device("panel-a", "panel-b", "panel-c", "panel-d")
+	count := func(tok, component string) (int, string) {
+		t.Helper()
+		raw := p.c.do(tok, http.MethodGet, "/components/"+component+"/power", nil, http.StatusOK)
+		var w struct {
+			NetworkDependents *int `json:"network_dependents"`
+		}
+		mustJSON(t, raw, &w)
+		if w.NetworkDependents == nil {
+			return 0, string(raw)
+		}
+		if *w.NetworkDependents == 0 {
+			t.Errorf("%s gives a count of 0, want none: %s", component, raw)
+		}
+		return *w.NetworkDependents, string(raw)
+	}
+	link := func(from, port, to string) { p.connect(p.owner, "network-link", from, port, to) }
+	if n, raw := count(p.owner, "codec-1"); n != 0 {
+		t.Errorf("with nothing behind it = %d: %s", n, raw)
+	}
+	// Two behind codec-1, one more behind the first, and that one linked back.
+	link("codec-1", "1", "panel-a")
+	link("codec-1", "2", "panel-b")
+	link("panel-a", "1", "panel-c")
+	link("panel-b", "1", "panel-c")
+	// A link back up makes a loop. The connection writers refuse one, so it is
+	// written as a row, to hold the walk to ending.
+	p.exec(`with made as (
+			insert into connection_relationship (from_component_id, to_component_id, kind, medium, reached_through, by)
+			values ($1::uuid, $2::uuid, 'network-link', 'cat6', true, 'hand') returning id
+		), carried as (
+			insert into connection_relationship_protocol (connection_id, protocol, direction, provider) select id, 'network', 'both', 'from' from made
+		), claimed as (
+			insert into connection_claim (connection_id, source) select id, 'hand' from made
+		)
+		insert into connection_edge (connection_id, protocol, provider_component_id, dependent_component_id, reached_through)
+		select id, 'network', $1::uuid, $2::uuid, true from made`, p.ids["panel-c"], p.ids["codec-1"])
+	if n, raw := count(p.owner, "codec-1"); n != 3 {
+		t.Errorf("behind codec-1 = %d, want 3: %s", n, raw)
+	}
+	n, raw := count(p.user("codec-only", p.on("component-commander", "codec-1")), "codec-1")
+	if n != 3 {
+		t.Errorf("for a reader who cannot open them = %d, want 3: %s", n, raw)
+	}
+	for _, secret := range []string{"panel-", p.ids["panel-a"], p.ids["panel-c"]} {
+		if strings.Contains(raw, secret) {
+			t.Errorf("the count names what it counted, %q: %s", secret, raw)
+		}
+	}
+	// A component fed over PoE counts the same way.
+	link("camera-1", "1", "panel-d")
+	if n, raw := count(p.owner, "camera-1"); n != 1 {
+		t.Errorf("behind camera-1 = %d, want 1: %s", n, raw)
+	}
+}

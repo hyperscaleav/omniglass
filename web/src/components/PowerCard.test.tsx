@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen } from "../testing/render";
 import PowerCard from "./PowerCard";
+import * as confirm from "../lib/confirm";
 import { answerConfirms, resetAnswers } from "../lib/confirm.testkit";
 import { serve } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
@@ -55,6 +56,17 @@ describe("PowerCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Power cycle" }));
     await server.settle();
     expect(server.callsTo("POST", "/components/codec-1/commands:issue").map((c) => c.body)).toEqual([{ command_type: "power-cycle" }]);
+  });
+
+  it.each([
+    [7, "7 devices lose their network while it restarts."],
+    [1, "1 device loses its network while it restarts."],
+    [undefined, ""],
+  ])("warns in the question when %s get their network through it", async (network_dependents, warning) => {
+    const asked = vi.spyOn(confirm, "confirmAction").mockResolvedValue(false);
+    await draw({ network_dependents });
+    fireEvent.click(screen.getByRole("button", { name: "Power cycle" }));
+    expect(asked.mock.calls[0][0].body).toBe(`Outlet 4 on rack-pdu turns off, then on again.${warning && ` ${warning}`}`);
   });
 
   it("does nothing when the question is declined", async () => {

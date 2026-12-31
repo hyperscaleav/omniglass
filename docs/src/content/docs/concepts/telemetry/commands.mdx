@@ -240,6 +240,12 @@ sends the operator's command, and the card says to rename it.
 
 A refusal names the PDU or switch. Of what else it feeds, it says only that there is something.
 
+**Others may lose their network.** A switch, or anything else that passes the network on, takes
+those behind it offline while it restarts. The cycle is allowed, and the confirm box says how many:
+"7 devices lose their network while it restarts." They are counted over network connections, however
+far down, each once. It is a number only, and includes components you may not open, since they lose
+their network too.
+
 **What was checked is what is sent.** The connections are locked while the command is issued, and
 checked again when an outpost takes it. If the cord has moved or been removed, nothing is sent. A
 command never handed out fails with `not sent:` and the reason. One handed out before ends sent, not
@@ -251,7 +257,9 @@ the request never settles it. While it runs, the component's
 endpoints are held, out-of-band ones included, since it loses power too.
 
 `GET /components/{name}/power` says what feeds a component, the outlet's or port's state, the
-outlet's measured current, the command that cycles it and why it is refused now. A reader who may
+outlet's measured current, the command that cycles it and why it is refused now. Its
+`network_dependents` is the count of components that get their network through this one, absent when
+there are none. A reader who may
 not open the PDU gets its name and label only: no outlet or port, state or current, here or on the
 command, and not the reading that settled it. A refusal still says why, without the outlet's number.
 

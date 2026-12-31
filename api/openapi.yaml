@@ -14172,6 +14172,10 @@ components:
         component:
           description: The component's name
           type: string
+        network_dependents:
+          description: How many components get their network through this one, however far down, so lose it while it restarts; counts ones you may not read and names none; absent when there are none, and unless exactly one thing feeds it
+          format: int64
+          type: integer
         refusal:
           description: Why it cannot be power cycled now, in words; absent when it can
           type: string

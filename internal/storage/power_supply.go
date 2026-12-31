@@ -457,6 +457,27 @@ type ComponentPower struct {
 	CommandType string
 	// Refusal is why it cannot be cycled now, empty when it can.
 	Refusal string
+	// NetworkDependents counts what gets its network through the component.
+	NetworkDependents int
+}
+
+// networkDependents counts the components that get their network through one,
+// however far down, each once and never itself. All of them, whoever is asking:
+// they lose it too, and the count names none.
+func networkDependents(ctx context.Context, q querier, componentID string) (int, error) {
+	var n int
+	if err := q.QueryRow(ctx, `with recursive down (id) as (
+			select $1::uuid
+			union
+			-- The offset keeps it a lookup per component by the provider index,
+			-- where the planner would read every connection in the fleet.
+			select d.id from down cross join lateral (
+				select e.dependent_component_id as id from connection_edge e
+				where e.provider_component_id = down.id and e.protocol = $2 and e.connection_id is not null offset 0) d)
+		select count(*) - 1 from down`, componentID, connection.ProtocolNetwork).Scan(&n); err != nil {
+		return 0, fmt.Errorf("storage: what gets its network through %s: %w", componentID, err)
+	}
+	return n, nil
 }
 
 // ComponentPower reads what feeds a component. ref is resolved in the reader's
@@ -483,6 +504,9 @@ func (p *PG) ComponentPower(ctx context.Context, ref string, read scope.Set) (*C
 	out := &ComponentPower{Component: comp.Name, Supplies: supplies, Refusal: refusal}
 	if len(supplies) == 1 {
 		out.CommandType = supplies[0].CommandType
+		if out.NetworkDependents, err = networkDependents(ctx, tx, id); err != nil {
+			return nil, err
+		}
 	}
 	// The card sends the bare name, which is the operator's own type on an
 	// install that had one.

@@ -32,6 +32,10 @@ const capital = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
 // left as that name is spelled.
 const sentence = (why: string) => (/^(outlet|port|the|this|no|its) /.test(why) ? capital(why) : why);
 
+// What else the restart takes down, asked with the cycle; nothing for none.
+const losesNetwork = (n = 0) =>
+  n === 0 ? "" : ` ${n} ${n === 1 ? "device loses its" : "devices lose their"} network while it restarts.`;
+
 // The reads and the send address the component by id, as the page's others do;
 // the name is what the question shows.
 export default function PowerCard(props: { id: string; name: string }) {
@@ -49,7 +53,7 @@ export default function PowerCard(props: { id: string; name: string }) {
     const id = props.id;
     const ok = await confirmAction({
       title: `${CYCLE_LABEL[type]} ${props.name}?`,
-      body: `${capital(at(s))} on ${entityLabel({ name: s.feeder, label: s.feeder_label })} turns off, then on again.`,
+      body: `${capital(at(s))} on ${entityLabel({ name: s.feeder, label: s.feeder_label })} turns off, then on again.${losesNetwork(powerQ.data?.network_dependents)}`,
       confirmLabel: CYCLE_LABEL[type],
     });
     if (!ok) return;

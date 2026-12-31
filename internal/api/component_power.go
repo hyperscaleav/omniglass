@@ -35,6 +35,8 @@ type powerOutput struct {
 		Supplies    []powerSupplyBody `json:"supplies" doc:"What its power connections say feeds it; empty when none does"`
 		CommandType string            `json:"command_type,omitempty" required:"false" doc:"The command that power cycles it; absent unless exactly one thing feeds it"`
 		Refusal     string            `json:"refusal,omitempty" required:"false" doc:"Why it cannot be power cycled now, in words; absent when it can"`
+		// A count only: it includes components the caller may not read.
+		NetworkDependents int `json:"network_dependents,omitempty" required:"false" doc:"How many components get their network through this one, however far down, so lose it while it restarts; counts ones you may not read and names none; absent when there are none, and unless exactly one thing feeds it"`
 	}
 }
 
@@ -55,6 +57,7 @@ func registerComponentPowerRoutes(api huma.API, a *authenticator, gw storage.Gat
 		out.Body.Component = power.Component
 		out.Body.CommandType = power.CommandType
 		out.Body.Refusal = power.Refusal
+		out.Body.NetworkDependents = power.NetworkDependents
 		out.Body.Supplies = make([]powerSupplyBody, 0, len(power.Supplies))
 		for _, s := range power.Supplies {
 			out.Body.Supplies = append(out.Body.Supplies, powerSupplyBody{CommandType: s.CommandType, Feeder: s.Feeder, FeederLabel: s.FeederLabel,
