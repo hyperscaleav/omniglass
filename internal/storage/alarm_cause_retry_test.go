@@ -127,7 +127,9 @@ func TestAlarmsAreGroupedAfterACheckForACauseFailed(t *testing.T) {
 			if sent := r.sent(t); sent[sw.ID] == 0 {
 				t.Fatalf("sent %v, want the switch's alarm told", sent)
 			}
-			r.sweep(t)
+			// Just inside the pause, by the mark's own time.
+			next, _ := nextTry(t, r.ctx, r.conn, sw)
+			r.sweepAt(t, next.Add(-time.Millisecond))
 			if got := r.root(t, display); got != "" {
 				t.Errorf("before the pause ran out the display is under %q, want it alone", got)
 			}
