@@ -923,7 +923,7 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 	// anything is written (#3809).
 	var wires []wire
 	if wired && !alreadyHere && !service {
-		if wires, err = readWires(ctx, tx, sys.ID, &filling{slot: slotName, position: position, component: component.ID}); err != nil {
+		if wires, err = readWires(ctx, tx, sys.ID, &filling{slot: slotName, position: position, component: component.ID}, true); err != nil {
 			return nil, err
 		}
 		if err := holdToWires(ctx, tx, wires, nil, opts.Connections); err != nil {

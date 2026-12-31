@@ -104,10 +104,17 @@ type filling struct {
 // readWires is each declared connection of the system whose two positions are
 // filled, with the connection the system holds for it. With in, only those the
 // position in touches, with in's component in it.
-func readWires(ctx context.Context, q querier, systemID string, in *filling) ([]wire, error) {
-	lines, err := q.Query(ctx, standardConnectionSQL+`
+//
+// A write (lock) holds each line it read until it commits, so a line being
+// withdrawn or edited waits for it, or it waits and reads what is left.
+func readWires(ctx context.Context, q querier, systemID string, in *filling, lock bool) ([]wire, error) {
+	query := standardConnectionSQL + `
 		join system s on s.standard_id = l.standard_id
-		where s.id = $1::uuid order by l.created_at, l.id`, systemID)
+		where s.id = $1::uuid order by l.created_at, l.id`
+	if lock {
+		query += ` for share of l`
+	}
+	lines, err := q.Query(ctx, query, systemID)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read declared connections: %w", err)
 	}
@@ -551,7 +558,7 @@ func (p *PG) ApplySystemConnections(ctx context.Context, actorID, systemName str
 		if err := lockWiring(ctx, tx, sys.ID); err != nil {
 			return nil, err
 		}
-		wires, err := readWires(ctx, tx, sys.ID, nil)
+		wires, err := readWires(ctx, tx, sys.ID, nil, true)
 		if err != nil {
 			return nil, err
 		}
@@ -598,7 +605,7 @@ type removal struct {
 }
 
 func systemConnections(ctx context.Context, q querier, systemID string, compRead scope.Set) ([]SystemConnection, error) {
-	wires, err := readWires(ctx, q, systemID, nil)
+	wires, err := readWires(ctx, q, systemID, nil, false)
 	if err != nil {
 		return nil, err
 	}

@@ -250,7 +250,9 @@ func (p *PG) createPlannedSystemTx(ctx context.Context, tx pgx.Tx, actorID strin
 				opts.RouteInstance = &pc.RouteInstance
 			}
 			// The component was made just above, so putting it in the system
-			// moves nothing.
+			// moves nothing. The connections the fill makes are dropped here:
+			// both their ends are components this transaction creates, which
+			// hold no port reading for a rule to be checked again on.
 			if _, err := p.assignSlotTx(withNoRightsToGain(ctx), tx, actorID, sys.ID, pc.Slot, c.ID, opts, sc.SystemRead, sc.ownRow(sys.ID, sc.SystemUpdate), sc.ComponentRead, sc.ownRow(c.ID, sc.ComponentUpdate), deferred); err != nil {
 				return PlannedSystemResult{}, &PlanError{Stage: "slot", Slot: pc.Slot, Err: err}
 			}
