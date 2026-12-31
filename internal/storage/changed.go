@@ -93,18 +93,22 @@ func rerunComponentCalcs(p *PG, ctx context.Context, tx pgx.Tx, c dataChange) er
 }
 
 func rerunEventRules(p *PG, ctx context.Context, tx pgx.Tx, c dataChange) error {
-	return p.wakeComponents(ctx, tx, c.components, nil, "true")
+	return p.wakeComponents(ctx, tx, c.components, nil, nil)
 }
 
-// rulePortsSQL is whether event rule r, or an override of it, has to look at
-// this series again when the ports in $2 change. A rule that reads the ports only
-// as `instance in component.connection_ports` asks about the series' own port, so
-// only those ports' series run it. One that reads the list any other way (its
-// length, another port's name) runs on every series of the component.
-const rulePortsSQL = `exists (select 1 from (select concat(r.fire_criteria::text, r.clear_criteria::text,
+// portRulesSQL is the keys, by lane, that an enabled rule or an override of it
+// reads ports on. A rule that reads them only as
+// `instance in component.connection_ports` asks about the series' own port, so
+// only the changed ports' series run it. every is set for a key some rule reads
+// any other way (the list's length, another port's name): it runs on every
+// series of the component. It is read once for a statement, so a rule's
+// bindings are not gathered again for each series.
+const portRulesSQL = `select r.sample_key, r.sample_lane,
+		bool_or(replace(c.said, 'instance in component.connection_ports', '') like '%connection_ports%') as every
+	from component_event_rule r cross join lateral (select concat(r.fire_criteria::text, r.clear_criteria::text,
 		(select string_agg(concat(b.fire_criteria::text, b.clear_criteria::text), '') from component_event_rule_binding b where b.rule_id = r.id)) as said) c
-	where c.said like '%connection_ports%'
-		and ({instance} = any($2::text[]) or replace(c.said, 'instance in component.connection_ports', '') like '%connection_ports%'))`
+	where r.enabled and c.said like '%connection_ports%'
+	group by r.sample_key, r.sample_lane`
 
 // portLanesSQL is the lanes some enabled rule, or an override of it, reads
 // ports on.
@@ -114,7 +118,7 @@ const portLanesSQL = `select distinct r.sample_lane from component_event_rule r
 	order by 1`
 
 func rerunPortRules(p *PG, ctx context.Context, tx pgx.Tx, c dataChange) error {
-	return p.wakeComponents(ctx, tx, c.components, c.lost, rulePortsSQL, c.ports)
+	return p.wakeComponents(ctx, tx, c.components, append([]string{}, c.ports...), c.lost)
 }
 
 // portsGoWith runs the port rules of what was connected to a component about

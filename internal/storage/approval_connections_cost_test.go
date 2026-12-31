@@ -104,7 +104,7 @@ func TestQueryCostOfApprovingASwitchesConnections(t *testing.T) {
 			"begin":                                          own,
 			"commit":                                         own,
 			"select distinct r.sample_lane":                  ports,
-			"with recursive want as":                         ports,
+			"with ruled as materialized":                     ports,
 		},
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()

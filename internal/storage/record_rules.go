@@ -108,15 +108,24 @@ func (p *PG) wakeOwners(ctx context.Context, tx pgx.Tx, comps, systems []string)
 
 // wakeComponents marks due, and wakes, every series of the components that an
 // event rule matching only (SQL over the rule r) reads, at its newest value.
-func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps, lost []string, only string, args ...any) error {
+func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps, ports, lost []string) error {
 	if len(comps) == 0 {
 		return nil
 	}
 	var err error
+	// A port change (ports is not nil) reads only for the rules that read ports.
+	portChange := ports != nil
+	args := []any{comps}
+	if portChange {
+		args = append(args, ports)
+	}
 	// read is whether a rule of the lane reads the series at alias.
 	read := func(alias, lane string) string {
-		return `exists (select 1 from component_event_rule r where r.enabled and ` + strings.ReplaceAll(only, "{instance}", alias+".instance") +
-			` and r.sample_key = t.name and r.sample_lane = '` + lane + `')`
+		if portChange {
+			return `exists (select 1 from ruled d where d.sample_key = t.name and d.sample_lane = '` + lane + `'
+				and (` + alias + `.instance = any($2::text[]) or d.every))`
+		}
+		return `exists (select 1 from component_event_rule r where r.enabled and r.sample_key = t.name and r.sample_lane = '` + lane + `')`
 	}
 	// The property series a record's values are on are the ones stamped
 	// observed. A port's rules also read a calculated property, which no batch
@@ -129,7 +138,7 @@ func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps, lost []string
 				and ` + rowStandsSQL("p", rules.OwnerComponent) + `
 			order by p.ts desc, p.id desc limit 1) n
 		where o.owner_id = any($1::uuid[]) and o.provenance in ('observed', 'calculated') and ` + read("o", "property")
-	if len(args) > 0 {
+	if portChange {
 		// Inside a write's transaction the cost must not grow with what a series
 		// has ever said, so each step is one index probe: the instances of the
 		// property, each instance's observers (observerWalkSQL), and each
@@ -138,7 +147,7 @@ func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps, lost []string
 		const its = `x.component_id = s.component_id and x.property_type_id = s.type_id and x.instance = s.instance`
 		properties = `(with recursive want as (select c.id as component_id, t.id as type_id, t.name
 				from unnest($1::uuid[]) c(id) cross join property_type_in_effect() t
-				where exists (select 1 from component_event_rule r where r.enabled and r.sample_key = t.name and r.sample_lane = 'property')),
+				where exists (select 1 from ruled d where d.sample_key = t.name and d.sample_lane = 'property')),
 			walk as (
 				select w.component_id, w.type_id, w.name, f.instance from want w cross join lateral (
 					select p.instance from property p where ` + of + ` order by p.instance limit 1) f
@@ -166,7 +175,7 @@ func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps, lost []string
 	// A port change reads only the lanes a port rule is on: planning a read of
 	// the metric lane locks every one of its partitions for the rest of the write.
 	lanes := []string{string(rules.LaneMetric), string(rules.LaneProperty)}
-	if len(args) > 0 {
+	if portChange {
 		if lanes, err = collectStrings(ctx, tx, portLanesSQL); err != nil {
 			return fmt.Errorf("storage: read which rules read ports: %w", err)
 		}
@@ -190,9 +199,14 @@ func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps, lost []string
 	if len(reads) == 0 {
 		return nil
 	}
-	rows, err := tx.Query(ctx, strings.Join(reads, `
+	query := strings.Join(reads, `
 		union all
-		`), append([]any{comps}, args...)...)
+		`)
+	if portChange {
+		query = `with ruled as materialized (` + portRulesSQL + `)
+		select * from (` + query + `) q`
+	}
+	rows, err := tx.Query(ctx, query, args...)
 	if err != nil {
 		return fmt.Errorf("storage: read what components say now: %w", err)
 	}
