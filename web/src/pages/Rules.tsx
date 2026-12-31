@@ -867,7 +867,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
             placeholder="Where it is bound, or pick a product or component…"
             run={async (at) => {
               const answer = fromEventPreview(await previewEventRule({ name: r().name, ...pointBody(at) }), {
-              reads: r().sample_key, fireSustain: r().fire_sustain, clearSustain: r().clear_sustain,
+              reads: r().sample_key, fireSustain: r().fire_sustain, clearSustain: r().clear_sustain, all: counted(),
             });
               // It is the server's rule that was asked, so the page must be
               // showing that one (#4459).
@@ -908,6 +908,9 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   const metrics = useRead(metricTypesQuery);
   const components = useRead(componentsQuery);
   const eventTypes = useRead(eventTypesQuery);
+  // What a preview reaches is only what the reader may read (#4137).
+  const me = useMe();
+  const counted = () => canFleet(me.data, "component", "read") && canFleet(me.data, "system", "read");
   const products = useRead(productsQuery);
   // Where a rule started from a component ("Alarm on this") applies once
   // saved (#3257): on that component, on every component of its product, or
@@ -1433,7 +1436,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
           const now = id ? (await listEventRules()).find((r) => r.id === id) : undefined;
           if (id && !now) throw { detail: "This rule was deleted." };
           const answer = fromEventPreview(await previewEventRule(previewBody(d, dataType(), now, form.base)), {
-            reads: readsLabel(), fireSustain: d.fireSustain, clearSustain: d.clearSustain,
+            reads: readsLabel(), fireSustain: d.fireSustain, clearSustain: d.clearSustain, all: counted(),
             where: (id) => { const c = componentById().get(id); return c ? placeOf(c) : ""; },
           });
           // The answer is about the rule as it was just read; the page must be
