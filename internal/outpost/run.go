@@ -757,7 +757,7 @@ func connectBus(creds Credentials, name string) (*nats.Conn, error) {
 						slog.Error("this outpost's certificate has ended: it asks for another with its enrollment token, or, started without one, has to be enrolled again", "outpost", name, "error", err)
 					}
 				} else if said.CompareAndSwap(false, true) {
-					slog.Error("the server refused this outpost's certificate: "+replacedAdvice, "outpost", name, "error", err)
+					slog.Error("the server refused this outpost's certificate, and the outpost keeps trying: "+replacedAdvice, "outpost", name, "error", err)
 				}
 			}
 		}),
