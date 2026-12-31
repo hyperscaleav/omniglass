@@ -689,7 +689,8 @@ new rule starts off, so you can see what it would do before it does it. The time
 seven days.
 
 To write, change or delete a rule, or to switch one on or off, you need `rule:create`, `rule:update` or
-`rule:delete` on a grant over the whole install. Of the roles that ship, only Administrator and Owner have these.
+`rule:delete` on a grant over the whole install. The
+[roles page](/admin-guide/access/roles/#roles) shows which roles have these.
 
 A cause can also be on the other side of the connection: a component that depends on the one with the alarm.
 Such a rule says `"side":"downstream"`, and it needs `"caused":true` in the related event and
