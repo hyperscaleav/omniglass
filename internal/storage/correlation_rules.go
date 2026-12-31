@@ -625,7 +625,7 @@ func (p *PG) sawPastRules(ctx context.Context, now time.Time) error {
 func brokenWhens(ctx context.Context, q querier) (map[string]bool, error) {
 	rows, err := q.Query(ctx, `select name, "when" from correlation_rule where enabled and "when" <> ''
 		union
-		select rule_name || ' (as it was before a change, for alarms that are still open)', "when" from past_correlation_rule where not included and "when" <> ''`)
+		select rule_name || ' (as it was before a change)', "when" from past_correlation_rule where not included and "when" <> ''`)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the correlation rules with a when: %w", err)
 	}
@@ -654,9 +654,13 @@ func brokenWhens(ctx context.Context, q querier) (map[string]bool, error) {
 
 // keepsWhens runs remove, which takes key out of the catalog, and refuses it when a
 // correlation rule reads key: the rule would go on showing as on and link nothing, and
-// an open alarm would lose the rule it opened under. remove takes the version of the
-// rules (correlation_catalog_changed), so no rule is written between it and the check.
+// an open alarm would lose the rule it opened under. It holds the version of the rules,
+// as every write to them does, so none is written beside it.
 func keepsWhens(ctx context.Context, tx pgx.Tx, key string, remove func() error) error {
+	// A statement of its own: what is read next must see the write it waited for.
+	if _, err := tx.Exec(ctx, `select 1 from correlation_rule_version for update`); err != nil {
+		return fmt.Errorf("storage: hold the correlation rules: %w", err)
+	}
 	before, err := brokenWhens(ctx, tx)
 	if err != nil {
 		return err
@@ -689,7 +693,7 @@ type KeyReadByWhenError struct {
 }
 
 func (e *KeyReadByWhenError) Error() string {
-	return fmt.Sprintf("%s is read by the when of a correlation rule: %s. Switch the rule off or change it first, and include the open alarms or wait for them to clear", e.Key, strings.Join(e.Rules, ", "))
+	return fmt.Sprintf("%s is read by the when of a correlation rule: %s. Switch the rule off or change it first. Then wait until the alarms from before that have cleared and some twenty minutes have passed", e.Key, strings.Join(e.Rules, ", "))
 }
 
 // pastRulesEvery is how often a server looks for earlier forms that may go. It is the

@@ -74,6 +74,42 @@ func TestAKeyACorrelationRuleReadsCannotBeDeleted(t *testing.T) {
 	}
 }
 
+// The first rule ever to read a value is written while the value is being deleted. The
+// delete waits for it, and is refused.
+func TestADeleteOfAKeyWaitsForARuleBeingWritten(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	r.exec(t, `insert into property_type (name, label, data_type) values ('own-key', 'Own key', 'string')`)
+	r.own(t, powerRule(""))
+	r.exec(t, `delete from past_correlation_rule`)
+	write, err := r.second(t).Begin(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = write.Rollback(r.ctx) }()
+	// As a write to a rule does: the version first, then the rule.
+	for _, sql := range []string{`update correlation_rule_version set version = version + 1`,
+		`update correlation_rule set "when" = '!event.has["own-key"]' where name = 'camera-lost-power'`} {
+		if _, err := write.Exec(r.ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deleted := make(chan error, 1)
+	go func() { deleted <- r.gw.DeletePropertyType(r.ctx, "", "own-key") }()
+	select {
+	case err := <-deleted:
+		t.Fatalf("the delete did not wait for the rule being written: %v", err)
+	case <-time.After(time.Second):
+	}
+	if err := write.Commit(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	var held *storage.KeyReadByWhenError
+	if err := <-deleted; !errors.As(err, &held) {
+		t.Errorf("the delete says %v, want it refused", err)
+	}
+}
+
 // An earlier form of a rule stays while a transaction from before the change is open,
 // however long: an alarm may be opening under it there.
 func TestAnEarlierFormWaitsForTheTransactionsOfItsTime(t *testing.T) {

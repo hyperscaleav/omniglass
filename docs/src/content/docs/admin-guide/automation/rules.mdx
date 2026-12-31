@@ -742,8 +742,9 @@ omniglass correlation-rule update battery-ran-out --enabled
 ```
 
 Switching a rule on checks it once more. If a value it reads is no longer in the catalog, you are told which one
-and the rule stays off. A property or a metric cannot be deleted while a rule that is on reads it, or while an
-open alarm still goes by a rule that did.
+and the rule stays off. A property or a metric cannot be deleted while a rule that is on reads it. After you
+switch that rule off or change it, wait until the alarms from before have cleared and some twenty minutes have
+passed.
 
 To include the open alarms, send the `preview` value from the preview's answer. What the preview
 listed is then what happens. If the alarms have changed since, nothing is changed and you preview again:
