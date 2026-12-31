@@ -592,6 +592,23 @@ describe("Calc rules page", () => {
   });
 });
 
+// #4490: the calc rule form's keys.
+describe("the calc rule form when the metrics fail", () => {
+  afterEach(() => {
+    extra = {};
+  });
+  it.each([
+    ["Could not load", () => reply({ status: 502, title: "Bad Gateway", detail: "the database is down" }, 502)],
+    ["You may not see", () => reply({ status: 403, title: "Forbidden", detail: "forbidden" }, 403)],
+  ] as const)("%s", async (start, lost) => {
+    extra = { "/metric-types": lost };
+    await mount();
+    fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
+    await waitFor(() => expect(screen.queryAllByRole("alert", { hidden: true }).some((a) => a.textContent?.startsWith(`${start} metrics`))).toBe(true));
+  });
+});
+
 describe("the calc rule blade's preview (#4459)", () => {
   it("holds the blade's Preview until the bindings have answered", async () => {
     routes();
@@ -765,18 +782,4 @@ describe("a calc rule closed while its save is out", () => {
       await waitFor(() => expect(toastTitles()).toEqual([said]));
     });
   }
-});
-
-// #4490: the calc rule form's keys.
-describe("the calc rule form when the metrics fail", () => {
-  it.each([
-    ["Could not load", () => reply({ status: 502, title: "Bad Gateway", detail: "the database is down" }, 502)],
-    ["You may not see", () => reply({ status: 403, title: "Forbidden", detail: "forbidden" }, 403)],
-  ] as const)("%s", async (start, lost) => {
-    extra = { "/metric-types": lost };
-    await mount();
-    fireEvent.click(screen.getByText("New rule"));
-    await current.settle();
-    await waitFor(() => expect(screen.queryAllByRole("alert", { hidden: true }).some((a) => a.textContent?.startsWith(`${start} metrics`))).toBe(true));
-  });
 });
