@@ -288,8 +288,8 @@ func TestASystemBindingCriteriaOverrideTakesTheMembersRead(t *testing.T) {
 	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "blind-rule", FireCriteria: &fire, FireEventType: &fired}, all); err != nil {
 		t.Fatal(err)
 	}
-	// Update over the room alone: its member is outside the caller's read.
-	deployer := userWithGrants(t, f.ctx, f.dsn, "blind-deployer", []grant{{role: "deploy", scopeKind: "system", scopeID: sys.ID}})
+	// Update over the system alone ("just this"): its member is outside the caller's read.
+	deployer := userWithGrants(t, f.ctx, f.dsn, "blind-deployer", []grant{{role: "deploy", scopeKind: "system", scopeID: sys.ID, scopeOp: scope.OpSelf}})
 	const bindings = "/system-event-rules/local/blind-rule/bindings"
 	f.c.do(deployer, http.MethodPost, bindings, map[string]any{"system": "blind-room", "fire_criteria": map[string]any{"expr": `slot.projection["signal-state"] == "absent"`}},
 		http.StatusForbidden)

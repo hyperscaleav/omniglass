@@ -67,6 +67,14 @@ you upgrade, look over the file that `OMNIGLASS_SETTINGS_FILE` names. If the new
 start, its log lists every problem with the setting's name: fix or remove each line
 ([settings](/admin-guide/values/settings/)).
 
+**A role on a location or a system now reaches more.** A role on a location does what it says to
+everything there: the systems, the components and all they own, secrets included. A role on one system now
+reaches the components in it. Before you upgrade, look over who holds a role on a location or a system, and
+take back or narrow any that should not reach that far. Two things reach less than before. Deleting or moving a
+component that is in more than one system needs that right on every one of them. And a system or a component
+inside another, with a location of its own, goes by that location alone
+([what a grant reaches](/concepts/access/identity-access/#scopes-and-scope-operators)).
+
 Upgrade the server first, then every outpost, in the same window. An outpost on a version that does not
 work with the server's (a different major or minor version) is paused, and shows **upgrade required**, until you upgrade it: it keeps
 collecting and holds its data, and the server accepts none of it

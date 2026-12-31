@@ -366,7 +366,7 @@ func (s *Server) subscribe() error {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), callbackDeadline)
 		defer cancel()
-		s.answerCommands(ctx, outpost, msg.Header.Get(collection.ReleaseHeader), msg.Respond)
+		s.answerCommands(ctx, outpost, msg.Header.Get(collection.ReleaseHeader), msg.Data, msg.Respond)
 	})
 	if err != nil {
 		return fmt.Errorf("bus: subscribe command queue: %w", err)
@@ -1245,7 +1245,7 @@ func (s *Server) calcPass(ctx context.Context) {
 // fails to reach the outpost is logged at WARN with the outpost and the error
 // (#1630): the outpost re-pulls next tick, but a pull that keeps failing is a
 // fleet whose commands time out, and the operator needs to see why.
-func (s *Server) answerCommands(ctx context.Context, outpost, release string, respond func([]byte) error) {
+func (s *Server) answerCommands(ctx context.Context, outpost, release string, asked []byte, respond func([]byte) error) {
 	if reason := collection.ReleaseRefusal(s.release, release); reason != "" {
 		// Refused before the queue is read: the read marks commands dispatched.
 		s.warnRelease(outpost, reason)
@@ -1265,13 +1265,26 @@ func (s *Server) answerCommands(ctx context.Context, outpost, release string, re
 		return
 	}
 	reply := collection.CommandPullReply{}
+	var pull collection.CommandPull
+	if len(asked) > 0 && json.Unmarshal(asked, &pull) == nil && pull.Started {
+		ran, err := s.store.OpenCommandRuns(ctx, outpost)
+		if err != nil {
+			// The commands still go out: they are marked dispatched. The
+			// outpost asks again on its next pull.
+			reply.RanUnread = true
+			slog.Warn("command pull could not read what the outpost ran before it started", "facility", "command", "outpost", outpost, "error", err.Error())
+		}
+		for _, r := range ran {
+			reply.Ran = append(reply.Ran, collection.CommandRun{ID: r.ID, SettleMs: r.SettleMs})
+		}
+	}
 	for _, d := range pending {
 		reply.Commands = append(reply.Commands, collection.CommandDelivery{
 			ID: d.ID, CommandType: d.CommandType, Transport: d.Transport, Target: d.Target, Line: d.Line,
 			EndpointID: d.EndpointID, Reply: d.Reply, SessionOnly: d.SessionOnly, Retries: d.Retries, Request: d.Request,
 			Redelivery: d.Redelivery,
 			Disruptive: d.Disruptive, QuietSeconds: d.QuietSeconds, HoldSeconds: d.HoldSeconds, HoldReason: d.HoldReason, HoldEndpoints: d.HoldEndpoints,
-			Watch: settleWatches(d.Watch),
+			Watch: settleWatches(d.Watch), SettleMs: d.SettleMs,
 		})
 	}
 	b, err := json.Marshal(reply)
@@ -1309,12 +1322,16 @@ func (s *Server) recordCommandStatus(ctx context.Context, outpost string, data [
 	if st.Unanswered != nil {
 		unanswered = *st.Unanswered
 	}
-	var err error
-	if unanswered {
-		err = s.store.RecordUnansweredExecution(ctx, outpost, st.ID, st.Error, st.Reply)
-	} else {
-		err = s.store.RecordCommandExecution(ctx, outpost, st.ID, st.Error, st.Reply)
+	store := func(execErr, reply string, unanswered bool) error {
+		switch {
+		case st.ListsRuns:
+			return s.store.RecordListedExecution(ctx, outpost, st.ID, execErr, reply, unanswered)
+		case unanswered:
+			return s.store.RecordUnansweredExecution(ctx, outpost, st.ID, execErr, reply)
+		}
+		return s.store.RecordCommandExecution(ctx, outpost, st.ID, execErr, reply)
 	}
+	err := store(st.Error, st.Reply, unanswered)
 	s.request(requestCommandReport, err)
 	if err != nil {
 		slog.Warn("command execution report rejected", "facility", "command", "outpost", outpost, "command", st.ID, "error", err.Error())
@@ -1330,15 +1347,7 @@ func (s *Server) recordCommandStatus(ctx context.Context, outpost string, data [
 			// A run the outpost reported clean, or unanswered, did not
 			// fail because its report could not be stored: what is
 			// observed still decides it (#4253).
-			record := func(ctx context.Context, name string, id int64, execErr string) error {
-				return s.store.RecordUnansweredExecution(ctx, name, id, execErr, "")
-			}
-			if st.Error != "" && !unanswered {
-				record = func(ctx context.Context, name string, id int64, execErr string) error {
-					return s.store.RecordCommandExecution(ctx, name, id, execErr, "")
-				}
-			}
-			if rerr := record(ctx, outpost, st.ID, failure); rerr != nil && !errors.Is(rerr, storage.ErrCommandNotDispatchedHere) {
+			if rerr := store(failure, "", st.Error == "" || unanswered); rerr != nil && !errors.Is(rerr, storage.ErrCommandNotDispatchedHere) {
 				slog.Warn("command execution failure could not be recorded", "facility", "command", "outpost", outpost, "command", st.ID, "error", rerr.Error())
 				return collection.AckRefused
 			}

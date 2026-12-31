@@ -193,6 +193,13 @@ func (f fakeStore) ListEventTypes(context.Context) ([]storage.EventType, error) 
 	return nil, nil
 }
 func (f fakeStore) CatalogFingerprint(context.Context) (string, error) { return "", nil }
+func (f fakeStore) RecordListedExecution(context.Context, string, int64, string, string, bool) error {
+	return nil
+}
+func (f fakeStore) OpenCommandRuns(context.Context, string) ([]storage.CommandRun, error) {
+	return nil, nil
+}
+
 func (f fakeStore) CommandTargetedProperties(context.Context) (map[string]bool, error) {
 	return nil, nil
 }

@@ -42,3 +42,20 @@ func watchesHelper() {
 	helper()
 	w.gained()
 }
+
+func (watch) joining() {}
+
+func (watch) refuseGains() {}
+
+func makes(w watch) {
+	w.joining()
+	exec(`insert into membership_relationship (downstream_system_id) values ($1)`)
+}
+
+func makesUnasked() { makes(watch{}) }
+
+func makesAsked() {
+	var w watch
+	makes(w)
+	w.refuseGains()
+}

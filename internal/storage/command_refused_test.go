@@ -133,8 +133,8 @@ func TestARefusedRebootFailsAtOnce(t *testing.T) {
 }
 
 // TestARefusedUngatedCommand (#4253): a command with no delay and no through
-// value fails on a refusal though the input already matches. One a new
-// reading settled before its report landed stays settled: the value changed.
+// value fails on a refusal though the input already matches, and though a new
+// reading matches before its report lands (#4348).
 func TestARefusedUngatedCommand(t *testing.T) {
 	t.Parallel()
 	observe := func(t *testing.T, r *settleRig, input string) {
@@ -155,7 +155,7 @@ func TestARefusedUngatedCommand(t *testing.T) {
 		}
 		wantFailedRun(t, r.conn, id, refusedConnect)
 	})
-	t.Run("settled before the report", func(t *testing.T) {
+	t.Run("a new reading before the report", func(t *testing.T) {
 		t.Parallel()
 		r := newSettleRig(t, "")
 		id := r.issueAndDispatch(t, "hdmi3")
@@ -163,9 +163,7 @@ func TestARefusedUngatedCommand(t *testing.T) {
 		if err := r.gw.RecordCommandExecution(r.ctx, "edge", id, refusedConnect, ""); err != nil {
 			t.Fatal(err)
 		}
-		if status, reason, _ := commandEnd(t, r.conn, id); status != "settled" {
-			t.Fatalf("status = %s (%s), want the first verdict, settled, to stand", status, reason)
-		}
+		wantFailedRun(t, r.conn, id, refusedConnect)
 	})
 }
 
@@ -256,7 +254,12 @@ func TestALostAnswerLeavesTheReadingToDecide(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := onRig(t)
-			id, issued := r.send(t, "set-outlet", `{"outlet": 1, "state": "on"}`, 100*time.Second)
+			// Reported inside the 90 s window for a read to count, or past it.
+			ago := 100 * time.Second
+			if confirmed {
+				ago = 20 * time.Second
+			}
+			id, issued := r.send(t, "set-outlet", `{"outlet": 1, "state": "on"}`, ago)
 			if err := r.gw.RecordUnansweredExecution(context.Background(), r.outpost, id, lost, ""); err != nil {
 				t.Fatal(err)
 			}
@@ -264,7 +267,7 @@ func TestALostAnswerLeavesTheReadingToDecide(t *testing.T) {
 				t.Fatalf("a lost answer failed the command: %s", reason)
 			}
 			if confirmed {
-				r.confirm(t, "1", issued.Add(time.Hour))
+				r.walk(t, "1", "on", issued.Add(time.Second))
 				if status, reason := r.status(t, "set-outlet", "1", id); status != "settled" {
 					t.Fatalf("confirmed = %s (%s), want settled", status, reason)
 				}

@@ -1,7 +1,7 @@
 ---
 title: "A location grant attaches the endpoints of the components placed in it"
 date: 2026-12-02
-status: Accepted
+status: "Superseded by [ADR-4464](/developer/architecture/decisions/adr-4464/)"
 summary: "The seeded deploy role carries endpoint:create,update, and a subtree location grant reaches the endpoints on the components placed under it for read and create, the reach ADR-1498 gave the components themselves, so a field tech can commission the device it creates there. Editing, retrying and deleting an endpoint stay on the component tier (#10); running one moved with the location grant in ADR-3873."
 refs: [2687, 1498, 10, 961]
 ---
@@ -16,3 +16,4 @@ refs: [2687, 1498, 10, 961]
   - **Every resource that hangs off a component.** Tasks, alarms, commands and notifications keep their own tier: commissioning needs the endpoint, and widening the others (acknowledging, commanding) is the rest of #10, not this.
   - **Editing through the location grant.** The modify actions stay on their own tier for the endpoint as for the component (#10), so the tech edits an endpoint it attached only with a component-scoped grant.
 - **Amended by [ADR-3873](/developer/architecture/decisions/adr-3873/):** the deploy role also carries `endpoint:run`, and a location grant reaches endpoint run as it reaches read and create (#3873).
+- **Superseded by [ADR-4464](/developer/architecture/decisions/adr-4464/):** an endpoint follows the one rule, for every action.

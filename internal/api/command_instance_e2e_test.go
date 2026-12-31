@@ -25,7 +25,8 @@ import (
 func TestCommandIssueAPINamesItsInstanceThroughItsParam(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	gw, err := storage.NewPG(ctx, seededDSN(t))
+	dsn := seededDSN(t)
+	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +81,8 @@ func TestCommandIssueAPINamesItsInstanceThroughItsParam(t *testing.T) {
 		t.Fatalf("issue for relay 3 = %+v, want instance 3, pending within its window", issued)
 	}
 
-	// The instance's series answers it, observed by any source.
+	// Its run reported, the instance's series answers it, observed by any source.
+	stampCommandRun(t, dsn, issued.ID)
 	if err := gw.InsertPropertySamples(ctx, storage.PushWriter(), []storage.PropertySampleWrite{{
 		OwnerKind: "component", OwnerID: "relay-box", Key: "relay-state", Instance: "3",
 		Value: "off", Source: "relay-feed", TS: time.Now().UTC(),

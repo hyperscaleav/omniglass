@@ -131,6 +131,9 @@ func (p *PG) PreviewDeleteComponent(ctx context.Context, name string, read, acti
 	if err != nil {
 		return HistoryLost{}, err
 	}
+	if err := refuseShared(ctx, p.pool, c.ID, nil, action, ErrSharedDelete); err != nil {
+		return HistoryLost{}, err
+	}
 	return deleteTakes(ctx, p.pool, c.ID, edits)
 }
 

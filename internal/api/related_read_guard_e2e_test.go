@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/api"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -186,13 +187,17 @@ func TestNoReadNamesARowItsReaderCannotOpen(t *testing.T) {
 		grant grant
 		// The row each kind of path parameter names for this reader.
 		fill map[string]string
+		// The one of the hidden rows this reader may open after all.
+		opens string
 	}{
 		{"component reader", grant{role: "viewer", scopeKind: "component", scopeID: entityID(t, c, owner, "/components", "vis-comp")},
-			map[string]string{"/components/": "vis-comp", "/systems/": "vis-sys", "/locations/": "zq-site", "/calc-rules/": "guard-calc", "/system-calc-rules/": "guard-sys-calc"}},
+			map[string]string{"/components/": "vis-comp", "/systems/": "vis-sys", "/locations/": "zq-site", "/calc-rules/": "guard-calc", "/system-calc-rules/": "guard-sys-calc"}, ""},
 		{"system reader", grant{role: "viewer", scopeKind: "system", scopeID: entityID(t, c, owner, "/systems", "vis-sys")},
-			map[string]string{"/components/": "vis-comp", "/systems/": "vis-sys", "/locations/": "zq-site", "/calc-rules/": "guard-calc", "/system-calc-rules/": "guard-sys-calc"}},
+			map[string]string{"/components/": "vis-comp", "/systems/": "vis-sys", "/locations/": "zq-site", "/calc-rules/": "guard-calc", "/system-calc-rules/": "guard-sys-calc"}, "zq-member"},
+		{"reader of just the system", grant{role: "viewer", scopeKind: "system", scopeID: entityID(t, c, owner, "/systems", "vis-sys"), scopeOp: scope.OpSelf},
+			map[string]string{"/components/": "vis-comp", "/systems/": "vis-sys", "/locations/": "zq-site", "/calc-rules/": "guard-calc", "/system-calc-rules/": "guard-sys-calc"}, ""},
 		{"location reader", grant{role: "viewer", scopeKind: "location", scopeID: entityID(t, c, owner, "/locations", "vis-floor")},
-			map[string]string{"/components/": "vis-comp", "/systems/": "vis-sys", "/locations/": "vis-floor", "/calc-rules/": "guard-calc", "/system-calc-rules/": "guard-sys-calc"}},
+			map[string]string{"/components/": "vis-comp", "/systems/": "vis-sys", "/locations/": "vis-floor", "/calc-rules/": "guard-calc", "/system-calc-rules/": "guard-sys-calc"}, ""},
 	}
 	// The routes the sweep reaches, and the ones it cannot fill, so a route
 	// it silently skips is at least counted.
@@ -240,6 +245,9 @@ func TestNoReadNamesARowItsReaderCannotOpen(t *testing.T) {
 			}
 			raw, _ := json.Marshal(stripExempt(op.path, body))
 			for name, id := range hidden {
+				if name == r.opens {
+					continue
+				}
 				if strings.Contains(string(raw), name) || strings.Contains(string(raw), id) {
 					t.Errorf("%s: GET %s (%d) names %s, which it cannot open: %s", r.name, path, resp.StatusCode, name, clip(raw, name, id))
 				}
@@ -250,6 +258,9 @@ func TestNoReadNamesARowItsReaderCannotOpen(t *testing.T) {
 		for path, body := range map[string]map[string]any{"/calc-rules:preview": guardPreview, "/system-calc-rules:preview": guardSysPreview} {
 			raw := c.do(tok, http.MethodPost, path, body, http.StatusOK)
 			for name, id := range hidden {
+				if name == r.opens {
+					continue
+				}
 				if strings.Contains(string(raw), name) || strings.Contains(string(raw), id) {
 					t.Errorf("%s: POST %s names %s, which it cannot open: %s", r.name, path, name, clip(raw, name, id))
 				}

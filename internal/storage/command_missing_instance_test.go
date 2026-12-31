@@ -61,8 +61,8 @@ func (r *tableRig) commandOutcome(t *testing.T, id int64) (status, reason string
 // #2890): only a live instance counts toward settlement. Fan f2 went missing
 // reading 1400, so set-fan f2 to 1400 does not settle on that stale reading:
 // at a zero window it is terminal at once, and its reason names the instance
-// and since when it is missing. Fan f1, live, settles on its reading as
-// before.
+// and since when it is missing. Fan f1, live, settles on the reading that
+// follows its run.
 func TestACommandOnAMissingInstanceDoesNotSettleOnItsStaleReading(t *testing.T) {
 	t.Parallel()
 	r := newTableRig(t)
@@ -84,7 +84,10 @@ func TestACommandOnAMissingInstanceDoesNotSettleOnItsStaleReading(t *testing.T) 
 		t.Fatalf("set-fan f2: status %q, reason %q; want timed-out saying %q", status, reason, want)
 	}
 
+	mustExec(t, r.conn, `update command_type set settle_window_seconds = 60 where name = 'set-fan'`)
 	live := r.setFan(t, actor, "f1", 1210)
+	mustExec(t, r.conn, `update command set executed_at = now() where id = $1`, live)
+	r.read(t, map[string]float64{"f1": 1210}, "f1")
 	if status, reason := r.commandOutcome(t, live); status != "settled" {
 		t.Fatalf("set-fan f1 on a live instance: status %q (%s), want settled", status, reason)
 	}

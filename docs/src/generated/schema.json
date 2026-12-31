@@ -7220,6 +7220,21 @@
       "nullable": true,
       "fk": true,
       "fk_target": "component.id"
+     },
+     {
+      "name": "run_listed_by",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "confirmed_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "changed_by",
+      "type": "text",
+      "nullable": true
      }
     ],
     "checks": [

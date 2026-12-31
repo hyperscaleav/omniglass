@@ -193,10 +193,7 @@ func TestSomeoneScopedToOneRoomOverHTTP(t *testing.T) {
 	t.Parallel()
 	f := newProposedE2E(t)
 	all := f.items(f.owner, "")
-	// A location grant reads and builds what is placed there; editing it takes a
-	// grant on the component (#10).
-	room := []grant{{role: "operator", scopeKind: "location", scopeID: f.at("room-1")},
-		{role: "operator", scopeKind: "component", scopeID: f.ids["bar-1"]}, {role: "operator", scopeKind: "component", scopeID: f.ids["cam-1"]}}
+	room := []grant{{role: "operator", scopeKind: "location", scopeID: f.at("room-1")}}
 	silent := func(who, raw string, names ...string) {
 		t.Helper()
 		for _, n := range names {

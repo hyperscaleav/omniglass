@@ -615,6 +615,8 @@ func (h *heldSession) publishTo() (string, string) {
 type sessionManager struct {
 	dialers map[string]collection.SessionDialer
 	hooks   sessionHooks
+	// runs is the commands the outpost ran, listed with each reading (#4335).
+	runs *commandRuns
 	// dials bounds how many of the outpost's sessions dial and handshake at
 	// once (#1636), shared by every session it starts; nil is unbounded.
 	dials collection.DialSlots
@@ -798,7 +800,7 @@ func (m *sessionManager) httpEndpointOf(endpointID string) (httpEndpoint, bool) 
 }
 
 func newSessionManager(dialers map[string]collection.SessionDialer, hooks sessionHooks) *sessionManager {
-	m := &sessionManager{dialers: dialers, hooks: hooks, held: map[string]*heldSession{}, refused: map[string]string{}, pins: map[string]string{},
+	m := &sessionManager{dialers: dialers, hooks: hooks, runs: newCommandRuns(), held: map[string]*heldSession{}, refused: map[string]string{}, pins: map[string]string{},
 		gates: newGates(), published: map[string]string{}, reasonSent: map[string]string{}, pubTask: map[string][2]string{}, certPins: map[string]*collection.HostKeyPin{},
 		datagrams: map[string]*heldDatagram{}, datagramRefused: map[string]string{}, datagramGuarded: map[string]*collection.GuardError{}, httpAuth: map[string]heldHTTPAuth{},
 		streamResumes: map[string]heldResume{}, now: time.Now}

@@ -242,6 +242,14 @@ message TaskGroup {
   // was capped or left a record unnamed, which says nothing of which records
   // exist; present and empty for an empty list.
   RecordRead record_read = 8;
+
+  // commands_run is the ids of the commands the outpost had run before it
+  // started this reading and that a reading may still confirm (#4335). The
+  // server confirms a command by a reading of the outpost that ran it only when
+  // the reading lists it, so no two clocks are compared. For values a component
+  // pushed, it lists a command from when the outpost began to send it. Empty
+  // from an outpost that sends none.
+  repeated int64 commands_run = 9;
 }
 
 // RecordRead names the records one complete read of a service's list saw,

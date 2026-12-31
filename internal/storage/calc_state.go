@@ -418,8 +418,9 @@ func (p *PG) PreviewCalcRule(ctx context.Context, spec CalcRuleSpec, components,
 			}
 		}
 		// A saved rule computes on each owner as its bindings there make it
-		// (#3333): the reduce the most specific override sets, unless the
-		// draft gives one, and not at all where they switch it off.
+		// (#3333): the draft stands in for the rule's own reduce, with the
+		// most specific override on top, as after a save (#4467), and not
+		// at all where they switch it off.
 		er, plan := r, plan
 		if r.ID != "" {
 			levels, err := calcLevelsOn(ctx, tx, r, o.owner.id)
@@ -432,7 +433,7 @@ func (p *PG) PreviewCalcRule(ctx context.Context, spec CalcRuleSpec, components,
 				skipped++
 				continue
 			}
-			if !spec.ReduceGiven && e.Reduce.Expr != r.Reduce.Expr {
+			if e.Reduce.Expr != r.Reduce.Expr {
 				er.Reduce = e.Reduce
 				var ok bool
 				if plan, ok = plans[er.Reduce.Expr]; !ok {

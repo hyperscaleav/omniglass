@@ -42,3 +42,5 @@ summary: "A system is the logical grouping the business cares about and support 
 - **Amended (#4129):** point 5 no longer holds for addresses and configuration: a place holding one
   system still shares its Explore row, but each has its own address and view
   ([ADR-4129](/developer/architecture/decisions/adr-4129/)).
+- **Amended ([ADR-4464](/developer/architecture/decisions/adr-4464/)):** the scope consequence is decided: a
+  role on a location reaches the systems and components placed there, for every action it carries.

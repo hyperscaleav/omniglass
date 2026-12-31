@@ -4,6 +4,7 @@ import ResolutionPanel from "./ResolutionPanel";
 import { type Member } from "../lib/members";
 import { type ResolvedSecret, type ResolvedTag } from "../lib/resolution";
 import { serve, type Req } from "../testing/server";
+import { type Me } from "../lib/auth";
 
 // The panel answers "why is this value what it is". A resolved value is the
 // survivor of a cascade, so every candidate comes back and the panel has to show
@@ -24,12 +25,16 @@ const solo: Member[] = [
   { system: "boardroom-a", system_id: "rp-a", component: "solo-bar", primary: true, system_count: 1 },
 ] as Member[];
 
+// secret:read is its own grant: a viewer's *:read does not reach it (#4376).
+const person = (permissions: string[]): Me => ({ user: { id: "u1", kind: "person" }, person: { username: "p" }, permissions, fleet_permissions: permissions, grants: [] });
+
 const noPlacement = { placement: { source: "default" }, candidates: [] };
 
-async function mount(opts: { members?: Member[]; rows?: ResolvedTag[]; name?: string; secrets?: ResolvedSecret[]; tagsFor?: (system: string | null) => ResolvedTag[]; placement?: unknown } = {}) {
+async function mount(opts: { members?: Member[]; rows?: ResolvedTag[]; name?: string; secrets?: ResolvedSecret[]; tagsFor?: (system: string | null) => ResolvedTag[]; placement?: unknown; as?: Me } = {}) {
   const name = opts.name ?? "shared-bar";
   const rows = opts.rows ?? tags;
   const server = serve({
+    "/auth/me": opts.as ?? person([">"]),
     "/components/{name}/memberships": { memberships: opts.members ?? shared },
     "/components/{name}/effective-tags": (req: Req) => ({ tags: opts.tagsFor ? opts.tagsFor(req.query.get("system")) : rows }),
     "/components/{name}/effective-variables": { variables: [] },
@@ -42,6 +47,29 @@ async function mount(opts: { members?: Member[]; rows?: ResolvedTag[]; name?: st
 }
 
 describe("ResolutionPanel", () => {
+  it("asks for no secrets when the reader may not read them", async () => {
+    const { server } = await mount({ as: person(["*:read"]) });
+    expect(server.callsTo("GET", "/components/shared-bar/effective-secrets")).toEqual([]);
+  });
+
+  // A read that is never sent never answers: the panel must not wait on it.
+  it("says only that none it can see reach the component, to a reader who may not read secrets", async () => {
+    const { container } = await mount({ as: person(["*:read"]), members: solo, name: "solo-bar", rows: [] });
+    expect(container.textContent).toContain("No values you can see reach this component.");
+    expect(container.textContent).not.toContain("Loading");
+  });
+
+  it("lists what reaches a reader who may not read secrets, with nothing left loading", async () => {
+    const { container } = await mount({ as: person(["*:read"]), members: solo, name: "solo-bar" });
+    expect(container.textContent).toContain(tags[0]!.key);
+    expect(container.textContent).not.toContain("Loading");
+  });
+
+  it("asks for the secrets when the reader may read them", async () => {
+    const { server } = await mount({ as: person(["*:read", "secret:read"]) });
+    expect(server.callsTo("GET", "/components/shared-bar/effective-secrets")).toHaveLength(1);
+  });
+
   it("shows the winning value and the tier it came from", async () => {
     const { getByText } = await mount();
     expect(getByText("environment")).toBeTruthy();
@@ -163,10 +191,26 @@ describe("ResolutionPanel", () => {
 describe("ResolutionPanel, before the values are read (#4398)", () => {
   it("does not say none reach the component", async () => {
     const server = serve({
+      "/auth/me": person([">"]),
       "/components/{name}/memberships": { memberships: [] },
       "/components/{name}/effective-tags": { tags: [] },
       "/components/{name}/effective-variables": () => new Promise<never>(() => {}),
       "/components/{name}/effective-secrets": { secrets: [] },
+      "/components/{name}/effective-placement": noPlacement,
+    });
+    const { container } = render(() => <ResolutionPanel component="bar" />);
+    await server.settle();
+    expect(container.textContent).not.toContain("No values reach");
+    expect(container.textContent).toContain("Loading…");
+  });
+
+  // Until it is known whether the secrets are asked for, none is not an answer.
+  it("does not say none reach it before the person is known", async () => {
+    const server = serve({
+      "/auth/me": () => new Promise<never>(() => {}),
+      "/components/{name}/memberships": { memberships: [] },
+      "/components/{name}/effective-tags": { tags: [] },
+      "/components/{name}/effective-variables": { variables: [] },
       "/components/{name}/effective-placement": noPlacement,
     });
     const { container } = render(() => <ResolutionPanel component="bar" />);

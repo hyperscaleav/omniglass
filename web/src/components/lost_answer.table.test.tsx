@@ -114,6 +114,7 @@ async function face(cell: Cell, first: Held[]) {
   const has = (id: string) => state.held.some((h) => h.id === id);
   const server = serve({
     "/auth/me": me,
+    "/auth/status": { bootstrapped: true, lab: false, guest_enabled: false, sso_providers: ["default"] },
     "/components": n.read(() => ({ components: [row()] })),
     "PATCH /components/{name}": n.write((req) => {
       state.label = (req.body as { label: string }).label;
@@ -211,6 +212,7 @@ async function group(cell: Cell, list: "grants" | "members" | "mappings", first:
   const summary = { id: G, name: "help-desk", label: "Help Desk", member_count: 0, grant_count: 0 };
   const server = serve({
     "/auth/me": me,
+    "/auth/status": { bootstrapped: true, lab: false, guest_enabled: false, sso_providers: ["default"] },
     "/user-groups": n.read(() => ({ groups: [summary] })),
     "/user-groups/{group}": n.read(() => summary),
     "/user-groups/{group}/members": n.read(() => ({ members: of("members").map((r) => ({ user_id: people.find((p) => p.person.username === r.name)!.id, name: r.name, kind: "person", source: "manual" })) })),

@@ -297,6 +297,7 @@ func runNowTask(ctx context.Context, out *telemetrySpool, outpost string, runner
 	}
 	var dps []collection.Sample
 	var faults []error
+	ran := commandRunsOf(sessions).beforeRead()
 	cost := measureRun(func() { dps, faults = collectDriverTask(ctx, runner, task, sessions) })
 	if establishingRun(dps, faults) {
 		// The endpoint's held session is still making its first connection
@@ -322,7 +323,7 @@ func runNowTask(ctx context.Context, out *telemetrySpool, outpost string, runner
 		}
 	}
 	if landed := landableRun(sched, task.ID, dps); len(landed) > 0 {
-		if err := publishBatch(out, outpost, task.ID, landed); err != nil {
+		if err := publishRead(out, task.ID, landed, ran); err != nil {
 			return collection.RunReply{Error: "the outpost could not publish the run's samples: " + err.Error()}
 		}
 	}

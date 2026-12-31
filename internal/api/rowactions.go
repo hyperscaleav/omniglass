@@ -41,6 +41,14 @@ func (a *authenticator) rowActions(ctx context.Context, gw storage.Gateway, reso
 	if resource != "component" {
 		return perID, nil
 	}
+	// One in several systems is deleted by someone who may on them all.
+	shared, err := gw.SharedBeyondReach(ctx, ids, a.scopeFor(ctx, "component", "delete"))
+	if err != nil {
+		return nil, err
+	}
+	for id := range shared {
+		perID[id] = slices.DeleteFunc(perID[id], func(action string) bool { return action == "delete" })
+	}
 	commands, err := gw.InScopeIDs(ctx, resource, ids, a.scopeFor(ctx, "command", "issue"))
 	if err != nil {
 		return nil, err

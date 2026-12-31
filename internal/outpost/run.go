@@ -341,6 +341,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	// d is the dispatcher (#1634), made once the first worklist is in; a
 	// session transition may open or close a gate, so it asks for a pass.
 	var d *dispatcher
+	runs := newCommandRuns()
 	sessions := newSessionManager(map[string]collection.SessionDialer{"tcp": lineSession, "tls": tlsSession, "telnet": telnetSession, "ssh": sshSession,
 		"http": streamSession, "https": streamSession, "websocket": wsSession, "wss": wsSession}, sessionHooks{
 		transition: func(taskID, endpoint string, tr collection.SessionTransition) {
@@ -417,7 +418,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 			}
 		},
 		samples: func(taskID string, dps []collection.Sample) {
-			if err := publishPushed(spool, taskID, dps); err != nil {
+			if err := publishPushed(spool, taskID, dps, runs.beforePush()); err != nil {
 				logger.Warn("pushed samples not published", "facility", "session", "task", taskID, "error", err.Error())
 			}
 		},
@@ -437,6 +438,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 			logger.Info("session armed", "facility", "session", "task", taskID, "endpoint", endpoint, "line", line, "reply", reply)
 		},
 	})
+	sessions.runs = runs
 	sessions.httpFetch = httpFetcher
 	sessions.guard = cfg.DialGuard
 	sessions.dials = collection.NewDialSlots(sessionDials(cfg.SessionDials))
@@ -523,13 +525,18 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	// (deferred calls run last first).
 	defer d.settle()
 	spool.setMasks(wl.Tasks)
+	// The first command pull comes before the first session and the first poll:
+	// it brings back the commands this outpost ran before it started, so every
+	// reading lists them, one a component pushes as it connects too (#4335).
+	// What it hands out runs after the pass, as before.
+	pulled, _ := pullCommands(ctx, nc, cfg.Name, cfg.Version, sessions, executedCommands, self)
 	sessions.reconcile(wl.Tasks)
 	d.sync(wl, time.Now())
 	d.pass(ctx, time.Now())
 	if cfg.Once {
 		d.settle()
 	}
-	runCommands(ctx, nc, cfg.Name, cfg.Version, runner, sessions, d.pool, executedCommands, self, d.armWatch)
+	runPulled(ctx, nc, cfg.Name, pulled, runner, sessions, d.pool, executedCommands, d.armWatch)
 	// A heartbeat the connection cannot take right now (a reconnect in
 	// flight, with no reconnect buffer) is retried next tick, as in the loop
 	// below; it never ends the outpost (#1577).
