@@ -14,6 +14,8 @@ summary: "Placement and classification are mutable after create"
   the same recursive walk `location` already uses) and **scope-injected** (the new parent must sit
   inside the caller's update scope). The existing per-transaction audit and health recompute rules are
   unchanged.
+  **Amended (#4544, 2026-12-31):** for systems, the guard now follows memberships and parents together
+  ([ADR-3624](/developer/architecture/decisions/adr-3624/), decision 11).
 - **Context:** the create body accepted these fields, the update body did not, so a component
   classified wrong on import or a display that physically moved rooms had **no path back except delete
   and recreate**, which destroys its telemetry history. The gap was invisible from any single body; it

@@ -3,7 +3,7 @@ title: "What a component or system relies on is one graph of typed relationships
 date: 2026-12-14
 status: "Accepted"
 summary: "Components and systems form one graph joined by typed relationships: manages, schedules, membership, runtime and connection. Each type is a catalog row with a closed set of behaviors, stored in its own table and declared by drivers through provides and uses. A system slot is filled by a component or child system through membership, or by a service's record through its manages row. Placement, product, tags and lifecycle stay fields; location is the one tree. It replaces dependencies, identity bindings, system members, slot assignments and the instance parent columns"
-refs: [3624, 3756, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875, 2895, 2910, 2927, 3062, 3200, 3249, 3556, 3601, 3605, 3607, 3625]
+refs: [3624, 3756, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875, 2895, 2910, 2927, 3062, 3200, 3249, 3556, 3601, 3605, 3607, 3625, 4544]
 ---
 
 - **Date:** 2026-12-14, revised 2026-12-18 and 2026-12-19 | **Status:** Accepted | **Pages:** [relationships](/concepts/fleet/relationships/), [core entities](/concepts/fleet/core-entities/), [collection](/concepts/collection/), [alarms and actions](/concepts/health-and-alarms/alarms-actions/), [commands](/concepts/telemetry/commands/), [identity and access](/concepts/access/identity-access/), [health](/concepts/health-and-alarms/health/), [outposts](/concepts/collection/outposts/)
@@ -123,6 +123,10 @@ refs: [3624, 3756, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875,
       **Amended (#3781):** the test for fact versus relationship is [ADR-3781](/developer/architecture/decisions/adr-3781/).
   11. **One cycle check.** The relationship engine refuses a cycle in any type that inherits or
       explains, so a system cannot be a member of a system that is a member of it.
+  **Amended (#4544, 2026-12-31):** for systems, one check follows memberships and parents together, at every
+  write of either, under one lock. No system can go inside one it already holds by any mix of the two. A
+  loop already stored stays, and only a new write is refused. Creating a system under a parent does not run
+  the check: a system that does not exist yet holds nothing, so it cannot close a loop.
   12. **Manages and schedules** (decided 2026-12-19). Observation and management are one type,
       **manages** ("manages" / "managed by"); it was briefly named proxy on 2026-12-18. These
       platforms mainly add management; relaying data is secondary. Booking services get a fifth
@@ -146,7 +150,10 @@ refs: [3624, 3756, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875,
   refuses A a member of B when B is already a member of A at any depth. Membership is made through the
   system's members and slots; `POST /relationships` refuses it. Until system parents come out
   ([#3780](https://github.com/hyperscaleav/omniglass/issues/3780)), which systems are inside a system
-  for an alarm's root still follows parents. Deleting a component or a system that fills a slot ends its
+  for an alarm's root still follows parents. (**Amended (#4544, 2026-12-31):** it follows memberships too.
+  Inside a system are the systems that fill its slots, which are its members, the systems it is the parent of,
+  and theirs, at any depth, so a cause in any of them reads as the system's own. It changes only `own` or `impacted`:
+  a child system in no slot still moves nothing in the outer one's health.) Deleting a component or a system that fills a slot ends its
   fills in the same step, each audited, where it was refused before
   ([ADR-0051](/developer/architecture/decisions/adr-0051/) is amended to match).
 - **Rejected:**

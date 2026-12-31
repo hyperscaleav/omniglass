@@ -251,11 +251,7 @@ func systemAlarmInputsMany(ctx context.Context, q txQuerier, ids []string) (map[
 		return out, nil
 	}
 	rows, err := q.Query(ctx, `
-		with recursive inside(top, id) as (
-			select s, s from unnest($1::uuid[]) as s
-			union
-			select i.top, c.id from inside i join system c on c.parent_id = i.id
-		)
+		with recursive inside(top, id) as (`+insideSQL(`select s, s from unnest($1::uuid[]) as s`)+`)
 		select a.system_id::text, a.id::text, a.raised_at, l.health_effect, a.message,
 			coalesce(case when a.promoted_at is null then a.root_alarm_id::text end, ''), r.raised_at,
 			r.id is not null and not exists (select 1 from inside i where i.top = a.system_id
