@@ -1083,7 +1083,7 @@ type Gateway interface {
 	// CreateSimSystem creates a simulated system whole (the system, its
 	// components, their endpoints and slot assignments) in one transaction.
 	// It honors WithDryRun, as CreatePlan does.
-	CreateSimSystem(ctx context.Context, actorID string, spec SimSystemSpec, sc SimSystemScopes) (*SimSystem, error)
+	CreateSimSystem(ctx context.Context, actorID string, spec SimSystemSpec, sc PlanScopes) (*SimSystem, error)
 	// CreatePlan lands a planned set of places, systems and components whole,
 	// in one transaction, each piece the ordinary create in the caller's
 	// scope with its own audit row (#827). It honors WithDryRun.

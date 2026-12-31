@@ -145,9 +145,14 @@ omniglass simulation add-system edge-hq --standard meeting-room --system-type me
 
 The system and its components land together or not at all (with `simulation:update`, plus
 `system:create`, `system:update`, `system:read`, `component:create`, `component:update`, `endpoint:create`
-and `outpost:read`; `component:create` and `component:update` must reach the whole fleet, since the
-components are created at the top level and each is then assigned its slot), named as any new system and
-component are named, and the simulator serves them from its next pull.
+and `outpost:read`, and `location:read` when you name a location). `simulation:update` only has to be
+held. `outpost:read` takes a grant over the whole install. The system, component and endpoint
+permissions must reach the new system and its components at the location you name, or the whole fleet
+when you name none
+([what a create needs to reach](/concepts/access/identity-access/#what-a-create-needs-to-reach)). One
+that falls short is refused before anything is created, and the message names it. A location you cannot
+read is not named that way: it answers as one that does not exist. Both are named as any
+new system and component are named, and the simulator serves them from its next pull.
 
 ## The drawer
 

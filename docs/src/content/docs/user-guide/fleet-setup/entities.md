@@ -199,11 +199,13 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   **Primary system** chooses which of the component's systems is its default, and lists only systems it
   is in. A system you remove and add back before **Save** is left as it was, and if it was the
   primary it still is. The chip marked primary is the one that will hold that role after **Save**, so the
-  first system added to a component in none is marked at once. If someone else takes the component out
+  first system added to a component in none is marked at once. A system you may see but not change
+  has its remove control greyed out, and its hint says it takes `system:update` there. If someone else takes the component out
   of a system you had chosen as primary, the choice is dropped and the page says so. Moving the component from one system to another is not here: it is **Move to...** under
   Placement, below. **Save** applies the memberships with the rest of the edit; if the server refuses
   one (a system outside your `system:update` scope, or a slot the component still fills there), the
-  reason shows at the top of the Configure body, under the tab rail, and the form stays in edit. Without `system:update` the
+  system's name and the reason show at the top of the Configure body, under the tab rail, and the form stays in edit. **Also serves...** offers
+  every system you took off, so you can put it back without **Cancel**. Without `system:update` the
   field reads but does not edit. The system's member list updates without a reload.
 
   Identity is two fields you may fill and one you never see: the **name** is the identifier the API,
@@ -245,6 +247,9 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   have worked (the request can arrive and the reply get lost), so check the list before you try again.
   The same is true when a proxy in front of the server answers with its own page, an error page, a sign-in page or
   data of its own. A delete or a test send that gets no answer says it may or may not have been removed or sent.
+  Until the page has read what was stored, the component, system or location says **Checking what was
+  saved…**, even on a form you close and open again, and **Edit** waits. **Move to...** marks nothing as
+  current meanwhile. If the page cannot read, it says **Could not check what was saved.** with **Retry**.
   A list that could not load says so. It does not say that you have none, and it shows no count.
   A list that had loaded keeps its rows.
 
@@ -353,7 +358,8 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   - **Another system** (a component, with `system:update`): joins the system, optionally in a slot
     you choose (a full slot is shown and cannot be chosen), makes it the component's primary, and
     leaves the system it was in, freeing the slot it held there first. Other systems it serves are
-    kept. To keep the old system as well, use **Also serves...** instead.
+    kept. To keep the old system as well, use **Also serves...** instead. If you may not change the
+    system it is in now, **Move** is greyed out and its hint says why.
   - **No location** (offered once it is placed) unplaces it.
   - **Under a component** or **Under a system**: re-parents it in its own tree. **No parent (top
     level)** lifts it to a root and needs the all-scoped grant the API requires. A cycle (under itself
