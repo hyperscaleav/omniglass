@@ -230,6 +230,43 @@ that slides every 10 seconds: every hop a request or a batch travels, from the o
 device and back to the server, read as a loss ratio. A lab that is whole reads 0 on every gap, and every
 polled protocol draws its requests.
 
+## Checking a folder of walkthroughs
+
+A walkthrough script fails when a step's result never appears. So a folder of scripts is also a set of
+tests of what they show, and you can run it against a release to see what broke. The folder can live
+anywhere on your machine:
+
+```bash
+make check-walkthroughs DIR=~/my-walkthroughs RELEASE=v0.3.0
+```
+
+It starts a fresh lab on that release, plays the scripts, stops the lab, and makes no video. A script
+that fails does not stop the others. At the end it lists each failed script, the step that failed and
+where its picture is, and exits with an error. Stills and logs are under
+`web/e2e/walkthroughs/out/check/`.
+
+You need Linux, Docker, git, make, curl, Node.js and pnpm. Add `BUILD=1` to build the release from its
+source, for a machine that cannot pull its image. That needs Go too. Leave `RELEASE` out to check the
+build of your own tree, and name scripts with `ID="one two"` to check only those.
+
+Put each script at `<id>/<id>.yaml`, with the files it reads beside it. The script reads them under
+`/out/`. A `prep.sh` there runs first, off camera, with the lab's `omniglass` command, to make what
+the script does not teach. A script that needs more than a fresh default lab says so in one comment
+line:
+
+```yaml
+# lab-run: { flags: [--systems, 20], wait: 90, share: bar, clock: "13:00" }
+```
+
+| Key | What it asks for |
+| --- | --- |
+| `flags` | more [`lab run` flags](#flags) |
+| `wait` | seconds to wait after the lab is ready, or after `prep.sh`, before playing |
+| `share` | scripts with the same name run on one lab, in name order. Without it, a script gets its own |
+| `clock` | the simulated world runs as if it were this time of day, UTC |
+
+A script's own `lab: [sso]` adds the identity provider.
+
 ## What runs, with which privilege
 
 The lab is one Docker compose project, `omniglass-lab`: one private bridge network, the containers

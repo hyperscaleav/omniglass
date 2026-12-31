@@ -8,7 +8,10 @@
 //       video capture on, and write <out-dir>/<id>.webm, a still per step
 //       (step-NN.png), poster.png and walkthrough.json. A step whose expected
 //       result never appears fails the run naming the step, keeping the stills
-//       taken so far (and the failing frame as step-NN-failed.png).
+//       taken so far (and the failing frame as step-NN-failed.png). Every
+//       failure is also left in <out-dir>/failure.txt. With
+//       OG_WALKTHROUGH_CHECK=1 (walkthroughs.sh check, #4345) it plays the
+//       same way and keeps the stills, but makes no video.
 //   node e2e/walkthrough.mjs preview-start <id> <painted-file> <lumas-file>
 //       choose where the animated preview opens (#1271): the first frame at or
 //       after the title card's paint time (<painted-file>, seconds, written by
@@ -154,12 +157,18 @@ async function record(file, out) {
   // previous run's recording standing as though it were this one's.
   await mkdir(out, { recursive: true });
   await clearOutputs(out);
+  // Why the run failed, printed and left for a folder check's list (#4345).
+  const failed = async (why) => {
+    console.error(why);
+    await writeFile(join(out, 'failure.txt'), `${why}\n`);
+    return 1;
+  };
+  const check = process.env.OG_WALKTHROUGH_CHECK === '1';
   let w;
   try {
     w = parseWalkthrough(await readFile(file, 'utf8'), file);
   } catch (e) {
-    console.error(e.message);
-    return 1;
+    return failed(e.message);
   }
   const base = process.env.OG_E2E_BASE;
   const user = process.env.OG_E2E_USER;
@@ -174,8 +183,7 @@ async function record(file, out) {
     if (w.lab.includes('shaping')) await awaitShaping(api);
     await runSetup(w.setup, api);
   } catch (e) {
-    console.error(`walkthrough ${id}: ${e.message}`);
-    return 1;
+    return failed(`walkthrough ${id}: ${e.message}`);
   }
 
   const browser = await chromium.launch(browserOptions(base, process.env));
@@ -184,16 +192,13 @@ async function record(file, out) {
     const storageState = await signInState(browser, { base, user, password }, { viewport: VIEWPORT, colorScheme: 'dark' });
     if (w.ready) {
       const reason = await awaitReady(browser, base, storageState, w.ready);
-      if (reason !== null) {
-        console.error(readyFailure(id, w.ready, reason));
-        return 1;
-      }
+      if (reason !== null) return await failed(readyFailure(id, w.ready, reason));
     }
     const ctx = await browser.newContext({
       viewport: VIEWPORT,
       colorScheme: 'dark',
       storageState,
-      recordVideo: { dir: out, size: VIEWPORT },
+      ...(check ? {} : { recordVideo: { dir: out, size: VIEWPORT } }),
     });
     await ctx.addInitScript(OVERLAY);
     // The video starts with the page, before the title card is painted; the
@@ -274,11 +279,10 @@ async function record(file, out) {
     await overlay(page, 'caption', null);
     const video = page.video();
     await ctx.close();
-    const webm = join(out, `${id}.webm`);
-    await rename(await video.path(), webm);
+    if (video) await rename(await video.path(), join(out, `${id}.webm`));
 
     if (failure) {
-      console.error(failure);
+      await failed(failure);
       console.error(`walkthrough ${id}: kept ${stills.length} still(s) in ${out}`);
       return 1;
     }
@@ -296,7 +300,7 @@ async function record(file, out) {
     // The earliest the preview may open, in seconds into the video: the lower
     // bound of the scan walkthroughs.sh makes for the frame to open on.
     await writeFile(join(out, 'card-painted.txt'), `${painted}\n`);
-    console.log(`walkthrough ${id}: recorded ${w.steps.length} steps`);
+    console.log(`walkthrough ${id}: ${check ? 'played' : 'recorded'} ${w.steps.length} steps`);
     return 0;
   } finally {
     await browser.close();
@@ -307,7 +311,7 @@ async function record(file, out) {
 // previous run's stills behind. Only the recorder's own outputs are touched.
 async function clearOutputs(out) {
   for (const f of await readdir(out)) {
-    if (/^step-\d+(-failed)?\.png$|^poster\.png$|^preview\.webp$|^card-painted\.txt$|^walkthrough\.json$|\.webm$|\.mp4$/.test(f)) await unlink(join(out, f));
+    if (/^step-\d+(-failed)?\.png$|^poster\.png$|^preview\.webp$|^card-painted\.txt$|^walkthrough\.json$|^failure\.txt$|\.webm$|\.mp4$/.test(f)) await unlink(join(out, f));
   }
 }
 

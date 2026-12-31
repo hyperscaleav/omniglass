@@ -21,6 +21,7 @@ set -euo pipefail
 unset OMNIGLASS_LAB_OWNER_PASSWORD
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
+. web/e2e/lib/release.sh
 OUT=web/e2e/probe/out
 UP=$OUT/upgrade
 STATE=$UP/state
@@ -85,16 +86,8 @@ start)
   version=${2:-}
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || usage
   [ ! -s "$STATE" ] || die "an upgrade lab is already up ($(cat "$STATE")); run $0 release first"
-  os=$(uname -s | tr '[:upper:]' '[:lower:]')
-  case "$(uname -m)" in x86_64) arch=amd64 ;; aarch64 | arm64) arch=arm64 ;; *) die "no release for $(uname -m)" ;; esac
   dir=$UP/$version
-  mkdir -p "$dir"
-  tar=omniglass_${version}_${os}_${arch}.tar.gz
-  base=${UPGRADE_RELEASES:-https://github.com/hyperscaleav/omniglass/releases/download}/v$version
-  curl -fsSL -o "$dir/checksums.txt" "$base/checksums.txt" || die "no release $version at $base"
-  curl -fsSL -o "$dir/$tar" "$base/$tar" || die "release $version has no $tar"
-  (cd "$dir" && grep "  $tar\$" checksums.txt | sha256sum -c - >/dev/null) || die "$tar does not match its checksum"
-  tar -xzf "$dir/$tar" -C "$dir" omniglass
+  release_download "$version" "$dir" || die "could not get release $version"
   PROJECT=ogup-$$-$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')
   echo "$PROJECT" >"$STATE"
   run_lab "$ROOT/$dir/omniglass" "$UP/old.log"
