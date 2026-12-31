@@ -1399,6 +1399,13 @@ type Gateway interface {
 	// Staffing takes the read/action pair for the same reason membership does
 	// (#736), and the component end the same way membership does (#510).
 	AssignSlot(ctx context.Context, actorID, systemName, slotName, componentName string, read, action, componentRead, componentAction scope.Set) error
+	// The connections a standard declares (#3809), and the ones a system has.
+	ListStandardConnections(ctx context.Context, standard string) ([]StandardConnection, error)
+	CreateStandardConnection(ctx context.Context, actorID, standard string, spec StandardConnectionSpec) (*StandardConnection, error)
+	UpdateStandardConnection(ctx context.Context, actorID, standard, id string, fromPort, toPort *string) (*StandardConnection, error)
+	DeleteStandardConnection(ctx context.Context, actorID, standard, id string) error
+	ListSystemConnections(ctx context.Context, systemName string, read, compRead scope.Set) ([]SystemConnection, error)
+	ApplySystemConnections(ctx context.Context, actorID, systemName string, read, action, compRead scope.Set, sc ConnectionScopes) ([]SystemConnection, error)
 	// AssignSlotWith is AssignSlot with the assignment's own declarations
 	// (#3206): the control processor output feeding the component.
 	// AcknowledgeSystemAlarm records a human seeing a system's own alarm

@@ -76,6 +76,14 @@ identity: {
     slot_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
   }
+  standard_connection: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    from_slot_id: uuid {constraint: foreign_key}
+    kind: text {constraint: foreign_key}
+    standard_id: uuid {constraint: foreign_key}
+    to_slot_id: uuid {constraint: foreign_key}
+  }
   system_slot: {
     shape: sql_table
     id: uuid {constraint: primary_key}
@@ -152,8 +160,9 @@ fleet: {
   }
   connection_claim: {
     shape: sql_table
-    connection_id: uuid {constraint: primary_key}
-    source: text {constraint: primary_key}
+    connection_id: uuid {constraint: foreign_key}
+    standard_connection_id: uuid {constraint: foreign_key}
+    system_id: uuid {constraint: foreign_key}
   }
   connection_edge: {
     shape: sql_table
@@ -1195,6 +1204,8 @@ fleet.component_dependency.component_id -> fleet.component.id
 fleet.component_dependency.upstream_id -> fleet.component.id
 fleet.component_push_live.component_id -> fleet.component.id
 fleet.connection_claim.connection_id -> fleet.connection_relationship.id
+fleet.connection_claim.standard_connection_id -> identity.standard_connection.id
+fleet.connection_claim.system_id -> fleet.system.id
 fleet.connection_edge.connection_id -> fleet.connection_relationship.id
 fleet.connection_edge.dependent_component_id -> fleet.component.id
 fleet.connection_edge.host_dependency_id -> fleet.component_dependency.id
@@ -1239,6 +1250,10 @@ identity.slot_choice.standard_id -> catalog.standard.id
 identity.slot_choice.system_id -> fleet.system.id
 identity.slot_fill.slot_id -> identity.system_slot.id
 identity.slot_fill.system_id -> fleet.system.id
+identity.standard_connection.from_slot_id -> identity.system_slot.id
+identity.standard_connection.kind -> collection.connection_kind.name
+identity.standard_connection.standard_id -> catalog.standard.id
+identity.standard_connection.to_slot_id -> identity.system_slot.id
 identity.system_slot.alternate_id -> identity.choice_alternate.id
 identity.system_slot.owner_kind -> identity.choice_alternate.owner_kind
 identity.system_slot.owner_ref -> identity.choice_alternate.owner_ref

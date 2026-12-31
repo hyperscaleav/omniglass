@@ -10632,6 +10632,147 @@ func generatedCommands() []*cobra.Command {
 			Short: "Commands for the standard resource",
 		}
 		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "connection",
+				Short: "Commands for the connection resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fFromPort string
+					var fFromPosition int
+					var fFromSlot string
+					var fKind string
+					var fToPort string
+					var fToPosition int
+					var fToSlot string
+					cmd := &cobra.Command{
+						Use:     "create <id>",
+						Short:   "Declare a connection on a standard",
+						Long:    "Declares a connection from a position in one slot to a position in another. It writes nothing to any system built from the standard: a system gets it when a slot is filled, or when it is applied there. A second connection into one input is a 409. Gated by standard:update. standard:update counts only from a grant over the whole install.",
+						Example: "  omniglass standard connection create meeting-room --from-slot from_slot --kind kind --to-slot to_slot",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "standards", args[0])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/standards/%s/%s/connections", ns0, key0)
+							body := map[string]any{}
+							if cmd.Flags().Changed("from-port") {
+								body["from_port"] = fFromPort
+							}
+							if cmd.Flags().Changed("from-position") {
+								body["from_position"] = fFromPosition
+							}
+							if cmd.Flags().Changed("from-slot") {
+								body["from_slot"] = fFromSlot
+							}
+							if cmd.Flags().Changed("kind") {
+								body["kind"] = fKind
+							}
+							if cmd.Flags().Changed("to-port") {
+								body["to_port"] = fToPort
+							}
+							if cmd.Flags().Changed("to-position") {
+								body["to_position"] = fToPosition
+							}
+							if cmd.Flags().Changed("to-slot") {
+								body["to_slot"] = fToSlot
+							}
+							return runAPICommand(cmd, "POST", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fFromPort, "from-port", "", "The port it comes from, as the driver reports it. A power cord needs one")
+					cmd.Flags().IntVar(&fFromPosition, "from-position", 0, "Which position of that slot, 1 when absent")
+					cmd.Flags().StringVar(&fFromSlot, "from-slot", "", "The slot that feeds")
+					_ = cmd.MarkFlagRequired("from-slot")
+					cmd.Flags().StringVar(&fKind, "kind", "", "The kind of connection, such as power-cord or network-link")
+					_ = cmd.MarkFlagRequired("kind")
+					cmd.Flags().StringVar(&fToPort, "to-port", "", "The port it goes into")
+					cmd.Flags().IntVar(&fToPosition, "to-position", 0, "Which position of that slot, 1 when absent")
+					cmd.Flags().StringVar(&fToSlot, "to-slot", "", "The slot that is fed")
+					_ = cmd.MarkFlagRequired("to-slot")
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "delete <id> <connection>",
+						Short:   "Withdraw a declared connection",
+						Long:    "Removes the declaration. Systems built from the standard keep the connections they have. Gated by standard:delete. standard:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
+						Example: "  omniglass standard connection delete meeting-room <connection>",
+						Args:    pathArgs(2),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "standards", args[0])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/standards/%s/%s/connections/%s", ns0, key0, pathSegment(args[1]))
+							return runAPICommand(cmd, "DELETE", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "list <id>",
+						Short:   "List the connections a standard declares",
+						Long:    "The power cords, network links and other connections this standard declares between positions in its slots. An unknown standard is a 404. Gated by standard:read.",
+						Example: "  omniglass standard connection list meeting-room",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "standards", args[0])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/standards/%s/%s/connections", ns0, key0)
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fFromPort string
+					var fToPort string
+					cmd := &cobra.Command{
+						Use:     "update <id> <connection>",
+						Short:   "Change a declared connection's ports",
+						Long:    "Changes the port names of a declared connection. Built systems are not changed: each shows the new expected connection, to apply. Gated by standard:update. standard:update counts only from a grant over the whole install.",
+						Example: "  omniglass standard connection update meeting-room <connection>",
+						Args:    pathArgs(2),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "standards", args[0])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/standards/%s/%s/connections/%s", ns0, key0, pathSegment(args[1]))
+							body := map[string]any{}
+							if cmd.Flags().Changed("from-port") {
+								body["from_port"] = fFromPort
+							}
+							if cmd.Flags().Changed("to-port") {
+								body["to_port"] = fToPort
+							}
+							return runAPICommand(cmd, "PATCH", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fFromPort, "from-port", "", "The port it comes from; an empty string clears it")
+					cmd.Flags().StringVar(&fToPort, "to-port", "", "The port it goes into; an empty string clears it")
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
 				var fLabel string
 				var fName string
@@ -11386,6 +11527,23 @@ func generatedCommands() []*cobra.Command {
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
+					Use:     "applyConnections <name>",
+					Short:   "Apply the standard's connections to a system",
+					Long:    "Makes what the system's standard declares and the system does not have yet, in one transaction. A connection whose input another cable holds is left as it is and listed as blocked. Gated by system:update, and also needs component:update and command:issue on both ends of each connection it makes, or a 403 that says which right on which component, with nothing written.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+					Example: "  omniglass system applyConnections <name>",
+					Args:    pathArgs(1),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/systems/%s:applyConnections", pathSegment(args[0]))
+						return runAPICommand(cmd, "POST", path, nil)
+					},
+				}
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
 				var fRequests string
 				var fValidateOnly bool
 				cmd := &cobra.Command{
@@ -11446,6 +11604,30 @@ func generatedCommands() []*cobra.Command {
 				return cmd
 			}()
 			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "connection",
+				Short: "Commands for the connection resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "list <name>",
+						Short:   "List a system's connections",
+						Long:    "Each connection the system's standard declares between filled slots, then every other connection into one of its components, each with where it comes from and how it stands. A component the caller may not read is named with no id. Gated by system:read.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass system connection list <name>",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/systems/%s/connections", pathSegment(args[0]))
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
@@ -12401,7 +12583,7 @@ func generatedCommands() []*cobra.Command {
 						cmd := &cobra.Command{
 							Use:     "update <name> <slot> <component>",
 							Short:   "Assign a component to a slot",
-							Long:    "Puts this component in the slot for this system. Refused with a 422 naming both parties when the component is not a typed match: its product's component_type outside every type the slot accepts, or (if the slot pins products) its product not one of them. A slot with no accepted types takes any type. The component becomes a member of the system. A service does not (a component whose product's kind is service, such as a UCC platform): it fills the slot through its link, a live manages relationship from one of its records to this system, and one with no such link is refused with a 409 that says so. Idempotent. Gated by system:update, and also needs component:update, because staffing a slot writes onto the component: each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403. A role on a system reaches the components in it, so an assignment that would give you a right over the component that you do not hold now is refused (403).\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.\n  <component>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+							Long:    "Puts this component in the slot for this system. Refused with a 422 naming both parties when the component is not a typed match: its product's component_type outside every type the slot accepts, or (if the slot pins products) its product not one of them. A slot with no accepted types takes any type. The component becomes a member of the system. A service does not (a component whose product's kind is service, such as a UCC platform): it fills the slot through its link, a live manages relationship from one of its records to this system, and one with no such link is refused with a 409 that says so. Idempotent. Gated by system:update, and also needs component:update, because staffing a slot writes onto the component: each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403. A role on a system reaches the components in it, so an assignment that would give you a right over the component that you do not hold now is refused (403). Where the system's standard declares a connection between this position and another filled one, the fill makes it, which also needs component:update and command:issue on both ends; a right missing is a 403 that names the component and the right, with nothing written.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.\n  <component>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 							Example: "  omniglass system slot assignment update <name> <slot> <component>",
 							Args:    pathArgs(3),
 							RunE: func(cmd *cobra.Command, args []string) error {

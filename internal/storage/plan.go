@@ -80,8 +80,11 @@ type PlannedValue struct {
 // A route fills it with NewPlanScopes, from the list of rights its own check
 // reads, so a new scope here needs its entry in planRights.
 type PlanScopes struct {
-	LocationCreate, LocationRead                    scope.Set
-	SystemCreate, SystemRead, SystemUpdate          scope.Set
+	LocationCreate, LocationRead           scope.Set
+	SystemCreate, SystemRead, SystemUpdate scope.Set
+	// ComponentCommand is command:issue, read only when a fill makes a
+	// connection the standard declares (#3809).
+	ComponentCommand                                scope.Set
 	ComponentCreate, ComponentRead, ComponentUpdate scope.Set
 	EndpointCreate, SecretRead, SecretBind          scope.Set
 	SimulationUpdate, OutpostRead, SecretAdmin      scope.Set
@@ -242,13 +245,13 @@ func (p *PG) createPlannedSystemTx(ctx context.Context, tx pgx.Tx, actorID strin
 			return PlannedSystemResult{}, err
 		}
 		if pc.Slot != "" {
-			var route *string
+			opts := AssignOptions{Connections: ConnectionScopes{ComponentUpdate: sc.ComponentUpdate, ComponentCommand: sc.ComponentCommand}}
 			if pc.RouteInstance != "" {
-				route = &pc.RouteInstance
+				opts.RouteInstance = &pc.RouteInstance
 			}
 			// The component was made just above, so putting it in the system
 			// moves nothing.
-			if err := p.assignSlotTx(withNoRightsToGain(ctx), tx, actorID, sys.ID, pc.Slot, c.ID, route, sc.SystemRead, sc.ownRow(sys.ID, sc.SystemUpdate), sc.ComponentRead, sc.ownRow(c.ID, sc.ComponentUpdate), deferred); err != nil {
+			if _, err := p.assignSlotTx(withNoRightsToGain(ctx), tx, actorID, sys.ID, pc.Slot, c.ID, opts, sc.SystemRead, sc.ownRow(sys.ID, sc.SystemUpdate), sc.ComponentRead, sc.ownRow(c.ID, sc.ComponentUpdate), deferred); err != nil {
 				return PlannedSystemResult{}, &PlanError{Stage: "slot", Slot: pc.Slot, Err: err}
 			}
 		}

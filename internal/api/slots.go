@@ -471,12 +471,12 @@ func registerSystemSlotRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Path:          "/systems/{name}/slots/{slot}/assignments/{component}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Assign a component to a slot",
-		Description:   "Puts this component in the slot for this system. Refused with a 422 naming both parties when the component is not a typed match: its product's component_type outside every type the slot accepts, or (if the slot pins products) its product not one of them. A slot with no accepted types takes any type. The component becomes a member of the system. A service does not (a component whose product's kind is service, such as a UCC platform): it fills the slot through its link, a live manages relationship from one of its records to this system, and one with no such link is refused with a 409 that says so. Idempotent. Gated by system:update, and also needs component:update, because staffing a slot writes onto the component: each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403. A role on a system reaches the components in it, so an assignment that would give you a right over the component that you do not hold now is refused (403).",
+		Description:   "Puts this component in the slot for this system. Refused with a 422 naming both parties when the component is not a typed match: its product's component_type outside every type the slot accepts, or (if the slot pins products) its product not one of them. A slot with no accepted types takes any type. The component becomes a member of the system. A service does not (a component whose product's kind is service, such as a UCC platform): it fills the slot through its link, a live manages relationship from one of its records to this system, and one with no such link is refused with a 409 that says so. Idempotent. Gated by system:update, and also needs component:update, because staffing a slot writes onto the component: each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403. A role on a system reaches the components in it, so an assignment that would give you a right over the component that you do not hold now is refused (403). Where the system's standard declares a connection between this position and another filled one, the fill makes it, which also needs component:update and command:issue on both ends; a right missing is a 403 that names the component and the right, with nothing written.",
 	}, "system", "update"), "component", "update"), func(ctx context.Context, in *slotAssignmentPathInput) (*struct{}, error) {
 		if err := requireComponentEndPermission(ctx, a); err != nil {
 			return nil, err
 		}
-		if err := gw.AssignSlot(ctx, actorID(ctx), in.Name, in.Slot, in.Component,
+		if err := gw.AssignSlotWith(ctx, actorID(ctx), in.Name, in.Slot, in.Component, storage.AssignOptions{Connections: connectionScopes(ctx, a)},
 			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update"),
 			a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "update")); err != nil {
 			return nil, mapSlotErr(err)
@@ -791,6 +791,10 @@ func mapSlotErr(err error) error {
 	// field, the same shape as a shortfall: the caller stated an intent the
 	// resource has no field for, and a silent no-op would leave them
 	// believing a write landed.
+	var wiring *storage.ConnectionRightsError
+	if errors.As(err, &wiring) {
+		return connectionRefusal(wiring)
+	}
 	var maskErr *updatemask.Error
 	if errors.As(err, &maskErr) {
 		return huma.Error422UnprocessableEntity(maskErr.Error())

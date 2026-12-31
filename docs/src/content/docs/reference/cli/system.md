@@ -100,6 +100,25 @@ Example:
 omniglass system alarm unsnooze <name> <id>
 ```
 
+### `omniglass system applyConnections`
+
+Apply the standard's connections to a system
+
+```
+omniglass system applyConnections <name>
+```
+
+Makes what the system's standard declares and the system does not have yet, in one transaction. A connection whose input another cable holds is left as it is and listed as blocked. Gated by system:update, and also needs component:update and command:issue on both ends of each connection it makes, or a 403 that says which right on which component, with nothing written.
+
+Arguments:
+  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass system applyConnections <name>
+```
+
 ### `omniglass system batchCreate`
 
 Create many systems in one write
@@ -141,6 +160,29 @@ Example:
 
 ```sh
 omniglass system checkName --name name
+```
+
+### `omniglass system connection`
+
+Commands for the connection resource
+
+#### `omniglass system connection list`
+
+List a system's connections
+
+```
+omniglass system connection list <name>
+```
+
+Each connection the system's standard declares between filled slots, then every other connection into one of its components, each with where it comes from and how it stands. A component the caller may not read is named with no id. Gated by system:read.
+
+Arguments:
+  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass system connection list <name>
 ```
 
 ### `omniglass system create`
@@ -924,7 +966,7 @@ Assign a component to a slot
 omniglass system slot assignment update <name> <slot> <component>
 ```
 
-Puts this component in the slot for this system. Refused with a 422 naming both parties when the component is not a typed match: its product's component_type outside every type the slot accepts, or (if the slot pins products) its product not one of them. A slot with no accepted types takes any type. The component becomes a member of the system. A service does not (a component whose product's kind is service, such as a UCC platform): it fills the slot through its link, a live manages relationship from one of its records to this system, and one with no such link is refused with a 409 that says so. Idempotent. Gated by system:update, and also needs component:update, because staffing a slot writes onto the component: each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403. A role on a system reaches the components in it, so an assignment that would give you a right over the component that you do not hold now is refused (403).
+Puts this component in the slot for this system. Refused with a 422 naming both parties when the component is not a typed match: its product's component_type outside every type the slot accepts, or (if the slot pins products) its product not one of them. A slot with no accepted types takes any type. The component becomes a member of the system. A service does not (a component whose product's kind is service, such as a UCC platform): it fills the slot through its link, a live manages relationship from one of its records to this system, and one with no such link is refused with a 409 that says so. Idempotent. Gated by system:update, and also needs component:update, because staffing a slot writes onto the component: each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403. A role on a system reaches the components in it, so an assignment that would give you a right over the component that you do not hold now is refused (403). Where the system's standard declares a connection between this position and another filled one, the fill makes it, which also needs component:update and command:issue on both ends; a right missing is a 403 that names the component and the right, with nothing written.
 
 Arguments:
   <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.

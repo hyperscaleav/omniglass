@@ -1,0 +1,724 @@
+package storage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/hyperscaleav/omniglass/internal/connection"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
+	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/jackc/pgx/v5"
+)
+
+// How a system gets the connections its standard declares (#3809, ADR-3809).
+// Filling a slot makes each declared connection whose two positions are now
+// filled, through writeConnection, and the system claims it. A refill moves
+// only this system's claim, so a cable another system also claims stays.
+// Making one takes component:update and command:issue on both ends, checked
+// for all of them before anything is written.
+
+// ConnectionScopes are the caller's component:update and command:issue scopes,
+// what making a connection takes on each end. The zero value holds nothing.
+type ConnectionScopes struct {
+	ComponentUpdate, ComponentCommand scope.Set
+}
+
+// ConnectionRight is a permission a caller lacks on a component, by name only:
+// the component may be one the caller cannot open.
+type ConnectionRight struct{ Component, Permission string }
+
+// ConnectionRightsError refuses a write that would make or move a connection to
+// a caller who lacks a right on one of its ends.
+type ConnectionRightsError struct{ Missing []ConnectionRight }
+
+func (e *ConnectionRightsError) Error() string {
+	parts := make([]string, len(e.Missing))
+	for i, m := range e.Missing {
+		parts[i] = m.Permission + " on " + m.Component
+	}
+	return "storage: a connection needs " + strings.Join(parts, ", ")
+}
+
+// portsFit is whether a connection's two ports serve a declared connection: a
+// port the standard does not name is any port.
+func portsFit(haveFrom, haveTo, wantFrom, wantTo string) bool {
+	return (wantFrom == "" || haveFrom == "" || haveFrom == wantFrom) && (wantTo == "" || haveTo == "" || haveTo == wantTo)
+}
+
+// portsHeld is whether a connection already says every port the standard names.
+func portsHeld(haveFrom, haveTo, wantFrom, wantTo string) bool {
+	return (wantFrom == "" || haveFrom == wantFrom) && (wantTo == "" || haveTo == wantTo)
+}
+
+// wiredCable is a live connection as the wiring reads it.
+type wiredCable struct {
+	ID, Kind, FromID, FromPort, ToID, ToPort string
+}
+
+// wire is one declared connection in one system whose two positions are filled.
+type wire struct {
+	Line         StandardConnection
+	FromID, ToID string
+	// Claimed is the connection this system holds for the line, nil for none.
+	Claimed *wiredCable
+}
+
+// settled is whether the system already holds the connection the line asks for.
+func (w wire) settled() bool {
+	c := w.Claimed
+	return c != nil && c.FromID == w.FromID && c.ToID == w.ToID && c.Kind == w.Line.Kind &&
+		portsHeld(c.FromPort, c.ToPort, w.Line.From.Port, w.Line.To.Port)
+}
+
+func (w wire) spec() connectionSpec {
+	return connectionSpec{Kind: w.Line.Kind, FromID: w.FromID, FromPort: w.Line.From.Port, ToID: w.ToID, ToPort: w.Line.To.Port, By: relationship.ByHand}
+}
+
+// hasWiring is whether the system's standard declares any connection.
+func hasWiring(ctx context.Context, q querier, systemID string) (bool, error) {
+	var ok bool
+	if err := q.QueryRow(ctx, `select exists (select 1 from standard_connection l join system s on s.standard_id = l.standard_id where s.id = $1::uuid)`,
+		systemID).Scan(&ok); err != nil {
+		return false, fmt.Errorf("storage: read the system's declared connections: %w", err)
+	}
+	return ok, nil
+}
+
+// lockWiring makes the writes that wire one system take turns, so two slots
+// filled at once each see the other.
+func lockWiring(ctx context.Context, tx pgx.Tx, systemID string) error {
+	return lockAdvisory(ctx, tx, "system-wiring/"+systemID)
+}
+
+// filling is a component about to take a position, not yet written.
+type filling struct {
+	slot      string
+	position  int
+	component string
+}
+
+// readWires is each declared connection of the system whose two positions are
+// filled, with the connection the system holds for it. With in, only those the
+// position in touches, with in's component in it.
+func readWires(ctx context.Context, q querier, systemID string, in *filling) ([]wire, error) {
+	lines, err := q.Query(ctx, standardConnectionSQL+`
+		join system s on s.standard_id = l.standard_id
+		where s.id = $1::uuid order by l.created_at, l.id`, systemID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: read declared connections: %w", err)
+	}
+	declared, err := pgx.CollectRows(lines, func(row pgx.CollectableRow) (StandardConnection, error) { return scanStandardConnection(row) })
+	if err != nil {
+		return nil, fmt.Errorf("storage: read declared connections: %w", err)
+	}
+	type at struct {
+		slot     string
+		position int
+	}
+	occupants := map[at]string{}
+	rows, err := q.Query(ctx, `select r.name, f.position, m.upstream_component_id::text
+		from slot_fill f
+		join system s on s.id = f.system_id
+		join system_slot r on r.id = f.slot_id and r.standard_id = s.standard_id
+		join membership_relationship m on m.id = f.membership_relationship_id
+		where f.system_id = $1::uuid and m.upstream_component_id is not null`, systemID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: read who fills the slots: %w", err)
+	}
+	var k at
+	var component string
+	if _, err := pgx.ForEachRow(rows, []any{&k.slot, &k.position, &component}, func() error {
+		occupants[k] = component
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("storage: read who fills the slots: %w", err)
+	}
+	if in != nil {
+		occupants[at{in.slot, in.position}] = in.component
+	}
+	claimed := map[string]wiredCable{}
+	rows, err = q.Query(ctx, `select m.standard_connection_id::text, c.id::text, c.kind, c.from_component_id::text, coalesce(c.from_port, ''),
+			c.to_component_id::text, coalesce(c.to_port, '')
+		from connection_claim m join connection_relationship c on c.id = m.connection_id
+		where m.system_id = $1::uuid and m.standard_connection_id is not null and c.ended_at is null`, systemID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: read the system's claims: %w", err)
+	}
+	var line string
+	var c wiredCable
+	if _, err := pgx.ForEachRow(rows, []any{&line, &c.ID, &c.Kind, &c.FromID, &c.FromPort, &c.ToID, &c.ToPort}, func() error {
+		claimed[line] = c
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("storage: read the system's claims: %w", err)
+	}
+	var out []wire
+	for _, l := range declared {
+		from, to := at{l.From.Slot, l.From.Position}, at{l.To.Slot, l.To.Position}
+		if in != nil && from != (at{in.slot, in.position}) && to != (at{in.slot, in.position}) {
+			continue
+		}
+		w := wire{Line: l, FromID: occupants[from], ToID: occupants[to]}
+		if w.FromID == "" || w.ToID == "" || w.FromID == w.ToID {
+			continue
+		}
+		if held, ok := claimed[l.ID]; ok {
+			w.Claimed = &held
+		}
+		out = append(out, w)
+	}
+	return out, nil
+}
+
+// holdToWires holds the caller to every right the unsettled wires take:
+// component:update and command:issue on both ends of each, and update on an end
+// of a connection the system gives up. A component is named, and nothing more.
+func holdToWires(ctx context.Context, q querier, wires []wire, sc ConnectionScopes) error {
+	var links []linkEnds
+	var left []wiredCable
+	for _, w := range wires {
+		if w.settled() {
+			continue
+		}
+		links = append(links, linkEnds{upID: w.FromID, downKind: relationship.KindComponent, downID: w.ToID})
+		if w.Claimed != nil {
+			left = append(left, *w.Claimed)
+		}
+	}
+	if len(links) == 0 {
+		return nil
+	}
+	rights := RelationshipScopes{ComponentUpdate: sc.ComponentUpdate, ComponentCommand: sc.ComponentCommand}
+	missing, err := missingLinkRights(ctx, q, links, rights)
+	if err != nil {
+		return err
+	}
+	lacks := map[[2]string]bool{}
+	for i, l := range links {
+		for _, r := range missing[i] {
+			lacks[[2]string{l.id(r.End), r.Permission}] = true
+		}
+	}
+	for _, c := range left {
+		may, err := inScopeTreeMany(ctx, q, componentTable, []string{c.FromID, c.ToID}, sc.ComponentUpdate)
+		if err != nil {
+			return err
+		}
+		if !may[c.FromID] && !may[c.ToID] {
+			lacks[[2]string{c.ToID, permComponentUpdate}] = true
+		}
+	}
+	if len(lacks) == 0 {
+		return nil
+	}
+	out := &ConnectionRightsError{}
+	for k := range lacks {
+		var name string
+		if err := q.QueryRow(ctx, `select name from component where id = $1::uuid`, k[0]).Scan(&name); err != nil {
+			return fmt.Errorf("storage: name a component: %w", err)
+		}
+		out.Missing = append(out.Missing, ConnectionRight{Component: name, Permission: k[1]})
+	}
+	slices.SortFunc(out.Missing, func(a, b ConnectionRight) int {
+		if c := strings.Compare(a.Component, b.Component); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Permission, b.Permission)
+	})
+	return out
+}
+
+// lockWires takes the locks a connection write takes, once for every wire and
+// every connection given up, in the one order writeConnection's callers use.
+func lockWires(ctx context.Context, tx pgx.Tx, wires []wire) error {
+	if err := lockProposals(ctx, tx, SourceSwitchTables); err != nil {
+		return err
+	}
+	var protocols []string
+	for _, w := range wires {
+		kinds := []string{w.Line.Kind}
+		if w.Claimed != nil {
+			kinds = append(kinds, w.Claimed.Kind)
+		}
+		for _, name := range kinds {
+			kind, _ := connection.KindByName(name)
+			for _, c := range kind.Carries {
+				protocols = append(protocols, c.Protocol)
+			}
+		}
+	}
+	return lockLinks(ctx, tx, protocols)
+}
+
+// applyWires gives the system each wire's connection, inside tx, with its audit
+// rows: what it held that no longer fits is given up, and ends when no other
+// claim holds it. A wire whose input is taken by another cable, or that would
+// close a loop, is left as it is, for the system's page to show.
+func (p *PG) applyWires(ctx context.Context, tx pgx.Tx, actorID, systemID string, wires []wire) ([]Relationship, error) {
+	wires = slices.DeleteFunc(slices.Clone(wires), wire.settled)
+	if len(wires) == 0 {
+		return nil, nil
+	}
+	if err := lockWires(ctx, tx, wires); err != nil {
+		return nil, err
+	}
+	// Every release first, so a cable that moves frees its input before the
+	// new one asks for it.
+	for _, w := range wires {
+		if w.Claimed != nil {
+			if err := releaseClaim(ctx, tx, actorID, systemID, w.Line.ID, w.Claimed.ID); err != nil {
+				return nil, err
+			}
+		}
+	}
+	var made []Relationship
+	for _, w := range wires {
+		r, err := connectWire(ctx, tx, actorID, systemID, w)
+		if errors.Is(err, ErrConnectionExists) || errors.Is(err, ErrConnectionLoop) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if r != nil {
+			made = append(made, *r)
+		}
+	}
+	return made, nil
+}
+
+// claimedRelationship is a connection's audit image with the system that took
+// or gave up its claim.
+type claimedRelationship struct {
+	relationshipAudit
+	ClaimedBy string `json:"claimed_by,omitempty"`
+}
+
+func claimImages(ctx context.Context, q querier, systemID, connectionID string) (*Relationship, string, error) {
+	r, err := readRelationship(ctx, q, relationship.TypeConnection, connectionID)
+	if err != nil {
+		return nil, "", fmt.Errorf("storage: read the connection claimed: %w", err)
+	}
+	var system string
+	if err := q.QueryRow(ctx, `select name from system where id = $1::uuid`, systemID).Scan(&system); err != nil {
+		return nil, "", fmt.Errorf("storage: name the system: %w", err)
+	}
+	return r, system, nil
+}
+
+// releaseClaim gives up the system's claim for one line. A connection with no
+// claim left ends.
+func releaseClaim(ctx context.Context, tx pgx.Tx, actorID, systemID, lineID, connectionID string) error {
+	before, system, err := claimImages(ctx, tx, systemID, connectionID)
+	if err != nil {
+		return err
+	}
+	tag, err := tx.Exec(ctx, `delete from connection_claim where connection_id = $1::uuid and system_id = $2::uuid and standard_connection_id = $3::uuid`,
+		connectionID, systemID, lineID)
+	if err != nil {
+		return fmt.Errorf("storage: give up a claim: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return nil
+	}
+	var held bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from connection_claim where connection_id = $1::uuid)`, connectionID).Scan(&held); err != nil {
+		return fmt.Errorf("storage: read the claims left: %w", err)
+	}
+	if held {
+		return writeAuditRes(ctx, tx, actorID, "update", "relationship", connectionID,
+			claimedRelationship{before.audit(), system}, claimedRelationship{before.audit(), ""})
+	}
+	if err := endConnection(ctx, tx, connectionID); err != nil {
+		return err
+	}
+	return recordConnectionEnd(ctx, tx, actorID, before)
+}
+
+// connectWire claims the connection already there when it serves the line, or
+// makes one. It returns the connection made or changed, nil when only claimed.
+func connectWire(ctx context.Context, tx pgx.Tx, actorID, systemID string, w wire) (*Relationship, error) {
+	spec := w.spec()
+	kind, _ := connection.KindByName(spec.Kind)
+	protocols := make([]string, len(kind.Carries))
+	for i, c := range kind.Carries {
+		protocols[i] = c.Protocol
+	}
+	there, err := connectionsInTheWay(ctx, tx, spec, protocols)
+	if err != nil {
+		return nil, err
+	}
+	if len(there) == 0 {
+		spec.Claim = &standardClaim{SystemID: systemID, LineID: w.Line.ID}
+		_, made, err := writeConnection(ctx, tx, actorID, spec)
+		if err != nil {
+			return nil, err
+		}
+		return made, withdrawDeclaredProposals(ctx, tx, connectionShape(made), "")
+	}
+	old := there[0]
+	if len(there) > 1 || old.UpstreamID != w.FromID || old.DownstreamID != w.ToID || old.Kind != spec.Kind ||
+		!portsFit(old.UpstreamInstance, portOf(old.DownstreamInstance), spec.FromPort, spec.ToPort) {
+		return nil, ErrConnectionExists
+	}
+	// The system may hold it for another line already, which is not this one.
+	var taken bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from connection_claim where connection_id = $1::uuid and system_id = $2::uuid)`,
+		old.ID, systemID).Scan(&taken); err != nil {
+		return nil, fmt.Errorf("storage: read the system's claim: %w", err)
+	}
+	if taken {
+		return nil, ErrConnectionExists
+	}
+	if _, err := tx.Exec(ctx, `insert into connection_claim (connection_id, source, system_id, standard_connection_id) values ($1::uuid, $2, $3::uuid, $4::uuid)`,
+		old.ID, claimStandard, systemID, w.Line.ID); err != nil {
+		return nil, connectionWriteErr(err)
+	}
+	changed := !portsHeld(old.UpstreamInstance, portOf(old.DownstreamInstance), spec.FromPort, spec.ToPort)
+	if changed {
+		if _, err := tx.Exec(ctx, `update connection_relationship set from_port = coalesce(from_port, nullif($2, '')), to_port = coalesce(to_port, nullif($3, '')) where id = $1::uuid`,
+			old.ID, spec.FromPort, spec.ToPort); err != nil {
+			return nil, connectionWriteErr(err)
+		}
+		if _, err := tx.Exec(ctx, `delete from connection_edge where connection_id = $1::uuid`, old.ID); err != nil {
+			return nil, fmt.Errorf("storage: rewrite what a connection joins: %w", err)
+		}
+		if _, err := tx.Exec(ctx, connectionEdgesSQL, old.ID); err != nil {
+			return nil, connectionWriteErr(err)
+		}
+	}
+	after, system, err := claimImages(ctx, tx, systemID, old.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := writeAuditRes(ctx, tx, actorID, "update", "relationship", old.ID,
+		claimedRelationship{old.audit(), ""}, claimedRelationship{after.audit(), system}); err != nil {
+		return nil, err
+	}
+	if !changed {
+		return nil, nil
+	}
+	return after, nil
+}
+
+func portOf(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+// Where a connection on a system comes from, and how it stands.
+const (
+	ConnectionFromStandard = "from_standard"
+	ConnectionChangedHere  = "changed_here"
+	ConnectionAddedHere    = "added_here"
+
+	ConnectionConnected = "connected"
+	ConnectionToApply   = "to_apply"
+	ConnectionBlocked   = "blocked"
+)
+
+// ConnectionComponent is a component on a system's connection. ID is empty for
+// one the reader cannot open, which is named and no more.
+type ConnectionComponent struct{ ID, Name, Label string }
+
+// SystemConnectionEnd is one end of a connection on a system. Slot is empty for
+// a component that fills none there.
+type SystemConnectionEnd struct {
+	Component ConnectionComponent
+	Slot      string
+	SlotLabel string
+	Position  int
+	Port      string
+}
+
+// SystemConnection is one connection on a system: one there, or one its
+// standard expects that is not made yet.
+type SystemConnection struct {
+	// RelationshipID is the connection, empty while none is made.
+	RelationshipID string
+	Kind           string
+	Source         string
+	State          string
+	From, To       SystemConnectionEnd
+	// Expected is what the standard names, when the row is not that.
+	ExpectedKind, ExpectedFromPort, ExpectedToPort string
+	// BlockedBy is what holds the input or the port the standard names.
+	BlockedBy     *ConnectionComponent
+	BlockedByPort string
+}
+
+// ListSystemConnections is each connection on a system: what its standard
+// declares between filled slots, then every other cable into one of its
+// components.
+func (p *PG) ListSystemConnections(ctx context.Context, systemName string, read, compRead scope.Set) ([]SystemConnection, error) {
+	sys, err := resolveScoped(ctx, p.pool, systemConfig, systemName, read, read)
+	if err != nil {
+		return nil, err
+	}
+	return systemConnections(ctx, p.pool, sys.ID, compRead)
+}
+
+// ApplySystemConnections makes what the system's standard declares and the
+// system does not have yet, all in one transaction, and returns the list after.
+func (p *PG) ApplySystemConnections(ctx context.Context, actorID, systemName string, read, action, compRead scope.Set, sc ConnectionScopes) ([]SystemConnection, error) {
+	var made []Relationship
+	out, err := retryDeadlock(ctx, func() ([]SystemConnection, error) {
+		tx, err := p.pool.Begin(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("storage: begin apply connections: %w", err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		sys, err := resolveScoped(ctx, tx, systemConfig, systemName, read, action)
+		if err != nil {
+			return nil, err
+		}
+		if err := lockSystemForStaffing(ctx, tx, sys.ID); err != nil {
+			return nil, err
+		}
+		if err := lockWiring(ctx, tx, sys.ID); err != nil {
+			return nil, err
+		}
+		wires, err := readWires(ctx, tx, sys.ID, nil)
+		if err != nil {
+			return nil, err
+		}
+		if err := holdToWires(ctx, tx, wires, sc); err != nil {
+			return nil, err
+		}
+		if made, err = p.applyWires(ctx, tx, actorID, sys.ID, wires); err != nil {
+			return nil, err
+		}
+		list, err := systemConnections(ctx, tx, sys.ID, compRead)
+		if err != nil {
+			return nil, err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return nil, fmt.Errorf("storage: commit apply connections: %w", err)
+		}
+		return list, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	for i := range made {
+		p.rejudgePortRules(ctx, &made[i])
+	}
+	return out, nil
+}
+
+// systemCable is a live connection a system's list may show.
+type systemCable struct {
+	wiredCable
+	// Held is whether this system claims it for its standard.
+	Held bool
+}
+
+func systemConnections(ctx context.Context, q querier, systemID string, compRead scope.Set) ([]SystemConnection, error) {
+	wires, err := readWires(ctx, q, systemID, nil)
+	if err != nil {
+		return nil, err
+	}
+	// Every cable into a member or claimed by the system, and every one into an
+	// end of a declared connection, which may hold its input.
+	targets := make([]string, 0, len(wires))
+	for _, w := range wires {
+		targets = append(targets, w.ToID)
+	}
+	rows, err := q.Query(ctx, `select c.id::text, c.kind, c.from_component_id::text, coalesce(c.from_port, ''), c.to_component_id::text, coalesce(c.to_port, ''),
+			exists (select 1 from connection_claim m where m.connection_id = c.id and m.system_id = $1::uuid)
+		from connection_relationship c
+		where c.ended_at is null and (
+			c.to_component_id in (select upstream_component_id from membership_relationship where downstream_system_id = $1::uuid and upstream_component_id is not null)
+			or c.to_component_id = any($2::uuid[])
+			or c.id in (select connection_id from connection_claim where system_id = $1::uuid))
+		order by c.created_at, c.id`, systemID, targets)
+	if err != nil {
+		return nil, fmt.Errorf("storage: read the system's connections: %w", err)
+	}
+	cables, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (systemCable, error) {
+		var c systemCable
+		return c, row.Scan(&c.ID, &c.Kind, &c.FromID, &c.FromPort, &c.ToID, &c.ToPort, &c.Held)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("storage: read the system's connections: %w", err)
+	}
+
+	shown := map[string]bool{}
+	var out []SystemConnection
+	for _, w := range wires {
+		row := SystemConnection{Kind: w.Line.Kind, Source: ConnectionFromStandard, State: ConnectionToApply,
+			From: wireEnd(w.FromID, w.Line.From), To: wireEnd(w.ToID, w.Line.To)}
+		from := func(c wiredCable) {
+			row.RelationshipID, row.Kind = c.ID, c.Kind
+			row.From.Component.ID, row.From.Port = c.FromID, c.FromPort
+			row.To.Component.ID, row.To.Port = c.ToID, c.ToPort
+			row.ExpectedKind, row.ExpectedFromPort, row.ExpectedToPort = w.Line.Kind, w.Line.From.Port, w.Line.To.Port
+			shown[c.ID] = true
+		}
+		switch {
+		case w.settled():
+			row.State = ConnectionConnected
+			from(*w.Claimed)
+			row.ExpectedKind, row.ExpectedFromPort, row.ExpectedToPort = "", "", ""
+		case w.Claimed != nil:
+			// The line or the slot has changed since: what is held shows, with
+			// what the standard asks for now.
+			from(*w.Claimed)
+			row.From.Slot, row.From.SlotLabel, row.From.Position = "", "", 0
+			row.To.Slot, row.To.SlotLabel, row.To.Position = "", "", 0
+			if w.Claimed.FromID == w.FromID {
+				row.From = wireEnd(w.FromID, w.Line.From)
+				row.From.Port = w.Claimed.FromPort
+			}
+			if w.Claimed.ToID == w.ToID {
+				row.To = wireEnd(w.ToID, w.Line.To)
+				row.To.Port = w.Claimed.ToPort
+			}
+		default:
+			held, same, other := inTheWayOfWire(w, cables, shown)
+			switch {
+			case held != nil:
+				// The cable is there and the system has not taken it up.
+				from(held.wiredCable)
+				row.ExpectedKind, row.ExpectedFromPort, row.ExpectedToPort = "", "", ""
+			case same != nil:
+				row.Source, row.State = ConnectionChangedHere, ConnectionConnected
+				from(same.wiredCable)
+			case other != nil:
+				row.State = ConnectionBlocked
+				row.BlockedBy, row.BlockedByPort = &ConnectionComponent{ID: other.FromID}, other.FromPort
+				if other.ToID != w.ToID {
+					row.BlockedBy = &ConnectionComponent{ID: other.ToID}
+				}
+			}
+		}
+		out = append(out, row)
+	}
+	members, err := memberSlots(ctx, q, systemID)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range cables {
+		_, member := members[c.ToID]
+		if shown[c.ID] || (!member && !c.Held) {
+			continue
+		}
+		source := ConnectionAddedHere
+		if c.Held {
+			source = ConnectionFromStandard
+		}
+		row := SystemConnection{RelationshipID: c.ID, Kind: c.Kind, Source: source, State: ConnectionConnected,
+			From: members[c.FromID], To: members[c.ToID]}
+		row.From.Component.ID, row.From.Port = c.FromID, c.FromPort
+		row.To.Component.ID, row.To.Port = c.ToID, c.ToPort
+		out = append(out, row)
+	}
+	return out, nameConnectionEnds(ctx, q, out, compRead)
+}
+
+func wireEnd(component string, end StandardConnectionEnd) SystemConnectionEnd {
+	return SystemConnectionEnd{Component: ConnectionComponent{ID: component}, Slot: end.Slot, SlotLabel: end.SlotLabel, Position: end.Position, Port: end.Port}
+}
+
+// inTheWayOfWire finds, for a declared connection the system holds nothing for,
+// the cable that serves it (held), else one between the same two components for
+// the same thing (same), else one holding its input (other).
+func inTheWayOfWire(w wire, cables []systemCable, shown map[string]bool) (held, same, other *systemCable) {
+	kind, _ := connection.KindByName(w.Line.Kind)
+	carries := func(name string) bool {
+		k, _ := connection.KindByName(name)
+		return slices.ContainsFunc(k.Carries, func(a connection.Carried) bool {
+			return slices.ContainsFunc(kind.Carries, func(b connection.Carried) bool { return a.Protocol == b.Protocol })
+		})
+	}
+	for i := range cables {
+		c := &cables[i]
+		if shown[c.ID] || c.ToID != w.ToID {
+			continue
+		}
+		onInput := w.Line.To.Port != "" && c.ToPort == w.Line.To.Port
+		pair := c.FromID == w.FromID && (c.ToPort == "" || w.Line.To.Port == "" || onInput) && carries(c.Kind)
+		switch {
+		case pair && c.Kind == w.Line.Kind && portsFit(c.FromPort, c.ToPort, w.Line.From.Port, w.Line.To.Port):
+			held = c
+		case pair:
+			same = c
+		case onInput:
+			other = c
+		}
+	}
+	return held, same, other
+}
+
+// memberSlots is each member component of a system, with the slot it fills
+// there if it fills one.
+func memberSlots(ctx context.Context, q querier, systemID string) (map[string]SystemConnectionEnd, error) {
+	rows, err := q.Query(ctx, `select m.upstream_component_id::text, coalesce(r.name, ''), coalesce(r.label, ''), coalesce(f.position, 0)
+		from membership_relationship m
+		left join slot_fill f on f.membership_relationship_id = m.id
+		left join system_slot r on r.id = f.slot_id
+		where m.downstream_system_id = $1::uuid and m.upstream_component_id is not null`, systemID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: read the system's members: %w", err)
+	}
+	out := map[string]SystemConnectionEnd{}
+	var id string
+	var end SystemConnectionEnd
+	if _, err := pgx.ForEachRow(rows, []any{&id, &end.Slot, &end.SlotLabel, &end.Position}, func() error {
+		out[id] = end
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("storage: read the system's members: %w", err)
+	}
+	return out, nil
+}
+
+// nameConnectionEnds names every component on the list, and drops the id of one
+// the reader cannot open (ADR-3869).
+func nameConnectionEnds(ctx context.Context, q querier, list []SystemConnection, compRead scope.Set) error {
+	var all []*ConnectionComponent
+	for i := range list {
+		all = append(all, &list[i].From.Component, &list[i].To.Component)
+		if list[i].BlockedBy != nil {
+			all = append(all, list[i].BlockedBy)
+		}
+	}
+	if len(all) == 0 {
+		return nil
+	}
+	ids := make([]string, len(all))
+	for i, c := range all {
+		ids[i] = c.ID
+	}
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	readable, err := inScopeTreeMany(ctx, q, componentTable, ids, compRead)
+	if err != nil {
+		return err
+	}
+	rows, err := q.Query(ctx, `select id::text, name, coalesce(label, '') from component where id = any($1::uuid[])`, ids)
+	if err != nil {
+		return fmt.Errorf("storage: name the connected components: %w", err)
+	}
+	names := map[string]ConnectionComponent{}
+	var n ConnectionComponent
+	if _, err := pgx.ForEachRow(rows, []any{&n.ID, &n.Name, &n.Label}, func() error {
+		names[n.ID] = n
+		return nil
+	}); err != nil {
+		return fmt.Errorf("storage: name the connected components: %w", err)
+	}
+	for _, c := range all {
+		id := c.ID
+		*c = names[id]
+		if !readable[id] {
+			c.ID = ""
+		}
+	}
+	return nil
+}
