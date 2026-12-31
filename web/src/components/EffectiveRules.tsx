@@ -1,5 +1,5 @@
 import RuleSeverity from "./RuleSeverity";
-import { For, Show, createMemo, createSignal, createUniqueId, untrack } from "solid-js";
+import { For, Show, createMemo, createSignal, createUniqueId, mapArray, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
@@ -23,6 +23,7 @@ import {
   effectiveQuery,
   overriddenHere,
   patchBinding,
+  rowKey,
   ruleCatalogQuery,
   transportOf,
   unbindRule,
@@ -108,7 +109,7 @@ function RuleGroup(
   const movesHealth = (r: EffectiveRule) => !!r.severity && scale().effect(r.severity) !== "none";
   const title = () => (split() ? "Health rules" : KINDS[p.kind].title);
   const lists = createMemo(() => {
-    const keys = (rs: EffectiveRule[]) => rs.map((r) => `${r.namespace}/${r.rule}`);
+    const keys = (rs: EffectiveRule[]) => rs.map(rowKey);
     if (!split()) return [{ label: title(), keys: keys(rows()) }];
     return [
       { label: title(), keys: keys(rows().filter(movesHealth)) },
@@ -121,7 +122,8 @@ function RuleGroup(
     const ws = rows().map((r) => viaWords(r.boundVia, p.entity.kind));
     return ws.length > 1 && ws.every((w) => w === ws[0]) ? ws[0] : "";
   });
-  const byKey = createMemo(() => new Map(rows().map((r) => [`${r.namespace}/${r.rule}`, r])));
+  const byKey = createMemo(() => new Map(rows().map((r) => [rowKey(r), r])));
+  const named = createMemo(() => new Set(rows().map((r) => `${r.namespace}/${r.rule}`)));
 
   const [adding, setAdding] = createSignal(false);
   const [pick, setPick] = createSignal<string | null>(null);
@@ -129,7 +131,7 @@ function RuleGroup(
   const [err, setErr] = createSignal<string | null>(null);
   const options = createMemo(() =>
     (catalog.data ?? [])
-      .filter((c) => !byKey().has(`${c.namespace}/${c.name}`))
+      .filter((c) => !named().has(`${c.namespace}/${c.name}`))
       .map((c) => ({ value: `${c.namespace}/${c.name}`, label: entityLabel(c), detail: `${c.namespace}/${c.name}${c.enabled ? "" : ", disabled"}` })),
   );
   async function bind() {
@@ -149,6 +151,19 @@ function RuleGroup(
       setBusy(false);
     }
   }
+
+  // Each rule's row is built once here, not in the list that shows it: a
+  // severity changed moves a rule between the two lists, and its row moves
+  // with it, open and with what was typed in it (#4441).
+  const built = createMemo(mapArray(
+    () => rows().map(rowKey),
+    (k) => [k, (
+      <Show when={byKey().get(k)}>
+        {(r) => <RuleRow rule={r()} label={labelOf(r())} canEdit={canEdit()} viaShared={!!sharedVia()} {...p} />}
+      </Show>
+    )] as const,
+  ));
+  const rowsByKey = createMemo(() => new Map(built()));
 
   // A kind with no rule here is drawn only for someone who can add one.
   const none = () => q.isSuccess && rows().length === 0 && !canEdit() && !p.footer;
@@ -187,13 +202,7 @@ function RuleGroup(
             <Show when={l().keys.length > 0}>
               <Show when={i() > 0}><span class="eyebrow pt-1">{l().label} ({l().keys.length})</span></Show>
               <ul aria-label={l().label} class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300">
-                <For each={l().keys}>
-                  {(k) => (
-                    <Show when={byKey().get(k)}>
-                      {(r) => <RuleRow rule={r()} label={labelOf(r())} canEdit={canEdit()} viaShared={!!sharedVia()} {...p} />}
-                    </Show>
-                  )}
-                </For>
+                <For each={l().keys}>{(k) => <>{rowsByKey().get(k)}</>}</For>
               </ul>
             </Show>
           )}
@@ -231,7 +240,9 @@ function RuleRow(
   const [open, setOpen] = createSignal(false);
   const [err, setErr] = createSignal<string | null>(null);
   const panelId = createUniqueId();
-  const ref = () => ({ namespace: p.rule.namespace, name: p.rule.rule });
+  // Reads and writes name the rule by uuid where the read has one: the list
+  // may be older than a rename (#4441). The name is for words and links.
+  const ref = () => ({ namespace: p.rule.namespace, name: p.rule.ruleId ?? p.rule.rule });
   const here = () => p.entity.kind;
   const subjectParts = () => (p.rule.subject ? p.rule.subject.split(", ") : ["its slots"]);
   // The binding at this entity's point is the read's own here_binding_id:

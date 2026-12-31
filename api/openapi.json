@@ -9928,6 +9928,10 @@
             "description": "The rule, by name",
             "type": "string"
           },
+          "rule_id": {
+            "description": "The rule's uuid, which stays the same when the rule is renamed",
+            "type": "string"
+          },
           "rule_namespace": {
             "type": "string"
           },
@@ -9938,6 +9942,7 @@
         },
         "required": [
           "rule",
+          "rule_id",
           "rule_namespace",
           "official",
           "enabled",
