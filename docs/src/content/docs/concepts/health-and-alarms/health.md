@@ -226,8 +226,8 @@ unchanged: a cause never moves a value, so an outage is an outage whoever caused
   that fills no slot is inside), the systems that are its members, the systems it is the parent of, and
   theirs, at any depth, with the members of all of them. So a failed amplifier in an audio system that fills
   a slot is the outer system's own trouble. A service that fills a slot is not a member, so its outage is
-  from outside. This changes only the word, never whether a system is healthy: a member or child system in
-  no slot moves nothing in the outer one's health. Health already recorded keeps its cause (`own`
+  from outside. This changes only the word, never whether a system is healthy: a system that is a member or a
+  child and fills no slot moves nothing in the outer one's health. Health already recorded keeps its cause (`own`
   or `impacted`), and an open outage gets the right cause the next time its health is worked out.
   A system alarm is caused by an outside root only when every
   component alarm behind it has an outside root; otherwise it names the earliest inside root. So a display
