@@ -11,6 +11,89 @@ sidebar:
 
 Commands for the standard resource
 
+### `omniglass standard connection`
+
+Commands for the connection resource
+
+#### `omniglass standard connection create`
+
+Declare a connection on a standard
+
+```
+omniglass standard connection create <id> [flags]
+```
+
+Declares a connection from a position in one slot to a position in another. It writes nothing to any system built from the standard: a system gets it when a slot is filled, or when it is applied there. A second connection into one input is a 409. Gated by standard:update. standard:update counts only from a grant over the whole install.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--from-port` | string | (none) | The port it comes from, as the driver reports it. A power cord needs one |
+| `--from-position` | int | `0` | Which position of that slot, 1 when absent |
+| `--from-slot` | string | (none) | The slot that feeds |
+| `--kind` | string | (none) | The kind of connection, such as power-cord or network-link |
+| `--to-port` | string | (none) | The port it goes into |
+| `--to-position` | int | `0` | Which position of that slot, 1 when absent |
+| `--to-slot` | string | (none) | The slot that is fed |
+
+Example:
+
+```sh
+omniglass standard connection create meeting-room --from-slot from_slot --kind kind --to-slot to_slot
+```
+
+#### `omniglass standard connection delete`
+
+Withdraw a declared connection
+
+```
+omniglass standard connection delete <id> <connection>
+```
+
+Removes the declaration. Systems built from the standard keep the connections they have. Gated by standard:delete. standard:delete counts only from a grant over the whole install. Hard delete: the row is removed.
+
+Example:
+
+```sh
+omniglass standard connection delete meeting-room <connection>
+```
+
+#### `omniglass standard connection list`
+
+List the connections a standard declares
+
+```
+omniglass standard connection list <id>
+```
+
+The power cords, network links and other connections this standard declares between positions in its slots. An unknown standard is a 404. Gated by standard:read.
+
+Example:
+
+```sh
+omniglass standard connection list meeting-room
+```
+
+#### `omniglass standard connection update`
+
+Change a declared connection's ports
+
+```
+omniglass standard connection update <id> <connection> [flags]
+```
+
+Changes the port names of a declared connection. Built systems are not changed: each shows the new expected connection, to apply. Gated by standard:update. standard:update counts only from a grant over the whole install.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--from-port` | string | (none) | The port it comes from; an empty string clears it |
+| `--to-port` | string | (none) | The port it goes into; an empty string clears it |
+
+Example:
+
+```sh
+omniglass standard connection update meeting-room <connection>
+```
+
 ### `omniglass standard create`
 
 Create a standard

@@ -66,6 +66,7 @@ var planRights = []PlanRight{
 	{Resource: "component", Action: "read", over: overComponent, set: func(s *PlanScopes) *scope.Set { return &s.ComponentRead }},
 	{Resource: "component", Action: "update", ownRows: overComponent, set: func(s *PlanScopes) *scope.Set { return &s.ComponentUpdate }},
 	{Resource: "endpoint", Action: "create", over: overAttached, set: func(s *PlanScopes) *scope.Set { return &s.EndpointCreate }},
+	{Resource: "command", Action: "issue", set: func(s *PlanScopes) *scope.Set { return &s.ComponentCommand }},
 	{Resource: "location", Action: "create", set: func(s *PlanScopes) *scope.Set { return &s.LocationCreate }},
 	{Resource: "location", Action: "read", set: func(s *PlanScopes) *scope.Set { return &s.LocationRead }},
 	{Resource: "secret", Action: "read", set: func(s *PlanScopes) *scope.Set { return &s.SecretRead }},

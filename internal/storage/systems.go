@@ -522,7 +522,11 @@ func (p *PG) DeleteStandard(ctx context.Context, actorID, id string) error {
 		}
 		return nil
 	}
-	return deleteTypeRowLocked(ctx, p, lock, "standard", "standard", actorID, id, typeRef{table: "system", col: "standard_id"})
+	// Its lines go with it, by the cascade.
+	lines := func(ctx context.Context, tx pgx.Tx, uid string) error {
+		return auditWithdrawn(ctx, tx, actorID, `l.standard_id = $1::uuid`, uid)
+	}
+	return deleteTypeRowCascading(ctx, p, lock, lines, "standard", "standard", actorID, id, typeRef{table: "system", col: "standard_id"})
 }
 
 // --- system CRUD -------------------------------------------------------------
