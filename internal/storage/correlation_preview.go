@@ -172,8 +172,8 @@ func chooserRule(r *CorrelationRule) correlate.Rule {
 }
 
 // openWorldSQL reads every open alarm of a component that one of rules can read,
-// and every connection they go along, as a round's rows.
-func openWorldSQL(rules []correlate.Rule, whens bool) string {
+// and every connection they go along, as a round's rows, as far as seen admits.
+func openWorldSQL(rules []correlate.Rule, whens bool, seen readFilter) string {
 	facts, port := "''", "''"
 	if whens {
 		facts, port = factsSQL, "coalesce(d.dependent_port, '')"
@@ -184,15 +184,35 @@ func openWorldSQL(rules []correlate.Rule, whens bool) string {
 		}
 		return r.Protocols
 	})
-	return `with named_rule(id, key) as materialized (` + namedRulesSQL(rules) + `)
+	return withFilter(seen, `named_rule(id, key) as materialized (`+namedRulesSQL(rules)+`)`) + `
 	select distinct 'edge', d.dependent_component_id::text, d.provider_component_id::text, d.protocol, coalesce(d.provider_port, ''),
 		null::timestamptz, '', '', false, '', null::timestamptz, '', '', '', '', '', '', ` + port + `, 0::bigint
-	from connection_edge d where ` + anyOfSQL("d.protocol", protocols) + `
+	from connection_edge d where ` + anyOfSQL("d.protocol", protocols) + ` and ` + seen.Pred("d.dependent_component_id") + ` and ` + seen.Pred("d.provider_component_id") + `
 	union all
 	` + alarmRowsSQL(portSQL(rules), facts, "a.promoted_at is null") + `
-	where a.component_id is not null and a.cleared_at is null and k.id is not null
+	where a.component_id is not null and a.cleared_at is null and k.id is not null and ` + seen.Pred("a.component_id") + `
 	union all
 	` + takenRowsSQL(rules)
+}
+
+// withFilter is a statement's leading with: what seen needs, then ctes.
+func withFilter(seen readFilter, ctes string) string {
+	if seen.With == "" {
+		return `with ` + ctes
+	}
+	return seen.With + `, ` + ctes
+}
+
+// readOpenWorld reads the open alarms and the connections of rules that read admits,
+// and which shipped values an operator's own type took the name of.
+func readOpenWorld(ctx context.Context, tx pgx.Tx, rules []correlate.Rule, whens bool, read scope.Set) (correlate.Round, map[string]bool, error) {
+	seen := newReadFilter(componentTable, read, 1)
+	round, taken, _, err := scanRound(ctx, tx, openWorldSQL(rules, whens, seen), seen.Args...)
+	if err != nil {
+		return round, nil, fmt.Errorf("storage: read the open alarms: %w", err)
+	}
+	round, err = rootsAdmitted(ctx, tx, round, read)
+	return round, taken, err
 }
 
 // changeOutcome is what a change does to the open alarms read admits.
@@ -210,11 +230,8 @@ func (p *PG) openOutcome(ctx context.Context, tx pgx.Tx, now *ruleSet, before, a
 		return nil, err
 	}
 	both := append(slices.Clone(now.rules), next.rules...)
-	round, taken, _, err := scanRound(ctx, tx, openWorldSQL(both, now.whens.any() || next.whens.any()))
+	round, taken, err := readOpenWorld(ctx, tx, both, now.whens.any() || next.whens.any(), read)
 	if err != nil {
-		return nil, fmt.Errorf("storage: read the open alarms: %w", err)
-	}
-	if round, err = admitted(ctx, tx, round, read); err != nil {
 		return nil, err
 	}
 	asked := map[string]bool{}
@@ -235,45 +252,22 @@ func (p *PG) openOutcome(ctx context.Context, tx pgx.Tx, now *ruleSet, before, a
 	return &changeOutcome{round: round, set: next, move: correlate.Change(round, would.Rules), run: run}, nil
 }
 
-// admitted is round without what read does not admit: the components it may not
-// open, their connections and alarms, and the roots there, whose alarms then stand
-// as roots themselves.
-func admitted(ctx context.Context, tx pgx.Tx, round correlate.Round, read scope.Set) (correlate.Round, error) {
+// rootsAdmitted is round without the roots read does not admit, whose alarms then
+// stand as roots themselves.
+func rootsAdmitted(ctx context.Context, tx pgx.Tx, round correlate.Round, read scope.Set) (correlate.Round, error) {
 	if read.All {
 		return round, nil
-	}
-	var ids []string
-	for _, e := range round.Edges {
-		ids = append(ids, e.Dependent, e.Upstream)
-	}
-	for _, a := range round.Alarms {
-		ids = append(ids, a.Component)
-	}
-	open, err := inScopeIDs(ctx, tx, componentTable, distinctIDs(ids), read)
-	if err != nil {
-		return round, err
 	}
 	hidden, err := rootsNotOpen(ctx, tx, round.Alarms, read)
 	if err != nil {
 		return round, err
 	}
-	seen := round
-	seen.Edges, seen.Alarms = nil, nil
-	for _, e := range round.Edges {
-		if open[e.Dependent] && open[e.Upstream] {
-			seen.Edges = append(seen.Edges, e)
-		}
-	}
-	for _, a := range round.Alarms {
-		if !open[a.Component] {
-			continue
-		}
-		if hidden[a.Named] || hidden[a.Root] {
+	for i := range round.Alarms {
+		if a := &round.Alarms[i]; hidden[a.Named] || hidden[a.Root] {
 			a.Root, a.Named, a.NamedSince, a.Cause = "", "", time.Time{}, correlate.Cause{}
 		}
-		seen.Alarms = append(seen.Alarms, a)
 	}
-	return seen, nil
+	return round, nil
 }
 
 // mark names what a change does, so that an apply can tell it is still what the
@@ -569,15 +563,11 @@ func (p *PG) closedOutcome(ctx context.Context, tx pgx.Tx, out *CorrelationRuleP
 	const recent = ` from alarm a join component_event_rule r on r.id = a.raised_by_rule_id
 		where a.component_id is not null and a.cleared_at > $1 and r.sample_key = any($2::text[])`
 	about := slices.Sorted(maps.Keys(keys))
-	on, err := collectStrings(ctx, tx, `select distinct a.component_id::text`+recent, out.ClosedFrom, about)
+	seen := newReadFilter(componentTable, read, 3)
+	on, err := collectStrings(ctx, tx, seen.With+`select distinct a.component_id::text`+recent+` and `+seen.Pred("a.component_id"), append([]any{out.ClosedFrom, about}, seen.Args...)...)
 	if err != nil {
 		return fmt.Errorf("storage: read the closed alarms: %w", err)
 	}
-	open, err := inScopeIDs(ctx, tx, componentTable, on, read)
-	if err != nil {
-		return err
-	}
-	on = slices.DeleteFunc(on, func(c string) bool { return !open[c] })
 	asks, err := collectStrings(ctx, tx, `select a.id::text`+recent+` and a.component_id = any($3::uuid[])
 		order by coalesce(a.event_at, a.raised_at) desc, a.id limit $4`, out.ClosedFrom, about, on, maxPreviewClosed+1)
 	if err != nil {
@@ -594,19 +584,10 @@ func (p *PG) closedOutcome(ctx context.Context, tx pgx.Tx, out *CorrelationRuleP
 	if err != nil {
 		return fmt.Errorf("storage: read the closed alarms' components: %w", err)
 	}
-	spans, err := pastEdges(ctx, tx, out.ClosedFrom.Add(-MaxCorrelationTimeLimit), first, ports)
+	spans, err := pastEdges(ctx, tx, out.ClosedFrom.Add(-MaxCorrelationTimeLimit), first, ports, read)
 	if err != nil {
 		return err
 	}
-	// What the reader may not open is left out before anything is followed.
-	var ends []string
-	for _, e := range spans {
-		ends = append(ends, e.Dependent, e.Upstream)
-	}
-	if open, err = inScopeIDs(ctx, tx, componentTable, distinctIDs(ends), read); err != nil {
-		return err
-	}
-	spans = slices.DeleteFunc(spans, func(e edgeSpan) bool { return !open[e.Dependent] || !open[e.Upstream] })
 	// The components the asked alarms' own can reach, whenever the connection was.
 	reach, order := map[string]bool{}, []string{}
 	add := func(c string) {
@@ -699,8 +680,9 @@ func (p *PG) closedOutcome(ctx context.Context, tx pgx.Tx, out *CorrelationRuleP
 
 // pastEdges is the connections there were at some moment since from, and the host
 // links there are now (one removed leaves no trace), above the components of. With
-// ports it is also those of what is plugged into one of them, and all above that.
-func pastEdges(ctx context.Context, tx pgx.Tx, from time.Time, of []string, ports bool) ([]edgeSpan, error) {
+// ports it is also those of what is plugged into one of them, and all above that. It
+// follows and reads only what read admits, both ends of it.
+func pastEdges(ctx context.Context, tx pgx.Tx, from time.Time, of []string, ports bool, read scope.Set) ([]edgeSpan, error) {
 	// ends is the connections with component id at the dependent end, or at the other.
 	ends := func(id string, dependent bool) string {
 		side, dep := [2]string{"to", "from"}, "component_id"
@@ -718,14 +700,20 @@ func pastEdges(ctx context.Context, tx pgx.Tx, from time.Time, of []string, port
 		return one(`= 'from'`, side[0]) + ` union all ` + one(`not in ('from', 'none')`, side[1]) + ` union all
 			select d.component_id, d.upstream_id, $2, '', '', d.created_at, null::timestamptz from component_dependency d where d.` + dep + ` = ` + id
 	}
-	rows, err := tx.Query(ctx, `with recursive reach(id) as (
+	seen := newReadFilter(componentTable, read, 5)
+	with := seen.With + `, `
+	if seen.With == "" {
+		with = `with recursive `
+	}
+	rows, err := tx.Query(ctx, with+`reach(id) as (
 			select id from (select unnest($3::uuid[]) as id
-				union select e.dependent from unnest($3::uuid[]) s(id) cross join lateral (`+ends("s.id", false)+`) e where $4) s
+				union select e.dependent from unnest($3::uuid[]) s(id) cross join lateral (`+ends("s.id", false)+`) e where $4 and `+seen.Pred("e.dependent")+`) s
 			union
-			select e.upstream from reach r cross join lateral (`+ends("r.id", true)+`) e
+			select e.upstream from reach r cross join lateral (`+ends("r.id", true)+`) e where `+seen.Pred("e.upstream")+`
 		)
 		select distinct e.dependent::text, e.upstream::text, e.protocol, e.port, e.dependent_port, e.created_at, e.ended_at
-		from reach r cross join lateral (`+ends("r.id", true)+`) e`, from, connection.ProtocolHost, of, ports)
+		from reach r cross join lateral (`+ends("r.id", true)+`) e where `+seen.Pred("e.dependent")+` and `+seen.Pred("e.upstream"),
+		append([]any{from, connection.ProtocolHost, of, ports}, seen.Args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the connections there were: %w", err)
 	}

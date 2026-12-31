@@ -661,6 +661,19 @@ func TestAPreviewOverClosedAlarmsGoesByTheConnectionsOfThen(t *testing.T) {
 	if p.Open.Total != 0 || p.Closed.Evaluated != 3 || p.Closed.Total != 1 || p.Closed.Moves[0].AlarmID != away.ID || p.Closed.Moves[0].To.AlarmID != strip.ID || p.HostLinksUnknown {
 		t.Errorf("the preview says %+v of the closed alarms, want the one that was on the strip then grouped, of three", p.Closed)
 	}
+	// A reader of some of it is told what follows from that much, and no more.
+	for _, c := range []struct {
+		of           []string
+		asked, moved int
+	}{{[]string{"moved-away", "strip-1"}, 2, 1}, {[]string{"moved-away"}, 1, 0}} {
+		var some scope.Set
+		for _, name := range c.of {
+			some.IDs = append(some.IDs, r.comps[name])
+		}
+		if p := r.preview(t, storage.CorrelationRuleChange{New: &spec}, some); p.Closed.Evaluated != c.asked || p.Closed.Total != c.moved {
+			t.Errorf("a reader of %v is told %+v of the closed alarms, want %d asked and %d grouped", c.of, p.Closed, c.asked, c.moved)
+		}
+	}
 	spec.When = onBattery
 	if p = r.preview(t, storage.CorrelationRuleChange{New: &spec}, r.all); p.Closed.Total != 0 || p.Closed.NotSaved != 1 {
 		t.Errorf("with a when they saved nothing for: %+v, want one that could not be asked", p.Closed)

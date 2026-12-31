@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -45,23 +46,36 @@ func TestAKeyACorrelationRuleReadsCannotBeDeleted(t *testing.T) {
 			}
 			r.own(t, powerRule(`!event.has["own-key"]`))
 			strip, c1 := r.down(t, "strip-1"), r.down(t, "c1")
-			refused := func(when string) {
+			refused := func(when, says string) {
 				t.Helper()
 				var held *storage.KeyReadByWhenError
-				if err := k.remove(r, "own-key"); !errors.As(err, &held) || !strings.Contains(err.Error(), "camera-lost-power") {
-					t.Errorf("%s: %v, want a refusal that names the rule", when, err)
+				if err := k.remove(r, "own-key"); !errors.As(err, &held) || !strings.Contains(err.Error(), "camera-lost-power") || !strings.Contains(err.Error(), says) {
+					t.Errorf("%s: %v, want a refusal that names the rule and says %q", when, err, says)
 				}
 			}
-			refused("while the rule is on")
+			// A rule that is off, or gone, cannot be switched off: the refusal says what to wait for.
+			const waits = "have cleared"
+			earlier := func(when string) {
+				t.Helper()
+				refused(when, waits)
+				if err := k.remove(r, "own-key"); err != nil && strings.Contains(strings.ToLower(err.Error()), "switch") {
+					t.Errorf("%s: %v, want no word of switching a rule off", when, err)
+				}
+			}
+			refused("while the rule is on", "Switch the rule off")
 			if err := k.remove(r, "other-key"); err != nil {
 				t.Errorf("a key no rule reads: %v", err)
 			}
 			r.enable(t, "camera-lost-power", false)
-			refused("while an open alarm goes by the rule as it was")
+			earlier("while an open alarm goes by the rule as it was")
 			r.recheck(t)
 			if got := r.root(t, c1); got != "strip-1" {
 				t.Errorf("the open alarm is under %q, want strip-1 still", got)
 			}
+			if err := r.gw.DeleteCorrelationRule(r.ctx, "", "camera-lost-power", storage.CorrelationInclude{}, r.all); err != nil {
+				t.Fatal(err)
+			}
+			earlier("while an open alarm goes by a rule that is gone")
 			r.exec(t, `update alarm set cleared_at = now() where id in ('`+strip.ID+`', '`+c1.ID+`')`)
 			r.cleanedUp(t, r.conn)
 			if err := k.remove(r, "own-key"); err != nil {
@@ -71,6 +85,25 @@ func TestAKeyACorrelationRuleReadsCannotBeDeleted(t *testing.T) {
 				t.Errorf("deleted twice: %v, want it not found", err)
 			}
 		})
+	}
+}
+
+// A change that takes in the open alarms leaves none that goes by the rule as it was, so
+// a key it read can be deleted at once.
+func TestAKeyIsFreeOnceTheOpenAlarmsAreIncluded(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	r.cameras(t, map[string]float64{"c1": -1})
+	r.exec(t, `insert into property_type (name, label, data_type) values ('own-key', 'Own key', 'string')`)
+	r.own(t, powerRule(`!event.has["own-key"]`))
+	r.down(t, "strip-1")
+	c1 := r.down(t, "c1")
+	r.include(t, "camera-lost-power", false)
+	if got := r.root(t, c1); got != "" {
+		t.Errorf("the open alarm is under %q, want it on its own", got)
+	}
+	if err := r.gw.DeletePropertyType(r.ctx, "", "own-key"); err != nil {
+		t.Errorf("after a change with the open alarms: %v", err)
 	}
 }
 
@@ -270,7 +303,7 @@ func TestAPreviewReadsTheConnectionsInReach(t *testing.T) {
 				want = append(want, text)
 			}
 		}
-		got, err := r.gw.ExportPastEdges(r.ctx, from, of, ports)
+		got, err := r.gw.ExportPastEdges(r.ctx, from, of, ports, r.all)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -279,5 +312,54 @@ func TestAPreviewReadsTheConnectionsInReach(t *testing.T) {
 		if !slices.Equal(got, want) || len(got) == 0 || len(got) == len(all) {
 			t.Errorf("with ports %t it reads %d connections, want the %d in reach of %d", ports, len(got), len(want), len(all))
 		}
+	}
+}
+
+// The database gives a preview only what its reader may open: no alarm, connection or
+// component of the rest is read and then dropped.
+func TestAPreviewReadsOnlyWhatItsReaderMayOpen(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	r.cameras(t, map[string]float64{"mine": -1, "hidden": -1})
+	r.own(t, powerRule(""))
+	mine := r.down(t, "mine")
+	strip := r.down(t, "strip-1")
+	r.down(t, "hidden")
+	of := []string{r.comps["mine"], r.comps["hidden"]}
+	for name, c := range map[string]struct {
+		read  []string
+		adopt []string
+		edges int
+	}{
+		"one component":             {[]string{"mine"}, []string{mine.ID}, 0},
+		"it and what it depends on": {[]string{"mine", "strip-1"}, []string{mine.ID, strip.ID}, 1},
+		"nothing":                   {nil, nil, 0},
+	} {
+		read := scope.Set{IDs: []string{}}
+		var want []string
+		for _, comp := range c.read {
+			read.IDs, want = append(read.IDs, r.comps[comp]), append(want, r.comps[comp])
+		}
+		got, adopt, err := r.gw.ExportOpenWorld(r.ctx, read)
+		if err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: it reads the components %v, want %v", name, got, want)
+		}
+		for _, id := range adopt {
+			if !slices.Contains(c.adopt, id) {
+				t.Errorf("%s: it reads alarm %s, which they may not open", name, id)
+			}
+		}
+		edges, err := r.gw.ExportPastEdges(r.ctx, time.Now().Add(-time.Hour), of, true, read)
+		if err != nil || len(edges) != c.edges {
+			t.Errorf("%s: for closed alarms it reads the connections %v (%v), want %d", name, edges, err, c.edges)
+		}
+	}
+	if got, _, err := r.gw.ExportOpenWorld(r.ctx, r.all); err != nil || !slices.Contains(got, r.comps["hidden"]) {
+		t.Errorf("a reader of everything reads %v (%v), want the hidden camera too", got, err)
 	}
 }

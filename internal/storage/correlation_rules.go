@@ -586,22 +586,30 @@ func (p *PG) sawPastRules(ctx context.Context, now time.Time) error {
 	return nil
 }
 
+// whenReader is a correlation rule with a when, or an earlier form of one that is kept
+// for the alarms that opened under it.
+type whenReader struct {
+	rule    string
+	earlier bool
+}
+
 // brokenWhens is the correlation rules whose when does not compile against the catalog
 // of values as it is: of those that are on, and of the earlier forms open alarms are
-// asked by, each as an operator is told of it.
-func brokenWhens(ctx context.Context, q querier) (map[string]bool, error) {
-	rows, err := q.Query(ctx, `select name, "when" from correlation_rule where enabled and "when" <> ''
+// asked by.
+func brokenWhens(ctx context.Context, q querier) (map[whenReader]bool, error) {
+	rows, err := q.Query(ctx, `select name, false, "when" from correlation_rule where enabled and "when" <> ''
 		union
-		select rule_name || ' (as it was before a change)', "when" from past_correlation_rule where not included and "when" <> ''`)
+		select rule_name, true, "when" from past_correlation_rule where not included and "when" <> ''`)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the correlation rules with a when: %w", err)
 	}
-	whens := map[string][]string{}
-	var name, when string
-	if _, err := pgx.ForEachRow(rows, []any{&name, &when}, func() error { whens[name] = append(whens[name], when); return nil }); err != nil {
+	whens := map[whenReader][]string{}
+	var by whenReader
+	var when string
+	if _, err := pgx.ForEachRow(rows, []any{&by.rule, &by.earlier, &when}, func() error { whens[by] = append(whens[by], when); return nil }); err != nil {
 		return nil, fmt.Errorf("storage: read the correlation rules with a when: %w", err)
 	}
-	broken := map[string]bool{}
+	broken := map[whenReader]bool{}
 	if len(whens) == 0 {
 		return broken, nil
 	}
@@ -609,10 +617,10 @@ func brokenWhens(ctx context.Context, q querier) (map[string]bool, error) {
 	if err != nil {
 		return nil, err
 	}
-	for name, texts := range whens {
+	for by, texts := range whens {
 		for _, text := range texts {
 			if _, _, err := rules.CheckCorrelation(rules.CorrelationEnvSpec{Property: catalog.Property, Metric: catalog.Metric}, text); err != nil {
-				broken[name] = true
+				broken[by] = true
 			}
 		}
 	}
@@ -639,28 +647,38 @@ func keepsWhens(ctx context.Context, tx pgx.Tx, key string, remove func() error)
 	if err != nil {
 		return err
 	}
-	var now []string
-	for name := range after {
-		if !before[name] {
-			now = append(now, name)
+	held := &KeyReadByWhenError{Key: key}
+	for by := range after {
+		switch {
+		case before[by]:
+		case by.earlier:
+			held.Earlier = append(held.Earlier, by.rule)
+		default:
+			held.Rules = append(held.Rules, by.rule)
 		}
 	}
-	if len(now) == 0 {
+	if len(held.Rules)+len(held.Earlier) == 0 {
 		return nil
 	}
-	slices.Sort(now)
-	return &KeyReadByWhenError{Key: key, Rules: now}
+	slices.Sort(held.Rules)
+	slices.Sort(held.Earlier)
+	return held
 }
 
 // KeyReadByWhenError is a delete of a property or metric type that the when of a
-// correlation rule reads.
+// correlation rule reads: Rules are on, and Earlier are rules as they were before a
+// change or a delete, which open alarms still go by.
 type KeyReadByWhenError struct {
-	Key   string
-	Rules []string
+	Key            string
+	Rules, Earlier []string
 }
 
 func (e *KeyReadByWhenError) Error() string {
-	return fmt.Sprintf("%s is read by the when of a correlation rule: %s. Switch the rule off or change it first. Then wait until the alarms from before that have cleared and some twenty minutes have passed", e.Key, strings.Join(e.Rules, ", "))
+	const wait = "It can be deleted some twenty minutes after the alarms that opened while the rule was on have cleared"
+	if len(e.Rules) == 0 {
+		return fmt.Sprintf("%s was read by a correlation rule before it was changed or deleted: %s. Open alarms still go by that. %s", e.Key, strings.Join(e.Earlier, ", "), wait)
+	}
+	return fmt.Sprintf("%s is read by the when of a correlation rule that is on: %s. Switch the rule off or change it first. %s, or at once if that change includes the open alarms", e.Key, strings.Join(e.Rules, ", "), wait)
 }
 
 // pastRulesEvery is how often a server looks for earlier forms that may go. It is the
