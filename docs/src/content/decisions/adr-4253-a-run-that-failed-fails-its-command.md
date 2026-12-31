@@ -27,8 +27,8 @@ refs: [4253, 2877, 1630]
   `sent-not-confirmed`: a lost answer with no reading, a lost reply where the reply decides, any clean
   or lost report on a command with nothing to read, a reply the server cannot process, and a render
   fault after an earlier delivery may have gone out. A refusal, and a command never sent, still fail. A
-  lost answer with a reading since the issue that shows another value fails; one with a reading that
-  shows the value settles. A good report with no reading still times out. A status was chosen over a
+  lost answer with a reading that shows the value settles; one that only ever reads another value is
+  `sent-not-confirmed` too, so a lost answer never reads `failed`. A good report with no reading still times out. A status was chosen over a
   reason on `timed-out` or `failed` because rules, events and people read the status, and either one
   says something that is not known. This is a breaking change: a reboot the device accepted no longer
   reads `settled`. To have it read `settled`, the driver declares that its reply decides.

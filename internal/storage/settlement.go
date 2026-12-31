@@ -268,7 +268,7 @@ func (p *PG) judgeCommands(ctx context.Context, q txQuerier, ct *CommandType, ow
 			}
 		}
 		if intended != nil {
-			if o, err = lostAnswerOutcome(ctx, q, ct, ownerKind, arc, pc.id, intended.TS, o); err != nil {
+			if o, err = lostAnswerOutcome(ctx, q, pc.id, o); err != nil {
 				return err
 			}
 		}
@@ -281,10 +281,9 @@ func (p *PG) judgeCommands(ctx context.Context, q txQuerier, ct *CommandType, ow
 
 // lostAnswerOutcome is what a verdict makes of a command whose answer was lost
 // (#4494): one reported run with an error and still waiting on a reading. A
-// reading that matches settles it, and one taken since issue that disagrees
-// fails it, as for any command. With no such reading it ends sent, not
-// confirmed: a lost answer alone never reads as failed or timed out.
-func lostAnswerOutcome(ctx context.Context, q querier, ct *CommandType, ownerKind, arc string, id int64, issued time.Time, o settlementOutcome) (settlementOutcome, error) {
+// reading that matches settles it. Anything else ends sent, not confirmed: a
+// lost answer never reads as failed, whatever value is read.
+func lostAnswerOutcome(ctx context.Context, q querier, id int64, o settlementOutcome) (settlementOutcome, error) {
 	if o.status == "settled" {
 		return o, nil
 	}
@@ -297,18 +296,6 @@ func lostAnswerOutcome(ctx context.Context, q querier, ct *CommandType, ownerKin
 	}
 	if execErr == "" {
 		return o, nil
-	}
-	if o.status == "failed" && o.observed != nil {
-		read := o.observed.TS.After(issued)
-		if !read && ct.TargetPropertyType != "" {
-			var err error
-			if read, err = landedSince(ctx, q, ct, ownerKind, arc, id, o.observed); err != nil {
-				return o, err
-			}
-		}
-		if read {
-			return o, nil
-		}
 	}
 	return settlementOutcome{status: StatusSentNotConfirmed, by: SettledByWindow,
 		reason: noAnswerWords(execErr) + "; " + o.reason}, nil

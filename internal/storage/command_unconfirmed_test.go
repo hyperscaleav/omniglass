@@ -165,12 +165,18 @@ func TestAReplyTheServerCannotProcessIsNotConfirmed(t *testing.T) {
 func TestALostAnswerWithNoReadingIsNotConfirmed(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
-		lost, stale bool
-		want        string
+		lost, stale, before, after, silent bool
+		want                               string
 	}{
 		"lost, nothing read":        {lost: true, want: unconfirmed},
 		"lost, only an old reading": {lost: true, stale: true, want: unconfirmed},
 		"answered, nothing read":    {want: "timed-out"},
+		// A lost answer never reads as failed: not from a value read
+		// before the run, and not from one read after it.
+		"lost, another value read before the run": {lost: true, before: true, want: unconfirmed},
+		"lost, another value read after the run":  {lost: true, after: true, want: unconfirmed},
+		// An outpost that never reports: nobody knows that it was sent.
+		"never reported, nothing read": {silent: true, want: "timed-out"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -180,13 +186,21 @@ func TestALostAnswerWithNoReadingIsNotConfirmed(t *testing.T) {
 				mustExec(t, r.conn, `update property set ts = ts - interval '1 hour' where provenance = 'observed'`)
 			}
 			id := r.issueAndDispatch(t, "hdmi3")
+			if tc.before {
+				r.observeOn(t, "", "hdmi1")
+			}
 			record := r.gw.RecordCommandExecution
 			execErr := ""
 			if tc.lost {
 				record, execErr = r.gw.RecordUnansweredExecution, lostErr
 			}
-			if err := record(r.ctx, "edge", id, execErr, ""); err != nil {
-				t.Fatal(err)
+			if !tc.silent {
+				if err := record(r.ctx, "edge", id, execErr, ""); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.after {
+				r.observeOn(t, "", "hdmi1")
 			}
 			if got := r.status(t, id); got != "issued" {
 				t.Fatalf("status = %s, want it left to a reading", got)

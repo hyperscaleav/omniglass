@@ -272,8 +272,9 @@ asked for, so a match alone proves nothing. Two things must be true
 ([ADR-4335](/developer/architecture/decisions/adr-4335/)):
 
 - **The outpost reported that it ran the command.** With no report, no reading settles
-  it. When its window closes it times out, or fails if the value read is not the one asked for. A run nobody could confirm ([below](#settlement-the-settlement-is-computed-the-outcome-is-recorded))
-  counts here too: a later reading decides it.
+  it. When its window closes it times out, or fails if the value read is not the one asked for. A run nobody could confirm
+  is different: it counts as reported, a later reading that matches settles it, and otherwise it ends
+  [sent, not confirmed](#when-nothing-proves-it).
 - **The reading was taken after the run, and reached the server inside the settle window.** The
   outpost sends, with each reading, the ids of the commands it had run before the reading started. A
   reading of its own that leaves the command out was taken before the run and never settles it, even
@@ -339,8 +340,8 @@ A reply the server cannot process is also `sent-not-confirmed`. An answer that d
 the driver expects is `failed`. An outpost that never reports is `timed-out`.
 
 For a command that waits on a reading, a reading that shows the value still settles it after a lost
-answer. A reading taken since the command was issued that shows another value fails it
-([ADR-4253](/developer/architecture/decisions/adr-4253/),
+answer. A reading that shows another value does not fail it: once its window closes it is
+`sent-not-confirmed` ([ADR-4253](/developer/architecture/decisions/adr-4253/),
 [#4494](https://github.com/hyperscaleav/omniglass/issues/4494)).
 
 A sweep every few seconds judges each command whose window has passed, so one nothing settles reaches
