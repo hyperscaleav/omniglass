@@ -74,7 +74,7 @@ async function mount(opts: { me?: Me; editing?: boolean; official?: boolean; act
     },
     // Each rule's binding to the standard.
     "/views/system-event-rules/{namespace}/{name}/bindings": (req: Req) => ({
-      bindings: [{ binding: { id: req.params.name === "no-picture" ? SB1 : SB2, rule: req.params.name, rule_namespace: "local", point: "standard", standard: "meeting-room", address: "standard:meeting-room", overrides: {} }, actions: ["update", "delete"] }],
+      bindings: [{ binding: { id: ["no-picture", R1].includes(req.params.name) ? SB1 : SB2, rule: req.params.name, rule_namespace: "local", point: "standard", standard: "meeting-room", address: "standard:meeting-room", overrides: {} }, actions: ["update", "delete"] }],
       bind_points: [],
     }),
     "POST /system-event-rules:preview": (req: Req) => previewOf(opts.preview ?? {}, (req.body as { name: string }).name),
@@ -300,6 +300,17 @@ describe("a standard's rules (#3211)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save For at least for no-picture" }));
     const path = `/system-event-rules/local/${R1}/bindings/${SB1}`;
     await waitFor(() => expect(server.callsTo("PATCH", path)).toHaveLength(1));
+  });
+
+  // The Bindings panel in the open row, too: read and written by uuid.
+  it("reads and unbinds in the row's Bindings panel by the rule's uuid (#4441)", async () => {
+    answerConfirms(true);
+    const server = await mount();
+    open("no-picture");
+    fireEvent.click(await screen.findByRole("button", { name: /^Unbind from standard/ }));
+    await waitFor(() => expect(server.callsTo("DELETE", `/system-event-rules/local/${R1}/bindings/${SB1}`)).toHaveLength(1));
+    expect(server.callsTo("GET", `/views/system-event-rules/local/${R1}/bindings`).length).toBeGreaterThan(0);
+    expect(server.callsTo("GET", "/views/system-event-rules/local/no-picture/bindings")).toHaveLength(0);
   });
 
   it("unbinds a rule from the standard once confirmed", async () => {
