@@ -44,8 +44,11 @@ type Port struct {
 	Values []PortValue
 	// Rows are the live rows of other polls the driver maps to it.
 	Rows []PortRow
-	// PluggedIn are the components plugged into it that its reader can read.
+	// PluggedIn are the components plugged into it that its reader can read,
+	// and Unopened the ones the reader cannot open, by name and label alone
+	// (ADR-4472).
 	PluggedIn []PortEnd
+	Unopened  []NameOnly
 }
 
 // PortProtocol is one protocol a port carries.
@@ -86,8 +89,8 @@ type portPoll struct {
 
 // ComponentPorts is the ports read of a component, resolved within read
 // (an out-of-scope component is its non-disclosing not-found). A plugged-in
-// component outside read is left out, and a system outside systemRead is
-// not named (ADR-3633 point 4).
+// component outside read is a name and a label alone (ADR-4472), and a
+// system outside systemRead is not named (ADR-3633 point 4).
 func (p *PG) ComponentPorts(ctx context.Context, componentRef string, read, systemRead scope.Set) ([]Port, error) {
 	arc, err := p.ownerArcValueInScope(ctx, p.pool, "component", componentRef, read)
 	if err != nil {
@@ -116,7 +119,13 @@ func (p *PG) ComponentPorts(ctx context.Context, componentRef string, read, syst
 		return nil, err
 	}
 	for i := range ports {
-		ports[i].PluggedIn = ends[ports[i].Name]
+		for _, e := range ends[ports[i].Name] {
+			if e.ID == "" {
+				ports[i].Unopened = append(ports[i].Unopened, NameOnly{Name: e.Name, Label: e.Label})
+				continue
+			}
+			ports[i].PluggedIn = append(ports[i].PluggedIn, e)
+		}
 	}
 	return ports, nil
 }
@@ -159,19 +168,22 @@ func portPollsOf(endpoint string, spec driver.Spec) []portPoll {
 }
 
 // pluggedInSQL is each component connected to a port or an outlet of
-// component $1 that the reader can read, once a port and kind, with the label of the
-// system it serves first when the reader can read that system.
+// component $1, once a port and kind, with the label of the system it serves
+// first when the reader can read that system. Of a component the reader cannot
+// read only the port, its name and its label are selected: the id, the kind and
+// the system are never read out, and it is listed once a port.
 func pluggedInSQL(cf, sf readFilter) string {
-	return joinReadFilters(cf, sf) + ` select d.port, d.kind, c.id::text, c.name, coalesce(c.label, ''),
-		coalesce(case when s.id is not null and ` + sf.Pred("s.id") + ` then coalesce(nullif(s.label, ''), s.name) end, '')
-	from (select distinct e.provider_port as port, e.dependent_component_id as component_id, r.kind
+	open := cf.Pred("c.id")
+	return joinReadFilters(cf, sf) + ` select d.port, d.kind, ` + openOnly(open, `c.id::text`, `''`) + `, c.name, coalesce(c.label, ''),
+		coalesce(case when ` + open + ` and s.id is not null and ` + sf.Pred("s.id") + ` then coalesce(nullif(s.label, ''), s.name) end, '')
+	from (select distinct e.provider_port as port, e.dependent_component_id as component_id,
+			` + openOnly(cf.Pred("e.dependent_component_id"), `r.kind`, `''`) + ` as kind
 		from connection_edge e join connection_relationship r on r.id = e.connection_id
 		where e.provider_component_id = $1::uuid and e.provider_port is not null) d
 	join component c on c.id = d.component_id
 	left join membership_relationship m on m.upstream_component_id = c.id and m.is_primary
 	left join system s on s.id = m.downstream_system_id
-	where ` + cf.Pred("c.id") + `
-	order by c.name`
+	order by c.name, c.id`
 }
 
 // pluggedIn is what is plugged into each port of component arc, by port.

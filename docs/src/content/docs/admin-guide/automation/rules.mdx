@@ -37,7 +37,9 @@ Rules **read like a catalog**: any grant carrying `rule:read`, wherever it is sc
 rule. The live counts and a rule's open alarms and streaks name components, so they cover only the
 components you may read, and a number is shown only if you may read every component and system:
 otherwise the badges read **firing**, **open** or **pending** alone, **clear** is left out, and the
-headings in a rule's panel have no number. **Writing** a rule is fleet-wide, since its bindings may reach every component:
+headings in a rule's panel have no number. An empty list then says **Nothing you can see is
+firing**, **No open alarms you can see** or **No streak pending you can see**, and a rule with
+no binding you may read says **No binding you can see**. **Writing** a rule is fleet-wide, since its bindings may reach every component:
 a caller who holds `rule:create` only on a grant bounded to a location or system is not offered **New
 rule** (nor Edit, Disable or Delete without the matching permission on an all-scope grant), since the
 server would refuse the write.
@@ -498,7 +500,7 @@ once.
 binding removes it; a
 shipped binding is never removed. Each choice is offered only on the permission it takes, so a
 technician whose grant reaches some components binds to one component and never to a product. A rule
-bound nowhere says so, and offers **Bind**.
+with no binding says so, as far as you can see, and offers **Bind** if you may bind it.
 
 A product's blade and a component's **Configure** tab (**Details** when you may not change it) list the rules that apply there, under **Event rules**
 and **Calc rules**: each with how it reaches (bound here, through its product, or through a transport),
@@ -658,7 +660,7 @@ or with its owner (409, naming the rules you may read); change the rule first.
 ## Correlation rules
 
 When a switch dies, everything behind it alarms too. A **correlation rule** says one event caused another,
-so the alarms are grouped and people are told once
+so the alarms are grouped and whoever can open the cause is told once
 ([a parent's outage explains its dependents' alarms](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
 One list serves the whole platform. Some rules ship
 ([what each one says](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)),

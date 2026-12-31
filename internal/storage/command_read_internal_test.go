@@ -124,15 +124,18 @@ func TestDeliveryTimeoutWords(t *testing.T) {
 	}
 }
 
-// A fire-and-forget command's report is its outcome (#1630): a clean report
-// settles it, an execution error fails it with that error, both by the reply.
+// What an execution report alone says (#1630, #4494): a clean one only that the
+// component accepted it, an error a failure unless the answer was lost.
 func TestReportOutcome(t *testing.T) {
 	t.Parallel()
-	if o := reportOutcome(""); o.status != "settled" || o.by != SettledByReply || o.reason != "the outpost carried it out" {
-		t.Errorf("clean report = %+v, want settled by reply, carried out", o)
+	if o := reportOutcome("", false); o.status != StatusSentNotConfirmed || o.by != SettledByReply || !strings.Contains(o.reason, "accepted") {
+		t.Errorf("clean report = %+v, want sent, not confirmed by reply", o)
 	}
-	if o := reportOutcome("connection refused"); o.status != "failed" || o.by != SettledByReply || o.reason != "the execution failed: connection refused" {
+	if o := reportOutcome("connection refused", false); o.status != "failed" || o.by != SettledByReply || o.reason != "the execution failed: connection refused" {
 		t.Errorf("error report = %+v, want failed by reply naming the error", o)
+	}
+	if o := reportOutcome("no answer in time", true); o.status != StatusSentNotConfirmed || !strings.Contains(o.reason, "no answer in time") {
+		t.Errorf("lost answer = %+v, want sent, not confirmed naming the error", o)
 	}
 }
 

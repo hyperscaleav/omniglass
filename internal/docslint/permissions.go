@@ -88,7 +88,7 @@ var sensitivePermissionResources = map[string]bool{"secret": true, "settings": t
 // register cannot outlive the code it describes.
 var handlerTierPermissions = []struct{ Resource, File, Check string }{
 	{"secret", filepath.Join("..", "..", "internal", "api", "secrets.go"), `a.scopeFor(ctx, "secret", action, "admin")`},
-	{"file", filepath.Join("..", "..", "internal", "api", "files.go"), `Allows("file", action, "admin")`},
+	{"file", filepath.Join("..", "..", "internal", "api", "files.go"), `a.scopeFor(ctx, "file", action, "admin")`},
 }
 
 // handlerTier reports whether a three-token :admin pattern is one of the

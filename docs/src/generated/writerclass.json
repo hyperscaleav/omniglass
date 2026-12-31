@@ -196,6 +196,7 @@
     "keys": [
       "command-failed",
       "command-issued",
+      "command-sent-not-confirmed",
       "command-settled",
       "command-timed-out"
     ],

@@ -431,6 +431,10 @@ func (c *DatagramConn) Exchange(ctx context.Context, line string, reply *driver.
 		return DatagramAnswer{}, fmt.Errorf("collection: udp %s: %w", c.cfg.Target, c.cause())
 	default:
 	}
+	// A caller that gave up while it waited its turn sends nothing (#4494).
+	if err := ctx.Err(); err != nil {
+		return DatagramAnswer{}, fmt.Errorf("collection: udp %s: not sent: %w", c.cfg.Target, err)
+	}
 	ask := &datagramAsk{reply: reply, answer: make(chan lineAnswer, 1)}
 	c.mu.Lock()
 	c.armed = ask

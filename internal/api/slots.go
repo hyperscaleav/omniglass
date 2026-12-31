@@ -97,11 +97,12 @@ type effectiveSlotBody struct {
 	ExpectedInputOverridden bool   `json:"expected_input_overridden,omitempty" doc:"True when this system overrides the slot's expected input"`
 	// The declaration's quorum and whether this system overrides it (#3656):
 	// quorum above is the one in force here.
-	QuorumDefault    int               `json:"quorum_default" doc:"The declaration's own quorum, whatever this system overrides it to"`
-	QuorumOverridden bool              `json:"quorum_overridden,omitempty" doc:"True when this system overrides the slot's quorum"`
-	RouteInstances   []string          `json:"route_instances" doc:"assigned_to's route instance, index for index: the control processor output feeding each occupant (for example out1), empty where none is set. A system event rule reads it as slot.<name>.route_instance"`
-	AssignedTo       []string          `json:"assigned_to" doc:"The members filling this slot in this system that the caller may read, by name: components (component:read) in a slot that holds components, systems (system:read) in one that holds systems; assigned and understaffed count every one"`
-	Services         []slotServiceBody `json:"services,omitempty" doc:"The services that fill the slot through their link to the system, in position order: each a component whose product's kind is service, such as a UCC platform, and no member of the system. One the caller may not read is named here too, with no component_id (ADR-3869). Absent when the slot has none"`
+	QuorumDefault     int               `json:"quorum_default" doc:"The declaration's own quorum, whatever this system overrides it to"`
+	QuorumOverridden  bool              `json:"quorum_overridden,omitempty" doc:"True when this system overrides the slot's quorum"`
+	RouteInstances    []string          `json:"route_instances" doc:"assigned_to's route instance, index for index: the control processor output feeding each occupant (for example out1), empty where none is set. A system event rule reads it as slot.<name>.route_instance"`
+	AssignedTo        []string          `json:"assigned_to" doc:"The members filling this slot in this system that the caller may read, by name: components (component:read) in a slot that holds components, systems (system:read) in one that holds systems; assigned and understaffed count every one"`
+	UnopenedOccupants []NameRef         `json:"unopened_occupants,omitempty" doc:"The components or child systems in the slot that the caller cannot open, by name and label alone (ADR-4472), in position order; absent when there are none. A service is in services instead"`
+	Services          []slotServiceBody `json:"services,omitempty" doc:"The services that fill the slot through their link to the system, in position order: each a component whose product's kind is service, such as a UCC platform, and no member of the system. One the caller may not read is named here too, with no component_id (ADR-3869). Absent when the slot has none"`
 	// Positions is index-for-index with AssignedTo: Positions[i] is
 	// AssignedTo[i]'s own 1-based position. A gap left by an unassign is
 	// never compacted (#626), so the array is not assumed dense; a caller
@@ -179,6 +180,7 @@ func toEffectiveSlotBody(e *storage.EffectiveSlot) effectiveSlotBody {
 		RouteInstances:          routes,
 		Positions:               positions,
 		AssignedTo:              to,
+		UnopenedOccupants:       nameRefs(e.Unopened),
 		Services:                slotServiceBodies(e.Services),
 		Assigned:                e.Assigned(),
 		Understaffed:            e.Understaffed(),
@@ -406,7 +408,7 @@ func registerSystemSlotRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Method:      http.MethodGet,
 		Path:        "/systems/{name}/slots",
 		Summary:     "List a system's effective slots",
-		Description: "Every slot this system needs filled: those its standard declares (from_standard true) plus those declared directly on it, each with the types it accepts (and products it pins, if any), the components filling it, and how many more it wants before quorum (understaffed). A one-off system shows only its own. assigned_to and positions name only the components the caller's component:read admits; assigned and understaffed count every component filling the slot, the same for everyone who may read the system. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+		Description: "Every slot this system needs filled: those its standard declares (from_standard true) plus those declared directly on it, each with the types it accepts (and products it pins, if any), the components filling it, and how many more it wants before quorum (understaffed). A one-off system shows only its own. assigned_to and positions cover only the occupants the caller can open (component:read, or system:read for a child system), and unopened_occupants gives the name and label of the rest; assigned and understaffed count every component filling the slot, the same for everyone who may read the system. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
 	}, "system", "read"), func(ctx context.Context, in *systemPathInput) (*listSystemSlotsOutput, error) {
 		slots, err := gw.EffectiveSlots(ctx, in.Name, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "component", "read"))
 		if err != nil {

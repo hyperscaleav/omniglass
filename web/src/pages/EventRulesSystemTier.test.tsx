@@ -256,6 +256,18 @@ describe("Event rules page, system tier", () => {
     expect(b.textContent).not.toMatch(/(Firing|Open alarms|Waiting out a sustain) \(\d+\)/);
   });
 
+  it.each([
+    ["a reader of everything", viewer, ["Not firing anywhere.", "No open alarms.", "No streak pending."]],
+    ["a reader of one location", { ...viewer, fleet_permissions: [] }, ["Nothing you can see is firing.", "No open alarms you can see.", "No streak pending you can see."]],
+  ])("says a system rule's empty lists only as far as the reader sees: %s (#4137)", async (_who, who, words) => {
+    await mount(who, "/event-rules?open=system%3Alocal%2Fno-picture", rules, { firings: [], open: [], pending: [] });
+    const b = await blade();
+    for (const [i, name] of ["Firing", "Open alarms", "Pending streaks"].entries()) {
+      const section = within(b).getByRole("region", { name });
+      await waitFor(() => expect(section.textContent).toContain(words[i]));
+    }
+  });
+
   it("shows where a system rule fires, its open alarms and its waiting streaks, by system and member", async () => {
     await mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture");
     const b = await blade();

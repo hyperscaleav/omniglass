@@ -92,8 +92,15 @@ func TestRelationReadsStayInTheFarEndsReadScope(t *testing.T) {
 			t.Fatalf("%s: members: %v", r.name, err)
 		}
 		named := []string{}
+		// Every member is listed (ADR-4472); only one the reader may open has
+		// its id.
+		if len(members) != 2 {
+			t.Errorf("%s: %d members, want both", r.name, len(members))
+		}
 		for _, m := range members {
-			named = append(named, m.ComponentID)
+			if m.ComponentUUID != "" {
+				named = append(named, m.ComponentID)
+			}
 		}
 		if !slices.Equal(named, r.want) {
 			t.Errorf("%s: members = %v, want %v", r.name, named, r.want)

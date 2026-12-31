@@ -8,7 +8,7 @@ const owner = (name: string, o: Partial<PreviewEventOwnerBody> = {}): PreviewEve
   owner: name, owner_id: `id-${name}`, evaluated: true, transitions: [], in_force: [], state_unknown: [], ...o,
 });
 const event = (owners: PreviewEventOwnerBody[], e: Partial<PreviewEventRuleOutputBody> = {}): PreviewEventRuleOutputBody => ({ ...env, owners, ...e });
-const ctx = { reads: "Temperature" };
+const ctx = { reads: "Temperature", all: true };
 
 describe("windowWords", () => {
   it("says a Go duration the way an operator does", () => {
@@ -70,13 +70,13 @@ describe("one answer for every rule kind", () => {
   it("a system event rule: bound on every row is said once, and an unbound row among bound ones keeps its note", () => {
     const sys = (owner: string, bound: boolean) => ({ owner, owner_id: owner, bound, fills: [{ applies: true, would: "hold", slots: [] }] });
     const r = (owners: unknown[]) => ({ ...env, owners_total: owners.length, owners_judged: owners.length, owners } as unknown as PreviewSystemEventRuleOutputBody);
-    const all = fromSystemEventPreview(r([sys("a", true), sys("b", true), sys("c", true)]), { atPoint: false });
+    const all = fromSystemEventPreview(r([sys("a", true), sys("b", true), sys("c", true)]), { atPoint: false, all: true });
     expect(all.shared).toEqual(["Bound on each system shown."]);
     expect(all.owners.every((o) => o.note === undefined)).toBe(true);
-    const none = fromSystemEventPreview(r([sys("a", false), sys("b", false)]), { atPoint: true });
+    const none = fromSystemEventPreview(r([sys("a", false), sys("b", false)]), { atPoint: true, all: true });
     expect(none.shared).toEqual(["Bound on none of them: each reads the rule's own fields."]);
     expect(none.owners.every((o) => o.note === undefined)).toBe(true);
-    const mixed = fromSystemEventPreview(r([sys("a", true), sys("b", false), sys("c", true)]), { atPoint: true });
+    const mixed = fromSystemEventPreview(r([sys("a", true), sys("b", false), sys("c", true)]), { atPoint: true, all: true });
     expect(mixed.shared).toEqual([]);
     expect(mixed.owners.map((o) => o.note)).toEqual([undefined, "not bound here: the rule's own fields", undefined]);
   });
@@ -94,6 +94,14 @@ describe("one answer for every rule kind", () => {
     expect(fromEventPreview(event([]), { ...ctx, fireSustain: "0s" }).notes).toEqual([]);
     const none = fromEventPreview(event([], { owners_total: 0, owners_judged: 0 }), ctx);
     expect(none.summary).toBe("No component it reaches holds Temperature, so there is nothing to evaluate it against.");
+  });
+
+  // A preview reaches only what the reader may read, so an empty one does not
+  // say what is true past that (#4137).
+  it("claims only what the reader sees when nothing is reached", () => {
+    expect(fromEventPreview(event([], { owners_total: 0, owners_judged: 0 }), { ...ctx, all: false }).summary).toBe("No component you can see that it reaches holds Temperature, so there is nothing to evaluate it against.");
+    const none = { ...env, owners: [], owners_total: 0 } as unknown as PreviewSystemEventRuleOutputBody;
+    expect(fromSystemEventPreview(none, { atPoint: false, all: false }).summary).toBe("It is bound nowhere you can read. Pick a standard or system to preview it there.");
   });
 
   it("puts the components where it would act before the quiet ones", () => {
@@ -116,7 +124,7 @@ describe("one answer for every rule kind", () => {
         { owner: "hq-huddle-2", owner_id: "s2", bound: false, error: "slot display is not declared", fills: [] },
       ],
     } as unknown as PreviewSystemEventRuleOutputBody;
-    const a = fromSystemEventPreview(r, { atPoint: false });
+    const a = fromSystemEventPreview(r, { atPoint: false, all: true });
     expect(a.summary).toBe("Evaluated 2 systems as they read now.");
     // Among bound rows only the unbound one says so.
     expect(a.owners[0]).toMatchObject({ owner: "hq-huddle-1", href: "/systems/s1", outcome: "would fire", tone: "fire" });
@@ -125,8 +133,8 @@ describe("one answer for every rule kind", () => {
     // Each reading is its own part, so a long one wraps between readings, never inside one.
     expect(a.owners[0].lines).toEqual([{ tone: "fire", stacked: true, text: "display: disp-1", parts: ["power-state = on"] }]);
     expect(a.owners[1]).toMatchObject({ note: "not bound here: the rule's own fields", outcome: "does not evaluate here", tone: "warn", error: "slot display is not declared" });
-    expect(fromSystemEventPreview({ ...r, owners: [], owners_total: 0 }, { atPoint: false }).summary).toBe("It is bound nowhere you can read, so it evaluates nothing. Pick a standard or system to preview it there.");
-    expect(fromSystemEventPreview({ ...r, owners: [], owners_total: 0 }, { atPoint: true }).summary).toBe("No system there you can read is built to a standard.");
+    expect(fromSystemEventPreview({ ...r, owners: [], owners_total: 0 }, { atPoint: false, all: true }).summary).toBe("It is bound nowhere you can read, so it evaluates nothing. Pick a standard or system to preview it there.");
+    expect(fromSystemEventPreview({ ...r, owners: [], owners_total: 0 }, { atPoint: true, all: true }).summary).toBe("No system there you can read is built to a standard.");
   });
 
   it("a calc rule: each owner's value, whether it would write, and what it skipped", () => {
@@ -136,16 +144,19 @@ describe("one answer for every rule kind", () => {
         { owner: "lobby", owner_id: "s2", owner_kind: "system", missing: ["temp"], no_members: false, differs: false, skipped: [], skipped_hidden: 0, stale: [], stale_hidden: 0 },
       ],
     } as unknown as CalcPreview;
-    const a: PreviewAnswer = fromCalcPreview(r, "system");
+    const a: PreviewAnswer = fromCalcPreview(r, "system", true);
     expect(a.summary).toBe("Computed on 2 systems as they read now.");
     expect(a.owners[0]).toMatchObject({ href: "/systems/s1", outcome: "would write 21.5", tone: "write" });
     // Each skipped member is its own part, so the list wraps between names.
     expect(a.owners[0].lines).toEqual([{ text: "now 20" }, { tone: "quiet", text: "skipped", parts: ["t-2", "1 member you cannot read"] }]);
     expect(a.owners[1]).toMatchObject({ outcome: "no value of temp", tone: "warn" });
     const many = { ...r, owners: [{ ...r.owners[0], skipped: ["a", "b", "c", "d", "e", "f"].map((component) => ({ component })), skipped_hidden: 0 }] } as unknown as CalcPreview;
-    expect(fromCalcPreview(many, "system").owners[0].lines[1].parts).toEqual(["a", "b", "c", "d", "and 2 more"]);
+    expect(fromCalcPreview(many, "system", true).owners[0].lines[1].parts).toEqual(["a", "b", "c", "d", "and 2 more"]);
     const none = { ...r, owners: [], owners_total: 0 };
-    expect(fromCalcPreview(none, "system", true).summary).toBe("It is bound nowhere you can read, so it computes nothing. Pick a standard or system to preview it there.");
-    expect(fromCalcPreview(none, "component").summary).toBe("It reaches no component you can read.");
+    expect(fromCalcPreview(none, "system", true, true).summary).toBe("It is bound nowhere you can read, so it computes nothing. Pick a standard or system to preview it there.");
+    expect(fromCalcPreview(none, "component", true).summary).toBe("It reaches no component you can read.");
+    // Bound past what the reader sees, it still computes there (#4533).
+    expect(fromCalcPreview(none, "system", false, true).summary).toBe("It is bound nowhere you can read. Pick a standard or system to preview it there.");
+    expect(fromCalcPreview(none, "component", false, true).summary).toBe("It is bound nowhere you can read. Pick a product or component to preview it there.");
   });
 });

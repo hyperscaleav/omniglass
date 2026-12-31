@@ -334,6 +334,27 @@ export function createCalcBody(d: CalcDraft): CreateCalcRule {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+// The fields an edit saves, as a rule holds them and as a draft would leave
+// them, so the two compare field for field.
+export const ruleFields = (r: CalcRule) => ({
+  name: r.name,
+  label: r.label ?? "",
+  description: r.description ?? "",
+  inputs: r.inputs.map(inputOut),
+  reduce: { expr: r.reduce.expr ?? "" },
+  output_key: r.output_key,
+  enabled: r.enabled,
+});
+export const draftFields = (d: CalcDraft): ReturnType<typeof ruleFields> => ({
+  name: d.name.trim(),
+  label: d.label.trim(),
+  description: d.description.trim(),
+  inputs: inputsOut(d),
+  reduce: { expr: d.expr },
+  output_key: d.outputKey,
+  enabled: d.enabled,
+});
+
 // updateCalcBody: the PATCH an edit sends, carrying only what it changed (the
 // owner kind is fixed at create, and the name moves by :rename).
 export function updateCalcBody(d: CalcDraft, was: CalcRule): UpdateCalcRule {

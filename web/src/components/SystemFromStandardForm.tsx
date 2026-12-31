@@ -2,6 +2,7 @@ import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
 import FieldRow from "./FieldRow";
+import ListProblems from "./ListProblems";
 import Eyebrow from "./Eyebrow";
 import LocationSelect from "./LocationSelect";
 import SystemTypeSelect from "./SystemTypeSelect";
@@ -71,7 +72,7 @@ export default function SystemFromStandardForm(props: { location?: string; onDon
     if (!x.systemType && !x.name.trim()) return null;
     return { kind: "system" as const, body: { system_type_id: x.systemType || undefined, standard_id: x.standard || undefined, name: x.name.trim() || undefined, location: location.value() || undefined } };
   });
-  const declared = useHeldSlots(byName, () => d().standard);
+  const { rows: declared, read: slotRead } = useHeldSlots(byName, () => d().standard);
   // A slot that holds systems takes no product (#3645), and one only a service
   // fits is filled when the service is linked (#3756), so the walk leaves both out.
   const slots = createMemo(() => { const all = declared(); return all && componentSlots(all).filter((s) => takesProducts(s, products.data ?? [], types.data ?? [])); });
@@ -123,12 +124,15 @@ export default function SystemFromStandardForm(props: { location?: string; onDon
     <form class="flex flex-col gap-4" data-testid="create-from-standard" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <ErrorAlert err={err()} />
       <MissingAlert missing={missing()} />
-      <FieldRow label="Standard" info="What the system is built to. Its slots follow, each to fill with a product or leave empty.">
+      <FieldRow label="Standard" read={[["standards", standards]]} info="What the system is built to. Its slots follow, each to fill with a product or leave empty.">
         <select class="select select-bordered w-full" aria-label="Standard" value={d().standard} onChange={(e) => setD({ ...d(), standard: e.currentTarget.value, products: {}, addresses: {} })}>
           <option value="" disabled>{standards.isPending ? "Loading standards..." : "Choose a standard..."}</option>
           <For each={standards.data ?? []}>{(s) => <option value={s.name}>{entityLabel(s)}</option>}</For>
         </select>
       </FieldRow>
+      <Show when={d().standard}>
+        <ListProblems reads={[slotRead, ["products", products], ["component types", types]]} />
+      </Show>
       <Show when={d().standard && slots()}>
         <section class="flex flex-col gap-2" data-testid="standard-create-slots">
           <Eyebrow label="Slots" hint="Choose the product for each slot: its pinned products when it pins any, else any product of a type it accepts. A slot pinned to one product comes chosen. Leave a slot with no component to fill it later; the system reads short on it until then." />
@@ -155,7 +159,7 @@ export default function SystemFromStandardForm(props: { location?: string; onDon
       <FieldRow label="Location" info="Where the system and its components sit. Optional.">
         <LocationSelect value={location.value()} onChange={location.set} addressOf={locationValue} enabled={location.readable()} rootLabel="None" />
       </FieldRow>
-      <FieldRow label="System type" info="What the system is for. Its name is minted from it when you leave the name empty.">
+      <FieldRow label="System type" read={[["system types", systemTypes]]} info="What the system is for. Its name is minted from it when you leave the name empty.">
         <SystemTypeSelect types={systemTypes.data ?? []} value={d().systemType} onChange={(v) => set("systemType", v)} emptyLabel="Unclassified" />
       </FieldRow>
       <NameField value={d().name} onInput={(v) => set("name", v)} placeholder="minted from its type" info="Optional when a system type is chosen. Empty mints one from it." />

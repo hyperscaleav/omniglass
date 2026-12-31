@@ -228,11 +228,11 @@ func TestARebootGoesThroughTheManagingPlatform(t *testing.T) {
 	if err := r.gw.RecordCommandExecution(r.ctx, "outpost-a", cmd.ID, "", "OK"); err != nil {
 		t.Fatal(err)
 	}
-	if rec := r.command(t, cmd.ID); rec.Status != "settled" {
+	if rec := r.command(t, cmd.ID); rec.Status != "sent-not-confirmed" {
 		t.Errorf("after its report = %+v", rec)
 	}
 	if n := r.count(t, `select count(*) from event where component_id = $1 and source = 'command'`, r.codec); n != 2 {
-		t.Errorf("the codec's timeline holds %d command events, want issued and settled", n)
+		t.Errorf("the codec's timeline holds %d command events, want issued and its end", n)
 	}
 	if n := r.count(t, `select count(*) from event where component_id = $1 and source = 'command'`, r.ucc); n != 0 {
 		t.Errorf("the platform's timeline holds %d command events, want none", n)

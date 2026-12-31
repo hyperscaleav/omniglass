@@ -101,6 +101,9 @@ export type EventPreviewContext = {
   clearSustain?: string;
   // Where a component sits, when the caller knows.
   where?: (componentId: string) => string;
+  // Whether the reader may read every component and system, so an empty answer
+  // may speak for all of them (#4137).
+  all: boolean;
 };
 
 // sustainNote: the server evaluates each sample alone and never applies a
@@ -148,7 +151,7 @@ export function fromEventPreview(r: PreviewEventRuleOutputBody, c: EventPreviewC
   const lifted = liftShared(owners);
   return {
     summary: r.owners_total === 0
-      ? `No component it reaches holds ${c.reads}, so there is nothing to evaluate it against.`
+      ? `No component ${c.all ? "" : "you can see that "}it reaches holds ${c.reads}, so there is nothing to evaluate it against.`
       : `Evaluated ${plural(r.owners_total, "component")} over the last ${PREVIEW_WINDOW}: ${active === 0 ? "it would not have fired on any" : `it would have fired or be in force on ${active}`}.`,
     cap: capWords(r, "component", " or the samples it reads"),
     notes: sustainNote(c),
@@ -170,7 +173,7 @@ const UNBOUND = "not bound here: the rule's own fields";
 // fromSystemEventPreview reads POST /system-event-rules:preview: each system,
 // whether a binding reaches it, and for each way its slots are filled what
 // each member reports and whether the rule would fire, clear or hold.
-export function fromSystemEventPreview(r: PreviewSystemEventRuleOutputBody, c: { atPoint: boolean }): PreviewAnswer {
+export function fromSystemEventPreview(r: PreviewSystemEventRuleOutputBody, c: { atPoint: boolean; all: boolean }): PreviewAnswer {
   const owners = (r.owners ?? []).map((o): PreviewOwner => {
     const fills = o.fills ?? [];
     const lines = fills.map((b): PreviewLine => {
@@ -210,7 +213,7 @@ export function fromSystemEventPreview(r: PreviewSystemEventRuleOutputBody, c: {
   }
   return {
     summary: r.owners_total === 0
-      ? c.atPoint ? "No system there you can read is built to a standard." : "It is bound nowhere you can read, so it evaluates nothing. Pick a standard or system to preview it there."
+      ? c.atPoint ? "No system there you can read is built to a standard." : `It is bound nowhere you can read${c.all ? ", so it evaluates nothing" : ""}. Pick a standard or system to preview it there.`
       : `Evaluated ${plural(r.owners_total, "system")} as they read now.`,
     cap: capWords(r, "system"),
     notes: [],
@@ -231,7 +234,7 @@ function valueText(v: unknown): string {
 // holds, and what it found no value of or skipped.
 // whereBound says the saved rule was asked about where it is bound (no point):
 // reaching nothing then means it is bound nowhere the caller reads.
-export function fromCalcPreview(r: CalcPreview, kind: "component" | "system", whereBound = false): PreviewAnswer {
+export function fromCalcPreview(r: CalcPreview, kind: "component" | "system", all: boolean, whereBound = false): PreviewAnswer {
   const owners = r.owners.map((o): PreviewOwner => {
     const has = o.value !== undefined && o.value !== null;
     const lines: PreviewLine[] = [];
@@ -258,7 +261,7 @@ export function fromCalcPreview(r: CalcPreview, kind: "component" | "system", wh
   return {
     summary: r.owners_total === 0
       ? whereBound
-        ? `It is bound nowhere you can read, so it computes nothing. Pick ${kind === "system" ? "a standard or system" : "a product or component"} to preview it there.`
+        ? `It is bound nowhere you can read${all ? ", so it computes nothing" : ""}. Pick ${kind === "system" ? "a standard or system" : "a product or component"} to preview it there.`
         : `It reaches no ${kind} you can read.`
       : `Computed on ${plural(r.owners_total, kind)} as they read now.`,
     cap: capWords(r, kind),

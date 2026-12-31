@@ -1,6 +1,7 @@
 import { isRefusal } from "../api/client";
 import { For, Show, createMemo, createSignal } from "solid-js";
 import LoadFailed from "./LoadFailed";
+import ListProblems, { type Listed } from "./ListProblems";
 import type { JSX } from "@solidjs/web";
 import BladeField, { EMPTY_VALUE } from "./BladeField";
 import Picker, { type PickerOption } from "./ui/Picker";
@@ -48,6 +49,8 @@ export default function MembershipsField(props: {
   // Where each system sits, for the picker's secondary text (tells two rooms
   // named alike apart); optional.
   placeOf?: (system: { id: string; location_id?: string }) => string | undefined;
+  // The read behind `systems`, to name it when it could not load.
+  systemLists?: readonly Listed[];
   writable: () => boolean;
   // Why the field is read-only, shown beneath it while editing.
   why: () => string | undefined;
@@ -140,6 +143,7 @@ export default function MembershipsField(props: {
       value={() => props.members().map((m) => m.system).join(", ")}
       children={
         props.slot.editing() ? (
+          <>
           <Show when={props.writable() && !props.lost && !props.reading} fallback={read}>
             <div class="flex flex-col gap-2">
               <Show when={chips().length + closed().length > 0} fallback={<span class="text-xs text-muted">In no system.</span>}>
@@ -208,6 +212,8 @@ export default function MembershipsField(props: {
               </Show>
             </div>
           </Show>
+          <ListProblems reads={props.systemLists ?? []} />
+          </>
         ) : undefined
       }
     />

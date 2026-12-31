@@ -645,7 +645,7 @@ export type AlarmBody = {
   active: boolean;
   /** What a component's alarm was put down to directly: the alarm that caused it, the correlation rule that linked the two and the relationship it went through. root_alarm names the start of the chain, which may be further up. Kept once the alarm stands on its own (promoted_at), as root_alarm is. Absent for an alarm nothing caused and for a system's own */
   cause?: AlarmCauseBody;
-  /** Whether another alarm caused this one. A component's alarm is caused only where a correlation rule that is on links it to an alarm on something it depends on (cause names the two). A system's is caused by the alarms of its members, or by a rule that explains it. A caused alarm is grouped under root_alarm, and its notifications are written suppressed as caused by an upstream outage while it is one (its clear too, unless its raise was told). False for a root */
+  /** Whether another alarm caused this one. A component's alarm is caused only where a correlation rule that is on links it to an alarm on something it depends on (cause names the two). A system's is caused by the alarms of its members, or by a rule that explains it. A caused alarm is grouped under root_alarm, and while it is one its notifications are written suppressed as caused by an upstream outage, except to a person who cannot open the root, who is told with the root's name (its clear follows whoever was told). False for a root */
   caused?: boolean;
   /** Null while the alarm is active */
   cleared_at?: string;
@@ -2889,6 +2889,7 @@ export const CommandBodyPhase = {
   settled: 'settled',
   failed: 'failed',
   'timed-out': 'timed-out',
+  'sent-not-confirmed': 'sent-not-confirmed',
 } as const;
 
 /**
@@ -2917,7 +2918,7 @@ export const CommandBodySettledBy = {
 } as const;
 
 /**
- * On an issue's answer only: the computed settlement at that moment (none/pending/settled/failed)
+ * On an issue's answer only: the computed settlement at that moment (none/pending/settled/failed/sent-not-confirmed)
  */
 export type CommandBodySettlement = typeof CommandBodySettlement[keyof typeof CommandBodySettlement];
 
@@ -2927,10 +2928,11 @@ export const CommandBodySettlement = {
   pending: 'pending',
   settled: 'settled',
   failed: 'failed',
+  'sent-not-confirmed': 'sent-not-confirmed',
 } as const;
 
 /**
- * The recorded status: issued until a terminal settled, failed, or timed-out
+ * The recorded status: issued until a terminal settled, failed, timed-out, or sent-not-confirmed (sent, or maybe sent, and nothing proves whether it worked: not a failure)
  */
 export type CommandBodyStatus = typeof CommandBodyStatus[keyof typeof CommandBodyStatus];
 
@@ -2940,6 +2942,7 @@ export const CommandBodyStatus = {
   settled: 'settled',
   failed: 'failed',
   'timed-out': 'timed-out',
+  'sent-not-confirmed': 'sent-not-confirmed',
 } as const;
 
 /**
@@ -3049,11 +3052,11 @@ export type CommandBody = {
   settled_at?: string;
   /** What decided it, once terminal: its reply (for a fire-and-forget command, its outpost's execution report), an observation of its target, or its window closing on no evidence; issue marks a fire-and-forget command recorded before it waited on its report */
   settled_by?: CommandBodySettledBy;
-  /** The event its terminal status put there: command-settled, command-failed or command-timed-out */
+  /** The event its terminal status put there: command-settled, command-failed, command-timed-out or command-sent-not-confirmed */
   settled_event_id?: number;
-  /** On an issue's answer only: the computed settlement at that moment (none/pending/settled/failed) */
+  /** On an issue's answer only: the computed settlement at that moment (none/pending/settled/failed/sent-not-confirmed) */
   settlement?: CommandBodySettlement;
-  /** The recorded status: issued until a terminal settled, failed, or timed-out */
+  /** The recorded status: issued until a terminal settled, failed, timed-out, or sent-not-confirmed (sent, or maybe sent, and nothing proves whether it worked: not a failure) */
   status: CommandBodyStatus;
   /** The property or metric it sets, by name */
   target?: string;
@@ -3143,16 +3146,20 @@ export type ComponentDependencyBody = {
   readonly $schema?: string;
   /** Name of the component that runs on the other, and goes down with it */
   component: string;
-  /** Its uuid */
-  component_id: string;
+  /** Its uuid. Absent where the caller cannot open it, which is its name and label alone */
+  component_id?: string;
+  /** Its label; absent when it has none */
+  component_label?: string;
   /** When the link was recorded */
   created_at: string;
   /** Always host: the component runs on the upstream (a line card in its chassis, a virtual codec on its server) */
   kind: ComponentDependencyBodyKind;
   /** Name of the component it runs on */
   upstream: string;
-  /** The upstream component's uuid */
-  upstream_id: string;
+  /** The upstream component's uuid. Absent where the caller cannot open it, which is its name and label alone */
+  upstream_id?: string;
+  /** Its label; absent when it has none */
+  upstream_label?: string;
 };
 
 export type ComponentFaultBody = {
@@ -3993,7 +4000,7 @@ export type CorrelationRelationshipBody = {
 export type CorrelationRuleBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** Whether the related event caused the event: the alarms are grouped and people are told about the root alone */
+  /** Whether the related event caused the event: the alarms are grouped, and whoever can open the root is told about it alone */
   cause: boolean;
   created_at: string;
   description?: string;
@@ -4513,7 +4520,7 @@ export type CreateFileInputBody = {
      * @minLength 1
      */
   name: string;
-  /** Admin-only visibility; defaults false. Setting true requires the admin tier */
+  /** Admin-only visibility; defaults false. Setting true requires the admin tier from a grant over the whole install */
   sensitive?: boolean;
 };
 
@@ -6453,6 +6460,13 @@ export type SlotServiceBody = {
   presence?: SlotServiceBodyPresence;
 };
 
+export type NameRef = {
+  /** What an operator reads for it; absent when it has no label, and the name stands in */
+  label?: string;
+  /** Its current name */
+  name: string;
+};
+
 export type EffectiveSlotBody = {
   /**
      * accepted_standards' ids, index for index
@@ -6535,6 +6549,11 @@ export type EffectiveSlotBody = {
   services?: SlotServiceBody[] | null;
   /** How many more assignment rows the slot wants before quorum, health-blind; zero when enough are assigned regardless of their own health. See the health read's short for the occupancy-aware figure */
   understaffed: number;
+  /**
+     * The components or child systems in the slot that the caller cannot open, by name and label alone (ADR-4472), in position order; absent when there are none. A service is in services instead
+     * @nullable
+     */
+  unopened_occupants?: NameRef[] | null;
 };
 
 /**
@@ -6588,6 +6607,8 @@ export type EffectiveSystemEventRuleBody = {
   reads: SystemEventRuleReadBody[] | null;
   /** The rule, by name */
   rule: string;
+  /** The rule's uuid, which stays the same when the rule is renamed */
+  rule_id: string;
   rule_namespace: string;
   /** The severity level the system's alarm opens at here; absent, the rule writes its events alone */
   severity?: string;
@@ -7337,7 +7358,7 @@ export type FileBody = {
   created_at: string;
   id: string;
   name: string;
-  /** When true, only the admin tier may see or download this file */
+  /** When true, seeing or downloading this file needs the admin tier from a grant over the whole install */
   sensitive: boolean;
   /** The content hash of the blob this handle points at */
   sha256: string;
@@ -7551,7 +7572,7 @@ export type HealthSlotBody = {
   down: string[] | null;
   /** How many of those assigned are healthy: working, with no open alarm that means degraded */
   healthy: number;
-  /** How many of those assigned the caller may not read (component:read, or system:read for a child system): counted, never named, so a reader sees that an occupant is outside its scope without learning which. A service is named in services instead, and not counted here. Zero for a caller who may read every occupant */
+  /** How many of those assigned the caller may not read (component:read, or system:read for a child system): unopened_occupants names them. A service is in services instead, and not counted here. Zero for a caller who may read every occupant */
   hidden: number;
   /** True when satisfying is below quorum */
   impaired: boolean;
@@ -7569,6 +7590,11 @@ export type HealthSlotBody = {
   short: number;
   /** How many occupants the slot has beyond quorum; zero at or below quorum */
   spare: number;
+  /**
+     * Those assigned that the caller cannot open, by name and label alone (ADR-4472); absent when there are none
+     * @nullable
+     */
+  unopened_occupants?: NameRef[] | null;
 };
 
 export type HealthSystemBody = {
@@ -7648,6 +7674,11 @@ export type FleetHealthOutputBody = {
      * @nullable
      */
   transitions: HealthTransitionBody[] | null;
+  /**
+     * The members of a system that the caller cannot open and that fill no slot, by name and label alone (ADR-4472); one in a slot is named in the slot's unopened_occupants. Absent when there are none
+     * @nullable
+     */
+  unopened_members?: NameRef[] | null;
 };
 
 export type FleetLocationBody = {
@@ -8072,16 +8103,18 @@ export type ListComponentDependenciesOutputBody = {
 export type SystemMemberBody = {
   /** Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1) */
   component: string;
-  /** The component's own recorded health (healthy, degraded, or outage), the one its active alarms make; never the system's */
-  component_health: string;
-  /** The component's uuid */
-  component_id: string;
-  /** Whether this membership is the component's default when no system is given */
-  primary: boolean;
+  /** Absent where the caller cannot open the component. The component's own recorded health (healthy, degraded, or outage), the one its active alarms make; never the system's */
+  component_health?: string;
+  /** The component's uuid. Absent where the caller cannot open the component, which is its name and label alone */
+  component_id?: string;
+  /** The component's label; absent when it has none */
+  component_label?: string;
+  /** Whether this membership is the component's default when no system is given. Absent where the caller cannot open the component */
+  primary?: boolean;
   /** Name of the system, or a dotted address (e.g. boi.17c.$sys.av) */
   system: string;
-  /** How many systems this component belongs to in total, including any the caller may not read; more than one means it is shared */
-  system_count: number;
+  /** How many systems this component belongs to in total, including any the caller may not read; more than one means it is shared. Absent where the caller cannot open the component */
+  system_count?: number;
   /** The system's uuid, the address to navigate by: a bare name is unique only within its placement, so a shared component's memberships can name two systems that share a name. Absent where the caller may not read the system (system:read), who sees its name and label alone */
   system_id?: string;
   /** The system's label; absent when it has none */
@@ -8212,7 +8245,7 @@ export const RelationshipBodyPortState = {
 } as const;
 
 /**
- * What the upstream says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the upstream has reported it, unknown while the upstream is not heard. A schedules relationship keeps no presence: unknown while it is live
+ * Absent where the caller cannot open the upstream. What the upstream says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the upstream has reported it, unknown while the upstream is not heard. A schedules relationship keeps no presence: unknown while it is live
  */
 export type RelationshipBodyPresence = typeof RelationshipBodyPresence[keyof typeof RelationshipBodyPresence];
 
@@ -8258,15 +8291,15 @@ export type RelationshipBody = {
   created_at: string;
   /** Name of the downstream end, the thing the relationship points to: the system or component managed, or the system scheduled */
   downstream: string;
-  /** The downstream's uuid, the address to navigate by */
-  downstream_id: string;
+  /** The downstream's uuid, the address to navigate by. Absent where the caller cannot open the downstream, which is its name and label alone */
+  downstream_id?: string;
   /** The row of the downstream the relationship is on, when its type names one */
   downstream_instance?: string;
   /** What kind of thing the downstream is */
   downstream_kind: RelationshipBodyDownstreamKind;
   /** What an operator reads for the downstream; absent when it has no label, and the name stands in */
   downstream_label?: string;
-  /** For a connection, the downstream's port it goes to. Absent when none is named */
+  /** For a connection, the downstream's port it goes to. Absent when none is named, or the caller cannot open the downstream */
   downstream_port?: string;
   /** How it reads from the downstream end, such as managed by, or powered by for a power cord */
   downstream_verb: string;
@@ -8286,21 +8319,21 @@ export type RelationshipBody = {
   missing_since?: string;
   /** For a network link with an upstream_port, the port's link as the upstream last reported it: down explains the downstream being out of reach. unknown while the upstream reports none. Absent when the caller cannot open the upstream */
   port_state?: RelationshipBodyPortState;
-  /** What the upstream says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the upstream has reported it, unknown while the upstream is not heard. A schedules relationship keeps no presence: unknown while it is live */
-  presence: RelationshipBodyPresence;
+  /** Absent where the caller cannot open the upstream. What the upstream says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the upstream has reported it, unknown while the upstream is not heard. A schedules relationship keeps no presence: unknown while it is live */
+  presence?: RelationshipBodyPresence;
   /** The relationship type, such as manages (GET /relationship-types lists them) */
   type: string;
   /** Name of the upstream end, the thing the relationship starts from: the component that manages, or the booking service that schedules */
   upstream: string;
-  /** The upstream's uuid, the address to navigate by. Absent on a connection whose upstream the caller cannot open: it is named, with its port, because it feeds a component the caller can */
+  /** The upstream's uuid, the address to navigate by. Absent where the caller cannot open the upstream, which is its name and label alone */
   upstream_id?: string;
-  /** The row of the upstream the relationship is on: a record, named by its value. Empty for a connection, which says upstream_port */
-  upstream_instance: string;
+  /** The row of the upstream the relationship is on: a record, named by its value. Absent for a connection, which says upstream_port, and where the caller cannot open the upstream */
+  upstream_instance?: string;
   /** What kind of thing the upstream is */
   upstream_kind: RelationshipBodyUpstreamKind;
   /** What an operator reads for the upstream; absent when it has no label, and the name stands in */
   upstream_label?: string;
-  /** For a connection, the upstream's port it comes from: a PDU's outlet (3), a switch's port (ge2). Absent when none is named */
+  /** For a connection, the upstream's port it comes from: a PDU's outlet (3), a switch's port (ge2). Absent when none is named, or the caller cannot open the upstream */
   upstream_port?: string;
   /** How it reads from the upstream end, such as manages. A connection reads as its kind does, such as powers */
   upstream_verb: string;
@@ -8314,7 +8347,7 @@ export type ListComponentRelationshipsOutputBody = {
   /** The component, as addressed */
   component: string;
   /**
-     * The component's live relationships, at either end, whose other end the caller can read, and the connections that feed it; the rest are left out, and not counted
+     * The component's live relationships, at either end. An end the caller cannot open is its name and label alone
      * @nullable
      */
   relationships: RelationshipBody[] | null;
@@ -9212,6 +9245,11 @@ export type PortBody = {
   /** How the console names its port type (RJ45, IEC outlet) */
   type_label: string;
   /**
+     * The components plugged into the port that the reader cannot open, by name and label alone (ADR-4472); absent when there are none
+     * @nullable
+     */
+  unopened?: NameRef[] | null;
+  /**
      * Every value reported under the port's instance, in the order its reads lay them out
      * @nullable
      */
@@ -9511,7 +9549,7 @@ export type ListRelationshipsOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * The live relationships whose both ends the caller can read, and the connections that feed a downstream it can read; the rest are left out, and not counted
+     * The live relationships with an end the caller can read. The other end, where the caller cannot open it, is its name and label alone
      * @nullable
      */
   relationships: RelationshipBody[] | null;
@@ -9952,7 +9990,7 @@ export type ListSystemRelationshipsOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * The system's live relationships whose other end the caller can read; the rest are left out, and not counted
+     * The system's live relationships. An end the caller cannot open is its name and label alone
      * @nullable
      */
   relationships: RelationshipBody[] | null;
@@ -15140,10 +15178,11 @@ export const ListComponentCommandsStatus = {
   settled: 'settled',
   failed: 'failed',
   'timed-out': 'timed-out',
+  'sent-not-confirmed': 'sent-not-confirmed',
 } as const;
 
 export type IssueComponentCommandParams = {
-  /** Block until the command settles, fails or times out, or until wait_timeout passes, and answer with where it stands then. Refused with a 429, before anything is issued, while too many commands are already being waited on */
+  /** Block until the command settles, fails, times out or ends sent, not confirmed, or until wait_timeout passes, and answer with where it stands then. Refused with a 429, before anything is issued, while too many commands are already being waited on */
   wait?: boolean;
   /**
    * How long a wait may block, in seconds (1 to 120). A command still in flight when it passes is answered as it stands, its phase saying where
@@ -20509,7 +20548,7 @@ export const getIssueComponentCommandUrl = (name: string,
 }
 
 /**
- * Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer). command:issue on this component is the whole check: the caller needs no grant on the managing component and gains none there. To a caller who may not read the managing component, via gives its name and label with no id (hidden is true), and a refusal gives its name. A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.
+ * Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails, times out or ends sent, not confirmed, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer). command:issue on this component is the whole check: the caller needs no grant on the managing component and gains none there. To a caller who may not read the managing component, via gives its name and label with no id (hidden is true), and a refusal gives its name. A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.
  * @summary Issue a command to a component
  */
 export const issueComponentCommand = async (name: string,
@@ -20553,7 +20592,7 @@ export const getListComponentDependenciesUrl = (name: string,) => {
 }
 
 /**
- * This component's host links both ways: its upstreams (what it runs on) and its dependents (what runs on it). A command that restarts a component also holds the endpoints of everything that runs on it. How a component is powered, cabled and connected is in GET /components/{name}/relationships. Containment (a component's parent) is a different fact and never appears here. A link whose other end is outside the caller's component:read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.
+ * This component's host links both ways: its upstreams (what it runs on) and its dependents (what runs on it). A command that restarts a component also holds the endpoints of everything that runs on it. How a component is powered, cabled and connected is in GET /components/{name}/relationships. Containment (a component's parent) is a different fact and never appears here. Every link is listed: an end outside the caller's component:read is its name and label alone, with no id. Gated by component:read; a component outside it is a non-disclosing 404.
  * @summary List what a component runs on and what runs on it
  */
 export const listComponentDependencies = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentDependenciesResponse> => {
@@ -20642,7 +20681,7 @@ export const getDeleteComponentDependencyUrl = (name: string,
 }
 
 /**
- * Removes this component's host link to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as a link that does not exist is: the list does not name it either. Hard delete: the row is removed.
+ * Removes this component's host link to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as a link that does not exist is: the list names it, and nothing opens it. Hard delete: the row is removed.
  * @summary Remove the record that a component runs on another
  */
 export const deleteComponentDependency = async (name: string,
@@ -21545,7 +21584,7 @@ export const getListComponentPortsUrl = (name: string,) => {
 }
 
 /**
- * Every port of the component: each row of a table one of its endpoints' drivers declares as ports (`port:` on the poll), named by the instance its data is reported under (ge2, 3), with its port type, the protocols it carries, every value reported under it, the rows of other tables the driver maps to it (`port_of:`, an LLDP neighbor), and the components plugged into it. Nothing is stored for a port: it is read from what the device reports. Gated by component:read; an out-of-scope component is a non-disclosing 404, and a plugged-in component the reader cannot read is left out.
+ * Every port of the component: each row of a table one of its endpoints' drivers declares as ports (`port:` on the poll), named by the instance its data is reported under (ge2, 3), with its port type, the protocols it carries, every value reported under it, the rows of other tables the driver maps to it (`port_of:`, an LLDP neighbor), and the components plugged into it. Nothing is stored for a port: it is read from what the device reports. Gated by component:read; an out-of-scope component is a non-disclosing 404, and a plugged-in component the reader cannot read is its name and label alone, under unopened.
  * @summary List a component's ports
  */
 export const listComponentPorts = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentPortsResponse> => {
@@ -21831,7 +21870,7 @@ export const getListComponentRelationshipsUrl = (name: string,
 }
 
 /**
- * This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, the components that manage it, the systems it is a member of, and its connections: what powers it, the network switch it is on, what feeds it a picture or sound, and what it feeds. Each reads as its type's verb, its other end and the row it is on. A connection also says its kind, its ports and what it carries. A relationship whose other end the caller cannot read is left out, and not counted, but for a connection that feeds this component: that names the upstream and its port, with no upstream_id. Gated by component:read; a component outside it is a non-disclosing 404.
+ * This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, the components that manage it, the systems it is a member of, and its connections: what powers it, the network switch it is on, what feeds it a picture or sound, and what it feeds. Each reads as its type's verb, its other end and the row it is on. A connection also says its kind, its ports and what it carries. Every one is listed: an end the caller cannot open is its name and label alone, with no id, port, record or presence. Gated by component:read; a component outside it is a non-disclosing 404.
  * @summary List a component's relationships
  */
 export const listComponentRelationships = async (name: string,
@@ -22958,7 +22997,7 @@ export const getCreateCorrelationRuleUrl = () => {
 }
 
 /**
- * Adds a rule that says one event caused another, on a component joined to its own by a connection. When both events opened alarms the two are grouped, and people are told about the root alone. It is off until enabled. An unknown value or protocol, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform. rule:create counts only from a grant over the whole install.
+ * Adds a rule that says one event caused another, on a component joined to its own by a connection. When both events opened alarms the two are grouped, and whoever can open the root is told about it alone. It is off until enabled. An unknown value or protocol, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform. rule:create counts only from a grant over the whole install.
  * @summary Create a correlation rule
  */
 export const createCorrelationRule = async (createCorrelationRuleInputBody: NonReadonly<CreateCorrelationRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createCorrelationRuleResponse> => {
@@ -24930,7 +24969,7 @@ export const getListFilesUrl = () => {
 }
 
 /**
- * Lists the file handles the caller may see (searchable metadata, no bytes). Sensitive files appear only to the admin tier. Gated by file:read.
+ * Lists the file handles the caller may see (searchable metadata, no bytes). Sensitive files appear only to the admin tier from a grant over the whole install. Gated by file:read.
  * @summary List files
  */
 export const listFiles = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listFilesResponse> => {
@@ -24974,7 +25013,7 @@ export const getCreateFileUrl = () => {
 }
 
 /**
- * Stores the uploaded bytes as a content-addressed blob (identical bytes dedup to one blob) and writes the file handle pointing at it. Gated by file:create; a sensitive file additionally needs the admin tier (file:create:admin).
+ * Stores the uploaded bytes as a content-addressed blob (identical bytes dedup to one blob) and writes the file handle pointing at it. Gated by file:create; a sensitive file additionally needs file:create:admin from a grant over the whole install.
  * @summary Create a file from an upload
  */
 export const createFile = async (createFileInputBody: NonReadonly<CreateFileInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createFileResponse> => {
@@ -25016,7 +25055,7 @@ export const getDeleteFileUrl = (file: string,) => {
 }
 
 /**
- * Removes a file handle. The underlying blob is left in place (garbage collection is a later slice). A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:delete. Hard delete: the row is removed.
+ * Removes a file handle. The underlying blob is left in place (garbage collection is a later slice). A sensitive file is a non-disclosing 404 without the admin tier from a grant over the whole install. Gated by file:delete. Hard delete: the row is removed.
  * @summary Delete a file
  */
 export const deleteFile = async (file: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteFileResponse> => {
@@ -25060,7 +25099,7 @@ export const getGetFileUrl = (file: string,) => {
 }
 
 /**
- * Returns one file handle's searchable metadata (no bytes). A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:read.
+ * Returns one file handle's searchable metadata (no bytes). A sensitive file is a non-disclosing 404 without the admin tier from a grant over the whole install. Gated by file:read.
  * @summary Get a file's metadata
  */
 export const getFile = async (file: string, options?: Parameters<typeof ogFetch>[1]): Promise<getFileResponse> => {
@@ -25104,7 +25143,7 @@ export const getDownloadFileUrl = (file: string,) => {
 }
 
 /**
- * Returns a file's bytes (base64-encoded) read from the blob it points at, the hash verified on read. A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:read.
+ * Returns a file's bytes (base64-encoded) read from the blob it points at, the hash verified on read. A sensitive file is a non-disclosing 404 without the admin tier from a grant over the whole install. Gated by file:read.
  * @summary Download a file's bytes
  */
 export const downloadFile = async (file: string, options?: Parameters<typeof ogFetch>[1]): Promise<downloadFileResponse> => {
@@ -30354,7 +30393,7 @@ export const getListRelationshipsUrl = (params?: ListRelationshipsParams,) => {
 }
 
 /**
- * The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). Memberships are listed only when an end is named, since every component is a member of some system: type=membership with no end is refused (422), so name a system or a component. Connections are the same: most components have several. A row is listed only when the caller can read both its ends, but for a connection that feeds a component it can read: that names the upstream and its port, with no upstream_id. The rest are left out, and not counted. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
+ * The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). Memberships are listed only when an end is named, since every component is a member of some system: type=membership with no end is refused (422), so name a system or a component. Connections are the same: most components have several. A row is listed when the caller can read at least one of its ends. The other, where they cannot open it, is its name and label alone: no id, port, record or presence (ADR-4472). A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
  * @summary List relationships
  */
 export const listRelationships = async (params?: ListRelationshipsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listRelationshipsResponse> => {
@@ -34460,7 +34499,7 @@ export const getGetSystemHealthUrl = (name: string,
 }
 
 /**
- * The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, and healthy when none affects health. Each is raised by a system event rule bound to the system, its standard or the platform; GET /system-event-rules lists the shipped ones, which pass the faults of its components and services up to it. Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its quorum (0 for an optional slot), who fills it, how many are working and healthy, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot counts too, since nothing covers for it. Cause and root_alarm say whether the trouble started outside the system. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits, but for a service in a slot, which is named in its services with no id; the health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, and healthy when none affects health. Each is raised by a system event rule bound to the system, its standard or the platform; GET /system-event-rules lists the shipped ones, which pass the faults of its components and services up to it. Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its quorum (0 for an optional slot), who fills it, how many are working and healthy, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot counts too, since nothing covers for it. Cause and root_alarm say whether the trouble started outside the system. Ids, health and alarms cover only the components the caller's component:read admits (child systems: system:read). One the caller cannot open is named by name and label alone, in a slot's unopened_occupants, or in unopened_members for a member in no slot; a service in a slot is named in its services with no id. The health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary Read a system's health
  */
 export const getSystemHealth = async (name: string,
@@ -34558,7 +34597,7 @@ export const getListSystemMembersUrl = (name: string,) => {
 }
 
 /**
- * The components bound into this system, ordered by name. Membership is what a slot attaches to: every component staffing a slot here is a member, and a member may also carry no slot at all (a power conditioner is in the system without filling a declared slot). A service that fills a slot through its link is no member and is not listed here: the system's slots name it. Each member carries its own health, so a system's view can poll its members' health here rather than reading the whole fleet. Lists only the members the caller's component:read admits. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * The components bound into this system, ordered by name. Membership is what a slot attaches to: every component staffing a slot here is a member, and a member may also carry no slot at all (a power conditioner is in the system without filling a declared slot). A service that fills a slot through its link is no member and is not listed here: the system's slots name it. Each member carries its own health, so a system's view can poll its members' health here rather than reading the whole fleet. Every member is listed: one outside the caller's component:read is its name and label alone, with no component_id, health or count. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary List the components in a system
  */
 export const listSystemMembers = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemMembersResponse> => {
@@ -35029,7 +35068,7 @@ export const getListSystemRelationshipsUrl = (name: string,) => {
 }
 
 /**
- * This system's live relationships at either end, such as the components that manage it, the booking service that schedules it, the system it is a member of and its own members, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by system:read; a system outside it is a non-disclosing 404.
+ * This system's live relationships at either end, such as the components that manage it, the booking service that schedules it, the system it is a member of and its own members, each read as its type's verb, its other end and the row it is on. Every one is listed: an end the caller cannot open is its name and label alone, with no id, port, record or presence. Gated by system:read; a system outside it is a non-disclosing 404.
  * @summary List a system's relationships
  */
 export const listSystemRelationships = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemRelationshipsResponse> => {
@@ -35160,7 +35199,7 @@ export const getListSystemSlotsUrl = (name: string,) => {
 }
 
 /**
- * Every slot this system needs filled: those its standard declares (from_standard true) plus those declared directly on it, each with the types it accepts (and products it pins, if any), the components filling it, and how many more it wants before quorum (understaffed). A one-off system shows only its own. assigned_to and positions name only the components the caller's component:read admits; assigned and understaffed count every component filling the slot, the same for everyone who may read the system. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * Every slot this system needs filled: those its standard declares (from_standard true) plus those declared directly on it, each with the types it accepts (and products it pins, if any), the components filling it, and how many more it wants before quorum (understaffed). A one-off system shows only its own. assigned_to and positions cover only the occupants the caller can open (component:read, or system:read for a child system), and unopened_occupants gives the name and label of the rest; assigned and understaffed count every component filling the slot, the same for everyone who may read the system. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary List a system's effective slots
  */
 export const listSystemSlots = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemSlotsResponse> => {

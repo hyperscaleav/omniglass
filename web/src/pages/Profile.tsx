@@ -13,7 +13,6 @@ import FieldRow from "../components/FieldRow";
 import { useFormActions } from "../lib/formactions";
 import SessionsList from "../components/SessionsList";
 import SelfIdentityLinks from "../components/SelfIdentityLinks";
-import LoadFailed from "../components/LoadFailed";
 import { passwordError, isPasswordPolicyMessage, tokenTtlError } from "../lib/validate";
 import { can, canFleet, useMe, useUpdateProfile, useChangePassword, setMyAvatar, removeMyAvatar, myAvatarQuery } from "../lib/auth";
 import { useSessions, useRevokeSession, useRevokeAllSelfSessions, createSelfToken, type Session } from "../lib/sessions";
@@ -22,6 +21,7 @@ import { kindLabel, myGroupsQuery } from "../lib/users";
 import { scopeWords, permissionLabel } from "../lib/access";
 import { revalidate } from "@solidjs/router";
 import { useRead } from "../lib/read";
+import LoadFailed from "../components/LoadFailed";
 import { confirmAction } from "../lib/confirm";
 import Tooltip from "../components/ui/Tooltip";
 import { withBase } from "../lib/base";
@@ -454,6 +454,9 @@ export default function Profile() {
                   />
                 )}
               </For>
+              <Show when={groups.error && !groups.data}>
+                <AccessRow label="Groups" value={<LoadFailed what="your groups" error={groups.error} retrying={groups.isFetching} onRetry={() => void groups.refetch()} />} />
+              </Show>
               <Show when={groups.data}>
                 <AccessRow
                   label="Groups"

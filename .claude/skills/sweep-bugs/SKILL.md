@@ -35,7 +35,10 @@ Then put each open bug in one bucket:
 
 Bring the architect the close list and the buckets, through the option prompt, before any
 builder starts. Closing an issue needs approval of that close: post a one-line reason on each,
-then close it (`completed`, `not_planned` or `duplicate`).
+then close it (`completed`, `not_planned` or `duplicate`). The bugs the architect picks to build
+are decided: move each to `Todo` and set its milestone
+([Todo, Backlog and releases](../contribute/references/labels.md#todo-backlog-and-releases)).
+One not picked stays where it is.
 
 ## 2. Decisions on one page
 
@@ -76,6 +79,9 @@ Each builder's brief carries:
 - for a PR that closes several issues, a line near the top of the body saying the sweep
   grouped them on purpose, with a `Closes #N` for each: the reviewer otherwise reads each
   issue's out-of-scope line and flags the others' fixes as unrelated;
+- **after the first fix push, act only on a blocking finding**: the coordinator decides about the
+  advisories. Each extra round costs a full CI run and another review;
+- a builder cannot message the session that started it, so it ends with a short report and stops;
 - check the folder and the branch before every commit and push, and run
   `go test ./internal/build/ -run Gofmt` before pushing a merge;
 - the cloud build notes below.
@@ -92,7 +98,8 @@ Cloud build notes:
 - `scripts/board.sh` fails in a cloud session. The coordinator moves the issues on the board.
 - A cloud session can push branches but not the PR's evidence ref, so `make story-publish`
   fails there. The builder records the story, pushes it on its own branch
-  `claude/story-pr-<n>` (`git add -f web/e2e/stories/<id>.yaml web/e2e/stories/out/<id>/`),
+  `claude/story-pr-<n>` (`git add -f web/e2e/stories/<id>.yaml web/e2e/stories/out/<id>/`, with
+  `walkthrough.json` in it),
   writes `story: none (pending: ...)` in the body meanwhile, and reports the branch and story
   id. The coordinator publishes it (section 4).
 
@@ -105,7 +112,8 @@ architect it is ready:
   `claude/story-pr-<n>`, read its stills there, then publish it from a machine that can push
   the evidence ref: check out the story yaml and its `out/<id>/` from that branch and run
   `bash web/e2e/story.sh publish <n> <id>`, then drop the body's `story: none (pending ...)`
-  line;
+  line. Read the whole page in the stills, not only the part that changed: the same fault is often
+  one section up;
 - rerun the regression test, and the package tests it touches, on the PR head;
 - confirm [`/ship-slice`](../ship-slice/SKILL.md) ran and its review is the body, with `Closes #N` only for issues it
   really fixes;
@@ -124,6 +132,10 @@ are queued. It finds the PRs that will drop out of the queue, and any that break
 Give the architect the order to queue them in: first the ones that merged together, in the order
 you merged them, then each one you skipped, with the PR it waits for. Once that PR lands, merge
 `main` into the skipped one and say it is ready to approve.
+
+Check the migrations again just before they are queued: each must be dated after the newest one on
+`main`, and two waiting PRs with migrations go in by date. After a merge that changes access code,
+run the access comparison again on the PRs still waiting.
 
 Tell the architect which PRs are ready (review says Ship on the current head, checks green,
 no open advisory) and watch the queue. Never merge, enqueue or approve. When a queued PR drops

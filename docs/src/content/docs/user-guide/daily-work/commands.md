@@ -18,30 +18,33 @@ line says what was asked: a command that sets one
 value reads "to" it (`set-volume to 0.4`), and one whose type carries its value in a param reads
 that param as given, with the row it names by its table's noun (`set-outlet reboot, outlet 1`), so a
 power cycle reads as one and not as the "on" it settles on; its opened detail repeats it as **Asked**. A command in flight wears its phase, **queued** (waiting
-for its outpost to take it), **delivered** (its outpost has it; once the outpost reports running it, a reading taken after settles a command that sets a value, and the report alone a fire-and-forget one),
+for its outpost to take it), **delivered** (its outpost has it; once the outpost reports running it, a reading taken after settles a command that sets a value, and the report alone ends a fire-and-forget one),
 **awaiting reply** or **awaiting observation**, with its settle window counting down beside it; a
-terminal one reads **settled**, **failed** or **timed out**, with why. Hover the phase for what it
+terminal one reads **settled**, **failed**, **timed out** or **sent, not confirmed**, with why. Hover the phase for what it
 means for that command: one awaiting its observation says the value it waits to read, and one whose
 value runs a cycle says the cycle (an outlet's reboot waits "to see outlet 1 off, then on after 10 s").
 A fire-and-forget command such as the `reboot` command has nothing to observe, so its
-outpost's report decides it: once delivered, its phase hint says the outpost has it and its report of
-carrying it out settles it; it reads **settled** once the outpost carried it out, **failed** when it
-could not, and **timed out** when no report arrives within its ten minute delivery window (the
-countdown beside it reads "delivery window closes in", and its arc's third step reads **Carried out**
-where another command's reads **Answered**). A command in flight refreshes every second.
+outpost's report ends it: it reads **sent, not confirmed** once the component accepted it,
+**failed** when the component refused it or it could not be sent, and **timed out** when no report
+arrives within its ten minute delivery window (the countdown beside it reads "delivery window closes
+in", and its arc's third step reads **Carried out** where another command's reads **Answered**). A
+command in flight refreshes every second.
 
 A command that sets a value reads **settled** only when its outpost says it ran the command and a
 reading taken after that shows the value. If the value was already what you asked for, that alone does
-not settle it.
+not settle it. There is one exception: a value that changes to what you asked for after the command
+went out, and reaches the server before the outpost's report, can
+[count too](/concepts/telemetry/commands/#settlement-the-settlement-is-computed-the-outcome-is-recorded).
 
 A command that could not be run, such as one the component refused, reads **failed** with the error,
 even if the value is already what you asked for. If the command went out and no answer came back,
-it may have run, so the next readings decide it. A command with nothing to read, or one that settles
-from its reply, has no reading to wait for, and reads **failed** then too.
+it may have run. A reading that shows the value settles it. Otherwise it reads **sent, not
+confirmed**, as it does at once when there is nothing to read. If its outpost never reports back, it
+reads **timed out**, even when the component shows another value, and the reason says what was read.
 
 The arrow at a line's start opens the command in place, with a link to it: its **arc**, the issue's time and each later
 step (delivered to its outpost, answered or, for a fire-and-forget command, carried out, then settled) as how long after the issue it came; **why** it
-settled, failed or timed out; how it **settles** (from the component's reply, an observation of
+settled, failed, timed out or was not confirmed; how it **settles** (from the component's reply, an observation of
 what it sets, or for a fire-and-forget command its outpost's report), its window (a fire-and-forget command's delivery window, from its issue to its deadline), the **endpoint**, **outpost** and **driver** that carried it, and who
 **issued** it; and the **evidence**: the component's **reply** (the endpoint's login and anything it labels a
 credential masked before it was stored, or withheld when that login could not be read), or the **observed** sample that matched. **Observed** shows the value and a time: an `on` sent to an outlet that was already on shows the time of the read that found it still on, not the time it was first seen on. A timed-out command says where it stopped:

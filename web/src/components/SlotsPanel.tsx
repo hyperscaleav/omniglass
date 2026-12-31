@@ -49,6 +49,7 @@ import { confirmAction } from "../lib/confirm";
 import Tooltip from "./ui/Tooltip";
 import Picker, { type PickerOption } from "./ui/Picker";
 import LoadFailed from "./LoadFailed";
+import ListProblems, { noneWords, type Listed } from "./ListProblems";
 
 // A badge is one line tall by default. One that holds a name grows with it, so a
 // long name on a narrow screen wraps inside its box (#3700).
@@ -235,6 +236,9 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
       }),
     );
 
+  // What the component picker chooses from, and judges each choice by.
+  const fillReads = (): Listed[] => [["components", components], ["component types", types], ["products", products]];
+
   const childrenFor = (slot: EffectiveSlot) =>
     openFirst(
       offeredChildren(props.system, slots(), systems.data ?? [], healthQ.data).map((c) => {
@@ -338,14 +342,15 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
     // A service in the slot the reader may not open: what it is called, with
     // nothing to press (#3756). One they may open is among assigned_to.
     const unopened = () => (r().services ?? []).filter((s) => !s.component_id);
+    // A component or child system in the slot the reader may not open: its
+    // name, the same way (ADR-4472).
+    const closed = () => r().unopened_occupants ?? [];
     // A service that dropped this system, or has not reported it yet, in the words
     // its relationship is given (Freshness).
     const recordOf = (name: string): "missing" | "never" | undefined => {
       const presence = (r().services ?? []).find((s) => s.component === name)?.presence;
       return presence === "missing" ? "missing" : presence === "never_reported" ? "never" : undefined;
     };
-    // Occupants the reader may not open: counted, never named (#3033).
-    const hidden = () => h()?.hidden ?? inactiveHealth()?.hidden ?? 0;
     // Drag-to-reorder the occupant list: only worth wiring, and only sound to
     // wire, once there is more than one position to reorder, the caller can
     // write, AND the wire's positions array is actually usable (defends a
@@ -481,7 +486,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
         </span>
         <Show
           when={(r().assigned_to ?? []).length}
-          fallback={<Show when={!hidden() && !unopened().length}><span class="text-[11px] italic text-faint">none yet</span></Show>}
+          fallback={<Show when={!closed().length && !unopened().length}><span class="text-[11px] italic text-faint">none yet</span></Show>}
         >
           <For each={r().assigned_to ?? []}>
             {(c, i) => (
@@ -526,7 +531,9 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
             <span class={`badge ${FITS_NAME} badge-ghost`}>{entityLabel({ name: s().component, label: s().component_label })}</span>
           )}
         </For>
-        <Show when={hidden()}><span class="text-[11px] italic text-muted">{hidden()} not visible to you</span></Show>
+        <For each={closed()} keyed={false}>
+          {(o) => <span data-testid="hidden-occupant" class={`badge ${FITS_NAME} badge-ghost font-data`}>{entityLabel(o())}</span>}
+        </For>
       </div>
 
       <Show when={props.canUpdate && !holdsSystems(r())}>
@@ -536,6 +543,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
               aria-label={`Component to fill ${r().name}`}
               placeholder="Assign a component…"
               options={componentOptions(r())}
+              emptyText={noneWords(fillReads(), "No matches")}
               value={picked[r().name] || null}
               onChange={(v) => setPicked((p) => { p[r().name] = v ?? ""; })}
             />
@@ -554,10 +562,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
       </Show>
 
       <Show when={props.canUpdate && holdsSystems(r()) && systems.error && !systems.data}>
-        <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs">
-          <span>The systems could not be read: {describeError(systems.error)}</span>
-          <Button reads size="xs" intent="quiet" loading={systems.isFetching} onClick={() => void systems.refetch()}>Retry</Button>
-        </div>
+        <LoadFailed what="systems" error={systems.error} retrying={systems.isFetching} onRetry={() => void systems.refetch()} />
       </Show>
       <Show when={props.canUpdate && holdsSystems(r()) && systems.data}>
         <Show
@@ -614,6 +619,10 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
       </div>
       <Show when={q.error}>
         <LoadFailed what="slots" error={q.error} retrying={q.isFetching} onRetry={() => q.refetch()} />
+      </Show>
+      {/* Said once here, not under every slot's picker. */}
+      <Show when={props.canUpdate}>
+        <ListProblems reads={fillReads()} />
       </Show>
       <Show when={gone.notice()}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{gone.notice()}</span></div>
