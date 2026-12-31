@@ -93,7 +93,7 @@ func seedSimSecrets(ctx context.Context, gw storage.Gateway, actorID string, doc
 		if err != nil {
 			return err
 		}
-		if _, err := gw.CreateSecret(ctx, actorID, spec, all, true); err != nil && !errors.Is(err, storage.ErrSecretExists) {
+		if _, err := gw.CreateSecret(ctx, actorID, spec, all, scope.Set{All: true}); err != nil && !errors.Is(err, storage.ErrSecretExists) {
 			return fmt.Errorf("devseed: create simulated secret %s (%s): %w", s.Name, spec.OwnerKind, err)
 		}
 	}
@@ -201,7 +201,7 @@ func seedSimEndpoints(ctx context.Context, gw storage.Gateway, actorID string, d
 			placed = nil
 		}
 		created, err := gw.CreateEndpoint(ctx, actorID, storage.EndpointSpec{
-			Driver: &drv, Inputs: inputs, Label: se.Label, Component: &comp, Outpost: placed, Choice: storage.AnyOutpost, SecretRead: all, SecretBind: all, CanAdmin: true,
+			Driver: &drv, Inputs: inputs, Label: se.Label, Component: &comp, Outpost: placed, Choice: storage.AnyOutpost, SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true},
 		}, all)
 		if err != nil {
 			return fmt.Errorf("devseed: create simulated %s endpoint on %s: %w", se.Driver, se.Component, err)
@@ -245,7 +245,7 @@ func seedSimProbe(ctx context.Context, gw storage.Gateway, actorID string, se Si
 	comp := compID
 	if _, err := gw.CreateEndpoint(ctx, actorID, storage.EndpointSpec{
 		Transport: se.Transport, Label: se.Label, Component: &comp, Outpost: outpost, Choice: storage.AnyOutpost,
-		Params: []byte(fmt.Sprintf(`{"target":%q}`, host)), SecretRead: all, SecretBind: all, CanAdmin: true,
+		Params: []byte(fmt.Sprintf(`{"target":%q}`, host)), SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true},
 	}, all); err != nil {
 		return fmt.Errorf("devseed: create simulated %s probe on %s: %w", se.Transport, se.Component, err)
 	}

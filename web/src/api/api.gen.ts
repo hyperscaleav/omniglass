@@ -5194,7 +5194,7 @@ export const CreateSecretInputBodyOwnerKind = {
 export type CreateSecretInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** Admin-only visibility; omit to use the type default. Setting true requires the admin tier */
+  /** Admin-only visibility; omit to use the type default. Setting true requires the admin tier over the owner */
   admin_sensitive?: boolean;
   /** The operator field map, validated against the type shape */
   fields: CreateSecretInputBodyFields;
@@ -9577,7 +9577,7 @@ export const SecretBodySource = {
 export type SecretBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** When true, only the admin tier may see or reveal this secret, regardless of placement */
+  /** When true, only a caller with the admin tier where this secret is owned may see or reveal it; a platform one needs it over everything */
   admin_sensitive: boolean;
   /**
      * The masked fields; empty for an env secret, whose value never leaves the server
@@ -20736,7 +20736,7 @@ export const getEffectiveSecretsUrl = (name: string,) => {
 }
 
 /**
- * Resolves the secrets that cascade onto a component (platform -> location -> component), with the winner and the shadowed candidates it overrode. There is NO system band: a secret is device-facing, and the room a component happens to serve is the wrong owner for a credential the device itself answers with. Fields are masked, as in the directory; plaintext is only ever the audited reveal. Gated by secret:read, which the viewer floor does not carry, and admin-sensitive secrets appear only to the admin tier.
+ * Resolves the secrets that cascade onto a component (platform -> location -> component), with the winner and the shadowed candidates it overrode. There is NO system band: a secret is device-facing, and the room a component happens to serve is the wrong owner for a credential the device itself answers with. Fields are masked, as in the directory; plaintext is only ever the audited reveal. Gated by secret:read, which the viewer floor does not carry, and admin-sensitive secrets appear only where the caller holds the admin tier over their owner.
  * @summary Effective secrets for a component
  */
 export const effectiveSecrets = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<effectiveSecretsResponse> => {
@@ -30894,7 +30894,7 @@ export const getListSecretsUrl = () => {
 }
 
 /**
- * Lists the secrets the caller may see, with masked fields, filtered to the read scope; admin-sensitive secrets appear only to the admin tier. Gated by secret:read, which the viewer floor does not carry (secret is a sensitive resource).
+ * Lists the secrets the caller may see, with masked fields, filtered to the read scope; admin-sensitive secrets appear only where the caller holds the admin tier over their owner. Gated by secret:read, which the viewer floor does not carry (secret is a sensitive resource).
  * @summary List secrets
  */
 export const listSecrets = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listSecretsResponse> => {
@@ -31111,7 +31111,7 @@ export const getRevealSecretUrl = (secret: string,) => {
 }
 
 /**
- * Decrypts and returns a secret's field values, auditing the decrypt. Gated by secret:reveal at the caller's scope; an admin-sensitive secret additionally needs the admin tier (secret:reveal:admin), so a scoped operator reveals device secrets but never a platform credential.
+ * Decrypts and returns a secret's field values, auditing the decrypt. Gated by secret:reveal at the caller's scope; an admin-sensitive secret additionally needs the admin tier (secret:reveal:admin) over its owner, so a scoped operator reveals device secrets but never a platform credential.
  * @summary Reveal a secret's plaintext
  */
 export const revealSecret = async (secret: string, options?: Parameters<typeof ogFetch>[1]): Promise<revealSecretResponse> => {

@@ -69,7 +69,7 @@ func newStatusRig(t *testing.T, settle string) *statusRig {
 		t.Fatal(err)
 	}
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{Name: "switcher-login", SecretType: "basic-auth", OwnerKind: "platform",
-		Fields: map[string]string{"username": "admin", "password": statusPassword}}, all, true); err != nil {
+		Fields: map[string]string{"username": "admin", "password": statusPassword}}, all, scope.Set{All: true}); err != nil {
 		t.Fatal(err)
 	}
 	settleField := ""
@@ -88,7 +88,7 @@ func newStatusRig(t *testing.T, settle string) *statusRig {
 	}
 	name, drv, outpost := "switcher", "status-proto", "edge"
 	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &name, Outpost: &outpost, Choice: storage.AnyOutpost,
-		Inputs: map[string]string{"host": "10.20.4.60", "login": "switcher-login"}, SecretRead: all, SecretBind: all, CanAdmin: true}, all); err != nil {
+		Inputs: map[string]string{"host": "10.20.4.60", "login": "switcher-login"}, SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true}}, all); err != nil {
 		t.Fatalf("attach: %v", err)
 	}
 	_, hash, prefix, err := auth.NewBearerToken()

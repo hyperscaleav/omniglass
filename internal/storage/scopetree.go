@@ -361,11 +361,15 @@ func placedCTEs(tbl scopeTable, roots placeRoots, first int, name string) (strin
 type arcFilter struct{ component, system, location readFilter }
 
 // newArcFilter renders set over the three kinds of owner, bound from $first.
-func newArcFilter(set scope.Set, first int) arcFilter {
+func newArcFilter(set scope.Set, first int) arcFilter { return arcFilterNamed(set, first, "own") }
+
+// arcFilterNamed is newArcFilter with its expansions named under prefix, for a
+// query that carries two of them.
+func arcFilterNamed(set scope.Set, first int, prefix string) arcFilter {
 	var f arcFilter
-	f.component = newNamedReadFilter(componentTable, set, first, "own_comp")
-	f.system = newNamedReadFilter(systemTable, set, first+len(f.component.Args), "own_sys")
-	f.location = newNamedReadFilter(locationTable, set, first+len(f.component.Args)+len(f.system.Args), "own_loc")
+	f.component = newNamedReadFilter(componentTable, set, first, prefix+"_comp")
+	f.system = newNamedReadFilter(systemTable, set, first+len(f.component.Args), prefix+"_sys")
+	f.location = newNamedReadFilter(locationTable, set, first+len(f.component.Args)+len(f.system.Args), prefix+"_loc")
 	return f
 }
 
@@ -380,6 +384,34 @@ func (f arcFilter) Args() []any {
 // Pred is the WHERE fragment over an owned row's table alias (e.g. "s").
 func (f arcFilter) Pred(alias string) string {
 	return `(` + f.component.Pred(alias+".component_id") + ` or ` + f.system.Pred(alias+".system_id") + ` or ` + f.location.Pred(alias+".location_id") + `)`
+}
+
+// adminFilter keeps an admin-sensitive row of an owned table to a caller who
+// holds the admin tier over its owner (ADR-4501). A platform-owned row has no
+// owner of any kind, so only an admin scope over everything admits it.
+type adminFilter struct{ owned arcFilter }
+
+// newAdminFilter renders admin over the three kinds of owner, bound from $first.
+func newAdminFilter(admin scope.Set, first int) adminFilter {
+	return adminFilter{arcFilterNamed(admin, first, "admin")}
+}
+
+// With adds the filter's expansions to the query's own leading WITH RECURSIVE
+// (blank when it has none).
+func (f adminFilter) With(with string) string {
+	with, own := strings.TrimSpace(with), strings.TrimSpace(f.owned.With())
+	if with == "" || own == "" {
+		return with + own + " "
+	}
+	return with + ", " + strings.TrimPrefix(own, "with recursive ") + " "
+}
+
+// Args is the bind values, in order.
+func (f adminFilter) Args() []any { return f.owned.Args() }
+
+// Pred is the WHERE fragment over the row's table alias (e.g. "s").
+func (f adminFilter) Pred(alias string) string {
+	return `(not ` + alias + `.admin_sensitive or ` + f.owned.Pred(alias) + `)`
 }
 
 // readFilter is a read scope over one tree tier rendered as SQL, for a query

@@ -91,7 +91,7 @@ func TestWorklistChangesAnnounceTheOutpostsAWriteTouches(t *testing.T) {
 	comp, drv, a, b := "panel-n", "panel-proto", "edge-a", "edge-b"
 	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
 		Driver: &drv, Component: &comp, Outpost: &a, Choice: storage.AnyOutpost,
-		Inputs: map[string]string{"host": "10.20.4.70"}, SecretRead: all, SecretBind: all, CanAdmin: true,
+		Inputs: map[string]string{"host": "10.20.4.70"}, SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true},
 	}, all)
 	if err != nil {
 		t.Fatal(err)

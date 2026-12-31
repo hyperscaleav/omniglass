@@ -683,7 +683,7 @@ func TestLabSeedDropsTheStoredLabKey(t *testing.T) {
 	all := scope.Set{All: true}
 	// What a lab seeded before #2223 left behind.
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{Name: lab.OmnibotKeySecret, SecretType: "api-key", OwnerKind: "platform",
-		Fields: map[string]string{"key": "old-key"}}, all, true); err != nil {
+		Fields: map[string]string{"key": "old-key"}}, all, scope.Set{All: true}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := gw.MergePatchSettingBinding(ctx, "", "platform", "assistant", map[string]any{"provider": "openai", "key_secret": lab.OmnibotKeySecret}); err != nil {
@@ -699,7 +699,7 @@ func TestLabSeedDropsTheStoredLabKey(t *testing.T) {
 	if m, err := gw.OmnibotModel(ctx); err != nil || m != nil {
 		t.Fatalf("after the seed: model = %+v, %v, want none, so the env layer or the recording answers", m, err)
 	}
-	secrets, err := gw.ListSecrets(ctx, all, true)
+	secrets, err := gw.ListSecrets(ctx, all, scope.Set{All: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -710,7 +710,7 @@ func TestLabSeedDropsTheStoredLabKey(t *testing.T) {
 	}
 	// An operator's own key is theirs.
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{Name: "my-key", SecretType: "api-key", OwnerKind: "platform",
-		Fields: map[string]string{"key": "mine"}}, all, true); err != nil {
+		Fields: map[string]string{"key": "mine"}}, all, scope.Set{All: true}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := gw.MergePatchSettingBinding(ctx, "", "platform", "assistant", map[string]any{"provider": "openai", "key_secret": "my-key"}); err != nil {

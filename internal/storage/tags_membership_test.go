@@ -145,7 +145,7 @@ func TestSecretsDoNotInheritFromASystem(t *testing.T) {
 	if err := f.setSecret(ctx, "system", "room-a", "admin-password", "hunter2"); !errors.Is(err, storage.ErrSecretOwnerNotFound) {
 		t.Fatalf("set system secret = %v, want ErrSecretOwnerNotFound (the system band is retired)", err)
 	}
-	names, err := f.gw.ResolveSecrets(ctx, f.compID(t, ctx, "roamer"), f.all, true)
+	names, err := f.gw.ResolveSecrets(ctx, f.compID(t, ctx, "roamer"), f.all, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("resolve secrets: %v", err)
 	}
@@ -195,7 +195,7 @@ func (f *resolveFixture) setSecret(ctx context.Context, ownerKind, ownerName, na
 	_, err := f.gw.CreateSecret(ctx, "", storage.SecretSpec{
 		Name: name, SecretType: "basic-auth", OwnerKind: ownerKind, OwnerName: &owner,
 		Fields: map[string]string{"username": "admin", "password": value},
-	}, f.all, true)
+	}, f.all, scope.Set{All: true})
 	return err
 }
 

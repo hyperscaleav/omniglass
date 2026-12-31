@@ -90,7 +90,7 @@ func TestAPropertySaysWhenItWasLastObserved(t *testing.T) {
 	comp, drv, outpostName := "disp-o", "disp-status", "edge-o"
 	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
 		Driver: &drv, Component: &comp, Outpost: &outpostName, Choice: storage.AnyOutpost,
-		Inputs: map[string]string{"host": host, "port": port}, SecretRead: all, SecretBind: all, CanAdmin: true,
+		Inputs: map[string]string{"host": host, "port": port}, SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true},
 	}, all); err != nil {
 		t.Fatal(err)
 	}

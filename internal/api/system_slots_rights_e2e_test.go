@@ -66,7 +66,7 @@ func newSlotRights(t *testing.T) *slotRights {
 		t.Fatal(err)
 	}
 	if _, err := f.gw.CreateSecret(f.ctx, "", storage.SecretSpec{Name: "std-comm", SecretType: "snmp-community", OwnerKind: "platform",
-		Fields: map[string]string{"community": "public"}}, scope.Set{All: true}, true); err != nil {
+		Fields: map[string]string{"community": "public"}}, scope.Set{All: true}, scope.Set{All: true}); err != nil {
 		t.Fatal(err)
 	}
 	for name, perms := range slotRightsRoles {

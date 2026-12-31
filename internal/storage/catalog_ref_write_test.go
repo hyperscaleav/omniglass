@@ -60,13 +60,13 @@ func TestTypeReferencesAcceptEitherForm(t *testing.T) {
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 		Name: "by-uuid", SecretType: snmpID, OwnerKind: "platform",
 		Fields: map[string]string{"community": "x"},
-	}, all, true); err != nil {
+	}, all, scope.Set{All: true}); err != nil {
 		t.Errorf("create secret by type uuid: %v", err)
 	}
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 		Name: "by-handle", SecretType: "snmp-community", OwnerKind: "platform",
 		Fields: map[string]string{"community": "x"},
-	}, all, true); err != nil {
+	}, all, scope.Set{All: true}); err != nil {
 		t.Errorf("create secret by type handle: %v", err)
 	}
 
@@ -78,7 +78,7 @@ func TestTypeReferencesAcceptEitherForm(t *testing.T) {
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 		Name: "ghost", SecretType: "00000000-0000-0000-0000-000000000000", OwnerKind: "platform",
 		Fields: map[string]string{"community": "x"},
-	}, all, true); !errors.Is(err, storage.ErrUnknownSecretType) && err == nil {
+	}, all, scope.Set{All: true}); !errors.Is(err, storage.ErrUnknownSecretType) && err == nil {
 		t.Error("create secret with unknown type uuid succeeded")
 	}
 }

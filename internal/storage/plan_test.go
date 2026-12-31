@@ -50,7 +50,7 @@ func allScopes() storage.PlanScopes {
 	all := scope.Set{All: true}
 	return storage.PlanScopes{LocationCreate: all, OutpostRead: all, LocationRead: all, SystemCreate: all, SystemRead: all, SystemUpdate: all,
 		ComponentCreate: all, ComponentRead: all, ComponentUpdate: all, EndpointCreate: all, SecretRead: all, SecretBind: all,
-		CanAdmin: true}
+		SecretAdmin: scope.Set{All: true}}
 }
 
 // holdStandard creates a standard the plan's systems build to: a plan builds

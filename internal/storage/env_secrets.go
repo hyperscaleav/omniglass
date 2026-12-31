@@ -124,18 +124,18 @@ func (p *PG) envSecretNamed(name string) *envSecret {
 	return p.envSecrets[name]
 }
 
-// envSecretVisible reports whether a caller with this read scope and admin
-// tier may see an env secret: it is a platform secret, so it rides only with
-// the all scope, and an admin-sensitive one (its type's default) only with
-// the admin tier, exactly as a stored platform secret is filtered.
-func envSecretVisible(e *envSecret, read scope.Set, canAdmin bool) bool {
-	return read.All && (!e.typ.DefaultAdminSensitive || canAdmin)
+// envSecretVisible reports whether a caller with these read and admin scopes
+// may see an env secret: it is a platform secret, so it rides only with the all
+// scope, and an admin-sensitive one (its type's default) only with the admin
+// tier over everything too, exactly as a stored platform secret is filtered.
+func envSecretVisible(e *envSecret, read, admin scope.Set) bool {
+	return read.All && (!e.typ.DefaultAdminSensitive || admin.All)
 }
 
 // envSecretByRef resolves a per-secret route's reference to an env secret the
 // caller may see: its bare name, $platform/<name>, or the env:<name> id it is
 // listed under. nil when the reference names none.
-func (p *PG) envSecretByRef(ref string, read scope.Set, canAdmin bool) *envSecret {
+func (p *PG) envSecretByRef(ref string, read, admin scope.Set) *envSecret {
 	name := ref
 	if owner, n, ok := strings.Cut(ref, "/"); ok {
 		if owner != PlatformOwner {
@@ -145,7 +145,7 @@ func (p *PG) envSecretByRef(ref string, read scope.Set, canAdmin bool) *envSecre
 	}
 	name = strings.TrimPrefix(name, envSecretIDPrefix)
 	e := p.envSecretNamed(name)
-	if e == nil || !envSecretVisible(e, read, canAdmin) {
+	if e == nil || !envSecretVisible(e, read, admin) {
 		return nil
 	}
 	return e
@@ -155,8 +155,8 @@ func (p *PG) envSecretByRef(ref string, read scope.Set, canAdmin bool) *envSecre
 // secret the caller may see, nil otherwise. A stored secret takes precedence
 // for a bare name it resolves (a component's secret that shares the name), so
 // the refusal is consulted only once the stored lookup found nothing.
-func (p *PG) refuseEnvSecret(ref string, read scope.Set, canAdmin bool) error {
-	if e := p.envSecretByRef(ref, read, canAdmin); e != nil {
+func (p *PG) refuseEnvSecret(ref string, read, admin scope.Set) error {
+	if e := p.envSecretByRef(ref, read, admin); e != nil {
 		return &SecretFromEnvError{Name: e.Name, Var: e.Var}
 	}
 	return nil
@@ -184,8 +184,8 @@ func (p *PG) envPlatformFields(name, typ string) (map[string]string, bool) {
 }
 
 // checkEnvBind judges binding an env secret, as secretRowForAction judges a
-// stored platform one: visible only with the all read scope (and the admin
-// tier when its type is admin-sensitive), bindable only with the all bind
+// stored platform one: visible only with the all read scope (and the all admin
+// scope when its type is admin-sensitive), bindable only with the all bind
 // scope. found is false when the environment declares no such secret.
 func (p *PG) checkEnvBind(ref string, use SecretUse) (e *envSecret, found bool, err error) {
 	if isUUID(ref) || strings.Contains(ref, "/") {
@@ -195,7 +195,7 @@ func (p *PG) checkEnvBind(ref string, use SecretUse) (e *envSecret, found bool, 
 	if e == nil {
 		return nil, false, nil
 	}
-	if !envSecretVisible(e, use.Read, use.CanAdmin) {
+	if !envSecretVisible(e, use.Read, use.Admin) {
 		return nil, true, ErrSecretNotFound
 	}
 	if !use.Bind.All {
