@@ -303,7 +303,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     return b ? memberModel(b, memberCtx()) : { rows: [], groups: [] };
   });
   // Nothing staffs any slot and no component sits loose: the empty state's cue (#2464).
-  const noMembers = createMemo(() => !!bodyOf() && members().rows.length === 0 && members().groups.every((g) => g.members.length === 0 && g.hidden === 0));
+  const noMembers = createMemo(() => !!bodyOf() && members().rows.length === 0 && members().groups.every((g) => g.members.length === 0 && g.unopened.length === 0));
   const componentCount = () => (system()?.dots ?? []).length;
   const someHidden = () => !health.data || hiddenCount(health.data) > 0;
   const childCount = () => (health.data?.members ?? []).filter((m) => m.kind === "system").length;

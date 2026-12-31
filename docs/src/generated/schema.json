@@ -7403,7 +7403,7 @@
      },
      {
       "name": "command_status_check",
-      "expr": "CHECK ((status = ANY (ARRAY['issued'::text, 'settled'::text, 'failed'::text, 'timed-out'::text])))"
+      "expr": "CHECK ((status = ANY (ARRAY['issued'::text, 'settled'::text, 'failed'::text, 'timed-out'::text, 'sent-not-confirmed'::text])))"
      }
     ]
    },

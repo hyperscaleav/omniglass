@@ -1,6 +1,7 @@
 import { Show, children, createMemo, createRenderEffect, createUniqueId } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import InfoTip from "./InfoTip";
+import ListProblems, { type Listed } from "./ListProblems";
 import ProvenanceDot from "./ProvenanceDot";
 import { IDENTITY_LABELS, type IdentityBinding } from "../lib/entities";
 import { FieldLabelProvider } from "../lib/fieldlabel";
@@ -20,6 +21,9 @@ type FieldRowBase = {
   docHref?: string;
   // A hint rendered under the control (optional; distinct from the tooltip).
   hint?: string;
+  // The lists the control offers choices from. One that could not load is
+  // named under the control, with a Retry (#4490).
+  read?: readonly Listed[];
   // What is wrong with what was typed, in plain words and saying what to type.
   // While it is set the control is marked (aria-invalid and its daisyUI error
   // class) and described by the message, so a form marks a bad field the same
@@ -141,6 +145,7 @@ export default function FieldRow(p: FieldRowProps): JSX.Element {
           {p.actions}
         </div>
       </Show>
+      <Show when={p.read}>{(r) => <ListProblems reads={r()} />}</Show>
       <Show when={p.error}><p id={errorId} class="text-xs text-error">{p.error}</p></Show>
       <Show when={p.hint}><span class="text-[11px] text-faint">{p.hint}</span></Show>
     </div>

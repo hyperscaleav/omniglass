@@ -7,6 +7,7 @@ import TemplateNotice from "../components/TemplateNotice";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import BladeTitle from "../components/BladeTitle";
 import FieldRow from "../components/FieldRow";
+import ListProblems, { noneWords, type Listed } from "../components/ListProblems";
 import IdentityFields from "../components/IdentityFields";
 import BladeField from "../components/BladeField";
 import { identityColumn } from "../components/IdentityCell";
@@ -303,13 +304,17 @@ function ParentStandardSelect(p: { value: string; exclude?: string; onChange: (v
   const options = createMemo(() =>
     (standards.data ?? []).filter((s) => s.name !== p.exclude),
   );
+  const lists = (): Listed[] => [["standards", standards]];
   // Bound through the shared binder, not value=: the catalog can answer after
   // the edit face is on screen, and a <select> keeps no value it has no option
   // for (lib/selectvalue.ts, #772).
   return (
-    <select ref={bindSelectValue(() => p.value, options)} class="select select-bordered w-full" aria-label="Variant of" onChange={(e) => p.onChange(e.currentTarget.value)}>
-      <option value="">None</option>
-      <For each={options()}>{(s) => <option value={s.name}>{s.label}</option>}</For>
-    </select>
+    <>
+      <select ref={bindSelectValue(() => p.value, options)} class="select select-bordered w-full" aria-label="Variant of" onChange={(e) => p.onChange(e.currentTarget.value)}>
+        <option value="">{noneWords(lists(), "None")}</option>
+        <For each={options()}>{(s) => <option value={s.name}>{s.label}</option>}</For>
+      </select>
+      <ListProblems reads={lists()} />
+    </>
   );
 }

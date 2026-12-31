@@ -84,6 +84,6 @@ describe("PlatformServiceHours", () => {
   it("says it could not be read when the read fails", async () => {
     const server = mount(owner, { fail: true });
     await server.settle();
-    await waitFor(() => expect(screen.getByTestId("platform-service-hours-unread").textContent).toBe("Could not be read"));
+    await waitFor(() => expect(screen.getByTestId("platform-service-hours-unread").textContent).toContain("Could not load service hours"));
   });
 });

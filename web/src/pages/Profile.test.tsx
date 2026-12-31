@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, fireEvent, screen, waitFor } from "../testing/render";
+import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 const h = vi.hoisted(() => ({ acting: null as { target: string; mode: string } | null }));
 vi.mock("../lib/impersonation", async (load) => ({ ...(await load<object>()), actingAs: () => h.acting }));
 
@@ -307,6 +307,27 @@ describe("Profile groups", () => {
       },
     });
     expect(await screen.findByText("av-techs")).toBeTruthy();
+  });
+});
+
+describe("Profile groups that could not load (#4490)", () => {
+  const who: Me = { ...meWith(false), permissions: [">"], fleet_permissions: [">"] };
+
+  it("keeps the row, says so, and reads them again on Retry", async () => {
+    const { server } = await mount(false, undefined, { "/auth/me": who, "/users/{id}": () => reply({ status: 502, title: "Bad Gateway", detail: "the database is down" }, 502) });
+    const rows = screen.getByTestId("access-rows");
+    expect(rows.textContent).toContain("Could not load your groups");
+    server.set("/users/{id}", { id: "u-me", groups: [] });
+    fireEvent.click(within(rows).getByRole("button", { name: "Retry" }));
+    await server.settle();
+    expect(rows.textContent).not.toContain("Could not load");
+  });
+
+  it("says a refused read may not be seen, with no Retry", async () => {
+    await mount(false, undefined, { "/auth/me": who, "/users/{id}": () => reply({ status: 403, title: "Forbidden", detail: "forbidden" }, 403) });
+    const rows = screen.getByTestId("access-rows");
+    expect(rows.textContent).toContain("You may not see your groups.");
+    expect(within(rows).queryByRole("button", { name: "Retry" })).toBeNull();
   });
 });
 

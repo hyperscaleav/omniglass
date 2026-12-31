@@ -170,7 +170,7 @@ The view reads top-down:
   systems it holds (only for someone who may read them all). The header states facts and never grows: what is wrong, on which slot and what
   caused it are rows in **Alarms**, and how long it has lasted is each alarm's age and the History
   strip. A seat nobody has filled shows in the Components list, and so does a component you may not
-  open, counted as **not visible to you**.
+  open, by its name alone, with nothing to open.
 - **Five tabs**, the same five a component has. **Overview** is the system itself, with its **Uptime**.
   **Telemetry** lists the values the system holds itself. **Timeline** is what happened to it, in order.
   **Relationships** is [what manages or schedules it](#relationships).
@@ -230,7 +230,7 @@ Cause before arithmetic:
   list below them; **Open** opens the member's panel, and on the page a value's **Show on
   Timeline** opens the member's Timeline (in a panel, **Open** is the way there). The cards are one
   read of the system, and re-read when the system's health is recomputed, not on each new value
-  (see [Limits today](#limits-today)). A member you cannot read is never listed, a member holding
+  (see [Limits today](#limits-today)). A member you cannot read has no card, a member holding
   no starred value has no card, and the section is absent when no card is left. Nothing adds
   members' values together here.
 - **Components** follow, as rows in the outline's idiom: the component, the **slot** it
@@ -251,7 +251,7 @@ Cause before arithmetic:
 - The build a system did not choose never renders; choices are the standard editor's
   vocabulary, not an operator's.
 - What manages or schedules the system is on its **Relationships** tab, with any link that is pending. One you
-  cannot read is left out, with nothing to say it was. See
+  cannot open shows as its name alone. See
   [relationships](/concepts/fleet/relationships/#the-relationships-tab).
 - **Event rules** and **Calc rules** follow the components: the rules evaluated on the system, each
   reaching it through its standard or bound to the system itself, read and overridden field by field
@@ -648,8 +648,8 @@ reporting on, and the values land there, not on the service
 ([shared-API collection](/concepts/collection/#shared-api-collection-one-component-many-owners)). The same
 relationship lets the service send that component's commands, when its driver says how. A managed row shows a
 time only when something is off: **missing 5m** when the service stopped listing it, or a clock and an
-age when the service itself has gone quiet. A managed relationship whose other end you cannot read is not in the
-list, and nothing says it was left out.
+age when the service itself has gone quiet. A row whose other end you cannot open shows its name as plain
+text, with nothing to open.
 
 The side panel of a managed or scheduled row has what the service reported on that one
 thing: its values, events and log lines, each record it knows the thing by, and a link to the thing's own
@@ -698,8 +698,8 @@ each linked. Two plugged-in components with the same label show their system bes
 tell them apart. A long neighbor name is cut in the middle, so its end still shows; hover it for
 the whole name and the rest of what the switch sees there. A column empty for every port is not shown, and a component with no ports shows no
 card. A port the switch stopped reporting reads **missing** until its row expires. You need
-`component:read` on the component; a plugged-in component you cannot read is left out, and its
-system's name shows only if you can read the system. The CLI lists the same with
+`component:read` on the component; a plugged-in component you cannot read is its name alone, with
+no link, and a system's name shows only if you can read the system. The CLI lists the same with
 `omniglass component port list`.
 
 ### What it is connected to
@@ -724,8 +724,9 @@ Beside its name, a row is marked when something is wrong with it:
   holds it is further up a chain (a core switch behind the switch this one is plugged into), it is named under
   the list as **Held through**, as plain text when you cannot open it.
 
-If you cannot open what feeds a component, you still see its name and its port, as plain text. If you cannot open what
-a switch or a PDU feeds, its page leaves it out.
+A connection is listed from both sides, whether or not you can open the other end. If you cannot open what feeds a
+component, or what a switch or a PDU feeds, you see its name and label as plain text, with no link and no port on that
+end.
 
 ::screenshot{#fleet-component-dependencies}
 

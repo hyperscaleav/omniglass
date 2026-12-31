@@ -111,6 +111,9 @@ type HealthReport struct {
 	// its own health, its open alarms, and the slot it fills, so a reader sees
 	// every alarm in the system, the ones a spare covers for included (#2459).
 	Members []HealthMember
+	// UnopenedMembers (system reports) is the members the caller cannot open
+	// that fill no slot, name and label alone (ADR-4472).
+	UnopenedMembers []NameOnly
 	// Cause is why the verdict is what it is (#3102, ADR-2895): "impacted"
 	// when every alarm pulling the owner down is caused by an upstream
 	// outage, "own" otherwise, "" when healthy. RootAlarmID is the earliest
@@ -170,9 +173,11 @@ type HealthSlot struct {
 	Spare      int // how many occupants the slot has beyond quorum
 	Impaired   bool
 	AssignedTo []string
-	// Hidden is the assignees the caller may not read that are no service:
-	// counted, never named (#3033).
-	Hidden int
+	// Hidden is how many assignees the caller may not read that are no
+	// service (#3033), and Unopened names them, name and label alone
+	// (ADR-4472).
+	Hidden   int
+	Unopened []NameOnly
 	// Services is each service in the slot with its own health (#3756), those the
 	// caller may not read too, with no id.
 	Services  []SlotService
@@ -1405,7 +1410,7 @@ func (p *PG) SystemHealth(ctx context.Context, systemName string, rng HealthRang
 	if rep.Alarms, err = p.openSystemAlarms(ctx, p.pool, sys.ID, compRead, read); err != nil {
 		return nil, err
 	}
-	if rep.Members, err = p.healthMembers(ctx, p.pool, sys.ID, compRead); err != nil {
+	if rep.Members, rep.UnopenedMembers, err = p.healthMembers(ctx, p.pool, sys.ID, compRead); err != nil {
 		return nil, err
 	}
 	children, err := p.healthChildMembers(ctx, p.pool, sys.ID, read)
@@ -1451,38 +1456,31 @@ func (p *PG) SystemHealth(ctx context.Context, systemName string, rng HealthRang
 	return rep, nil
 }
 
-// systemMember is one member row of a system and the slot it fills there.
+// systemMember is one member row of a system and the slot it fills there. A
+// member its reader cannot open has a name and a label and no id.
 type systemMember struct {
-	id, name string
-	slot     string // the name of the slot it fills here; empty when none
+	id, name, label string
+	slot            string // the name of the slot it fills here; empty when none
 }
 
-// systemMembersOf lists the members of a system the caller may read, ordered by
-// name, each with the slot it fills in this system (a component fills at most
-// one per system, #626). The component scope is injected into the query through
-// the same read filter every derived component read uses, never filtered in Go
-// afterwards: a member the caller cannot read is never fetched (#458).
+// systemMembersOf lists the members of a system, ordered by name, each with
+// the slot it fills in this system (a component fills at most one per system,
+// #626). The component scope is injected into the query through the same read
+// filter every derived component read uses: of a member the caller cannot
+// read, the id is never selected (#458, ADR-4472).
 func systemMembersOf(ctx context.Context, q txQuerier, systemID string, read scope.Set) ([]systemMember, error) {
-	if read.Empty() {
-		return nil, nil
-	}
-	cols := `select c.id, c.name,
+	f := newReadFilter(componentTable, read, 2)
+	open := f.Pred("c.id")
+	sql := `select ` + openOnly(open, `c.id::text`, `''`) + `, c.name, coalesce(c.label, ''),
 		       coalesce((select r.name from slot_fill ra join system_slot r on r.id = ra.slot_id
 		                 where ra.membership_relationship_id = m.id
 		                 order by r.name limit 1), '')
 		from membership_relationship m join component c on c.id = m.upstream_component_id
-		where m.downstream_system_id = $1::uuid`
-	order := ` order by c.name, c.id`
-	sql, args := cols+order, []any{systemID}
-	if !read.All {
-		f := newReadFilter(componentTable, read, 2)
-		if f.With == "" {
-			return nil, nil // every scope root is malformed: nothing is in scope
-		}
-		sql = f.With + ` ` + cols + ` and ` + f.Pred("c.id") + order
-		args = append(args, f.Args...)
+		where m.downstream_system_id = $1::uuid order by c.name, c.id`
+	if f.With != "" {
+		sql = f.With + ` ` + sql
 	}
-	rows, err := q.Query(ctx, sql, args...)
+	rows, err := q.Query(ctx, sql, append([]any{systemID}, f.Args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: system members %q: %w", systemID, err)
 	}
@@ -1490,7 +1488,7 @@ func systemMembersOf(ctx context.Context, q txQuerier, systemID string, read sco
 	var out []systemMember
 	for rows.Next() {
 		var m systemMember
-		if err := rows.Scan(&m.id, &m.name, &m.slot); err != nil {
+		if err := rows.Scan(&m.id, &m.name, &m.label, &m.slot); err != nil {
 			return nil, fmt.Errorf("storage: scan system member: %w", err)
 		}
 		out = append(out, m)
@@ -1502,14 +1500,25 @@ func systemMembersOf(ctx context.Context, q txQuerier, systemID string, read sco
 // health (unknown for a component nothing has observed, as the members read and
 // the fleet view's dots say), the slot it fills, and its open alarms, slotted or
 // not (#2459). A read: it records nothing.
-func (p *PG) healthMembers(ctx context.Context, q txQuerier, systemID string, read scope.Set) ([]HealthMember, error) {
-	members, err := systemMembersOf(ctx, q, systemID, read)
+func (p *PG) healthMembers(ctx context.Context, q txQuerier, systemID string, read scope.Set) ([]HealthMember, []NameOnly, error) {
+	all, err := systemMembersOf(ctx, q, systemID, read)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	// A member the caller cannot open is a name and a label, listed here when
+	// it fills no slot; in a slot, the slot names it.
+	members, unopened := make([]systemMember, 0, len(all)), []NameOnly{}
+	for _, m := range all {
+		switch {
+		case m.id != "":
+			members = append(members, m)
+		case m.slot == "":
+			unopened = append(unopened, NameOnly{Name: m.name, Label: m.label})
+		}
 	}
 	out := make([]HealthMember, 0, len(members))
 	if len(members) == 0 {
-		return out, nil
+		return out, unopened, nil
 	}
 	ids := make([]string, len(members))
 	for i, m := range members {
@@ -1528,24 +1537,24 @@ func (p *PG) healthMembers(ctx context.Context, q txQuerier, systemID string, re
 		       `+componentObservedSQL("i.id")+`
 		from unnest($1::uuid[]) as i(id)`, ids)
 	if err != nil {
-		return nil, fmt.Errorf("storage: member health %q: %w", systemID, err)
+		return nil, nil, fmt.Errorf("storage: member health %q: %w", systemID, err)
 	}
 	for rows.Next() {
 		var id string
 		var ro rankObs
 		if err := rows.Scan(&id, &ro.effects, &ro.observed); err != nil {
 			rows.Close()
-			return nil, fmt.Errorf("storage: scan member health: %w", err)
+			return nil, nil, fmt.Errorf("storage: scan member health: %w", err)
 		}
 		byID[id] = ro
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("storage: member health %q: %w", systemID, err)
+		return nil, nil, fmt.Errorf("storage: member health %q: %w", systemID, err)
 	}
 	alarmsByID, err := p.activeAlarmsFor(ctx, q, ids)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, m := range members {
 		ro := byID[m.id]
@@ -1560,7 +1569,7 @@ func (p *PG) healthMembers(ctx context.Context, q txQuerier, systemID string, re
 		}
 		out = append(out, HealthMember{Kind: "component", Name: m.name, ID: m.id, Health: h, OutsideSlot: m.slot == "", Slot: m.slot, Alarms: alarms})
 	}
-	return out, nil
+	return out, unopened, nil
 }
 
 // LocationHealth reports a location's current verdict, the systems beneath it
@@ -1729,6 +1738,7 @@ func (p *PG) explainSlot(ctx context.Context, q txQuerier, r resolvedSlot, activ
 			row.AssignedTo = append(row.AssignedTo, c.Name)
 		} else if !r.AssignedService[i] {
 			row.Hidden++
+			row.Unopened = append(row.Unopened, NameOnly{Name: c.Name, Label: r.AssignedLabel[i]})
 		}
 		if r.AssignedService[i] {
 			// An unreadable service is named by name and label alone (ADR-3869):

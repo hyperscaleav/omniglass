@@ -152,8 +152,18 @@ func TestCommandIssueAPI(t *testing.T) {
 		SettledBy string `json:"settled_by"`
 	}
 	json.Unmarshal(c.do(ownerTok, http.MethodGet, fmt.Sprintf("/components/disp-1/commands/%d", ff.ID), nil, http.StatusOK), &carried)
-	if carried.Status != "settled" || carried.SettledBy != "reply" {
-		t.Fatalf("fire-and-forget once the outpost ran it: want settled by its report, got %+v", carried)
+	if carried.Status != "sent-not-confirmed" || carried.SettledBy != "reply" {
+		t.Fatalf("fire-and-forget once the outpost ran it: want sent-not-confirmed by its report, got %+v", carried)
+	}
+	var listed struct {
+		Commands []struct {
+			ID    int64  `json:"id"`
+			Phase string `json:"phase"`
+		} `json:"commands"`
+	}
+	json.Unmarshal(c.do(ownerTok, http.MethodGet, "/components/disp-1/commands?status=sent-not-confirmed", nil, http.StatusOK), &listed)
+	if len(listed.Commands) != 1 || listed.Commands[0].ID != ff.ID || listed.Commands[0].Phase != "sent-not-confirmed" {
+		t.Fatalf("list by status sent-not-confirmed = %+v, want the reboot", listed)
 	}
 
 	// An unknown command_type is a 422.

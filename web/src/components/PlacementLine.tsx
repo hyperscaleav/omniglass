@@ -3,6 +3,7 @@ import type { JSX } from "@solidjs/web";
 import { useRead } from "../lib/read";
 import Eyebrow from "./Eyebrow";
 import CascadeSource from "./CascadeSource";
+import ListProblems from "./ListProblems";
 import {
   collectorPhrase, effectivePlacementQuery, locationEffectivePlacementQuery, placementSource, type BindingOwner, type Placement,
 } from "../lib/placement";
@@ -29,7 +30,7 @@ export function useOwnerPlacement(kind: () => BindingOwner, id: () => string) {
     const here = !!own() && p.source === kind() && (!p.source_id || p.source_id === id());
     return placementSource(p, here ? kind() : undefined);
   };
-  return { placement, own, name, source, loading };
+  return { read, placement, own, name, source, loading };
 }
 
 // PlacementLine: the one read-only line saying who collects, with where that
@@ -39,7 +40,11 @@ export default function PlacementLine(props: { kind: BindingOwner; id: string; h
   const p = useOwnerPlacement(() => props.kind, () => props.id);
   const noun = () => (props.kind === "location" ? "this location and beneath it" : "this component");
   const body = (
-    <Show when={p.name()} fallback={<span class="text-sm text-faint">Reading…</span>}>
+    <Show when={p.name()} fallback={
+      <Show when={p.read().error} fallback={<span class="text-sm text-faint">Reading…</span>}>
+        <ListProblems reads={[["who collects", p.read()]]} />
+      </Show>
+    }>
       <CascadeSource source={p.source()} class="text-sm" data-testid="placement-phrase">{p.name()}</CascadeSource>
     </Show>
   );

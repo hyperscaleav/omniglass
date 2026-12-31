@@ -313,3 +313,21 @@ describe("Standards addressing honesty (#469)", () => {
     expect(screen.queryByText("Meeting room")).toBeNull();
   });
 });
+
+// #4490: standards that did not load are not "there is no parent to pick".
+describe("the Variant of select when the standards fail", () => {
+  it.each([
+    ["a failed read", 502, "Could not load", true],
+    ["a refused read", 403, "Not permitted", false],
+  ])("%s", async (_, status, words, retries) => {
+    await mount(admin, "/standards", { "/standards": () => reply({ status, title: "no", detail: "the database is down" }, status) });
+    fireEvent.click(screen.getByRole("button", { name: /New standard/i }));
+    await settleLast();
+    const select = (await screen.findByLabelText("Variant of")) as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual([words]);
+    const row = select.parentElement!;
+    const message = within(row).getByRole("alert");
+    expect(message.textContent).toContain(status === 403 ? "You may not see standards." : "Could not load standards: the database is down");
+    expect(within(message).queryByRole("button", { name: "Retry" }) !== null).toBe(retries);
+  });
+});

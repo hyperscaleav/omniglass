@@ -2,6 +2,7 @@ import { createMemo } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useRead } from "../lib/read";
 import TreeSelect from "./TreeSelect";
+import ListProblems from "./ListProblems";
 import { locationsQuery, type Location } from "../lib/locations";
 import { locationTypesQuery } from "../lib/location_types";
 import { locationTreeNodes } from "../lib/location_tree";
@@ -43,6 +44,7 @@ export default function LocationSelect(p: {
     locationTreeNodes(locations.data ?? [], types.data ?? [], { addressOf: p.addressOf, pickable: p.pickable }),
   );
   return (
+    <>
     <TreeSelect
       id={p.id}
       items={items()}
@@ -53,5 +55,7 @@ export default function LocationSelect(p: {
       disabled={p.disabled}
       class={p.class}
     />
+    <ListProblems reads={[["locations", locations, enabled()]]} />
+    </>
   );
 }

@@ -27,7 +27,9 @@ refs: [3633, 3764, 3040, 3100]
      name and no count ([ADR-3624](/developer/architecture/decisions/adr-3624/) decision 9). (**Amended
      (#4165):** what feeds a component through a connection is named, with its port and no id. What it feeds is still
      left out, [ADR-4165](/developer/architecture/decisions/adr-4165/).) A slot's
-     `hidden` and the members a health read leaves out stay counted, not named, as before.
+     `hidden` and the members a health read leaves out stay counted, not named, as before. **Amended (#4472):** every relationship
+     is listed and the hidden occupants and members are named,
+     [ADR-4472](/developer/architecture/decisions/adr-4472/).
   5. **The guard holds it.** `TestNoReadNamesARowItsReaderCannotOpen` exempts `root_alarm`, `managed_by` and
      `scheduled_by` by key: only those name keys are dropped before the scan, so an id or any other field of a
      hidden root or service still fails it. `TestAHiddenRootOrManagerIsNamedAndNothingMore` pins the exact keys.

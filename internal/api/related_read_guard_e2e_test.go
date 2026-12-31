@@ -39,7 +39,11 @@ var relatedReadExempt = map[string]struct{ route, why string }{
 // say something of the row being read, not of the row the reference names: how
 // many systems the component is in, and that its reader may not open its
 // location.
-var readRowFacts = map[string]bool{"system_count": true, "location_withheld": true}
+var readRowFacts = map[string]bool{
+	"system_count": true, "location_withheld": true,
+	// A relationship's own words about its ends: what each is, and how it reads.
+	"upstream_kind": true, "upstream_verb": true, "downstream_kind": true, "downstream_verb": true,
+}
 
 // TestNoReadNamesARowItsReaderCannotOpen is #3040's guard. Three narrowly
 // scoped readers, one on a single component, one on a single system and one on
@@ -87,6 +91,20 @@ func TestNoReadNamesARowItsReaderCannotOpen(t *testing.T) {
 	c.do(owner, http.MethodPut, "/systems/vis-sys/members/vis-comp", nil, http.StatusNoContent)
 	c.do(owner, http.MethodPost, "/components", map[string]any{"name": "zq-member", "product": "generic-device"}, http.StatusCreated)
 	c.do(owner, http.MethodPut, "/systems/vis-sys/members/zq-member", nil, http.StatusNoContent)
+	// Relationships from the visible rows to the hidden ones, so every list of
+	// them has a closed end to say too much of (ADR-4472): a slot filled, a
+	// connection each way and a host link each way. A port on the hidden end is
+	// spelled with its component's name, so saying it is a leak the scan sees.
+	c.do(owner, http.MethodPatch, "/systems/vis-sys/slots/guard-slot", map[string]any{"quorum": 1}, http.StatusOK)
+	c.do(owner, http.MethodPut, "/systems/vis-sys/slots/guard-slot/assignments/zq-member", nil, http.StatusNoContent)
+	for _, link := range []map[string]any{
+		{"type": "connection", "kind": "power-cord", "upstream": "zq-parent", "upstream_port": "zq-parent", "downstream_kind": "component", "downstream": "vis-comp"},
+		{"type": "connection", "kind": "hdmi-cable", "upstream": "vis-comp", "upstream_port": "out1", "downstream_kind": "component", "downstream": "zq-member"},
+	} {
+		c.do(owner, http.MethodPost, "/relationships", link, http.StatusCreated)
+	}
+	c.do(owner, http.MethodPost, "/components/vis-comp/dependencies", map[string]any{"upstream": "zq-parent", "kind": "host"}, http.StatusCreated)
+	c.do(owner, http.MethodPost, "/components/zq-member/dependencies", map[string]any{"upstream": "vis-comp", "kind": "host"}, http.StatusCreated)
 	// Each hidden row has a label, so a reference to it carries both words a
 	// name-only one may, and the label holds the needle too.
 	for _, r := range []struct{ base, name string }{

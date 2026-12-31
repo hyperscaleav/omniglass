@@ -178,11 +178,13 @@ describe("SlotsPanel", () => {
     expect(slotRow(getByText("Table microphone")).querySelectorAll(".badge-warning, .badge-error")).toHaveLength(1);
   });
 
-  it("counts an occupant the reader may not open instead of calling the slot empty", async () => {
+  it("names an occupant the reader may not open instead of calling the slot empty", async () => {
     const hiddenOne: FleetHealth = { ...health, slots: health.slots!.map((r) => (r.name === "spare-panel" ? { ...r, hidden: 1, satisfying: 1, healthy: 1, short: 0 } : r)) };
-    const { getByText } = await mount({ health: hiddenOne });
+    const rows = slots.map((r) => (r.name === "spare-panel" ? { ...r, assigned_to: [], unopened_occupants: [{ name: "disp-9", label: "Lobby Display" }] } : r));
+    const { getByText } = await mount({ health: hiddenOne, rows });
     const row = slotRow(getByText("Spare panel"));
-    expect(within(row).getByText("1 not visible to you")).toBeTruthy();
+    const named = within(row).getByText("Lobby Display");
+    expect(named.closest("a")).toBeNull();
     expect(within(row).queryByText("none yet")).toBeNull();
   });
 
@@ -1214,7 +1216,7 @@ describe("a slot that holds systems", () => {
 
   it("says the systems could not be read, and reads them again on Retry, instead of none left", async () => {
     const { getByRole, queryByText, findByLabelText, server } = await mountHalf({ routes: { "/systems": () => reply({ status: 502, title: "Bad Gateway", detail: "upstream down" }, 502) } });
-    expect(getByRole("alert").textContent).toContain("The systems could not be read: upstream down");
+    expect(getByRole("alert").textContent).toContain("Could not load systems: upstream down");
     expect(queryByText(/No system left/)).toBeNull();
     server.set("/systems", { systems: fleet });
     fireEvent.click(getByRole("button", { name: "Retry" }));
@@ -1339,5 +1341,20 @@ describe("SlotsPanel: what the gone-row message may claim", () => {
     await waitFor(() => expect(r.queryByLabelText("Name for spare-panel")).toBeNull());
     expect(r.getByText(removed)).toBeTruthy();
     expect(r.queryByText(unsaved)).toBeNull();
+  });
+});
+
+// #4490: the slot editor's catalogs.
+describe("the slot editor when a catalog fails", () => {
+  it.each([
+  ["Could not load", () => reply({ status: 502, title: "Bad Gateway", detail: "the database is down" }, 502)],
+  ["You may not see", () => reply({ status: 403, title: "Forbidden", detail: "forbidden" }, 403)],
+] as const)("%s", async (start, lost) => {
+    const { getByLabelText, queryAllByRole, server } = await mount({ routes: { "/products": lost, "/component-types": lost, "/standards": lost } });
+    fireEvent.input(getByLabelText("Slot name"), { target: { value: "lectern-mic" } });
+    await server.settle();
+    const said = (start: string, what: string) => queryAllByRole("alert").some((a) => a.textContent?.startsWith(`${start} ${what}`));
+    expect(said(start, "products")).toBe(true);
+    expect(said(start, "component types")).toBe(true);
   });
 });

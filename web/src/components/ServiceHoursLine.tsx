@@ -2,6 +2,7 @@ import { Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useRead } from "../lib/read";
 import CascadeSource from "./CascadeSource";
+import ListProblems from "./ListProblems";
 import { entityLabel } from "../lib/entities";
 import { effectiveServiceHoursQuery, hoursSummary, sourceOf, type OwnerKind } from "../lib/schedule";
 
@@ -24,7 +25,7 @@ export default function ServiceHoursLine(props: { kind: OwnerKind; id: string })
       when={effective()}
       fallback={
         <Show when={read.error} fallback={<span class="text-sm text-faint">Reading…</span>}>
-          <span data-testid="service-hours-unread" class="text-sm text-faint">Could not be read</span>
+          <div data-testid="service-hours-unread"><ListProblems reads={[["service hours", read]]} /></div>
         </Show>
       }
     >

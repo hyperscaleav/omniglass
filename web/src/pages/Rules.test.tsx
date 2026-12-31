@@ -867,6 +867,24 @@ describe("Rules page", () => {
     }
   });
 
+  // An empty list says there are none only to a reader who sees it all (#4137).
+  it.each([
+    ["a reader of everything", viewer, ["Not firing anywhere.", "No open alarms.", "No streak pending."]],
+    ["a reader of one location", scoped, ["Nothing you can see is firing.", "No open alarms you can see.", "No streak pending you can see."]],
+  ])("says a rule's empty lists only as far as the reader sees: %s", async (_who, who, words) => {
+    window.history.pushState({}, "", "/event-rules?open=stale-watch");
+    try {
+      await mount(who, [stale]);
+      const b = await blade();
+      for (const [i, name] of ["Firing", "Open alarms", "Pending streaks"].entries()) {
+        const section = within(b).getByRole("region", { name });
+        await waitFor(() => expect(section.textContent).toContain(words[i]));
+      }
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
+  });
+
   // "clear" says nothing is firing anywhere, which the same reader cannot know.
   it.each([
     ["a reader of everything", viewer, true],
@@ -1999,5 +2017,22 @@ describe("a rule's preview and what was typed (#4459)", () => {
     await invalidateRuleReads();
     await server.settle();
     expect(within(section).queryByTestId("preview-result")).toBeNull();
+  });
+});
+
+// #4490: the rule form's choices.
+describe.each([
+  ["/metric-types", "metrics"],
+  ["/property-types", "properties"],
+  ["/event-types", "event types"],
+] as const)("the rule form when %s fails", (path, what) => {
+  it.each([
+    ["Could not load", () => reply({ status: 502, title: "Bad Gateway", detail: "the database is down" }, 502)],
+    ["You may not see", () => reply({ status: 403, title: "Forbidden", detail: "forbidden" }, 403)],
+  ] as const)("%s", async (start, lost) => {
+    await mount(admin, [reach, hot], { routes: { [path]: lost } });
+    fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
+    await waitFor(() => expect(screen.queryAllByRole("alert", { hidden: true }).some((a) => a.textContent?.startsWith(`${start} ${what}`))).toBe(true));
   });
 });

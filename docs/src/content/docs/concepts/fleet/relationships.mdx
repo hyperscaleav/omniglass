@@ -596,14 +596,13 @@ manages or schedules, what manages it, what it is connected to, and the systems 
 narrows it to one type). `GET /relationships`
 lists them across the fleet, filtered by type or by either end. It lists memberships only when you name
 an end, since every component is a member of some system: `?type=membership` with no end is refused
-(422), so name a system or a component. Connections work the same way. You see a relationship only when you can
-read both of its ends. One whose other end is outside your read is left out, and the list says nothing
-about it: no name and no count.
+(422), so name a system or a component. Connections work the same way.
 
-**What feeds a component is the one exception.** If you can read a display but not the PDU that feeds it, you still see
-the PDU's name and the outlet, because that is what you need to tell someone which outlet to check. You get no id and
-no link, and you cannot open it. From the PDU's side the usual rule holds: what it feeds and you cannot read is left
-out, with no count.
+You see a relationship when you can read one of its ends, and every one is listed. Where you cannot open the
+other end, you get its name and label and nothing else of it: no id, no link and no port. So if you can
+read a display but not the PDU that feeds it, you see the PDU's name, and not which of its outlets. Where
+the end you cannot open is the one that reports, you also get no record ID and no freshness.
+[The one rule](/concepts/access/identity-access/#scopes-and-scope-operators) covers every list of this kind.
 
 A connection says what it is (`kind`), what it carries (`carries`), the port it comes from (`upstream_port`), and the
 state the switch gives that port (`port_state`).
@@ -680,8 +679,7 @@ rows you then see.
 several things needs a choice first: open **2 matches** and pick one. A row you may not decide has no tick box. Open
 it to read what you are missing.
 
-A managed relationship whose other end you cannot read is not in the list, and nothing says it was left out: no
-name and no count.
+A row whose other end you cannot open shows that end's name as plain text, with nothing to open.
 
 A linked row says nothing about time while all is well. It shows a mark beside its name only when something is
 off, and it shows the worst state among its relationships. A schedules row keeps no time of its own, so

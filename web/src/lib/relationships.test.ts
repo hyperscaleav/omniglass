@@ -268,3 +268,19 @@ describe("wherePaths", () => {
     expect(out.get("e")).toBe("Hq (cam-e)");
   });
 });
+
+describe("an end the reader cannot open (ADR-4472)", () => {
+  const closed = (id: string) =>
+    rel({ id: uuidFor(id), downstream: "far-display", downstream_label: "Far Display", downstream_id: undefined });
+
+  it("is a row with its name and nothing to link to", () => {
+    const row = panelRow(closed("r2"), "component", PLATFORM);
+    expect(row.other.id).toBe("");
+    expect(row.other).toMatchObject({ kind: "component", name: "far-display", label: "Far Display" });
+  });
+
+  it("is never folded with another of the same name, since a name is not unique", () => {
+    const rows = panelRows([closed("r2"), closed("r3")], "component", PLATFORM);
+    expect(groupByEnd(rows)).toHaveLength(2);
+  });
+});

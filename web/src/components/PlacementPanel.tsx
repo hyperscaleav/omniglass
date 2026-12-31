@@ -4,6 +4,7 @@ import { revalidated, useRead } from "../lib/read";
 import { canFleet, useMe } from "../lib/auth";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
+import ListProblems from "./ListProblems";
 import PlacementLine, { useOwnerPlacement } from "./PlacementLine";
 import { outpostsQuery, SERVER_PIN } from "../lib/outposts";
 import { endpointsQuery } from "../lib/endpoints";
@@ -76,6 +77,7 @@ export default function PlacementPanel(props: { kind: BindingOwner; id: string; 
             <Button intent="quiet" size="sm" disabled={busy()} onClick={() => void run(() => removeBinding(props.kind, props.id))}>Remove</Button>
           </Show>
         </div>
+        <ListProblems reads={[["outposts", outposts, canFleet(me.data, "outpost", "read")]]} />
       </Show>
     </section>
   );

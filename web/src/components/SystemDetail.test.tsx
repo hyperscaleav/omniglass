@@ -452,14 +452,15 @@ describe("a system with no components (#2464)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Start from a standard" }));
     expect(await screen.findByTestId("configure-face")).toBeTruthy();
   });
-  it("a system whose occupants are all hidden from the reader is not empty, and says how many (#3033)", async () => {
-    await mountPage(undefined, blank({ ...health, slots: [{ ...health.slots![0], assigned_to: [], down: [], alarms: [], hidden: 2, impaired: false, satisfying: 2 }], alarms: [] } as FleetHealth));
-    expect(await screen.findByTestId("hidden-occupants")).toHaveTextContent("2 not visible to you");
+  it("a system whose occupants are all hidden from the reader is not empty, and names them (#3033)", async () => {
+    await mountPage(undefined, blank({ ...health, slots: [{ ...health.slots![0], assigned_to: [], down: [], alarms: [], hidden: 2, unopened_occupants: [{ name: "far-1", label: "Far Display" }, { name: "far-2" }], impaired: false, satisfying: 2 }], alarms: [] } as FleetHealth));
+    const named = await screen.findAllByTestId("hidden-occupant");
+    expect(named.map((n) => n.textContent)).toEqual(["Far Display", "far-2"]);
     expect(screen.queryByTestId("system-empty")).toBeNull();
   });
   it("leaves the counts out of the header when some occupants are hidden, and keeps them when none are (#4069)", async () => {
-    await mountPage(undefined, blank({ ...health, slots: [{ ...health.slots![0], assigned_to: [], down: [], alarms: [], hidden: 2, impaired: false, satisfying: 2 }], alarms: [] } as FleetHealth));
-    await screen.findByTestId("hidden-occupants");
+    await mountPage(undefined, blank({ ...health, slots: [{ ...health.slots![0], assigned_to: [], down: [], alarms: [], hidden: 2, unopened_occupants: [{ name: "far-1", label: "Far Display" }, { name: "far-2" }], impaired: false, satisfying: 2 }], alarms: [] } as FleetHealth));
+    await screen.findAllByTestId("hidden-occupant");
     const header = screen.getByTestId("system-header");
     expect(within(header).queryByTestId("component-count")).toBeNull();
     expect(within(header).queryByTestId("child-system-count")).toBeNull();

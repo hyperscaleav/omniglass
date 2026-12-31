@@ -239,14 +239,15 @@ func TestASettleableCommandThatCannotRenderFails(t *testing.T) {
 	if _, err := r.gw.PendingOutpostCommands(r.ctx, "edge"); err != nil {
 		t.Fatal(err)
 	}
-	if status, reason, by := commandEnd(t, r.conn, replied.ID); status != "failed" || by != storage.SettledByReply || !strings.Contains(reason, "${arg.missing}") {
-		t.Fatalf("unrenderable, settling from its reply, on a redelivery = %s by %q (%q), want failed", status, by, reason)
+	if status, reason, by := commandEnd(t, r.conn, replied.ID); status != "sent-not-confirmed" || by != storage.SettledByReply || !strings.Contains(reason, "${arg.missing}") {
+		t.Fatalf("unrenderable, settling from its reply, on a redelivery = %s by %q (%q), want sent, not confirmed", status, by, reason)
 	}
 }
 
 // TestALostAnswerLeavesTheReadingToDecide (#4253): nobody knows whether a
 // command whose answer was lost ran, so it is not failed for that. A read
-// after the report settles it, and with none it times out saying the error.
+// after the report settles it, and with none it ends sent, not confirmed,
+// saying the error (#4494).
 func TestALostAnswerLeavesTheReadingToDecide(t *testing.T) {
 	t.Parallel()
 	const lost = "collection: POST http://10.20.9.20/api/outlets/state: context deadline exceeded"
@@ -273,8 +274,8 @@ func TestALostAnswerLeavesTheReadingToDecide(t *testing.T) {
 				}
 				return
 			}
-			if status, reason := r.status(t, "set-outlet", "1", id); status != "timed-out" || !strings.Contains(reason, "not confirmed by a complete read") {
-				t.Fatalf("unconfirmed = %s (%s), want timed out", status, reason)
+			if status, reason := r.status(t, "set-outlet", "1", id); status != "sent-not-confirmed" || !strings.Contains(reason, lost) || !strings.Contains(reason, "not confirmed by a complete read") {
+				t.Fatalf("unconfirmed = %s (%s), want sent, not confirmed", status, reason)
 			}
 		})
 	}

@@ -132,7 +132,7 @@ export default function CreateSecretForm(p: { onCreated: (s: Secret) => void; ty
       <FieldRow bind="name" error={shown("name")} rootRef={focus.register("name")} hint={nameDerived() ? "Derived from the label. Edit to set your own." : "What the cascade resolves by; unique per owner."}>
         <input class="input input-bordered w-full font-data" value={name()} placeholder="poll-community" onInput={(e) => setName(e.currentTarget.value)} />
       </FieldRow>
-      <FieldRow label="Type">
+      <FieldRow label="Type" read={[["secret types", types]]}>
         <select ref={bindSelectValue(typeId, () => types.data)} class="select select-bordered w-full" onChange={(e) => { setTypeId(e.currentTarget.value); setFields({}); }}>
           <option value="" disabled>Choose a type…</option>
           <For each={types.data}>{(t) => <option value={t.name}>{t.label}</option>}</For>
@@ -161,7 +161,7 @@ export default function CreateSecretForm(p: { onCreated: (s: Secret) => void; ty
           </FieldRow>
         </Show>
         <Show when={ownerKind() !== "platform" && ownerKind() !== "location"}>
-          <FieldRow label={ownerKind().charAt(0).toUpperCase() + ownerKind().slice(1)}>
+          <FieldRow label={ownerKind().charAt(0).toUpperCase() + ownerKind().slice(1)} read={[["components", components]]}>
             <TreeSelect items={ownerTree()} value={owner()} onChange={setOwner} rootLabel="Choose…" />
           </FieldRow>
         </Show>

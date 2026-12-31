@@ -1,6 +1,7 @@
 import { Show, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import FieldRow from "./FieldRow";
+import type { Listed } from "./ListProblems";
 import KVStacked from "./KVStacked";
 import { BladeEditContext, type BladeEdit } from "../lib/blades";
 import { IDENTITY_LABELS, type IdentityBinding } from "../lib/entities";
@@ -50,6 +51,8 @@ type BladeFieldBase = {
   // A control the caller renders itself: a select, a picker, an input in a join.
   // Given, it replaces the control BladeField would have rendered.
   children?: JSX.Element;
+  // The lists the control offers choices from, as FieldRow's `read`.
+  lists?: readonly Listed[];
   // Free text. Reads wrapped with its newlines preserved (and scrolls past a
   // sensible height rather than growing the blade without bound), edits in a
   // textarea. This is the whole of the fix for a description that ran off the
@@ -138,6 +141,7 @@ export default function BladeField(props: BladeFieldProps): JSX.Element {
         eyebrow
         info={props.info}
         hint={props.hint}
+        read={props.lists}
         provenance={props.provenance?.(editText())}
       >
         <Show when={props.children !== undefined} fallback={

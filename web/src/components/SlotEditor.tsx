@@ -29,6 +29,7 @@ import { changedFields } from "../lib/changes";
 import { confirmAction } from "../lib/confirm";
 import { TOO_LARGE, isWhole, tooLarge } from "../lib/whole_number";
 import LoadFailed from "./LoadFailed";
+import ListProblems from "./ListProblems";
 
 // SlotEditor is the standard detail-blade panel for curating the SLOTS a standard
 // declares: the slots every conforming system needs filled (a table microphone, a
@@ -409,6 +410,7 @@ function SlotDraftFields(p: {
         when={p.draft.holds === "systems"}
         fallback={
           <>
+            <ListProblems reads={[["component types", typeCatalog], ["products", productCatalog]]} />
             <TokenSet
               picked={p.draft.acceptedTypes}
               options={typeCatalog.data ?? []}
@@ -428,6 +430,7 @@ function SlotDraftFields(p: {
           </>
         }
       >
+        <ListProblems reads={[["standards", standardCatalog]]} />
         <TokenSet
           picked={p.draft.acceptedStandards}
           options={standardCatalog.data ?? []}
