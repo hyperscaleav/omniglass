@@ -10,13 +10,13 @@ refs: [3753, 3634, 3889]
 - **Decision:**
   1. Two command types, `power-cycle` (an AC power connection) and `poe-cycle` (a switch port that
      powers over PoE), issued on the fed component with no params. `command:issue` there is the whole
-     check, as [ADR-3889](/architecture/decisions/adr-3889/) says.
+     check, as [ADR-3889](/developer/architecture/decisions/adr-3889/) says.
   2. The command row belongs to the fed component. The value it intends, and its settlement, are the
      PDU's or switch's outlet or port: a cause needs a value from a device.
   3. The connection is checked and locked at issue, and checked again in the transaction that hands
      the command to an outpost. A cycle whose outlet or port changed is failed, not sent.
   4. A reader who may not open the PDU gets its name and label alone, as
-     [ADR-4472](/architecture/decisions/adr-4472/) says of a closed end: no outlet or port, state or
+     [ADR-4472](/developer/architecture/decisions/adr-4472/) says of a closed end: no outlet or port, state or
      current, in the card, a refusal, the command or its events.
   5. A page on the fed component is woken when the PDU or switch is read. Rules and calculations do
      not read the outlet's values through the connection.
