@@ -23,6 +23,7 @@ import {
   probeTimeout,
   setupCollisions,
   stepFailure,
+  stepOutput,
   stillName,
   validateWalkthrough,
   readMs,
@@ -500,6 +501,18 @@ describe("walkthrough failure and budget messages", () => {
     expect(stepFailure("demo", step, { name: "visible", timeoutMs: 2000 }, "Timeout 2000ms exceeded.\n  call log...")).toBe(
       'walkthrough demo: step 1 (wait) failed at visible: waited 2s for text "Nope" to be visible (Timeout 2000ms exceeded.)',
     );
+  });
+
+  it("says a cli step ran a command, and keeps what it printed", () => {
+    // What a failed command printed is the evidence: the still shows the step before (#4345).
+    const step = { n: 5, kind: "cli" as const, run: "omniglass system list", shows: "nope", caption: "c", hold: 0 };
+    const reason = 'the command\'s output never showed "nope": omniglass system list\nNAME\nhq-mr65-1\n';
+    expect(stepFailure("demo", step as never, { name: "act", timeoutMs: 30_000 }, reason)).toBe(
+      'walkthrough demo: step 5 (cli) failed at act: ran the command (the command\'s output never showed "nope": omniglass system list)',
+    );
+    expect(stepOutput(step as never, reason)).toBe("NAME\nhq-mr65-1");
+    // A browser step's other lines are Playwright's call log, not evidence.
+    expect(stepOutput({ ...step, kind: "click" } as never, "Timeout.\n  call log")).toBe("");
   });
 
   it("names the phase that failed with that phase's own timeout", () => {
