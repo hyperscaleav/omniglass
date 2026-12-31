@@ -1,3 +1,7 @@
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, it, expect } from "vitest";
 import { CLIP_END, CLIP_START } from "../e2e/walkthroughpr.mjs";
 import {
@@ -9,6 +13,7 @@ import {
   spliceClip,
   storyClip,
   summaryOf,
+  vagueTitleProblem,
 } from "../e2e/storylib.mjs";
 import type { Manifest } from "../e2e/walkthroughcore.mjs";
 
@@ -82,6 +87,69 @@ describe("breakingProblem", () => {
 
   it("says nothing when no title is given, as when a body is checked by hand", () => {
     expect(breakingProblem("", LINE)).toBeNull();
+  });
+});
+
+// A title with a word like "things" does not say which part of the product
+// changed (#4505).
+describe("vagueTitleProblem", () => {
+  it.each(["thing", "things", "something", "stuff"])("refuses the word %s and names it", (word) => {
+    const said = vagueTitleProblem(`fix: moving ${word} needs more rights`);
+    expect(said).toContain(`"${word}"`);
+    expect(said).toContain('"a role on a location covers every system and component in that location"');
+  });
+
+  it.each([
+    ["a capital", "feat: Things move faster", "Things"],
+    ["the end of the title", "fix: the outpost no longer drops stuff", "stuff"],
+    ["a comma after it", "fix: say something, then stop", "something"],
+    ["an apostrophe", "fix: a thing's name stays", "thing"],
+    ["a breaking title", "feat(api)!: moving something needs more rights", "something"],
+  ])("finds the word with %s", (_where, title, word) => {
+    expect(vagueTitleProblem(title)).toContain(`"${word}"`);
+  });
+
+  it.each([
+    "feat!: a role on a location covers every system and component in that location",
+    "fix: the event rule form keeps the fire and clear criteria you didn't edit",
+  ])("passes the clear title %s", (title) => {
+    expect(vagueTitleProblem(title)).toBeNull();
+  });
+
+  it("passes a word that only holds a listed one", () => {
+    expect(vagueTitleProblem("fix: nothing clears an alarm on anything, even after stuffing a rule with somethings_else")).toBeNull();
+    expect(vagueTitleProblem("feat: everything a plaything or a stuffed outpost reports is kept")).toBeNull();
+  });
+
+  it("says nothing when no title is given", () => {
+    expect(vagueTitleProblem("")).toBeNull();
+  });
+});
+
+// The lint the pr-body check runs, with the title in env PR_TITLE.
+describe("story.mjs lint", () => {
+  const web = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+  const lint = (title: string) =>
+    spawnSync(process.execPath, [resolve(web, "e2e/story.mjs"), "lint"], {
+      encoding: "utf8",
+      env: { ...process.env, PR_BODY: good(SUMMARY), PR_TITLE: title },
+    });
+
+  it("fails a vague title and names the word", () => {
+    const run = lint("fix: moving things needs more rights");
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('"things"');
+  });
+
+  it("passes a title that names the part of the product", () => {
+    expect(lint("fix: moving a component needs the rights you would have after the move").status).toBe(0);
+  });
+
+  // The skip is the workflow's `if`, so the lint never runs on a bot's PR.
+  it("is not run on a PR from Dependabot or release-please", () => {
+    const workflow = readFileSync(resolve(web, "../.github/workflows/pr-body.yml"), "utf8");
+    expect(workflow).toContain("github.event.pull_request.user.login != 'dependabot[bot]'");
+    expect(workflow).toContain("!startsWith(github.event.pull_request.head.ref, 'release-please--')");
   });
 });
 
