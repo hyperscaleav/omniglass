@@ -12,6 +12,7 @@ import Outline, { DetailText, HealthSlots, OUTLINE_COLS, NARROW_HIDDEN, OUTLINE_
 import { Plus, resolveIcon } from "./icons";
 import SubjectIcon from "./SubjectIcon";
 import { can, canFleet, useMe } from "../lib/auth";
+import { isDenied } from "../api/client";
 import { useBlades } from "../lib/blades";
 import { useDrawerAddress } from "../lib/drawer_address";
 import { EXPANDED_PARAM, expandedFromParam, expandedParam } from "../lib/explore_address";
@@ -80,10 +81,22 @@ export default function OutlineWorkspace(props: { rootId?: string; cards?: boole
   const products = useRead(productsQuery);
   const componentTypes = useRead(componentTypesQuery);
 
-  // One Retry asks again for every read that failed, not only the one whose
-  // message carries the button (#4398).
+  // The lists the outline is built from, beside the fleet view. One message
+  // names every one that could not load (#4444), and one Retry asks again for
+  // every read that failed (#4398).
+  const lists = [
+    ["components", components],
+    ["systems", systems],
+    ["locations", locations],
+    ["location types", types],
+    ["standards", standards],
+    ["products", products],
+    ["component types", componentTypes],
+  ] as const;
+  // A refusal is not a failed load: Retry could not change it.
+  const lost = () => lists.filter(([, r]) => r.error && !isDenied(r.error));
   const retryFailed = () => {
-    for (const r of [view, components, systems, locations, types, standards, products, componentTypes]) if (r.error) r.refetch();
+    for (const r of [view, ...lists.map(([, r]) => r)]) if (r.error) r.refetch();
   };
 
   // Only Explore itself owns the page's address: a rooted outline sits on
@@ -126,6 +139,10 @@ export default function OutlineWorkspace(props: { rootId?: string; cards?: boole
 
   const seesEvery = (resource: "location" | "system" | "component") => canFleet(me.data, resource, "read");
   const seesWholeFleet = () => seesEvery("location") && seesEvery("system") && seesEvery("component");
+  // The systems list says which system is the platform's own, so until it is
+  // read no count over systems or their components is known (#4444).
+  // One who may not read systems is sent none, and counts by that rule below.
+  const toldSystems = () => !can(me.data, "system", "read") || systems.data !== undefined;
   const outline = createMemo(() => {
     const standardLabel = new Map((standards.data ?? []).map((s) => [s.name, s.label] as const));
     const product = new Map((products.data ?? []).map((p) => [p.name, p] as const));
@@ -136,10 +153,10 @@ export default function OutlineWorkspace(props: { rootId?: string; cards?: boole
       systems: systems.data ?? [],
       types: types.data ?? [],
       // Until the components have loaded, no place or system is known empty.
-      seesEveryComponent: components.data !== undefined && seesEvery("component"),
-      seesWholeFleet: components.data !== undefined && seesWholeFleet(),
+      seesEveryComponent: toldSystems() && components.data !== undefined && seesEvery("component"),
+      seesWholeFleet: toldSystems() && components.data !== undefined && seesWholeFleet(),
       seesEveryLocation: seesEvery("location"),
-      seesEverySystem: seesEvery("system"),
+      seesEverySystem: toldSystems() && seesEvery("system"),
       standardLabel: (h) => standardLabel.get(h) ?? h,
       productLabel: (h) => entityLabel(product.get(h) ?? { name: h }),
       componentIcon: (h) => resolveComponentTypeIcon(product.get(h)?.component_type, ctypes),
@@ -358,21 +375,26 @@ export default function OutlineWorkspace(props: { rootId?: string; cards?: boole
           </Show>
           <Show when={!view.isError || view.data !== undefined}>
             <div class="flex flex-col gap-3">
-              <Show when={components.error}>
+              <Show when={lost().length > 0}>
                 {/* One button: the view's message above has it when both failed. */}
-                <LoadFailed what="components" error={components.error} retrying={components.isFetching} onRetry={!props.rootId && view.error ? undefined : retryFailed} />
+                <LoadFailed
+                  what={wordList(lost().map(([what]) => what))}
+                  error={lost()[0][1].error}
+                  retrying={lost().some(([, r]) => r.isFetching)}
+                  onRetry={!props.rootId && view.error ? undefined : retryFailed}
+                />
               </Show>
               <div data-testid="explore-counts" class="flex flex-wrap items-center gap-4 text-sm">
                 {/* Left out for a reader who may not read every system: it could be too low (#4100). */}
-                <Show when={seesEvery("system") && !(props.cards && roots().length === 0)}>
+                <Show when={seesEvery("system") && toldSystems() && !(props.cards && roots().length === 0)}>
                   <span class="text-base-content/75"><span class="mr-1.5 font-data font-medium text-base-content">{systemCount()}</span>{systemCount() === 1 ? "system" : "systems"}</span>
                 </Show>
                 <Show when={needing().total > 0 || attentionOn()}>
                   <Button reads size="sm" intent={attentionOn() ? "action" : "quiet"} pressed={attentionOn()} onClick={toggleAttention} title="Show only what needs attention">
                     <span data-testid="attention-dot" class="h-[7px] w-[7px] rounded-full bg-warning" aria-hidden="true" />
                     <span>
-                      <Show when={needing().total > 0} fallback={calmWords(seesEvery("system") && seesEvery("component"))}>
-                        <Show when={seesEvery("system") && seesEvery("component")} fallback="Needs attention">
+                      <Show when={needing().total > 0} fallback={calmWords(toldSystems() && seesEvery("system") && seesEvery("component"))}>
+                        <Show when={toldSystems() && seesEvery("system") && seesEvery("component")} fallback="Needs attention">
                           <For each={attentionParts(needing())}>
                             {(p, i) => <>{i() > 0 ? ", " : ""}<span class="font-data">{p.n}</span> {p.noun}</>}
                           </For>
@@ -430,7 +452,7 @@ export default function OutlineWorkspace(props: { rootId?: string; cards?: boole
                         <Outline
                           roots={roots()}
                           own={root()}
-                          uncounted={!seesEvery("system")}
+                          uncounted={!seesEvery("system") || !toldSystems()}
                           expanded={expanded()}
                           selected={selected()}
                           onToggle={onToggle}
@@ -476,6 +498,9 @@ export default function OutlineWorkspace(props: { rootId?: string; cards?: boole
     </Show>
   );
 }
+
+// "a", "a and b", "a, b and c".
+const wordList = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}` : words.join(""));
 
 // A filter result opens what its tree row would: a location holding one system
 // opens that system, any other the location, a component itself.

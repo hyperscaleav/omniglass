@@ -276,6 +276,9 @@ export default function Audit() {
           // the card keeps the footer where the first paint put it (#1461).
           fill: true,
           error,
+          // This page reads the log itself, so Retry asks for the page that
+          // failed: the first, or the older one.
+          onRetry: () => void load(oldest()),
           filterKeys: () => auditFilterKeysWith(retired()),
           filterPlaceholder: "filter by any word, or who, action, resource, id, channel, client",
           chips,
@@ -289,9 +292,12 @@ export default function Audit() {
           }),
           footer: ({ shown, total, filtering }) => (
             <>
+              {/* No count of a log not read yet, or that could not be. */}
               <span>
-                {shown}
-                <Show when={filtering}> of {total} loaded</Show> shown
+                <Show when={total > 0 || (!loading() && !error())}>
+                  {shown}
+                  <Show when={filtering}> of {total} loaded</Show> shown
+                </Show>
               </span>
               <Button reads
                 class="min-w-28 text-xs"

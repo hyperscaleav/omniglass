@@ -29,6 +29,9 @@ export function RelatedList(props: {
   empty: string;
   // The read's error: with no rows loaded it shows in their place (#4398).
   failed?: unknown;
+  // Asks for a list that could not load again, and whether it is asking.
+  onRetry?: () => void;
+  retrying?: boolean;
   // Still on its way: the list does not say it is empty.
   loading?: boolean;
   // Present -> the row is a button that drills (opens item.kind's blade).
@@ -74,7 +77,7 @@ export function RelatedList(props: {
         <Show when={props.hint}>{(hint) => <InfoTip label={props.label} text={hint()} />}</Show>
       </div>
       <div class="flex flex-col gap-1.5">
-        <For each={props.items} fallback={<Show when={props.failed} fallback={<p class="text-sm text-faint">{props.loading ? "Loading…" : props.empty}</p>}><LoadFailed what="the list" error={props.failed} /></Show>}>
+        <For each={props.items} fallback={<Show when={props.failed} fallback={<p class="text-sm text-faint">{props.loading ? "Loading…" : props.empty}</p>}><LoadFailed what="the list" error={props.failed} retrying={props.retrying} onRetry={props.onRetry} /></Show>}>
           {(item) => (
             <Show
               when={props.onOpen}

@@ -479,6 +479,9 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 {/* What it manages, in numbers; the lists are on the tab (#4036). */}
                 <RelationshipCounts counts={counts()} error={relsQ.error ?? depsQ.error} onRetry={() => { relsQ.refetch(); depsQ.refetch(); }} onOpen={linksFilter.open} />
                 {/* At a glance (#3162, #3069): its starred values, below Alarms. */}
+                <Show when={glanceQ.error && !glanceQ.data}>
+                  <LoadFailed what="starred values" error={glanceQ.error} retrying={glanceQ.isFetching} onRetry={() => glanceQ.refetch()} />
+                </Show>
                 <AtAGlance
                   id={id()}
                   componentId={component()?.id ?? id()}
@@ -490,6 +493,15 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                   onTimeline={() => tabState.select("timeline")}
                   range={range()}
                 />
+                {/* Without both reads, the dates shown may not be all of them. */}
+                <Show when={(propsQ.error && !propsQ.data) || (metricsQ.error && !metricsQ.data)}>
+                  <LoadFailed
+                    what="lifecycle dates"
+                    error={propsQ.error ?? metricsQ.error}
+                    retrying={propsQ.isFetching || metricsQ.isFetching}
+                    onRetry={() => [propsQ, metricsQ].forEach((q) => q.error && q.refetch())}
+                  />
+                </Show>
                 <Show when={lifecycle().length > 0}>
                   <section data-testid="leaf-lifecycle" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
                     <Eyebrow label="Lifecycle" hint="Install, warranty, support and end-of-life dates, and what replacing it costs. Set on the product, overridden here where this one differs." />

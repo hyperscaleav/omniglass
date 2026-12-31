@@ -22,6 +22,7 @@ import AlarmActions from "./AlarmActions";
 import AlarmDuration from "./AlarmDuration";
 import { SnoozedBadge } from "./SnoozeButton";
 import Tooltip from "./ui/Tooltip";
+import LoadFailed from "./LoadFailed";
 
 // AlarmsPanel: what is wrong with this component, and what was.
 //
@@ -128,7 +129,7 @@ export default function AlarmsPanel(props: { component: string; canUpdate: boole
         <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs"><span>{err()}</span></div>
       </Show>
       <Show when={q.error}>
-        <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs"><span>{describeError(q.error)}</span></div>
+        <LoadFailed what="alarms" error={q.error} retrying={q.isFetching} onRetry={() => q.refetch()} />
       </Show>
 
       <Show
