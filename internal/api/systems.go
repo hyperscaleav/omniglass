@@ -573,7 +573,7 @@ func mapSystemErr(err error) error {
 	case errors.Is(err, storage.ErrParentSystemNotFound):
 		return huma.Error404NotFound("parent system not found")
 	case errors.Is(err, storage.ErrSystemCycle):
-		return huma.Error422UnprocessableEntity("cannot move a system under itself or a descendant")
+		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, storage.ErrUnknownStandard):
 		return huma.Error422UnprocessableEntity("unknown standard")
 	case errors.Is(err, storage.ErrUnknownSystemType):

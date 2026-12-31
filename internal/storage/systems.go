@@ -21,7 +21,7 @@ var (
 	ErrSystemOccupied         = errors.New("storage: system has child systems")
 	ErrSystemExists           = errors.New("storage: system name already exists")
 	ErrParentSystemNotFound   = errors.New("storage: parent system not found")
-	ErrSystemCycle            = errors.New("storage: cannot move a system under itself or a descendant")
+	ErrSystemCycle            = errors.New("storage: a system cannot go inside one it already holds")
 	ErrUnknownStandard        = errors.New("storage: unknown standard")
 	ErrParentStandardNotFound = errors.New("storage: parent standard not found")
 	// ErrUnknownSystemType is a create or patch naming a system_type that
@@ -905,25 +905,6 @@ func (p *PG) createSystemTx(ctx context.Context, tx pgx.Tx, actorID string, spec
 }
 
 // UpdateSystem patches a system by name with the three-way scope split and
-// systemIsDescendant reports whether candidateID is targetID or a descendant of
-// it: the cycle guard for a reparent, which must not move a system under itself or
-// one of its own children. Mirrors componentIsDescendant on the system tree.
-func (p *PG) systemIsDescendant(ctx context.Context, q querier, targetID, candidateID string) (bool, error) {
-	var ok bool
-	err := q.QueryRow(ctx, `
-		with recursive sub(id) as (
-			select id from system where id = $1
-			union all
-			select s.id from system s join sub on s.parent_id = sub.id
-		) cycle id set is_cycle using path
-		select exists(select 1 from sub where id = $2)`,
-		targetID, candidateID).Scan(&ok)
-	if err != nil {
-		return false, fmt.Errorf("storage: system descendant check: %w", err)
-	}
-	return ok, nil
-}
-
 // UpdateSystem patches a system by name with the three-way scope split and
 // in-transaction audit, recomputing health when the standard moved (it swaps
 // the whole inherited slot set, so the verdict can flip in either direction).
@@ -1432,12 +1413,15 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 			if err := refusePlatformSystem(ctx, tx, parent.ID); err != nil {
 				return nil, err
 			}
-			descendant, err := p.systemIsDescendant(ctx, tx, before.ID, parent.ID)
-			if err != nil {
-				return nil, err
-			}
-			if descendant {
-				return nil, ErrSystemCycle
+			// Saying again which system is the parent adds nothing.
+			if before.ParentID == nil || *before.ParentID != parent.ID {
+				loop, err := systemLoop(ctx, tx, before.ID, parent.ID)
+				if err != nil {
+					return nil, err
+				}
+				if loop {
+					return nil, &SystemLoopError{Inner: before.Name, Outer: parent.Name}
+				}
 			}
 			parentPatch = &parent.ID
 		}

@@ -850,7 +850,7 @@ func mapSlotErr(err error) error {
 		return huma.Error422UnprocessableEntity(fmt.Sprintf(
 			"slot %q holds %s; %q is a %s", holdsShort.Slot, holdsShort.Holds, holdsShort.Member, holdsShort.Kind))
 	}
-	var loop *storage.MembershipLoopError
+	var loop *storage.SystemLoopError
 	if errors.As(err, &loop) {
 		return huma.Error409Conflict(loop.Error())
 	}
