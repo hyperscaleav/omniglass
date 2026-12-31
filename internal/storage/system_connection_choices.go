@@ -271,11 +271,14 @@ func moveToChoice(ctx context.Context, tx pgx.Tx, actorID, systemID, lineID stri
 		}
 	}
 	made, err := connectWire(ctx, tx, actorID, systemID, *w)
-	if errors.Is(err, ErrConnectionExists) {
+	if errors.Is(err, ErrConnectionExists) || errors.Is(err, ErrConnectionLoop) {
 		// Going back with nothing given up is never stuck: what is there stays,
 		// and the system's row says how it differs.
 		if w.Claimed == nil && (w.Choice == connectionChoice{}) {
 			return nil, nil
+		}
+		if errors.Is(err, ErrConnectionLoop) {
+			return nil, err
 		}
 		return nil, heldBy(ctx, tx, *w, err)
 	}

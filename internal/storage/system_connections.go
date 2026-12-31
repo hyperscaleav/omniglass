@@ -447,6 +447,20 @@ func connectWire(ctx context.Context, tx pgx.Tx, actorID, systemID string, w wir
 	if taken {
 		return nil, ErrConnectionExists
 	}
+	// A port only this system chose is not written onto a connection others
+	// rely on: they would be moved by a choice that is not theirs. One nothing
+	// claims is there on its own account too.
+	if (spec.FromPort != w.Declared.From.Port && old.UpstreamInstance == "") || (spec.ToPort != w.Declared.To.Port && portOf(old.DownstreamInstance) == "") {
+		var others bool
+		if err := tx.QueryRow(ctx, `select not exists (select 1 from connection_claim where connection_id = $1::uuid)
+				or exists (select 1 from connection_claim where connection_id = $1::uuid and system_id is distinct from $2::uuid)`,
+			old.ID, systemID).Scan(&others); err != nil {
+			return nil, fmt.Errorf("storage: read who else claims a connection: %w", err)
+		}
+		if others {
+			return nil, ErrConnectionExists
+		}
+	}
 	// A connection a deleted system left with no claim is there on its own
 	// account: it keeps a claim of its own, so a system letting go of it later
 	// never ends it.

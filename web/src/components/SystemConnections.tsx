@@ -179,8 +179,9 @@ export default function SystemConnections(props: { name: string; canUpdate: bool
   );
 }
 
-// PortsForm edits the two ports of one row. Only a port that was edited is sent,
-// and closing it writes nothing.
+// PortsForm edits the two ports of one row. Saving sends each port that was
+// edited, and each one shown that is not the standard's, so what the form shows
+// is what the system keeps. Closing it writes nothing.
 function PortsForm(p: {
   row: SystemConnection;
   onSave: (body: { from_port?: string; to_port?: string }) => void;
@@ -188,12 +189,14 @@ function PortsForm(p: {
 }): JSX.Element {
   // What the form opened with: a later read does not rewrite what is typed.
   const opened = untrack(() => ({ from: p.row.from.port ?? "", to: p.row.to.port ?? "" }));
+  const standard = untrack(() => ({ from: p.row.expected_from_port || opened.from, to: p.row.expected_to_port || opened.to }));
   const [from, setFrom] = createSignal(opened.from);
   const [to, setTo] = createSignal(opened.to);
   const save = () => {
     const body: { from_port?: string; to_port?: string } = {};
-    if (from().trim() !== opened.from) body.from_port = from().trim();
-    if (to().trim() !== opened.to) body.to_port = to().trim();
+    const kept = (typed: string, was: string, standards: string) => typed !== was || (typed !== "" && typed !== standards);
+    if (kept(from().trim(), opened.from, standard.from)) body.from_port = from().trim();
+    if (kept(to().trim(), opened.to, standard.to)) body.to_port = to().trim();
     if (Object.keys(body).length) p.onSave(body);
     else p.onClose();
   };

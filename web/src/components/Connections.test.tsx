@@ -168,6 +168,18 @@ describe("a system's connections", () => {
     expect(patched!.body).toEqual({ from_port: "5" });
   });
 
+  it("keeps the port shown when the standard names another", async () => {
+    let patched: Req | undefined;
+    const behind: SystemConnection = { ...line, state: "to_apply", change: "change", expected_from_port: "2" };
+    const { getByLabelText } = await mountSystem([behind], {
+      routes: { "PATCH /systems/{name}/connection-choices/{line}": (req: Req) => { patched = req; return { connections: [line] }; } },
+    });
+    fireEvent.click(getByLabelText("Change ports into codec-1"));
+    fireEvent.click(getByLabelText("Save ports"));
+    await waitFor(() => expect(patched).toBeTruthy());
+    expect(patched!.body).toEqual({ from_port: "1" });
+  });
+
   it("says not wired here only once confirmed", async () => {
     let patched: Req | undefined;
     const { getByLabelText } = await mountSystem([line], {

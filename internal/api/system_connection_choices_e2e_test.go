@@ -360,3 +360,40 @@ func TestAnInstallWithStandardConnectionsTakesChoicesOverHTTP(t *testing.T) {
 		"pdu-1:1>codec-1 from_standard connected", "pdu-1:2>display-1 from_standard connected")
 	f.choose(f.owner, "huddle-a", display, fromPort("5"))
 }
+
+// A port one system chooses is never written onto a connection another system
+// also relies on, even one that names no port there yet.
+func TestAChoiceWritesNoPortOntoASharedConnectionOverHTTP(t *testing.T) {
+	t.Parallel()
+	f := newWiringE2E(t)
+	line := f.declare("hdmi-cable", "codec", "", "display")
+	f.filled()
+	f.system("huddle-b")
+	f.fill(f.owner, "huddle-b", "codec", "codec-1")
+	f.fill(f.owner, "huddle-b", "display", "display-1")
+	before := f.cables()
+	ports := `select count(*) from connection_relationship where kind = 'hdmi-cable' and (from_port is not null or to_port is not null)`
+	st, raw := f.c.send(f.owner, http.MethodPatch, choice("huddle-a", line), map[string]any{"to_port": "hdmi2"})
+	if st != http.StatusConflict {
+		t.Errorf("a port on a shared connection = %d %s, want a 409", st, raw)
+	}
+	wantList(t, "cables after the refusal", f.cables(), before...)
+	if n := f.count(ports); n != 0 {
+		t.Errorf("ports written onto the shared cable = %d", n)
+	}
+}
+
+// Going back with nothing held is not refused because what is there now would
+// make the standard's connection a loop.
+func TestGoingBackBesideALoopOverHTTP(t *testing.T) {
+	t.Parallel()
+	f := newWiringE2E(t)
+	_, display := f.filled()
+	f.choose(f.owner, "huddle-a", display, notWired)
+	f.c.do(f.owner, http.MethodPost, "/relationships", connectBody("power-cord", "display-1", "1", "pdu-1"), http.StatusCreated)
+	f.goBack(f.owner, "huddle-a", display)
+	wantList(t, "cables", f.cables(), "display-1:1>pdu-1 hand", "pdu-1:1>codec-1 standard@huddle-a")
+	if n := f.count(`select count(*) from system_connection_choice`); n != 0 {
+		t.Errorf("choices left = %d", n)
+	}
+}
