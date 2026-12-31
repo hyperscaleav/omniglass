@@ -37,8 +37,8 @@ refs: [4335, 4348, 4249, 4253, 4475, 141, 2891]
   which no outpost read, counts when it arrives after the run report, or before it under the ruling.
   A value a component pushes to its outpost carries that outpost's list of runs. For a pushed value
   the list takes in a command from the moment the outpost starts to send it, because the change can
-  arrive before the component's answer does. A command with a settle delay, even of 0 s, still needs a complete
-  table read, so a value pushed to the server never settles it.
+  arrive before the component's answer does. A command with a settle delay, even of 0 s, still needs
+  a complete table read, so a value pushed to the server never settles it.
 - **A restarted outpost gets its open commands back.** An outpost keeps its list of runs in memory.
   Its first pull after a start asks the server for the commands it reported running whose settle
   window is still open, and it pulls before it connects to a component or polls one. When the server
