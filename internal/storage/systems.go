@@ -905,7 +905,6 @@ func (p *PG) createSystemTx(ctx context.Context, tx pgx.Tx, actorID string, spec
 }
 
 // UpdateSystem patches a system by name with the three-way scope split and
-// UpdateSystem patches a system by name with the three-way scope split and
 // in-transaction audit, recomputing health when the standard moved (it swaps
 // the whole inherited slot set, so the verdict can flip in either direction).
 // A standard move is refused when the new standard declares a slot name the

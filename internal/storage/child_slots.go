@@ -160,12 +160,12 @@ func childAssignmentImage(ctx context.Context, q txQuerier, systemID, slotID, ch
 // AssignChildSystem puts a system in a slot of another system (#3657), which
 // makes it a member of that system (#3636). It need not sit inside it: any
 // system the caller may write fills a slot on any other. A name is looked up
-// among the system's own children first. Refused when the one it would fill is
-// already inside it, or is that system (SystemLoopError, systemLoop), when the slot holds components
-// (SlotHoldsShortfall), when the slot names standards and the child is
-// built to none of them (StandardShortfall), when the child already fills
-// another slot on the parent (ChildSystemAssigned), or when the slot is
-// full. Both systems resolve in read and must be inside action, the
+// among the system's own children first. Refused when the system it would fill
+// is already inside the child, or is the child (SystemLoopError, systemLoop),
+// when the slot holds components (SlotHoldsShortfall), when the slot names
+// standards and the child is built to none of them (StandardShortfall), when
+// the child already fills another slot on the parent (ChildSystemAssigned), or
+// when the slot is full. Both systems resolve in read and must be inside action, the
 // caller's system:read and system:update. Idempotent. Audited in the same
 // transaction.
 //
