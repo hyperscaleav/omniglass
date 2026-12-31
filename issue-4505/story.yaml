@@ -1,0 +1,12 @@
+title: The PR check asks which part of the product a title changes
+description: A vague PR title is refused and the word is named. A title that names the part passes.
+steps:
+  - cli:
+      run: 'PR_TITLE="fix: moving something needs more rights" node e2e/story.mjs lint e2e/stories/body.md'
+      shows: 'the title says "something"'
+      exits: 1
+    caption: A title says "something". The check names the word.
+  - cli:
+      run: 'PR_TITLE="fix: moving a component needs rights at the new location" node e2e/story.mjs lint e2e/stories/body.md'
+      shows: carries its story
+    caption: The title names the component, so it passes.
