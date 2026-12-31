@@ -153,6 +153,38 @@ func TestAPortRuleRunsAgainWhenTheWakeOfItsConnectionIsLost(t *testing.T) {
 	r.open(t, "connected, wake lost", 1)
 }
 
+// The port says the same again before the lost wake's mark is read. That
+// reading is passed over as unchanged, so it must not spend the mark: the rule
+// has not run on the new link yet (#4411).
+func TestAnUnchangedReadingKeepsAConnectionsMarkWhenItsWakeIsLost(t *testing.T) {
+	t.Parallel()
+	r := &busyRig{connRig: newConnRig(t, "sw", "tv")}
+	r.sc = storagetest.LinkScopes(r.all)
+	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "busy-port", SampleKey: storage.PortLinkKey,
+		Fire: exprCriteria(`value == "down" && instance in component.connection_ports.network.source`), Severity: "high",
+		FireEventType: "rule-fired"}, all); err != nil {
+		t.Fatal(err)
+	}
+	bindComponents(t, r.gw, "busy-port", "sw")
+	down := func() {
+		t.Helper()
+		if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component",
+			OwnerID: r.ids["sw"], Key: storage.PortLinkKey, Instance: "ge1", Value: "down", Source: "feed", TS: time.Now().UTC()}}); err != nil {
+			t.Fatal(err)
+		}
+		r.tick(t)
+	}
+	down()
+	r.open(t, "nothing connected", 0)
+	r.gw.SetWaker(&dropWaker{})
+	r.connect(t)
+	r.gw.SetWaker(nil)
+	down()
+	time.Sleep(1500 * time.Millisecond)
+	r.tick(t)
+	r.open(t, "connected, wake lost, port said the same again", 1)
+}
+
 // A connection runs only the series of its own port, unless a rule reads the
 // list another way.
 func TestAConnectionRunsOnlyWhatReadsItsPort(t *testing.T) {

@@ -168,14 +168,24 @@ var parkReleasedSQL = `insert into component_event_due (component_id, lane, key,
 		on conflict (component_id, lane, key, instance, source) do update
 			set ts = '-infinity', marked_at = 'infinity', eval_key = excluded.eval_key`
 
+// seriesRead is what a pass that looked at a series may spend of its mark.
+type seriesRead struct {
+	// anyway is whether it evaluated the series whatever was evaluated before.
+	anyway bool
+	// lost is the ports it saw named as having lost a link.
+	lost []string
+}
+
 // spendDue deletes the marks of the series given whose newest sample is no
 // newer than the one evaluated (a mark a later landing moved stays).
 //
-// A mark naming ports that lost a link (lost_ports) says what only an evaluation
-// that read them may spend: read holds, for each series an evaluation looked
-// at, the ports it saw named, and a mark naming others stays. A series it does
-// not hold is spent whatever its mark says: nothing is left to evaluate.
-func spendDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time, read map[seriesMark][]string) error {
+// read holds what a pass made of each series it looked at. A mark that asks to
+// be evaluated anyway (evaluate_anyway) stays unless the pass did that, and one
+// naming ports that lost a link (lost_ports) stays unless the pass saw them
+// all: a pass that skipped the series, or found it not due, has not run the
+// rules on what changed. A series read does not hold is spent whatever its mark
+// says: nothing is left to evaluate.
+func spendDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time, read map[seriesMark]seriesRead) error {
 	if len(spend) == 0 {
 		return nil
 	}
@@ -186,22 +196,24 @@ func spendDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time, 
 	slices.SortFunc(marks, compareMarks)
 	comps, lanes, keys, insts, srcs, tss := markColumns(marks, func(m seriesMark) time.Time { return spend[m] })
 	saw := make([]*string, len(marks))
+	anyway := make([]bool, len(marks))
 	for i, m := range marks {
-		if ports, ok := read[m]; ok {
-			list, _ := json.Marshal(append([]string{}, ports...)) // strings always marshal
-			saw[i] = new(string(list))
+		if r, ok := read[m]; ok {
+			list, _ := json.Marshal(append([]string{}, r.lost...)) // strings always marshal
+			saw[i], anyway[i] = new(string(list)), r.anyway
 		}
 	}
 	// The marks are locked in compareMarks' order before the delete, which would
 	// otherwise take them in whatever order its join reads them.
 	if _, err := q.Exec(ctx, `delete from component_event_due d
 		using (select p.component_id, p.lane, p.key, p.instance, p.source from component_event_due p
-			join unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[], $7::text[]) as k(c, l, k, i, s, t, saw)
+			join unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[], $7::text[], $8::bool[]) as k(c, l, k, i, s, t, saw, anyway)
 				on p.component_id = k.c and p.lane = k.l and p.key = k.k and p.instance = k.i and p.source = k.s and p.ts <= k.t and p.marked_at < 'infinity'
+				and (not p.evaluate_anyway or k.saw is null or k.anyway)
 				and (p.lost_ports is null or k.saw is null or p.lost_ports <@ array(select jsonb_array_elements_text(k.saw::jsonb)))
 			order by `+dueMarkOrderSQL("p")+` for update of p) x
 		where d.component_id = x.component_id and d.lane = x.lane and d.key = x.key and d.instance = x.instance and d.source = x.source`,
-		comps, lanes, keys, insts, srcs, tss, saw); err != nil {
+		comps, lanes, keys, insts, srcs, tss, saw, anyway); err != nil {
 		return fmt.Errorf("storage: spend due marks: %w", err)
 	}
 	return nil
@@ -353,10 +365,10 @@ func (e *batchEvaluator) evaluateCarried(ctx context.Context, view ruleView) err
 		for range skips {
 			evalSkipped(sctx)
 		}
-		// Passed over unlooked at, so a mark naming a lost link stays.
-		unread := make(map[seriesMark][]string, len(passed))
+		// Passed over unevaluated, so a mark a change left stays.
+		unread := make(map[seriesMark]seriesRead, len(passed))
 		for m := range passed {
-			unread[m] = nil
+			unread[m] = seriesRead{}
 		}
 		err := spendDue(sctx, e.p.pool, passed, unread)
 		done()

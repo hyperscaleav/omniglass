@@ -25,13 +25,13 @@ func ExportSpendDue(ctx context.Context, tx pgx.Tx, marks []ExportDueMark) error
 	return spendDue(ctx, tx, spend, nil)
 }
 
-// ExportSpendRead spends due marks as an evaluation that looked at each series
-// and read ports as having lost a link.
+// ExportSpendRead spends due marks as an evaluation that evaluated each series
+// anyway and read ports as having lost a link.
 func ExportSpendRead(ctx context.Context, tx pgx.Tx, marks []ExportDueMark, ports []string) error {
-	spend, read := map[seriesMark]time.Time{}, map[seriesMark][]string{}
+	spend, read := map[seriesMark]time.Time{}, map[seriesMark]seriesRead{}
 	for _, m := range marks {
 		k := seriesMark{rules.Lane(m.Lane), m.Component, m.Key, m.Instance, m.Source}
-		spend[k], read[k] = m.TS, ports
+		spend[k], read[k] = m.TS, seriesRead{true, ports}
 	}
 	return spendDue(ctx, tx, spend, read)
 }

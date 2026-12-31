@@ -357,6 +357,13 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 			return err
 		}
 	}
+	// Taken before checkNewest, which puts a stored sample, not unparked, in the
+	// place of one a later landing passed.
+	unparked := map[seriesMark]bool{}
+	for m, s := range newest {
+		unparked[m] = s.unparked
+	}
+	ran := map[seriesMark]bool{} // evaluated whatever was evaluated before
 	todo := e.due(marks, newest)
 	passed, waited := map[seriesMark]bool{}, map[seriesMark]bool{}
 	spend := map[seriesMark]time.Time{}
@@ -431,7 +438,7 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 					}
 					settled[m] = steps > 0 && !pending
 				}
-				waited[m] = ev.waited
+				waited[m], ran[m] = ev.waited, unparked[m]
 				// A rule that looks back closes on a lost link when it can.
 				if ev.waited && len(ev.lost[m]) > 0 {
 					delete(spend, m)
@@ -452,13 +459,13 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 			}
 		}
 	}
-	// A series with a sample was looked at, evaluated or not, so a mark naming
-	// a port nothing here read stays. One with no sample, or no rule left to
-	// read it, is spent.
-	saw := map[seriesMark][]string{}
+	// A series with a sample was looked at, evaluated or not, so a mark a change
+	// left stays unless the evaluation above answered it. One with no sample, or
+	// no rule left to read it, is spent.
+	saw := map[seriesMark]seriesRead{}
 	for _, m := range marks {
 		if _, ok := newest[m]; ok {
-			saw[m] = lost[m]
+			saw[m] = seriesRead{ran[m], lost[m]}
 		}
 	}
 	for _, m := range unruled {
@@ -551,7 +558,7 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 	}
 	// The mark is spent in the evaluation's own transaction, and only by it: a
 	// failure leaves it (#3341).
-	var saw map[seriesMark][]string
+	var saw map[seriesMark]seriesRead
 	spend := func() error {
 		if ts, ok := o.spend[m]; ok {
 			return spendDue(ctx, tx, map[seriesMark]time.Time{m: ts}, saw)
@@ -564,7 +571,7 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 	}
 	if len(e.due([]seriesMark{m}, newest)) == 0 {
 		if _, ok := newest[m]; ok {
-			saw = map[seriesMark][]string{m: nil}
+			saw = map[seriesMark]seriesRead{m: {}}
 		}
 		if err := spend(); err != nil {
 			return err
@@ -601,6 +608,7 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 		}
 	}
 	n := newest[m]
+	anyway := o.anyway[m] || o.carried[m].unparked
 	// The series is decided on the newest sample read above, as a batch decides
 	// its series, with no second look for a newer one: a sample landing since
 	// with the same value wrote no mark and sent no wake, so passing the series
@@ -610,7 +618,7 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 	if ev.lost, err = readLostPorts(ctx, tx, []seriesMark{m}, newest); err != nil {
 		return err
 	}
-	saw = map[seriesMark][]string{m: ev.lost[m]}
+	saw = map[seriesMark]seriesRead{m: {anyway, ev.lost[m]}}
 	// evaluate, not observe: observe swallows a rule's failure (an ingest is
 	// never refused for a rule's sake), which here would note the series
 	// evaluated and lose the evaluation of a sample that may never land again (a
