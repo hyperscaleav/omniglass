@@ -36,6 +36,7 @@ func (s *simWriteSpy) CreateSimSystem(ctx context.Context, actorID string, spec 
 type simRights struct {
 	*instFixture
 	spy  *simWriteSpy
+	hub  *fakeHub
 	base string
 	wing string
 	n    int
@@ -54,11 +55,10 @@ func newSimRights(t *testing.T) *simRights {
 	}
 	f.c.do(f.owner, http.MethodPost, "/systems", map[string]any{"name": "wing", "location": "hq"}, http.StatusCreated)
 	hub := &fakeHub{Registry: simhub.New()}
-	hub.Pulled("sim-hq", collection.SimCapabilities{PortOffset: 10000}, nil)
 	spy := &simWriteSpy{Gateway: f.gw}
 	srv := httptest.NewServer(api.NewHandler(spy, api.WithSimHub(hub)))
 	t.Cleanup(srv.Close)
-	return &simRights{instFixture: f, spy: spy, base: srv.URL, wing: entityID(t, f.c, f.owner, "/systems", "wing")}
+	return &simRights{instFixture: f, spy: spy, hub: hub, base: srv.URL, wing: entityID(t, f.c, f.owner, "/systems", "wing")}
 }
 
 func (f *simRights) who(grants ...grant) string {
@@ -70,6 +70,9 @@ func (f *simRights) who(grants ...grant) string {
 // answers the status and the refusal's detail.
 func (f *simRights) add(tok, location string) (int, string) {
 	f.t.Helper()
+	// The simulator pulls before each request: the route refuses one not seen
+	// lately, however long the run has taken.
+	f.hub.Pulled("sim-hq", collection.SimCapabilities{PortOffset: 10000}, nil)
 	body := map[string]any{"standard": "meeting-room", "system_type": "meeting"}
 	if location != "" {
 		body["location"] = location
