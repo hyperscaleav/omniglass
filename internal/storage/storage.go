@@ -1368,6 +1368,11 @@ type Gateway interface {
 	// only within componentRead.
 	AddMember(ctx context.Context, actorID, systemName, componentName string, read, action, componentRead, componentAction scope.Set) error
 	RemoveMember(ctx context.Context, actorID, systemName, componentName string, read, action, componentRead, componentAction scope.Set) error
+	// ListMemberSystems, AddMemberSystem and RemoveMemberSystem are systems in
+	// another system with no slot (#4569).
+	ListMemberSystems(ctx context.Context, systemName string, read scope.Set) ([]MemberSystem, error)
+	AddMemberSystem(ctx context.Context, actorID, systemName, memberName string, read, action scope.Set) error
+	RemoveMemberSystem(ctx context.Context, actorID, systemName, memberName string, read, action scope.Set) error
 	SetPrimaryMember(ctx context.Context, actorID, systemName, componentName string, read, action, componentRead, componentAction scope.Set) error
 
 	// Host links (#1648): a component that runs on another. A write resolves the

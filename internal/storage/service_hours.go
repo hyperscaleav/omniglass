@@ -290,10 +290,8 @@ func (p *PG) GetPlatformServiceHours(ctx context.Context) (*ServiceHours, error)
 // A component follows its PRIMARY membership (the rule the variable cascade
 // uses, single-valued so the ordering needs no tiebreak) and takes its location
 // from that system. Its own location counts only when it has no primary system.
-// A system with no location
-// of its own is placed where the nearest system around it is. variableCascadeCTE
-// is not reused: it cannot start from a location and gives a system inside
-// another no location at all, and a schedule must reach it.
+// Nothing passes down from a system around another (#4569): a system's hours
+// and location are its own.
 const resolveServiceHoursSQL = `
 with recursive
 target as (
@@ -306,13 +304,6 @@ seed_sys as (
     union all
     select id from system where id = $2::uuid
 ),
-sys_chain(id, depth) as (
-    select id, 0 from seed_sys
-    union all
-    select s.parent_id, sc.depth + 1
-    from system s join sys_chain sc on s.id = sc.id
-    where s.parent_id is not null
-) cycle id set sys_cyc using sys_path,
 placed(id, nearness) as (
     select id, 0 from location where id = $1::uuid
     union all
@@ -320,7 +311,7 @@ placed(id, nearness) as (
     where location_id is not null
       and not exists (select 1 from membership_relationship m where m.upstream_component_id = target.id and m.is_primary)
     union all
-    select s.location_id, 1 + sc.depth from sys_chain sc join system s on s.id = sc.id where s.location_id is not null
+    select s.location_id, 1 from seed_sys sc join system s on s.id = sc.id where s.location_id is not null
 ),
 seed_loc as (
     select id from placed order by nearness limit 1
@@ -335,7 +326,7 @@ loc_chain(id, depth) as (
 owners(owner_kind, owner_id, band, depth) as (
                 select 'platform', null::uuid, 0, 0
     union all   select 'location', id,         1, depth from loc_chain
-    union all   select 'system',   id,         2, depth from sys_chain
+    union all   select 'system',   id,         2, 0 from seed_sys
 )
 select a.id::text, o.owner_kind, o.owner_id::text, coalesce(l.name, s.name, ''),
        coalesce(nullif(btrim(l.label), ''), nullif(btrim(s.label), ''), l.name, s.name, ''), o.band, o.depth,

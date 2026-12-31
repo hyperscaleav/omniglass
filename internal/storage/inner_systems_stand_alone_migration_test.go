@@ -230,6 +230,13 @@ func TestTheUpgradeGivesAnInnerSystemItsOwnValues(t *testing.T) {
 	t.Parallel()
 	f := newInnerFleet(t)
 	ctx := context.Background()
+	// The component of an inner system with no location is down.
+	if _, err := f.gw.RaiseAlarm(ctx, "", "in-deep", storage.AlarmSpec{Severity: "high", Message: "down"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.latestHealth(t, ctx, "location", "n1"); got != "healthy" {
+		t.Fatalf("n1 = %s before the upgrade, want healthy", got)
+	}
 	if err := migrate.RollbackBelow(f.dsn, innerSystemsVersion); err != nil {
 		t.Fatalf("roll back below the upgrade: %v", err)
 	}
@@ -324,6 +331,14 @@ func TestTheUpgradeGivesAnInnerSystemItsOwnValues(t *testing.T) {
 		t.Errorf("the audit log holds\n%s\nwant\n%s", logged, wantLogged)
 	}
 
+	// The next boot counts an inner system where it now is.
+	if n, err := f.gw.HealPlacedInnerSystems(ctx); err != nil || n != 1 {
+		t.Errorf("the boot recompute took %d locations, %v, want the one", n, err)
+	}
+	if got := f.latestHealth(t, ctx, "location", "n1"); got != "outage" {
+		t.Errorf("n1 = %s after the upgrade, want outage: an inner system there is down", got)
+	}
+
 	// A second run writes nothing.
 	stored, entries := f.stored(t, ctx), scalar(t, f.conn, `select count(*)::text from audit_log`)
 	runMigrationUp(t, f.conn, innerSystemsVersion)
@@ -351,4 +366,10 @@ func TestTheUpgradeGivesAnInnerSystemItsOwnValues(t *testing.T) {
 			}
 		}
 	}
+}
+
+func (f *innerFleet) latestHealth(t *testing.T, ctx context.Context, kind, name string) string {
+	t.Helper()
+	_, v := f.recorded(t, ctx, kind, name)
+	return v
 }

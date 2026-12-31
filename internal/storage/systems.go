@@ -800,6 +800,11 @@ func (p *PG) createSystemTx(ctx context.Context, tx pgx.Tx, actorID string, spec
 	}
 	if loc != nil {
 		locationID = &loc.ID
+	} else if parent != nil {
+		// A system made inside another with no location of its own takes the
+		// outer one's, written on it, so it stays put when that one moves
+		// (#4569). It was already placed there through its parent.
+		locationID = parent.LocationID
 	}
 
 	// standard is a catalog, not a scoped tree: resolve by id (a standard's id is

@@ -272,13 +272,31 @@ func (p *PG) RenderSystemDraftLabel(ctx context.Context, d SystemLabelDraft, rea
 		pl         systemPlacement
 		locationID *string
 	)
-	if d.LocationName != "" {
-		loc, err := p.GetLocation(ctx, d.LocationName, locationRead)
+	// Inside another system with no location named, the create writes the outer
+	// system's (#4569); the preview shows it to a caller who may read it.
+	placeRef := d.LocationName
+	if placeRef == "" && parentID != nil {
+		var inherited string
+		if err := p.pool.QueryRow(ctx, `select coalesce(location_id::text, '') from system where id = $1`, *parentID).Scan(&inherited); err != nil {
+			return DraftLabel{}, fmt.Errorf("storage: read the outer system's location: %w", err)
+		}
+		if inherited != "" {
+			if _, err := p.GetLocation(ctx, inherited, locationRead); err == nil {
+				placeRef = inherited
+			} else if !errors.Is(err, ErrLocationNotFound) {
+				return DraftLabel{}, err
+			}
+		}
+	}
+	if placeRef != "" {
+		loc, err := p.GetLocation(ctx, placeRef, locationRead)
 		if err != nil {
 			return DraftLabel{}, err
 		}
-		if err := draftRootPlace(ctx, p.pool, d.ParentName, loc.ID, create, ErrSystemRootForbidden); err != nil {
-			return DraftLabel{}, err
+		if d.LocationName != "" {
+			if err := draftRootPlace(ctx, p.pool, d.ParentName, loc.ID, create, ErrSystemRootForbidden); err != nil {
+				return DraftLabel{}, err
+			}
 		}
 		pl.locationLabel = locationReadLabel(loc)
 		locationID = &loc.ID

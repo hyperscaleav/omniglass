@@ -8,6 +8,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/jackc/pgx/v5"
 )
 
 // The rights a planned system create takes (#3306): one list, read by the
@@ -274,6 +275,8 @@ func (p *PG) planPlaces(ctx context.Context, systems []PlannedSystem, sc PlanSco
 					at.known = false
 				}
 				at.parentID, at.location = up.parentID, up.location
+				// A system made inside an earlier one takes its location.
+				at.own = up.location
 			case earlier, minted && parent.refused != nil:
 				// The write will find the earlier system by this name too, and
 				// which it takes, or that it can take neither, is its answer.
@@ -283,7 +286,7 @@ func (p *PG) planPlaces(ctx context.Context, systems []PlannedSystem, sc PlanSco
 			case parent.id == "":
 				at.known = false // the write says why
 			default:
-				at.parentID = parent.id
+				at.parentID, at.location, at.own = parent.id, parent.location, parent.location
 			}
 		} else if !rootPlaceable(sc.SystemCreate, spec.LocationName != nil) {
 			at = planPlace{refused: ErrSystemRootForbidden}
@@ -324,9 +327,10 @@ func planPlacesOf(set scope.Set) scope.Set {
 // planParent is what the caller gets for the parent a system names. At most one
 // field is set. With none set, only the write can say what is wrong.
 type planParent struct {
-	id      string // the parent, which the caller may create under
-	refused error  // the caller may read the parent but not create under it
-	absent  bool   // no such system, or one the caller may not read
+	id       string // the parent, which the caller may create under
+	location string // that parent's own location, which a system made in it takes
+	refused  error  // the caller may read the parent but not create under it
+	absent   bool   // no such system, or one the caller may not read
 }
 
 // planParents looks up many parents at once. For each it gives the answer that
@@ -355,11 +359,23 @@ func (p *PG) planParents(ctx context.Context, refs []string, sc PlanScopes) (map
 			platform = *id
 		}
 	}
+	located := map[string]string{}
+	rows, err := p.pool.Query(ctx, `select id::text, location_id::text from system where id = any($1::uuid[]) and location_id is not null`, candidates)
+	if err != nil {
+		return nil, fmt.Errorf("storage: read where the planned parents are: %w", err)
+	}
+	var sysID, locID string
+	if _, err := pgx.ForEachRow(rows, []any{&sysID, &locID}, func() error {
+		located[sysID] = locID
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("storage: read where the planned parents are: %w", err)
+	}
 	out := map[string]planParent{}
 	for _, ref := range refs {
 		switch ids := inScopeOnly(found[ref], creatable); {
 		case len(ids) == 1 && ids[0] != platform:
-			out[ref] = planParent{id: ids[0]}
+			out[ref] = planParent{id: ids[0], location: located[ids[0]]}
 		case len(ids) > 0:
 			out[ref] = planParent{} // ambiguous, or the platform system
 		case len(inScopeOnly(found[ref], readable)) > 0:

@@ -600,6 +600,7 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	registerSystemEventRuleRoutes(api, a, gw)
 	registerSystemEventRuleBindingRoutes(api, a, gw)
 	registerMemberRoutes(api, a, gw)
+	registerMemberSystemRoutes(api, a, gw)
 	registerRelationshipRoutes(api, a, gw)
 	registerComponentDependencyRoutes(api, a, gw)
 	registerAlarmRoutes(api, a, gw)

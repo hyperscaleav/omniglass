@@ -133,23 +133,7 @@ FROM gained_variables g
 LEFT JOIN public.variable p ON p.owner_kind = 'platform' AND p.name = g.name
 WHERE p.value IS DISTINCT FROM g.value;
 
--- Where a system is: its own location, and no other system's.
-CREATE OR REPLACE FUNCTION public.system_place(of uuid) RETURNS uuid
-LANGUAGE sql STABLE AS $f$
-  SELECT s.location_id FROM public.system s WHERE s.id = of
-$f$;
-
 -- migrate:down
 
 -- What the upgrade wrote stays: each value is the system's own, and the audit
 -- log says where it came from.
-CREATE OR REPLACE FUNCTION public.system_place(of uuid) RETURNS uuid
-LANGUAGE sql STABLE AS $f$
-  WITH RECURSIVE up(id, parent_id, location_id, n) AS (
-    SELECT s.id, s.parent_id, s.location_id, 1 FROM public.system s WHERE s.id = of
-    UNION ALL
-    SELECT s.id, s.parent_id, s.location_id, up.n + 1 FROM public.system s JOIN up ON s.id = up.parent_id
-      WHERE up.location_id IS NULL AND up.n < 64
-  )
-  SELECT location_id FROM up WHERE location_id IS NOT NULL ORDER BY n LIMIT 1
-$f$;

@@ -441,13 +441,6 @@ comp_chain(id, depth) as (
     from component c join comp_chain cc on c.id = cc.id
     where c.parent_id is not null
 ) cycle id set comp_cyc using comp_path,
-sys_chain(id, depth) as (
-    select id, 0 from seed_sys
-    union all
-    select s.parent_id, sc.depth + 1
-    from system s join sys_chain sc on s.id = sc.id
-    where s.parent_id is not null
-) cycle id set sys_cyc using sys_path,
 loc_chain(id, depth) as (
     select id, 0 from seed_loc
     union all
@@ -458,7 +451,7 @@ loc_chain(id, depth) as (
 owners(owner_kind, owner_id, band, depth) as (
                 select 'platform',  null::uuid, 0, 0
     union all   select 'location',  id,         1, depth from loc_chain
-    union all   select 'system',    id,         2, depth from sys_chain
+    union all   select 'system',    id,         2, 0 from seed_sys
     union all   select 'component', id,         3, depth from comp_chain
 )`
 
