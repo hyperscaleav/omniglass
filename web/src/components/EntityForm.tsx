@@ -312,7 +312,11 @@ export default function EntityForm(props: {
     else if (s.op === "remove") {
       setRemovedMembers(without);
       if (primaryDraft() === "") setPrimaryDraft(undefined);
-    } else if (s.op === "setPrimary") setPrimaryDraft(undefined);
+    } else if (s.op === "setPrimary") {
+      setPrimaryDraft(undefined);
+      // The system is stored too, even if the reread failed to show it.
+      setAddedMembers(without);
+    }
   };
 
   // Everything a write to this entity can have changed: the kind's list, the

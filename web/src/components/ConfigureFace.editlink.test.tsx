@@ -6,7 +6,7 @@ import { BladesContext, createBladeController } from "../lib/blades";
 import { anyUnsaved } from "../lib/leave_guard";
 import type { Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
-import { serve, type Table } from "../testing/server";
+import { reply, serve, type Table } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 import { SCHEDULE_ROUTES } from "../testing/schedule";
 
@@ -249,6 +249,36 @@ describe("a page opened from an edit link (#4377)", () => {
     expect(anyUnsaved()).toBe(true);
     expect(server.calls.some((c) => c.path === "/outposts")).toBe(false);
   });
+
+  // A read that failed is over, not loading: the menu counts again.
+  for (const [kind, label, failed, value] of [
+    ["component", "Outpost", "/outposts", SERVER_PIN],
+    ["component", "Outpost", "/components/{name}/effective-placement", SERVER_PIN],
+    ["location", "Service hours", "/locations/{name}/effective-service-hours", "work-hours"],
+    ["system", "Service hours", "/systems/{name}/effective-service-hours", "work-hours"],
+  ] as const) {
+    it(`${kind}: a pick in ${label} still asks after ${failed} failed`, async () => {
+      const server = serve({
+        ...routes,
+        "/schedules": { schedules: [{ id: uuidFor("el-sc"), name: "work-hours", label: "Work hours" }] },
+        [failed]: () => reply({ detail: "Not now." }, 500),
+      });
+      window.history.pushState({}, "", "/x?edit=1");
+      render(() => (
+        <BladesContext value={createBladeController()}>
+          <SignedIn><ConfigureFace kind={kind} id={id[kind]} /></SignedIn>
+        </BladesContext>
+      ));
+      await editing();
+      await restAnswered(server);
+      expect(server.calls.some((c) => c.path.endsWith(failed.split("/").pop()!))).toBe(true);
+      const pick = screen.getByRole("combobox", { name: label }) as HTMLSelectElement;
+      fireEvent.focusIn(pick);
+      fireEvent.change(pick, { target: { value } });
+      flush();
+      expect(anyUnsaved()).toBe(true);
+    });
+  }
 
   it("component: a removed system still asks", async () => {
     const { server } = open("component");

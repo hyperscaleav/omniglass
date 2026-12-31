@@ -71,7 +71,7 @@ describe("what a component's systems field shows is what Save sends (#4397)", ()
         if (c.click === "primary") kept = new Set();
         // It had the role: chosen, or stored. One the server would only hand it
         // by default is not kept for it.
-        if (c.click === "remove" && shown(d).primary === c.system && (d.primary === c.system || c.system === "a")) kept.add(c.system);
+        if ((c.click === "remove" || c.click === "unadd") && shown(d).primary === c.system && (d.primary === c.system || c.system === "a")) kept.add(c.system);
         if (c.click === "add" && kept.has(c.system)) {
           expect(shown(next).primary, `${step}: put back, it is primary again`).toBe(c.system);
           // It holds the role now: a system that only had it by default does

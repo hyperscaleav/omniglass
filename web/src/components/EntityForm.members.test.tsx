@@ -425,3 +425,36 @@ describe("a waiting removal that a half-done move takes back (#4397)", () => {
     });
   }
 });
+
+// What the server has stored is no longer staged: once someone takes the
+// component out of it, by a move or otherwise, Save does not add it again.
+describe("a stored add is unstaged (#4397)", () => {
+  const partlySaved = async (...failing: string[]) => {
+    const f = await mount(["alpha", "delta"]);
+    await f.also("beta");
+    f.main("beta");
+    f.press("delta");
+    for (const step of failing) f.refuse.add(step);
+    await expect(f.save()).rejects.toBeTruthy();
+    await f.settle();
+    return f;
+  };
+
+  it("and stays out after a move leaves it", async () => {
+    const f = await partlySaved("remove delta");
+    await f.move("gamma");
+    expect(f.chips().join()).not.toContain("Beta");
+    await f.save();
+    expect(f.held()).not.toContain("beta");
+  });
+
+  for (const failing of [["remove delta"], ["primary beta"], ["lost primary beta"], ["remove delta", "read"]]) {
+    it(`and is not added again after "${failing.join('" and "')}" failed`, async () => {
+      const f = await partlySaved(...failing);
+      await f.move("room");
+      f.takenOut("beta");
+      await f.move("room");
+      expect(await f.save()).not.toContain("add beta");
+    });
+  }
+});

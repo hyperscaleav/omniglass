@@ -148,7 +148,9 @@ const without = (set: ReadonlySet<string>, id: string) => new Set([...set].filte
 export function draftMember(d: MemberDraft, { click, system }: MemberClick, stored: ReadonlySet<string>): MemberDraft {
   const chosen = d.primary === system;
   if (click === "primary") return { ...d, primary: system, removed: without(d.removed, system), lifted: undefined };
-  if (click === "unadd") return { ...d, added: without(d.added, system), primary: chosen ? undefined : d.primary };
+  if (click === "unadd") {
+    return { ...d, added: without(d.added, system), primary: chosen ? undefined : d.primary, lifted: chosen ? system : d.lifted };
+  }
   if (click === "remove") {
     return { ...d, removed: new Set(d.removed).add(system), added: without(d.added, system), primary: chosen ? undefined : d.primary, lifted: chosen ? system : d.lifted };
   }

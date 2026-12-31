@@ -16,6 +16,7 @@ export function useOwnerPlacement(kind: () => BindingOwner, id: () => string) {
   const component = useRead(effectivePlacementQuery, () => kind() === "component" && ([id()] as const));
   const read = () => (kind() === "location" ? location : component);
   const placement = (): Placement | undefined => read().data?.placement;
+  const loading = () => read().isLoading;
   const own = createMemo(() => (read().data?.candidates ?? []).find((c) => c.owner_kind === kind() && c.owner_id === id()));
   // The name alone; where it was set is its tip.
   const name = () => {
@@ -28,7 +29,7 @@ export function useOwnerPlacement(kind: () => BindingOwner, id: () => string) {
     const here = !!own() && p.source === kind() && (!p.source_id || p.source_id === id());
     return placementSource(p, here ? kind() : undefined);
   };
-  return { placement, own, name, source };
+  return { placement, own, name, source, loading };
 }
 
 // PlacementLine: the one read-only line saying who collects, with where that
