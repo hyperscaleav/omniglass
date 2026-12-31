@@ -40,7 +40,9 @@ A system is the logical grouping the business cares about; a location is the phy
 location holds one system, Explore shows the two on one row. Each still has a view of its own: the
 system's says how it is doing, and the location's says what is in the location.
 A component joins a system through membership ([below](#membership-what-a-slot-attaches-to)), and
-may also carry a location of its own. A location is optional for both. A system inside another system, or a component inside another component, with none of its own, is where the nearest one above it with a location is.
+may also carry a location of its own. A location is optional for both. A component inside another
+component, with none of its own, is where the nearest one above it with a location is. A system is only
+where its own location says: one made inside another with none takes the outer one's, once.
 
 <SchemaTable
   table="component"
@@ -56,7 +58,7 @@ may also carry a location of its own. A location is optional for both. A system 
 <SchemaTable
   table="system"
   notes={{
-    parent_id: 'The system tree: a hall over its member systems',
+    parent_id: 'The system it is inside: a hall over its smaller systems',
     location_id: 'Where it is located; optional',
     standard_id: 'The contract it is built to; optional',
     system_type_id: 'What it is for; optional',
@@ -324,8 +326,9 @@ tops, and "everything" is the cascade's `platform` tier, never a location.
 
 ### Sub-components and sub-systems
 
-Nesting is same-kind: a chassis over its line cards, a hall over its member systems. It feeds the cascade
-(deeper wins) but not the health rollup: a system's health rolls up to its location, never through
+Nesting is same-kind: a chassis over its line cards, a hall over its member systems. A component's
+chain feeds the cascade (deeper wins). A system inside another takes nothing from the outer one: it
+keeps its own location, tags, variables and service hours ([ADR-4569](/developer/architecture/decisions/adr-4569/)). Nesting does not feed the health rollup: a system's health rolls up to its location, never through
 the system tree ([health](/concepts/health-and-alarms/health/)). Containment implies nothing about power or
 reach: a parent's reboot holds none of its children for being its children.
 

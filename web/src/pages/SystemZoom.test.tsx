@@ -137,6 +137,7 @@ function world(r: Reads = {}): Table {
     "/tags": { tags: [] },
     "/systems/{name}/health": (req: Req) => (req.params.name === OTHER ? { ...health, slots: [], transitions: [] } : report),
     "/systems/{name}/slots": (req: Req) => ({ slots: req.params.name === OTHER ? [] : declared }),
+    "/systems/{name}/member-systems": { members: [] },
     "/systems/{name}/members": (req: Req) => ({ members: r.members ?? memberRowsOf(view, req.params.name) }),
     "/systems/{name}/metrics": (req: Req) => ({ metrics: req.params.name === OTHER ? [] : (r.metrics ?? []) }),
     "/systems/{name}/properties": {

@@ -268,8 +268,9 @@ member, a component or a system, and its downstream is the system.
   all three. `is_primary` marks the one membership that seeds the
   [cascade](/concepts/values/cascade/#structural-multi-membership-a-component-in-n-systems) for a caller
   with no system in hand.
-- **A system is a member of another only while it fills one of its slots.** Taking it out of its last
-  slot there removes the membership.
+- **A system can be a member with no slot.** Add it on the outer system's **Configure** tab, or with
+  `omniglass system add-member-system`. It shows **no slot**, and it never affects the outer system's
+  health. Taking a system out of its last slot there removes the membership.
 - **Membership is made through the system's members and slots**, not through `POST /relationships`,
   which refuses one (422), and so do ending and removing one there. Adding a component to a system
   (`/systems/{name}/members`) or filling a slot makes it. Taking the member out deletes it, and its
@@ -280,6 +281,13 @@ member, a component or a system, and its downstream is the system.
 
 **Any system can fill a slot on any system you may change.** It does not have to be a child of it. It
 takes `system:update` on both systems.
+
+**Nothing passes from the outer system to the inner one.** By parent or by membership, the inner
+system keeps its own location, tags, variables and service hours, and so do its components. A system
+made inside another with no location gets the outer one's location written on it. Moving the outer
+system later leaves the inner ones where they are; the move form names them and offers to move them
+too. Who may open the inner system and who is told about it still follow its parent, as before
+([ADR-4569](/developer/architecture/decisions/adr-4569/)).
 
 **No system can end up inside itself.** One check follows memberships and system parents together. So when
 system B is inside system A, through any mix of the two at any depth, system A cannot go inside system B.

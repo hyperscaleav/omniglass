@@ -26,3 +26,33 @@ export async function removeMemberSystem(system: string, member: string): Promis
   const { error } = await api.DELETE("/systems/{name}/member-systems/{member}", { params: { path: { name: system, member } } });
   if (error) throw error;
 }
+
+// A system inside another, at any depth: by its parent, or as a member.
+export type InnerSystem = { id?: string; name: string; label?: string; movable: boolean };
+
+type Held = { id: string; name: string; label?: string; parent_id?: string | null; actions?: string[] };
+
+// innerSystems walks both relations down from one system, each system once.
+// One the reader may not open is named and cannot be moved from here.
+export async function innerSystems(system: string, systems: Held[]): Promise<InnerSystem[]> {
+  const out: InnerSystem[] = [];
+  const seen = new Set([system]);
+  const add = (id: string, s: InnerSystem) => {
+    if (seen.has(id || s.name)) return;
+    seen.add(id || s.name);
+    out.push(s);
+  };
+  const walk = [system];
+  for (let i = 0; i < walk.length; i++) {
+    const at = walk[i];
+    for (const s of systems.filter((x) => x.parent_id === at)) add(s.id, { id: s.id, name: s.name, label: s.label, movable: !!s.actions?.includes("update") });
+    for (const m of await memberSystems(at)) {
+      const held = systems.find((x) => x.id === m.id);
+      add(m.id ?? "", { id: m.id || undefined, name: m.name, label: m.label, movable: !!held?.actions?.includes("update") });
+    }
+    for (const s of out) if (s.id && !walk.includes(s.id)) walk.push(s.id);
+  }
+  return out;
+}
+
+export const innerSystemsQuery = query(innerSystems, "inner-systems");

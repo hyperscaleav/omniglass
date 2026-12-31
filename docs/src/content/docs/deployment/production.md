@@ -67,6 +67,12 @@ you upgrade, look over the file that `OMNIGLASS_SETTINGS_FILE` names. If the new
 start, its log lists every problem with the setting's name: fix or remove each line
 ([settings](/admin-guide/values/settings/)).
 
+**A system inside another now keeps its own settings.** The upgrade writes on each inner system the
+location, tags, variables and service hours it took from a system above it, and logs each in the audit
+log. A value of its own is not overwritten. Some inner systems start getting a tag or variable from the
+location they are now given; the audit log names those too. After the upgrade nothing passes from an
+outer system to an inner one ([ADR-4569](/developer/architecture/decisions/adr-4569/)).
+
 **A role on a location or a system now reaches more.** A role on a location does what it says to
 everything there: the systems, the components and all they own, secrets included. A role on one system now
 reaches the components in it. Before you upgrade, look over who holds a role on a location or a system, and

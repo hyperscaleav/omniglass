@@ -441,8 +441,8 @@ a [variable](/concepts/values/variables/), `calc-window`, of type `json`:
 
 `window` is any standard window but `default`, and `zone` is optional (`UTC` when absent). It resolves
 for the rule's owner through the variable cascade, the most specific binding winning: a component reads
-its own binding, else its primary system's (up the system tree), else its location's (up the location
-tree), else the platform's. A system owner resolves down its own cascade: its system tree, then its
+its own binding, else its primary system's, else its location's (up the location
+tree), else the platform's. A system owner resolves down its own cascade: its own binding, then its
 location's, then the platform's. With none bound anywhere, the default is the built-in `last_30d`.
 
 - **Resolved at compute time.** Each computation resolves the default for the owner, and the state

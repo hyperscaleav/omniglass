@@ -25,7 +25,7 @@ const member = (system_id: string, primary: boolean): Member => ({ component: "d
 
 function mount(extra: Partial<Parameters<typeof MoveEntity>[0]> = {}) {
   const onMoved = vi.fn();
-  serve({ "/systems/{name}/slots": async (req) => ({ slots: await systemSlots(req.params.name) }) });
+  serve({ "/systems/{name}/slots": async (req) => ({ slots: await systemSlots(req.params.name) }), "/systems": { systems: [] }, "/systems/{name}/member-systems": { members: [] } });
   render(() => <MoveEntity kind="component" id="c1" places={places} parents={[{ value: "p1", label: "Rack 1" }]} onMoved={onMoved} onPartial={onMoved} {...extra} />);
   return { onMoved };
 }
@@ -148,5 +148,26 @@ describe("MoveEntity", () => {
     mount();
     openPanel();
     expect((screen.getByRole("button", { name: "Move" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("names the systems inside a system, and moves them too only when asked (#4569)", async () => {
+    moveSystem.mockResolvedValue({});
+    const systems = [
+      { id: "s1", name: "hall", label: "Hall", actions: ["update"] },
+      { id: "s2", name: "booth", label: "Booth", parent_id: "s1", actions: ["update"] },
+      { id: "s3", name: "signage", label: "Signage", actions: [] },
+    ];
+    render(() => <MoveEntity kind="system" id="s1" places={places} parents={[]} onMoved={vi.fn()} onPartial={vi.fn()} />);
+    const server = serve({
+      "/systems": { systems },
+      "/systems/{name}/member-systems": (req) => ({ members: req.params.name === "s1" ? [{ id: "s3", name: "signage", label: "Signage" }] : [] }),
+    });
+    openPanel();
+    await waitFor(() => expect(screen.getByTestId("move-inner").textContent).toContain("Systems inside it stay where they are: Booth, Signage."));
+    expect(server.callsTo("GET", "/systems/s2/member-systems")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Move Booth too" }));
+    await pickInPicker(destination(), "Boardroom B");
+    fireEvent.click(screen.getByRole("button", { name: "Move" }));
+    await waitFor(() => expect(moveSystem.mock.calls).toEqual([["s1", { location: "room-b" }], ["s2", { location: "room-b" }]]));
   });
 });
