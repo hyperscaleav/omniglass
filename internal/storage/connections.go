@@ -280,10 +280,16 @@ func (p *PG) endConnection(ctx context.Context, tx pgx.Tx, id string) error {
 	if _, err := tx.Exec(ctx, `delete from connection_claim where connection_id = $1::uuid`, id); err != nil {
 		return fmt.Errorf("storage: end a connection's claims: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `delete from connection_edge where connection_id = $1::uuid`, id); err != nil {
+	var network bool
+	if err := tx.QueryRow(ctx, `with gone as (delete from connection_edge where connection_id = $1::uuid returning protocol)
+		select coalesce(bool_or(protocol = $2), false) from gone`, id, connection.ProtocolNetwork).Scan(&network); err != nil {
 		return fmt.Errorf("storage: end what a connection joins: %w", err)
 	}
-	return p.rerunRules(ctx, tx, dataChange{kind: changedPorts, components: []string{from}, ports: []string{port}})
+	c := dataChange{kind: changedPorts, components: []string{from}, ports: []string{port}}
+	if network && port != "" {
+		c.lost = c.ports
+	}
+	return p.rerunRules(ctx, tx, c)
 }
 
 // recordConnectionWrite writes a connection write's audit rows and tells the

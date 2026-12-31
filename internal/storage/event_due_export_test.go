@@ -22,7 +22,7 @@ func ExportSpendDue(ctx context.Context, tx pgx.Tx, marks []ExportDueMark) error
 	for _, m := range marks {
 		spend[seriesMark{rules.Lane(m.Lane), m.Component, m.Key, m.Instance, m.Source}] = m.TS
 	}
-	return spendDue(ctx, tx, spend)
+	return spendDue(ctx, tx, spend, nil)
 }
 
 // ExportRekeyDueMarks re-keys the due marks of comps in tx, as a move does.

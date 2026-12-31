@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
@@ -169,7 +170,12 @@ var parkReleasedSQL = `insert into component_event_due (component_id, lane, key,
 
 // spendDue deletes the marks of the series given whose newest sample is no
 // newer than the one evaluated (a mark a later landing moved stays).
-func spendDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time) error {
+//
+// A mark naming ports that lost a link (lost_ports) says what only an evaluation
+// that read them may spend: read holds, for each series an evaluation looked
+// at, the ports it saw named, and a mark naming others stays. A series it does
+// not hold is spent whatever its mark says: nothing is left to evaluate.
+func spendDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time, read map[seriesMark][]string) error {
 	if len(spend) == 0 {
 		return nil
 	}
@@ -179,15 +185,23 @@ func spendDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time) 
 	}
 	slices.SortFunc(marks, compareMarks)
 	comps, lanes, keys, insts, srcs, tss := markColumns(marks, func(m seriesMark) time.Time { return spend[m] })
+	saw := make([]*string, len(marks))
+	for i, m := range marks {
+		if ports, ok := read[m]; ok {
+			list, _ := json.Marshal(append([]string{}, ports...)) // strings always marshal
+			saw[i] = new(string(list))
+		}
+	}
 	// The marks are locked in compareMarks' order before the delete, which would
 	// otherwise take them in whatever order its join reads them.
 	if _, err := q.Exec(ctx, `delete from component_event_due d
 		using (select p.component_id, p.lane, p.key, p.instance, p.source from component_event_due p
-			join unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[]) as k(c, l, k, i, s, t)
+			join unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[], $7::text[]) as k(c, l, k, i, s, t, saw)
 				on p.component_id = k.c and p.lane = k.l and p.key = k.k and p.instance = k.i and p.source = k.s and p.ts <= k.t and p.marked_at < 'infinity'
+				and (p.lost_ports is null or k.saw is null or p.lost_ports <@ array(select jsonb_array_elements_text(k.saw::jsonb)))
 			order by `+dueMarkOrderSQL("p")+` for update of p) x
 		where d.component_id = x.component_id and d.lane = x.lane and d.key = x.key and d.instance = x.instance and d.source = x.source`,
-		comps, lanes, keys, insts, srcs, tss); err != nil {
+		comps, lanes, keys, insts, srcs, tss, saw); err != nil {
 		return fmt.Errorf("storage: spend due marks: %w", err)
 	}
 	return nil
@@ -339,7 +353,12 @@ func (e *batchEvaluator) evaluateCarried(ctx context.Context, view ruleView) err
 		for range skips {
 			evalSkipped(sctx)
 		}
-		err := spendDue(sctx, e.p.pool, passed)
+		// Passed over unlooked at, so a mark naming a lost link stays.
+		unread := make(map[seriesMark][]string, len(passed))
+		for m := range passed {
+			unread[m] = nil
+		}
+		err := spendDue(sctx, e.p.pool, passed, unread)
 		done()
 		if err != nil {
 			return err

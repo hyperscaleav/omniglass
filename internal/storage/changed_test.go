@@ -219,3 +219,132 @@ func TestAPortRuleRunsAgainForEachOfManyConnections(t *testing.T) {
 	same(t, "the ports with an alarm open", textRows(t, connectDSN(t, r.dsn), `select right(a.dedup_key, 3) from alarm a
 		join component_event_rule e on e.id = a.raised_by_rule_id where e.name = 'busy-port' and a.cleared_at is null order by 1`), "ge1", "ge3")
 }
+
+// A rule with its own clear condition (#4411, #4369): taking a cable away
+// closes the alarm when the rule no longer trips, even between the fire and
+// clear limits. Its clear condition keeps its normal job everywhere else.
+func TestARemovedCableClosesAnAlarmWhoseRuleNoLongerTrips(t *testing.T) {
+	t.Parallel()
+	const onCable = `value > 50 && instance in component.connection_ports.network.source`
+	const onTwo = `value > 50 && len(component.connection_ports.network.source) > 1`
+	rig := func(t *testing.T, fire string) *busyRig {
+		t.Helper()
+		r := &busyRig{connRig: newConnRig(t, "sw", "tv", "cam")}
+		r.sc = storagetest.LinkScopes(r.all)
+		clear := exprCriteria(`value < 10`)
+		if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "busy-port", SampleKey: "participant-count",
+			Fire: exprCriteria(fire), Clear: &clear, Severity: "high", FireEventType: "rule-fired"}, all); err != nil {
+			t.Fatal(err)
+		}
+		bindComponents(t, r.gw, "busy-port", "sw")
+		return r
+	}
+	link := func(t *testing.T, r *busyRig, port, down string) string {
+		t.Helper()
+		made, err := r.gw.CreateRelationship(r.ctx, r.actor, cable(connection.KindNetworkLink, "sw", port, down), r.sc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.tick(t)
+		return made.ID
+	}
+	unlink := func(t *testing.T, r *busyRig, id string) {
+		t.Helper()
+		if err := r.gw.EndRelationship(r.ctx, r.actor, id, r.sc); err != nil {
+			t.Fatal(err)
+		}
+		r.tick(t)
+	}
+	openPorts := func(t *testing.T, r *busyRig, when, want string) {
+		t.Helper()
+		got := scalar(t, r.conn, `select coalesce(string_agg(split_part(a.dedup_key, ':', 3), ' ' order by a.dedup_key), '') from alarm a
+			join component_event_rule e on e.id = a.raised_by_rule_id where e.name = 'busy-port' and a.cleared_at is null`)
+		if got != want {
+			t.Errorf("%s: open on %q, want %q", when, got, want)
+		}
+	}
+	reason := func(t *testing.T, r *busyRig) {
+		t.Helper()
+		if got := scalar(t, r.conn, `select coalesce(cleared_reason, '') from alarm where cleared_at is not null order by cleared_at desc limit 1`); got != storage.ClearReasonLinkEnded {
+			t.Errorf("closed with reason %q, want %q", got, storage.ClearReasonLinkEnded)
+		}
+	}
+
+	t.Run("above the fire limit when the cable goes", func(t *testing.T) {
+		t.Parallel()
+		r := rig(t, onCable)
+		r.report(t, 90)
+		id := link(t, r, "ge1", "tv")
+		openPorts(t, r, "connected", "ge1")
+		unlink(t, r, id)
+		openPorts(t, r, "ended", "")
+		reason(t, r)
+	})
+	t.Run("between the limits when its own cable goes", func(t *testing.T) {
+		t.Parallel()
+		r := rig(t, onCable)
+		r.report(t, 90)
+		id := link(t, r, "ge1", "tv")
+		r.report(t, 30)
+		openPorts(t, r, "between the limits", "ge1")
+		unlink(t, r, id)
+		openPorts(t, r, "ended", "")
+	})
+	t.Run("between the limits when another port's cable goes", func(t *testing.T) {
+		t.Parallel()
+		r := rig(t, onCable)
+		r.report(t, 90)
+		link(t, r, "ge1", "tv")
+		r.report(t, 30)
+		other := link(t, r, "ge2", "cam")
+		openPorts(t, r, "another cable connected", "ge1")
+		unlink(t, r, other)
+		openPorts(t, r, "another cable ended", "ge1")
+	})
+	t.Run("a rule that reads the whole list", func(t *testing.T) {
+		t.Parallel()
+		r := rig(t, onTwo)
+		link(t, r, "ge1", "tv")
+		other := link(t, r, "ge2", "cam")
+		r.report(t, 90)
+		openPorts(t, r, "two cables", "ge1")
+		unlink(t, r, other)
+		openPorts(t, r, "one of two ended", "")
+		reason(t, r)
+	})
+	t.Run("a rule that reads the whole list and did not trip before", func(t *testing.T) {
+		t.Parallel()
+		r := rig(t, onTwo)
+		link(t, r, "ge1", "tv")
+		other := link(t, r, "ge2", "cam")
+		r.report(t, 90)
+		r.report(t, 30)
+		unlink(t, r, other)
+		openPorts(t, r, "one of two ended", "ge1")
+	})
+	t.Run("the far end is deleted", func(t *testing.T) {
+		t.Parallel()
+		r := rig(t, onCable)
+		r.report(t, 90)
+		link(t, r, "ge1", "tv")
+		r.report(t, 30)
+		if err := r.gw.DeleteComponent(r.ctx, "", "tv", r.all, r.all, storage.Edits{Components: r.all, Systems: r.all}); err != nil {
+			t.Fatal(err)
+		}
+		r.tick(t)
+		openPorts(t, r, "deleted", "")
+	})
+	t.Run("the wake is lost", func(t *testing.T) {
+		t.Parallel()
+		r := rig(t, onCable)
+		r.report(t, 90)
+		id := link(t, r, "ge1", "tv")
+		r.report(t, 30)
+		r.gw.SetWaker(&dropWaker{})
+		unlink(t, r, id)
+		time.Sleep(1500 * time.Millisecond)
+		r.tick(t)
+		openPorts(t, r, "ended, wake lost", "")
+		reason(t, r)
+	})
+}

@@ -11,7 +11,13 @@ refs: [4411, 4369, 2895]
   to it are evaluated again on what is there now (architect, 2026-12-31). The write names what changed and the
   components and systems it is about. One function, `rerunRules`, looks the change up in a table and runs each
   kind of rule listed, in the write's transaction. A rule that still trips keeps its alarm; one that does not
-  lets it go by its own criteria, so a rule with its own clear criteria holds its alarm until that is true.
+  lets it go. When a network link is taken away (ended, or its far end or an outpost deleted), an alarm whose
+  rule reads the ports closes at once as `link_ended`, though its clear criteria is not true, if the rule does
+  not trip now and either it is on the port that lost the link or it would trip had the link stayed
+  ([#4369](/developer/architecture/decisions/adr-3820/) closes on a lost value the same way). Everywhere else
+  the clear criteria keeps its job: an alarm on another port that is between its two limits stays, and
+  connecting a link closes nothing early. The due mark names the ports that lost a link, so a lost wake still
+  closes it.
   A test reads the source and fails when a write of a link reaches no rerun and is not listed with the reason no
   rule reads it.
 - **Context:** each writer had its own call to the rules, and a writer that forgot one left an alarm that no

@@ -26,6 +26,8 @@ import (
 // and clear use. It loads the rules once per batch and each owner's facts
 // once, so a batch whose keys no rule reads costs one query and nothing more.
 type ruleEvaluator struct {
+	// lost is the ports each series' component lost a link on (readLostPorts).
+	lost  map[seriesMark][]string
 	p     *PG
 	byKey map[string][]EventRule
 	owner map[string]*ruleOwner
@@ -492,6 +494,16 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 		if history.waits {
 			e.waited = true
 			continue
+		}
+		if gone := e.lost[seriesMark{lane: lane, component: ownerID, key: key, instance: instance, source: source}]; len(gone) > 0 {
+			closed, err := e.p.closeOnLostPorts(ctx, tx, r, o, instance, gone, history)
+			if err != nil {
+				return nil, err
+			}
+			if closed {
+				judged = append(judged, r.ID)
+				continue
+			}
 		}
 		action, ok := e.p.decide(r, o, instance, source, value, history)
 		if ok {

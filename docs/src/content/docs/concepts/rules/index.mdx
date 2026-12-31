@@ -16,6 +16,16 @@ A rule reads the fleet's values and decides something from them, written in one 
 A rule runs again when something it reads changes. It is evaluated on what is there now. If it still trips, its
 alarm stays open. If it does not, the alarm lets go, by the rule's own criteria.
 
+Taking a network link away is different, because the cause can be gone while the value stays between the
+rule's fire and clear limits. An alarm of a rule that reads the ports closes at once, as `link_ended`, when
+the rule does not trip now and either of these is true:
+
+- The alarm is on the port that lost the link.
+- The rule would still trip if the link were there.
+
+Say a rule fires above 50 errors on a connected port and clears below 10. At 90 errors you unplug the cable.
+The alarm closes, though the count never went below 10. An alarm on another port that sits at 30 stays open.
+
 Only the rules that read what changed run, on the components and systems the change is about.
 
 | What changes | What runs again |

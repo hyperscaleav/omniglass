@@ -108,14 +108,11 @@ func (p *PG) wakeOwners(ctx context.Context, tx pgx.Tx, comps, systems []string)
 
 // wakeComponents marks due, and wakes, every series of the components that an
 // event rule matching only (SQL over the rule r) reads, at its newest value.
-func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps []string, only string, args ...any) error {
+func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps, lost []string, only string, args ...any) error {
 	if len(comps) == 0 {
 		return nil
 	}
-	days, err := p.metricLaneOf(ctx, tx)
-	if err != nil {
-		return err
-	}
+	var err error
 	// read is whether a rule of the lane reads the series at alias.
 	read := func(alias, lane string) string {
 		return `exists (select 1 from component_event_rule r where r.enabled and ` + strings.ReplaceAll(only, "{instance}", alias+".instance") +
@@ -133,21 +130,63 @@ func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps []string, only
 			order by p.ts desc, p.id desc limit 1) n
 		where o.owner_id = any($1::uuid[]) and o.provenance in ('observed', 'calculated') and ` + read("o", "property")
 	if len(args) > 0 {
-		properties = `(select distinct on (p.component_id, p.property_type_id, p.instance, p.source)
-				p.component_id::text, 'property', t.name, p.instance, p.source, p.ts, 0, coalesce(p.value #>> '{}', '')
-			from property p join property_type_in_effect() t on t.id = p.property_type_id
-			where p.component_id = any($1::uuid[]) and p.provenance in ('observed', 'calculated') and ` + read("p", "property") + `
-				and ` + rowStandsSQL("p", rules.OwnerComponent) + `
-			order by p.component_id, p.property_type_id, p.instance, p.source, p.ts desc, p.id desc)`
+		// Inside a write's transaction the cost must not grow with what a series
+		// has ever said, so each step is one index probe: the instances of the
+		// property, each instance's observers (observerWalkSQL), and each
+		// observer's newest row, with the newest row no observer reported.
+		const of = `p.component_id = w.component_id and p.property_type_id = w.type_id`
+		const its = `x.component_id = s.component_id and x.property_type_id = s.type_id and x.instance = s.instance`
+		properties = `(with recursive want as (select c.id as component_id, t.id as type_id, t.name
+				from unnest($1::uuid[]) c(id) cross join property_type_in_effect() t
+				where exists (select 1 from component_event_rule r where r.enabled and r.sample_key = t.name and r.sample_lane = 'property')),
+			walk as (
+				select w.component_id, w.type_id, w.name, f.instance from want w cross join lateral (
+					select p.instance from property p where ` + of + ` order by p.instance limit 1) f
+				union all
+				select w.component_id, w.type_id, w.name, f.instance from walk w cross join lateral (
+					select p.instance from property p where ` + of + ` and p.instance > w.instance order by p.instance limit 1) f)
+			select s.component_id::text, 'property', t.name, s.instance, n.source, n.ts, 0, coalesce(n.value #>> '{}', '')
+			from walk s cross join lateral (select s.name) t cross join lateral (
+				` + observerWalkSQL("s.component_id", "s.type_id", "s.instance") + `
+				select o.source, o.ts, o.value from src cross join lateral (select x.source, x.ts, x.value from property x
+					where ` + its + ` and x.provenance = 'observed' and x.source = src.source and ` + rowStandsSQL("x", rules.OwnerComponent) + `
+					order by x.ts desc, x.id desc limit 1) o
+				union all
+				select u.source, u.ts, u.value from (select * from property x where ` + its + ` order by x.ts desc, x.id desc limit 1) u
+					where u.provenance = 'calculated' and ` + rowStandsSQL("u", rules.OwnerComponent) + `) n
+			where ` + read("s", "property") + `)`
 	}
-	rows, err := tx.Query(ctx, `
+
+	// A port change reads only the lanes a port rule is on: planning a read of
+	// the metric lane locks every one of its partitions for the rest of the write.
+	lanes := []string{string(rules.LaneMetric), string(rules.LaneProperty)}
+	if len(args) > 0 {
+		if lanes, err = collectStrings(ctx, tx, portLanesSQL); err != nil {
+			return fmt.Errorf("storage: read which rules read ports: %w", err)
+		}
+	}
+	var reads []string
+	if slices.Contains(lanes, string(rules.LaneMetric)) {
+		days, err := p.metricLaneOf(ctx, tx)
+		if err != nil {
+			return err
+		}
+		reads = append(reads, `
 		select s.owner_id::text, 'metric', t.name, s.instance, s.source, n.ts, n.value, ''
 		from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 		cross join lateral (`+metricNewestSQL("s.id", days)+`) n
 		where s.owner_id = any($1::uuid[]) and s.owner_kind = 'component' and s.provenance in ('observed', 'calculated') and `+read("s", "metric")+`
-			and `+seriesStandsSQL("s", "n.ts")+`
+			and `+seriesStandsSQL("s", "n.ts"))
+	}
+	if slices.Contains(lanes, string(rules.LaneProperty)) {
+		reads = append(reads, properties)
+	}
+	if len(reads) == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, strings.Join(reads, `
 		union all
-		`+properties, append([]any{comps}, args...)...)
+		`), append([]any{comps}, args...)...)
 	if err != nil {
 		return fmt.Errorf("storage: read what components say now: %w", err)
 	}
@@ -180,6 +219,14 @@ func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps []string, only
 	c, ln, k, in, sr, tss := markColumns(series, func(m seriesMark) time.Time { return newest[m].ts })
 	if _, err := tx.Exec(ctx, dueMarkAnywaySQL, c, ln, k, in, sr, tss); err != nil {
 		return fmt.Errorf("storage: mark what components say now due: %w", err)
+	}
+	if len(lost) > 0 {
+		// The rows the insert above wrote, and holds.
+		if _, err := tx.Exec(ctx, `update component_event_due d set lost_ports = array(select distinct unnest(coalesce(d.lost_ports, '{}') || $6::text[]))
+			from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[]) k(c, l, k, i, s)
+			where d.component_id = k.c and d.lane = k.l and d.key = k.k and d.instance = k.i and d.source = k.s`, c, ln, k, in, sr, lost); err != nil {
+			return fmt.Errorf("storage: note the ports that lost a link: %w", err)
+		}
 	}
 	wakes := make([]Wake, len(series))
 	for i, m := range series {

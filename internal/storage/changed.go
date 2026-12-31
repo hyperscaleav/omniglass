@@ -38,6 +38,9 @@ type dataChange struct {
 	components, systems []string
 	// ports are the names of the ports that gained or lost something.
 	ports []string
+	// lost is the ports that lost a network link, what an alarm's cause may have
+	// gone with.
+	lost []string
 }
 
 // rerunStep has one kind of rule evaluate again for a change, in the write's
@@ -86,7 +89,7 @@ func rerunComponentCalcs(p *PG, ctx context.Context, tx pgx.Tx, c dataChange) er
 }
 
 func rerunEventRules(p *PG, ctx context.Context, tx pgx.Tx, c dataChange) error {
-	return p.wakeComponents(ctx, tx, c.components, "true")
+	return p.wakeComponents(ctx, tx, c.components, nil, "true")
 }
 
 // rulePortsSQL is whether event rule r, or an override of it, has to look at
@@ -99,22 +102,47 @@ const rulePortsSQL = `exists (select 1 from (select concat(r.fire_criteria::text
 	where c.said like '%connection_ports%'
 		and ({instance} = any($2::text[]) or replace(c.said, 'instance in component.connection_ports', '') like '%connection_ports%'))`
 
+// portLanesSQL is the lanes some enabled rule, or an override of it, reads
+// ports on.
+const portLanesSQL = `select distinct r.sample_lane from component_event_rule r
+	where r.enabled and concat(r.fire_criteria::text, r.clear_criteria::text,
+		(select string_agg(concat(b.fire_criteria::text, b.clear_criteria::text), '') from component_event_rule_binding b where b.rule_id = r.id)) like '%connection_ports%'
+	order by 1`
+
 func rerunPortRules(p *PG, ctx context.Context, tx pgx.Tx, c dataChange) error {
-	return p.wakeComponents(ctx, tx, c.components, rulePortsSQL, c.ports)
+	return p.wakeComponents(ctx, tx, c.components, c.lost, rulePortsSQL, c.ports)
 }
 
 // portsGoWith runs the port rules of what was connected to a component about
 // to be deleted: its connections go with its row, and with them what was on
 // those ports.
 func (p *PG) portsGoWith(ctx context.Context, tx pgx.Tx, componentID string) error {
-	var peers, ports []string
-	if err := tx.QueryRow(ctx, portsOfPeersSQL, componentID).Scan(&peers, &ports); err != nil {
+	rows, err := tx.Query(ctx, portsOfPeersSQL, componentID)
+	if err != nil {
 		return fmt.Errorf("storage: read what component %s is connected to: %w", componentID, err)
 	}
-	return p.rerunRules(ctx, tx, dataChange{kind: changedPorts, components: peers, ports: ports})
+	var changes []dataChange
+	var peer string
+	var ports, lost []string
+	if _, err := pgx.ForEachRow(rows, []any{&peer, &ports, &lost}, func() error {
+		changes = append(changes, dataChange{kind: changedPorts, components: []string{peer}, ports: ports, lost: lost})
+		return nil
+	}); err != nil {
+		return fmt.Errorf("storage: read what component %s is connected to: %w", componentID, err)
+	}
+	for _, c := range changes {
+		if err := p.rerunRules(ctx, tx, c); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// portsOfPeersSQL is every component with a network port that leads to
-// component $1, and those ports: what deleting it takes something off.
-const portsOfPeersSQL = `select coalesce(array_agg(distinct from_component_id::text), '{}'), coalesce(array_agg(distinct from_port) filter (where from_port is not null), '{}')
-	from connection_relationship where to_component_id = $1::uuid and from_component_id <> $1::uuid and ended_at is null`
+// portsOfPeersSQL is every component with a port that leads to component $1,
+// those ports, and the ones of them that carry a network link: what deleting it
+// takes something off.
+const portsOfPeersSQL = `select c.from_component_id::text, coalesce(array_agg(distinct c.from_port) filter (where c.from_port is not null), '{}'),
+		coalesce(array_agg(distinct c.from_port) filter (where c.from_port is not null
+			and exists (select 1 from connection_edge e where e.connection_id = c.id and e.protocol = 'network')), '{}')
+	from connection_relationship c where c.to_component_id = $1::uuid and c.from_component_id <> $1::uuid and c.ended_at is null
+	group by c.from_component_id order by c.from_component_id`
