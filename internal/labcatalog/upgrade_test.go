@@ -79,7 +79,7 @@ func TestAnUpgradedInstallKeepsNoLabRowBuiltinAndWhatItUsesLocal(t *testing.T) {
 	}
 	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
 		Driver: &drv, Component: &panel, Outpost: &outpost, Choice: storage.AnyOutpost,
-		Inputs: map[string]string{"host": "192.0.2.61"}, SecretRead: all, SecretBind: all, CanAdmin: true,
+		Inputs: map[string]string{"host": "192.0.2.61"}, SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true},
 	}, all); err != nil {
 		t.Fatal(err)
 	}

@@ -556,7 +556,7 @@ func TestMovingAComponentOrAPlaceMovesItsEndpoints(t *testing.T) {
 }
 
 // allSecrets is the secret scope of an actor who may bind every secret.
-var allSecrets = storage.SecretUse{Read: scope.Set{All: true}, Bind: scope.Set{All: true}, CanAdmin: true}
+var allSecrets = storage.SecretUse{Read: scope.Set{All: true}, Bind: scope.Set{All: true}, Admin: scope.Set{All: true}}
 
 // allEdits may edit every component and system.
 var allEdits = storage.Edits{Components: scope.Set{All: true}, Systems: scope.Set{All: true}}

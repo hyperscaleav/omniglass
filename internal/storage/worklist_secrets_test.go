@@ -70,7 +70,7 @@ func TestOutpostWorklistResolvesEachComponentsOwnSecret(t *testing.T) {
 	platformSecret := func(name, value string) {
 		t.Helper()
 		if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{Name: name, SecretType: "snmp-community", OwnerKind: "platform",
-			Fields: map[string]string{"community": value}}, all, true); err != nil {
+			Fields: map[string]string{"community": value}}, all, scope.Set{All: true}); err != nil {
 			t.Fatalf("create platform secret %s: %v", name, err)
 		}
 	}
@@ -85,7 +85,7 @@ func TestOutpostWorklistResolvesEachComponentsOwnSecret(t *testing.T) {
 		{"component", "cmp-near", "near"},
 	} {
 		if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{Name: "cred", SecretType: "snmp-community", OwnerKind: s.kind, OwnerName: strptr(s.owner),
-			Fields: map[string]string{"community": s.value}}, all, true); err != nil {
+			Fields: map[string]string{"community": s.value}}, all, scope.Set{All: true}); err != nil {
 			t.Fatalf("create %s secret on %s: %v", s.kind, s.owner, err)
 		}
 	}
@@ -97,13 +97,13 @@ func TestOutpostWorklistResolvesEachComponentsOwnSecret(t *testing.T) {
 			ref = "cred"
 		}
 		ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
-			Inputs: map[string]string{"host": "10.20.4.40", "community": ref}, SecretRead: all, SecretBind: all, CanAdmin: true}, all)
+			Inputs: map[string]string{"host": "10.20.4.40", "community": ref}, SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true}}, all)
 		if err != nil {
 			t.Fatalf("attach %s: %v", comp, err)
 		}
 		owner[ep.ID] = comp
 	}
-	if err := gw.DeleteSecret(ctx, "", "gone", all, all, true, true); err != nil {
+	if err := gw.DeleteSecret(ctx, "", "gone", all, all, scope.Set{All: true}, true); err != nil {
 		t.Fatalf("delete secret gone: %v", err)
 	}
 

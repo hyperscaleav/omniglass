@@ -299,15 +299,14 @@ type EndpointSpec struct {
 	Inputs map[string]string
 	// OutOfBand marks the endpoint a management path (#1648).
 	OutOfBand bool
-	// SecretRead, SecretBind and CanAdmin fence the attach's secret-reference
+	// SecretRead, SecretBind and SecretAdmin fence the attach's secret-reference
 	// resolution to what the CALLER may bind: a reference resolves only to a
 	// secret in the read scope (else it reads as absent), binds only one in the
-	// bind scope (else forbidden), and an admin-sensitive one only with the
-	// admin tier. Without them a bare-name lookup would let an operator bind
+	// bind scope (else forbidden), and an admin-sensitive one only where the
+	// bind is held at the admin tier. Without them a bare-name lookup would let an operator bind
 	// (and the worklist deliver) any tenant's credential; the API tier fills
 	// them from secret:read and secret:bind (#2047).
-	SecretRead, SecretBind scope.Set
-	CanAdmin               bool
+	SecretRead, SecretBind, SecretAdmin scope.Set
 	// ComponentRead is the caller's component:read. It grants nothing: it only
 	// picks the refusal for a Component outside the create scope, a named 403
 	// when the caller may read it and the not-found a missing one gets when it
@@ -347,11 +346,9 @@ type EndpointPatch struct {
 	Transport *string
 	// OutOfBand re-marks the endpoint a management path, or not (#1648).
 	OutOfBand *bool
-	// SecretRead, SecretBind and CanAdmin are the caller's secret scopes and
-	// admin tier: an edit re-resolves every attached secret under them, so it
+	// SecretRead, SecretBind and SecretAdmin are the caller's secret scopes: an edit re-resolves every attached secret under them, so it
 	// cannot send a credential the caller may not bind to a new address.
-	SecretRead, SecretBind scope.Set
-	CanAdmin               bool
+	SecretRead, SecretBind, SecretAdmin scope.Set
 	// SimulationUpdate is the caller's simulation:update, as on EndpointSpec.
 	SimulationUpdate scope.Set
 	// Choice decides which outposts the caller may name as Outpost. The one the
@@ -1028,7 +1025,7 @@ func (p *PG) patchedConnection(ctx context.Context, tx pgx.Tx, before *Endpoint,
 	if err := keepSecrets(before, stored, patch.Inputs); err != nil {
 		return nil, nil, err
 	}
-	effective, err := p.resolveInputs(ctx, tx, d, sp, stored, placeOfComponent(before.ComponentID), SecretUse{Read: patch.SecretRead, Bind: patch.SecretBind, CanAdmin: patch.CanAdmin})
+	effective, err := p.resolveInputs(ctx, tx, d, sp, stored, placeOfComponent(before.ComponentID), SecretUse{Read: patch.SecretRead, Bind: patch.SecretBind, Admin: patch.SecretAdmin})
 	if err != nil {
 		if errors.Is(err, ErrAttachInvalid) {
 			return nil, nil, fmt.Errorf("%w: %s", ErrEndpointPatchInvalid, strings.TrimPrefix(err.Error(), ErrAttachInvalid.Error()+": "))

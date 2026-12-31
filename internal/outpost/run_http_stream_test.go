@@ -166,7 +166,7 @@ func TestOutpostHTTPStreamLandsChangesAndResumes(t *testing.T) {
 	attempts := bar.EventStreamAttempts
 	before := attempts()
 	refusedBefore := bar.HTTPCredentialRefusals()
-	if _, err := s.gw.UpdateSecret(s.ctx, "", login.ID, storage.SecretPatch{Fields: map[string]string{"password": "wrong-password"}}, s.all, s.all, true, true); err != nil {
+	if _, err := s.gw.UpdateSecret(s.ctx, "", login.ID, storage.SecretPatch{Fields: map[string]string{"password": "wrong-password"}}, s.all, s.all, s.all, true); err != nil {
 		t.Fatal(err)
 	}
 	s.waitFor("bar-1", ep.Name, "session-state", is("rejected"), "rejected: the stream's credential refused")
@@ -182,7 +182,7 @@ func TestOutpostHTTPStreamLandsChangesAndResumes(t *testing.T) {
 	s.settles("stream attempts after an outpost restart", attempts, before+1)
 
 	// Fixed in place: the gate lifts and the stream comes back up.
-	if _, err := s.gw.UpdateSecret(s.ctx, "", login.ID, storage.SecretPatch{Fields: map[string]string{"password": "kestrel"}}, s.all, s.all, true, true); err != nil {
+	if _, err := s.gw.UpdateSecret(s.ctx, "", login.ID, storage.SecretPatch{Fields: map[string]string{"password": "kestrel"}}, s.all, s.all, s.all, true); err != nil {
 		t.Fatal(err)
 	}
 	s.waitFor("bar-1", ep.Name, "session-state", is("up"), "up after the fix")

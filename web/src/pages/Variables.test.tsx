@@ -6,7 +6,7 @@ import { type Variable } from "../lib/variables";
 import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { pickTree, selectedTree, treeOptions } from "../components/TreeSelect.testkit";
-import { serve } from "../testing/server";
+import { serve, reply } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 
 // A variable at the `platform` tier is install-wide, so the server gates the write
@@ -289,5 +289,22 @@ describe("Variables page empty list", () => {
     await mount(siteOwner, { variables: [] });
     expect(await screen.findByText("No variables you can see.")).toBeInTheDocument();
     expect(screen.queryByText("No variables yet.")).not.toBeInTheDocument();
+  });
+});
+
+// The footer beside Save says why a save failed, so the panel does not say it
+// again (#4436).
+describe("Variables page, a save the server refuses", () => {
+  it("says why once", async () => {
+    const { server } = await mount(owner);
+    server.set("PATCH /variables/{id}", () => reply({ title: "Unprocessable Entity", status: 422, detail: "the database is read only" }, 422));
+    const blade = await openBlade("room_poll");
+    await server.settle();
+    fireEvent.click(within(blade).getByLabelText("Edit"));
+    fireEvent.input(await within(blade).findByLabelText("Value"), { target: { value: "45" } });
+    fireEvent.click(within(blade).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(within(blade).getByTestId("save-error")).toHaveTextContent("the database is read only"));
+    await server.settle();
+    expect(within(blade).getAllByText("the database is read only")).toHaveLength(1);
   });
 });

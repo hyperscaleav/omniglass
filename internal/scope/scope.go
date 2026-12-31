@@ -80,6 +80,14 @@ func (s Set) Empty() bool {
 	return !s.All && len(s.IDs) == 0 && len(s.SelfIDs) == 0 && len(s.LocationIDs) == 0 && len(s.SystemIDs) == 0
 }
 
+// WithRoots is s with every root its grants leave out put back: the whole place
+// a role applies to, where s is the part of it an action may change. A row in
+// WithRoots and not in s is one the caller knows of and may not act on.
+func (s Set) WithRoots() Set {
+	s.ExcludeRootIDs = nil
+	return s
+}
+
 // AdmitsChain reports whether one row is inside s, judged from its ancestry:
 // chain is the row's own id first, then its ancestors in any order (an empty
 // chain is a row that does not exist). It is inScopeTree's rule with the walk

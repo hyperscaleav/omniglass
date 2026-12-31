@@ -197,7 +197,7 @@ func TestACommandThroughAPlatformNeedsOnlyTheDisplay(t *testing.T) {
 	r.manage(t, "D-2", "panel-2")
 	all, platform := scope.Set{All: true}, "ucc-cloud"
 	if _, err := r.pg.CreateSecret(f.ctx, "", storage.SecretSpec{Name: "ucc-api-key", SecretType: "hmac-key", OwnerKind: "component", OwnerName: &platform,
-		Fields: map[string]string{"key": "sealed-key-material"}, OwnerRead: all}, all, true); err != nil {
+		Fields: map[string]string{"key": "sealed-key-material"}, OwnerRead: all}, all, scope.Set{All: true}); err != nil {
 		t.Fatal(err)
 	}
 	reboot := map[string]any{"command_type": "reboot"}

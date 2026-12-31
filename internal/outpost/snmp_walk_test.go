@@ -86,7 +86,7 @@ func TestAnSNMPWalkLandsOneInstancePerRowAndFollowsTheTable(t *testing.T) {
 		t.Fatalf("create a driver walking its fan table: %v", err)
 	}
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{Name: "rack-community", SecretType: "snmp-community", OwnerKind: "platform",
-		Fields: map[string]string{"community": "rack-ro"}}, all, true); err != nil {
+		Fields: map[string]string{"community": "rack-ro"}}, all, scope.Set{All: true}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "edge-w"}, all, all); err != nil {
@@ -103,7 +103,7 @@ func TestAnSNMPWalkLandsOneInstancePerRowAndFollowsTheTable(t *testing.T) {
 	comp, drv, outpostName := "rack-w", "rack-fans-snmp", "edge-w"
 	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
 		Driver: &drv, Component: &comp, Outpost: &outpostName, Choice: storage.AnyOutpost,
-		Inputs: map[string]string{"host": host, "port": port, "community": "rack-community"}, SecretRead: all, SecretBind: all, CanAdmin: true,
+		Inputs: map[string]string{"host": host, "port": port, "community": "rack-community"}, SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true},
 	}, all); err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestAnSNMPWalkLandsOneInstancePerRowAndFollowsTheTable(t *testing.T) {
 	cappedComp, cappedDrv := "rack-c", "rack-fans-capped"
 	cappedEP, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
 		Driver: &cappedDrv, Component: &cappedComp, Outpost: &outpostName, Choice: storage.AnyOutpost,
-		Inputs: map[string]string{"host": host, "port": port, "community": "rack-community"}, SecretRead: all, SecretBind: all, CanAdmin: true,
+		Inputs: map[string]string{"host": host, "port": port, "community": "rack-community"}, SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true},
 	}, all)
 	if err != nil {
 		t.Fatal(err)

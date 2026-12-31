@@ -90,7 +90,7 @@ func (f *pickFixture) secret(kind, owner string, edit ...func(*storage.SecretSpe
 	for _, e := range edit {
 		e(&spec)
 	}
-	got, err := f.gw.CreateSecret(f.ctx, "", spec, all, true)
+	got, err := f.gw.CreateSecret(f.ctx, "", spec, all, scope.Set{All: true})
 	if err != nil {
 		f.t.Fatalf("create the %s secret of %q: %v", kind, owner, err)
 	}
@@ -99,7 +99,7 @@ func (f *pickFixture) secret(kind, owner string, edit ...func(*storage.SecretSpe
 
 func adminOnly(s *storage.SecretSpec) { yes := true; s.AdminSensitive = &yes }
 
-var everySecret = storage.SecretUse{Read: all, Bind: all, CanAdmin: true}
+var everySecret = storage.SecretUse{Read: all, Bind: all, Admin: scope.Set{All: true}}
 
 // within is a caller who may see and bind the secrets of these places alone.
 func (f *pickFixture) within(names ...string) storage.SecretUse {
@@ -115,7 +115,7 @@ func (f *pickFixture) attach(ref string, use storage.SecretUse) (*storage.Endpoi
 	drv, comp, outpost := "snmp-scalar", f.ids["panel"], "edge-p"
 	return f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Inputs:     map[string]string{"host": "10.20.4.40", "community": ref},
-		SecretRead: use.Read, SecretBind: use.Bind, CanAdmin: use.CanAdmin}, all)
+		SecretRead: use.Read, SecretBind: use.Bind, SecretAdmin: use.Admin}, all)
 }
 
 func (f *pickFixture) mustAttach(ref string, use storage.SecretUse) *storage.Endpoint {
@@ -129,7 +129,7 @@ func (f *pickFixture) mustAttach(ref string, use storage.SecretUse) *storage.End
 
 func (f *pickFixture) update(ep *storage.Endpoint, inputs map[string]string, use storage.SecretUse) (*storage.Endpoint, error) {
 	return f.gw.UpdateEndpoint(f.ctx, "", ep.ID, storage.EndpointPatch{Inputs: inputs,
-		SecretRead: use.Read, SecretBind: use.Bind, CanAdmin: use.CanAdmin}, all, all)
+		SecretRead: use.Read, SecretBind: use.Bind, SecretAdmin: use.Admin}, all, all)
 }
 
 // sent is the community an outpost is sent for the endpoint, "" for none.
@@ -201,7 +201,7 @@ func TestAnEndpointKeepsThePickedSecret(t *testing.T) {
 		t.Errorf("a run masks %v, want the secret the outpost was sent", run.Sealed)
 	}
 	// Deleting it leaves the endpoint with none: another of the name is not taken.
-	if err := f.gw.DeleteSecret(f.ctx, "", picked, all, all, true, true); err != nil {
+	if err := f.gw.DeleteSecret(f.ctx, "", picked, all, all, scope.Set{All: true}, true); err != nil {
 		t.Fatal(err)
 	}
 	f.wantSent("after the picked secret is deleted", ep, "")
@@ -406,7 +406,7 @@ func TestAChangeOfCollectorChecksTheHeldSecret(t *testing.T) {
 	f.secret("location", "r1")
 	drv, comp := "snmp-scalar", f.ids["panel"]
 	ep, err := f.gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp,
-		Inputs: map[string]string{"host": "10.20.4.40", "community": "comm"}, SecretRead: all, SecretBind: all, CanAdmin: true}, all)
+		Inputs: map[string]string{"host": "10.20.4.40", "community": "comm"}, SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true}}, all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -479,12 +479,12 @@ func TestAPlanChecksTheSecretThatApplies(t *testing.T) {
 			Components: []storage.PlannedComponent{{Slot: "screen", Component: storage.ComponentSpec{ProductName: &disp.Name},
 				Endpoints: []storage.EndpointSpec{{Driver: &drv, Inputs: map[string]string{"host": "10.20.4.50", "community": "comm"}}}}}}}
 	}
-	sc := storage.NewPlanScopes(func(resource, action string) scope.Set {
+	sc := storage.NewPlanScopes(func(resource, action string, _ ...string) scope.Set {
 		if resource == "secret" && action == "bind" {
 			return scope.Set{IDs: []string{f.ids["r1"]}}
 		}
 		return all
-	}, true)
+	})
 	for location, want := range map[string]error{"r1": nil, "r2": storage.ErrSecretForbidden} {
 		systems := room("plan-"+location, location)
 		check := f.gw.CheckPlanReach(f.ctx, systems, sc)

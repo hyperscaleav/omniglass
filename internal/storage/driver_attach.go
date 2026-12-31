@@ -232,7 +232,7 @@ func (p *PG) resolveAttach(ctx context.Context, q querier, es EndpointSpec, plac
 		return nil, err
 	}
 
-	effective, err := p.resolveInputs(ctx, q, d, sp, es.Inputs, place, SecretUse{Read: es.SecretRead, Bind: es.SecretBind, CanAdmin: es.CanAdmin})
+	effective, err := p.resolveInputs(ctx, q, d, sp, es.Inputs, place, SecretUse{Read: es.SecretRead, Bind: es.SecretBind, Admin: es.SecretAdmin})
 	if err != nil {
 		return nil, err
 	}

@@ -172,7 +172,7 @@ func (p *PG) PlanDriverPreview(ctx context.Context, actorID string, in PreviewIn
 		}
 		// ref is the id of the secret the input check above accepted, so the
 		// row unsealed is that one.
-		row, shape, err := p.secretRowForAction(ctx, tx, ref, in.Secrets.Read, in.Secrets.Bind, in.Secrets.CanAdmin, true)
+		row, shape, err := p.secretRowForAction(ctx, tx, ref, in.Secrets.Read, in.Secrets.Bind, in.Secrets.Admin, true)
 		if err != nil {
 			return nil, fmt.Errorf("%w: input %q references a secret you may not bind, and a preview hands it to the target you name: %v", ErrAttachInvalid, input.Name, err)
 		}

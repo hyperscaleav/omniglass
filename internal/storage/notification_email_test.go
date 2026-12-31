@@ -243,11 +243,11 @@ func TestTheRelaysSecretIsJudgedOnTheResultingSettings(t *testing.T) {
 	}
 	all := scope.Set{All: true}
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{Name: "relay-login", SecretType: "basic-auth", OwnerKind: "platform",
-		Fields: map[string]string{"username": "u", "password": "p"}}, all, true); err != nil {
+		Fields: map[string]string{"username": "u", "password": "p"}}, all, scope.Set{All: true}); err != nil {
 		t.Fatal(err)
 	}
 	noReveal := storage.SecretUse{Read: all}
-	reveal := storage.SecretUse{Read: all, Bind: all, CanAdmin: true}
+	reveal := storage.SecretUse{Read: all, Bind: all, Admin: scope.Set{All: true}}
 	if _, err := gw.MergePatchNotificationSettings(ctx, "", map[string]any{"mail_relay": "evil.example.com:587"}, noReveal); !errors.Is(err, storage.ErrSecretForbidden) {
 		t.Fatalf("moving the relay with the file's secret bound = %v, want forbidden", err)
 	}

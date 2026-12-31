@@ -61,7 +61,11 @@ func (c Credentials) Refused(err error) error {
 	return fmt.Errorf("%w: the server refused this outpost's certificate: %s", err, replacedAdvice)
 }
 
-const replacedAdvice = "if the outpost was enrolled again, start it with the new token"
+// A server that cannot reach its database refuses every sign-in too, so the
+// advice says that before it asks for a new token.
+const replacedAdvice = "the server may only be unable to check it right now. " +
+	"If the outpost was enrolled again, start it with the new token. " +
+	"Enroll it again only if this goes on while the server is healthy"
 
 // ErrClaimRejected is a claim the server answered and refused (a wrong name
 // or token), as opposed to one that could not reach it.
@@ -98,7 +102,7 @@ func SignIn(ctx context.Context, cfg SignInConfig) (Credentials, error) {
 	if err != nil {
 		return Credentials{}, err
 	}
-	id, err := identity.Open(cfg.IdentityDir, at.Username, secret)
+	id, err := identity.Open(cfg.IdentityDir, cfg.Name, secret)
 	if err != nil {
 		return Credentials{}, err
 	}
@@ -123,7 +127,8 @@ func SignIn(ctx context.Context, cfg SignInConfig) (Credentials, error) {
 // and returns them with the token's secret. The call may run over
 // plain HTTP, so it sends the hash of the token's secret, never the secret, and
 // takes the CA only when it matches the fingerprint in the token (#1250). A
-// non-200 (e.g. a bad token) is an error.
+// non-200 (e.g. a bad token) is an error, and so is a reply for another name:
+// the outpost keeps to the name it was started with.
 func claim(ctx context.Context, serverURL, name, token string) (Credentials, string, error) {
 	enrollment, err := busca.ParseEnrollment(token)
 	if err != nil {
@@ -168,5 +173,8 @@ func claim(ctx context.Context, serverURL, name, token string) (Credentials, str
 	if err != nil {
 		return Credentials{}, "", fmt.Errorf("%w: %w", ErrClaimRejected, err)
 	}
-	return Credentials{NatsURL: reply.NatsURL, Username: reply.Username, CACert: ca}, enrollment.Secret, nil
+	if reply.Username != name {
+		return Credentials{}, "", fmt.Errorf("%w: the server answered for another outpost", ErrClaimRejected)
+	}
+	return Credentials{NatsURL: reply.NatsURL, Username: name, CACert: ca}, enrollment.Secret, nil
 }

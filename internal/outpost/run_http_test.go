@@ -143,7 +143,7 @@ func (s *httpStack) httpPort(name string) int {
 
 func (s *httpStack) secret(name, typ string, fields map[string]string) *storage.Secret {
 	s.t.Helper()
-	sec, err := s.gw.CreateSecret(s.ctx, "", storage.SecretSpec{Name: name, SecretType: typ, OwnerKind: "platform", Fields: fields}, s.all, true)
+	sec, err := s.gw.CreateSecret(s.ctx, "", storage.SecretSpec{Name: name, SecretType: typ, OwnerKind: "platform", Fields: fields}, s.all, scope.Set{All: true})
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func (s *httpStack) secret(name, typ string, fields map[string]string) *storage.
 func (s *httpStack) attachHTTP(comp, drv, outpostName string, inputs map[string]string) *storage.Endpoint {
 	s.t.Helper()
 	ep, err := s.gw.CreateEndpoint(s.ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpostName, Choice: storage.AnyOutpost, Inputs: inputs,
-		SecretRead: s.all, SecretBind: s.all, CanAdmin: true}, s.all)
+		SecretRead: s.all, SecretBind: s.all, SecretAdmin: scope.Set{All: true}}, s.all)
 	if err != nil {
 		s.t.Fatalf("attach %s: %v", drv, err)
 	}
@@ -346,7 +346,7 @@ func TestOutpostHTTPSKestrelPollsActuatesAndPinsItsKey(t *testing.T) {
 	// certificate, so it is refused as certificate, never a timeout; skip,
 	// the operator's explicit choice, connects.
 	for _, m := range []struct{ mode, want string }{{"verify", "responsive certificate "}, {"skip", "none"}} {
-		if _, err := s.gw.UpdateEndpoint(s.ctx, "", ep.ID, storage.EndpointPatch{Inputs: map[string]string{"tls-mode": m.mode}, SecretRead: s.all, SecretBind: s.all, CanAdmin: true}, s.all, s.all); err != nil {
+		if _, err := s.gw.UpdateEndpoint(s.ctx, "", ep.ID, storage.EndpointPatch{Inputs: map[string]string{"tls-mode": m.mode}, SecretRead: s.all, SecretBind: s.all, SecretAdmin: scope.Set{All: true}}, s.all, s.all); err != nil {
 			t.Fatalf("edit tls-mode to %s: %v", m.mode, err)
 		}
 		s.waitFor("bar-1", ep.Name, "endpoint-rejection", func(v string) bool { return strings.HasPrefix(v, m.want) }, m.mode+": "+m.want)
@@ -434,7 +434,7 @@ func TestOutpostHTTPAuthVariantsAndTheRefusedCredential(t *testing.T) {
 
 	// The key rotated in the store: the fingerprint moves, the gate lifts,
 	// and the polls land within a tick.
-	if _, err := s.gw.UpdateSecret(s.ctx, "", census.ID, storage.SecretPatch{Fields: map[string]string{"key": "census-lab-key"}}, s.all, s.all, true, true); err != nil {
+	if _, err := s.gw.UpdateSecret(s.ctx, "", census.ID, storage.SecretPatch{Fields: map[string]string{"key": "census-lab-key"}}, s.all, s.all, scope.Set{All: true}, true); err != nil {
 		t.Fatal(err)
 	}
 	s.waitFor("sensor-1", sep.Name, "endpoint-authenticated", is("yes"), "yes after the rotation")

@@ -227,7 +227,7 @@ func TestCreateSystemWithSlotsAPI(t *testing.T) {
 	// under the caller's secret:bind scope, as an endpoint create does. The
 	// owner, who holds secret:bind, attaches with it.
 	if _, err := f.gw.CreateSecret(f.ctx, "", storage.SecretSpec{Name: "std-comm", SecretType: "snmp-community", OwnerKind: "platform",
-		Fields: map[string]string{"community": "public"}}, scope.Set{All: true}, true); err != nil {
+		Fields: map[string]string{"community": "public"}}, scope.Set{All: true}, scope.Set{All: true}); err != nil {
 		t.Fatalf("create secret: %v", err)
 	}
 	withSecret := map[string]any{"standard_id": "mr55", "location": "hq", "system_type_id": "meeting", "outpost": "edge-1",

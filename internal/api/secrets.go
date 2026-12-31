@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -46,7 +47,7 @@ type secretBody struct {
 	OwnerKind      string            `json:"owner_kind"`
 	OwnerID        *string           `json:"owner_id,omitempty" doc:"The owning entity's id, the canonical handle; absent for a global owner"`
 	OwnerName      string            `json:"owner_name,omitempty"`
-	AdminSensitive bool              `json:"admin_sensitive" doc:"When true, only the admin tier may see or reveal this secret, regardless of placement"`
+	AdminSensitive bool              `json:"admin_sensitive" doc:"When true, only a caller with the admin tier where this secret is owned may see or reveal it; a platform one needs it over everything"`
 	Fields         []secretFieldBody `json:"fields" doc:"The masked fields; empty for an env secret, whose value never leaves the server"`
 	Source         string            `json:"source" enum:"stored,env" doc:"Where the secret comes from: stored (sealed in the database) or env (declared by the server's OMNIGLASS_SECRET__ environment, read at boot and never written); an env secret is changed by its variable, not the API"`
 	SourceVar      string            `json:"source_var,omitempty" doc:"The environment variable that declares an env secret; absent for a stored one"`
@@ -102,7 +103,7 @@ type createSecretInput struct {
 		SecretType     string            `json:"secret_type" minLength:"1" doc:"A secret_type id"`
 		OwnerKind      string            `json:"owner_kind" enum:"platform,location,component" doc:"Which tier owns this secret (the system band is retired, ADR-0052)"`
 		Owner          *string           `json:"owner,omitempty" doc:"The owning entity's name; omit for a platform secret"`
-		AdminSensitive *bool             `json:"admin_sensitive,omitempty" doc:"Admin-only visibility; omit to use the type default. Setting true requires the admin tier"`
+		AdminSensitive *bool             `json:"admin_sensitive,omitempty" doc:"Admin-only visibility; omit to use the type default. Setting true requires the admin tier over the owner"`
 		Fields         map[string]string `json:"fields" doc:"The operator field map, validated against the type shape"`
 	}
 }
@@ -134,26 +135,26 @@ type revealSecretOutput struct {
 // all-scope admin directory, and scoped create/delete. Read (masked) rides the
 // viewer floor; create and delete are gated by the sensitive secret:create /
 // secret:delete.
-// canSecretAdmin reports whether the caller holds the secret action at the admin
-// tier (secret:<action>:admin), which admin and owner reach via secret:> / >. It
-// gates admin-sensitive secrets: only such a caller may see, reveal, update,
-// delete, or create one.
-func (a *authenticator) canSecretAdmin(ctx context.Context, action string) bool {
-	perms, ok := permsFrom(ctx)
-	return ok && perms.Allows("secret", action, "admin")
+// secretAdmin is where the caller holds the secret action at the admin tier
+// (secret:<action>:admin), which admin and owner reach via secret:> / >: the
+// scope of the grants whose role carries it, as scopeFor resolves the action
+// itself (ADR-4501). It gates admin-sensitive secrets: one may be seen, revealed,
+// updated, deleted, created or bound only where it covers the secret's owner.
+func (a *authenticator) secretAdmin(ctx context.Context, action string) scope.Set {
+	return a.scopeFor(ctx, "secret", action, "admin")
 }
 
 // secretBind is the caller's right over a secret it binds to a target (an
 // endpoint's attach or edit, a preview, a plan, a simulated system or fleet, a
 // notification target, the mail relay): the secret read scope a reference
-// resolves under, the secret:bind scope it may be bound under, and the bind
-// admin tier for an admin-sensitive one. Every such write makes the server or a
-// outpost send the plaintext wherever the target points, without the caller ever
+// resolves under, the secret:bind scope it may be bound under, and where the
+// bind is held at the admin tier, for an admin-sensitive one. Every such write
+// makes the server or an outpost send the plaintext wherever the target points, without the caller ever
 // seeing it, so it is its own action, distinct from reveal (#2047). An agent
 // acting for its person holds the person's bind: binding is never plaintext
 // out, so the agent ceiling (#1179) leaves it.
 func (a *authenticator) secretBind(ctx context.Context) storage.SecretUse {
-	return storage.SecretUse{Read: a.scopeFor(ctx, "secret", "read"), Bind: a.scopeFor(ctx, "secret", "bind"), CanAdmin: a.canSecretAdmin(ctx, "bind")}
+	return storage.SecretUse{Read: a.scopeFor(ctx, "secret", "read"), Bind: a.scopeFor(ctx, "secret", "bind"), Admin: a.secretAdmin(ctx, "bind")}
 }
 
 // resolvedSecretBody is one entry in a component's effective-secrets cascade. Its
@@ -191,13 +192,13 @@ func registerSecretRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/effective-secrets",
 		Summary:     "Effective secrets for a component",
-		Description: "Resolves the secrets that cascade onto a component (platform -> location -> component), with the winner and the shadowed candidates it overrode. There is NO system band: a secret is device-facing, and the room a component happens to serve is the wrong owner for a credential the device itself answers with. Fields are masked, as in the directory; plaintext is only ever the audited reveal. Gated by secret:read, which the viewer floor does not carry, and admin-sensitive secrets appear only to the admin tier.",
+		Description: "Resolves the secrets that cascade onto a component (platform -> location -> component), with the winner and the shadowed candidates it overrode. There is NO system band: a secret is device-facing, and the room a component happens to serve is the wrong owner for a credential the device itself answers with. Fields are masked, as in the directory; plaintext is only ever the audited reveal. Gated by secret:read, which the viewer floor does not carry, and admin-sensitive secrets appear only where the caller holds the admin tier over their owner.",
 	}, "secret", "read"), func(ctx context.Context, in *effectiveSecretsInput) (*effectiveSecretsOutput, error) {
 		comp, err := gw.GetComponent(ctx, in.Name, a.scopeFor(ctx, "component", "read"))
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}
-		resolved, err := gw.ResolveSecrets(ctx, comp.ID, a.scopeFor(ctx, "secret", "read"), a.canSecretAdmin(ctx, "read"))
+		resolved, err := gw.ResolveSecrets(ctx, comp.ID, a.scopeFor(ctx, "secret", "read"), a.secretAdmin(ctx, "read"))
 		if err != nil {
 			return nil, mapSecretErr(err)
 		}
@@ -258,9 +259,9 @@ func registerSecretRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/secrets",
 		Summary:     "List secrets",
-		Description: "Lists the secrets the caller may see, with masked fields, filtered to the read scope; admin-sensitive secrets appear only to the admin tier. Gated by secret:read, which the viewer floor does not carry (secret is a sensitive resource).",
+		Description: "Lists the secrets the caller may see, with masked fields, filtered to the read scope; admin-sensitive secrets appear only where the caller holds the admin tier over their owner. Gated by secret:read, which the viewer floor does not carry (secret is a sensitive resource).",
 	}, "secret", "read"), func(ctx context.Context, _ *struct{}) (*listSecretsOutput, error) {
-		secrets, err := gw.ListSecrets(ctx, a.scopeFor(ctx, "secret", "read"), a.canSecretAdmin(ctx, "read"))
+		secrets, err := gw.ListSecrets(ctx, a.scopeFor(ctx, "secret", "read"), a.secretAdmin(ctx, "read"))
 		if err != nil {
 			return nil, mapSecretErr(err)
 		}
@@ -296,7 +297,7 @@ func registerSecretRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 			AdminSensitive: in.Body.AdminSensitive,
 			Fields:         in.Body.Fields,
 			OwnerRead:      a.ownerReadFor(ctx, in.Body.OwnerKind),
-		}, a.scopeFor(ctx, "secret", "create"), a.canSecretAdmin(ctx, "create"))
+		}, a.scopeFor(ctx, "secret", "create"), a.secretAdmin(ctx, "create"))
 		if err != nil {
 			if e := platformRowForbidden(err, "secret", "create"); e != nil {
 				return nil, e
@@ -318,7 +319,7 @@ func registerSecretRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		// the call and the Gateway applies it beside the scope split.
 		s, err := gw.UpdateSecret(ctx, actorID(ctx), in.Secret, storage.SecretPatch{Fields: in.Body.Fields, Label: in.Body.Label},
 			a.scopeFor(ctx, "secret", "read"), a.scopeFor(ctx, "secret", "update"),
-			a.canSecretAdmin(ctx, "update"), a.canPlatform(ctx, "update"))
+			a.secretAdmin(ctx, "update"), a.canPlatform(ctx, "update"))
 		if err != nil {
 			if e := platformRowForbidden(err, "secret", "update"); e != nil {
 				return nil, e
@@ -338,7 +339,7 @@ func registerSecretRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 	}), "secret", "delete"), "delete"), func(ctx context.Context, in *secretIDInput) (*struct{}, error) {
 		if err := gw.DeleteSecret(ctx, actorID(ctx), in.Secret,
 			a.scopeFor(ctx, "secret", "read"), a.scopeFor(ctx, "secret", "delete"),
-			a.canSecretAdmin(ctx, "delete"), a.canPlatform(ctx, "delete")); err != nil {
+			a.secretAdmin(ctx, "delete"), a.canPlatform(ctx, "delete")); err != nil {
 			if e := platformRowForbidden(err, "secret", "delete"); e != nil {
 				return nil, e
 			}
@@ -353,10 +354,10 @@ func registerSecretRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodPost,
 		Path:        "/secrets/{secret}:reveal",
 		Summary:     "Reveal a secret's plaintext",
-		Description: "Decrypts and returns a secret's field values, auditing the decrypt. Gated by secret:reveal at the caller's scope; an admin-sensitive secret additionally needs the admin tier (secret:reveal:admin), so a scoped operator reveals device secrets but never a platform credential.",
+		Description: "Decrypts and returns a secret's field values, auditing the decrypt. Gated by secret:reveal at the caller's scope; an admin-sensitive secret additionally needs the admin tier (secret:reveal:admin) over its owner, so a scoped operator reveals device secrets but never a platform credential.",
 	}, "secret", "reveal"), func(ctx context.Context, in *secretIDInput) (*revealSecretOutput, error) {
 		fields, err := gw.RevealSecret(ctx, actorID(ctx), in.Secret,
-			a.scopeFor(ctx, "secret", "read"), a.scopeFor(ctx, "secret", "reveal"), a.canSecretAdmin(ctx, "reveal"))
+			a.scopeFor(ctx, "secret", "read"), a.scopeFor(ctx, "secret", "reveal"), a.secretAdmin(ctx, "reveal"))
 		if err != nil {
 			return nil, mapSecretErr(err)
 		}
@@ -374,7 +375,7 @@ func registerSecretRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Description: "Decrypts and returns a secret's field values for a clipboard copy, audited under the copy verb (distinct from an on-screen reveal). Same exposure and the same secret:reveal gate as reveal.",
 	}, "secret", "reveal"), func(ctx context.Context, in *secretIDInput) (*revealSecretOutput, error) {
 		fields, err := gw.CopySecret(ctx, actorID(ctx), in.Secret,
-			a.scopeFor(ctx, "secret", "read"), a.scopeFor(ctx, "secret", "reveal"), a.canSecretAdmin(ctx, "reveal"))
+			a.scopeFor(ctx, "secret", "read"), a.scopeFor(ctx, "secret", "reveal"), a.secretAdmin(ctx, "reveal"))
 		if err != nil {
 			return nil, mapSecretErr(err)
 		}
