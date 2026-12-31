@@ -321,6 +321,63 @@ func TestQueryCostOfAnOutageTakingInAlarmsThatWereRoots(t *testing.T) {
 	})
 }
 
+// failedCheckFleet is items alarms open under a core switch's, grouped with
+// nothing, and a mark for each component name like marked, as a check for a
+// cause that failed leaves it (#4413).
+func failedCheckFleet(t testing.TB, db *querycost.DB, items int, marked string) *storage.PG {
+	t.Helper()
+	gw := db.Gateway(t)
+	if err := seed.Run(context.Background(), gw); err != nil {
+		t.Fatal(err)
+	}
+	db.Exec(t, `insert into component (name, product_id) select 'core', (select id from product limit 1)`)
+	db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+	db.Exec(t, networkLinksSQL(`from component c join component u on u.name = 'core' where c.name like 'leaf-%'`))
+	db.Exec(t, unreachableSQL, `leaf-%`)
+	db.Exec(t, unreachableSQL, `core`)
+	db.Exec(t, `insert into alarm_root_recheck_due (component_id, failed_alarm_id, next_try_at)
+		select a.component_id, a.id, now() - interval '1 second' from alarm a join component c on c.id = a.component_id where c.name like $1`, marked)
+	return gw
+}
+
+func groupedUnderCore(t testing.TB, db *querycost.DB, want int) {
+	t.Helper()
+	var moved int
+	if err := db.Conn.QueryRow(context.Background(), `select count(*) from alarm a join alarm r on r.id = a.root_alarm_id
+		join component c on c.id = r.component_id where c.name = 'core'`).Scan(&moved); err != nil {
+		t.Fatal(err)
+	}
+	if moved != want {
+		t.Errorf("%d alarms are grouped under the core switch's, want %d", moved, want)
+	}
+}
+
+// A core switch's check for what it explains failed: the sweep runs it again.
+func TestQueryCostOfRunningAFailedCheckAgain(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "run a switch's failed check again",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw := failedCheckFleet(t, db, items, "core")
+			return func() error { return gw.ExportRetryCauseChecks(context.Background(), time.Now()) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) { groupedUnderCore(t, db, items) },
+	})
+}
+
+// Every alarm behind the switch failed its check: one sweep takes a batch.
+func TestQueryCostOfRunningManyFailedChecksAgain(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "run many failed checks again",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw := failedCheckFleet(t, db, items, "leaf-%")
+			return func() error { return gw.ExportRetryCauseChecks(context.Background(), time.Now()) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) { groupedUnderCore(t, db, min(items, 1000)) },
+	})
+}
+
 // One component behind a switch stops answering. What finding its cause reads
 // does not grow with the connections of everything else on the switch.
 func TestQueryCostOfOneAlarmAmongManyConnections(t *testing.T) {

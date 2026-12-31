@@ -549,7 +549,8 @@ const setCauseSQL = `cause_alarm_id = nullif(t.cause, '')::uuid, correlation_rul
 // every alarm that got one (markMovedRoots, #4132).
 //
 // When the inputs cannot be read, in time or at all, no alarm is linked: each
-// stands alone and people are told.
+// stands alone and people are told. The raised alarms are marked so the sweep
+// runs the check again (markFailedCheck, #4413).
 func (p *PG) rootRoundTx(ctx context.Context, tx pgx.Tx, raised []string, adopt bool) (map[string]string, error) {
 	if len(raised) == 0 {
 		return nil, nil
@@ -557,17 +558,25 @@ func (p *PG) rootRoundTx(ctx context.Context, tx pgx.Tx, raised []string, adopt 
 	round, set, err := p.readRound(ctx, tx, raised, adopt, correlationWait)
 	if errors.Is(err, errNotCorrelated) {
 		slog.Warn("alarms were not checked for a cause, so each stands alone", "facility", "rules", "alarms", len(raised), "error", err.Error())
-		return nil, nil
+		return nil, markFailedCheck(ctx, tx, raised)
 	}
 	if err != nil {
 		return nil, err
 	}
+	rooted, _, err := p.rootBy(ctx, tx, round, set, adopt, adopt)
+	return rooted, err
+}
+
+// rootBy is rootRoundTx for a round already read. fresh says the raised alarms
+// opened in this transaction. It also returns the alarms it was to adopt and
+// could not lock.
+func (p *PG) rootBy(ctx context.Context, tx pgx.Tx, round correlate.Round, set *ruleSet, adopt, fresh bool) (map[string]string, map[string]bool, error) {
 	held, err := lockAdopted(ctx, tx, &round)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := markFacing(ctx, tx, round, held); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	d := correlate.Decide(round)
 	rooted := map[string]string{}
@@ -578,15 +587,15 @@ func (p *PG) rootRoundTx(ctx context.Context, tx pgx.Tx, raised []string, adopt 
 			where a.id = t.id and a.root_alarm_id is null and a.cleared_at is null
 			returning a.id::text, a.root_alarm_id::text`, rowsOf(d.Raised).args()...)
 		if err != nil {
-			return nil, fmt.Errorf("storage: root %d raised alarms: %w", len(d.Raised), err)
+			return nil, nil, fmt.Errorf("storage: root %d raised alarms: %w", len(d.Raised), err)
 		}
 		var id, root string
 		if _, err := pgx.ForEachRow(rows, []any{&id, &root}, func() error { rooted[id] = root; return nil }); err != nil {
-			return nil, fmt.Errorf("storage: root %d raised alarms: %w", len(d.Raised), err)
+			return nil, nil, fmt.Errorf("storage: root %d raised alarms: %w", len(d.Raised), err)
 		}
-		// With adopt the raised alarms are new, so nothing names one yet. The
-		// delivery tick asks without it, for an alarm that has been open.
-		if !adopt {
+		// A raise's alarms are new, so nothing names one yet. The delivery tick
+		// and a check run again ask about alarms that have been open.
+		if !fresh {
 			changed = slices.Sorted(maps.Keys(rooted))
 		}
 	}
@@ -595,7 +604,7 @@ func (p *PG) rootRoundTx(ctx context.Context, tx pgx.Tx, raised []string, adopt 
 				root_gone = case when t.root <> '' then false else a.root_gone end, `+setCauseSQL+`, updated_at = now()
 			from `+rootingSQL+`
 			where a.id = t.id and a.cleared_at is null`, rowsOf(d.Adopted).args()...); err != nil {
-			return nil, fmt.Errorf("storage: adopt %d alarms: %w", len(d.Adopted), err)
+			return nil, nil, fmt.Errorf("storage: adopt %d alarms: %w", len(d.Adopted), err)
 		}
 		moved := map[string]bool{}
 		for _, a := range round.Alarms {
@@ -605,16 +614,16 @@ func (p *PG) rootRoundTx(ctx context.Context, tx pgx.Tx, raised []string, adopt 
 			}
 		}
 		if err := markHealthDue(ctx, tx, moved); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	if err := markBelowMoved(ctx, tx, changed); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := markMovedRoots(ctx, tx, set, changed, !adopt); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return rooted, nil
+	return rooted, held, nil
 }
 
 // movedRootsSQL is markMovedRoots's statement for these rules.
@@ -960,17 +969,24 @@ func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time) erro
 // finished transaction, and a newer one may still be running.) Postgres
 // counts the open transactions of the whole server, so a long one anywhere
 // only makes the second check later. A mark another server holds is skipped:
-// that server is checking it.
+// that server is checking it. A mark of a failed check is retryCauseChecks's
+// to take; the one empty row says to run them at $1: one is due, and none that
+// failed again is still pausing. That pause holds them all, so that alarms
+// opening while checks keep failing do not run the failed ones early.
 const takeRootRechecksSQL = `with due as (
 		select ctid as at, component_id, recheck_after is not null as last from alarm_root_recheck_due
-		where recheck_after is null or recheck_after <= pg_snapshot_xmin(pg_current_snapshot())
+		where failed_alarm_id is null and (recheck_after is null or recheck_after <= pg_snapshot_xmin(pg_current_snapshot()))
 		for update skip locked
 	), gone as (
 		delete from alarm_root_recheck_due m using due where m.ctid = due.at and due.last
 	), kept as (
 		update alarm_root_recheck_due m set recheck_after = pg_current_xact_id() from due where m.ctid = due.at and not due.last
 	)
-	select distinct component_id::text from due`
+	select distinct component_id::text from due
+	union all
+	select '' where exists (select 1 from alarm_root_recheck_due where failed_alarm_id is not null and next_try_at <= $1)
+		and not exists (select 1 from alarm_root_recheck_due m join alarm a on a.id = m.failed_alarm_id
+			where m.tries > 0 and m.next_try_at > $1 and a.cleared_at is null)`
 
 // recheckRoots checks again the open caused alarms below every marked
 // component (alarm_root_recheck_due): one whose relationship was removed or
@@ -993,24 +1009,28 @@ const takeRootRechecksSQL = `with due as (
 // marked for the sweep's health recompute, and one whose alarm another
 // transaction holds, or changed since, is marked for another check. The
 // marks go in the same transaction as the work, so a failure leaves them for
-// the next sweep.
-func (p *PG) recheckRoots(ctx context.Context) error {
+// the next sweep. It reports whether a failed check is due at now, to be run
+// again (retryCauseChecks), even when it fails itself.
+func (p *PG) recheckRoots(ctx context.Context, now time.Time) (retry bool, err error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("storage: begin root recheck: %w", err)
+		return false, fmt.Errorf("storage: begin root recheck: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	marked, err := collectStrings(ctx, tx, takeRootRechecksSQL)
+	marked, err := collectStrings(ctx, tx, takeRootRechecksSQL, now)
 	if err != nil {
-		return fmt.Errorf("storage: take root rechecks: %w", err)
+		return false, fmt.Errorf("storage: take root rechecks: %w", err)
+	}
+	if i := slices.Index(marked, ""); i >= 0 {
+		retry, marked = true, slices.Delete(marked, i, i+1)
 	}
 	if len(marked) == 0 {
-		return nil
+		return retry, nil
 	}
 	if err := p.recheckBelow(ctx, tx, marked); err != nil {
-		return err
+		return retry, err
 	}
-	return tx.Commit(ctx)
+	return retry, tx.Commit(ctx)
 }
 
 // recheckBelow is recheckRoots for the marked components it took, in tx.

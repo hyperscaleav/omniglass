@@ -1313,7 +1313,8 @@ func (p *PG) sweepEventRulesWith(ctx context.Context, now time.Time, streaks fun
 	// got one of its own, #3741), before the
 	// promotions, which tell the ones nothing causes now. A
 	// failure keeps its marks for the next sweep and holds up nothing else.
-	if err := p.recheckRoots(ctx); err != nil {
+	retry, err := p.recheckRoots(ctx, now)
+	if err != nil {
 		slog.Warn("the alarms whose cause may have gone could not be checked; the next sweep tries again", "facility", "rules", "error", err.Error())
 	}
 	// The services whose manages relationship ended, dropped from the
@@ -1333,10 +1334,19 @@ func (p *PG) sweepEventRulesWith(ctx context.Context, now time.Time, streaks fun
 	// The same tick evaluates the systems whose standard rules a write moved
 	// (#3207), and those whose streak's sustain has run, where the sweep
 	// evaluates them at all (nil: the pipeline's tick does).
-	if systems == nil {
-		return nil
+	if systems != nil {
+		if err := p.sweepStandardRulesWith(ctx, now, systems); err != nil {
+			return err
+		}
 	}
-	return p.sweepStandardRulesWith(ctx, now, systems)
+	// The checks for a cause that failed as alarms opened (#4413). Last, since
+	// one may take as long as retryWait, and nothing above waits on it.
+	if retry {
+		if err := p.retryCauseChecks(ctx, now); err != nil {
+			slog.Warn("alarms could not be checked for a cause again; a later sweep tries", "facility", "rules", "error", err.Error())
+		}
+	}
+	return nil
 }
 
 // sweepStreaksSerially acts on each due streak in a transaction of its own,
