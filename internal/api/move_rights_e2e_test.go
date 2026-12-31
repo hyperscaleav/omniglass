@@ -89,6 +89,12 @@ func (r *moveRights) user(name string, grants ...grant) string {
 // fleet, and left row as it was.
 func (r *moveRights) refused(tok, method, path string, body any, row string) {
 	r.c.t.Helper()
+	r.refusedSaying("rights you do not hold", tok, method, path, body, row)
+}
+
+// refusedSaying is refused for a refusal with other words.
+func (r *moveRights) refusedSaying(words, tok, method, path string, body any, row string) {
+	r.c.t.Helper()
 	before := r.placeOf(row)
 	code, out := r.c.send(tok, method, path, body)
 	if code != http.StatusForbidden {
@@ -101,7 +107,7 @@ func (r *moveRights) refused(tok, method, path string, body any, row string) {
 	if err := json.Unmarshal(out, &said); err != nil {
 		r.c.t.Fatal(err)
 	}
-	if !strings.Contains(said.Detail, "rights you do not hold") {
+	if !strings.Contains(said.Detail, words) {
 		r.c.t.Errorf("%s %s: the refusal says %q", method, path, said.Detail)
 	}
 	for name, id := range r.ids {
@@ -112,6 +118,13 @@ func (r *moveRights) refused(tok, method, path string, body any, row string) {
 	if after := r.placeOf(row); after != before {
 		r.c.t.Errorf("%s %s: a refused move changed %s: %s, was %s", method, path, row, after, before)
 	}
+}
+
+// seen reports whether tok can open path.
+func (r *moveRights) seen(tok, path string) bool {
+	r.c.t.Helper()
+	code, _ := r.c.send(tok, http.MethodGet, path, nil)
+	return code == http.StatusOK
 }
 
 // placeOf is where a system, component or location sits, and for a component
@@ -196,20 +209,39 @@ func TestChangingWhereAComponentsSystemPutsItNeedsTheRightsHeldThere(t *testing.
 	// Its first system, by filling a slot.
 	r.component("filler", "", "", "")
 	r.refused(joins("filler-user", "filler"), http.MethodPut, "/systems/room/slots/display/assignments/filler", nil, "/components/filler")
-	// Another system as its primary.
-	r.component("switched", "", "", "loose")
-	r.c.do(r.owner, http.MethodPut, "/systems/room/members/switched", nil, http.StatusNoContent)
-	r.refused(joins("switcher", "switched"), http.MethodPost, "/systems/room/members/switched:setPrimary", nil, "/components/switched")
-	// Its primary taken away, so the system it is left in becomes it.
-	r.component("left", "", "", "loose")
-	r.c.do(r.owner, http.MethodPut, "/systems/room/members/left", nil, http.StatusNoContent)
-	r.refused(joins("leaver", "left"), http.MethodDelete, "/systems/loose/members/left", nil, "/components/left")
-	// And the same when its primary system is deleted.
-	r.system("going", "", "")
-	r.component("orphan", "", "", "going")
-	r.c.do(r.owner, http.MethodPut, "/systems/room/members/orphan", nil, http.StatusNoContent)
-	deleter := r.user("deleter", r.at("admin", "system", "going"), r.at("operator", "location", "there"))
-	r.refused(deleter, http.MethodDelete, "/systems/going", nil, "/components/orphan")
+	// A component made inside it.
+	r.refused(joins("maker", "first"), http.MethodPost, "/components", map[string]any{"name": "made", "product": "generic-device", "parent": "first", "system": "room"}, "/components/first")
+	if r.seen(r.owner, "/components/made") {
+		t.Error("a refused create left its component")
+	}
+}
+
+// Every system a component is in counts already, so which of them is its primary
+// gives nobody anything (ADR-4464).
+func TestChangingAPrimaryGivesNoRight(t *testing.T) {
+	t.Parallel()
+	r := newMoveRights(t)
+	r.system("loose", "", "")
+	r.system("room", "there-b", "")
+	shared := func(name string) {
+		t.Helper()
+		r.component(name, "", "", "loose")
+		r.c.do(r.owner, http.MethodPut, "/systems/room/members/"+name, nil, http.StatusNoContent)
+	}
+	both := r.user("both", r.at("deploy", "system", "loose"), r.at("deploy", "system", "room"), r.at("operator", "location", "there"))
+	issue := func(name string) {
+		t.Helper()
+		r.c.do(both, http.MethodPost, "/components/"+name+"/commands:issue", map[string]any{"command_type": "reboot"}, http.StatusOK)
+	}
+	shared("switched")
+	issue("switched")
+	r.c.do(both, http.MethodPost, "/systems/room/members/switched:setPrimary", nil, http.StatusNoContent)
+	issue("switched")
+	// Taken out of its primary system, the one it is left in becomes it.
+	shared("left")
+	issue("left")
+	r.c.do(both, http.MethodDelete, "/systems/loose/members/left", nil, http.StatusNoContent)
+	issue("left")
 }
 
 // A move that adds no right is as it was: within one grant, between grants of
@@ -244,7 +276,57 @@ func TestAMoveThatAddsNoRightIsAllowed(t *testing.T) {
 	move(all, "/systems/room", "location", "there-b")
 	move(all, "/components/amp", "parent", "")
 	move(all, "/locations/floor", "parent", "there-b")
-	// A place in a system changes nothing for a component with a location.
-	placed := r.user("placed", r.at("deploy", "component", "amp"), r.at("deploy", "system", "suite"), r.at("admin", "location", "here"))
-	r.c.do(placed, http.MethodPut, "/systems/suite/members/amp", nil, http.StatusNoContent)
+}
+
+// The create form's preview answers as the create does, and a batch as one
+// create, naming the row.
+func TestADraftAndABatchAnswerAsTheCreateDoesOnJoiningASystem(t *testing.T) {
+	t.Parallel()
+	r := newMoveRights(t)
+	r.system("suite", "here-b", "")
+	r.component("rack", "there-b", "", "")
+	tok := r.user("maker", r.at("deploy", "location", "there"), r.at("admin", "system", "suite"))
+	even := r.user("even", r.at("deploy", "location", "there"), r.at("deploy", "system", "suite"))
+	for _, body := range []map[string]any{
+		{"name": "joins", "product": "generic-device", "location": "there-b", "system": "suite"},
+		{"name": "joins", "product": "generic-device", "parent": "rack", "system": "suite"},
+	} {
+		draft, said := r.c.send(tok, http.MethodPost, "/components:renderLabel", body)
+		create, why := r.c.send(tok, http.MethodPost, "/components", body)
+		if create != http.StatusForbidden || draft != create || problemDetail(t, said) != problemDetail(t, why) {
+			t.Errorf("%v: the draft answers %d %s, the create %d %s, want the same 403", body, draft, said, create, why)
+		}
+		r.c.do(even, http.MethodPost, "/components:renderLabel", body, http.StatusOK)
+	}
+	alone := map[string]any{"name": "alone", "product": "generic-device", "location": "there-b"}
+	joins := map[string]any{"name": "joins", "product": "generic-device", "location": "there-b", "system": "suite"}
+	code, out := r.c.send(tok, http.MethodPost, "/components:batchCreate", map[string]any{"requests": []any{alone, joins}})
+	if code != http.StatusForbidden || !strings.Contains(string(out), "rights you do not hold") || !strings.Contains(string(out), "requests[1]") {
+		t.Errorf("batch: %d %s, want the 403 of the second row", code, out)
+	}
+	if r.seen(r.owner, "/components/alone") {
+		t.Error("a refused batch made its first row")
+	}
+	r.c.do(even, http.MethodPost, "/components:batchCreate", map[string]any{"requests": []any{alone, joins}}, http.StatusCreated)
+}
+
+// Joining a system is a change of access whether or not the component has a
+// location of its own (ADR-4464).
+func TestJoiningASystemGivesNobodyARight(t *testing.T) {
+	t.Parallel()
+	r := newMoveRights(t)
+	r.system("suite", "here-b", "")
+	r.c.do(r.owner, http.MethodPatch, "/systems/suite/slots/display", map[string]any{"label": "Display"}, http.StatusOK)
+	r.component("amp", "there-b", "", "")
+	// Deploy on the component and admin on the system: in it, they could delete it.
+	joiner := r.user("joiner", r.at("deploy", "component", "amp"), r.at("admin", "system", "suite"))
+	r.refused(joiner, http.MethodPut, "/systems/suite/members/amp", nil, "/components/amp")
+	r.refused(joiner, http.MethodPut, "/systems/suite/slots/display/assignments/amp", nil, "/components/amp")
+	// The same through a role on the system's location.
+	near := r.user("near", r.at("deploy", "component", "amp"), r.at("admin", "location", "here"))
+	r.refused(near, http.MethodPut, "/systems/suite/members/amp", nil, "/components/amp")
+	r.c.do(near, http.MethodDelete, "/components/amp", nil, http.StatusForbidden)
+	// The same role at both ends gains nothing.
+	same := r.user("same", r.at("deploy", "component", "amp"), r.at("deploy", "system", "suite"))
+	r.c.do(same, http.MethodPut, "/systems/suite/members/amp", nil, http.StatusNoContent)
 }

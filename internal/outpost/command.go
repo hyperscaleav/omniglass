@@ -62,6 +62,9 @@ type commandState struct {
 	pullFailing bool
 	// refused is the reason the last pull was refused, logged when it changes.
 	refused string
+	// started says a server has handed back what this outpost ran before it
+	// started, which it asks for until one answers (#4335).
+	started bool
 }
 
 func newCommandState() *commandState {
@@ -85,6 +88,15 @@ func newCommandState() *commandState {
 // each watch reads for the window it carries, counted on this outpost's clock.
 func runCommands(ctx context.Context, nc *nats.Conn, name, release string, runner *collection.Runner, sessions *sessionManager, pool *lanePool, st *commandState, self *outpostReport,
 	watch func(w collection.SettleWatch)) {
+	if cmds, ok := pullCommands(ctx, nc, name, release, sessions, st, self); ok {
+		runPulled(ctx, nc, name, cmds, runner, sessions, pool, st, watch)
+	}
+}
+
+// pullCommands is runCommands' pull: the commands to run now, false when the
+// pull failed. An outpost's first pull also brings back the commands it ran
+// before it started, which it lists with its readings again.
+func pullCommands(ctx context.Context, nc *nats.Conn, name, release string, sessions *sessionManager, st *commandState, self *outpostReport) ([]collection.CommandDelivery, bool) {
 	now := time.Now()
 	pruneCommandMemory(st.executed, now)
 	for id, at := range st.held {
@@ -94,6 +106,9 @@ func runCommands(ctx context.Context, nc *nats.Conn, name, release string, runne
 	}
 	req := nats.NewMsg(collection.CommandSubject(name))
 	req.Header.Set(collection.ReleaseHeader, release)
+	if !st.started {
+		req.Data, _ = json.Marshal(collection.CommandPull{Started: true})
+	}
 	msg, err := nc.RequestMsg(req, worklistTimeout)
 	if err != nil {
 		self.commandPullFailed()
@@ -101,13 +116,13 @@ func runCommands(ctx context.Context, nc *nats.Conn, name, release string, runne
 			slog.Warn("command pull failed", "facility", "command", "outpost", name, "error", err.Error())
 		}
 		st.pullFailing = true
-		return
+		return nil, false
 	}
 	var reply collection.CommandPullReply
 	if err := json.Unmarshal(msg.Data, &reply); err != nil {
 		self.commandPullFailed()
 		slog.Warn("command pull reply could not be parsed", "facility", "command", "outpost", name, "error", err.Error())
-		return
+		return nil, false
 	}
 	if reply.Refused != "" {
 		self.commandPullFailed()
@@ -115,13 +130,23 @@ func runCommands(ctx context.Context, nc *nats.Conn, name, release string, runne
 			slog.Warn("command pull refused", "facility", "command", "outpost", name, "reason", reply.Refused)
 		}
 		st.pullFailing, st.refused = true, reply.Refused
-		return
+		return nil, false
 	}
 	if st.pullFailing {
 		slog.Info("command pull recovered", "facility", "command", "outpost", name)
 		st.pullFailing, st.refused = false, ""
 	}
-	for _, d := range reply.Commands {
+	st.started = !reply.RanUnread
+	commandRunsOf(sessions).relist(reply.Ran)
+	return reply.Commands, true
+}
+
+// runPulled is runCommands' other half: it runs and reports each command a
+// pull handed out.
+func runPulled(ctx context.Context, nc *nats.Conn, name string, cmds []collection.CommandDelivery, runner *collection.Runner, sessions *sessionManager, pool *lanePool, st *commandState,
+	watch func(w collection.SettleWatch)) {
+	now := time.Now()
+	for _, d := range cmds {
 		if commandWaits(d, sessions) {
 			if !d.Redelivery {
 				st.held[d.ID] = now
@@ -145,13 +170,17 @@ func runCommands(ctx context.Context, nc *nats.Conn, name, release string, runne
 				slog.Warn("command failed", "facility", "command", "command", d.ID, "type", d.CommandType, "error", outcome)
 			}
 		}
-		// Fast reads start whenever the command may have run (#4253).
-		if watch != nil && (outcome == "" || unanswered) {
-			for _, w := range d.Watch {
-				watch(w)
+		// Fast reads start, and readings list it, whenever the command may have
+		// run (#4253, #4335).
+		if outcome == "" || unanswered {
+			commandRunsOf(sessions).ran(d.ID, d.SettleMs)
+			if watch != nil {
+				for _, w := range d.Watch {
+					watch(w)
+				}
 			}
 		}
-		report, err := json.Marshal(collection.CommandStatus{ID: d.ID, Error: outcome, Reply: reply, Unanswered: &unanswered})
+		report, err := json.Marshal(collection.CommandStatus{ID: d.ID, Error: outcome, Reply: reply, Unanswered: &unanswered, ListsRuns: d.SettleMs > 0})
 		if err != nil {
 			slog.Warn("command report could not be encoded", "facility", "command", "outpost", name, "command", d.ID, "error", err.Error())
 			continue
@@ -221,7 +250,17 @@ func commandLane(d collection.CommandDelivery) string {
 // another request to the endpoint, and waits for it. With no pool it
 // actuates directly.
 func deliverOnLane(ctx context.Context, runner *collection.Runner, d collection.CommandDelivery, sessions *sessionManager, pool *lanePool) (reply, outcome string, unanswered bool) {
-	actuate := func() { reply, outcome, unanswered = executeDelivery(ctx, runner, d, sessions) }
+	// Noted here, on the lane, so the next poll the lane takes lists it.
+	runs := commandRunsOf(sessions)
+	actuate := func() {
+		runs.sending(d.ID, d.SettleMs)
+		reply, outcome, unanswered = executeDelivery(ctx, runner, d, sessions)
+		if outcome == "" || unanswered {
+			runs.ran(d.ID, d.SettleMs)
+		} else {
+			runs.refused(d.ID)
+		}
+	}
 	if pool == nil {
 		actuate()
 		return reply, outcome, unanswered

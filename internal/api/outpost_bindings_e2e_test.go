@@ -221,9 +221,7 @@ func TestPlacementBindingsOverHTTP(t *testing.T) {
 		}
 	}
 	c.do(opTok, http.MethodPut, "/components/codec-b/outpost-binding", map[string]any{"outpost": "edge-a"}, http.StatusNotFound)
-	// A location grant reads the components placed there but does not update
-	// them, so a component binding is a 403 even in its own wing.
-	c.do(opTok, http.MethodPut, "/components/codec-a/outpost-binding", map[string]any{"outpost": "edge-a"}, http.StatusForbidden)
+	c.do(opTok, http.MethodPut, "/components/codec-a/outpost-binding", map[string]any{"outpost": "edge-a"}, http.StatusOK)
 	// Deploy holds no platform:update.
 	c.do(opTok, http.MethodPut, "/platform/outpost-binding", map[string]any{"outpost": "edge-a"}, http.StatusForbidden)
 	c.do(opTok, http.MethodDelete, "/platform/outpost-binding", nil, http.StatusForbidden)

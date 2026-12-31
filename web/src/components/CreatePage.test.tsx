@@ -26,7 +26,7 @@ const hq: Location = { id: uuidFor("l-hq"), name: "hq", label: "HQ", location_ty
 const west: Location = { id: uuidFor("l-west"), name: "west", label: "West", location_type: "building", parent_id: hq.id, path: "hq.west" };
 const mr55: Standard = { id: uuidFor("std-mr55"), name: "mr55", label: "Meeting Room 55", namespace: "local", official: false };
 
-const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
+const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 // The seeded deploy role over viewer's read floor: no standard:create, no endpoint:create.
 const deploy: Me = {
   user: { id: "u-deploy", kind: "person" }, person: { username: "deploy" }, grants: [],
@@ -192,6 +192,16 @@ describe("CreatePage's From a standard (#3289, #3291)", () => {
     await pickTree(within(form).getByLabelText("System type"), "Board");
     await waitFor(() => expect((within(form).getByLabelText("Label") as HTMLInputElement).placeholder).toBe("West"));
     expect(server.callsTo("POST", "/systems:renderLabel").at(-1)?.body).toMatchObject({ system_type_id: "board", location: "hq.west" });
+  });
+
+  // The outposts list takes a fleet-wide grant (#4376).
+  it("asks for no outpost list when the person has no fleet-wide outpost read", async () => {
+    const server = await mount("/systems/create", { ...admin, permissions: [">"], fleet_permissions: [] }, [mr55]);
+    // Choosing the standard draws the outpost picker: its pinned slot is staffed.
+    fireEvent.change(await fromStandard(), { target: { value: "mr55" } });
+    await screen.findByLabelText("Outpost");
+    await server.settle();
+    expect(server.callsTo("GET", "/outposts")).toEqual([]);
   });
 
   it("offers a system no template, only a standard", async () => {

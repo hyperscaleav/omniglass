@@ -649,59 +649,55 @@ func systemChains(ctx context.Context, q querier, ids []string) (map[string][]st
 		select start::text, id::text from anc where not is_cycle order by start, depth`, ids)
 }
 
-// componentPlaceChains is, for each component, the locations it is
-// effectively placed in, each with its ancestors (#2554). It mirrors
-// placedCTEs: a component in the ancestry (itself first up) is placed at its
-// own location, or, with none, at its primary system's location or that of a
-// system above that one; a placed ancestor places its descendants. A
-// component placed nowhere has an empty chain, which no location root admits.
+// componentPlaceChains is, for each component, the places a role can reach it
+// from (scope.Set.AdmitsPlacement): the systems it is in, and the locations it
+// and those systems are placed in, each with the ones above (#2554). It is
+// placedCTEs walked up from the component: a component or a system with no
+// location of its own goes on to the one it is inside. A component that sits
+// nowhere has no places, and no place admits it.
 func componentPlaceChains(ctx context.Context, q querier, ids []string) (map[string][]string, error) {
 	return ownerChains(ctx, q, "component placement", `
-		with recursive anc(start, id, parent_id) as (
-			select id, id, parent_id from component where id = any($1::uuid[])
-			union all
-			select anc.start, c.id, c.parent_id from component c join anc on c.id = anc.parent_id
-		) cycle id set is_cycle using path,
-		psys(start, id, parent_id) as (
-			select a.start, s.id, s.parent_id from anc a
-			  join component c on c.id = a.id and c.location_id is null
-			  join membership_relationship m on m.upstream_component_id = c.id and m.is_primary
-			  join system s on s.id = m.downstream_system_id
-			union all
-			select psys.start, s.id, s.parent_id from system s join psys on s.id = psys.parent_id
-		) cycle id set is_cycle2 using path2,
-		placed(start, id) as (
-			select a.start, c.location_id from anc a join component c on c.id = a.id where c.location_id is not null
+		with recursive anc(start, id, parent_id, location_id) as (
+			select id, id, parent_id, location_id from component where id = any($1::uuid[])
 			union
-			select ps.start, s.location_id from psys ps join system s on s.id = ps.id where s.location_id is not null
+			select anc.start, c.id, c.parent_id, c.location_id from component c join anc on c.id = anc.parent_id where anc.location_id is null
 		),
-		up(start, id, parent_id) as (
-			select pl.start, l.id, l.parent_id from placed pl join location l on l.id = pl.id
-			union all
-			select up.start, l.id, l.parent_id from location l join up on l.id = up.parent_id
-		) cycle id set is_cycle3 using path3
-		select distinct start::text, id::text from up where not is_cycle3 order by 1, 2`, ids)
+		member(start, id) as (
+			select distinct a.start, m.downstream_system_id from anc a join membership_relationship m on m.upstream_component_id = a.id
+		),
+		insys(start, id, parent_id, location_id) as (
+			select m.start, s.id, s.parent_id, s.location_id from member m join system s on s.id = m.id
+			union
+			select i.start, s.id, s.parent_id, s.location_id from system s join insys i on s.id = i.parent_id where i.location_id is null
+		),
+		up(start, id) as (
+			(select start, location_id from anc where location_id is not null
+			 union select start, location_id from insys where location_id is not null)
+			union
+			select up.start, l.parent_id from location l join up on l.id = up.id where l.parent_id is not null
+		)
+		select start::text, id::text from member
+		union all select start::text, id::text from up`, ids)
 }
 
 // systemPlaceChains is, for each system, the locations it is placed in, each
-// with its ancestors: its own location and that of every system above it. It
-// mirrors placedCTEs, where a location reaches the systems placed there and all
-// the systems inside them, so who is told is who can read (#4442). A system
-// placed nowhere has an empty chain, which no location root admits.
+// with the ones above: its own, or, with none, that of the nearest system above
+// it that has one. It is placedCTEs walked up from the system, so who is told is
+// who can read (#4442). A system placed nowhere has none, which no location root
+// admits.
 func systemPlaceChains(ctx context.Context, q querier, ids []string) (map[string][]string, error) {
 	return ownerChains(ctx, q, "system placement", `
 		with recursive anc(start, id, parent_id, location_id) as (
 			select id, id, parent_id, location_id from system where id = any($1::uuid[])
-			union all
-			select anc.start, s.id, s.parent_id, s.location_id from system s join anc on s.id = anc.parent_id
-		) cycle id set is_cycle using path,
-		placed as (select distinct start, location_id from anc where location_id is not null),
-		up(start, id, parent_id) as (
-			select pl.start, l.id, l.parent_id from placed pl join location l on l.id = pl.location_id
-			union all
-			select up.start, l.id, l.parent_id from location l join up on l.id = up.parent_id
-		) cycle id set loc_cycle using loc_path
-		select start::text, id::text from up where not loc_cycle`, ids)
+			union
+			select anc.start, s.id, s.parent_id, s.location_id from system s join anc on s.id = anc.parent_id where anc.location_id is null
+		),
+		up(start, id) as (
+			select start, location_id from anc where location_id is not null
+			union
+			select up.start, l.parent_id from location l join up on l.id = up.id where l.parent_id is not null
+		)
+		select start::text, id::text from up`, ids)
 }
 
 // alarmSnoozes is alarmSnooze for many alarms: the snooze in force on each,

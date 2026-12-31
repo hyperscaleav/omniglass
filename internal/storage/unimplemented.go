@@ -258,6 +258,9 @@ func (UnimplementedGateway) LocationPaths(context.Context, []string, scope.Set) 
 func (UnimplementedGateway) InheritedLocations(context.Context, []string) (map[string]string, error) {
 	return nil, nil
 }
+func (UnimplementedGateway) SharedBeyondReach(context.Context, []string, scope.Set) (map[string]bool, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) InScopeIDs(context.Context, string, []string, scope.Set) (map[string]bool, error) {
 	return nil, nil
 }
@@ -616,6 +619,12 @@ func (UnimplementedGateway) RecordCommandExecution(context.Context, string, int6
 
 func (UnimplementedGateway) RecordUnansweredExecution(context.Context, string, int64, string, string) error {
 	return nil
+}
+func (UnimplementedGateway) RecordListedExecution(context.Context, string, int64, string, string, bool) error {
+	return nil
+}
+func (UnimplementedGateway) OpenCommandRuns(context.Context, string) ([]CommandRun, error) {
+	return nil, nil
 }
 func (UnimplementedGateway) SweepCommandSettlements(context.Context) error { return nil }
 func (UnimplementedGateway) GetSimImpairment(context.Context, string) (impair.Impairment, error) {

@@ -130,7 +130,6 @@ func TestSetPortPoeCycleSettlesAfterOffThenOn(t *testing.T) {
 	s.waitForAt("switch-1", "poe-state", "ge2", is("on"), "ge2 on, as the switch starts")
 
 	cmd := s.issue(t, "ge2", "cycle")
-	issued := time.Now()
 	sawOff := false
 	for deadline := time.Now().Add(patience(45 * time.Second)); cmd.Status != "settled"; {
 		if time.Now().After(deadline) || cmd.Status == "failed" || cmd.Status == "timed-out" {
@@ -145,8 +144,8 @@ func TestSetPortPoeCycleSettlesAfterOffThenOn(t *testing.T) {
 	if !sawOff {
 		t.Error("the simulated ge2 was never seen off during the cycle")
 	}
-	if since := time.Since(issued); since < 10*time.Second {
-		t.Errorf("the cycle settled %v after issue, before its 10 s settle delay", since)
+	if after := cmd.settledAfter(t); after < 10*time.Second {
+		t.Errorf("the cycle settled %v after issue, before its 10 s settle delay", after)
 	}
 	if got := fmt.Sprint(sw.ReadPath("status.ports.1.poe")); got != "on" {
 		t.Errorf("simulated ge2 = %q after the cycle settled, want on", got)
