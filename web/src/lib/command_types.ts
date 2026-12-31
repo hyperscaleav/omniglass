@@ -80,7 +80,7 @@ export function readSettleWindow(typed: string, targeted: boolean, stored = fals
     return {
       seconds,
       error: null,
-      note: "0 means this command is judged at the moment it is issued: it settles only if the target already reports what it was told, and fails if it does not.",
+      note: "0 means this command is judged at the moment it is issued, before an outpost can run it, so no reading settles it.",
     };
   }
   if (!targeted && seconds > 0) {

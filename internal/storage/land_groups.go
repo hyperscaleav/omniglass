@@ -45,6 +45,10 @@ type IngestGroup struct {
 	// marks each record of the service on that key that the read left out as
 	// missing. Nil when the task lists none or its read was not complete.
 	RecordRead *RecordReadWrite
+	// CommandsRun is the ids of the commands the outpost had run before it
+	// took the group's reading (#4335), which say a command it names was run
+	// first. Empty from an outpost that sends none.
+	CommandsRun []int64
 }
 
 // TableReadWrite is one complete table read: the instance of every row it

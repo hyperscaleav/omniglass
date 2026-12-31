@@ -67,7 +67,9 @@ func (p *PG) InsertPropertySamples(ctx context.Context, w KeyWriter, evs []Prope
 	if len(evs) == 0 {
 		return nil
 	}
-	return p.sampleWrite(ctx, "insert property samples", func(ctx context.Context, tx pgx.Tx) error { return p.writePropertySamples(ctx, tx, w, evs, false) })
+	return p.sampleWrite(ctx, "insert property samples", func(ctx context.Context, tx pgx.Tx) error {
+		return p.confirmingWrite(ctx, tx, w, evs, nil, func() error { return p.writePropertySamples(ctx, tx, w, evs, false) })
+	})
 }
 
 // propertySet is one writer's property samples in a multi-set write
@@ -92,15 +94,14 @@ var propertyOwnerKinds = []string{"component", "system", "location", "outpost", 
 // caller's transaction: the ingest's observed batch or a calc rule's
 // calculated output (a calc rule's writer), as writeMetricSets is for
 // metrics, each set held to its keys' writer class under its own writer
-// first and every set sharing one row identity. An observation may also
-// settle a pending command.
+// first and every set sharing one row identity.
 //
 // transitionOnly is the ingest's transition guard (#455, ADR-0311), held in
 // the insert itself: a row whose value equals its series' latest is not
 // written, a series being (owner, type, instance, provenance, source): the
 // observer is part of it (ADR-2877), so two endpoints observing one row each
 // compare against their own latest and never write each other's value as a
-// flip, and a row not written settles nothing and is judged by no rule.
+// flip, and a row not written is judged by no rule.
 // The comparison is a conditional insert, and each series it touches is
 // locked first (lockPropertySeries), so the latest it compares against is
 // the committed one: two batches carrying one unchanged value, landed at
@@ -159,13 +160,8 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 	if len(evs) == 0 {
 		return 0, nil
 	}
-	// Settlement only cares about properties a command type targets; learn
-	// which once per batch, and read the transaction's clock once.
+	// The transaction's clock, read once.
 	now, err := dbNow(ctx, tx)
-	if err != nil {
-		return 0, err
-	}
-	targeted, err := commandTargetedProperties(ctx, tx)
 	if err != nil {
 		return 0, err
 	}
@@ -314,39 +310,6 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 			return 0, err
 		}
 	}
-	// An observation may be what a pending command was waiting on: the owners
-	// with an issued command, read once for the batch, are the only ones worth
-	// settling on.
-	settles := map[int]bool{}
-	{
-		var kinds, owners []string
-		var at []int
-		for i, ev := range evs {
-			if targeted[ev.Key] && ev.judgedBare() {
-				kinds, owners, at = append(kinds, ev.OwnerKind), append(owners, arcs[i]), append(at, i)
-			}
-		}
-		if len(at) > 0 {
-			rows, err := tx.Query(ctx, `select distinct t.ord from unnest($1::text[], $2::text[]) with ordinality as t(kind, arc, ord)
-				where exists (select 1 from command c where c.status = 'issued' and c.owner_kind = t.kind
-					and coalesce(c.component_id, c.system_id, c.location_id, c.outpost_id) = t.arc::uuid)`, kinds, owners)
-			if err != nil {
-				return 0, fmt.Errorf("storage: owners awaiting a command: %w", err)
-			}
-			for rows.Next() {
-				var ord int64
-				if err := rows.Scan(&ord); err != nil {
-					rows.Close()
-					return 0, err
-				}
-				settles[at[ord-1]] = true
-			}
-			rows.Close()
-			if err := rows.Err(); err != nil {
-				return 0, fmt.Errorf("storage: owners awaiting a command: %w", err)
-			}
-		}
-	}
 	var sampledComps, sampledKeys []string
 	var sampledIDs []int64
 	var ownSystems, ownKeys []string
@@ -373,11 +336,6 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 		}
 		if ev.OwnerKind == "component" && ev.Key == probekeys.EndpointReachable && ev.judgedBare() {
 			reachComps, reachNames = append(reachComps, arcs[i]), append(reachNames, ev.Instance)
-		}
-		if settles[i] {
-			if err := p.settleOnObservation(ctx, tx, ev.OwnerKind, arcs[i], ev.Key, ev.Instance, now); err != nil {
-				return 0, err
-			}
 		}
 		// A qualified row is one no rule and no command type addresses: each
 		// reads the key by its bare name, which reaches another row (#1433).

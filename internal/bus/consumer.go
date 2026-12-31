@@ -422,6 +422,7 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 	var tasks []string
 	var tables []*storage.TableReadWrite  // parallel to views
 	var listed []*storage.RecordReadWrite // parallel to views
+	var ran [][]int64                     // parallel to views
 	for _, g := range ev.GetGroups() {
 		v := groupView(ev, g)
 		table := tableReadOf(g, outpost)
@@ -433,6 +434,7 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 		tasks = append(tasks, g.GetTaskId())
 		tables = append(tables, table)
 		listed = append(listed, list)
+		ran = append(ran, g.GetCommandsRun())
 	}
 	var owners map[string]storage.TaskOwner
 	var gone map[string]bool // tasks with no row at all, among those not resolved
@@ -462,6 +464,7 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 		bind  ingestBinding
 		table *storage.TableReadWrite
 		list  *storage.RecordReadWrite
+		ran   []int64
 	}
 	resolved := make([]resolvedGroup, 0, len(views))
 	wants := map[string][]storage.IdentityKey{}
@@ -487,7 +490,7 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 			sampled = append(sampled, v)
 		}
 		identityWants(wants, v, bind.ManagedBy)
-		resolved = append(resolved, resolvedGroup{view: v, owner: owner, bind: bind, table: tables[i], list: listed[i]})
+		resolved = append(resolved, resolvedGroup{view: v, owner: owner, bind: bind, table: tables[i], list: listed[i], ran: ran[i]})
 	}
 	var reg collection.Catalog
 	var identities map[string]*storage.IdentityResolution
@@ -507,7 +510,7 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 	for _, r := range resolved {
 		v := r.view
 		group := storage.IngestGroup{TaskID: v.GetTaskId(), Writer: r.bind.Writer, LogLines: taskLogWrites(v, r.owner),
-			SeenEndpoint: r.owner.EndpointID, TableRead: r.table, RecordRead: r.list}
+			SeenEndpoint: r.owner.EndpointID, TableRead: r.table, RecordRead: r.list, CommandsRun: r.ran}
 		if sampleCount(v) > 0 || identifiedLogs(v) > 0 {
 			rows := s.deriveSamples(v, r.bind, reg, identities, t)
 			group.Metrics, group.Properties, group.Events = rows.Metrics, rows.Properties, rows.Events

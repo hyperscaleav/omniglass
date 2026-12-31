@@ -232,11 +232,12 @@ func TestDuplicateNamesDoNotBreakIngestPath(t *testing.T) {
 
 	// A metric settlement, by uuid: IssueCommand opens an intended value and
 	// runs the settle-check in the same transaction (settleCheck,
-	// latestTargetValue -> latestMetricValue); CommandSettlement re-derives
-	// the verdict. Both must not 21000 and must settle against compA's own
-	// observed sample, not compB's (which has none).
+	// latestTargetValue -> latestMetricValue); a reading after the run is
+	// reported settles it (#4335); CommandSettlement re-derives the verdict.
+	// None may 21000, and it must settle on compA's own observed sample, not
+	// compB's (which has none).
 	if _, err := gw.CreateCommandType(ctx, "", storage.CommandTypeSpec{
-		Name: "set-volume-x", TargetMetricType: "volume-x", SettleWindowSeconds: 0,
+		Name: "set-volume-x", TargetMetricType: "volume-x", SettleWindowSeconds: 60,
 	}); err != nil {
 		t.Fatalf("create command type: %v", err)
 	}
@@ -250,6 +251,12 @@ func TestDuplicateNamesDoNotBreakIngestPath(t *testing.T) {
 	cmd, err := gw.IssueCommand(ctx, actor, "component", compA.ID, "set-volume-x", "", []byte(`42`), nil)
 	if err != nil {
 		t.Fatalf("issue command on compA by id: %v", err)
+	}
+	mustExec(t, conn, `update command set executed_at = now() where id = $1`, cmd.ID)
+	if err := gw.InsertMetricSamples(ctx, storage.PushWriter(), []storage.MetricSampleWrite{{
+		OwnerKind: "component", OwnerID: compA.ID, Key: "volume-x", Value: 42, Source: "test", TS: time.Now().UTC(),
+	}}); err != nil {
+		t.Fatalf("insert a later metric sample on compA by id: %v", err)
 	}
 	var status string
 	if err := conn.QueryRow(ctx, `select status from command where id = $1`, cmd.ID).Scan(&status); err != nil {

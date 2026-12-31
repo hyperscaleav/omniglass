@@ -402,12 +402,15 @@ func (p *PG) CommandSettlement(ctx context.Context, ownerKind, ownerID, commandT
 		}
 		verdict = Settle(intended, observed, ct.SettleWindowSeconds, now)
 		// A command issued with a settle gate (#2891) is judged on more than
-		// its observation, so its verdict is the one the settle-check
-		// recorded on it: pending while issued.
-		if gated, err := latestGatedStatus(ctx, tx, ct, ownerKind, arc, instance); err != nil {
+		// its observation, so its verdict is the one recorded on it: pending
+		// while issued. So is any command's whose value matches but that was
+		// not confirmed (#4348).
+		recorded, gated, err := latestCommandVerdict(ctx, tx, ct, ownerKind, arc, instance)
+		if err != nil {
 			return "", err
-		} else if gated != "" {
-			verdict = gated
+		}
+		if recorded != "" && (gated || verdict == SettlementSettled) {
+			verdict = recorded
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -416,31 +419,29 @@ func (p *PG) CommandSettlement(ctx context.Context, ownerKind, ownerID, commandT
 	return verdict, nil
 }
 
-// latestGatedStatus is the verdict of the newest command of ct on the series
-// when it was issued with a settle gate (#2891): its recorded status, pending
-// while issued; empty when that command has no gate, so Settle's verdict
-// stands.
-func latestGatedStatus(ctx context.Context, q querier, ct *CommandType, ownerKind, arc, instance string) (Settlement, error) {
+// latestCommandVerdict is the verdict recorded on the newest command of ct on
+// the series, pending while issued and empty when there is no command, and
+// whether it was issued with a settle gate (#2891).
+func latestCommandVerdict(ctx context.Context, q querier, ct *CommandType, ownerKind, arc, instance string) (verdict Settlement, gated bool, err error) {
 	col, err := ownerColumn(ownerKind)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	var status string
-	var gated bool
 	err = q.QueryRow(ctx, fmt.Sprintf(`select status, settle_after_seconds is not null or settle_through is not null from command
 		where owner_kind = $1 and %s = $2::uuid and command_type_id = $3::uuid and instance = $4 order by id desc limit 1`, col),
 		ownerKind, arc, ct.ID, instance).Scan(&status, &gated)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !gated) {
-		return "", nil
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("storage: newest %s on %s: %w", ct.Name, instance, err)
+		return "", false, fmt.Errorf("storage: newest %s on %s: %w", ct.Name, instance, err)
 	}
 	switch status {
 	case "issued":
-		return SettlementPending, nil
+		return SettlementPending, gated, nil
 	case "settled":
-		return SettlementSettled, nil
+		return SettlementSettled, gated, nil
 	}
-	return SettlementFailed, nil
+	return SettlementFailed, gated, nil
 }
