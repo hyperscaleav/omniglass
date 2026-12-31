@@ -25,6 +25,17 @@ func ExportSpendDue(ctx context.Context, tx pgx.Tx, marks []ExportDueMark) error
 	return spendDue(ctx, tx, spend, nil)
 }
 
+// ExportSpendRead spends due marks as an evaluation that looked at each series
+// and read ports as having lost a link.
+func ExportSpendRead(ctx context.Context, tx pgx.Tx, marks []ExportDueMark, ports []string) error {
+	spend, read := map[seriesMark]time.Time{}, map[seriesMark][]string{}
+	for _, m := range marks {
+		k := seriesMark{rules.Lane(m.Lane), m.Component, m.Key, m.Instance, m.Source}
+		spend[k], read[k] = m.TS, ports
+	}
+	return spendDue(ctx, tx, spend, read)
+}
+
 // ExportRekeyDueMarks re-keys the due marks of comps in tx, as a move does.
 func ExportRekeyDueMarks(ctx context.Context, tx pgx.Tx, comps []string) error {
 	return rekeyDueMarks(ctx, tx, comps)

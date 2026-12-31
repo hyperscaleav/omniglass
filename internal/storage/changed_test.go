@@ -347,23 +347,48 @@ func TestARemovedCableClosesAnAlarmWhoseRuleNoLongerTrips(t *testing.T) {
 		openPorts(t, r, "ended, wake lost", "")
 		reason(t, r)
 	})
-	t.Run("the rule is turned off before the mark is read", func(t *testing.T) {
-		t.Parallel()
-		r := rig(t, onCable)
-		id := link(t, r, "ge1", "tv")
-		r.report(t, 90)
-		r.gw.SetWaker(&dropWaker{})
-		unlink(t, r, id)
-		off := false
-		if _, err := r.gw.UpdateEventRule(r.ctx, "", "busy-port", storage.EventRulePatch{Enabled: &off}, all); err != nil {
-			t.Fatal(err)
-		}
-		time.Sleep(1500 * time.Millisecond)
-		r.tick(t)
-		if got := scalar(t, r.conn, `select count(*)::text from component_event_due where lost_ports is not null`); got != "0" {
-			t.Errorf("%s marks still name a lost port, want them spent", got)
-		}
-	})
+	// No rule left to read the key: the mark is spent, not left at the head of
+	// the backstop's queue.
+	for name, gone := range map[string]func(*busyRig) error{
+		"turned off": func(r *busyRig) error {
+			off := false
+			_, err := r.gw.UpdateEventRule(r.ctx, "", "busy-port", storage.EventRulePatch{Enabled: &off}, all)
+			return err
+		},
+		"deleted": func(r *busyRig) error { return r.gw.DeleteEventRule(r.ctx, "", "busy-port", all) },
+		"moved to another key": func(r *busyRig) error {
+			// A rule bound to the switch cannot move off a key it reports, so
+			// the binding is lifted first.
+			var binding string
+			if err := r.conn.QueryRow(r.ctx, `select b.id::text from component_event_rule_binding b
+				join component_event_rule e on e.id = b.rule_id where e.name = 'busy-port'`).Scan(&binding); err != nil {
+				return err
+			}
+			if err := r.gw.DeleteEventRuleBinding(r.ctx, "", "busy-port", binding, all, all); err != nil {
+				return err
+			}
+			key, fire, clear := storage.PortLinkKey, exprCriteria(`value == "down"`), exprCriteria(`value == "up"`)
+			_, err := r.gw.UpdateEventRule(r.ctx, "", "busy-port", storage.EventRulePatch{SampleKey: &key, Fire: &fire, Clear: &clear}, all)
+			return err
+		},
+	} {
+		t.Run("the rule is "+name+" before the mark is read", func(t *testing.T) {
+			t.Parallel()
+			r := rig(t, onCable)
+			id := link(t, r, "ge1", "tv")
+			r.report(t, 90)
+			r.gw.SetWaker(&dropWaker{})
+			unlink(t, r, id)
+			if err := gone(r); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(1500 * time.Millisecond)
+			r.tick(t)
+			if got := scalar(t, r.conn, `select count(*)::text from component_event_due where lost_ports is not null`); got != "0" {
+				t.Errorf("%s marks still name a lost port, want them spent", got)
+			}
+		})
+	}
 }
 
 // A calculated value still stands under a value a person declared on top of it,
@@ -393,4 +418,39 @@ func TestAPortRuleReadsACalculatedValueUnderADeclaredOne(t *testing.T) {
 	}
 	r.connect(t)
 	r.open(t, "connected", 1)
+}
+
+// A mark that names a port that lost a link is spent only by a pass that read
+// that port. A pass that looked at the series and did not leaves it (#4411).
+func TestALostPortMarkIsKeptByAPassThatDidNotReadIt(t *testing.T) {
+	t.Parallel()
+	r := newBusyRig(t, busyConnected, bindSwitch(t))
+	id := r.connect(t)
+	r.gw.SetWaker(&dropWaker{})
+	if err := r.gw.EndRelationship(r.ctx, r.actor, id, r.sc); err != nil {
+		t.Fatal(err)
+	}
+	m := storage.ExportDueMark{}
+	if err := r.conn.QueryRow(r.ctx, `select lane, component_id::text, key, instance, source, now() from component_event_due
+		where lost_ports is not null`).Scan(&m.Lane, &m.Component, &m.Key, &m.Instance, &m.Source, &m.TS); err != nil {
+		t.Fatal(err)
+	}
+	for _, pass := range []struct {
+		read []string
+		left string
+	}{{nil, "1"}, {[]string{"ge2"}, "1"}, {[]string{"ge1"}, "0"}} {
+		tx, err := r.conn.Begin(r.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := storage.ExportSpendRead(r.ctx, tx, []storage.ExportDueMark{m}, pass.read); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(r.ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := scalar(t, r.conn, `select count(*)::text from component_event_due where lost_ports is not null`); got != pass.left {
+			t.Errorf("a pass that read %v left %s marks, want %s", pass.read, got, pass.left)
+		}
+	}
 }

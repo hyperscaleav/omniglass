@@ -18,13 +18,6 @@ import (
 // the alarm whose cause is gone, though its clear criteria is not true, as a
 // rule does when a value is taken away (#4369).
 
-// lostSeries is one series of one component whose due mark names ports that
-// lost a link.
-type lostSeries struct {
-	lane                     rules.Lane
-	component, key, instance string
-}
-
 // readLostPorts reads what the due marks of some series say their components
 // lost. Only a series woken past the owner skip can carry any, so the rest cost
 // no statement.
