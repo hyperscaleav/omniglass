@@ -35,7 +35,8 @@ two narrow, hard hunts, such as access rules or several servers at once. Each fi
   how the same thing works on a sibling page. "I would have done it differently" is not a bug;
 - at most 10 bugs, worst first. Data that is lost or wrong beats a crash, and a crash beats friction;
 - what was tried and held, in one list, so the next wave does not repeat it;
-- a security finding goes in the report only, marked as one;
+- a security finding is never written where the public can read it: the report says only that
+  one exists, and the detail goes in the private security tracker (`CLAUDE.md`, Security findings);
 - when a race passes on the build under test, run the same script on `main`. If it passes there too,
   the script misses the race: make it harder before you call the fix good.
 
@@ -63,8 +64,8 @@ Done by the session running the loop, not by the finder:
 - rerun every script on a fresh lab. Drop what does not fail, and count it;
 - drop what an open issue already covers, adding the new evidence there;
 - file the rest with `/file-bug`, one issue each, with the script in the Spec;
-- a security finding goes straight to the architect and is never detailed in a public issue, pull
-  request or log;
+- a security finding goes in the private security tracker (`CLAUDE.md`, Security findings) and is
+  never detailed in a public issue, pull request, commit, chat or log;
 - put every bug that needs a decision on one page, with a recommendation.
 
 ### 3. Fix
