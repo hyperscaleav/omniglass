@@ -243,7 +243,8 @@ make check-walkthroughs DIR=$HOME/my-walkthroughs RELEASE=v0.3.0
 It starts a fresh lab on that release, plays the scripts, stops the lab, and makes no video. A script
 that fails does not stop the others. At the end it lists each failed script, the step that failed and
 where its picture is, and exits with an error. Stills and logs are under
-`web/e2e/walkthroughs/out/check/`.
+`web/e2e/walkthroughs/out/check/`. A failed `cli` step's picture shows the step before it, so what its
+command printed is in the script's `failure.txt` there.
 
 You need Linux, Docker, git, make, curl, Node.js and pnpm. Add `BUILD=1` to build the release from its
 source, for a machine that cannot pull its image. That needs Go too. Leave `RELEASE` out to check the
@@ -263,7 +264,7 @@ line:
 | `flags` | more [`lab run` flags](#flags) |
 | `wait` | seconds to wait after the lab is ready, or after `prep.sh`, before playing |
 | `share` | scripts with the same name run on one lab, in name order. Without it, a script gets its own |
-| `clock` | the simulated world runs as if it were this time of day, UTC |
+| `clock` | the simulated world runs as if it were this time of day, UTC. Meetings differ each day, so a time does not promise one |
 
 A script's own `lab: [sso]` adds the identity provider.
 
