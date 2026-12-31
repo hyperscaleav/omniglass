@@ -97,6 +97,16 @@ describe("Inbox", () => {
     expect(within(meta).getByText("hq-signage").closest("a")!.getAttribute("href")).toBe("/systems/s-signage");
   });
 
+  // The message is read nowhere else, and a caused alarm's cause is its last
+  // line, after a blank one (#4510). A two-line clamp hid it.
+  it("leaves room for the cause named at the end of a message", async () => {
+    const text = "Codec at Auditorium raised a High alarm\nRaised by the rule reachability-lost.\n\nCaused by switch-1.";
+    await mount({ all: { notifications: [entry({ text })], unread: 1 } });
+    const shown = screen.getByTestId("inbox-entry-text");
+    expect(shown.textContent).toContain("Caused by switch-1.");
+    expect(shown.className).toContain("line-clamp-6");
+  });
+
   it("marks one entry read and refreshes the list", async () => {
     let marked = "";
     let done = false;

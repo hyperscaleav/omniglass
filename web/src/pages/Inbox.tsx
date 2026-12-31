@@ -195,7 +195,7 @@ function InboxRow(props: { entry: InboxEntry; busy: boolean; disabled: boolean; 
           </span>
         </div>
         <Show when={e().text}>
-          <p class="line-clamp-2 whitespace-pre-line text-xs text-faint" data-testid="inbox-entry-text">{e().text}</p>
+          <p class="line-clamp-6 whitespace-pre-line text-xs text-faint" data-testid="inbox-entry-text">{e().text}</p>
         </Show>
         <Show when={e().raised_at}>
           {(raised) => (
