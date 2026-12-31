@@ -1,0 +1,46 @@
+title: A rule on a port runs again when its cable changes
+description: A switch port keeps saying the same thing, and only what is plugged into it changes.
+setup:
+  - post: /components
+    body: { name: story-switch, product: gantry-poe-8 }
+  - post: /components
+    body: { name: story-codec, product: generic-device }
+  - post: /event-rules
+    body:
+      name: errors-on-cabled-port
+      label: Errors on a cabled port
+      sample_key: port-error-count
+      fire_criteria: { expr: 'value > 50 && instance in component.connection_ports.network.source' }
+      severity: warning
+      fire_event_type: rule-fired
+      component: story-switch
+steps:
+  - cli:
+      run: |
+        omniglass telemetry push --owner '{"kind":"component","ref":"story-switch"}' --metrics '[{"name":"port-error-count","instance":"ge1","value":90}]'
+      shows: '"metrics": 1'
+    caption: Port ge1 reports 90 errors. Nothing is plugged into it.
+    hold: 2000
+  - goto: /components/story-switch
+    caption: The rule only trips on a port with a cable, so no alarm.
+    hold: 2000
+  - cli:
+      run: omniglass relationship create --type connection --kind network-link --upstream story-switch --upstream-port ge1 --downstream story-codec --downstream-kind component
+      shows: network-link
+      lines: 5
+    caption: Plug a codec into ge1. No new reading arrives.
+  - wait: { text: Errors on a cabled port, timeout: 20000 }
+    caption: The rule runs again and the alarm opens.
+    hold: 3000
+    poster: true
+  - cli:
+      run: |
+        omniglass relationship delete "$(omniglass relationship list --type connection --upstream story-switch --upstream-kind component | grep -m1 '"id"' | cut -d'"' -f4)" && echo unplugged
+      shows: unplugged
+    caption: Take the cable out.
+  - cli:
+      run: omniglass component alarm list story-switch --include-cleared | grep -E 'message|raised_at|cleared_at'
+      shows: cleared_at
+      lines: 14
+    caption: The alarm closed. Its history stays.
+    hold: 3000
