@@ -367,10 +367,14 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 	}
 	settled := map[seriesMark]bool{}
 	var lost map[seriesMark][]string
+	var unruled []seriesMark
 	if len(todo) > 0 {
 		ev, err := e.p.newRuleEvaluator(ctx, tx, markKeys(todo))
 		if err != nil {
 			return err
+		}
+		if ev == nil {
+			unruled = todo
 		}
 		if ev != nil {
 			// The marks after the rule rows, before any health lock (lockDue).
@@ -449,12 +453,16 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 		}
 	}
 	// A series with a sample was looked at, evaluated or not, so a mark naming
-	// a port nothing here read stays. One with no sample is spent.
+	// a port nothing here read stays. One with no sample, or no rule left to
+	// read it, is spent.
 	saw := map[seriesMark][]string{}
 	for _, m := range marks {
 		if _, ok := newest[m]; ok {
 			saw[m] = lost[m]
 		}
+	}
+	for _, m := range unruled {
+		delete(saw, m)
 	}
 	if err := spendDue(ctx, tx, spend, saw); err != nil {
 		return err

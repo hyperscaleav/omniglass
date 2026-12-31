@@ -24,6 +24,6 @@ refs: [4411, 4369, 2895]
   later value would move. A network link ran its port's rules by a separate path after the commit, which only
   looked at rules on the link state key, so a rule on any other key that read the connected ports ran on
   neither connect nor end. Rejected: evaluating every rule on a timer (a change to one component must not
-  evaluate the fleet), and a database trigger per table (it cannot tell which rules read the change). The path
-  reads the text of the source, so it sees a write of the link tables and not every write of a value. This is
+  evaluate the fleet), and a database trigger per table (it cannot tell which rules read the change). The guard
+  test reads the text of the source, so it sees a write of the link tables and not every write of a value. This is
   about data that is added or removed, not a value that could not be read, which closes nothing.

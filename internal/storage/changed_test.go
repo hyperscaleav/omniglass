@@ -347,6 +347,23 @@ func TestARemovedCableClosesAnAlarmWhoseRuleNoLongerTrips(t *testing.T) {
 		openPorts(t, r, "ended, wake lost", "")
 		reason(t, r)
 	})
+	t.Run("the rule is turned off before the mark is read", func(t *testing.T) {
+		t.Parallel()
+		r := rig(t, onCable)
+		id := link(t, r, "ge1", "tv")
+		r.report(t, 90)
+		r.gw.SetWaker(&dropWaker{})
+		unlink(t, r, id)
+		off := false
+		if _, err := r.gw.UpdateEventRule(r.ctx, "", "busy-port", storage.EventRulePatch{Enabled: &off}, all); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(1500 * time.Millisecond)
+		r.tick(t)
+		if got := scalar(t, r.conn, `select count(*)::text from component_event_due where lost_ports is not null`); got != "0" {
+			t.Errorf("%s marks still name a lost port, want them spent", got)
+		}
+	})
 }
 
 // A calculated value still stands under a value a person declared on top of it,

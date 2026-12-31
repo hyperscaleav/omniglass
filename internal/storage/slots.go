@@ -976,7 +976,11 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 	}
 	// The system's members moved: its calc rules recompute on the next tick.
 	// Its standard rules read its members and slots (#3207).
-	if err := p.rerunRules(ctx, tx, dataChange{kind: changedSlots, systems: []string{sys.ID}}); err != nil {
+	kind := changedSlots
+	if service {
+		kind = changedMembers // no calc rule reads a service
+	}
+	if err := p.rerunRules(ctx, tx, dataChange{kind: kind, systems: []string{sys.ID}}); err != nil {
 		return err
 	}
 	if service {

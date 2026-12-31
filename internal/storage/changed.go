@@ -24,6 +24,9 @@ const (
 	// changedSlots: a component was put in or taken out of a system's slot, or
 	// the slots changed. A system calc rule reads only the components in slots.
 	changedSlots
+	// changedStaffing: the calc half of changedSlots, for a write whose
+	// systems rules were already run for a wider set of systems.
+	changedStaffing
 	// changedValues: a component or system gained or lost values through a
 	// service's record.
 	changedValues
@@ -50,10 +53,11 @@ type rerunStep func(p *PG, ctx context.Context, tx pgx.Tx, c dataChange) error
 // reruns is the table: for each kind of change, the rules that read it. Steps
 // run in the order written, which is the order their locks are taken in.
 var reruns = map[changeKind][]rerunStep{
-	changedMembers: {rerunSystemRules},
-	changedSlots:   {rerunSystemRules, rerunSystemCalcs},
-	changedValues:  {rerunComponentCalcs, rerunSystemCalcs, rerunSystemRulesOfValues, rerunEventRules},
-	changedPorts:   {rerunPortRules},
+	changedMembers:  {rerunSystemRules},
+	changedSlots:    {rerunSystemRules, rerunSystemCalcs},
+	changedStaffing: {rerunSystemCalcs},
+	changedValues:   {rerunComponentCalcs, rerunSystemCalcs, rerunSystemRulesOfValues, rerunEventRules},
+	changedPorts:    {rerunPortRules},
 }
 
 // rerunRules is the one path from a write of data or a link to the rules.
