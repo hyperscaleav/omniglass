@@ -84,8 +84,12 @@ before it sends. The server computes the set with one pure function over the
   its gate stays open.
 - **A power command** holds every endpoint of each component fed from that outlet, out-of-band ones
   included, and the in-band endpoints of what those host. The PDU's own endpoints stay open.
+- **A power cycle from the component** ([below](#power-cycle-from-the-component)) holds every
+  endpoint of the component it is for, whether an outlet or a PoE port feeds it. The PDU's or
+  switch's own endpoints stay open.
 - **Containment holds nothing**: a child is not held because its parent rebooted, and what is
-  plugged into a switch is held by the `upstream` gate reason, not by the disruption.
+  plugged into a switch is held by the `upstream` gate reason, not by the disruption, unless the
+  command cycles the port that feeds it.
 
 The outpost is told what takes them down as the hold's reason: `reboot` or `power`.
 

@@ -473,7 +473,7 @@ The samples behind the effective read's latest value for one series, newest firs
 
 Read what feeds a component
 
-The PDU outlet or switch PoE port that feeds the component, as its power connections say, with the state and current that outlet or port reports, and why it cannot be power cycled now when it cannot. Issue the command it names (commands:issue) to cycle it. Gated by component:read; an out-of-scope component is a non-disclosing 404. A PDU or switch the reader may not read is given by name and label alone: no id, outlet or port, state or current.
+The PDU outlet or switch PoE port that feeds the component, as its power connections say, with the state and current that outlet or port reports, and why it cannot be power cycled now when it cannot. Issue the command it names (command:issue) to cycle it. Gated by component:read; an out-of-scope component is a non-disclosing 404. A PDU or switch the reader may not read is given by name and label alone: no id, outlet or port, state or current.
 
 - Route: `GET /api/v1/components/{name}/power`
 - Gate: `component:read`

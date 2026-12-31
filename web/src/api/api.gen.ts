@@ -21689,7 +21689,7 @@ export const getGetComponentPowerUrl = (name: string,) => {
 }
 
 /**
- * The PDU outlet or switch PoE port that feeds the component, as its power connections say, with the state and current that outlet or port reports, and why it cannot be power cycled now when it cannot. Issue the command it names (commands:issue) to cycle it. Gated by component:read; an out-of-scope component is a non-disclosing 404. A PDU or switch the reader may not read is given by name and label alone: no id, outlet or port, state or current.
+ * The PDU outlet or switch PoE port that feeds the component, as its power connections say, with the state and current that outlet or port reports, and why it cannot be power cycled now when it cannot. Issue the command it names (command:issue) to cycle it. Gated by component:read; an out-of-scope component is a non-disclosing 404. A PDU or switch the reader may not read is given by name and label alone: no id, outlet or port, state or current.
  * @summary Read what feeds a component
  */
 export const getComponentPower = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getComponentPowerResponse> => {

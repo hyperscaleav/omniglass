@@ -102,9 +102,12 @@ export function intendedText(c: Pick<Command, "intended">): string {
 // cycledAt is the outlet or port a power cycle was sent to (#3753), "outlet 4",
 // which the server took from the power connection: "the outlet" where the
 // reader may not open the PDU, which is when the server leaves the number out
-// (ADR-4472). Empty for any other command.
-function cycledAt(c: Pick<Command, "params"> & { command_type?: string }): string {
-  const word = c.command_type === "power-cycle" ? "outlet" : c.command_type === "poe-cycle" ? "port" : "";
+// (ADR-4472). Empty for any other command: one of those names sent through no
+// connection is an install's own type.
+type Cycled = Pick<Command, "params" | "via"> & { command_type?: string };
+function cycledAt(c: Cycled): string {
+  const supplied = c.via?.relationship_type === "connection";
+  const word = !supplied ? "" : c.command_type === "power-cycle" ? "outlet" : c.command_type === "poe-cycle" ? "port" : "";
   const at = word ? ((c.params ?? {}) as Record<string, unknown>)[word] : undefined;
   if (!word) return "";
   return at === undefined || at === null ? `the ${word}` : `${word} ${String(at)}`;
@@ -119,7 +122,7 @@ function cycledAt(c: Pick<Command, "params"> & { command_type?: string }): strin
 // when none is known. Empty for a type with no value param, or a command whose
 // params lack it: such a command reads "to" its intended value.
 export function askedText(
-  c: Pick<Command, "params"> & { command_type?: string },
+  c: Cycled,
   ct: { value_param?: string; instance_param?: string } | undefined,
   noun?: string,
 ): string {
@@ -144,7 +147,7 @@ export function askedText(
 // while a command is in flight rewords its wait. Empty for any other command
 // (no value_map entry for the value given), whose tooltip keeps its own words.
 export function askedWait(
-  c: Pick<Command, "params"> & { command_type?: string },
+  c: Cycled,
   ct: { value_param?: string; instance_param?: string; value_map?: unknown; settle_after_seconds?: number } | undefined,
   noun?: string,
 ): string {

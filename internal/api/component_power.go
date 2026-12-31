@@ -45,7 +45,7 @@ func registerComponentPowerRoutes(api huma.API, a *authenticator, gw storage.Gat
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/power",
 		Summary:     "Read what feeds a component",
-		Description: "The PDU outlet or switch PoE port that feeds the component, as its power connections say, with the state and current that outlet or port reports, and why it cannot be power cycled now when it cannot. Issue the command it names (commands:issue) to cycle it. Gated by component:read; an out-of-scope component is a non-disclosing 404. A PDU or switch the reader may not read is given by name and label alone: no id, outlet or port, state or current.",
+		Description: "The PDU outlet or switch PoE port that feeds the component, as its power connections say, with the state and current that outlet or port reports, and why it cannot be power cycled now when it cannot. Issue the command it names (command:issue) to cycle it. Gated by component:read; an out-of-scope component is a non-disclosing 404. A PDU or switch the reader may not read is given by name and label alone: no id, outlet or port, state or current.",
 	}, "component", "read"), func(ctx context.Context, in *getPowerInput) (*powerOutput, error) {
 		power, err := gw.ComponentPower(ctx, in.Name, a.scopeFor(ctx, "component", "read"))
 		if err != nil {

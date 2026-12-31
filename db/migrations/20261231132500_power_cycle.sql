@@ -6,12 +6,14 @@
 ALTER TABLE public.command ADD COLUMN IF NOT EXISTS via_name text;
 ALTER TABLE public.command ADD COLUMN IF NOT EXISTS via_label text;
 
--- Stamped as the component is deleted, which clears via_component_id on these
--- same rows anyway, so no backfill writes the whole history.
+-- Stamped as the component is deleted, so no backfill writes the whole
+-- history. It clears via_component_id in the same write, which leaves the
+-- foreign key's SET NULL no rows to write a second time.
 CREATE OR REPLACE FUNCTION public.command_keep_via_name() RETURNS trigger
     LANGUAGE plpgsql AS $$
 BEGIN
-    UPDATE public.command SET via_name = OLD.name, via_label = OLD.label WHERE via_component_id = OLD.id;
+    UPDATE public.command SET via_name = OLD.name, via_label = OLD.label, via_component_id = NULL
+        WHERE via_component_id = OLD.id;
     RETURN OLD;
 END $$;
 DROP TRIGGER IF EXISTS command_keep_via_name ON public.component;
