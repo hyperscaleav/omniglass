@@ -25,7 +25,7 @@ Found it while working on Omniglass itself? Follow the
 |---|---|---|
 | CodeQL | Reads the Go, JavaScript and TypeScript code for unsafe patterns | On pull requests and on `main` |
 | Secret scanning | Looks through the repository for known kinds of keys and tokens | All the time |
-| Push protection | Refuses a push that holds a known kind of secret | On each push |
+| Push protection | Stops a push that holds a known kind of secret, unless the person pushing gives a reason to let it through | On each push |
 | Dependabot | Warns the maintainers of a Go or npm dependency with a known vulnerability | When an advisory or a dependency changes |
 | Dependabot security updates | Opens a pull request that moves to a fixed version | When the warning has a fix |
 
@@ -40,7 +40,7 @@ of the affected package fixes it. A finding with no fix yet does not block, sinc
 to move to.
 
 No vulnerability scan is a required check today, so none of the checks above stops a merge. Push
-protection stops a push, before there is anything to merge.
+protection acts earlier, on the push itself.
 
 ## Limits today
 
