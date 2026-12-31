@@ -183,11 +183,11 @@ func (sc PlanScopes) reachEverything() bool {
 
 // planPlace is where a planned system would land.
 type planPlace struct {
-	known     bool     // false when only the write can tell where it lands
-	parentID  string   // the nearest parent that exists already, if any
-	locations []string // its own location, and those of parents made in the same batch
-	own       string   // its own location, which its components share, if any
-	refused   error    // set when the caller may not create a system there
+	known    bool   // false when only the write can tell where it lands
+	parentID string // the nearest parent that exists already, if any
+	location string // where it sits: its own location, or that of the parent made in the same batch that it takes its place from
+	own      string // its own location, which its components share, if any
+	refused  error  // set when the caller may not create a system there
 }
 
 // planPlaces works out where each planned system would land, in order. It gives
@@ -240,7 +240,7 @@ func (p *PG) planPlaces(ctx context.Context, systems []PlannedSystem, sc PlanSco
 				if !up.known {
 					at.known = false
 				}
-				at.parentID, at.locations = up.parentID, up.locations
+				at.parentID, at.location = up.parentID, up.location
 			case earlier, minted && parent.refused != nil:
 				// The write will find the earlier system by this name too, and
 				// which it takes, or that it can take neither, is its answer.
@@ -263,7 +263,7 @@ func (p *PG) planPlaces(ctx context.Context, systems []PlannedSystem, sc PlanSco
 			case spec.ParentName == nil && !admitted[ids[0]]:
 				at = planPlace{refused: ErrSystemRootForbidden}
 			default:
-				at.own, at.locations = ids[0], append([]string{ids[0]}, at.locations...)
+				at.own, at.location = ids[0], ids[0]
 			}
 		}
 		out[i] = at
@@ -357,6 +357,7 @@ type planReached struct {
 	right     PlanRight
 	all       bool            // it reaches everything, so the maps are empty
 	parents   map[string]bool // the parent systems it reaches
+	inside    map[string]bool // those it reaches everything inside of, wherever that is placed
 	locations map[string]bool // the locations it reaches
 }
 
@@ -366,7 +367,9 @@ func (p *PG) planReach(ctx context.Context, places []planPlace, sc PlanScopes) (
 	var parents, locations []string
 	for _, at := range places {
 		if at.known {
-			locations = append(locations, at.locations...)
+			if at.location != "" {
+				locations = append(locations, at.location)
+			}
 			if at.parentID != "" {
 				parents = append(parents, at.parentID)
 			}
@@ -388,7 +391,11 @@ func (p *PG) planReach(ctx context.Context, places []planPlace, sc PlanScopes) (
 			if r.over == overSystem {
 				// The new system sits strictly under the parent, so an excluded
 				// root that is the parent admits it, and a self root never does.
-				under := scope.Set{IDs: set.IDs, LocationIDs: set.LocationIDs, Resource: set.Resource}
+				under := scope.Set{IDs: set.IDs, Resource: set.Resource}
+				if reached.inside, err = inScopeTreeMany(ctx, p.pool, systemTable, parents, under); err != nil {
+					return nil, err
+				}
+				under.LocationIDs = set.LocationIDs
 				if reached.parents, err = inScopeTreeMany(ctx, p.pool, systemTable, parents, under); err != nil {
 					return nil, err
 				}
@@ -401,7 +408,8 @@ func (p *PG) planReach(ctx context.Context, places []planPlace, sc PlanScopes) (
 
 // refusal names the first right that does not reach the new system or its
 // components, and is nil when every right does. A right reaches a system through
-// its parent or through one of its locations. A component made for a slot has
+// its parent, or through where it sits. One with a location goes by that, and by
+// its parent's only when it has none (ADR-4464). A component made for a slot has
 // no parent, so a right reaches it only through its location.
 func (rs planReaches) refusal(place planPlace, attaches bool) error {
 	for _, r := range rs {
@@ -410,7 +418,7 @@ func (rs planReaches) refusal(place planPlace, attaches bool) error {
 		case r.all, r.right.over == overAttached && !attaches:
 			ok = true
 		case r.right.over == overSystem:
-			ok = r.parents[place.parentID] || slices.ContainsFunc(place.locations, func(l string) bool { return r.locations[l] })
+			ok = r.inside[place.parentID] || r.locations[place.location] || (place.location == "" && r.parents[place.parentID])
 		default:
 			ok = r.locations[place.own]
 		}

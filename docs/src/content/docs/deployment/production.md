@@ -45,7 +45,10 @@ The servers' embedded bus members can join as one core NATS cluster, so outposts
 another member when one is lost ([a clustered bus](/developer/architecture/messaging/#a-clustered-bus)).
 Core NATS needs no quorum, so two servers suffice. Give each server a unique `OMNIGLASS_SERVER_NAME`,
 point `OMNIGLASS_BUS_CLUSTER_ADDR` and `OMNIGLASS_BUS_ROUTES` at each other, and share one
-`OMNIGLASS_BUS_CLUSTER_SECRET`. Keep the route network private: routes carry the secret but are not
+`OMNIGLASS_BUS_CLUSTER_SECRET`. Give every server on one database the same
+[encryption key](/deployment/helm/#the-encryption-key): one with another key cannot open the bus's certificate
+authority, and does not start. Fix that server's key. Do not [replace the CA](#replacing-the-bus-ca), which would
+disconnect every outpost. Keep the route network private: routes carry the secret but are not
 encrypted yet (#3293). If another process already holds a server's bus port or cluster address, that server stops at
 once and its error names the address and says it is in use. The Helm chart does not do this yet (#3274), and several servers are not
 supported until the [high-availability epic](https://github.com/hyperscaleav/omniglass/issues/3218) lands.
@@ -64,6 +67,14 @@ you upgrade, look over the file that `OMNIGLASS_SETTINGS_FILE` names. If the new
 start, its log lists every problem with the setting's name: fix or remove each line
 ([settings](/admin-guide/values/settings/)).
 
+**A role on a location or a system now reaches more.** A role on a location does what it says to
+everything there: the systems, the components and all they own, secrets included. A role on one system now
+reaches the components in it. Before you upgrade, look over who holds a role on a location or a system, and
+take back or narrow any that should not reach that far. Two things reach less than before. Deleting or moving a
+component that is in more than one system needs that right on every one of them. And a system or a component
+inside another, with a location of its own, goes by that location alone
+([what a grant reaches](/concepts/access/identity-access/#scopes-and-scope-operators)).
+
 Upgrade the server first, then every outpost, in the same window. An outpost on a version that does not
 work with the server's (a different major or minor version) is paused, and shows **upgrade required**, until you upgrade it: it keeps
 collecting and holds its data, and the server accepts none of it
@@ -78,8 +89,9 @@ its old token stops and collects nothing. Finish well inside the spool's 12 hour
 
 Size the spool folder for the longest outage you want to ride out: it keeps up to 256 MiB or 12 hours by
 default (`--spool-max-mib`, `--spool-max-age`), whichever comes first, and drops the oldest past either.
-In a container, mount a volume at `/var/lib/omniglass` (or set `--spool-dir`) so the folder outlives the
-container; one outpost per folder
+In a container, mount a volume at `/var/lib/omniglass` (or point both `--spool-dir` and `--identity-dir` at
+the volume) so the spool and the outpost's [identity folder](/concepts/collection/outposts/#a-certificate-for-each-outpost)
+outlive the container; one outpost per folder
 ([the spool](/concepts/collection/outposts/#delivery-a-batch-lands-once)). An outpost from 0.1.0 is older than this check: it
 cannot deliver to any later server and never shows a version
 ([#3319](https://github.com/hyperscaleav/omniglass/issues/3319)). Upgrade it in the same window as the server.
@@ -207,6 +219,16 @@ The connection between the server and its outposts is always encrypted, with not
 ([an encrypted connection](/concepts/collection/outposts/#an-encrypted-connection)). If outposts reach the bus
 port through a load balancer or a tunnel, have it pass TLS through instead of ending it.
 
+Each outpost keeps its key and certificate in its identity folder, `identity/<name>` under the data folder. In a
+container, give the outpost a volume at `/var/lib/omniglass`, which holds its spool folder too. Without one, a new
+container has no certificate, and the outpost has to be enrolled again:
+
+```sh
+docker run -d --name omniglass-outpost -v omniglass-outpost:/var/lib/omniglass \
+  -e OMNIGLASS_SERVER -e OMNIGLASS_OUTPOST_NAME -e OMNIGLASS_OUTPOST_TOKEN \
+  ghcr.io/hyperscaleav/omniglass outpost run
+```
+
 ### Replacing the bus CA
 
 The bus has its own certificate authority (CA), sealed under the encryption key. A server that cannot open it
@@ -218,7 +240,7 @@ omniglass reset-bus-ca --yes
 ```
 
 Run it where the server runs, so it finds the encryption key the server will start with. It ends every
-outpost's token.
+outpost's token and certificate.
 
 Then restart every server, enroll every outpost again, and start each one with its new token. Until then
 no outpost connects.

@@ -386,7 +386,8 @@ func (s *telemetrySpool) addPart(g *ogv1.TaskGroup) error {
 // carry every sample once. Each part carries g's whole table read, if any:
 // the server holds a part's rows to the instance cap against the read it
 // rides with, so a part without it would land rows past the cap, and a read
-// landed more than once records the same rows. A group within budget is g
+// landed more than once records the same rows. Each carries g's commands run
+// too, since each is of the same reading. A group within budget is g
 // itself; a sample that alone is over budget rides in a part of its own.
 //
 // A read so large that it leaves less than half the budget for samples
@@ -399,7 +400,7 @@ func splitGroup(g *ogv1.TaskGroup, budget int) []*ogv1.TaskGroup {
 		return []*ogv1.TaskGroup{g}
 	}
 	base := func() *ogv1.TaskGroup {
-		return &ogv1.TaskGroup{TaskId: g.GetTaskId(), Ts: g.GetTs(), TableRead: g.GetTableRead(), RecordRead: g.GetRecordRead()}
+		return &ogv1.TaskGroup{TaskId: g.GetTaskId(), Ts: g.GetTs(), TableRead: g.GetTableRead(), RecordRead: g.GetRecordRead(), CommandsRun: g.GetCommandsRun()}
 	}
 	baseSize := proto.Size(base())
 	room := max(budget-fieldSize(baseSize), budget/2)

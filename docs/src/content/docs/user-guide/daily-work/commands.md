@@ -18,7 +18,7 @@ line says what was asked: a command that sets one
 value reads "to" it (`set-volume to 0.4`), and one whose type carries its value in a param reads
 that param as given, with the row it names by its table's noun (`set-outlet reboot, outlet 1`), so a
 power cycle reads as one and not as the "on" it settles on; its opened detail repeats it as **Asked**. A command in flight wears its phase, **queued** (waiting
-for its outpost to take it), **delivered** (its outpost has it; the next observation settles a command that sets a value, and the outpost's report a fire-and-forget one),
+for its outpost to take it), **delivered** (its outpost has it; once the outpost reports running it, a reading taken after settles a command that sets a value, and the report alone a fire-and-forget one),
 **awaiting reply** or **awaiting observation**, with its settle window counting down beside it; a
 terminal one reads **settled**, **failed** or **timed out**, with why. Hover the phase for what it
 means for that command: one awaiting its observation says the value it waits to read, and one whose
@@ -29,6 +29,10 @@ carrying it out settles it; it reads **settled** once the outpost carried it out
 could not, and **timed out** when no report arrives within its ten minute delivery window (the
 countdown beside it reads "delivery window closes in", and its arc's third step reads **Carried out**
 where another command's reads **Answered**). A command in flight refreshes every second.
+
+A command that sets a value reads **settled** only when its outpost says it ran the command and a
+reading taken after that shows the value. If the value was already what you asked for, that alone does
+not settle it.
 
 A command that could not be run, such as one the component refused, reads **failed** with the error,
 even if the value is already what you asked for. If the command went out and no answer came back,

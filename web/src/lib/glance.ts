@@ -53,7 +53,7 @@ export async function systemGlance(system: string): Promise<SystemGlance> {
 
 // The system page's glance: fresh over the tab's stream on the system's topic
 // (a member's health recompute notices the system too), never a topic per member.
-export const systemGlanceLive = liveRead("glance/system", (system: string) => systemGlance(system), (system) => [`system:${system}`]);
+export const systemGlanceLive = liveRead("glance/system", (system: string) => systemGlance(system), (system) => [`system:${system}`], undefined, { observed: true });
 
 // starredOf is a glance's keys as the Timeline's lanes take them.
 export const starredOf = (g: Glance | undefined): StarredKey[] => (g?.keys ?? []).map((k) => ({ key: k.key, lane: k.lane }));

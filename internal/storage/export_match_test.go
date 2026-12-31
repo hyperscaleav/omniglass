@@ -20,3 +20,14 @@ func MatchOneRound(ctx context.Context, p *PG) (MatchResult, error) {
 	r, _, err := p.matchRound(ctx, ids)
 	return r, err
 }
+
+// PlacedUnder is placedUnder on its own, for a test to compare with where the
+// database says each component and system is.
+func PlacedUnder(ctx context.Context, p *PG, location string) (components, systems []string, err error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	return placedUnder(ctx, tx, location)
+}

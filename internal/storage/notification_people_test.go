@@ -596,7 +596,8 @@ func newNestedFixture(t *testing.T) *nestedFixture {
 		{"amp", "", "", "audio"},           // where its system is, and the system above that
 		{"mic", "", "", "mics"},            // the same, through a system with no location
 		{"screen", "", "", "video"},        // where the outer system is
-		{"codec", "", "far-room", "audio"}, // its own location hides its system's
+		{"desk", "", "far-room", ""},       // in two systems, neither where it stands
+		{"codec", "", "far-room", "audio"}, // its own location, and its system's
 		{"card", "codec", "", ""},          // inside a placed component
 		{"port", "amp", "building-1", ""},  // its own location, inside one placed by its system
 		{"spare", "", "", "loose"},
@@ -615,12 +616,21 @@ func newNestedFixture(t *testing.T) *nestedFixture {
 	return f
 }
 
+// join puts a component in a second system.
+func (f *nestedFixture) join(t *testing.T, component, system string, primary bool) {
+	t.Helper()
+	execDirect(t, f.ctx, f.dsn, fmt.Sprintf(`insert into membership_relationship (downstream_system_id, upstream_component_id, by, is_primary)
+		values ('%s', '%s', 'hand', %t)`, f.systems[system], f.comps[component], primary))
+}
+
 // Who is told about a system or a component is exactly who can open it (#4442):
 // never fewer, so nobody misses an alarm, and never more, so nobody hears of
 // something they cannot read.
 func TestWhoIsToldIsWhoCanRead(t *testing.T) {
 	t.Parallel()
 	f := newNestedFixture(t)
+	f.join(t, "desk", "audio", true)
+	f.join(t, "desk", "mics", false)
 	var users []string
 	for _, id := range f.ids {
 		users = append(users, id)
@@ -654,10 +664,10 @@ func TestWhoIsToldIsWhoCanRead(t *testing.T) {
 	}
 }
 
-// A person whose role covers the outer system's location is told of an alarm on
-// a system inside it that has another location (#4442), and a person whose role
-// covers neither location is not.
-func TestAnInnerSystemsAlarmReachesWhoeverReadsTheOuterSystemsLocation(t *testing.T) {
+// A system inside another goes by its own location (ADR-4464): a person whose role
+// is there is told of its alarm, and one whose role is on the outer system's
+// location is not. One with no location goes by the outer system's.
+func TestAnInnerSystemsAlarmReachesWhoeverReadsWhereItSits(t *testing.T) {
 	t.Parallel()
 	f := newNestedFixture(t)
 	f.groupRule(t)
@@ -671,15 +681,17 @@ func TestAnInnerSystemsAlarmReachesWhoeverReadsTheOuterSystemsLocation(t *testin
 		select g.id, u from user_group g, unnest($1::uuid[]) u where g.name = 'on-call'`, people); err != nil {
 		t.Fatal(err)
 	}
-	a, _, err := f.gw.ExportRaiseSystemAlarm(f.ctx, f.systems["audio"], storage.SystemAlarmSpec{Severity: "high", Message: "no sound", DedupKey: "sound"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	if err := conn.QueryRow(f.ctx, `select array_agg(recipient_name order by recipient_name) from notification where alarm_id = $1`, a.ID).Scan(&got); err != nil {
-		t.Fatal(err)
-	}
-	if fmt.Sprint(got) != "[alice at-building-1 at-building-2]" {
-		t.Fatalf("the inner system's alarm told %v, want alice (the whole fleet) and the two people over its own and the outer system's location", got)
+	for system, want := range map[string]string{"audio": "[alice at-building-2]", "video": "[alice at-building-1]"} {
+		a, _, err := f.gw.ExportRaiseSystemAlarm(f.ctx, f.systems[system], storage.SystemAlarmSpec{Severity: "high", Message: "no sound", DedupKey: "sound"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		if err := conn.QueryRow(f.ctx, `select array_agg(recipient_name order by recipient_name) from notification where alarm_id = $1`, a.ID).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if fmt.Sprint(got) != want {
+			t.Errorf("the alarm on %s told %v, want %s", system, got, want)
+		}
 	}
 }

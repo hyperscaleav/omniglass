@@ -965,6 +965,29 @@ describe("the component's outpost", () => {
     placement: { outpost: "outpost-a", source: "location", source_id: uuidFor("cd-campus"), source_name: "campus-a", source_label: "Campus A" },
     candidates: [{ id: uuidFor("cd-b1"), band: 1, depth: 1, owner_kind: "location", owner_id: uuidFor("cd-campus"), owner_name: "campus-a", outpost: "outpost-a", winner: true }],
   };
+  // Reading one outpost takes a fleet-wide grant (#4376): a location-scoped viewer
+  // holds outpost:read through *:read, and the server still refuses them.
+  const hqViewer: Me = { ...me, permissions: ["*:read"], fleet_permissions: [] };
+
+  it("asks for no outpost when the reader has no fleet-wide outpost read", async () => {
+    const { server } = await mountPage(undefined, { me: hqViewer, reach: collected });
+    await screen.findByTestId("leaf-collection");
+    expect(server.callsTo("GET", "/outposts/edge-1")).toEqual([]);
+  });
+
+  it("asks for the endpoint's outpost when the reader has a fleet-wide outpost read", async () => {
+    const { server } = await mountPage(undefined, { me: { ...me, permissions: ["*:read"], fleet_permissions: ["*:read"] }, reach: collected });
+    await screen.findByTestId("leaf-collection");
+    expect(server.callsTo("GET", "/outposts/edge-1").length).toBeGreaterThan(0);
+  });
+
+  it("says a sample is stale, not that no outpost collects it, when the reader may not read outposts", async () => {
+    const stale = { ...collected, endpoints: [{ ...collected.endpoints[0], last_seen: iso(3600), reachability: { value: "up", ts: iso(3600) } }] };
+    await mountPage(undefined, { me: hqViewer, reach: stale });
+    const chip = await screen.findByTestId("collection-https");
+    expect(chip.textContent).toBe("stale sample");
+  });
+
   const campus = { "/locations": { locations: [{ id: uuidFor("cd-campus"), name: "campus-a", label: "Campus A", location_type: "site", actions: ["update"] }] } };
 
   it("has no Collection header line: each endpoint row says who collects, and where it was set is a tooltip", async () => {
@@ -1432,4 +1455,35 @@ describe("a component whose systems could not be read", () => {
     expect(screen.queryByTestId("location-card")).toBeNull();
   });
 
+});
+
+// A read that failed is named, not drawn as nothing (#4484).
+describe("ComponentDetail, when a smaller read could not load", () => {
+  const down = () => reply({ status: 502, title: "Bad Gateway", detail: "the database is down" }, 502);
+  for (const [path, what, over] of [
+    ["/views/components/{name}/glance", "starred values", {}],
+    ["/components/{name}/properties", "lifecycle dates", { "/components/{name}/metrics": { metrics: [] } }],
+  ] as const) {
+    it(`names the ${what} and offers Retry`, async () => {
+      const { server } = await mountPage(undefined, { over: { ...over, [path]: down } });
+      const message = () => screen.queryAllByRole("alert").find((a) => a.textContent?.startsWith(`Could not load ${what}`));
+      expect(message()).toBeDefined();
+      server.set(path, path.endsWith("glance") ? { ...noGlance } : { properties: [] });
+      fireEvent.click(within(message()!).getByRole("button", { name: "Retry" }));
+      await server.settle();
+      expect(message()).toBeUndefined();
+    });
+  }
+});
+
+// One of the two lifecycle reads answering must not hide that the other did not.
+describe("ComponentDetail, when only the dates of the lifecycle could not load", () => {
+  it("names them beside the card that drew", async () => {
+    await mountPage(undefined, { over: {
+      "/components/{name}/properties": () => reply({ status: 502, title: "Bad Gateway", detail: "the database is down" }, 502),
+      "/components/{name}/metrics": { metrics: [{ metric_type_name: "replacement-cost", label: "Replacement cost", data_type: "float", value: 900, is_sampled: false, from_contract: true, required: false }] },
+    } });
+    expect(screen.getByTestId("leaf-lifecycle").textContent).toContain("900");
+    expect(screen.queryAllByRole("alert").some((a) => a.textContent?.startsWith("Could not load lifecycle dates"))).toBe(true);
+  });
 });

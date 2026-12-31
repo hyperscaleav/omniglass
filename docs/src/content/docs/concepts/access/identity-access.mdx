@@ -40,7 +40,7 @@ A **user** is who a role is granted to, identified by an opaque uuid, never an e
 | kind | is | signs in with |
 | --- | --- | --- |
 | `person` | someone who signs in | a password and a session cookie, or single sign-on |
-| `machine` | a script, an integration, or an outpost | a bearer token; an outpost its enrollment |
+| `machine` | a script, an integration, or an outpost | a bearer token; an outpost its certificate |
 
 Each kind has a one-to-one detail table holding its own identifier, each unique, since each is the
 only handle its user has and each is copied into the audit trail:
@@ -51,7 +51,7 @@ minted for it, with at most that person's authority.
 
 ### Credentials
 
-A user holds any number of `credential` rows. `credential.kind` is `password`, `bearer` or `oidc`,
+A user holds any number of `credential` rows. `credential.kind` is `password`, `bearer`, `oidc` or `certificate`,
 and `purpose` tells a `session` from a `token`:
 
 | credential | kind | lifetime |
@@ -60,6 +60,7 @@ and `purpose` tells a `session` from a `token`:
 | API or CLI token | `bearer`, purpose `token` | 90 days by default, at most 365 |
 | password | `password`, one per person | argon2id, until changed |
 | identity provider link | `oidc` | until unlinked |
+| outpost's key | `certificate`, one per outpost | until it is enrolled again or deleted |
 
 - **A bearer token** is `ogp_<locator>_<secret>`: a prefix for secret scanners, a non-secret
   locator, and a 192-bit random secret. The server stores only its `sha256` and returns the token
@@ -165,8 +166,9 @@ What an outpost's batch may write is then held at the gateway: every row lands o
 task collects for, under the [writer class](/developer/architecture/storage/#every-key-has-one-writer) its keys
 admit.
 
-The enrollment token has two parts. The part before the dot is the outpost's bus password, sent only over the
-encrypted bus. The part after it is the fingerprint of the certificate authority the outpost checks the
+The enrollment token has two parts. The part before the dot is a secret the outpost trades, once, for a
+[certificate of its own](/concepts/collection/outposts/#a-certificate-for-each-outpost). The server stores only a hash
+of that certificate's key, and checks it at every sign-in. The part after the dot is the fingerprint of the certificate authority the outpost checks the
 server by ([an encrypted connection](/concepts/collection/outposts/#an-encrypted-connection)).
 
 ## Roles
@@ -252,8 +254,36 @@ user can read a row it cannot act on, never the reverse.
 
 ### Scopes and scope operators
 
-`scope_kind` is `all`, `location`, `system` or `component`, and a scope reaches its root and
-everything structurally beneath it. `scope_op` says how the root matches:
+`scope_kind` is `all`, `location`, `system` or `component`. One rule says what a role reaches
+([ADR-4464](/developer/architecture/decisions/adr-4464/)):
+
+- **On a location**, the role does what it says to everything there and in the locations below: the
+  systems, the components, and all they own. That is their endpoints, tasks, alarms, notifications,
+  commands, telemetry, variables, secrets and simulations.
+- **On a system**, it does the same to the system and to every component in it, wherever each one is
+  placed.
+
+So an **Operator** at Denver edits a display there, sends it a command, acknowledges its alarm and reads its
+password. The same person does none of that in Austin.
+
+It is one step, not a chain:
+
+- A role on a system reaches the components in it. It does not reach the other systems those components are
+  in.
+- A system inside another goes by its own location. If that is outside yours, you see the inner system's
+  name as plain text. One with no location of its own goes by the outer system's. A component inside
+  another works the same way. A role on the outer system itself still reaches the systems inside it, as it did, and
+  not the components in those.
+
+What a role may do is the same wherever you hold it. A **Deploy** role deletes nothing anywhere, and an admin-only
+secret still takes the admin tier.
+
+**A component in more than one system** is shared, so one action takes more. To delete or move it,
+you need that right on **every** system it is in. Any one of them is enough to edit it, send it
+commands, or take it out of your own system. The refusal does not say which system stopped you, since you may not be
+able to open it.
+
+`scope_op` says how the root matches:
 
 | operator | in scope | for |
 | --- | --- | --- |
@@ -263,17 +293,9 @@ everything structurally beneath it. `scope_op` says how the root matches:
 
 Operators combine by union across grants, an inclusive grant winning over an excluding one.
 
-**A location grant reads and creates what is placed in it**
-A subtree location grant carrying `system:read` or `component:read` also reaches the systems and
-components whose placement is in that subtree, and their create. Every read derived from a
-component's scope (its alarms, notifications, connections) follows through the same filter. The
-same reach covers the **endpoints** on those components, for read and create, so the device a
-location grant creates can be commissioned to collect
-([ADR-2687](/developer/architecture/decisions/adr-2687/)), and for run, so it can be tested
-([ADR-3873](/developer/architecture/decisions/adr-3873/));
-editing or retrying an endpoint stays on the component tier. It covers their **simulations** too, to read
-and to break, which edits nothing about the component
-([who may break a simulation](#who-may-break-a-simulation)).
+"Under only" on a location leaves out the location's own row, and nothing placed in it. On a system it
+leaves out the system's own row for a change, and the components in it with it. "Just this" is the one row, and
+reaches nothing placed there.
 
 A read through a location names only the systems its caller's own `system:read` admits, whatever
 grant shape admitted the location.
@@ -361,7 +383,10 @@ reads every permission stamp in the generated spec and fails on a resource regis
 gateway answers a set resolved for the wrong tier with a wiring error, a 500, never the 404 an empty
 grant would earn.
 
-The modify actions stay on their own tier, and the schema refuses a `group` scope.
+From those tiers alone the server works out what a grant reaches, so a new resource follows the
+rule with nothing to add. `TestEveryPermissionFollowsWhereItsResourceSits` tries every permission a route
+asks for, inside a location or a system and outside it, and fails on one it has no try for. The schema refuses a `group`
+scope.
 
 ### Which outposts you may choose
 
@@ -554,20 +579,24 @@ named, the 403 says what is wrong and what to do next rather than a bare `forbid
 #### What a move needs
 
 Where something sits decides which grants reach it, so moving it changes who can do what to it.
-**Moving something needs the rights you would have over it after the move.** If a move would give you
-a right you don't hold now, over anything that moves, it is refused with a 403.
+**Moving something needs the right to move it at both ends, and the rights you would have over it after the
+move.** If a move would give you a right you don't hold now, over anything that moves, it is refused with a
+403.
 
 Say you have **Deploy** on a system and **Operator** at Denver. Moving the system to Denver would give you
 Operator's rights over the components in it, so you can't make that move. Someone who holds those rights
 at both ends can. That is often a person with one role over everything.
 
-- **What moves** is the thing itself, everything inside it, and the components that take their location
-  from a system that moves. A location brings everything in it.
+- **What moves** is the thing itself, everything inside it, and the components in a system that moves. A
+  location brings everything in it.
 - **Every permission counts**, not only the right to move. A move that only takes
   rights away from you passes this check.
-- **A component with no location of its own** sits where its primary system does. So joining its first
-  system, by hand or by filling a slot, getting a different primary system, leaving one, and deleting its
-  primary system are held to the same rule.
+- **Joining a system is held to the same rule**, since a role on the system reaches the components in it.
+  You can't gain a right over a component by adding it to your own system, by hand, by filling a slot or by
+  creating it there.
+- **A component in more than one system** moves only with the right to move it on every one of them. That
+  holds when it moves along too: one with no location of its own sits where its primary system
+  does, so moving that system, or its location, moves the component. So does giving it another primary system.
 - **Creating** something is not a move. See the next section.
 
 The refusal names nothing, since some of what would move may be out of your sight
@@ -661,10 +690,8 @@ A [simulated component](/concepts/collection/simulation/) is broken on purpose t
 is safe to hand to the person who runs one site, as long as it stops at that site
 ([ADR-4076](/developer/architecture/decisions/adr-4076/)):
 
-- **A grant covers the simulations of the components it covers.** One on a component covers that component and
-  what it contains. One on a location covers every component placed in it or below, and an **under only** grant
-  there covers the same ones. So an operator of one location breaks what is there and nothing else, and a viewer
-  breaks nothing.
+- **A grant covers the simulations of the components it covers**, by [the one rule](#scopes-and-scope-operators).
+  So an operator of one location breaks what is there and nothing else, and a viewer breaks nothing.
 - **One grant carries both the action and the reach.** `simulation:read` or `simulation:update` counts only for
   the components that same grant covers. Seeing every component through one grant, and holding
   `simulation:update` for one component through another, lets you break that one component.
@@ -949,7 +976,6 @@ Grants are read on every request, so a change applies at the next call.
 ## Limits today
 
 - **No custom roles.** Roles are the six built-in ones and are read-only; an admin cannot create or edit a role. Tracked in [#527](https://github.com/hyperscaleav/omniglass/issues/527).
-- **Outpost bus credential.** The enrollment token doubles as the outpost's bus password, so a leaked enrollment token can be replayed and re-enrolling does not cut the old credential off. Tracked in [#2616](https://github.com/hyperscaleav/omniglass/issues/2616).
 - **Single sign-on provisioning and protocols.** A first sign-in does not provision the person, password sign-in cannot be reserved for owners, and OpenID Connect is the only protocol (no SAML). Tracked in [#2364](https://github.com/hyperscaleav/omniglass/issues/2364) and [#2365](https://github.com/hyperscaleav/omniglass/issues/2365).
-- **Cross-tier modify actions and group scope.** A location grant does not rename, move or delete the systems and components placed in it, a system grant reaches none of the components in its slots (so it breaks no simulation either), and there is no `group` scope. Tracked in [#10](https://github.com/hyperscaleav/omniglass/issues/10).
+- **Group scope.** There is no `group` scope. Tracked in [#10](https://github.com/hyperscaleav/omniglass/issues/10).
 - **No permission cache.** Authorization reads the role index and grants from the database on every request. Tracked in [#527](https://github.com/hyperscaleav/omniglass/issues/527).

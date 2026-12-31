@@ -1,6 +1,7 @@
 import { For, Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
+import { canFleet, useMe } from "../lib/auth";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import PlacementLine, { useOwnerPlacement } from "./PlacementLine";
@@ -17,8 +18,10 @@ import { describeError } from "../lib/format";
 // otherwise. A write that moves endpoints holding secrets needs secret:bind; the
 // server's refusal shows here, where the action was taken.
 export default function PlacementPanel(props: { kind: BindingOwner; id: string; canEdit: boolean }): JSX.Element {
-  const outposts = useRead(outpostsQuery, () => props.canEdit && ([] as const));
-  const { own } = useOwnerPlacement(() => props.kind, () => props.id);
+  // The list takes a fleet-wide outpost:read (#4376).
+  const me = useMe();
+  const outposts = useRead(outpostsQuery, () => props.canEdit && canFleet(me.data, "outpost", "read") && ([] as const));
+  const { own, loading } = useOwnerPlacement(() => props.kind, () => props.id);
 
   const [choice, setChoice] = createSignal("");
   const seeded = () => (own() ? (own()!.outpost ?? SERVER_PIN) : "");
@@ -55,6 +58,9 @@ export default function PlacementPanel(props: { kind: BindingOwner; id: string; 
       <Show when={props.canEdit}>
         <div class="flex flex-wrap items-center gap-2">
           <select
+            // While a read is on its way, what it shows changes on its own, so
+            // a touch then is no baseline to compare with (#4377).
+            data-draft={outposts.isLoading || loading() ? "kept" : undefined}
             aria-label="Outpost"
             class="select select-bordered select-sm min-w-0 flex-1"
             ref={bindSelectValue(picked, () => outposts.data)}

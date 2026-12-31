@@ -72,7 +72,7 @@ describe.each([["a reader of everything", everything], ["a reader of one locatio
   const down = () => reply({ status: 502, title: "Bad Gateway" }, 502);
   it.each(["/drivers", "/metric-types", "/property-types", "/event-types"])("says %s could not be read, and calls nothing missing", async (path) => {
     const section = await mountDriver({ [path]: down });
-    await waitFor(() => expect(section).toHaveTextContent("Could not be read."));
+    await waitFor(() => expect(section).toHaveTextContent("Could not load"));
     expect(section).not.toHaveTextContent("not in the catalog");
     expect(section).not.toHaveTextContent("Not in the catalogs");
   });
@@ -102,14 +102,14 @@ describe("Used by, when a count could not be read", () => {
   ])("shows no count and no None for %s", async (_what, testid, path, view) => {
     await mountDown(view, { [path]: down });
     const group = await screen.findByTestId(testid);
-    await waitFor(() => expect(group).toHaveTextContent("Could not be read."));
+    await waitFor(() => expect(group).toHaveTextContent("Could not load"));
     expect(within(group).queryByTestId("used-by-count")).toBeNull();
     expect(within(group).queryByText("None")).toBeNull();
   });
 
   it("still counts the groups that did answer", async () => {
     await mountDown(() => <DriverUsedBy name="http" />, { "/components": down });
-    await waitFor(() => expect(screen.getByTestId("used-by-components")).toHaveTextContent("Could not be read."));
+    await waitFor(() => expect(screen.getByTestId("used-by-components")).toHaveTextContent("Could not load"));
     expect(within(screen.getByTestId("used-by-products")).getByTestId("used-by-count")).toHaveTextContent("0");
   });
 });

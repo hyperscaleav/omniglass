@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"reflect"
 	"strings"
 	"testing"
@@ -104,7 +105,7 @@ func TestSimlistCarriesAWebhookSubscriptionToTheSimulatorAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer srv.Shutdown()
-	nc, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), nats.UserInfo("outpost-a", "secret-a"),
+	nc, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), identitytest.Login(t, srv.ClientURL(), srv.CACert(), "outpost-a", "secret-a"),
 		nats.CustomInboxPrefix(collection.InboxPrefix("outpost-a")))
 	if err != nil {
 		t.Fatal(err)

@@ -39,7 +39,9 @@ export type CollectionState = {
   // work with, so the server takes none of its data and the outpost holds it.
   // listening: a push endpoint (#1024), which the server hosts and a sender
   // posts to; silence is never read as down, so it has no other state.
-  kind: "collecting" | "component-or-path" | "outpost-offline" | "outpost-upgrade" | "no-outpost" | "down" | "no-answer" | "port-closed" | "rejected" | "session-down" | "unknown" | "listening";
+  // stale (#4376): the sample stopped and the named outpost was not read, so
+  // nothing says whether the outpost, the component or the path is at fault.
+  kind: "collecting" | "component-or-path" | "outpost-offline" | "outpost-upgrade" | "no-outpost" | "down" | "no-answer" | "port-closed" | "rejected" | "session-down" | "stale" | "unknown" | "listening";
   outpost?: string;
 };
 
@@ -53,7 +55,9 @@ export function collectionState(iface: ReachEndpoint, outpost: Outpost | undefin
   if (iface.webhook) return { kind: "listening" };
   // No outpost at all is its own state (#1454), not an offline one: an outpost that
   // does not exist cannot have stopped heartbeating.
-  const missing = !outpost && iface.collected_by !== "server";
+  // A named outpost with no row was not read (#4376), which is not "none".
+  const missing = !outpost && !iface.outpost && iface.collected_by !== "server";
+  const unread = !outpost && !!iface.outpost;
   const status = outpost ? outpostStatus(outpost, now) : undefined;
   // The server takes no data from an outpost that needs an upgrade (#3403), so
   // no sample says anything until the two run compatible versions.
@@ -61,7 +65,7 @@ export function collectionState(iface: ReachEndpoint, outpost: Outpost | undefin
   const outpostDown = status === "down" || status === "never";
   const last = lastSeenAt(iface) ?? iface.reachability?.ts ?? null;
   if (!last) return { kind: missing ? "no-outpost" : outpostDown ? "outpost-offline" : "unknown", outpost: iface.outpost };
-  if (now - new Date(last).getTime() > STALENESS_WINDOW_MS) return { kind: missing ? "no-outpost" : outpostDown ? "outpost-offline" : "component-or-path", outpost: iface.outpost };
+  if (now - new Date(last).getTime() > STALENESS_WINDOW_MS) return { kind: missing ? "no-outpost" : outpostDown ? "outpost-offline" : unread ? "stale" : "component-or-path", outpost: iface.outpost };
   if (iface.session?.state === "rejected" || pollsHeld(iface)) return { kind: "rejected", outpost: iface.outpost };
   if (iface.session?.state === "down") return { kind: "session-down", outpost: iface.outpost };
   if (endpointWord(iface, now) === "down" && portClosedDatagram(iface)) return { kind: "port-closed", outpost: iface.outpost };

@@ -5,6 +5,7 @@ package outpost_test
 import (
 	"context"
 	"fmt"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -78,7 +79,7 @@ func TestARotatedSecretReachesTheOutpostAtOnce(t *testing.T) {
 	runCtx, cancel := context.WithCancel(s.ctx)
 	ran := make(chan error, 1)
 	go func() {
-		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: s.apiURL, Name: "edge-rotate", Token: s.token,
+		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: s.apiURL, Name: "edge-rotate", Token: s.token, IdentityDir: identitytest.Dir(s.t, s.token),
 			HeartbeatEvery: 500 * time.Millisecond, WorklistEvery: time.Hour})
 		ran <- err
 	}()

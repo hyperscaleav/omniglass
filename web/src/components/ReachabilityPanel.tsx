@@ -195,7 +195,7 @@ export default function ReachabilityPanel(p: {
       <Show
         when={ifaces().length}
         fallback={
-          <Show when={!q.error} fallback={<LoadFailed what="endpoints" error={q.error} />}>
+          <Show when={!q.error} fallback={<LoadFailed what="endpoints" error={q.error} retrying={q.isFetching} onRetry={() => q.refetch()} />}>
             <div class="rounded-box border border-dashed border-base-300 px-3 py-4 text-center text-[12px] text-faint">
               <Show when={q.isLoading} fallback="No endpoints on this component yet.">
                 Loading endpoints…

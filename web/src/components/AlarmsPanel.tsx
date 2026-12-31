@@ -22,6 +22,7 @@ import AlarmActions from "./AlarmActions";
 import AlarmDuration from "./AlarmDuration";
 import { SnoozedBadge } from "./SnoozeButton";
 import Tooltip from "./ui/Tooltip";
+import LoadFailed from "./LoadFailed";
 
 // AlarmsPanel: what is wrong with this component, and what was.
 //
@@ -128,7 +129,7 @@ export default function AlarmsPanel(props: { component: string; canUpdate: boole
         <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs"><span>{err()}</span></div>
       </Show>
       <Show when={q.error}>
-        <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs"><span>{describeError(q.error)}</span></div>
+        <LoadFailed what="alarms" error={q.error} retrying={q.isFetching} onRetry={() => q.refetch()} />
       </Show>
 
       <Show
@@ -204,6 +205,9 @@ export default function AlarmsPanel(props: { component: string; canUpdate: boole
             <select
               class="select select-bordered select-sm w-full min-w-0 sm:w-auto sm:flex-none"
               aria-label="Alarm severity"
+              // Empty until the levels land, so a touch then is no baseline
+              // to compare with (#4377).
+              data-draft={scale().levels.length ? undefined : "kept"}
               onChange={(e) => setChosen(e.currentTarget.value)}
             >
               <For each={scale().levels}>

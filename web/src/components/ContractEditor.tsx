@@ -33,6 +33,7 @@ import { changedFields, hasChanges } from "../lib/changes";
 import { confirmAction } from "../lib/confirm";
 import CatalogKey from "./CatalogKey";
 import { TOO_LARGE } from "../lib/whole_number";
+import LoadFailed from "./LoadFailed";
 
 // ContractEditor is the classifier detail-blade panel for curating a declared
 // contract: which catalog signals every owner of the classifier exposes, and
@@ -200,7 +201,7 @@ export default function ContractEditor(props: {
   // list and discard an in-progress edit.
   const propertyLines = useRead(classifierPropertiesQuery, () => isProperty() && lineArgs(), { refetchOnFocus: false });
   const metricLines = useRead(classifierMetricsQuery, () => !isProperty() && lineArgs(), { refetchOnFocus: false });
-  const q = () => (isProperty() ? propertyLines : metricLines) as { data: contractLine[] | undefined; error: unknown; isLoading: boolean };
+  const q = () => (isProperty() ? propertyLines : metricLines) as { data: contractLine[] | undefined; error: unknown; isLoading: boolean; isFetching: boolean; refetch: () => void };
   const propertyCatalog = useRead(propertiesQuery, () => isProperty() && ([] as const));
   const metricCatalog = useRead(metricTypesQuery, () => !isProperty() && ([] as const));
   const catalog = () => (isProperty() ? propertyCatalog : metricCatalog);
@@ -447,7 +448,7 @@ export default function ContractEditor(props: {
         <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs"><span>{gone.notice()}</span></div>
       </Show>
       <Show when={q().error}>
-        <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs"><span>{describeError(q().error)}</span></div>
+        <LoadFailed what="the contract" error={q().error} retrying={q().isFetching} onRetry={() => q().refetch()} />
       </Show>
 
       <Show when={!q().isLoading && !q().error && !rows().length}>

@@ -209,8 +209,11 @@ func TestAdmissionStandardBindScopeFirst(t *testing.T) {
 	r.c.do(r.owner, http.MethodPost, "/systems", map[string]any{"name": "room-1", "location": "hq"}, http.StatusCreated)
 	r.c.do(r.owner, http.MethodPatch, "/settings/capacity", map[string]any{"plan_limit": map[string]any{"max_utilization": map[string]any{"calc_tick": 0.5}}}, http.StatusOK)
 
-	// deploy at a location reads the systems placed there but does not update them.
-	r.c.do(r.located, http.MethodPatch, "/systems/room-1", map[string]any{"standard_id": "busy"}, http.StatusForbidden)
+	// Deploy at one location, beside a role that reads the whole fleet, reads the
+	// systems at another and does not update them.
+	elsewhere := userWithGrants(t, r.ctx, r.dsn, "annex-builder", []grant{{role: "viewer", scopeKind: "all"},
+		{role: "deploy", scopeKind: "location", scopeID: entityID(t, r.c, r.owner, "/locations", "annex")}})
+	r.c.do(elsewhere, http.MethodPatch, "/systems/room-1", map[string]any{"standard_id": "busy"}, http.StatusForbidden)
 	p := decode[refusalWire](t, r.c.do(r.owner, http.MethodPatch, "/systems/room-1", map[string]any{"standard_id": "busy"}, http.StatusConflict))
 	if p.Queue != "calc_tick" || p.Ceiling == nil || p.Projected == nil {
 		t.Errorf("owner's refusal = %+v, want calc_tick with its figures", p)

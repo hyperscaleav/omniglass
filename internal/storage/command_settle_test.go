@@ -403,8 +403,8 @@ func (r *settleRig) observeOn(t *testing.T, instance, value string) {
 // A queued un-instanced command (no outpost has taken it yet) is judged on the
 // endpoint queued to carry it, the one whose driver binds its type, where
 // that driver's observations of the target land (ADR-0456): another
-// instance agreeing does not settle it, and its carrier agreeing does, the
-// computed verdict agreeing with the recorded one.
+// instance agreeing does not settle it, and its carrier agreeing does once the
+// command is reported run (#4348), the computed verdict agreeing with the recorded one.
 func TestAQueuedCommandIsJudgedOnTheEndpointQueuedToCarryIt(t *testing.T) {
 	t.Parallel()
 	r := newSettleRig(t, "")
@@ -414,8 +414,17 @@ func TestAQueuedCommandIsJudgedOnTheEndpointQueuedToCarryIt(t *testing.T) {
 		t.Fatalf("after another instance agreed: status = %q, want issued", got)
 	}
 	r.observeOn(t, "tcp", "hdmi3")
+	if got := r.status(t, id); got != "issued" {
+		t.Fatalf("after its carrier agreed, the command still queued: status = %q, want issued", got)
+	}
+	mustExec(t, r.conn, `update command set executed_at = now() where id = $1`, id)
+	r.observeOn(t, "aux", "hdmi3")
+	if got := r.status(t, id); got != "issued" {
+		t.Fatalf("run, and another instance agreed: status = %q, want issued", got)
+	}
+	r.observeOn(t, "tcp", "hdmi3")
 	if got := r.status(t, id); got != "settled" {
-		t.Fatalf("after its carrier agreed: status = %q, want settled", got)
+		t.Fatalf("run, and its carrier agreed: status = %q, want settled", got)
 	}
 	verdict, err := r.gw.CommandSettlement(r.ctx, "component", "switcher", "set-input", "")
 	if err != nil {
@@ -557,12 +566,14 @@ func (r *settleRig) outcome(t *testing.T, id int64) (status, settledBy, observed
 
 // An owner-level command (one no endpoint can carry) is judged on every
 // observed instance of its target (ADR-0456): an instance reporting another
-// value leaves it pending, and the first instance that agrees settles it.
+// value leaves it pending, and, its run reported, the first instance that
+// agrees settles it.
 func TestAnOwnerLevelCommandSettlesWhenAnyInstanceAgrees(t *testing.T) {
 	t.Parallel()
 	r := newSettleRig(t, "")
 	r.ownerLevelDisplay(t)
 	id := r.issueOwnerLevel(t, "hdmi3")
+	mustExec(t, r.conn, `update command set executed_at = now() where id = $1`, id)
 	r.pushOn(t, "rx-1", "hdmi1")
 	if got := r.status(t, id); got != "issued" {
 		t.Fatalf("after a disagreeing instance: status = %q, want issued", got)
@@ -577,6 +588,25 @@ func TestAnOwnerLevelCommandSettlesWhenAnyInstanceAgrees(t *testing.T) {
 	}
 	if verdict != storage.SettlementSettled {
 		t.Fatalf("computed verdict = %q, want settled, as recorded", verdict)
+	}
+}
+
+// TestACommandNothingCarriesSaysNothingRanIt (#4348): no endpoint can carry the
+// command, so it times out though an instance shows the value, and the reason
+// does not say that no such reading arrived.
+func TestACommandNothingCarriesSaysNothingRanIt(t *testing.T) {
+	t.Parallel()
+	sr := newSettleRig(t, "")
+	sr.ownerLevelDisplay(t)
+	mustExec(t, sr.conn, `update command_type set settle_window_seconds = 30 where name = 'set-input'`)
+	id := sr.issueOwnerLevel(t, "hdmi3")
+	sr.pushOn(t, "rx-1", "hdmi3")
+	r := &orderRig{gw: sr.gw, conn: sr.conn}
+	r.closeWindow(t, id)
+	r.sweep(t)
+	got, reason, _ := commandEnd(t, sr.conn, id)
+	if want := "no endpoint of this component has a driver that binds set-input, so nothing ran it"; got != "timed-out" || reason != want {
+		t.Fatalf("%s (%s), want timed-out (%s)", got, reason, want)
 	}
 }
 

@@ -16,9 +16,7 @@ import (
 // role reached one: a location-scoped operator, who holds endpoint:create, was
 // refused the same attach.
 //
-// The reach is a location grant's create-and-read half (ADR-1498, widened by
-// ADR-2687): editing an endpoint keeps its own tier until the rest of #10, a
-// component outside the grant is as absent as it is to the component routes,
+// They edit it too (ADR-4464). A component outside the grant is as absent as it is to the component routes,
 // and a self location grant still reaches nothing placed in its location.
 func TestADeployLocationGrantCommissionsTheDevicesPlacedInIt(t *testing.T) {
 	t.Parallel()
@@ -72,9 +70,8 @@ func TestADeployLocationGrantCommissionsTheDevicesPlacedInIt(t *testing.T) {
 		t.Errorf("the fleet holds the endpoints of %v, want %v", got, want)
 	}
 
-	// Editing the endpoint keeps its own tier (#10): readable, so the truthful 403.
-	f.c.do(f.techEast, http.MethodPatch, "/endpoints/"+lectern, map[string]any{"label": "Lectern"}, http.StatusForbidden)
-	f.c.do(f.owner, http.MethodPatch, "/endpoints/"+lectern, map[string]any{"label": "Lectern"}, http.StatusOK)
+	// They edit the endpoint they made, and none elsewhere.
+	f.c.do(f.techEast, http.MethodPatch, "/endpoints/"+lectern, map[string]any{"label": "Lectern"}, http.StatusOK)
 
 	// The same reach serves a location-scoped operator, which always held
 	// endpoint:create and was refused it at a location all the same.

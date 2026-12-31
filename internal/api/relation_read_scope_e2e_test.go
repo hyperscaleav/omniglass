@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/api"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -115,7 +116,7 @@ func TestRelationReadsNameOnlyWhatTheirReaderCanOpen(t *testing.T) {
 	}
 
 	viewer := func(kind, name string) grant {
-		return grant{role: "viewer", scopeKind: kind, scopeID: ids[name]}
+		return grant{role: "viewer", scopeKind: kind, scopeID: ids[name], scopeOp: scope.OpSelf}
 	}
 	readers := []struct {
 		name   string

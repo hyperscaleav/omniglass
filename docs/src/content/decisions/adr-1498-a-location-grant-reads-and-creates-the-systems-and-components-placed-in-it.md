@@ -19,3 +19,4 @@ refs: [1498, 10, 714, 700, 1981, 4076]
   - **Resolving the location to system and component ids at grant time.** The set would go stale as rows are created and moved, and it grows with the fleet rather than with the grants.
 - **Amended by [ADR-3873](/developer/architecture/decisions/adr-3873/):** endpoint read and create (ADR-2687) and endpoint run (#3873) now move with the location grant; the rest of decision 4 stands.
 - **Amended by [ADR-4076](/developer/architecture/decisions/adr-4076/):** a component's simulation, read and update, now moves with a subtree location grant too. Unlike the rest, that is a change and not only a read or a create: it breaks a simulator, never a device.
+- **Superseded by [ADR-4464](/developer/architecture/decisions/adr-4464/):** a location grant now reaches every action and everything placed there.

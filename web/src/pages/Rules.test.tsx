@@ -480,6 +480,61 @@ describe("Rules page", () => {
     expect((screen.getByLabelText("Write the fire criteria as an expression") as HTMLInputElement).checked).toBe(true);
   });
 
+  // Stored values the form has to hand back as they are (#4450).
+  it.each([
+    ["a very small number", { ...hot, fire_criteria: { expr: "value > 0.0000001" } }],
+    ["empty text", { ...reach, official: false, namespace: "local", fire_criteria: { expr: 'value == ""' } }],
+    ["text with an end space", { ...reach, official: false, namespace: "local", fire_criteria: { expr: 'value == "off "' } }],
+  ] as [string, EventRule][])("saves a new label on a rule with %s, sending the label alone", async (_, r) => {
+    const reqs = exprRoutes();
+    await mount(admin, [{ ...r, label: "Odd" }]);
+    fireEvent.click(screen.getByText("Odd"));
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    fireEvent.input(await waitFor(() => screen.getByLabelText("Label")), { target: { value: "Odder" } });
+    const submit = screen.getByText("Save rule").closest("button") as HTMLButtonElement;
+    await waitFor(() => expect(submit.disabled).toBe(false));
+    // A side kept as an expression is checked first.
+    await waitFor(() => {
+      fireEvent.click(submit);
+      expect(reqs.some((q) => q.method === "PATCH")).toBe(true);
+    }, { timeout: 2000 });
+    expect(reqs.find((q) => q.method === "PATCH")!.body).toEqual({ label: "Odder" });
+  });
+
+  it("says which instance each side is about, and keeps the other side when the threshold changes", async () => {
+    const reqs = exprRoutes();
+    const outlets: EventRule = { ...hot, label: "Outlets", fire_criteria: { expr: 'instance == "3" && (value > 90.0)' }, clear_criteria: { expr: 'instance == "4" && (value < 60.0)' } };
+    await mount(admin, [outlets]);
+    fireEvent.click(screen.getByText("Outlets"));
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    const value = await waitFor(() => screen.getByLabelText("Fire value"));
+    expect((await screen.findByTestId("fire-about")).textContent).toBe("About instance 3");
+    expect(screen.getByTestId("clear-about").textContent).toBe("About instance 4");
+    expect(expressionText(await screen.findByLabelText("Clears when"))).toBe('instance == "4" && (value < 60.0)');
+    fireEvent.input(value, { target: { value: "95" } });
+    const submit = screen.getByText("Save rule").closest("button") as HTMLButtonElement;
+    await waitFor(() => {
+      fireEvent.click(submit);
+      expect(reqs.some((q) => q.method === "PATCH")).toBe(true);
+    }, { timeout: 2000 });
+    const body = reqs.find((q) => q.method === "PATCH")!.body as { clear_criteria: unknown };
+    expect(body.clear_criteria).toEqual({ expr: 'instance == "4" && (value < 60.0)' });
+  });
+
+  it("says what the comparison was while another kind is read, and brings it back with the key", async () => {
+    exprRoutes();
+    await mount(admin, [hot]);
+    fireEvent.click(screen.getByText(hot.label!));
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByLabelText("Fire value"));
+    expect(screen.queryByTestId("fire-was")).toBeNull();
+    await pickInPicker(screen.getByLabelText("Reads"), "Endpoint reachable");
+    expect((await screen.findByTestId("fire-was")).textContent).toBe('Was "above", which this reading cannot compare.');
+    await pickInPicker(screen.getByLabelText("Reads"), "Temperature");
+    await waitFor(() => expect(screen.queryByTestId("fire-was")).toBeNull());
+    expect((screen.getByTestId("fire-lowered").textContent)).toBe(hot.fire_criteria.expr);
+  });
+
   it("opens a rule whose criteria do not compile on the broken side as an expression, and saves it repaired", async () => {
     const reqs = exprRoutes();
     const door: EventRule = { ...reach, id: uuidFor("rule-door-ajar"), official: false, name: "door-ajar", label: "Door ajar", sample_key: "door-state",

@@ -3,6 +3,7 @@ package bus_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/bus"
@@ -80,12 +81,17 @@ func TestInstanceResolvesTheSameWayInIngestReconciliationAndSettlement(t *testin
 		t.Fatalf("issue set-input: %v", err)
 	}
 
+	// Its run is reported, so the next reading may confirm it.
+	if _, err := conn.Exec(ctx, `update command set executed_at = now() where id = $1`, cmd.ID); err != nil {
+		t.Fatal(err)
+	}
+
 	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, gw)
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
 	}
 	defer srv.Shutdown()
-	nc, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), nats.UserInfo("outpost-a", token), nats.CustomInboxPrefix(collection.InboxPrefix("outpost-a")))
+	nc, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), identitytest.Login(t, srv.ClientURL(), srv.CACert(), "outpost-a", token), nats.CustomInboxPrefix(collection.InboxPrefix("outpost-a")))
 	if err != nil {
 		t.Fatalf("outpost connect: %v", err)
 	}

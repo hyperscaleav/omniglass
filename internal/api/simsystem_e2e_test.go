@@ -63,6 +63,9 @@ func TestSimulatedSystemAPI(t *testing.T) {
 	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "loc-s", LocationType: "campus"}, all, all); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "loc-t", LocationType: "campus"}, all, all); err != nil {
+		t.Fatal(err)
+	}
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -205,7 +208,8 @@ func TestSimulatedSystemAPI(t *testing.T) {
 		t.Fatalf("a builder without system:create was refused with %s, want it to say so", out)
 	}
 	c.do(ownerTok, http.MethodPost, "/outposts/site-b/simulation/systems", body, http.StatusConflict)
-	c.do(locTok, http.MethodPost, "/outposts/site-a/simulation/systems", body, http.StatusForbidden)
+	elsewhere := map[string]any{"standard": "meeting-room", "system_type": "meeting", "location": "loc-t"}
+	c.do(locTok, http.MethodPost, "/outposts/site-a/simulation/systems", elsewhere, http.StatusForbidden)
 	// The add reads too: naming a location needs location:read. A builder
 	// missing it is refused up front, saying so, not told the location does
 	// not exist.

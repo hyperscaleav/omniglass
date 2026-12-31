@@ -245,15 +245,18 @@ Each is a count or a delay, 0 when healthy, and the loss ratios derive from them
 
 ## Settlement: the settlement is computed, the outcome is recorded
 
-A command's effect is a pure function of the intended value, the observation and the window:
+A command's effect is worked out from the value you asked for, the outpost's report that it ran, the
+readings taken after that, and the settle window:
 
 - **none**: nothing was told (fire-and-forget); the recorded status carries the outcome.
-- **settled**: an observation at or after the intent matches it, as soon as one arrives.
-- **pending**: within the window, no match yet.
-- **failed**: past the window, the latest observation does not match, or there is none.
+- **settled**: the outpost reported running the command, and a reading taken after the run matches,
+  as soon as both are in.
+- **pending**: within the window, not settled yet.
+- **failed**: past the window, still not settled.
 
-The window bounds how long a command waits for its evidence, not when it may settle
-([ADR-0141](/developer/architecture/decisions/adr-0141/)).
+A command settles as soon as its proof is in, and does not wait for the window to close
+([ADR-0141](/developer/architecture/decisions/adr-0141/)). Proof that comes after the window closed
+does not count ([ADR-4335](/developer/architecture/decisions/adr-4335/)).
 **Where the evidence comes from is the driver's to declare**, per binding:
 
 - `settle: { from: response, extract: { regex: ... } }`: the reply carries the new value
@@ -263,13 +266,48 @@ The window bounds how long a command waits for its evidence, not when it may set
 - `settle: { from: response, success: { regex: ... } }`: the reply only confirms (`OK`).
 - `settle: { from: observe }`, the default: the next observation of the target decides.
 
+**Only a reading taken after the command ran counts.** A component may already show the value you
+asked for, so a match alone proves nothing. Two things must be true
+([ADR-4335](/developer/architecture/decisions/adr-4335/)):
+
+- **The outpost reported that it ran the command.** With no report, no reading settles
+  it. When its window closes it times out, or fails if the value read is not the one asked for. A run nobody could confirm ([below](#settlement-the-settlement-is-computed-the-outcome-is-recorded))
+  counts here too: a later reading decides it.
+- **The reading was taken after the run, and reached the server inside the settle window.** The
+  outpost sends, with each reading, the ids of the commands it had run before the reading started. A
+  reading of its own that leaves the command out was taken before the run and never settles it, even
+  when a lost link holds it back until after the report. A reading that arrives before the report is
+  remembered, and the report settles the command. A value the component pushes to that outpost is
+  different today: it lists a command from the moment the outpost starts to send it, because the
+  change can arrive before the component's answer does.
+
+An outpost that did not run the command cannot list it. Its reading counts when it reaches the server
+after the report. The server never compares the outpost's clock with its own.
+
+**A new value can beat the report.** A component may send its new value once, by a webhook or
+through another outpost, before the outpost that ran the command has reported. Today the server
+keeps that change, and the report settles the command on it, when all of these are true:
+
+- the server had already handed the command to its outpost;
+- the value was something else before, so the reading changed it to the one asked for;
+- it did not come from the outpost that ran the command, which would have listed it;
+- the value still holds when the report arrives.
+
+A value that matched already is no proof, however often it is sent again.
+
+An outpost from an older patch release sends no ids. For a command it ran, the report also settles on
+a matching value the server already has, if the value changed to it after the command was issued. So
+a change that lands between the two can settle it, whichever outpost read it. A metric does not have
+to change: a matching sample dated after the command was issued is enough. A command type with a
+settle delay needs a complete table read past the delay instead.
+
 **A run that failed fails the command.** A command is `failed` at once, with the error as its
 reason, when we know it did not run or the component itself said no: the connection was refused, the
 component answered with a refusal (a 503 and the driver's own error line included), or the outpost
 did not send it. It fails even when the value it reads already matches
 ([#4253](https://github.com/hyperscaleav/omniglass/issues/4253)).
 
-When nobody can know whether it ran, what is observed still decides it. That covers:
+When nobody can know whether it ran, a later reading still decides it. That covers:
 
 - the request went out and no answer came back;
 - the answer was a redirect, a 502 or a 504, or a success too long to read;
@@ -280,11 +318,7 @@ When nobody can know whether it ran, what is observed still decides it. That cov
 - the outpost runs an older patch release that does not say which of these happened.
 
 A command that settles from its reply, or one that sets nothing, has nothing else to go on, and
-fails. A command already recorded `settled` before the report arrived stays `settled`
-([ADR-4253](/developer/architecture/decisions/adr-4253/)).
-
-The computed settlement looks only at readings, so it can say `settled` for a command recorded
-`failed`. The recorded status is the outcome.
+fails ([ADR-4253](/developer/architecture/decisions/adr-4253/)).
 
 A sweep every few seconds judges each command whose window has passed, so one nothing settles reaches
 `timed-out` on its own.
@@ -302,15 +336,15 @@ when it is missing ("instance 3 missing since 2026-11-29 14:02 UTC"), or when it
 component refuses the command, it fails at once instead, with the same words before the error. One with no
 instance on what the endpoint carrying it
 observes of the component's own value (the empty instance, that endpoint its `source`, #2885), where
-its reply is recorded too; one no endpoint can carry on every live instance of its target, settled
-when any agrees. A command
+its reply is recorded too. One no endpoint can carry is never run, so no reading settles it: when its
+window closes it times out, or fails if no live instance of its target shows the value. A command
 still queued when its window closes is a timeout that says where it stopped, never a failure.
 
 **The PDU's outlet settles on its walk** (#2891): `set-outlet {"outlet": 3, "state": "off"}` intends
 `off` at `outlet-state[3]` and is switched over the PDU's http API, and it settles when the PDU's snmp
 walk next reads outlet 3 off; on an outlet the walk no longer finds it fails when the PDU refuses it,
 or else times out, naming the outlet either way. A plain
-`on` or `off` settles only on a complete read of the outlet table after it was sent (#4176), so an
+`on` or `off` settles only on a complete read of the outlet table taken after it ran (#4176), so an
 `on` sent to an outlet already on never settles on the reading from before, and with no read since it
 times out.
 
@@ -318,13 +352,12 @@ times out.
 intends `off` at `poe-state[ge2]` and is sent over the switch's web API, and it settles when the
 switch's snmp walk next reads port `ge2` off. A `cycle` intends `on` through `off` after 10 s, so it
 settles only once the walk has seen the port off and then on again, never on the reading from before
-it. A plain `on` or `off` also waits for a complete read of the port table after it was sent, so a port already in that state does not settle on the reading from before. A port the switch's port table does not hold, or one with no `poe-state` reading (a port that gives no power), is refused (422). It is sent
+it. A plain `on` or `off` also waits for a complete read of the port table taken after it ran, so a port already in that state does not settle on the reading from before. A port the switch's port table does not hold, or one with no `poe-state` reading (a port that gives no power), is refused (422). It is sent
 to the switch and needs `command:issue` on the switch.
 
 **A settle delay and a through value** (#2891, the architect's rulings of 2026-11-29). A type's
 `settle_after_seconds` (below its window) counts an observation only once a **complete table read
-confirms** the instance at or after issue plus the delay, and no earlier than the outpost's report
-that it ran the command (a command the outpost has not run is never settled, so it is still sent): a property is stored only when it changes,
+confirms** the instance at or after issue plus the delay: a property is stored only when it changes,
 so the row of a value that held is not rewritten, and the table's last complete read
 (`table_instance.last_observed_at`, stamped on arrival by the database clock the issue time comes
 from) is what says it still held. So a delay is refused on a target no driver reads as a table (an
@@ -356,8 +389,9 @@ database's order, not the observer's clock) or is the value the instance held at
 an outlet already off writes no new off, a property being stored only when it changes), and a driver edit or delete that would leave a custom
 type's delayed target read by no table is refused naming the type.
 
-**A zero window is terminal by construction**, never consulting a timestamp, and the comparison reads
-one clock, the database's.
+**A zero window is over at once.** No report can arrive inside it, so a command that sets a value
+never settles on a reading: it fails when the value differs, else it times out. The window is timed
+by one clock, the database's.
 
 Beside the computed settlement the row **records its lifecycle**: `status` is `issued` until a
 terminal `settled`, `failed` or `timed-out`, and a CHECK ties it to `settled_at`. Each terminal status
@@ -436,6 +470,8 @@ neither reply nor error.
     settled_at: 'The terminal moment; null exactly while issued',
     caused_event_id: 'The command-issued event',
     dispatched_endpoint_id: 'The endpoint chosen to actuate over; anchors the report&#39;s confinement',
+    run_listed_by: 'The outpost that ran it, when that outpost lists its runs with its readings; empty when its report cannot say it ran',
+    confirmed_at: 'The time shown for the value that confirmed it, kept for the report to settle it on',
     reply: 'The device&#39;s answer, masked and capped',
     settled_by: 'What decided it: reply, observation or window',
     settled_event_id: 'The event its terminal status wrote',
@@ -467,7 +503,11 @@ neither reply nor error.
 - **Operator and agent issue only.** A rule cannot issue a command as a step in an action rule's flow, and a command cannot run on a schedule. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344) and [#419](https://github.com/hyperscaleav/omniglass/issues/419).
 - **Heartbeat-paced delivery.** An outpost pulls its command queue once a heartbeat, so a settle window shorter than the heartbeat can time a command out before any outpost takes it. Tracked in [#1635](https://github.com/hyperscaleav/omniglass/issues/1635).
 - **Commands are not pruned.** The `command` table is not aged out; a terminal command stays until retention gains a command lane. Tracked in [#1684](https://github.com/hyperscaleav/omniglass/issues/1684).
-- **An old reading can settle a command whose failure arrives late.** Past its window, a command with no settle gate (`set-input`, for one) is settled by a matching reading from before it was sent. A failure reported after that changes nothing. Tracked in [#4348](https://github.com/hyperscaleav/omniglass/issues/4348).
-- **An old table read can still settle a command.** A read is timed when it reaches the server, not when it was taken. A read the outpost took before it ran the command, and held back (through a lost link), settles it if it arrives after the outpost's report.
+- **A second outpost's old reading can settle a command.** An outpost that did not run the command cannot say whether its reading came before the run. One it took before, and held back through a lost link, settles the command if it arrives after the report and inside the window. So does one that arrives before the report, if it changes the value to the one asked for after the command was handed out. Tracked in [#4475](https://github.com/hyperscaleav/omniglass/issues/4475).
+- **A value pushed while a command is being sent can settle it.** If the component pushes its old value again after the outpost starts to send, and that value is the one asked for, the command settles once the outpost reports that it ran.
+- **A command that worked can time out when no new reading comes in time.** The command shows `timed-out`, with the reason that no reading taken after it ran showed the intended value. It happens when:
+  - the component speaks only when its value changes, and is asked for the value it already has. A longer window does not help. A poll of that value does.
+  - the window is much shorter than the time between reads, such as 2 seconds for a value read once an hour. A longer window helps.
+  - the value already matches and each read is slow for the window, such as 6 seconds in a 15 second window, or 4 seconds in a 5 second one. A read already under way when the command runs does not count, so there must be time for the next one. A longer window helps.
 - **A state the driver has no word for does not stop a settle.** A row that reports such a state can settle a command on its last reading.
 - **A port that stops reporting is still accepted.** A port that once had a PoE reading is accepted after it stops reporting one.

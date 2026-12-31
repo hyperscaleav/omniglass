@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"net"
 	"net/http/httptest"
 	"sort"
@@ -107,7 +108,7 @@ func TestOutpostHoldsASessionThroughADeviceOutage(t *testing.T) {
 	runCtx, stop := context.WithCancel(ctx)
 	ran := make(chan error, 1)
 	go func() {
-		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-s", Token: enrollment(t, token, srv), HeartbeatEvery: 200 * time.Millisecond, ProbeEvery: 200 * time.Millisecond})
+		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-s", Token: enrollment(t, token, srv), IdentityDir: identitytest.Dir(t, token), HeartbeatEvery: 200 * time.Millisecond, ProbeEvery: 200 * time.Millisecond})
 		ran <- err
 	}()
 	stopped := false
@@ -281,7 +282,7 @@ func TestOutpostLandsPushedSamplesThroughARecover(t *testing.T) {
 	runCtx, stop := context.WithCancel(ctx)
 	ran := make(chan error, 1)
 	go func() {
-		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-l", Token: enrollment(t, token, srv), HeartbeatEvery: time.Hour})
+		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-l", Token: enrollment(t, token, srv), IdentityDir: identitytest.Dir(t, token), HeartbeatEvery: time.Hour})
 		ran <- err
 	}()
 	defer func() { stop(); <-ran }()
@@ -567,6 +568,7 @@ func TestOutpostRestartHoldsFiftySessionsAndIsolatesAPanic(t *testing.T) {
 	// so every session it holds came up on the worklist's arrival.
 	start := func(cfg outpost.Config) (stop func()) {
 		cfg.ServerURL, cfg.Name, cfg.Token, cfg.HeartbeatEvery = apiSrv.URL, "edge-f", enrollment(t, token, srv), time.Hour
+		cfg.IdentityDir = identitytest.Dir(t, token)
 		runCtx, cancel := context.WithCancel(ctx)
 		ran := make(chan error, 1)
 		go func() {

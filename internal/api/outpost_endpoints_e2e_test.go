@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
@@ -22,9 +23,9 @@ type outpostRig struct {
 	epAID, epBID string
 }
 
-func newOutpostRig(t *testing.T) *outpostRig {
+func newOutpostRig(t *testing.T, opts ...api.Option) *outpostRig {
 	t.Helper()
-	f := newViewsFixture(t)
+	f := newViewsFixture(t, opts...)
 	all := scope.Set{All: true}
 	conn, err := pgx.Connect(f.ctx, f.dsn)
 	if err != nil {
@@ -56,10 +57,16 @@ func newOutpostRig(t *testing.T) *outpostRig {
 // outpost's lane with its transition guard.
 func (r *outpostRig) verdict(t *testing.T, comp, ep, v string) {
 	t.Helper()
-	if _, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "v-" + ep + "-" + v + "-" + time.Now().Format(time.RFC3339Nano),
+	r.verdictAt(t, comp, ep, v, time.Now().UTC())
+}
+
+// verdictAt lands a reach verdict read at a time.
+func (r *outpostRig) verdictAt(t *testing.T, comp, ep, v string, ts time.Time) {
+	t.Helper()
+	if _, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "v-" + comp + "-" + ep + "-" + v + "-" + ts.Format(time.RFC3339Nano),
 		Writer: storage.OutpostWriter(comp, ep),
 		Properties: []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: comp, Key: "endpoint-reachable",
-			Instance: ep, Source: ep, Value: v, TS: time.Now().UTC()}}}); err != nil {
+			Instance: ep, Source: ep, Value: v, TS: ts}}}); err != nil {
 		t.Fatalf("land %s's verdict %s: %v", ep, v, err)
 	}
 }

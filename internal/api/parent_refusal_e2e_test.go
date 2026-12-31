@@ -17,9 +17,8 @@ import (
 // lets it READ the west rows.
 
 // parentRefusalFixture adds what the moves need to the location-grant fleet: a
-// child to move on each tier, and a principal whose move scope covers it
-// (a location grant reaches no modify action yet, #10), with and without the
-// read floor.
+// child to move on each tier, and a principal whose move scope covers it, with
+// and without the read floor.
 type parentRefusalFixture struct {
 	*locationGrantFixture
 	mover, moverFloored string

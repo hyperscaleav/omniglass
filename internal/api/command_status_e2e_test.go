@@ -120,6 +120,19 @@ func (r *commandStatusRig) componentID(t *testing.T, name string) string {
 	return c.ID
 }
 
+// stampCommandRun stamps a command as an outpost's report of running it would.
+func stampCommandRun(t *testing.T, dsn string, id int64) {
+	t.Helper()
+	conn, err := pgx.Connect(context.Background(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(context.Background())
+	if _, err := conn.Exec(context.Background(), `update command set executed_at = now() where id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func decodeCommand(t *testing.T, raw []byte) commandRead {
 	t.Helper()
 	var c commandRead
@@ -138,10 +151,21 @@ func TestCommandStatusReads(t *testing.T) {
 	defer srv.Close()
 	c := &apiClient{t: t, ctx: r.ctx, base: srv.URL}
 
-	settled := decodeCommand(t, c.do(r.ownerTok, http.MethodPost, "/components/disp-1/commands:issue",
-		map[string]any{"command_type": "set-input-now", "value": "hdmi2"}, http.StatusOK))
-	if settled.Status != "settled" || settled.Settlement != "settled" || settled.Phase != "settled" || settled.SettledBy != "observation" {
-		t.Fatalf("issue = %+v, want settled by observation", settled)
+	issued := decodeCommand(t, c.do(r.ownerTok, http.MethodPost, "/components/disp-1/commands:issue",
+		map[string]any{"command_type": "set-input-later", "value": "hdmi2"}, http.StatusOK))
+	if issued.Status != "issued" || issued.Settlement != "pending" {
+		t.Fatalf("issue = %+v, want issued: its value matches, but nothing reported running it", issued)
+	}
+	// Its run is reported, and the component reports the value after it.
+	stampCommandRun(t, r.dsn, issued.ID)
+	if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{
+		OwnerKind: "component", OwnerID: "disp-1", Key: "video-input", Value: "hdmi2", TS: time.Now().UTC(),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	settled := decodeCommand(t, c.do(r.ownerTok, http.MethodGet, fmt.Sprintf("/components/disp-1/commands/%d", issued.ID), nil, http.StatusOK))
+	if settled.Status != "settled" || settled.Phase != "settled" || settled.SettledBy != "observation" {
+		t.Fatalf("read = %+v, want settled by observation", settled)
 	}
 	if settled.Observed == nil || string(settled.Observed.Value) != `"hdmi2"` || settled.Reason == "" {
 		t.Fatalf("issue evidence = %+v reason %q, want the observed hdmi2 and a reason", settled.Observed, settled.Reason)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -31,7 +32,7 @@ import (
 func legacyInstall(t *testing.T, r ledgerRig, dir string, seqs ...uint64) {
 	t.Helper()
 	defer bus.ForceJetStream()() // the old release ran JetStream on every boot
-	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir}, r.gw)
+	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir, CA: r.ca}, r.gw)
 	if err != nil {
 		t.Fatalf("start the old release's bus: %v", err)
 	}
@@ -58,7 +59,7 @@ func legacyInstall(t *testing.T, r ledgerRig, dir string, seqs ...uint64) {
 // connectURL is the outpost's own connection to the bus at url, under its CA.
 func (r ledgerRig) connectURL(t *testing.T, caPEM []byte, url string) *nats.Conn {
 	t.Helper()
-	nc, err := nats.Connect(url, busca.Trust(caPEM), nats.UserInfo(ledgerOutpost, r.token),
+	nc, err := nats.Connect(url, busca.Trust(caPEM), identitytest.Login(t, url, caPEM, ledgerOutpost, r.token),
 		nats.CustomInboxPrefix(collection.InboxPrefix(ledgerOutpost)))
 	if err != nil {
 		t.Fatalf("outpost connect: %v", err)
@@ -81,7 +82,7 @@ func TestABootDrainsAndDeletesAnUpgradedInstallsTelemetryStream(t *testing.T) {
 	dir := t.TempDir()
 	legacyInstall(t, r, dir, 1, 2, 3)
 
-	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir}, r.gw)
+	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir, CA: r.ca}, r.gw)
 	if err != nil {
 		t.Fatalf("boot over the legacy stream: %v", err)
 	}
@@ -138,9 +139,9 @@ func TestARequestDuringTheDrainGetsTheServersAnswerNotTheStreams(t *testing.T) {
 		landed.Add(1)
 		return nil
 	}}
-	booted, ca := make(chan *bus.Server, 1), newBusCA(t)
+	booted := make(chan *bus.Server, 1)
 	go func() {
-		srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir, CA: ca}, store)
+		srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir, CA: r.ca}, store)
 		if err != nil {
 			t.Errorf("boot over the legacy stream: %v", err)
 		}
@@ -152,7 +153,7 @@ func TestARequestDuringTheDrainGetsTheServersAnswerNotTheStreams(t *testing.T) {
 		t.Fatal("the drain never began landing")
 	}
 
-	nc := r.connectURL(t, ca.CertPEM(), <-urls)
+	nc := r.connectURL(t, r.ca.CertPEM(), <-urls)
 	m := nats.NewMsg(collection.TelemetrySubject(ledgerOutpost))
 	b, _ := proto.Marshal(r.ledgered(3, 2))
 	m.Data = b
@@ -199,7 +200,7 @@ func TestADrainedBatchsReceiptNamesItsOutpostsOwnSubject(t *testing.T) {
 	dir := t.TempDir()
 	legacyInstall(t, r, dir, 1)
 
-	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir}, r.gw)
+	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir, CA: r.ca}, r.gw)
 	if err != nil {
 		t.Fatalf("boot over the legacy stream: %v", err)
 	}
@@ -220,7 +221,7 @@ func TestADrainedBatchWithNoIDIsKeyedByTheStreamsEpochAndSequence(t *testing.T) 
 	r := newLedgerRig(t)
 	dir := t.TempDir()
 	restore := bus.ForceJetStream() // the old release ran JetStream on every boot
-	old, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir}, r.gw)
+	old, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir, CA: r.ca}, r.gw)
 	restore()
 	if err != nil {
 		t.Fatalf("start the old release's bus: %v", err)
@@ -242,7 +243,7 @@ func TestADrainedBatchWithNoIDIsKeyedByTheStreamsEpochAndSequence(t *testing.T) 
 	nc.Close()
 	old.Shutdown()
 
-	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir}, r.gw)
+	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir, CA: r.ca}, r.gw)
 	if err != nil {
 		t.Fatalf("boot over the legacy stream: %v", err)
 	}
@@ -279,7 +280,7 @@ func TestADrainThatRunsOutItsBoundTakesNoBatchAfterTheBootReturns(t *testing.T) 
 		time.Sleep(30 * time.Millisecond)
 		return nil
 	}}
-	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir}, store)
+	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir, CA: r.ca}, store)
 	if err != nil {
 		t.Fatalf("boot over the legacy stream: %v", err)
 	}
@@ -328,7 +329,7 @@ func TestADrainWaitsForALandingInFlightWhenItsBoundFalls(t *testing.T) {
 	}}
 	booted := make(chan error, 1)
 	go func() {
-		srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir}, store)
+		srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir, CA: r.ca}, store)
 		if err == nil {
 			defer srv.Shutdown()
 		}

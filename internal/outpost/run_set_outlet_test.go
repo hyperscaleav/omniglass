@@ -198,7 +198,6 @@ func TestSetOutletRebootCyclesTheOutletAndSettlesAfterOffThenOn(t *testing.T) {
 		map[string]any{"command_type": "set-outlet", "params": map[string]any{"outlet": 2, "state": "reboot"}}, &cmd); code >= 300 {
 		t.Fatalf("issue set-outlet reboot = %d", code)
 	}
-	issued := time.Now()
 	sawOff := false
 	for deadline := time.Now().Add(patience(45 * time.Second)); cmd.Status != "settled"; {
 		if time.Now().After(deadline) || cmd.Status == "failed" || cmd.Status == "timed-out" {
@@ -213,8 +212,8 @@ func TestSetOutletRebootCyclesTheOutletAndSettlesAfterOffThenOn(t *testing.T) {
 	if !sawOff {
 		t.Error("the simulated outlet 2 was never seen off during the reboot")
 	}
-	if since := time.Since(issued); since < 10*time.Second {
-		t.Errorf("the reboot settled %v after issue, before its 10 s settle delay", since)
+	if after := cmd.settledAfter(t); after < 10*time.Second {
+		t.Errorf("the reboot settled %v after issue, before its 10 s settle delay", after)
 	}
 	if got := fmt.Sprint(pdu.ReadPath("status.outlets.1.state")); got != "on" {
 		t.Errorf("simulated outlet 2 = %q after the reboot settled, want on", got)

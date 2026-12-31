@@ -3,11 +3,11 @@ import { useRead } from "../lib/read";
 import { ownerPropertiesQuery, type EffectiveProperty } from "../lib/owner_properties";
 import { displayValue } from "../lib/variables";
 import { entityLabel } from "../lib/entities";
-import { describeError } from "../lib/format";
 import { ownerOf } from "./PropertiesPanel";
 import InfoTip from "./InfoTip";
 import ValueOrigin from "./ValueOrigin";
 import type { ValueOriginBody } from "../api/api.gen";
+import LoadFailed from "./LoadFailed";
 
 // The Reconciliation panel on a component or system detail: per property the
 // owner has, the want (declared, resolved live from the cascade), the told
@@ -63,7 +63,7 @@ export default function ReconciliationPanel(p: { component?: string; system?: st
         </Show>
       </div>
       <Show when={q.error}>
-        <div role="alert" class="alert alert-error alert-soft text-sm"><span>{describeError(q.error)}</span></div>
+        <LoadFailed what="reconciliation" error={q.error} retrying={q.isFetching} onRetry={() => q.refetch()} />
       </Show>
       <Show
         when={rows().length}

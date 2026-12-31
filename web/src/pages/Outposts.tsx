@@ -486,7 +486,7 @@ function EnrollTokenModal(props: { result: EnrollOutput | null; onClose: () => v
     >
         <DialogHeading class="text-base font-semibold">Enrollment token for <span class="font-data">{props.result?.name}</span></DialogHeading>
         <div role="alert" class="alert alert-warning alert-soft text-sm">
-          <span>This token is shown once. Copy it now; it cannot be retrieved again. Any previously issued token for this outpost stops working.</span>
+          <span>This token is shown once and works once. Copy it now; it cannot be retrieved again. The outpost's earlier token and certificate stop working.</span>
         </div>
         <div class="flex items-stretch gap-2">
           <input readonly value={props.result?.token ?? ""} aria-label="Enrollment token" class="input input-bordered w-full font-data text-xs" onFocus={(e) => e.currentTarget.select()} />
@@ -494,7 +494,7 @@ function EnrollTokenModal(props: { result: EnrollOutput | null; onClose: () => v
             <Show when={copied()} fallback={<><Copy size={14} /> Copy</>}><Check size={14} /> Copied</Show>
           </Button>
         </div>
-        <p class="text-xs text-faint">Hand it to the outpost deployment; the outpost presents it to claim its NATS credential. The server stores only a hash and never logs it.</p>
+        <p class="text-xs text-faint">Start the outpost with it. The server stores only a hash and never logs it.</p>
         <div class="flex justify-end">
           <Button reads intent="quiet" onClick={props.onClose}>Done</Button>
         </div>
