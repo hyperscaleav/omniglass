@@ -100,6 +100,25 @@ Example:
 omniglass system alarm unsnooze <name> <id>
 ```
 
+### `omniglass system applyConnections`
+
+Apply the standard's connections to a system
+
+```
+omniglass system applyConnections <name>
+```
+
+Applies what the system's standard now declares, in one transaction: makes what the system does not have yet, and gives up what the standard no longer declares, which ends a connection nothing else claims. A connection whose input another cable holds is left as it is and listed as blocked. Gated by system:update. Making a connection also needs component:update and command:issue on both ends, and giving one up component:update on either end, or a 403 that says which right on which component, with nothing written.
+
+Arguments:
+  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass system applyConnections <name>
+```
+
 ### `omniglass system batchCreate`
 
 Create many systems in one write
@@ -108,7 +127,7 @@ Create many systems in one write
 omniglass system batchCreate [flags]
 ```
 
-Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs system:read, component:create and component:read, each reaching the system or the components it creates (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names); one that is missing or does not reach is a 403 naming it, before the write starts. Filling the slots of the system it makes needs no update permission. A product whose driver matches records to components and systems also needs component:update and system:update over the location and everything below it, or the whole fleet with no location (403). Admission, as POST /systems: the batch's systems, and the drivers their slots attach, are checked together, so capacity_warnings names the queues they take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and the whole batch is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
+Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs system:read, component:create and component:read, each reaching the system or the components it creates (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names); one that is missing or does not reach is a 403 naming it, before the write starts. Filling the slots of the system it makes needs no update permission, except that making the connections the standard declares needs component:update and command:issue on both ends. A product whose driver matches records to components and systems also needs component:update and system:update over the location and everything below it, or the whole fleet with no location (403). Admission, as POST /systems: the batch's systems, and the drivers their slots attach, are checked together, so capacity_warnings names the queues they take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and the whole batch is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -143,6 +162,29 @@ Example:
 omniglass system checkName --name name
 ```
 
+### `omniglass system connection`
+
+Commands for the connection resource
+
+#### `omniglass system connection list`
+
+List a system's connections
+
+```
+omniglass system connection list <name>
+```
+
+Each connection the system's standard declares between filled slots, then every other connection into one of its components, each with where it comes from and how it stands. A component the caller may not read is named with no id. Gated by system:read.
+
+Arguments:
+  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass system connection list <name>
+```
+
 ### `omniglass system create`
 
 Create a system
@@ -151,7 +193,7 @@ Create a system
 omniglass system create [flags]
 ```
 
-Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs system:read, component:create and component:read, each reaching the system or the components it creates, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it; one that is missing or does not reach is a 403 naming it, before the write starts), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Filling the slots of the system it makes needs no update permission. A product whose driver matches records to components and systems also needs component:update and system:update over the location and everything below it, or the whole fleet with no location (403). Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Admission: the create is checked with the drivers its slots attach (each an attach, as POST /endpoints is); when it takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the create would exceed it. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
+Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs system:read, component:create and component:read, each reaching the system or the components it creates, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it; one that is missing or does not reach is a 403 naming it, before the write starts), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Filling the slots of the system it makes needs no update permission, except that making the connections the standard declares needs component:update and command:issue on both ends. A product whose driver matches records to components and systems also needs component:update and system:update over the location and everything below it, or the whole fleet with no location (403). Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Admission: the create is checked with the drivers its slots attach (each an attach, as POST /endpoints is); when it takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the create would exceed it. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -179,7 +221,7 @@ Delete a system
 omniglass system delete <name>
 ```
 
-Deletes a system, refused (409) while it still has child systems or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by system:delete; read and delete scopes drive the 404 versus 403 split. A component with no location of its own sits where its primary system does. A delete that leaves a member in one other system moves it, and is refused (403) if that would give you a right over it that you do not hold now. Hard delete: the row is removed.
+Deletes a system, refused (409) while it still has child systems or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by system:delete; read and delete scopes drive the 404 versus 403 split. A component with no location of its own sits where its primary system does. A delete that leaves a member in one other system moves it, and is refused (403) if that would give you a right over it that you do not hold now. Connections belong to their components, so they stay when a system is deleted. Hard delete: the row is removed.
 
 Arguments:
   <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -924,7 +966,7 @@ Assign a component to a slot
 omniglass system slot assignment update <name> <slot> <component>
 ```
 
-Puts this component in the slot for this system. Refused with a 422 naming both parties when the component is not a typed match: its product's component_type outside every type the slot accepts, or (if the slot pins products) its product not one of them. A slot with no accepted types takes any type. The component becomes a member of the system. A service does not (a component whose product's kind is service, such as a UCC platform): it fills the slot through its link, a live manages relationship from one of its records to this system, and one with no such link is refused with a 409 that says so. Idempotent. Gated by system:update, and also needs component:update, because staffing a slot writes onto the component: each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403. A role on a system reaches the components in it, so an assignment that would give you a right over the component that you do not hold now is refused (403).
+Puts this component in the slot for this system. Refused with a 422 naming both parties when the component is not a typed match: its product's component_type outside every type the slot accepts, or (if the slot pins products) its product not one of them. A slot with no accepted types takes any type. The component becomes a member of the system. A service does not (a component whose product's kind is service, such as a UCC platform): it fills the slot through its link, a live manages relationship from one of its records to this system, and one with no such link is refused with a 409 that says so. Idempotent. Gated by system:update, and also needs component:update, because staffing a slot writes onto the component: each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403. A role on a system reaches the components in it, so an assignment that would give you a right over the component that you do not hold now is refused (403). Where the system's standard declares a connection between this position and another filled one, the fill makes it, which also needs component:update and command:issue on both ends; a right missing is a 403 that names the component and the right, with nothing written.
 
 Arguments:
   <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.

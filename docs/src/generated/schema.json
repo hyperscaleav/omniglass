@@ -4550,27 +4550,53 @@
       "name": "connection_id",
       "type": "uuid",
       "nullable": false,
-      "pk": true,
       "fk": true,
       "fk_target": "connection_relationship.id"
      },
      {
       "name": "source",
       "type": "text",
-      "nullable": false,
-      "pk": true
+      "nullable": false
      },
      {
       "name": "created_at",
       "type": "timestamp with time zone",
       "nullable": false,
       "default": "now()"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "standard_connection_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "standard_connection.id"
      }
     ],
     "checks": [
      {
       "name": "connection_claim_source_check",
-      "expr": "CHECK ((source = ANY (ARRAY['hand'::text, 'proposal'::text, 'backfill'::text])))"
+      "expr": "CHECK ((source = ANY (ARRAY['hand'::text, 'proposal'::text, 'backfill'::text, 'standard'::text])))"
+     },
+     {
+      "name": "connection_claim_system_check",
+      "expr": "CHECK ((((source = 'standard'::text) = (system_id IS NOT NULL)) AND ((standard_connection_id IS NULL) OR (source = 'standard'::text))))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "connection_claim_key",
+      "definition": "CREATE UNIQUE INDEX connection_claim_key ON public.connection_claim USING btree (connection_id, source, system_id) NULLS NOT DISTINCT"
+     },
+     {
+      "name": "connection_claim_line_key",
+      "definition": "CREATE UNIQUE INDEX connection_claim_line_key ON public.connection_claim USING btree (system_id, standard_connection_id) WHERE (standard_connection_id IS NOT NULL)"
      }
     ]
    },
@@ -6019,6 +6045,107 @@
      {
       "name": "slot_fill_position_key",
       "definition": "CREATE UNIQUE INDEX slot_fill_position_key ON public.slot_fill USING btree (system_id, slot_id, \"position\")"
+     }
+    ]
+   },
+   "standard_connection": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "standard_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "standard.id"
+     },
+     {
+      "name": "kind",
+      "type": "text",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "connection_kind.name"
+     },
+     {
+      "name": "from_slot_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "system_slot.id"
+     },
+     {
+      "name": "from_position",
+      "type": "integer",
+      "nullable": false,
+      "default": "1"
+     },
+     {
+      "name": "from_port",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "to_slot_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "system_slot.id"
+     },
+     {
+      "name": "to_position",
+      "type": "integer",
+      "nullable": false,
+      "default": "1"
+     },
+     {
+      "name": "to_port",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ],
+    "checks": [
+     {
+      "name": "standard_connection_from_port_check",
+      "expr": "CHECK (((char_length(from_port) \u003e= 1) AND (char_length(from_port) \u003c= 64)))"
+     },
+     {
+      "name": "standard_connection_not_itself_check",
+      "expr": "CHECK (((from_slot_id \u003c\u003e to_slot_id) OR (from_position \u003c\u003e to_position)))"
+     },
+     {
+      "name": "standard_connection_position_check",
+      "expr": "CHECK (((from_position \u003e= 1) AND (to_position \u003e= 1)))"
+     },
+     {
+      "name": "standard_connection_to_port_check",
+      "expr": "CHECK (((char_length(to_port) \u003e= 1) AND (char_length(to_port) \u003c= 64)))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "standard_connection_input_key",
+      "definition": "CREATE UNIQUE INDEX standard_connection_input_key ON public.standard_connection USING btree (to_slot_id, to_position, to_port) WHERE (to_port IS NOT NULL)"
+     },
+     {
+      "name": "standard_connection_pair_key",
+      "definition": "CREATE UNIQUE INDEX standard_connection_pair_key ON public.standard_connection USING btree (from_slot_id, from_position, to_slot_id, to_position, kind) WHERE (to_port IS NULL)"
      }
     ]
    },

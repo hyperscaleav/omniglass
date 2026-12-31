@@ -29,7 +29,7 @@ func builtTags(out string) []string {
 // build made. None of them needs the shared omniglass:dev tag.
 var privateTargets = []string{"lab", "test-lab", "scale-lab", "scale-measure", "perf-check", "perf-baseline",
 	"lab-footprint", "test-e2e", "walkthroughs", "test-walkthroughs", "marketing-shots", "test-marketing-shots",
-	"demo", "story", "test-demos", "probe", "dev", "docs-shots", "docs-shots-check"}
+	"demo", "story", "test-demos", "probe", "dev", "docs-shots", "docs-shots-check", "check-walkthroughs"}
 
 // cleanMakeEnv is the caller's environment without what steers make: the
 // SHARED_TAG switch and the flags a parent make passes down. The test asks
@@ -75,7 +75,7 @@ func TestMakeLabTargetsKeepTheSharedImageTag(t *testing.T) {
 		t.Errorf("a plain make still tags the shared omniglass:dev, got %v", tags)
 	}
 	for _, target := range privateTargets {
-		tags := dry(target, "ID=x")
+		tags := dry(target, "ID=x", "DIR=x")
 		if len(tags) == 0 {
 			t.Errorf("make %s builds no image; it runs the build it just made", target)
 			continue

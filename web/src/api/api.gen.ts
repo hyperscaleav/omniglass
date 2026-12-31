@@ -4037,6 +4037,15 @@ export type ComponentTypeBody = {
   stem?: string;
 };
 
+export type ConnectionComponentBody = {
+  /** Its uuid. Absent where the caller may not read it (component:read), who sees its name and label alone */
+  id?: string;
+  /** What an operator reads for it */
+  label?: string;
+  /** The component's name */
+  name: string;
+};
+
 export type ContractPatchBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -5368,6 +5377,46 @@ export type CreateSeverityLevelInputBody = {
   namespace?: string;
   /** Its position among the levels: higher is more severe; unique */
   rank: number;
+};
+
+export type CreateStandardConnectionInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * The port it comes from, as the driver reports it. A power cord needs one
+     * @maxLength 64
+     */
+  from_port?: string;
+  /**
+     * Which position of that slot, 1 when absent
+     * @minimum 1
+     */
+  from_position?: number;
+  /**
+     * The slot that feeds
+     * @minLength 1
+     */
+  from_slot: string;
+  /**
+     * The kind of connection, such as power-cord or network-link
+     * @minLength 1
+     */
+  kind: string;
+  /**
+     * The port it goes into
+     * @maxLength 64
+     */
+  to_port?: string;
+  /**
+     * Which position of that slot, 1 when absent
+     * @minimum 1
+     */
+  to_position?: number;
+  /**
+     * The slot that is fed
+     * @minLength 1
+     */
+  to_slot: string;
 };
 
 export type CreateStandardFromTemplateInputBody = {
@@ -9817,6 +9866,33 @@ export type ListSeverityLevelsOutputBody = {
   severity_levels: SeverityLevelBody[] | null;
 };
 
+export type StandardConnectionEnd = {
+  port?: string;
+  position: number;
+  slot: string;
+  slot_label: string;
+};
+
+export type StandardConnectionBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The end that feeds: a slot of the standard, the position in it, and the port as the driver reports it (4 for an outlet, ge1 for a switch port) */
+  from: StandardConnectionEnd;
+  /** The declared connection's id */
+  id: string;
+  /** The kind of connection, such as power-cord or network-link */
+  kind: string;
+  /** The end that is fed */
+  to: StandardConnectionEnd;
+};
+
+export type ListStandardConnectionsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** @nullable */
+  connections: StandardConnectionBody[] | null;
+};
+
 export type StandardMetricBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -13687,6 +13763,82 @@ export type SystemCalcPreviewInputBody = {
   system?: string;
 };
 
+/**
+ * What applying a to_apply row does: add (make or take up the connection), change (move it to what the standard now names), or remove (the standard no longer declares it)
+ */
+export type SystemConnectionBodyChange = typeof SystemConnectionBodyChange[keyof typeof SystemConnectionBodyChange];
+
+
+export const SystemConnectionBodyChange = {
+  add: 'add',
+  change: 'change',
+  remove: 'remove',
+} as const;
+
+/**
+ * Where it comes from: from_standard (the system's standard declares it), changed_here (the two are connected for this, not as the standard says), added_here (this system's standard does not declare it)
+ */
+export type SystemConnectionBodySource = typeof SystemConnectionBodySource[keyof typeof SystemConnectionBodySource];
+
+
+export const SystemConnectionBodySource = {
+  from_standard: 'from_standard',
+  changed_here: 'changed_here',
+  added_here: 'added_here',
+} as const;
+
+/**
+ * connected, to_apply (applying changes it: see change), or blocked (another cable holds its input)
+ */
+export type SystemConnectionBodyState = typeof SystemConnectionBodyState[keyof typeof SystemConnectionBodyState];
+
+
+export const SystemConnectionBodyState = {
+  connected: 'connected',
+  to_apply: 'to_apply',
+  blocked: 'blocked',
+} as const;
+
+export type SystemConnectionEndBody = {
+  component: ConnectionComponentBody;
+  port?: string;
+  /** Its position in the slot */
+  position?: number;
+  /** The slot it fills in this system, absent when none */
+  slot?: string;
+  slot_label?: string;
+};
+
+export type SystemConnectionBody = {
+  /** What holds the input, for a blocked one */
+  blocked_by?: ConnectionComponentBody;
+  blocked_by_port?: string;
+  /** What applying a to_apply row does: add (make or take up the connection), change (move it to what the standard now names), or remove (the standard no longer declares it) */
+  change?: SystemConnectionBodyChange;
+  /** The port the standard names, when this is not as it says */
+  expected_from_port?: string;
+  /** The kind the standard names, when this is not as it says */
+  expected_kind?: string;
+  /** The input the standard names, when this is not as it says */
+  expected_to_port?: string;
+  from: SystemConnectionEndBody;
+  kind: string;
+  /** The connection, absent while none is made */
+  relationship_id?: string;
+  /** Where it comes from: from_standard (the system's standard declares it), changed_here (the two are connected for this, not as the standard says), added_here (this system's standard does not declare it) */
+  source: SystemConnectionBodySource;
+  /** connected, to_apply (applying changes it: see change), or blocked (another cable holds its input) */
+  state: SystemConnectionBodyState;
+  to: SystemConnectionEndBody;
+};
+
+export type SystemConnectionsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** @nullable */
+  connections: SystemConnectionBody[] | null;
+};
+
 export type SystemEventBody = {
   /** The alarm a rule's fire event opened or its clear event resolved; absent for most events */
   alarm_id?: string;
@@ -14730,6 +14882,21 @@ export type UpdateSimMeetingInputBody = {
      * @maximum 1000
      */
   attendees: number;
+};
+
+export type UpdateStandardConnectionInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * The port it comes from; an empty string clears it
+     * @maxLength 64
+     */
+  from_port?: string;
+  /**
+     * The port it goes into; an empty string clears it
+     * @maxLength 64
+     */
+  to_port?: string;
 };
 
 export type UpdateStandardInputBody = {
@@ -32182,6 +32349,192 @@ export const updateStandard = async (namespace: string,
 
 
 
+export type listStandardConnectionsResponse200 = {
+  data: ListStandardConnectionsOutputBody
+  status: 200
+}
+
+export type listStandardConnectionsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listStandardConnectionsResponseSuccess = (listStandardConnectionsResponse200) & {
+  headers: Headers;
+};
+export type listStandardConnectionsResponseError = (listStandardConnectionsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listStandardConnectionsResponse = (listStandardConnectionsResponseSuccess | listStandardConnectionsResponseError)
+
+export const getListStandardConnectionsUrl = (namespace: string,
+    id: string,) => {
+
+
+
+
+  return `/standards/${namespace}/${id}/connections`
+}
+
+/**
+ * The power cords, network links and other connections this standard declares between positions in its slots. An unknown standard is a 404. Gated by standard:read.
+ * @summary List the connections a standard declares
+ */
+export const listStandardConnections = async (namespace: string,
+    id: string, options?: Parameters<typeof ogFetch>[1]): Promise<listStandardConnectionsResponse> => {
+
+  return ogFetch<listStandardConnectionsResponse>(getListStandardConnectionsUrl(namespace,id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type createStandardConnectionResponse201 = {
+  data: StandardConnectionBody
+  status: 201
+}
+
+export type createStandardConnectionResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type createStandardConnectionResponseSuccess = (createStandardConnectionResponse201) & {
+  headers: Headers;
+};
+export type createStandardConnectionResponseError = (createStandardConnectionResponseDefault) & {
+  headers: Headers;
+};
+
+export type createStandardConnectionResponse = (createStandardConnectionResponseSuccess | createStandardConnectionResponseError)
+
+export const getCreateStandardConnectionUrl = (namespace: string,
+    id: string,) => {
+
+
+
+
+  return `/standards/${namespace}/${id}/connections`
+}
+
+/**
+ * Declares a connection from a position in one slot to a position in another. It writes nothing to any system built from the standard: a system gets it when a slot is filled, or when it is applied there. A second connection into one input is a 409. Gated by standard:update. standard:update counts only from a grant over the whole install.
+ * @summary Declare a connection on a standard
+ */
+export const createStandardConnection = async (namespace: string,
+    id: string,
+    createStandardConnectionInputBody: NonReadonly<CreateStandardConnectionInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createStandardConnectionResponse> => {
+
+  return ogFetch<createStandardConnectionResponse>(getCreateStandardConnectionUrl(namespace,id),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', createStandardConnectionInputBody, options?.headers)
+  }
+);}
+
+
+
+export type deleteStandardConnectionResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteStandardConnectionResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deleteStandardConnectionResponseSuccess = (deleteStandardConnectionResponse204) & {
+  headers: Headers;
+};
+export type deleteStandardConnectionResponseError = (deleteStandardConnectionResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteStandardConnectionResponse = (deleteStandardConnectionResponseSuccess | deleteStandardConnectionResponseError)
+
+export const getDeleteStandardConnectionUrl = (namespace: string,
+    id: string,
+    connection: string,) => {
+
+
+
+
+  return `/standards/${namespace}/${id}/connections/${connection}`
+}
+
+/**
+ * Removes the declaration. Systems built from the standard keep the connections they have. Gated by standard:delete. standard:delete counts only from a grant over the whole install. Hard delete: the row is removed.
+ * @summary Withdraw a declared connection
+ */
+export const deleteStandardConnection = async (namespace: string,
+    id: string,
+    connection: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteStandardConnectionResponse> => {
+
+  return ogFetch<deleteStandardConnectionResponse>(getDeleteStandardConnectionUrl(namespace,id,connection),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type updateStandardConnectionResponse200 = {
+  data: StandardConnectionBody
+  status: 200
+}
+
+export type updateStandardConnectionResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type updateStandardConnectionResponseSuccess = (updateStandardConnectionResponse200) & {
+  headers: Headers;
+};
+export type updateStandardConnectionResponseError = (updateStandardConnectionResponseDefault) & {
+  headers: Headers;
+};
+
+export type updateStandardConnectionResponse = (updateStandardConnectionResponseSuccess | updateStandardConnectionResponseError)
+
+export const getUpdateStandardConnectionUrl = (namespace: string,
+    id: string,
+    connection: string,) => {
+
+
+
+
+  return `/standards/${namespace}/${id}/connections/${connection}`
+}
+
+/**
+ * Changes the port names of a declared connection. Built systems are not changed: each shows the new expected connection, to apply. Gated by standard:update. standard:update counts only from a grant over the whole install.
+ * @summary Change a declared connection's ports
+ */
+export const updateStandardConnection = async (namespace: string,
+    id: string,
+    connection: string,
+    updateStandardConnectionInputBody: NonReadonly<UpdateStandardConnectionInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<updateStandardConnectionResponse> => {
+
+  return ogFetch<updateStandardConnectionResponse>(getUpdateStandardConnectionUrl(namespace,id,connection),
+  {
+    ...options,
+    ...jsonRequestOptions('PATCH', updateStandardConnectionInputBody, options?.headers)
+  }
+);}
+
+
+
 export type listStandardMetricsResponse200 = {
   data: ListStandardMetricsOutputBody
   status: 200
@@ -34244,7 +34597,7 @@ export const getCreateSystemUrl = () => {
 }
 
 /**
- * Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs system:read, component:create and component:read, each reaching the system or the components it creates, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it; one that is missing or does not reach is a 403 naming it, before the write starts), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Filling the slots of the system it makes needs no update permission. A product whose driver matches records to components and systems also needs component:update and system:update over the location and everything below it, or the whole fleet with no location (403). Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Admission: the create is checked with the drivers its slots attach (each an attach, as POST /endpoints is); when it takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the create would exceed it. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
+ * Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs system:read, component:create and component:read, each reaching the system or the components it creates, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it; one that is missing or does not reach is a 403 naming it, before the write starts), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Filling the slots of the system it makes needs no update permission, except that making the connections the standard declares needs component:update and command:issue on both ends. A product whose driver matches records to components and systems also needs component:update and system:update over the location and everything below it, or the whole fleet with no location (403). Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Admission: the create is checked with the drivers its slots attach (each an attach, as POST /endpoints is); when it takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the create would exceed it. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
  * @summary Create a system
  */
 export const createSystem = async (createSystemInputBody: NonReadonly<CreateSystemInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSystemResponse> => {
@@ -34291,7 +34644,7 @@ export const getDeleteSystemUrl = (name: string,) => {
 }
 
 /**
- * Deletes a system, refused (409) while it still has child systems or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by system:delete; read and delete scopes drive the 404 versus 403 split. A component with no location of its own sits where its primary system does. A delete that leaves a member in one other system moves it, and is refused (403) if that would give you a right over it that you do not hold now. Hard delete: the row is removed.
+ * Deletes a system, refused (409) while it still has child systems or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by system:delete; read and delete scopes drive the 404 versus 403 split. A component with no location of its own sits where its primary system does. A delete that leaves a member in one other system moves it, and is refused (403) if that would give you a right over it that you do not hold now. Connections belong to their components, so they stay when a system is deleted. Hard delete: the row is removed.
  * @summary Delete a system
  */
 export const deleteSystem = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteSystemResponse> => {
@@ -34582,6 +34935,50 @@ export const unsnoozeSystemAlarm = async (name: string,
   {
     ...options,
     method: 'POST'
+
+
+  }
+);}
+
+
+
+export type listSystemConnectionsResponse200 = {
+  data: SystemConnectionsOutputBody
+  status: 200
+}
+
+export type listSystemConnectionsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listSystemConnectionsResponseSuccess = (listSystemConnectionsResponse200) & {
+  headers: Headers;
+};
+export type listSystemConnectionsResponseError = (listSystemConnectionsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listSystemConnectionsResponse = (listSystemConnectionsResponseSuccess | listSystemConnectionsResponseError)
+
+export const getListSystemConnectionsUrl = (name: string,) => {
+
+
+
+
+  return `/systems/${name}/connections`
+}
+
+/**
+ * Each connection the system's standard declares between filled slots, then every other connection into one of its components, each with where it comes from and how it stands. A component the caller may not read is named with no id. Gated by system:read.
+ * @summary List a system's connections
+ */
+export const listSystemConnections = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemConnectionsResponse> => {
+
+  return ogFetch<listSystemConnectionsResponse>(getListSystemConnectionsUrl(name),
+  {
+    ...options,
+    method: 'GET'
 
 
   }
@@ -35607,7 +36004,7 @@ export const getAssignSystemSlotUrl = (name: string,
 }
 
 /**
- * Puts this component in the slot for this system. Refused with a 422 naming both parties when the component is not a typed match: its product's component_type outside every type the slot accepts, or (if the slot pins products) its product not one of them. A slot with no accepted types takes any type. The component becomes a member of the system. A service does not (a component whose product's kind is service, such as a UCC platform): it fills the slot through its link, a live manages relationship from one of its records to this system, and one with no such link is refused with a 409 that says so. Idempotent. Gated by system:update, and also needs component:update, because staffing a slot writes onto the component: each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403. A role on a system reaches the components in it, so an assignment that would give you a right over the component that you do not hold now is refused (403).
+ * Puts this component in the slot for this system. Refused with a 422 naming both parties when the component is not a typed match: its product's component_type outside every type the slot accepts, or (if the slot pins products) its product not one of them. A slot with no accepted types takes any type. The component becomes a member of the system. A service does not (a component whose product's kind is service, such as a UCC platform): it fills the slot through its link, a live manages relationship from one of its records to this system, and one with no such link is refused with a 409 that says so. Idempotent. Gated by system:update, and also needs component:update, because staffing a slot writes onto the component: each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403. A role on a system reaches the components in it, so an assignment that would give you a right over the component that you do not hold now is refused (403). Where the system's standard declares a connection between this position and another filled one, the fill makes it, which also needs component:update and command:issue on both ends; a right missing is a 403 that names the component and the right, with nothing written.
  * @summary Assign a component to a slot
  */
 export const assignSystemSlot = async (name: string,
@@ -35946,6 +36343,50 @@ export const listSystemSystemEventRules = async (name: string, options?: Paramet
 
 
 
+export type applySystemConnectionsResponse200 = {
+  data: SystemConnectionsOutputBody
+  status: 200
+}
+
+export type applySystemConnectionsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type applySystemConnectionsResponseSuccess = (applySystemConnectionsResponse200) & {
+  headers: Headers;
+};
+export type applySystemConnectionsResponseError = (applySystemConnectionsResponseDefault) & {
+  headers: Headers;
+};
+
+export type applySystemConnectionsResponse = (applySystemConnectionsResponseSuccess | applySystemConnectionsResponseError)
+
+export const getApplySystemConnectionsUrl = (name: string,) => {
+
+
+
+
+  return `/systems/${name}:applyConnections`
+}
+
+/**
+ * Applies what the system's standard now declares, in one transaction: makes what the system does not have yet, and gives up what the standard no longer declares, which ends a connection nothing else claims. A connection whose input another cable holds is left as it is and listed as blocked. Gated by system:update. Making a connection also needs component:update and command:issue on both ends, and giving one up component:update on either end, or a 403 that says which right on which component, with nothing written.
+ * @summary Apply the standard's connections to a system
+ */
+export const applySystemConnections = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<applySystemConnectionsResponse> => {
+
+  return ogFetch<applySystemConnectionsResponse>(getApplySystemConnectionsUrl(name),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
 export type listSystemTagsResponse200 = {
   data: EntityTagsOutputBody
   status: 200
@@ -36244,7 +36685,7 @@ export const getBatchCreateSystemsUrl = () => {
 }
 
 /**
- * Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs system:read, component:create and component:read, each reaching the system or the components it creates (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names); one that is missing or does not reach is a 403 naming it, before the write starts. Filling the slots of the system it makes needs no update permission. A product whose driver matches records to components and systems also needs component:update and system:update over the location and everything below it, or the whole fleet with no location (403). Admission, as POST /systems: the batch's systems, and the drivers their slots attach, are checked together, so capacity_warnings names the queues they take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and the whole batch is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
+ * Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs system:read, component:create and component:read, each reaching the system or the components it creates (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names); one that is missing or does not reach is a 403 naming it, before the write starts. Filling the slots of the system it makes needs no update permission, except that making the connections the standard declares needs component:update and command:issue on both ends. A product whose driver matches records to components and systems also needs component:update and system:update over the location and everything below it, or the whole fleet with no location (403). Admission, as POST /systems: the batch's systems, and the drivers their slots attach, are checked together, so capacity_warnings names the queues they take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and the whole batch is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
  * @summary Create many systems in one write
  */
 export const batchCreateSystems = async (batchCreateSystemsInputBody: NonReadonly<BatchCreateSystemsInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<batchCreateSystemsResponse> => {

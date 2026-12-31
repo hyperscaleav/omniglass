@@ -203,6 +203,7 @@ var IdentityShapes = map[string]TableIdentity{
 	"component_dependency":             {Shape: ShapeIDOnly, Reason: "a host link (#1648), keyed by its dependent and upstream; addressed through its dependent by kind and upstream, never named"},
 	"connection_relationship":          {Shape: ShapeIDOnly, Reason: "a connection between two components (#3752); a relationship has no name, so it is addressed by its uuid"},
 	"connection_relationship_protocol": {Shape: ShapeIDOnly, Reason: "one protocol a connection carries, keyed by the two"},
+	"standard_connection":              {Shape: ShapeIDOnly, Reason: "a connection a standard declares between two positions in its slots (#3809); nobody names it, and it is read through the standard"},
 	"connection_claim":                 {Shape: ShapeIDOnly, Reason: "one source that relies on a connection, keyed by the two"},
 	"connection_edge":                  {Shape: ShapeIDOnly, Reason: "one component depending on another for one protocol, worked out from the connections and the host links"},
 	"connection_kind_protocol":         {Shape: ShapeIDOnly, Reason: "one protocol a kind of connection carries, keyed by the two"},

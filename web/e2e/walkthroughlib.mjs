@@ -773,6 +773,8 @@ function describePhase(step, { name, timeoutMs }) {
           return `${waited} to select ${JSON.stringify(step.value)} in ${target}`;
         case 'hover':
           return `${waited} to hover over ${target}`;
+        case 'cli':
+          return 'ran the command';
         default:
           return `${waited} to click ${target}`;
       }
@@ -792,6 +794,14 @@ function describePhase(step, { name, timeoutMs }) {
 export function stepFailure(id, step, phase, reason) {
   const first = String(reason ?? '').split('\n')[0].trim();
   return `walkthrough ${id}: step ${step.n} (${step.kind}) failed at ${phase.name}: ${describePhase(step, phase)}${first ? ` (${first})` : ''}`;
+}
+
+// What a failed cli step's command printed, which the failure line has no room
+// for. A browser step's other lines are Playwright's call log, so none.
+/** @param {Step} step @param {unknown} reason @returns {string} */
+export function stepOutput(step, reason) {
+  if (step.kind !== 'cli') return '';
+  return String(reason ?? '').split('\n').slice(1).join('\n').trimEnd();
 }
 
 // The failure line a ready condition that never came prints: what it waited

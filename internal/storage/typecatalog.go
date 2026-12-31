@@ -142,6 +142,12 @@ func deleteTypeRow(ctx context.Context, p *PG, table, resource, actorID, id stri
 // overtaken by a concurrent write that adds a reference (a standard, whose
 // conforming systems' standard changes take the same lock).
 func deleteTypeRowLocked(ctx context.Context, p *PG, lock func(context.Context, txQuerier) error, table, resource, actorID, id string, refs ...typeRef) error {
+	return deleteTypeRowCascading(ctx, p, lock, nil, table, resource, actorID, id, refs...)
+}
+
+// deleteTypeRowCascading is deleteTypeRowLocked with cascading run once the
+// delete is allowed and before it lands, to record the rows it takes with it.
+func deleteTypeRowCascading(ctx context.Context, p *PG, lock func(context.Context, txQuerier) error, cascading func(context.Context, pgx.Tx, string) error, table, resource, actorID, id string, refs ...typeRef) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin delete %s: %w", table, err)
@@ -177,6 +183,11 @@ func deleteTypeRowLocked(ctx context.Context, p *PG, lock func(context.Context, 
 			return ErrTypeNotFound
 		}
 		return fmt.Errorf("storage: audit image %s %q: %w", table, id, err)
+	}
+	if cascading != nil {
+		if err := cascading(ctx, tx, uid); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec(ctx, `delete from `+table+` where id = $1`, uid); err != nil {
 		return fmt.Errorf("storage: delete %s %q: %w", table, id, err)

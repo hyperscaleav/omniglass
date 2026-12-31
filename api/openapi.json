@@ -5426,6 +5426,27 @@
         ],
         "type": "object"
       },
+      "ConnectionComponentBody": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Its uuid. Absent where the caller may not read it (component:read), who sees its name and label alone",
+            "type": "string"
+          },
+          "label": {
+            "description": "What an operator reads for it",
+            "type": "string"
+          },
+          "name": {
+            "description": "The component's name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "ContractPatchBody": {
         "additionalProperties": false,
         "properties": {
@@ -7786,6 +7807,63 @@
           "name",
           "color",
           "rank"
+        ],
+        "type": "object"
+      },
+      "CreateStandardConnectionInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/CreateStandardConnectionInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "from_port": {
+            "description": "The port it comes from, as the driver reports it. A power cord needs one",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "from_position": {
+            "description": "Which position of that slot, 1 when absent",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "from_slot": {
+            "description": "The slot that feeds",
+            "minLength": 1,
+            "type": "string"
+          },
+          "kind": {
+            "description": "The kind of connection, such as power-cord or network-link",
+            "minLength": 1,
+            "type": "string"
+          },
+          "to_port": {
+            "description": "The port it goes into",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "to_position": {
+            "description": "Which position of that slot, 1 when absent",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "to_slot": {
+            "description": "The slot that is fed",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "from_slot",
+          "to_slot"
         ],
         "type": "object"
       },
@@ -14975,6 +15053,33 @@
         },
         "required": [
           "severity_levels"
+        ],
+        "type": "object"
+      },
+      "ListStandardConnectionsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/ListStandardConnectionsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/StandardConnectionBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "connections"
         ],
         "type": "object"
       },
@@ -26025,6 +26130,67 @@
         ],
         "type": "object"
       },
+      "StandardConnectionBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/StandardConnectionBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "from": {
+            "$ref": "#/components/schemas/StandardConnectionEnd",
+            "description": "The end that feeds: a slot of the standard, the position in it, and the port as the driver reports it (4 for an outlet, ge1 for a switch port)"
+          },
+          "id": {
+            "description": "The declared connection's id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The kind of connection, such as power-cord or network-link",
+            "type": "string"
+          },
+          "to": {
+            "$ref": "#/components/schemas/StandardConnectionEnd",
+            "description": "The end that is fed"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
+      "StandardConnectionEnd": {
+        "additionalProperties": false,
+        "properties": {
+          "port": {
+            "type": "string"
+          },
+          "position": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "slot": {
+            "type": "string"
+          },
+          "slot_label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot",
+          "slot_label",
+          "position"
+        ],
+        "type": "object"
+      },
       "StandardMetricBody": {
         "additionalProperties": false,
         "properties": {
@@ -26507,6 +26673,132 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "SystemConnectionBody": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked_by": {
+            "$ref": "#/components/schemas/ConnectionComponentBody",
+            "description": "What holds the input, for a blocked one"
+          },
+          "blocked_by_port": {
+            "type": "string"
+          },
+          "change": {
+            "description": "What applying a to_apply row does: add (make or take up the connection), change (move it to what the standard now names), or remove (the standard no longer declares it)",
+            "enum": [
+              "add",
+              "change",
+              "remove"
+            ],
+            "type": "string"
+          },
+          "expected_from_port": {
+            "description": "The port the standard names, when this is not as it says",
+            "type": "string"
+          },
+          "expected_kind": {
+            "description": "The kind the standard names, when this is not as it says",
+            "type": "string"
+          },
+          "expected_to_port": {
+            "description": "The input the standard names, when this is not as it says",
+            "type": "string"
+          },
+          "from": {
+            "$ref": "#/components/schemas/SystemConnectionEndBody"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "relationship_id": {
+            "description": "The connection, absent while none is made",
+            "type": "string"
+          },
+          "source": {
+            "description": "Where it comes from: from_standard (the system's standard declares it), changed_here (the two are connected for this, not as the standard says), added_here (this system's standard does not declare it)",
+            "enum": [
+              "from_standard",
+              "changed_here",
+              "added_here"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "description": "connected, to_apply (applying changes it: see change), or blocked (another cable holds its input)",
+            "enum": [
+              "connected",
+              "to_apply",
+              "blocked"
+            ],
+            "type": "string"
+          },
+          "to": {
+            "$ref": "#/components/schemas/SystemConnectionEndBody"
+          }
+        },
+        "required": [
+          "kind",
+          "source",
+          "state",
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
+      "SystemConnectionEndBody": {
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "$ref": "#/components/schemas/ConnectionComponentBody"
+          },
+          "port": {
+            "type": "string"
+          },
+          "position": {
+            "description": "Its position in the slot",
+            "format": "int64",
+            "type": "integer"
+          },
+          "slot": {
+            "description": "The slot it fills in this system, absent when none",
+            "type": "string"
+          },
+          "slot_label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "component"
+        ],
+        "type": "object"
+      },
+      "SystemConnectionsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/SystemConnectionsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/SystemConnectionBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "connections"
+        ],
         "type": "object"
       },
       "SystemEventBody": {
@@ -29984,6 +30276,31 @@
         "required": [
           "attendees"
         ],
+        "type": "object"
+      },
+      "UpdateStandardConnectionInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/UpdateStandardConnectionInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "from_port": {
+            "description": "The port it comes from; an empty string clears it",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "to_port": {
+            "description": "The port it goes into; an empty string clears it",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "UpdateStandardInputBody": {
@@ -49029,6 +49346,256 @@
         "x-omniglass-permission": "standard:update"
       }
     },
+    "/standards/{namespace}/{id}/connections": {
+      "get": {
+        "description": "The power cords, network links and other connections this standard declares between positions in its slots. An unknown standard is a 404. Gated by standard:read.",
+        "operationId": "list-standard-connections",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The standard, by name or uuid",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The standard, by name or uuid",
+              "examples": [
+                "meeting-room"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListStandardConnectionsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the connections a standard declares",
+        "x-omniglass-permission": "standard:read"
+      },
+      "post": {
+        "description": "Declares a connection from a position in one slot to a position in another. It writes nothing to any system built from the standard: a system gets it when a slot is filled, or when it is applied there. A second connection into one input is a 409. Gated by standard:update. standard:update counts only from a grant over the whole install.",
+        "operationId": "create-standard-connection",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The standard, by name or uuid",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The standard, by name or uuid",
+              "examples": [
+                "meeting-room"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateStandardConnectionInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardConnectionBody"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Declare a connection on a standard",
+        "x-omniglass-permission": "standard:update"
+      }
+    },
+    "/standards/{namespace}/{id}/connections/{connection}": {
+      "delete": {
+        "description": "Removes the declaration. Systems built from the standard keep the connections they have. Gated by standard:delete. standard:delete counts only from a grant over the whole install. Hard delete: the row is removed.",
+        "operationId": "delete-standard-connection",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The standard, by name or uuid",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The standard, by name or uuid",
+              "examples": [
+                "meeting-room"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The declared connection's id",
+            "in": "path",
+            "name": "connection",
+            "required": true,
+            "schema": {
+              "description": "The declared connection's id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Withdraw a declared connection",
+        "x-omniglass-permission": "standard:delete",
+        "x-removal": "hard"
+      },
+      "patch": {
+        "description": "Changes the port names of a declared connection. Built systems are not changed: each shows the new expected connection, to apply. Gated by standard:update. standard:update counts only from a grant over the whole install.",
+        "operationId": "update-standard-connection",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The standard, by name or uuid",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The standard, by name or uuid",
+              "examples": [
+                "meeting-room"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The declared connection's id",
+            "in": "path",
+            "name": "connection",
+            "required": true,
+            "schema": {
+              "description": "The declared connection's id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStandardConnectionInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardConnectionBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change a declared connection's ports",
+        "x-omniglass-permission": "standard:update"
+      }
+    },
     "/standards/{namespace}/{id}/metrics": {
       "get": {
         "description": "Lists the standard's declared-metric contract (which metrics every system conforming to it carries), ordered by metric name, each with its optional default and required flag. Gated by standard:read.",
@@ -51547,7 +52114,7 @@
         "x-omniglass-permission": "system:read"
       },
       "post": {
-        "description": "Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs system:read, component:create and component:read, each reaching the system or the components it creates, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it; one that is missing or does not reach is a 403 naming it, before the write starts), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Filling the slots of the system it makes needs no update permission. A product whose driver matches records to components and systems also needs component:update and system:update over the location and everything below it, or the whole fleet with no location (403). Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Admission: the create is checked with the drivers its slots attach (each an attach, as POST /endpoints is); when it takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the create would exceed it. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.",
+        "description": "Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs system:read, component:create and component:read, each reaching the system or the components it creates, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it; one that is missing or does not reach is a 403 naming it, before the write starts), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Filling the slots of the system it makes needs no update permission, except that making the connections the standard declares needs component:update and command:issue on both ends. A product whose driver matches records to components and systems also needs component:update and system:update over the location and everything below it, or the whole fleet with no location (403). Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Admission: the create is checked with the drivers its slots attach (each an attach, as POST /endpoints is); when it takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the create would exceed it. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.",
         "operationId": "create-system",
         "requestBody": {
           "content": {
@@ -51600,7 +52167,7 @@
     },
     "/systems/{name}": {
       "delete": {
-        "description": "Deletes a system, refused (409) while it still has child systems or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by system:delete; read and delete scopes drive the 404 versus 403 split. A component with no location of its own sits where its primary system does. A delete that leaves a member in one other system moves it, and is refused (403) if that would give you a right over it that you do not hold now. Hard delete: the row is removed.",
+        "description": "Deletes a system, refused (409) while it still has child systems or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by system:delete; read and delete scopes drive the 404 versus 403 split. A component with no location of its own sits where its primary system does. A delete that leaves a member in one other system moves it, and is refused (403) if that would give you a right over it that you do not hold now. Connections belong to their components, so they stay when a system is deleted. Hard delete: the row is removed.",
         "operationId": "delete-system",
         "parameters": [
           {
@@ -51984,6 +52551,48 @@
         "summary": "End a system alarm's snooze",
         "x-omniglass-mcp": {},
         "x-omniglass-permission": "alarm:snooze"
+      }
+    },
+    "/systems/{name}/connections": {
+      "get": {
+        "description": "Each connection the system's standard declares between filled slots, then every other connection into one of its components, each with where it comes from and how it stands. A component the caller may not read is named with no id. Gated by system:read.",
+        "operationId": "list-system-connections",
+        "parameters": [
+          {
+            "description": "The system's name, or a dotted address (e.g. boi.17c.$sys.av)",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The system's name, or a dotted address (e.g. boi.17c.$sys.av)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemConnectionsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List a system's connections",
+        "x-omniglass-permission": "system:read"
       }
     },
     "/systems/{name}/effective-service-hours": {
@@ -53262,7 +53871,7 @@
         "x-removal": "hard"
       },
       "put": {
-        "description": "Puts this component in the slot for this system. Refused with a 422 naming both parties when the component is not a typed match: its product's component_type outside every type the slot accepts, or (if the slot pins products) its product not one of them. A slot with no accepted types takes any type. The component becomes a member of the system. A service does not (a component whose product's kind is service, such as a UCC platform): it fills the slot through its link, a live manages relationship from one of its records to this system, and one with no such link is refused with a 409 that says so. Idempotent. Gated by system:update, and also needs component:update, because staffing a slot writes onto the component: each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403. A role on a system reaches the components in it, so an assignment that would give you a right over the component that you do not hold now is refused (403).",
+        "description": "Puts this component in the slot for this system. Refused with a 422 naming both parties when the component is not a typed match: its product's component_type outside every type the slot accepts, or (if the slot pins products) its product not one of them. A slot with no accepted types takes any type. The component becomes a member of the system. A service does not (a component whose product's kind is service, such as a UCC platform): it fills the slot through its link, a live manages relationship from one of its records to this system, and one with no such link is refused with a 409 that says so. Idempotent. Gated by system:update, and also needs component:update, because staffing a slot writes onto the component: each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403. A role on a system reaches the components in it, so an assignment that would give you a right over the component that you do not hold now is refused (403). Where the system's standard declares a connection between this position and another filled one, the fill makes it, which also needs component:update and command:issue on both ends; a right missing is a 403 that names the component and the right, with nothing written.",
         "operationId": "assign-system-slot",
         "parameters": [
           {
@@ -53692,6 +54301,49 @@
         "x-omniglass-permission": "system:read"
       }
     },
+    "/systems/{name}:applyConnections": {
+      "post": {
+        "description": "Applies what the system's standard now declares, in one transaction: makes what the system does not have yet, and gives up what the standard no longer declares, which ends a connection nothing else claims. A connection whose input another cable holds is left as it is and listed as blocked. Gated by system:update. Making a connection also needs component:update and command:issue on both ends, and giving one up component:update on either end, or a 403 that says which right on which component, with nothing written.",
+        "operationId": "apply-system-connections",
+        "parameters": [
+          {
+            "description": "The system's name, or a dotted address (e.g. boi.17c.$sys.av)",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The system's name, or a dotted address (e.g. boi.17c.$sys.av)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemConnectionsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Apply the standard's connections to a system",
+        "x-omniglass-conditional-permission": "component:update",
+        "x-omniglass-permission": "system:update"
+      }
+    },
     "/systems/{name}:listTags": {
       "get": {
         "description": "Lists the tags bound directly on a system (not the resolved cascade). Gated by system:read.",
@@ -53979,7 +54631,7 @@
     },
     "/systems:batchCreate": {
       "post": {
-        "description": "Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs system:read, component:create and component:read, each reaching the system or the components it creates (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names); one that is missing or does not reach is a 403 naming it, before the write starts. Filling the slots of the system it makes needs no update permission. A product whose driver matches records to components and systems also needs component:update and system:update over the location and everything below it, or the whole fleet with no location (403). Admission, as POST /systems: the batch's systems, and the drivers their slots attach, are checked together, so capacity_warnings names the queues they take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and the whole batch is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.",
+        "description": "Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs system:read, component:create and component:read, each reaching the system or the components it creates (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names); one that is missing or does not reach is a 403 naming it, before the write starts. Filling the slots of the system it makes needs no update permission, except that making the connections the standard declares needs component:update and command:issue on both ends. A product whose driver matches records to components and systems also needs component:update and system:update over the location and everything below it, or the whole fleet with no location (403). Admission, as POST /systems: the batch's systems, and the drivers their slots attach, are checked together, so capacity_warnings names the queues they take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and the whole batch is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.",
         "operationId": "batch-create-systems",
         "requestBody": {
           "content": {

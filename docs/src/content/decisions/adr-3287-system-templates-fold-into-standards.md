@@ -74,4 +74,4 @@ refs: [3287, 3288, 3289, 3290, 3291, 3295, 3307, 3284, 3306, 4147]
   standards and products per slot (#3290, built and then withdrawn: a shipped layout is the wrong
   thing to ship); and deprecation aliases (ruled a hard cut).
 - **Amended (#3306):** a create given slots also needs `component:read`, and each permission must reach the system and the components it makes. That is checked before the write, and the refusal names the one that falls short ([identity and access](/concepts/access/identity-access/#what-a-create-needs-to-reach)).
-- **Amended (#4147):** a create given slots no longer needs `system:update` or `component:update` over what it makes. Create and read on both are enough ([ADR-4147](/developer/architecture/decisions/adr-4147/)).
+- **Amended (#4147):** a create given slots no longer needs `system:update` or `component:update` over what it makes. Create and read on both are enough ([ADR-4147](/developer/architecture/decisions/adr-4147/)), except where the standard declares connections: making them also takes `component:update` and `command:issue` on both ends ([ADR-3809](/developer/architecture/decisions/adr-3809/)).

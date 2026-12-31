@@ -127,23 +127,35 @@ func ledgerRequest(t *testing.T, r ledgerRig, nc *nats.Conn, id, attempt string,
 // to the OS TCP timeout and the next batch can land (#3300).
 func TestALandingAgainstABlackHoledDatabaseIsBoundedAndFreesItsSlot(t *testing.T) {
 	r, relay, srv, nc := relayRig(t)
-	defer bus.SetLandDeadline(500 * time.Millisecond)()
+	restore := bus.SetLandDeadline(500 * time.Millisecond)
+	defer restore()
 	relay.Blackhole(true)
 	slots := srv.IngestSlots()
 	for i := 0; i <= slots; i++ { // more requests than slots: each must release its slot
-		_, took := ledgerRequest(t, r, nc, fmt.Sprintf("hole-%d", i), "1", 20*time.Second)
+		w, took := ledgerRequest(t, r, nc, fmt.Sprintf("hole-%d", i), "1", 20*time.Second)
 		if took > 10*time.Second {
 			t.Fatalf("request %d answered after %s, want within the landing deadline", i, took)
 		}
+		// Retry is a landing that took a slot and ran out of time; busy would
+		// be a request that found every slot still held.
+		if w != collection.AckRetry {
+			t.Fatalf("request %d answered %q, want %q", i, w, collection.AckRetry)
+		}
 	}
+	// The short deadline is only for the black hole. Once the network is back a
+	// landing may wait some 15 seconds for a pool connection (pgx holds a dead
+	// one's place while it tries to cancel its query) and then has to open a new
+	// one, which a busy machine cannot always do in 500 ms (#4531).
+	restore()
 	relay.Blackhole(false)
-	deadline := time.Now().Add(30 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for {
-		if w, _ := ledgerRequest(t, r, nc, "hole-0", "1", 20*time.Second); w == collection.AckOK {
+		w, _ := ledgerRequest(t, r, nc, "hole-0", "1", time.Minute)
+		if w == collection.AckOK {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("the batch never landed once the network returned")
+			t.Fatalf("the batch never landed once the network returned: %q", w)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}

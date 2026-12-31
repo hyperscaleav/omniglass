@@ -798,6 +798,12 @@
       "labelled": true
     },
     {
+      "table": "standard_connection",
+      "shape": "id only",
+      "reason": "a connection a standard declares between two positions in its slots (#3809); nobody names it, and it is read through the standard",
+      "labelled": false
+    },
+    {
       "table": "standard_metric",
       "shape": "id only",
       "labelled": false
