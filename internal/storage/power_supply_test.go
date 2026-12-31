@@ -5,6 +5,7 @@ import "testing"
 // Each reason a component cannot be power cycled (#3753), in the order a
 // person is told them.
 func TestSupplyRefusal(t *testing.T) {
+	t.Parallel()
 	outlet := PowerSupply{CommandType: CommandPowerCycle, Feeder: "rack-pdu", Port: "4", State: "on"}
 	with := func(change func(*PowerSupply)) []PowerSupply {
 		s := outlet
@@ -36,6 +37,8 @@ func TestSupplyRefusal(t *testing.T) {
 			"outlet 4 on rack-pdu also feeds something else, so a cycle would cut that too"},
 		{"no driver", supplyState{supplies: []PowerSupply{outlet}, asked: CommandPowerCycle},
 			"rack-pdu cannot switch outlet 4: no driver on it has that command"},
+		{"closed feeder", supplyState{supplies: with(func(s *PowerSupply) { s.State, s.FeederHidden = "off", true }), asked: CommandPowerCycle},
+			"the outlet on rack-pdu is off, so a cycle would only turn it on"},
 	} {
 		if got := supplyRefusal(c.in); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
@@ -44,6 +47,7 @@ func TestSupplyRefusal(t *testing.T) {
 }
 
 func TestSupplyParams(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ command, port, want string }{
 		{CommandPowerCycle, "4", `{"outlet":4,"state":"reboot"}`},
 		{CommandPowerCycle, "A1", `{"outlet":"A1","state":"reboot"}`},

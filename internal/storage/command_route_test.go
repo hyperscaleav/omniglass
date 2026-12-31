@@ -709,7 +709,8 @@ func TestADeletedManagerLeavesTheCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := r.command(t, cmd.ID)
-	if rec.Via != "" || rec.RelationshipID != r.rel || string(rec.Intended) != "0.4" {
+	// It still says what sent it, by name (#3753).
+	if rec.Via != "ucc-cloud" || rec.ViaID != "" || rec.RelationshipID != r.rel || string(rec.Intended) != "0.4" {
 		t.Errorf("the command after its platform went = %+v", rec)
 	}
 	if h := r.relHistory(t, r.rel); !slices.Contains(h, "manages:deleted:ucc-cloud:codec-a") {
