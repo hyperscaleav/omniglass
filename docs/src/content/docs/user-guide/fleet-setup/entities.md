@@ -574,8 +574,9 @@ slot is working unless it has an open alarm that means outage. Its picker lists 
 one of this system's slots yet, and **Assign** puts the one you pick in. The systems you can pick come
 first. The rest follow, greyed, and say why: built to a standard the slot does not take, or one you may
 not change (filling a slot changes that system too, so you also cannot take it out). A system in a slot links
-to its own page. Two systems cannot fill each other's slots: if system B is already a member of system A,
-directly or through other systems, putting system A in a slot of system B is refused, and the slot says why.
+to its own page. No system can end up inside itself: if system B is already inside system A, as a member or
+a child, at any depth, putting system A in a slot of system B is refused, and the slot says why. Making B the
+parent of A is refused the same way.
 From the CLI:
 
 ```sh

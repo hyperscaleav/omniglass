@@ -222,12 +222,14 @@ unchanged: a cause never moves a value, so an outage is an outage whoever caused
   display that stopped answering behind a dead switch reads `impacted`; give it a second alarm as severe that
   the switch did not cause, and it reads `own`.
 - **A system** is impacted when every open alarm holding it at its health is caused by a
-  root **outside** the system. Outside means not on the system, not on a member of it (in a slot or
-  not, so a PDU in the system that fills no slot is inside), not on a child system of it at any depth, and not
-  on a member of one of those. A service that fills a slot is not a member, so its outage is from outside.
-  For now, a system that fills one of this system's slots but is not its
-  child still counts as outside. That changes when system parents are replaced by membership
-  ([#3780](https://github.com/hyperscaleav/omniglass/issues/3780)). A system alarm is caused by an outside root only when every
+  root **outside** the system. **Inside** a system are its members (in a slot or not, so a PDU in the system
+  that fills no slot is inside), the systems that are its members, the systems it is the parent of, and
+  theirs, at any depth, with the members of all of them. So a failed amplifier in an audio system that fills
+  a slot is the outer system's own trouble. A service that fills a slot is not a member, so its outage is
+  from outside. This changes only the word, never whether a system is healthy: a system inside another and
+  in no slot moves nothing in the outer one's health. Health already recorded keeps its word, and an open
+  outage gets the right one the next time its health is worked out.
+  A system alarm is caused by an outside root only when every
   component alarm behind it has an outside root; otherwise it names the earliest inside root. So a display
   down because a PDU outside the system went down reads `impacted`, and a second display dead on its own
   beside it makes the system `own`, whichever failed first. The row names the root of the earliest-opened

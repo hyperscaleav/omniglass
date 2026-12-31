@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/querycount"
 )
 
 // What is inside a system (#4544): the systems it is the parent of and the
@@ -340,5 +341,33 @@ func TestAStoredLoopStillEvaluatesAndReads(t *testing.T) {
 	// A system outside the loop is still placed in it and filled from it.
 	if _, err := f.gw.MoveSystem(ctx, "", "other", storage.SystemMove{ParentName: strptr("room-101")}, f.all, f.all, f.all); err != nil {
 		t.Errorf("a system outside the loop moved into it = %v, want accepted", err)
+	}
+}
+
+// A move under a parent and a system filled into a slot take the loop lock where
+// Locking says, with every other lock they take.
+func TestTheWritesThatPutASystemInsideAnotherTakeTheirLocksInOrder(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	f.system(t, "audio", "")
+	f.system(t, "booth", "")
+	f.systemsSlot(t, "room-101", "sound")
+	counter := querycount.New()
+	gw, err := storage.NewPG(f.ctx, f.dsn, storage.WithQueryTracer(counter))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	for _, w := range []lockWriter{
+		{"slot assign", []int{2, 6, 13}, func() error {
+			return gw.AssignChildSystem(f.ctx, "", "room-101", "sound", "audio", f.all, f.all)
+		}},
+		{"system move", []int{3, 6, 9}, func() error {
+			_, err := gw.MoveSystem(f.ctx, "", "booth", storage.SystemMove{ParentName: strptr("room-101")}, f.all, f.all, f.all)
+			return err
+		}},
+	} {
+		counter.Reset()
+		w.holdToOrder(t, counter, gw)
 	}
 }

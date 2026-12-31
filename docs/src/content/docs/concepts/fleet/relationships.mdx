@@ -279,14 +279,18 @@ member, a component or a system, and its downstream is the system.
   not read before.
 
 **Any system can fill a slot on any system you may change.** It does not have to sit inside it. It
-takes `system:update` on both systems. A loop is refused (409): when room B is already a member of room A,
-directly or through other systems, room A cannot become a member of room B. The refusal says why:
+takes `system:update` on both systems.
+
+**No system can end up inside itself.** One check follows memberships and system parents together. So when
+system B is inside system A, through any mix of the two at any depth, system A cannot go inside system B.
+That holds for filling a slot (409) and for giving a system a parent (422). The refusal names both:
 
 ```
-room-a cannot be a member of room-b: room-b is already a member of room-a, directly or through other systems
+system-a cannot go inside system-b: system-a already holds system-b
 ```
 
-A system cannot fill a slot of its own (409).
+A system cannot fill a slot of its own, or be its own parent. An install that already stores such a loop
+keeps working, and only a new write is refused.
 
 ### How a slot is filled
 
@@ -822,16 +826,16 @@ A `schedules` entry names only its record key and the values it carries.
 What a system relies on decides whether its trouble started inside it or outside. A system alarm
 names the faults behind it in `alarm_slot`, one row for each failing member (a component or a child
 system), with its slot when it has one. Each failing member's open alarms that mean outage or degraded,
-and the roots they sit under, are the alarm's roots. A root is **outside**
+and the roots they sit under, are the alarm's roots. **Inside** a system are the systems that are its
+members (in a slot or not), the systems it is the parent of, and theirs, at any depth. A root is **outside**
 the system when it is not on the system, not on a member of it (in a slot or not), not on a system
-inside it at any depth, and not on a member of one of those. A system whose holding alarms are all
+inside it, and not on a member of one of those. A system whose holding alarms are all
 rooted outside reads `impacted`; any root inside makes it `own`
 ([health](/concepts/health-and-alarms/health/#health-carries-its-cause)). A service that fills a slot is
 outside the system, since it is not a member. So when a meeting platform goes down, a system that needs it reads
 `impacted`. A platform that stopped listing the system is another matter: that alarm is the system's own, even if
 the platform goes down later. The members and the slots they
-fill come from membership relationships, and a service's slot from its manages relationship. Which systems are inside a system still comes from system
-parents.
+fill come from membership relationships, and a service's slot from its manages relationship.
 
 ### Which services reported the values behind an alarm
 
@@ -1006,9 +1010,6 @@ generated from them.
 - **A host link is not a relationship yet.** What a component runs on is read and written with
   `omniglass component dependency`, and only the console lists it with the rest. It moves in
   [#3635](https://github.com/hyperscaleav/omniglass/issues/3635).
-- **Which systems are inside a system still follows system parents.** A system that fills a slot but
-  is not a child counts as outside it when an alarm is read for `own` or `impacted`. System parents come
-  out in [#3780](https://github.com/hyperscaleav/omniglass/issues/3780).
 - **Moving a record by hand takes two steps.** You end its relationship, then make the new one. Values
   that arrive in between stay with the record, and the new relationship does not bring them. A move the match proposes is
   one step, in [Approvals](/admin-guide/approvals/). Moving one without the match in one step comes with
