@@ -656,6 +656,21 @@ func (p *PG) deleteSystemSlotOnce(ctx context.Context, actorID, ownerKind, owner
 		return err
 	}
 
+	if ownerKind == "standard" {
+		var slotID string
+		err := tx.QueryRow(ctx, fmt.Sprintf(`select id::text from system_slot where owner_kind = $1 and %s = %s and name = $3`,
+			col, slotOwnerExpr(ownerKind)), ownerKind, ownerArg, name).Scan(&slotID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrSlotNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("storage: find slot %s/%s/%s: %w", ownerKind, ownerID, name, err)
+		}
+		if err := auditWithdrawn(ctx, tx, actorID, `$1::uuid in (l.from_slot_id, l.to_slot_id)`, slotID); err != nil {
+			return err
+		}
+	}
+
 	// Delete and capture the before-image in one statement, so the audit records
 	// the withdrawn declaration and a missing row is caught without a second read.
 	before, err := scanSystemSlot(tx.QueryRow(ctx, fmt.Sprintf(`

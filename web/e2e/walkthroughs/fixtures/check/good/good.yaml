@@ -1,0 +1,9 @@
+# The other script of the folder check's test: it passes, and only if its
+# prep.sh ran first and the file beside it can be read. It sorts after "broken",
+# so it also shows that one failure does not stop the rest.
+title: A script with files beside it
+steps:
+  - goto: /simulation
+    caption: Open the Simulation page.
+  - cli: { run: cat /out/note.txt /out/prepped.txt, shows: prep ran }
+    caption: The files beside a script are read from /out.

@@ -162,6 +162,7 @@ function world(r: Reads = {}): Table {
     "/system-calc-rules": { calc_rules: [] },
     "/systems/{name}/system-event-rules": { system_event_rules: [] },
     "/systems/{name}/relationships": { system: "", relationships: [], hidden: 0 },
+    "/systems/{name}/connections": { connections: [] },
     "/views/systems/{name}/system-event-rules": { system_event_rules: [], actions: [] },
     "/views/systems/{name}/system-calc-rules": { calc_rules: [], actions: [] },
     "/views/systems/{name}/glance": noGlance,

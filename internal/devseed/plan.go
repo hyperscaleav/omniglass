@@ -716,7 +716,7 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 			}
 			continue
 		}
-		var opts storage.AssignOptions
+		opts := storage.AssignOptions{Connections: storage.ConnectionScopes{ComponentUpdate: all, ComponentCommand: all}}
 		if r, ok := routes[i]; ok {
 			opts.RouteInstance = &r
 		}

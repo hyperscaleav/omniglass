@@ -57,6 +57,7 @@ const ConnectionPortMax = 64
 const (
 	claimHand     = "hand"
 	claimProposal = "proposal"
+	claimStandard = "standard"
 )
 
 // linkedPairsSQL is, as a FROM item, each component (component_id) that
@@ -127,7 +128,13 @@ type connectionSpec struct {
 	ToID, ToPort     string
 	By               string
 	Carries          []connection.Carried
+	// Claim is the system's line this connection is made for, nil for one a
+	// person or a proposal makes.
+	Claim *standardClaim
 }
+
+// standardClaim is a system's claim for one connection its standard declares.
+type standardClaim struct{ SystemID, LineID string }
 
 // writeConnection is the one write rule, inside tx, with its audit rows. It
 // makes the connection, or moves the one already there, or refuses.
@@ -197,7 +204,12 @@ func (p *PG) writeConnection(ctx context.Context, tx pgx.Tx, actorID string, spe
 		select $1::uuid, * from unnest($2::text[], $3::text[], $4::text[])`, id, protocols, ways, given); err != nil {
 		return nil, nil, connectionWriteErr(err)
 	}
-	if _, err := tx.Exec(ctx, `insert into connection_claim (connection_id, source) values ($1::uuid, $2)`, id, claimOf(spec.By)); err != nil {
+	source, system, line := claimOf(spec.By), "", ""
+	if spec.Claim != nil {
+		source, system, line = claimStandard, spec.Claim.SystemID, spec.Claim.LineID
+	}
+	if _, err := tx.Exec(ctx, `insert into connection_claim (connection_id, source, system_id, standard_connection_id)
+		values ($1::uuid, $2, nullif($3, '')::uuid, nullif($4, '')::uuid)`, id, source, system, line); err != nil {
 		return nil, nil, connectionWriteErr(err)
 	}
 	if _, err := tx.Exec(ctx, connectionEdgesSQL, id); err != nil {

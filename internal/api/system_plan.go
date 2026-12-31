@@ -47,7 +47,7 @@ func planReachRefusal(what string, r storage.PlanRight) error {
 
 // planOwnRowsText is what a create given slots does not need, and when it does
 // (#4147), for a route's description.
-const planOwnRowsText = "Filling the slots of the system it makes needs no update permission. A product whose driver matches records to components and systems also needs component:update and system:update over the location and everything below it, or the whole fleet with no location (403)."
+const planOwnRowsText = "Filling the slots of the system it makes needs no update permission, except that making the connections the standard declares needs component:update and command:issue on both ends. A product whose driver matches records to components and systems also needs component:update and system:update over the location and everything below it, or the whole fleet with no location (403)."
 
 // planNeedsText lists the permissions a create given slots needs beyond
 // system:create, for a route's description, so it cannot fall behind the list.

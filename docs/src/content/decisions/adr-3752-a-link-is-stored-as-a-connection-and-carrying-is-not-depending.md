@@ -16,7 +16,9 @@ refs: [3752, 3624, 3779, 3808, 2895, 1652, 1648, 2875, 3635, 3663]
   1. **Three tables hold the facts.** `connection_relationship` is one cable or link: its two
      ends, their ports, its kind and medium, when it was made and when it ended.
      `connection_relationship_protocol` is what it carries. `connection_claim` is who relies on it:
-     a person, an accepted proposal, or the move from the old table. The kinds, media and
+     a person, an accepted proposal, or the move from the old table. **Amended (#3809):** or a
+     line a standard declares, for a system
+     ([ADR-3809](/developer/architecture/decisions/adr-3809/)). The kinds, media and
      protocols are declared in code and written by the boot seed, as the port types are
      ([ADR-3808](/developer/architecture/decisions/adr-3808/)). Only what today's links
      need is there.

@@ -106,8 +106,13 @@ func (p *PG) wakeOwners(ctx context.Context, tx pgx.Tx, comps, systems []string)
 	return p.rerunRules(ctx, tx, dataChange{kind: changedValues, components: comps, systems: reading})
 }
 
-// wakeComponents marks due, and wakes, every series of the components that an
-// event rule matching only (SQL over the rule r) reads, at its newest value.
+// wakeComponents evaluates again, on the newest value each series of comps says
+// now, the series that enabled event rules read, in the write's transaction:
+// each is marked due, and woken after the commit. With nil ports that is every
+// series a rule reads. Otherwise the write changed what is connected to those
+// ports, and only what port-reading rules need for them is read (portRulesSQL).
+// lost is the ports that lost a network link, noted on the marks so the
+// evaluation can close what the link was the cause of.
 func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps, ports, lost []string) error {
 	if len(comps) == 0 {
 		return nil

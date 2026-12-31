@@ -275,6 +275,24 @@ A rule reads them as `slot.projection.expected_input` and `slot.projection.route
 and setting a route need `system:update`; setting a route, like staffing, also needs `component:update`
 over the member.
 
+## Connections: what is cabled to what
+
+A standard can also say how the things in its slots are connected: the Codec is powered from outlet 1
+of the Rack PDU, the Main display from outlet 2. Every system built to the standard then gets those
+connections when its slots are filled, so nobody draws them by hand.
+
+On the standard's **Connections** panel, in edit mode, pick a kind (such as **Power cord** or
+**Network link**), then the two ends: a slot, the position in it when the slot has more than one, and
+the port. Write the port the way the driver reports it, such as `4` for an outlet or `ge1` for a
+switch port. A power cord needs its outlet. One input takes one connection.
+
+Editing this list changes no system that is already built. Each system shows what changes, a removed
+line included, and [Apply](/user-guide/fleet-setup/entities/#connections-on-a-system) makes it so.
+Deleting a system leaves its connections, since they belong to the components.
+
+Declaring and changing a line take `standard:update`; withdrawing one takes `standard:delete`. From the
+CLI, the commands are under `omniglass standard connection`.
+
 ## System event rules
 
 A system's health comes from its alarms, so every fault that matters to a system is a rule's alarm on it.

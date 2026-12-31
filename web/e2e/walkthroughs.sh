@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Record walkthroughs (#924) on the lab (omniglass lab run, #1193; #1197): a
+# Record walkthroughs (#924), or check a folder of them (#4345), on the lab (omniglass lab run, #1193; #1197): a
 # throwaway lab per invocation, torn down on every exit path
 # (web/e2e/lib/lab.sh).
 #
@@ -13,6 +13,15 @@
 #                                 refused an image pull for its rate limit
 #                                 (#2020); WALK_DIR records from another
 #                                 directory under web/ (a PR's story, #3360)
+#   walkthroughs.sh check DIR [--release vX.Y.Z [--build]] [ID...]
+#                                 play every script in DIR (or the named ones), from
+#                                 anywhere on this machine, without making a video, and
+#                                 list the ones that failed with the step and its
+#                                 picture; exits 1 if any failed. --release runs the
+#                                 labs on that release instead of this tree's build,
+#                                 --build builds it from its tag's source. The layout
+#                                 and the lab-run line are in walkthroughcheck.mjs;
+#                                 results go to web/e2e/walkthroughs/out/check/
 #   walkthroughs.sh selftest      the recorder's own test: a broken step fails naming the
 #                                 step and its wait, keeping its stills; an over-budget
 #                                 walkthrough (or preview) fails naming which limit,
@@ -34,6 +43,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 . web/e2e/lib/lab.sh
+. web/e2e/lib/release.sh
 
 # The walkthroughs need the world's locations, outpost and simulated
 # components; a fresh install (STACK_SCENARIO=empty) has none.
@@ -83,9 +93,9 @@ record)
     [ "${#files[@]}" -gt 0 ] || { echo "walkthroughs: none under $DIR" >&2; exit 2; }
   fi
   ;;
-selftest) ;;
+selftest | check) ;;
 *)
-  echo "usage: $0 record [ID...] | selftest" >&2
+  echo "usage: $0 record [ID...] | check DIR [--release vX.Y.Z [--build]] [ID...] | selftest" >&2
   exit 2
   ;;
 esac
@@ -178,6 +188,150 @@ budget_one() {
 # WALK_KIND=story (story.sh) records under a story's budget (#3360).
 WT_ENV=()
 [ "${WALK_KIND:-}" != story ] || WT_ENV=(-e OG_WALKTHROUGH_KIND=story)
+
+# ---- check (#4345) -------------------------------------------------------------
+# Every script gets its files in a folder of its own, mounted at /out, and runs in
+# a container on its lab's network, with that lab's omniglass at /ogbin.
+
+# A container on the lab network for script folder $1; the rest is its command.
+check_run() {
+  local work=$1
+  shift
+  lab_run -v "$ROOT:/w" -v "$work:/out" -v "$LAB_BIN:/ogbin/omniglass:ro" -w /w/web \
+    --user "$(id -u):$(id -g)" -e HOME=/tmp -e PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    -e OG_E2E_BASE="$LAB_SERVER_URL" -e OG_TOKEN="$LAB_TOKEN" \
+    -e OG_E2E_USER="$LAB_USER" -e OG_E2E_PASSWORD="$LAB_PASSWORD" \
+    -e OMNIGLASS_SERVER="$LAB_SERVER_URL" -e OMNIGLASS_TOKEN="$LAB_TOKEN" \
+    -e OG_CLI_BIN=/ogbin -e OG_WALKTHROUGH_CHECK=1 "$LAB_PWIMG" "$@"
+}
+
+# One line of results: ok|fail, the id, why, and the picture.
+check_result() {
+  printf '%s\x1f%s\x1f%s\x1f%s\n' "$1" "$2" "${3:-}" "${4:-}" >>"$CHECK_OUT/results"
+  echo "check $2: $1${3:+: $3}" >&2
+}
+
+# Play script $1 (file $2) on the lab that has been up since $SECONDS was $4,
+# after its prep.sh and its wait of $3 seconds.
+check_one() {
+  local id=$1 file=$2 wait_s=$3 since=$4 work=$CHECK_OUT/$1 why picture left
+  rm -rf -- "$work"
+  mkdir -p "$work"
+  if [ "$(basename "$(dirname "$file")")" = "$id" ]; then
+    cp -R "$(dirname "$file")/." "$work/"
+  else
+    cp "$file" "$work/"
+  fi
+  if [ -f "$work/prep.sh" ]; then
+    echo "check $id: prep.sh" >&2
+    if ! check_run "$work" sh -c 'cd /out && PATH=/ogbin:$PATH exec bash prep.sh' >"$work/prep.log" 2>&1; then
+      cat "$work/prep.log" >&2
+      check_result fail "$id" "prep.sh failed: $(tail -n 1 "$work/prep.log") (log: $work/prep.log)"
+      return
+    fi
+    since=$SECONDS
+  fi
+  left=$((wait_s - (SECONDS - since)))
+  if [ "$left" -gt 0 ]; then
+    echo "check $id: waiting ${left}s, as its lab-run line asks" >&2
+    sleep "$left" &
+    LAB_FG_PID=$!
+    wait "$LAB_FG_PID"
+    LAB_FG_PID=""
+  fi
+  if check_run "$work" node e2e/walkthrough.mjs record "/out/$id.yaml" /out; then
+    check_result ok "$id"
+    return
+  fi
+  why="the recorder stopped without saying why (its output is above)"
+  [ ! -s "$work/failure.txt" ] || why=$(head -n 1 "$work/failure.txt")
+  # A failed command's output follows that line; the still shows the step before.
+  [ "$(wc -l <"$work/failure.txt" 2>/dev/null || echo 0)" -le 1 ] || why="$why (what it printed: $work/failure.txt)"
+  picture=$(find "$work" -maxdepth 1 -name 'step-*-failed.png' | head -n 1)
+  check_result fail "$id" "${why#walkthrough "$id": }" "$picture"
+}
+
+check() {
+  local dir="" release="" build="" ids=()
+  while [ $# -gt 0 ]; do
+    case $1 in
+    --release) release=${2:-}; [ -n "$release" ] || { echo "walkthroughs: --release needs a tag" >&2; exit 2; }; shift ;;
+    --build) build=1 ;;
+    *) if [ -z "$dir" ]; then dir=$1; else ids+=("$1"); fi ;;
+    esac
+    shift
+  done
+  [ -d "$dir" ] || { echo "walkthroughs: check needs a folder of scripts, got \"$dir\"" >&2; exit 2; }
+  [ -z "$build" ] || [ -n "$release" ] || { echo "walkthroughs: --build goes with --release" >&2; exit 2; }
+  [ -z "$release" ] || [[ $release =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "walkthroughs: --release takes a tag such as v0.3.0" >&2; exit 2; }
+  # A lab's world is what its scripts ask for, not what this shell sets.
+  unset STACK_SCENARIO STACK_SYSTEMS
+  [ -z "$release" ] || release_env
+
+  local plan
+  plan=$(node web/e2e/walkthroughcheck.mjs plan "$dir" ${ids[@]+"${ids[@]}"}) || exit 2
+  if [ -n "$release" ]; then
+    local cache=${XDG_CACHE_HOME:-$HOME/.cache}/omniglass-releases/$release
+    if [ -n "$build" ]; then
+      release_build "$release" "$cache" || exit 1
+      LAB_BIN=$cache/src/bin/omniglass
+    else
+      release_download "${release#v}" "$cache" || exit 1
+      LAB_BIN=$cache/omniglass
+    fi
+  fi
+  [ -x "$LAB_BIN" ] || { echo "walkthroughs: no $LAB_BIN; run make first, or give --release" >&2; exit 1; }
+  CHECK_OUT=$ROOT/$OUT_ROOT/check
+  mkdir -p "$CHECK_OUT"
+  : >"$CHECK_OUT/results"
+  echo "walkthroughs: checking on $("$LAB_BIN" --version)" >&2
+
+  local lines=() line kind group clock flags wait_s id file i n
+  [ -z "$plan" ] || mapfile -t lines <<<"$plan"
+  n=${#lines[@]}
+  for ((i = 0; i < n; i++)); do
+    IFS=$'\x1f' read -r kind id line <<<"${lines[i]}"
+    [ "$kind" != refused ] || check_result fail "$id" "$line"
+  done
+  local current="" since=0 down=""
+  for ((i = 0; i < n; i++)); do
+    IFS=$'\x1f' read -r kind group clock flags wait_s id file <<<"${lines[i]}"
+    [ "$kind" = run ] || continue
+    if [ "$group" != "$current" ]; then
+      [ -z "$current" ] || lab_down
+      current=$group
+      lab_init ogcheck
+      local lab_flags=()
+      read -r -a lab_flags <<<"$flags"
+      [ -z "$clock" ] || lab_flags+=(--sim-clock-offset "$(node web/e2e/walkthroughcheck.mjs offset "$clock")")
+      LAB_UP_LOG=$CHECK_OUT/lab-$group.log
+      down=""
+      if lab_up ${lab_flags[@]+"${lab_flags[@]}"}; then
+        since=$SECONDS
+      else
+        down="its lab did not start (log: $LAB_UP_LOG)"
+      fi
+    fi
+    if [ -n "$down" ]; then
+      check_result fail "$id" "$down"
+      continue
+    fi
+    check_one "$id" "$file" "$wait_s" "$since"
+    # A lab that lost a container says nothing true about what runs on it next.
+    lab_assert_intact || down="not played: the lab it shares was disturbed (log: $LAB_UP_LOG)"
+  done
+  [ -z "$current" ] || lab_down
+  echo
+  node web/e2e/walkthroughcheck.mjs report "$CHECK_OUT/results"
+  ! grep -q '^fail' "$CHECK_OUT/results"
+}
+
+OUT_ROOT=web/e2e/walkthroughs/out
+if [ "$mode" = check ]; then
+  # Not under "||": that would switch off set -e inside it.
+  check "$@"
+  exit 0
+fi
 
 # Reset before the lab comes up, so a lab that never comes up leaves no
 # previous run's list behind.
@@ -303,4 +457,18 @@ grep -qF 'walkthrough blank: the title card never painted between 0.50s and 2.70
 grep -qF 'brightest luma 16' <<<"$log" || fail "the brightest luma was not named"
 echo "ok: a recording whose card never paints fails naming the window and its brightest luma"
 lab_assert_intact
+
+# 7. A folder check (#4345): a broken script and a good one, with its prep.sh and
+#    the file beside it, run one after the other; the broken one is named with
+#    its step and picture, the good one still runs, and the check fails. No video.
+lab_down
+log=$(bash web/e2e/walkthroughs.sh check "$FIX/check" 2>&1) && fail "a folder with a broken script passed"
+echo "$log" | sed 's/^/  | /'
+grep -qF '1 of 2 passed. 1 failed:' <<<"$log" || fail "the count was not given"
+grep -qF 'FAIL broken: step 2 (wait) failed at visible' <<<"$log" || fail "the broken script and its step were not named"
+grep -qE 'picture: .*/out/check/broken/step-02-failed\.png' <<<"$log" || fail "the picture was not named"
+[ -f "$OUT/check/broken/step-02-failed.png" ] || fail "the named picture is not there"
+grep -qF 'check good: ok' <<<"$log" || fail "the script after the broken one did not pass"
+[ -z "$(find "$OUT/check" -name '*.webm' -o -name '*.mp4')" ] || fail "a check made a video"
+echo "ok: a folder check names each failed script, its step and picture, and runs the rest"
 echo "walkthroughs selftest: passed"

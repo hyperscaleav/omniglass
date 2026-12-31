@@ -3,7 +3,7 @@
 # #1193). Production deploy is BYO Postgres; tests use ephemeral testcontainer
 # Postgres.
 
-.PHONY: preflight all lab test-lab test-lab-image scale-lab scale-measure perf-check perf-baseline query-cost fetch-build footprint lab-footprint compress-bench state-bench eval-bench eval-bench-merge build build-web web image gen gen-twice gen-proto gen-web adr-renumber migration migration-check test test-web test-short test-go test-go-storage test-go-devseed test-go-rest test-go-shards-check cross-build test-e2e bench clean-testcontainers tidy dev release-snapshot docs-shots docs-shots-check docs-shots-verify docs-walkthroughs bench-sim test-netadmin walkthroughs test-walkthroughs marketing-shots test-marketing-shots demo test-demos probe probe-replay story story-publish test-go-bus test-go-evalbench
+.PHONY: preflight all lab test-lab test-lab-image scale-lab scale-measure perf-check perf-baseline query-cost fetch-build footprint lab-footprint compress-bench state-bench eval-bench eval-bench-merge build build-web web image gen gen-twice gen-proto gen-web adr-renumber migration migration-check test test-web test-short test-go test-go-storage test-go-devseed test-go-rest test-go-shards-check cross-build test-e2e bench clean-testcontainers tidy dev release-snapshot docs-shots docs-shots-check docs-shots-verify docs-walkthroughs bench-sim test-netadmin walkthroughs test-walkthroughs check-walkthroughs check-walkthroughs-deps marketing-shots test-marketing-shots demo test-demos probe probe-replay story story-publish test-go-bus test-go-evalbench
 
 # The bare `make` (#1196) needs only Docker. From one Dockerfile and one tree
 # it builds the image and exports this machine's own binary to
@@ -24,7 +24,7 @@
 # not swap the image other sessions on this host use. Only the bare `make`
 # (and `make image`) tag omniglass:dev.
 SHARED_TAG ?= 1
-lab test-lab scale-lab scale-measure perf-check perf-baseline lab-footprint test-e2e walkthroughs test-walkthroughs marketing-shots test-marketing-shots demo story test-demos probe dev docs-shots docs-shots-check: SHARED_TAG := 0
+lab test-lab scale-lab scale-measure perf-check perf-baseline lab-footprint test-e2e walkthroughs test-walkthroughs check-walkthroughs marketing-shots test-marketing-shots demo story test-demos probe dev docs-shots docs-shots-check: SHARED_TAG := 0
 .DEFAULT_GOAL := all
 BUILD_ID := $(shell c=$$(git rev-parse --short HEAD 2>/dev/null || echo unknown); \
 	if [ -n "$$(git status --porcelain 2>/dev/null)" ]; then c="$$c-dirty-$$(date -u +%Y%m%dT%H%M%SZ)"; fi; echo $$c)
@@ -661,6 +661,20 @@ walkthroughs: all
 
 test-walkthroughs: all
 	bash web/e2e/walkthroughs.sh selftest
+
+# A folder check (#4345): play every script in DIR, from anywhere on this
+# machine, on fresh labs and with no video, then list the ones that failed with
+# the step and its picture; exits non-zero if any did. With RELEASE=vX.Y.Z the
+# labs run that release (nothing in this tree is built), and BUILD=1 builds it
+# from the tag's source where the release image cannot be pulled. ID="<a> <b>"
+# checks those alone. A script's layout and its lab-run line are described in
+# web/e2e/walkthroughcheck.mjs.
+check-walkthroughs: check-walkthroughs-deps $(if $(RELEASE),,all)
+	@test -n "$(DIR)" || { echo "check-walkthroughs: give DIR=<a folder of scripts>"; exit 2; }
+	bash web/e2e/walkthroughs.sh check "$(DIR)" $(if $(RELEASE),--release $(RELEASE)) $(if $(BUILD),--build) $(ID)
+
+check-walkthroughs-deps:
+	cd web && pnpm install --frozen-lockfile
 
 # Marketing captures (#2299): the stills and loops the hyperscaleav.com Omniglass
 # page plays, recorded from a corporate lab by web/e2e/marketing.sh from
