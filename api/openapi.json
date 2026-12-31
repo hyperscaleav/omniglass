@@ -4625,19 +4625,19 @@
         "additionalProperties": false,
         "properties": {
           "component": {
-            "description": "The component that sends it, by name; absent once that component is deleted",
+            "description": "The component that sends it, by name. Kept as it was once that component is deleted",
             "type": "string"
           },
           "component_id": {
-            "description": "The sending component's uuid; absent where the caller may not read it (component:read)",
+            "description": "The sending component's uuid; absent once it is deleted, and where the caller may not read it (component:read)",
             "type": "string"
           },
           "component_label": {
-            "description": "That component's current label; absent when it has none",
+            "description": "That component's label now, or as it was when the component was deleted; absent when it has none",
             "type": "string"
           },
           "hidden": {
-            "description": "True when the sending component is outside your component:read: component and component_label name it, and its id, the relationship's id, the endpoint, outpost and driver that carry the command, and its answer are left out",
+            "description": "True when the sending component is outside your component:read, or was deleted and you do not read every component: component and component_label name it, and its id, the relationship's id, the endpoint, outpost and driver that carry the command, and its answer are left out",
             "type": "boolean"
           },
           "relationship_id": {

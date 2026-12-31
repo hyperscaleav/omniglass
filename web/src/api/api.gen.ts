@@ -2976,13 +2976,13 @@ export const CommandViaRelationshipType = {
 } as const;
 
 export type CommandVia = {
-  /** The component that sends it, by name; absent once that component is deleted */
+  /** The component that sends it, by name. Kept as it was once that component is deleted */
   component?: string;
-  /** The sending component's uuid; absent where the caller may not read it (component:read) */
+  /** The sending component's uuid; absent once it is deleted, and where the caller may not read it (component:read) */
   component_id?: string;
-  /** That component's current label; absent when it has none */
+  /** That component's label now, or as it was when the component was deleted; absent when it has none */
   component_label?: string;
-  /** True when the sending component is outside your component:read: component and component_label name it, and its id, the relationship's id, the endpoint, outpost and driver that carry the command, and its answer are left out */
+  /** True when the sending component is outside your component:read, or was deleted and you do not read every component: component and component_label name it, and its id, the relationship's id, the endpoint, outpost and driver that carry the command, and its answer are left out */
   hidden?: boolean;
   /** The relationship's uuid */
   relationship_id?: string;
