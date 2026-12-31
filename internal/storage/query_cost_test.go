@@ -4114,3 +4114,47 @@ func TestQueryCostOfListingWhatARoleReaches(t *testing.T) {
 		})
 	}
 }
+
+// A component page reads what feeds its component, and reads it again when a
+// reading lands. It reads that component's outlet and nothing of the rest of the
+// fleet's power cords (#3753).
+func TestQueryCostOfReadingOneComponentsPower(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name:  "read what feeds one component, among a fleet's power cords",
+		Items: 2000, // fewer, and Postgres scans the few pages there are
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			cords := func(from string) string {
+				return strings.ReplaceAll(strings.ReplaceAll(networkLinksSQL(from),
+					"'network-link', 'cat6', true", "'power-cord', 'power-cord', false"), "'network'", "'ac_power'")
+			}
+			db.Exec(t, `insert into component (name, product_id) select n, (select id from product limit 1) from unnest(array['pdu', 'load']) n`)
+			db.Exec(t, cords(`from component c join component u on u.name = 'pdu' where c.name = 'load'`))
+			db.Exec(t, `insert into component (name, product_id) select 'far-pdu-' || n, (select id from product limit 1) from generate_series(0, $1::int / 8) n`, items)
+			db.Exec(t, `insert into component (name, product_id) select 'far-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+			db.Exec(t, cords(`from component c join component u on u.name = 'far-pdu-' || (substr(c.name, 5)::int / 8) where c.name ~ '^far-[0-9]'`))
+			db.Exec(t, `update connection_edge e set provider_port = c.name from component c where c.id = e.dependent_component_id`)
+			db.Exec(t, `analyze`)
+			return func() error {
+				got, err := gw.ComponentPower(ctx, "load", scope.Set{All: true})
+				if err != nil {
+					return err
+				}
+				if len(got.Supplies) != 1 {
+					return fmt.Errorf("%d supplies, want one", len(got.Supplies))
+				}
+				return nil
+			}
+		},
+	})
+	for sql, large := range r.Large.Costs {
+		if small := r.Small.Costs[sql]; large.Pages > 2*small.Pages+20 {
+			t.Errorf("it read %d pages among %d power cords and %d among %d, want no growth: %s", small.Pages, r.Small.Items, large.Pages, r.Large.Items, sql)
+		}
+	}
+}
