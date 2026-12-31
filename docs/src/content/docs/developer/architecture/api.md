@@ -227,7 +227,7 @@ Every query carries the caller's scope, injected by the gateway, and every write
 
 Issuing a command to a device does not hold the request open for the device. `:issue` answers the
 command row at once, its `phase` saying where it stands (queued, delivered, awaiting a reply or an
-observation, then settled, failed or timed out), and `GET /components/{name}/commands/{id}` follows
+observation, then settled, failed, timed out or sent, not confirmed), and `GET /components/{name}/commands/{id}` follows
 it. A caller that would rather wait passes `wait` and a `wait_timeout` of at most 120 seconds, and is
 answered with the row as it stands when it settles or the wait runs out
 ([commands](/concepts/telemetry/commands/)).

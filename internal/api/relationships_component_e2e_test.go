@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -73,9 +74,9 @@ func TestManagingNeedsRightsOnTheService(t *testing.T) {
 
 // A component's list reads from both ends: the service lists what it
 // manages, the panel what manages it. A relationship whose other end the
-// caller cannot read is left out, with no count of it (#3633). One neither end
+// caller cannot read is listed with that end's name alone (ADR-4472). One neither end
 // of which the caller may update is not there for it to end.
-func TestAComponentsRelationshipsLeaveOutAnEndTheCallerCannotRead(t *testing.T) {
+func TestAComponentsRelationshipsNameAnEndTheCallerCannotRead(t *testing.T) {
 	t.Parallel()
 	f := newRelationshipE2E(t)
 	var room, panel relationshipWire
@@ -93,8 +94,14 @@ func TestAComponentsRelationshipsLeaveOutAnEndTheCallerCannotRead(t *testing.T) 
 		grant{role: "room-editor", scopeKind: "system", scopeID: f.ids["room-a"]})
 	raw := string(f.c.do(narrow, http.MethodGet, "/components/ucc-cloud/relationships", nil, http.StatusOK))
 	l := f.relationships(narrow, "/components/ucc-cloud/relationships")
-	if len(l.Relationships) != 1 || l.Relationships[0].ID != room.ID || strings.Contains(raw, "room-b") || strings.Contains(raw, "panel-1") || strings.Contains(raw, "hidden") {
-		t.Fatalf("the service's list to a reader of room-a = %s, want room-a alone and no count", raw)
+	opened := []string{}
+	for _, r := range l.Relationships {
+		if r.DownstreamID != "" {
+			opened = append(opened, r.Downstream)
+		}
+	}
+	if len(l.Relationships) != 3 || !slices.Equal(opened, []string{"room-a"}) || strings.Contains(raw, f.ids["room-b"]) || strings.Contains(raw, f.ids["panel-1"]) {
+		t.Fatalf("the service's list to a reader of room-a = %s, want all three, room-a alone with an id", raw)
 	}
 	if st, raw := f.c.send(narrow, http.MethodGet, "/components/panel-1/relationships", nil); st != http.StatusNotFound {
 		t.Errorf("the panel's list to a caller who cannot read it = %d %s, want 404", st, raw)
@@ -111,26 +118,29 @@ func TestAComponentsRelationshipsLeaveOutAnEndTheCallerCannotRead(t *testing.T) 
 	}
 }
 
-// A component read alone, with every other end out of read, lists nothing and
-// says nothing of what it left out: no count, no name, no record.
-func TestAComponentReadAloneListsNothingItCannotRead(t *testing.T) {
+// A component read alone, with every other end out of read, lists each
+// relationship and says of the other end its name and label alone: no id, and
+// not the record the other end holds it by (ADR-4472).
+func TestAComponentReadAloneNamesWhatItCannotRead(t *testing.T) {
 	t.Parallel()
 	f := newRelationshipE2E(t)
 	f.component("monitor", f.display)
+	monitorID := entityID(t, f.c, f.owner, "/components", "monitor")
 	f.c.do(f.owner, http.MethodPost, "/relationships", manageComponentBody("ucc-cloud", "D-1", "panel-1"), http.StatusCreated)
 	f.c.do(f.owner, http.MethodPost, "/relationships", manageComponentBody("monitor", "M-1", "ucc-cloud"), http.StatusCreated)
 	f.c.do(f.owner, http.MethodPost, "/relationships", manageSystemBody("ucc-cloud", "R-A", "room-a"), http.StatusCreated)
 	for _, c := range []struct {
 		component string
+		lists     int
 		never     []string
 	}{
-		{"panel-1", []string{"ucc-cloud", "D-1", f.ids["ucc-cloud"], "hidden"}},
-		{"ucc-cloud", []string{"monitor", "M-1", "panel-1", "room-a", "hidden"}},
+		{"panel-1", 1, []string{"D-1", f.ids["ucc-cloud"]}},
+		{"ucc-cloud", 3, []string{"M-1", monitorID, f.ids["panel-1"], f.ids["room-a"]}},
 	} {
 		tok := f.user("reads-"+c.component, grant{role: "component-editor", scopeKind: "component", scopeID: f.ids[c.component]})
 		raw := string(f.c.do(tok, http.MethodGet, "/components/"+c.component+"/relationships", nil, http.StatusOK))
-		if l := f.relationships(tok, "/components/"+c.component+"/relationships"); len(l.Relationships) != 0 {
-			t.Errorf("%s read alone = %s, want none", c.component, raw)
+		if l := f.relationships(tok, "/components/"+c.component+"/relationships"); len(l.Relationships) != c.lists {
+			t.Errorf("%s read alone = %s, want %d", c.component, raw, c.lists)
 		}
 		for _, n := range c.never {
 			if strings.Contains(raw, n) {

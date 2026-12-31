@@ -3,6 +3,7 @@ import type { JSX } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
+import ListProblems from "./ListProblems";
 import { canChangePlatform, canFleet, useMe } from "../lib/auth";
 import { entityLabel } from "../lib/entities";
 import { effectiveServiceHoursQuery, hoursSummary, platformServiceHoursQuery, schedulesQuery, setPlatformServiceHours } from "../lib/schedule";
@@ -52,7 +53,7 @@ export default function PlatformServiceHours(props: { editing: boolean }): JSX.E
             when={assignment.data}
             fallback={
               <Show when={assignment.error} fallback={<span class="text-sm text-faint">Reading…</span>}>
-                <span data-testid="platform-service-hours-unread" class="text-sm text-faint">Could not be read</span>
+                <div data-testid="platform-service-hours-unread"><ListProblems reads={[["service hours", assignment]]} /></div>
               </Show>
             }
           >
@@ -74,6 +75,7 @@ export default function PlatformServiceHours(props: { editing: boolean }): JSX.E
             <div role="alert" data-testid="platform-service-hours-error" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
           </Show>
           <Show when={mayEdit() && assignment.data}>
+            <ListProblems reads={[["schedules", schedules]]} />
             <div class="flex flex-wrap items-center gap-2">
               <select
                 aria-label="Service hours"

@@ -141,7 +141,7 @@
   {
    "id": "admin",
    "label": "Administrator",
-   "description": "Manages the fleet, users, roles, and grants: full create, update, and delete on locations, systems, and components, and on users, credentials, grants, and roles. On a location, it manages everything there and below, the admin-only secrets included. On a system, the system and the components in it. Deleting or moving a component that is in more than one system takes this role on every one of them. Users, roles and the shared lists take a grant over everything. Deliberately NOT the superuser: it cannot grant a role above its own tier, so it cannot make itself owner. Inherits Operator.",
+   "description": "Manages the fleet, users, roles, and grants: full create, update, and delete on locations, systems, and components, and on users, credentials, grants, and roles. On a location, it manages everything there and below, the admin-only secrets included. On a system, the system and the components in it. Deleting or moving a component that is in more than one system takes this role on every one of them. Users, roles, the shared lists and sensitive files take a grant over everything. Deliberately NOT the superuser: it cannot grant a role above its own tier, so it cannot make itself owner. Inherits Operator.",
    "inherits": [
     "operator"
    ],
@@ -2011,6 +2011,11 @@
    "name": "command-timed-out",
    "label": "Command Timed Out",
    "description": "A command's settle window closed with no evidence either way: no reply that decided it and no observation of its target. Its message says where it stopped (never taken by an outpost, delivered with no report, or answered with nothing observed after)."
+  },
+  {
+   "name": "command-sent-not-confirmed",
+   "label": "Command Sent, Not Confirmed",
+   "description": "A command was sent, or may have been, and nothing proves whether it worked: the component accepted a command that has nothing to read back, or no answer came and no reading confirmed it. It did not fail, so check the component before you send it again."
   },
   {
    "name": "call-ended",

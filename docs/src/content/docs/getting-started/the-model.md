@@ -74,7 +74,8 @@ instruction sent to a component (power on, select an input), typed by a **comman
 outcome recorded.
 
 An alarm storm behind one dead switch pages once already: when what is behind the switch stops answering,
-those alarms are grouped under the switch's, as caused alarms that are not paged on their own.
+those alarms are grouped under the switch's, as caused alarms. Whoever can open the switch is paged for
+it alone.
 
 ## Seeing it
 

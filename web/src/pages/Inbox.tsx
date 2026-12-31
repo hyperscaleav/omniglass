@@ -168,6 +168,10 @@ export default function Inbox(): JSX.Element {
   );
 }
 
+// The line a message ends with when it went past its cause (#4510), as the
+// server appends it. Drawn outside the clamp, so a long message never hides it.
+const CAUSE_LINE = /\n\nCaused by [^\n]+\.$/;
+
 const TRANSITION_PILL: Record<string, string> = {
   raised: "badge badge-sm badge-soft badge-warning",
   cleared: "badge badge-sm badge-healthy",
@@ -176,6 +180,8 @@ const TRANSITION_PILL: Record<string, string> = {
 function InboxRow(props: { entry: InboxEntry; busy: boolean; disabled: boolean; onMark: () => void; onFollow: () => void }) {
   const e = () => props.entry;
   const isUnread = () => !e().read_at;
+  const cause = () => e().text?.match(CAUSE_LINE)?.[0].trim();
+  const message = () => e().text?.replace(CAUSE_LINE, "");
   return (
     <li
       class={["flex items-start gap-3 px-4 py-3", { "bg-base-100/40": isUnread() }]}
@@ -194,8 +200,11 @@ function InboxRow(props: { entry: InboxEntry; busy: boolean; disabled: boolean; 
             {e().subject || "(no subject)"}
           </span>
         </div>
-        <Show when={e().text}>
-          <p class="line-clamp-2 whitespace-pre-line text-xs text-faint" data-testid="inbox-entry-text">{e().text}</p>
+        <Show when={message()}>
+          <p class="line-clamp-2 whitespace-pre-line text-xs text-faint" data-testid="inbox-entry-text">{message()}</p>
+        </Show>
+        <Show when={cause()}>
+          {(line) => <p class="text-xs text-faint" data-testid="inbox-entry-cause">{line()}</p>}
         </Show>
         <Show when={e().raised_at}>
           {(raised) => (

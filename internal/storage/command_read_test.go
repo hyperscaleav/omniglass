@@ -535,8 +535,8 @@ func TestFireAndForgetAndUndeliverableReads(t *testing.T) {
 	if err := r.gw.RecordCommandExecution(r.ctx, "edge", ff.ID, "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if rec = r.read(t, ff.ID); rec.Status != "settled" || rec.SettledBy != storage.SettledByReply || rec.Phase != "settled" {
-		t.Fatalf("fire-and-forget once carried out = status %q by %q phase %q, want settled by its report", rec.Status, rec.SettledBy, rec.Phase)
+	if rec = r.read(t, ff.ID); rec.Status != "sent-not-confirmed" || rec.SettledBy != storage.SettledByReply || rec.Phase != "sent-not-confirmed" {
+		t.Fatalf("fire-and-forget once carried out = status %q by %q phase %q, want sent-not-confirmed by its report", rec.Status, rec.SettledBy, rec.Phase)
 	}
 	cmd, err := r.gw.IssueCommand(r.ctx, r.actor, "component", r.compID, "set-volume", "", json.RawMessage(`40`), nil)
 	if err != nil {

@@ -133,12 +133,15 @@ export const ENTITIES: Record<PointKind, EntityConfig> = {
 export const an = (noun: string) => (/^[aeiou]/.test(noun) ? `an ${noun}` : `a ${noun}`);
 
 // boundNowhereWords is what a rule bound nowhere says, in its kind's points:
-// each broad point and what it covers, then the one narrow point.
-export function boundNowhereWords(kind: RuleKind): string {
+// each broad point and what it covers, then the one narrow point. The list holds
+// only what the reader may read, so only one who may read it all is told the
+// rule is bound nowhere (#4137); the advice is for one who may bind.
+export function boundNowhereWords(kind: RuleKind, all = true, mayBind = true): string {
   const pts = KINDS[kind].points;
   const broad = pts.filter((pt) => ENTITIES[pt].broad).map((pt) => `to ${an(pt)} to cover every ${ENTITIES[pt].owner} ${ENTITIES[pt].reaches}`);
   const narrow = pts.find((pt) => !ENTITIES[pt].broad);
-  return `Bound nowhere, so it evaluates nothing. Bind it ${broad.join(", ")}, or to one ${narrow}.`;
+  const claim = all ? "Bound nowhere, so it evaluates nothing." : "No binding you can see.";
+  return mayBind ? `${claim} Bind it ${broad.join(", ")}, or to one ${narrow}.` : claim;
 }
 
 // ---- the normalized shapes -----------------------------------------------------
@@ -147,6 +150,9 @@ export type EffectiveRule = {
   kind: RuleKind;
   rule: string;
   namespace: string;
+  // The rule's uuid, where the read carries it (a system event rule's): it
+  // stays the same when the rule is renamed.
+  ruleId?: string;
   label?: string;
   // What the rule checks, in its author's words.
   description?: string;
@@ -165,6 +171,11 @@ export type EffectiveRule = {
   hereOfficial: boolean;
   raw: EffectiveEventRuleBody | EffectiveSystemEventRuleBody | EffectiveCalcRuleBody;
 };
+
+// rowKey is what a list of effective rules holds a row by: the rule's uuid,
+// so a rename leaves the row as it is (#4441), else its namespace and name (a
+// builtin and a local rule may share a name).
+export const rowKey = (r: Pick<EffectiveRule, "ruleId" | "namespace" | "rule">): string => r.ruleId ?? `${r.namespace}/${r.rule}`;
 
 // An entity's effective rules of one kind, and what the caller may do there.
 export type EffectiveSet = { rules: EffectiveRule[]; actions: string[] };
@@ -208,7 +219,7 @@ export function normalizeEffective(kind: RuleKind, body: EffectiveEventRuleBody 
   const b = body as EffectiveEventRuleBody | EffectiveSystemEventRuleBody;
   const subject = "sample_key" in b ? b.sample_key : (b.reads ?? []).map((r) => `${r.slot}.${r.key}`).join(", ");
   return {
-    ...base, label: "label" in b ? b.label : undefined, description: ("description" in b ? b.description : undefined) || undefined, severity: b.severity, subject, problem: b.criteria_error?.message,
+    ...base, ruleId: "rule_id" in b ? b.rule_id : undefined, label: "label" in b ? b.label : undefined, description: ("description" in b ? b.description : undefined) || undefined, severity: b.severity, subject, problem: b.criteria_error?.message,
     values: { enabled: String(b.enabled), severity: b.severity ?? "", fire_criteria: b.fire_criteria.expr, fire_sustain: b.fire_sustain, clear_criteria: b.clear_criteria?.expr ?? "", clear_sustain: b.clear_sustain },
   };
 }

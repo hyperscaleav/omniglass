@@ -213,7 +213,9 @@ func fillRelationshipFindings(ctx context.Context, q querier, rels []*Relationsh
 	var asks []recordAsk
 	var made []string
 	for _, r := range rels {
-		if r.EndedAt != nil || r.Key == "" {
+		// What the match says names fields of the record and of what it matched,
+		// so a row with a closed end says nothing of it (ADR-4472).
+		if r.EndedAt != nil || r.Key == "" || r.UpstreamHidden || r.DownstreamHidden {
 			continue
 		}
 		on, asks = append(on, r), append(asks, recordAsk{r.UpstreamID, r.Key, r.Value})

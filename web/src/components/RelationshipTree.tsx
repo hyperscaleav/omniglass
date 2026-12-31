@@ -234,7 +234,7 @@ const rowBase = (l: Line): string => {
   if (!r) return l.key.replace(":", "-");
   if (r.end) return `relationship-${r.end.rows[0]!.rel.id}`;
   if (r.conn) return `${r.relies ? "from" : "to"}-${r.conn.kind}-${r.conn.id}`;
-  if (r.edge) return `${r.relies ? "from" : "to"}-host-${r.relies ? r.edge.upstream_id : r.edge.component_id}`;
+  if (r.edge) return `${r.relies ? "from" : "to"}-host-${r.relies ? r.edge.upstream_id || r.edge.upstream : r.edge.component_id || r.edge.component}`;
   if (r.approval) return `approval-${r.approval.kind}-${r.record || r.other?.name}`;
   return `unmatched-${r.unmatched!.key}-${r.unmatched!.value}`;
 };

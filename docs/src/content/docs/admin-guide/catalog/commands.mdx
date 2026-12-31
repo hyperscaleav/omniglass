@@ -35,8 +35,8 @@ visible to every reader; the write gates decide who may change it.
 - The **target is two-armed**: a **settleable** command names the value it sets in exactly one
   lane, a property (`set-input` targets `video-input`) or a metric (a volume command targets a
   numeric level), **never both**. A command with no target is **fire-and-forget** (`reboot`): it
-  records that it was told, with no value to settle, so the outpost's report of carrying it out
-  decides it. The create and edit forms offer **one
+  records that it was told, with no value to settle. It ends on the outpost's report: **sent, not
+  confirmed** when the component accepted it, **failed** when it did not. The create and edit forms offer **one
   picker over both catalogs**, grouped by lane, so a selection sets exactly one arm; through the
   API, naming both arms is refused (422, naming the exclusive arc), and a target must be a
   registered property or metric type.
@@ -166,31 +166,37 @@ beside it is refused (422) naming the param; any other type takes the issue's `i
 the component's own value.
 
 The issue response returns the computed **settlement** (`none` for fire-and-forget,
-else `pending`, `settled`, or `failed`). A command settles once its outpost reports running it and a
+else `pending`, `settled`, `failed` or `sent-not-confirmed`). A command settles once its outpost reports running it and a
 reading taken after the run matches (or, in
 [one case](/concepts/telemetry/commands/#settlement-the-settlement-is-computed-the-outcome-is-recorded),
-a new value that arrived just before the report). Until then it is pending, and once its window closes it has not
-taken effect. A command on a named
+a new value that arrived just before the report). Until then it is pending, and once its window closes it is not
+proven to have taken effect
+([when nothing proves it](/concepts/telemetry/commands/#when-nothing-proves-it)). A command on a named
 instance is judged on that instance, whichever endpoint observes it, so one switched over one
 endpoint settles on the instance another endpoint reads. Only a live instance counts: a command
 on a table row a complete read no longer sees is issued, but the row's last reading settles
 nothing, so past its window it times out saying which instance is missing and since when (or
 when it ended), or fails at once, saying the same, when the component refuses it. A command given no
 instance is judged on what the endpoint that carries it (the one it went out over, or the one it is
-queued for) observes of the component's own value. One no endpoint can carry is never run, so no reading
+queued for) observes of the component's own value. One an outpost took and never reported on times
+out, even when the value read is not the one asked for; the reason gives that value, since nobody
+knows that it was sent. One no endpoint can carry is never run, so no reading
 settles it: when its window closes it times out, or fails if the value read is not the one asked for
 ([which observation](/concepts/telemetry/commands/#settlement-the-settlement-is-computed-the-outcome-is-recorded)). The command row also
 records a terminal **status**, `issued` until it is stamped `settled`, `failed` (the run failed, the
-device reported a different value, or its reply said no), or `timed-out` (the window expired with
-no run reported, or no reading after it), with `settled_at` as the terminal moment. A run that failed (a refused
+device reported a different value, or its reply said no), `timed-out` (the window expired with
+no run reported, or no reading after it), or `sent-not-confirmed` (it was sent, and nothing shows
+whether it took effect), with `settled_at` as the terminal moment. A run that failed (a refused
 connection, say) fails the command at once, even when the value already matches. A command whose
-answer was lost may have run, so a later reading still decides it, unless it settles from its reply
-or sets nothing. A fire-and-forget command has no
-value to observe, so its outpost's execution report decides it: `settled` when the outpost carried it
-out, `failed` when the execution failed (or its binding could not render), and `timed-out` when
-no report arrives within its ten minute delivery window, the reason saying where it stopped. Which evidence settles a command is
-the driver's declaration on its binding: the device's reply, or the next observation of the
-target ([commands](/concepts/telemetry/commands/)). The check runs at issue, when the execution report
+answer was lost may have run: a later reading can still settle it, and otherwise it ends as
+`sent-not-confirmed`. A fire-and-forget command has no value to observe, so its outpost's execution
+report ends it: `sent-not-confirmed` when the component accepted it, `settled` only when its driver
+says the reply decides and the reply is good, `failed` when the execution failed (or its binding
+could not render), and `timed-out` when no report arrives within its ten minute delivery window, the
+reason saying where it stopped
+([when nothing proves it](/concepts/telemetry/commands/#when-nothing-proves-it)). Which evidence
+settles a command is the driver's declaration on its binding: the device's reply, or the next
+observation of the target ([commands](/concepts/telemetry/commands/)). The check runs at issue, when the execution report
 lands, when an observation of the target lands, and on a sweep every few seconds for commands
 past their window, so a zero-window command that sets a value returns already failed or timed out, a fire-and-forget command
 returns `issued` and waits on its report, and no command stays `issued` past its window. A
@@ -226,7 +232,7 @@ read but whose commands you may not is a 403. Each command carries:
 - who **issued** it.
 
 Each terminal status also lands on the component's [event log](/admin-guide/catalog/events/#the-occurrences-behind-the-catalog)
-as `command-settled`, `command-failed` or `command-timed-out`, naming the command (its reason and
+as `command-settled`, `command-failed`, `command-timed-out` or `command-sent-not-confirmed`, naming the command (its reason and
 evidence stay on the command, which takes `command:read`). A reply the server cannot mask, because
 it could not read the endpoint's credentials, is withheld rather than stored.
 

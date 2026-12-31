@@ -96,6 +96,14 @@ as a system event rule's does on the Event rules page.
   that writes it ("Written by calc rule tcp-worst"), linked to it, as its row in the list does.
 - **Enabled**.
 
+A save can take a moment. If you type more while it runs, the drawer stays open after **Save rule**
+with that text in it, and a notice says it is not saved yet. Press **Save rule** again to keep it. On
+**Create rule** the drawer closes as usual, and the notice says that what you typed late was not saved.
+
+If a save gets no answer, it may or may not have worked. Press **Save rule** again: it first reads
+what is stored, so an old value you typed back is stored. If it cannot read, the drawer stays open
+and says so.
+
 **Preview**, at the foot of the drawer and on a saved rule's blade, computes the draft (or the saved
 rule) now, with the same reduce the server runs, without saving or writing anything: at the point you
 pick under **Preview at** (a product or component, a standard or system), else where it is bound, on

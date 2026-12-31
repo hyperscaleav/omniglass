@@ -21,7 +21,7 @@ import {
   fileNameError,
 } from "../lib/files";
 import { createFieldFocus, type FormProblem } from "../lib/form_problems";
-import { useMe, can } from "../lib/auth";
+import { useMe, can, canFleet } from "../lib/auth";
 import { describeError } from "../lib/format";
 import Time from "../components/Time";
 import { confirmDelete } from "../lib/confirm";
@@ -226,9 +226,10 @@ function FileForm(props: { form: FormState<FileNode>; close: () => void; ctx: Li
   const [sensitive, setSensitive] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const [formErr, setFormErr] = createSignal<string | null>(null);
-  // Setting a file sensitive needs the admin tier (file:create:admin); hide the
-  // toggle otherwise so the operator is not offered a choice the server rejects.
-  const canSetSensitive = () => can(me.data, "file", "create", "admin");
+  // Setting a file sensitive needs file:create:admin from a grant over
+  // everything; hide the toggle otherwise so the operator is not offered a choice
+  // the server rejects.
+  const canSetSensitive = () => canFleet(me.data, "file", "create", "admin");
 
   // What the server would refuse, found before anything is sent (#3903). An empty
   // file is a wrong pick rather than a gap, so its field says so at once.
@@ -330,7 +331,7 @@ function FileForm(props: { form: FormState<FileNode>; close: () => void; ctx: Li
         <Show when={canSetSensitive()}>
           <label class="flex items-center gap-2 text-sm">
             <input type="checkbox" class="checkbox checkbox-sm" checked={sensitive()} onChange={(e) => setSensitive(e.currentTarget.checked)} />
-            <span>Sensitive (only the admin tier can see or download it)</span>
+            <span>Sensitive (only admins of the whole platform can see or download it)</span>
           </label>
         </Show>
       </form>

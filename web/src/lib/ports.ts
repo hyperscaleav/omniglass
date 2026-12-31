@@ -49,7 +49,7 @@ export function portColumns(ports: Port[]): PortColumn[] {
   if (ports.some((p) => p.state_key && valueOf(p, p.state_key) !== undefined)) {
     cols.push({ id: "state", kind: "state", label: "State" });
   }
-  if (ports.some((p) => (p.plugged_in ?? []).length > 0)) cols.push({ id: "plugged", kind: "plugged", label: "Plugged in" });
+  if (ports.some((p) => (p.plugged_in ?? []).length > 0 || (p.unopened ?? []).length > 0)) cols.push({ id: "plugged", kind: "plugged", label: "Plugged in" });
   const seen = new Set<string>();
   for (const p of ports) {
     for (const v of p.values ?? []) {
