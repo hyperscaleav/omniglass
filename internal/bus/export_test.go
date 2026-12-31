@@ -252,6 +252,9 @@ func WireRoundTrip(v any) any {
 // the ones its peers told it about over the routes.
 func (s *Server) Interest(subject string) int { return s.ns.GlobalAccount().Interest(subject) }
 
+// ObservedSubject is the subject the read-again notices cross servers on.
+const ObservedSubject = observedSubject
+
 // SetEndedLoginsEvery sets how often open connections are checked, and returns
 // what puts it back.
 func SetEndedLoginsEvery(d time.Duration) (restore func()) {
