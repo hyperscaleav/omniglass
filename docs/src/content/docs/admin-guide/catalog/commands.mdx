@@ -86,7 +86,8 @@ visible to every reader; the write gates decide who may change it.
   (`{"port": "ge2", "state": "on" | "off" | "cycle"}`, #4168). `port` says which port, and the state param says on, off or cycle. It
   settles on `poe-state[ge2]`, and maps `cycle` to `on` through `off` after 10 s, as `set-outlet` does for
   `reboot`. A plain on or off settles only on a complete read of the port table taken after it ran, so a
-  port already in that state does not settle on the reading from before. It is not disruptive: it holds nothing yet (#3753).
+  port already in that state does not settle on the reading from before. Sent on the switch, it is not disruptive and
+  holds nothing. To restart what a port powers, send `poe-cycle` on that component instead.
 - A settleable command type can say where its **intended value** comes from (#2891, through the
   API): a **value param** (`value_param`) names the param that carries it, one its params schema
   declares and requires (not the instance param) and enumerates with values the target accepts

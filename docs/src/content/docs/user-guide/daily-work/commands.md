@@ -77,6 +77,19 @@ as usual, from the API or the CLI. You need `command:issue` on the codec only, a
 platform. If the platform cannot pass it on, the answer says why and nothing is sent. The opened
 command names the platform under **Sent via**, as plain text when you may not open it.
 
+### Power cycle
+
+A component fed by a PDU outlet or a PoE switch port has a **Power** card on its page. It names the
+PDU or switch and the outlet or port, with its state, and an outlet's current in amperes.
+
+Choose **Power cycle** (an outlet) or **PoE cycle** (a switch port), and confirm. The outlet or port
+turns off, then on again. The command appears in the component's history and settles once both were
+seen.
+
+You need `command:issue` on the component only, not on the PDU or switch. When a cycle would not be
+safe or would not work, the button is disabled and the card says why: for example, the outlet also
+feeds something else, or it is already off.
+
 ### When none can reach the component
 
 A component no driver can command says why in its empty Commands lane: which drivers its endpoints

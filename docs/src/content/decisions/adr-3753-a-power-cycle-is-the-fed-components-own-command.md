@@ -1,0 +1,25 @@
+---
+title: "A power cycle is the fed component's own command, sent by what feeds it"
+date: 2026-12-31
+status: Accepted
+summary: "`power-cycle` and `poe-cycle` are command types on the fed component. The PDU or switch sends them as its own outlet or port command, the server rechecks the connection when it hands one out, and a hidden feeder's current is withheld from a shared outlet."
+refs: [3753, 3634, 3889]
+---
+
+- **Date:** 2026-12-31 | **Status:** Accepted | **Pages:** [commands](/concepts/telemetry/commands/)
+- **Decision:**
+  1. Two command types, `power-cycle` (an AC power connection) and `poe-cycle` (a switch port that
+     powers over PoE), issued on the fed component with no params. `command:issue` there is the whole
+     check, as [ADR-3889](/architecture/decisions/adr-3889/) says.
+  2. The command row belongs to the fed component. The value it intends, and its settlement, are the
+     PDU's or switch's outlet or port: a cause needs a value from a device.
+  3. The connection is checked and locked at issue, and checked again in the transaction that hands
+     the command to an outpost. A cycle whose outlet or port changed is failed, not sent.
+  4. A reader who may not open the PDU is not shown the current of an outlet that also feeds
+     something else.
+  5. A page on the fed component is woken when the PDU or switch is read. Rules and calculations do
+     not read the outlet's values through the connection.
+- **Context:** #3753. The alternative for (1) was to send `set-outlet` on the PDU, which needs a
+  grant on the PDU and so reaches all its outlets. A single type for both would have had one name for
+  two ways of cutting power with different settling values. For (5), a read through the connection in
+  rule evaluation adds work to every alarm evaluation for no ask yet.
