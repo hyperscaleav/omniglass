@@ -352,6 +352,12 @@ func TestTheWritesThatPutASystemInsideAnotherTakeTheirLocksInOrder(t *testing.T)
 	f.system(t, "audio", "")
 	f.system(t, "booth", "")
 	f.systemsSlot(t, "room-101", "sound")
+	// The moved system has a down component, so the move has due marks and
+	// rule rows to take locks for.
+	f.part(t, "booth", "amps", "amp-1")
+	f.sweep(t)
+	f.down(t, "amp-1")
+	f.rounds(t)
 	counter := querycount.New()
 	gw, err := storage.NewPG(f.ctx, f.dsn, storage.WithQueryTracer(counter))
 	if err != nil {
@@ -359,10 +365,10 @@ func TestTheWritesThatPutASystemInsideAnotherTakeTheirLocksInOrder(t *testing.T)
 	}
 	t.Cleanup(gw.Close)
 	for _, w := range []lockWriter{
-		{"slot assign", []int{2, 6, 13}, func() error {
+		{"system put in a slot", []int{2, 6, 13}, func() error {
 			return gw.AssignChildSystem(f.ctx, "", "room-101", "sound", "audio", f.all, f.all)
 		}},
-		{"system move", []int{3, 6, 9}, func() error {
+		{"system given a parent", []int{3, 6, 8, 9, 11}, func() error {
 			_, err := gw.MoveSystem(f.ctx, "", "booth", storage.SystemMove{ParentName: strptr("room-101")}, f.all, f.all, f.all)
 			return err
 		}},

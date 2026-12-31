@@ -222,12 +222,12 @@ unchanged: a cause never moves a value, so an outage is an outage whoever caused
   display that stopped answering behind a dead switch reads `impacted`; give it a second alarm as severe that
   the switch did not cause, and it reads `own`.
 - **A system** is impacted when every open alarm holding it at its health is caused by a
-  root **outside** the system. **Inside** a system are its members (in a slot or not, so a PDU in the system
+  root **outside** the system. For an alarm's cause, **inside** a system are its members (in a slot or not, so a PDU in the system
   that fills no slot is inside), the systems that are its members, the systems it is the parent of, and
   theirs, at any depth, with the members of all of them. So a failed amplifier in an audio system that fills
   a slot is the outer system's own trouble. A service that fills a slot is not a member, so its outage is
-  from outside. This changes only the word, never whether a system is healthy: a system inside another and
-  in no slot moves nothing in the outer one's health. Health already recorded keeps its cause (`own`
+  from outside. This changes only the word, never whether a system is healthy: a member or child system in
+  no slot moves nothing in the outer one's health. Health already recorded keeps its cause (`own`
   or `impacted`), and an open outage gets the right cause the next time its health is worked out.
   A system alarm is caused by an outside root only when every
   component alarm behind it has an outside root; otherwise it names the earliest inside root. So a display
