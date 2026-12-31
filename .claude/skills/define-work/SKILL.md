@@ -90,12 +90,12 @@ scripts/board.sh add <n>
 ```
 
 It goes in with no milestone: it is not decided until the architect approves it. Once approved it
-is decided, so it moves to `Todo` and takes its release's milestone
+is decided, so it moves to `Todo` and takes its release's milestone, which `/run-feature-loop`
+sets before it builds if nobody has
 ([Todo, Backlog and releases](../contribute/references/labels.md#todo-backlog-and-releases)).
 
-Then state plainly that the issue awaits the architect's approval comment (and, when the
-Applied Monitoring class needs it, a release), and stop. When the approval lands,
-`/run-feature-loop` takes over.
+Then state plainly that the issue awaits the architect's approval comment and the release it
+goes on, and stop. When the approval lands, `/run-feature-loop` takes over.
 
 The board moves only through `scripts/board.sh`, never through a hand-typed field or option
 id ([the board](../contribute/references/labels.md#the-board)). Where the

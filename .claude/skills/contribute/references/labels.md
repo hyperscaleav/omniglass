@@ -198,7 +198,7 @@ owns the moment:
 | --- | --- | --- |
 | a definition is posted | `/define-work` | `scripts/board.sh add <n>`: Backlog |
 | a finding is filed | `/file-bug` | `scripts/board.sh add <n>`: Backlog |
-| a loop starts | `/run-feature-loop` | for each sub-issue, `scripts/board.sh set <n> Todo` and the definition's milestone; then `set <definition> "In Progress"` |
+| a loop starts | `/run-feature-loop` | the definition's milestone, if it has none; for each sub-issue, `scripts/board.sh set <n> Todo` and that milestone; then `set <definition> "In Progress"` |
 | a slice starts | `/run-feature-loop` | `scripts/board.sh set <n> "In Progress"` |
 | the architect picks the bugs to build | `/sweep-bugs` | `scripts/board.sh set <n> Todo` and a milestone |
 | the PR opens | `/ship-slice` | `scripts/board.sh set <n> "In Review"`; a dispatcher session leaves it to the dispatcher (below) |
