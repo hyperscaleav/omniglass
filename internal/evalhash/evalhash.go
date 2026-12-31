@@ -37,6 +37,7 @@ type Dir struct {
 //     window, the alarms opened, cleared and explained, the health they
 //     move, and the marks that wake a pass.
 //   - internal/rules: the rule engine every evaluation runs.
+//   - internal/correlate: what picks an alarm's cause.
 //   - internal/evalbench and cmd/evalbench: the bench itself, since what it
 //     drives and counts is part of what it measures.
 var Source = []Dir{

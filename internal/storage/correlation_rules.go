@@ -12,6 +12,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/correlate"
+	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 )
 
@@ -534,15 +535,16 @@ func checkOwnRuleLimit(ctx context.Context, q querier, before, after *Correlatio
 
 // tendPastCorrelationRules asks again what a change that took in the open alarms may
 // have missed, and removes the earlier forms of rules that no open alarm opened under.
-// One replaced a moment ago stays: an alarm may have opened under it and not have
-// committed. It goes by the database: this server may not have read the rules since.
+// One replaced a moment ago stays, and so does one replaced while a transaction that is
+// still open ran: an alarm may have opened under it and not have committed. It goes by
+// the database: this server may not have read the rules since.
 // The sweep calls it. It asks at every sweep, and looks for what may go only once in
 // pastRulesEvery, since that reads every open alarm.
 func (p *PG) tendPastCorrelationRules(ctx context.Context) error {
 	// The versions open alarms opened at are read once, however many forms are kept.
 	const (
 		held = `with held as materialized (select distinct coalesce(a.correlation_version, 0) as version from alarm a where a.cleared_at is null and a.component_id is not null) `
-		done = `p.replaced_at < now() - interval '10 minutes' and (p.included or not exists (select 1 from held where held.version >= p.since and held.version < p.until))`
+		done = `p.replaced_at < now() - interval '10 minutes' and age(p.xmin) > age(pg_snapshot_xmin(pg_current_snapshot())::xid) and (p.included or not exists (select 1 from held where held.version >= p.since and held.version < p.until))`
 	)
 	now := time.Now()
 	look := now.Sub(time.Unix(0, p.pastRulesLooked.Load())) >= pastRulesEvery
@@ -578,6 +580,79 @@ func (p *PG) tendPastCorrelationRules(ctx context.Context) error {
 		p.pastRulesLooked.Store(now.UnixNano())
 	}
 	return err
+}
+
+// brokenWhens is the correlation rules whose when does not compile against the catalog
+// of values as it is: of those that are on, and of the earlier forms open alarms are
+// asked by, each as an operator is told of it.
+func brokenWhens(ctx context.Context, q querier) (map[string]bool, error) {
+	rows, err := q.Query(ctx, `select name, "when" from correlation_rule where enabled and "when" <> ''
+		union
+		select rule_name || ' (as it was before a change, for alarms that are still open)', "when" from past_correlation_rule where not included and "when" <> ''`)
+	if err != nil {
+		return nil, fmt.Errorf("storage: read the correlation rules with a when: %w", err)
+	}
+	whens := map[string][]string{}
+	var name, when string
+	if _, err := pgx.ForEachRow(rows, []any{&name, &when}, func() error { whens[name] = append(whens[name], when); return nil }); err != nil {
+		return nil, fmt.Errorf("storage: read the correlation rules with a when: %w", err)
+	}
+	broken := map[string]bool{}
+	if len(whens) == 0 {
+		return broken, nil
+	}
+	catalog, err := catalogEnvSpec(ctx, q, nil)
+	if err != nil {
+		return nil, err
+	}
+	for name, texts := range whens {
+		for _, text := range texts {
+			if _, _, err := rules.CheckCorrelation(rules.CorrelationEnvSpec{Property: catalog.Property, Metric: catalog.Metric}, text); err != nil {
+				broken[name] = true
+			}
+		}
+	}
+	return broken, nil
+}
+
+// keepsWhens runs remove, which takes key out of the catalog, and refuses it when a
+// correlation rule reads key: the rule would go on showing as on and link nothing, and
+// an open alarm would lose the rule it opened under. remove takes the version of the
+// rules (correlation_catalog_changed), so no rule is written between it and the check.
+func keepsWhens(ctx context.Context, tx pgx.Tx, key string, remove func() error) error {
+	before, err := brokenWhens(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if err := remove(); err != nil {
+		return err
+	}
+	after, err := brokenWhens(ctx, tx)
+	if err != nil {
+		return err
+	}
+	var now []string
+	for name := range after {
+		if !before[name] {
+			now = append(now, name)
+		}
+	}
+	if len(now) == 0 {
+		return nil
+	}
+	slices.Sort(now)
+	return &KeyReadByWhenError{Key: key, Rules: now}
+}
+
+// KeyReadByWhenError is a delete of a property or metric type that the when of a
+// correlation rule reads.
+type KeyReadByWhenError struct {
+	Key   string
+	Rules []string
+}
+
+func (e *KeyReadByWhenError) Error() string {
+	return fmt.Sprintf("%s is read by the when of a correlation rule: %s. Switch the rule off or change it first, and include the open alarms or wait for them to clear", e.Key, strings.Join(e.Rules, ", "))
 }
 
 // pastRulesEvery is how often a server looks for earlier forms that may go. It is the

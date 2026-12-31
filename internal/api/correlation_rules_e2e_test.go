@@ -282,3 +282,21 @@ func TestACorrelationRuleIsPreviewedAndThenApplied(t *testing.T) {
 		t.Errorf("after the delete the codec says %s, want it alone", raw)
 	}
 }
+
+// A property or a metric type a correlation rule that is on reads is not deleted, and
+// the refusal names the rule.
+func TestAKeyACorrelationRuleReadsIsAConflictToDelete(t *testing.T) {
+	t.Parallel()
+	f := newDependencyE2E(t)
+	f.c.do(f.owner, http.MethodPost, "/property-types", map[string]any{"name": "own-key", "label": "Own key", "data_type": "string"}, http.StatusCreated)
+	f.c.do(f.owner, http.MethodPost, "/metric-types", map[string]any{"name": "own-metric", "label": "Own metric", "data_type": "float"}, http.StatusCreated)
+	f.c.do(f.owner, http.MethodPost, "/correlation-rules", map[string]any{"name": "reads-both", "event": map[string]any{"sample_key": "endpoint-reachable"},
+		"related_event": map[string]any{"sample_key": "endpoint-reachable", "alarm_effect": "outage"}, "relationship": map[string]any{"side": "upstream", "protocols": []string{"ac_power"}},
+		"time_limit": "10m", "type": "caused_by", "when": `event.has["own-key"] && event.value["own-metric"] > 1`}, http.StatusCreated)
+	f.c.do(f.owner, http.MethodPatch, "/correlation-rules/local/reads-both", map[string]any{"enabled": true}, http.StatusOK)
+	for _, path := range []string{"/property-types/local/own-key", "/metric-types/local/own-metric"} {
+		if raw := f.c.do(f.owner, http.MethodDelete, path, nil, http.StatusConflict); !strings.Contains(string(raw), "reads-both") {
+			t.Errorf("deleting %s is refused with %s, want the rule named", path, raw)
+		}
+	}
+}

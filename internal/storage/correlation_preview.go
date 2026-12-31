@@ -610,7 +610,12 @@ func (p *PG) closedOutcome(ctx context.Context, tx pgx.Tx, out *CorrelationRuleP
 	if len(asks) == 0 {
 		return nil
 	}
-	spans, err := pastEdges(ctx, tx, out.ClosedFrom.Add(-MaxCorrelationTimeLimit))
+	ports := slices.ContainsFunc(both, func(r correlate.Rule) bool { return r.Downstream })
+	first, err := collectStrings(ctx, tx, `select distinct component_id::text from alarm where id = any($1::uuid[])`, asks)
+	if err != nil {
+		return fmt.Errorf("storage: read the closed alarms' components: %w", err)
+	}
+	spans, err := pastEdges(ctx, tx, out.ClosedFrom.Add(-MaxCorrelationTimeLimit), first, ports)
 	if err != nil {
 		return err
 	}
@@ -633,28 +638,23 @@ func (p *PG) closedOutcome(ctx context.Context, tx pgx.Tx, out *CorrelationRuleP
 			out.ClosedPartly = true
 		}
 	}
-	first, err := collectStrings(ctx, tx, `select distinct component_id::text from alarm where id = any($1::uuid[])`, asks)
-	if err != nil {
-		return fmt.Errorf("storage: read the closed alarms' components: %w", err)
-	}
 	for _, c := range first {
 		add(c)
 	}
-	up, down := map[string][]string{}, map[string][]string{}
+	up, down := map[string][]edgeSpan{}, map[string][]edgeSpan{}
 	for _, e := range spans {
-		up[e.Dependent], down[e.Upstream] = append(up[e.Dependent], e.Upstream), append(down[e.Upstream], e.Dependent)
+		up[e.Dependent], down[e.Upstream] = append(up[e.Dependent], e), append(down[e.Upstream], e)
 	}
-	ports := slices.ContainsFunc(both, func(r correlate.Rule) bool { return r.Downstream })
 	if ports {
 		for _, c := range first {
-			for _, d := range down[c] {
-				add(d)
+			for _, e := range down[c] {
+				add(e.Dependent)
 			}
 		}
 	}
 	for i := 0; i < len(order); i++ {
-		for _, u := range up[order[i]] {
-			add(u)
+		for _, e := range up[order[i]] {
+			add(e.Upstream)
 		}
 	}
 	alarms, taken, err := pastAlarms(ctx, tx, both, now.whens.any() || next.whens.any(), order, out.ClosedFrom.Add(-MaxCorrelationTimeLimit))
@@ -679,22 +679,20 @@ func (p *PG) closedOutcome(ctx context.Context, tx pgx.Tx, out *CorrelationRuleP
 		// What it could have been grouped with: near is every component up from its own.
 		near, walk := map[string]bool{x.Component: true}, []string{x.Component}
 		if ports {
-			for _, e := range spans {
-				if e.Upstream == x.Component && e.at(x.Since) && !near[e.Dependent] {
+			for _, e := range down[x.Component] {
+				if e.at(x.Since) && !near[e.Dependent] {
 					near[e.Dependent], walk = true, append(walk, e.Dependent)
 				}
 			}
 		}
 		for i := 0; i < len(walk); i++ {
-			for _, u := range up[walk[i]] {
-				if !near[u] {
-					near[u], walk = true, append(walk, u)
+			for _, e := range up[walk[i]] {
+				if !near[e.Upstream] {
+					near[e.Upstream], walk = true, append(walk, e.Upstream)
 				}
-			}
-		}
-		for _, e := range spans {
-			if near[e.Dependent] && near[e.Upstream] && e.at(x.Since) {
-				round.Edges = append(round.Edges, e.Edge)
+				if e.at(x.Since) {
+					round.Edges = append(round.Edges, e.Edge)
+				}
 			}
 		}
 		for _, a := range alarms {
@@ -720,17 +718,35 @@ func (p *PG) closedOutcome(ctx context.Context, tx pgx.Tx, out *CorrelationRuleP
 	return p.describeMoves(ctx, tx, &out.Closed, from, move, nil)
 }
 
-// pastEdges is every connection there was at some moment since from, and the host
-// links there are now: one removed leaves no trace.
-func pastEdges(ctx context.Context, tx pgx.Tx, from time.Time) ([]edgeSpan, error) {
-	rows, err := tx.Query(ctx, `select distinct case p.provider when 'from' then c.to_component_id else c.from_component_id end::text,
-			case p.provider when 'from' then c.from_component_id else c.to_component_id end::text, p.protocol,
-			coalesce(case p.provider when 'from' then c.from_port else c.to_port end, ''), coalesce(case p.provider when 'from' then c.to_port else c.from_port end, ''),
-			c.created_at, c.ended_at
-		from connection_relationship c join connection_relationship_protocol p on p.connection_id = c.id
-		where p.provider <> 'none' and (c.ended_at is null or c.ended_at > $1)
-		union
-		select d.component_id::text, d.upstream_id::text, $2, '', '', d.created_at, null::timestamptz from component_dependency d`, from, connection.ProtocolHost)
+// pastEdges is the connections there were at some moment since from, and the host
+// links there are now (one removed leaves no trace), above the components of. With
+// ports it is also those of what is plugged into one of them, and all above that.
+func pastEdges(ctx context.Context, tx pgx.Tx, from time.Time, of []string, ports bool) ([]edgeSpan, error) {
+	// ends is the connections with component id at the dependent end, or at the other.
+	ends := func(id string, dependent bool) string {
+		side, dep := [2]string{"to", "from"}, "component_id"
+		if !dependent {
+			side, dep = [2]string{"from", "to"}, "upstream_id"
+		}
+		one := func(provider, column string) string {
+			return `select case p.provider when 'from' then c.to_component_id else c.from_component_id end as dependent,
+				case p.provider when 'from' then c.from_component_id else c.to_component_id end as upstream, p.protocol,
+				coalesce(case p.provider when 'from' then c.from_port else c.to_port end, '') as port, coalesce(case p.provider when 'from' then c.to_port else c.from_port end, '') as dependent_port,
+				c.created_at, c.ended_at
+			from connection_relationship c join connection_relationship_protocol p on p.connection_id = c.id and p.provider ` + provider + `
+			where c.` + column + `_component_id = ` + id + ` and (c.ended_at is null or c.ended_at > $1)`
+		}
+		return one(`= 'from'`, side[0]) + ` union all ` + one(`not in ('from', 'none')`, side[1]) + ` union all
+			select d.component_id, d.upstream_id, $2, '', '', d.created_at, null::timestamptz from component_dependency d where d.` + dep + ` = ` + id
+	}
+	rows, err := tx.Query(ctx, `with recursive reach(id) as (
+			select id from (select unnest($3::uuid[]) as id
+				union select e.dependent from unnest($3::uuid[]) s(id) cross join lateral (`+ends("s.id", false)+`) e where $4) s
+			union
+			select e.upstream from reach r cross join lateral (`+ends("r.id", true)+`) e
+		)
+		select distinct e.dependent::text, e.upstream::text, e.protocol, e.port, e.dependent_port, e.created_at, e.ended_at
+		from reach r cross join lateral (`+ends("r.id", true)+`) e`, from, connection.ProtocolHost, of, ports)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the connections there were: %w", err)
 	}

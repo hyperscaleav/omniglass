@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"fmt"
 	"time"
 )
 
@@ -61,3 +62,19 @@ const (
 	ExportMaxPastCorrelationRules = maxPastCorrelationRules
 	ExportPreviewClosedFor        = previewClosedFor
 )
+
+// ExportPastEdges is the connections a preview reads for the closed alarms of the
+// components of, each as text.
+func (p *PG) ExportPastEdges(ctx context.Context, from time.Time, of []string, ports bool) ([]string, error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	spans, err := pastEdges(ctx, tx, from, of, ports)
+	out := make([]string, len(spans))
+	for i, e := range spans {
+		out[i] = fmt.Sprintf("%s under %s by %s, port %q to %q, ended %t", e.Dependent, e.Upstream, e.Protocol, e.Port, e.DependentPort, e.to != nil)
+	}
+	return out, err
+}

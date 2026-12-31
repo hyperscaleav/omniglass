@@ -1,0 +1,208 @@
+package storage_test
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/internal/storage"
+)
+
+// A key a rule reads stays in the catalog while the rule is on, and while an open
+// alarm goes by an earlier form of it: with the key gone the rule would link nothing
+// and still show as on, and the open alarm would come apart (#4197).
+func TestAKeyACorrelationRuleReadsCannotBeDeleted(t *testing.T) {
+	t.Parallel()
+	for name, k := range map[string]struct {
+		add    func(r *causeRig) error
+		remove func(r *causeRig, key string) error
+		gone   error
+	}{
+		"property": {
+			func(r *causeRig) error {
+				_, err := r.conn.Exec(r.ctx, `insert into property_type (name, label, data_type) values ('own-key', 'Own key', 'string'), ('other-key', 'Other key', 'string')`)
+				return err
+			},
+			func(r *causeRig, key string) error { return r.gw.DeletePropertyType(r.ctx, "", key) }, storage.ErrPropertyTypeNotFound},
+		"metric": {
+			func(r *causeRig) error {
+				_, err := r.conn.Exec(r.ctx, `insert into metric_type (name, label, data_type) values ('own-key', 'Own key', 'float'), ('other-key', 'Other key', 'float')`)
+				return err
+			},
+			func(r *causeRig, key string) error { return r.gw.DeleteMetricType(r.ctx, "", key) }, storage.ErrMetricTypeNotFound},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newCauseRig(t)
+			r.cameras(t, map[string]float64{"c1": -1})
+			if err := k.add(r); err != nil {
+				t.Fatal(err)
+			}
+			r.own(t, powerRule(`!event.has["own-key"]`))
+			strip, c1 := r.down(t, "strip-1"), r.down(t, "c1")
+			refused := func(when string) {
+				t.Helper()
+				var held *storage.KeyReadByWhenError
+				if err := k.remove(r, "own-key"); !errors.As(err, &held) || !strings.Contains(err.Error(), "camera-lost-power") {
+					t.Errorf("%s: %v, want a refusal that names the rule", when, err)
+				}
+			}
+			refused("while the rule is on")
+			if err := k.remove(r, "other-key"); err != nil {
+				t.Errorf("a key no rule reads: %v", err)
+			}
+			r.enable(t, "camera-lost-power", false)
+			refused("while an open alarm goes by the rule as it was")
+			r.recheck(t)
+			if got := r.root(t, c1); got != "strip-1" {
+				t.Errorf("the open alarm is under %q, want strip-1 still", got)
+			}
+			r.exec(t, `update alarm set cleared_at = now() where id in ('`+strip.ID+`', '`+c1.ID+`')`)
+			r.cleanedUp(t, r.conn)
+			if err := k.remove(r, "own-key"); err != nil {
+				t.Errorf("with the rule off and the alarms cleared: %v", err)
+			}
+			if err := k.remove(r, "own-key"); !errors.Is(err, k.gone) {
+				t.Errorf("deleted twice: %v, want it not found", err)
+			}
+		})
+	}
+}
+
+// An earlier form of a rule stays while a transaction from before the change is open,
+// however long: an alarm may be opening under it there.
+func TestAnEarlierFormWaitsForTheTransactionsOfItsTime(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	r.cameras(t, map[string]float64{"c1": -1})
+	r.own(t, powerRule(""))
+	strip := r.down(t, "strip-1")
+	r.sweep(t)
+	late, _ := r.lateBelow(t, "c1", strip)
+	beside := r.second(t)
+	if _, err := beside.Exec(r.ctx, `update alarm set cleared_at = now() where id = $1::uuid`, strip.ID); err != nil {
+		t.Fatal(err)
+	}
+	off := false
+	if _, err := r.gw.UpdateCorrelationRule(r.ctx, "", "camera-lost-power", storage.CorrelationRulePatch{Enabled: &off}, storage.CorrelationInclude{}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	kept := func() (n int) {
+		t.Helper()
+		if err := beside.QueryRow(r.ctx, `select count(*) from past_correlation_rule where rule_name = 'camera-lost-power'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	// Old enough to go by the clock, so only the open transaction can hold it.
+	if _, err := beside.Exec(r.ctx, `update past_correlation_rule set replaced_at = now() - interval '1 hour'`); err != nil {
+		t.Fatal(err)
+	}
+	r.gw.ExportLookAtPastRulesAgain()
+	r.sweep(t)
+	if n := kept(); n != 1 {
+		t.Errorf("%d earlier forms are kept while an alarm is still opening, want 1", n)
+	}
+	if err := late.Rollback(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.cleanedUp(t, beside)
+}
+
+// cleanedUp sweeps until no earlier form of a rule is kept, each being old enough. The
+// tests share one database server, and a transaction open in another test holds them.
+func (r *causeRig) cleanedUp(t *testing.T, q *pgx.Conn) {
+	t.Helper()
+	if _, err := q.Exec(r.ctx, `update past_correlation_rule set replaced_at = now() - interval '1 hour'`); err != nil {
+		t.Fatal(err)
+	}
+	kept := 0
+	for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		r.gw.ExportLookAtPastRulesAgain()
+		r.sweep(t)
+		if err := q.QueryRow(r.ctx, `select count(*) from past_correlation_rule`).Scan(&kept); err != nil {
+			t.Fatal(err)
+		}
+		if kept == 0 {
+			return
+		}
+	}
+	t.Errorf("%d earlier forms of rules are still kept, want none", kept)
+}
+
+// A preview reads the connections above the closed alarms' components, and with a rule
+// about a port those of what is plugged into them. Those are all of them: checked
+// against every connection there was, over a random fleet with loops. The rest of the
+// fleet is not read.
+func TestAPreviewReadsTheConnectionsInReach(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	const n = 60
+	r.exec(t, fmt.Sprintf(`select setseed(0.4);
+		insert into component (name, product_id) select 'reach-' || i, (select product_id from component where name = 'switch-1') from generate_series(1, %[1]d) i;
+		insert into connection_relationship (from_component_id, to_component_id, kind, medium, reached_through, "by", from_port, to_port, created_at, ended_at)
+			select a.id, b.id, 'power-cord', 'power-cord', false, 'hand', 'p' || i, 'q' || i, now() - interval '20 days', case i %% 4 when 0 then now() - interval '1 day' when 1 then now() - interval '15 days' end
+			from (select i, 1 + floor(random() * %[1]d)::int as x, 1 + floor(random() * %[1]d)::int as y from generate_series(1, 90) i) g
+			join component a on a.name = 'reach-' || x join component b on b.name = 'reach-' || y where x <> y;
+		insert into connection_relationship_protocol (connection_id, protocol, direction, provider)
+			select id, 'ac_power', 'forward', (array['from', 'to', 'none'])[1 + floor(random() * 3)::int] from connection_relationship where from_port like 'p%%' and to_port like 'q%%'`, n))
+	from := time.Now().Add(-10 * 24 * time.Hour)
+	all := map[string][2]string{}
+	rows, err := r.conn.Query(r.ctx, `select format('%s under %s by %s, port "%s" to "%s", ended %s', dep, up, protocol, port, dep_port, ended), dep, up from (
+		select distinct case p.provider when 'from' then c.to_component_id else c.from_component_id end::text as dep, case p.provider when 'from' then c.from_component_id else c.to_component_id end::text as up, p.protocol,
+			coalesce(case p.provider when 'from' then c.from_port else c.to_port end, '') as port, coalesce(case p.provider when 'from' then c.to_port else c.from_port end, '') as dep_port, (c.ended_at is not null)::text as ended
+		from connection_relationship c join connection_relationship_protocol p on p.connection_id = c.id where p.provider <> 'none' and (c.ended_at is null or c.ended_at > $1)
+		union select d.component_id::text, d.upstream_id::text, 'host', '', '', 'false' from component_dependency d) x`, from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var text, dep, up string
+	if _, err := pgx.ForEachRow(rows, []any{&text, &dep, &up}, func() error { all[text] = [2]string{dep, up}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	var of []string
+	if err := r.conn.QueryRow(r.ctx, `select array_agg(id::text) from component where name in ('reach-1', 'reach-2', 'reach-3', 'reach-4')`).Scan(&of); err != nil {
+		t.Fatal(err)
+	}
+	for _, ports := range []bool{false, true} {
+		reach := map[string]bool{}
+		for _, id := range of {
+			reach[id] = true
+		}
+		if ports {
+			for _, e := range all {
+				if slices.Contains(of, e[1]) {
+					reach[e[0]] = true
+				}
+			}
+		}
+		for size := -1; size != len(reach); {
+			size = len(reach)
+			for _, e := range all {
+				if reach[e[0]] {
+					reach[e[1]] = true
+				}
+			}
+		}
+		var want []string
+		for text, e := range all {
+			if reach[e[0]] {
+				want = append(want, text)
+			}
+		}
+		got, err := r.gw.ExportPastEdges(r.ctx, from, of, ports)
+		if err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) || len(got) == 0 || len(got) == len(all) {
+			t.Errorf("with ports %t it reads %d connections, want the %d in reach of %d", ports, len(got), len(want), len(all))
+		}
+	}
+}

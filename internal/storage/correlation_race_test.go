@@ -90,15 +90,7 @@ func TestAnAlarmGroupedAsItsRuleWasSwitchedOffComesApart(t *testing.T) {
 		t.Errorf("it is under %q, want it alone", got)
 	}
 	// The trace the sweep went by does not stay.
-	if _, err := r.conn.Exec(r.ctx, `update past_correlation_rule set replaced_at = now() - interval '1 hour'`); err != nil {
-		t.Fatal(err)
-	}
-	r.gw.ExportLookAtPastRulesAgain()
-	r.sweep(t)
-	var kept int
-	if err := r.conn.QueryRow(r.ctx, `select count(*) from past_correlation_rule`).Scan(&kept); err != nil || kept != 0 {
-		t.Errorf("%d traces are kept (%v), want none", kept, err)
-	}
+	r.cleanedUp(t, r.conn)
 }
 
 // An alarm whose round could not be read opens under the rules of that moment, not
@@ -390,15 +382,7 @@ func TestASweepWithOlderRulesStillCleansUp(t *testing.T) {
 	r.gw = other
 	r.include(t, "camera-lost-power", false)
 	r.gw = mine
-	if _, err := r.conn.Exec(r.ctx, `update past_correlation_rule set replaced_at = now() - interval '1 hour'`); err != nil {
-		t.Fatal(err)
-	}
-	r.gw.ExportLookAtPastRulesAgain()
-	r.sweep(t)
-	var kept int
-	if err := r.conn.QueryRow(r.ctx, `select count(*) from past_correlation_rule`).Scan(&kept); err != nil || kept != 0 {
-		t.Errorf("%d traces are kept (%v), want none", kept, err)
-	}
+	r.cleanedUp(t, r.conn)
 }
 
 // A rule's when reads a key of the operator's own. The key is deleted, a server

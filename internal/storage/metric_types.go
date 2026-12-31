@@ -336,7 +336,10 @@ func (p *PG) DeleteMetricType(ctx context.Context, actorID, name string) error {
 	if _, err := tx.Exec(ctx, `savepoint type_delete`); err != nil {
 		return fmt.Errorf("storage: savepoint: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `delete from metric_type where id = (select id from `+refRows("metric_type", name)+` metric_type where `+catalogRefCol(name)+` = $1)`, name); err != nil {
+	if err := keepsWhens(ctx, tx, name, func() error {
+		_, err := tx.Exec(ctx, `delete from metric_type where id = (select id from `+refRows("metric_type", name)+` metric_type where `+catalogRefCol(name)+` = $1)`, name)
+		return err
+	}); err != nil {
 		if _, rerr := tx.Exec(ctx, `rollback to savepoint type_delete`); rerr == nil {
 			if inUse := calcOutputInUse(ctx, tx, rules.LaneMetric, name, err); inUse != nil {
 				return inUse

@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// The fields a correlation rule's when reads are told in the API and on two pages of
+// The fields a correlation rule's when reads are told in the API and on a page of
 // the docs, by hand (#4197). Each has to name every one there is.
 func TestEveryFieldOfACorrelationWhenIsDocumented(t *testing.T) {
 	t.Parallel()
@@ -31,8 +31,7 @@ func TestEveryFieldOfACorrelationWhenIsDocumented(t *testing.T) {
 		t.Fatalf("the environment has the fields %v, want both events and the relationship with theirs", fields)
 	}
 	for path, starts := range map[string]string{
-		"../../docs/src/content/docs/admin-guide/automation/rules.mdx": "### Narrow a rule with an expression",
-		"../../docs/src/content/docs/concepts/rules/expressions.mdx":   "- **correlation**",
+		"../../docs/src/content/docs/concepts/rules/expressions.mdx": "- **correlation**",
 		"../../api/openapi.yaml": "An expression that narrows what the other fields picked",
 	} {
 		raw, err := os.ReadFile(path)

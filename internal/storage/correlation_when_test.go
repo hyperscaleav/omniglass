@@ -245,11 +245,7 @@ func TestAChangedRuleLeavesOpenAlarmsAsTheyAre(t *testing.T) {
 	if n := kept(); n != was {
 		t.Errorf("a sweep moments after the last look left %d earlier forms of %d, want them all", n, was)
 	}
-	r.gw.ExportLookAtPastRulesAgain()
-	r.sweep(t)
-	if n := kept(); n != 0 {
-		t.Errorf("%d earlier forms are kept with no alarm open, want none", n)
-	}
+	r.cleanedUp(t, r.conn)
 }
 
 // The open alarms are taken in only by somebody who has seen what would happen and
