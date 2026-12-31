@@ -68,7 +68,8 @@ function LateLine(p: { message: string | null }): JSX.Element {
 function RuleEditForm(p: { std: { namespace: string; id: string }; rule: StandardRule; onWritten: () => Promise<unknown>; onClose: () => void }): JSX.Element {
   // The edit starts from the rule as the catalog holds it, never the values a
   // binding overrides here, and sends only what the author changed.
-  const catalog = useRead(catalogRuleQuery, () => [p.rule.rule_namespace, p.rule.name] as const);
+  // Read and written by uuid: someone may rename it meanwhile.
+  const catalog = useRead(catalogRuleQuery, () => [p.rule.rule_namespace, p.rule.rule_id] as const);
   const [draft, setDraft] = createSignal<RuleDraft | null>(null);
   const form = followServer({
     row: () => catalog.data,
@@ -95,8 +96,7 @@ function RuleEditForm(p: { std: { namespace: string; id: string }; rule: Standar
     setErr(null);
     setLate(null);
     try {
-      // By uuid: someone else may have renamed it since the list was read.
-      if (hasChanges(changed)) await updateStandardRule({ rule_namespace: p.rule.rule_namespace, name: catalog.data?.id || p.rule.name }, changed);
+      if (hasChanges(changed)) await updateStandardRule({ rule_namespace: p.rule.rule_namespace, name: p.rule.rule_id }, changed);
       form.landed(d, changedKeys(c, d, DRAFT_UNITS));
       await p.onWritten();
       if (gone()) return;
@@ -142,11 +142,14 @@ function RuleAddRow(p: { std: { namespace: string; id: string }; onWritten: () =
   // Cancel empties the row while an add is out: what it holds then is not
   // text typed after Add.
   let emptied = 0;
-  useHeldRow(() => !!name().trim());
+  // Text typed for a rule is held and stays on screen with the name cleared
+  // too, else a Save would drop it unseen (#4519).
+  const started = () => !!name().trim() || unsavedIn(draftOf(), draft(), DRAFT_UNITS);
+  useHeldRow(started);
   const reset = () => { emptied++; setName(""); setDraft(draftOf()); setErr(null); setLate(null); };
   async function add() {
     const n = name().trim();
-    if (!n) return;
+    if (!n) return setErr("A rule needs a name.");
     const sent = draft();
     const spec = specOf(sent);
     if (typeof spec === "string") { setErr(spec); return; }
@@ -171,7 +174,7 @@ function RuleAddRow(p: { std: { namespace: string; id: string }; onWritten: () =
   return (
     <div class="flex flex-col gap-1.5 rounded-box border border-dashed border-base-300 p-2.5">
       <input class="input input-bordered input-sm w-full font-data" placeholder="Add a rule: name it, e.g. no-picture…" aria-label="New rule name" value={name()} onInput={(e) => setName(e.currentTarget.value)} />
-      <Show when={name().trim()}>
+      <Show when={started()}>
         <RuleDraftFields
           draft={draft()}
           onDraft={setDraft}
@@ -229,8 +232,9 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
   const rows = createMemo(() => [...(q.data?.rules ?? [])].map((r) => r.raw as StandardRule).map((r) => ({ ...r, name: r.rule })));
   // By namespace and name: a builtin and a local rule may share a name.
   const keyOf = (r: { rule_namespace: string; rule: string }) => `${r.rule_namespace}/${r.rule}`;
-  const byKey = createMemo(() => new Map(rows().map((r) => [keyOf(r), r])));
-  const rowOf = (r: { namespace: string; rule: string }) => byKey().get(`${r.namespace}/${r.rule}`);
+  const byName = createMemo(() => new Map(rows().map((r) => [keyOf(r), r])));
+  const byId = createMemo(() => new Map(rows().map((r) => [r.rule_id, r])));
+  const rowOf = (r: { ruleId?: string }) => byId().get(r.ruleId ?? "");
 
   const blade = useContext(BladeEditContext) ?? undefined;
   const bladeEditing = () => !!blade?.editing();
@@ -242,7 +246,7 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
   // The new rule's binding reaches every system built to the standard.
   const canAdd = () => canAuthor() && can(me.data, "rule", "create") && canFleet(me.data, "system", "update");
 
-  // The rule being edited, by namespace and name.
+  // The rule being edited, by uuid.
   const [editing, setEditing] = createSignal<string | null>(null);
   createEffect(bladeEditing, (now, was) => {
     if (was && !now) setEditing(null);
@@ -266,7 +270,7 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
   const [system, setSystem] = createSignal<string | null>(null);
   const preview = useRead(previewStandardRulesQuery, () => !!system() && ([props.namespace, props.id, system()!, rows().map((r) => keyOf(r)).join(",")] as const));
   const labelOf = (pr: { namespace: string; rule: string }) => {
-    const r = rowOf(pr);
+    const r = byName().get(`${pr.namespace}/${pr.rule}`);
     return r ? ruleLabel(r) : pr.rule;
   };
 
@@ -319,14 +323,14 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
         entity={entity()}
         healthRules
         rowActions={(r) => (
-          <Show when={r.kind === "system-event" && canAuthor() && editing() !== `${r.namespace}/${r.rule}` && rowOf(r)?.official === false}>
-            <Button square size="xs" icon={Pencil} label={`Edit ${r.rule}`} title="Edit the rule in the catalog" onClick={() => setEditing(`${r.namespace}/${r.rule}`)} />
+          <Show when={r.kind === "system-event" && canAuthor() && editing() !== r.ruleId && rowOf(r)?.official === false}>
+            <Button square size="xs" icon={Pencil} label={`Edit ${r.rule}`} title="Edit the rule in the catalog" onClick={() => setEditing(r.ruleId!)} />
           </Show>
         )}
         rowExtra={(r) => (
           // The criteria read once, in the rule's Fires when field; the row
           // adds only the catalog edit, while it is open.
-          <Show when={r.kind === "system-event" && canAuthor() && editing() === `${r.namespace}/${r.rule}` && rowOf(r)}>
+          <Show when={r.kind === "system-event" && canAuthor() && editing() === r.ruleId && rowOf(r)}>
             {(sr) => <RuleEditForm std={std()} rule={sr()} onWritten={refresh} onClose={() => setEditing(null)} />}
           </Show>
         )}
