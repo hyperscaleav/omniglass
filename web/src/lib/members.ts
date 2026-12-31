@@ -1,4 +1,4 @@
-import { api } from "../api/client";
+import { api, NoAnswerError } from "../api/client";
 import type { SystemMemberBody } from "../api/api.gen";
 import { entityLabel } from "./entities";
 import type { TreeNode } from "./treeselect";
@@ -246,13 +246,21 @@ export function planSystemMove(a: { members: Member[]; to: string; from?: string
 
 // applyMembershipSteps runs a plan in order against one component, stopping at
 // the first refusal (the thrown error is the server's problem body).
-export async function applyMembershipSteps(component: string, steps: MembershipStep[], sent: Step = justSend): Promise<void> {
+// A refusal names the system it is about (#4485), through nameOf.
+export async function applyMembershipSteps(component: string, steps: MembershipStep[], sent: Step = justSend, nameOf: (system: string) => string = (s) => s): Promise<void> {
   for (const s of steps) {
-    if (s.op === "assign") await sent(assignSlot(s.system, s.slot, component));
-    else if (s.op === "unassign") await sent(unassignSlot(s.system, s.slot, component));
-    else if (s.op === "add") await sent(addSystemMember(s.system, component));
-    else if (s.op === "setPrimary") await sent(setPrimaryMember(s.system, component));
-    else await sent(removeSystemMember(s.system, component));
+    try {
+      if (s.op === "assign") await sent(assignSlot(s.system, s.slot, component));
+      else if (s.op === "unassign") await sent(unassignSlot(s.system, s.slot, component));
+      else if (s.op === "add") await sent(addSystemMember(s.system, component));
+      else if (s.op === "setPrimary") await sent(setPrimaryMember(s.system, component));
+      else await sent(removeSystemMember(s.system, component));
+    } catch (e) {
+      const detail = (e as { detail?: unknown } | null)?.detail;
+      // A lost answer is not a refusal, and keeps its own words.
+      if (e instanceof NoAnswerError || typeof detail !== "string") throw e;
+      throw { ...(e as object), detail: `${nameOf(s.system)}: ${detail}` };
+    }
   }
 }
 

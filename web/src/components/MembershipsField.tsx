@@ -5,6 +5,7 @@ import type { JSX } from "@solidjs/web";
 import BladeField, { EMPTY_VALUE } from "./BladeField";
 import Picker, { type PickerOption } from "./ui/Picker";
 import { X } from "./icons";
+import Button from "./Button";
 import { entityLabel } from "../lib/entities";
 import { bindableSystemNodes, memberOutcome, type Member } from "../lib/members";
 import type { BladeEdit } from "../lib/blades";
@@ -80,6 +81,10 @@ export default function MembershipsField(props: {
       return { ...c, label: m ? labelOf(m) : sysLabel(c.id) };
     }),
   );
+  // The systems the person may change. One they may only see cannot be taken
+  // off (#4485); whatever they did take off can always be put back.
+  const changeable = createMemo(() => new Set(bindableSystemNodes(props.systems()).map((n) => n.id)));
+  const locked = (c: { id: string; staged: boolean }) => !c.staged && !changeable().has(c.id);
   const primaryId = () => (chips().some((c) => c.id === outcome().primary) ? outcome().primary : "");
   // A system the reader may not open holds the role when the outcome says so.
   const closedPrimary = (m: Member) => outcome().primary === `closed:${m.system}`;
@@ -87,11 +92,12 @@ export default function MembershipsField(props: {
   // component is not already in (or staged into).
   const alsoOptions = createMemo<PickerOption[]>(() => {
     const here = new Set(chips().map((c) => c.id));
-    return bindableSystemNodes(props.systems())
-      .filter((n) => !here.has(n.id))
-      .map((n) => {
-        const sys = props.systems().find((s) => s.id === n.id);
-        return { value: n.id, label: n.label, detail: sys ? props.placeOf?.(sys) : undefined };
+    const takenOff = props.members().flatMap((m) => (m.system_id && props.removed().has(m.system_id) ? [m.system_id] : []));
+    return [...new Set([...changeable(), ...takenOff])]
+      .filter((id) => !here.has(id))
+      .map((id) => {
+        const sys = props.systems().find((s) => s.id === id);
+        return { value: id, label: sysLabel(id), detail: sys ? props.placeOf?.(sys) : undefined };
       });
   });
 
@@ -152,9 +158,18 @@ export default function MembershipsField(props: {
                         {c.label}
                         <Show when={c.id === primaryId()}><span class="text-faint">primary</span></Show>
                         <Show when={c.staged}><span class="text-faint">new</span></Show>
-                        <button type="button" class="cursor-pointer" aria-label={`Remove ${c.label}`} onClick={() => (c.staged ? props.onUnadd(c.id) : props.onRemove(c.id))}>
-                          <X size={12} />
-                        </button>
+                        <Show
+                          when={!locked(c)}
+                          fallback={
+                            <Button intent="bare" class="cursor-not-allowed text-faint opacity-50" label={`Remove ${c.label}`} title="Taking it off needs system:update on this system." disabled>
+                              <X size={12} />
+                            </Button>
+                          }
+                        >
+                          <button type="button" class="cursor-pointer" aria-label={`Remove ${c.label}`} onClick={() => (c.staged ? props.onUnadd(c.id) : props.onRemove(c.id))}>
+                            <X size={12} />
+                          </button>
+                        </Show>
                       </span>
                     )}
                   </For>

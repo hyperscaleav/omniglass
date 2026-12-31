@@ -46,7 +46,7 @@ describe("MoveEntity refused part way (#4184)", () => {
     await pickInPicker(screen.getByRole("combobox", { name: "Destination" }), "Boardroom B");
     fireEvent.click(screen.getByRole("button", { name: "Move" }));
     await server.settle();
-    expect(screen.getByRole("alert").textContent).toBe("Saved part of the move, but the server refused the rest: it still fills a slot there");
+    expect(screen.getByRole("alert").textContent).toBe("Saved part of the move, but the server refused the rest: Boardroom A: it still fills a slot there");
     expect(onMoved).toHaveBeenCalled();
     refuse = false;
     fireEvent.click(screen.getByRole("button", { name: "Move" }));
