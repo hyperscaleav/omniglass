@@ -131,6 +131,94 @@ export function planMembershipChanges(current: Member[], wantPrimary: string | u
   return steps;
 }
 
+// MemberDraft is what a person has changed about a component's systems on its
+// form and not saved: the primary chosen (undefined is untouched), the systems
+// taken out and the ones added. `lifted` remembers a chosen primary whose system
+// was then taken out, so putting the system back gives it the role again.
+export type MemberDraft = { primary: string | undefined; removed: ReadonlySet<string>; added: ReadonlySet<string>; lifted?: string };
+
+export const noMemberDraft = (): MemberDraft => ({ primary: undefined, removed: new Set(), added: new Set() });
+
+// One click on the field: X on a stored chip (remove) or a new one (unadd),
+// Also serves (add), or Primary system (primary).
+export type MemberClick = { click: "remove" | "unadd" | "add" | "primary"; system: string };
+
+const without = (set: ReadonlySet<string>, id: string) => new Set([...set].filter((x) => x !== id));
+
+export function draftMember(d: MemberDraft, { click, system }: MemberClick, stored: ReadonlySet<string>): MemberDraft {
+  const chosen = d.primary === system;
+  if (click === "primary") return { ...d, primary: system, removed: without(d.removed, system), lifted: undefined };
+  if (click === "unadd") {
+    return { ...d, added: without(d.added, system), primary: chosen ? undefined : d.primary, lifted: chosen ? system : d.lifted };
+  }
+  if (click === "remove") {
+    return { ...d, removed: new Set(d.removed).add(system), added: without(d.added, system), primary: chosen ? undefined : d.primary, lifted: chosen ? system : d.lifted };
+  }
+  // Putting back a system that waits to be removed takes the removal back, and
+  // is not an add: there is nothing to send.
+  const takeBack = d.removed.has(system) && stored.has(system);
+  return {
+    ...d,
+    removed: without(d.removed, system),
+    added: takeBack ? d.added : new Set(d.added).add(system),
+    primary: d.primary === undefined && d.lifted === system ? system : d.primary,
+  };
+}
+
+// memberOutcome is what Save will leave: the chips the field draws and the calls
+// Save makes come from here, so the two cannot disagree (#4397). The calls are
+// played over the memberships with the server's rules for the primary: a
+// component's first membership takes it, and a removal that leaves exactly one
+// hands it to that one. A chosen primary whose system the component is neither
+// in nor being added to is gone: it is not sent, and `gone` names it.
+export function memberOutcome(current: Member[], d: MemberDraft) {
+  // A system the reader may not open has no id; it still counts.
+  const key = (m: Member) => m.system_id ?? `closed:${m.system}`;
+  const stored = current.map(key);
+  const chosen = d.primary;
+  const gone: Dropped[] = chosen && !stored.includes(chosen) && !d.added.has(chosen) ? [{ change: "primary", system: chosen }] : [];
+  const draft: MemberDraft = gone.length ? { ...d, primary: undefined } : d;
+  let held = [...stored];
+  let primary: string | undefined = current.filter((m) => m.primary).map(key)[0];
+  for (const s of planMembershipChanges(current, draft.primary, draft.removed, draft.added)) {
+    if (s.op === "add") {
+      if (!held.length) primary = s.system;
+      if (!held.includes(s.system)) held.push(s.system);
+    } else if (s.op === "setPrimary") primary = s.system;
+    else if (s.op === "remove") {
+      held = held.filter((h) => h !== s.system);
+      if (primary === s.system) primary = undefined;
+      if (primary === undefined && held.length === 1) primary = held[0];
+    }
+  }
+  const ids = new Set(current.flatMap((m) => m.system_id ?? []));
+  const chips = held.filter((h) => !h.startsWith("closed:")).map((id) => ({ id, staged: !ids.has(id) }));
+  return { draft, chips, primary: primary ?? "", gone };
+}
+
+// A change that could not be kept.
+export type Dropped = { change: "primary" | "removal"; system: string };
+
+// stillDropped keeps the dropped changes the form still differs from: a primary
+// while another system (or none) is shown as primary, a removal while the system
+// still shows. A line that stops differing is forgotten by the caller, for good.
+export function stillDropped(dropped: Dropped[], shown: { chips: { id: string }[]; primary: string }): Dropped[] {
+  return dropped.filter((d) => (d.change === "primary" ? shown.primary !== d.system : shown.chips.some((c) => c.id === d.system)));
+}
+
+// draftAfterMove is what is left of the draft once a move has put the component
+// into `to`, made it primary, and left the systems in `left`; `from` was the
+// primary before it. A change the move did is done. A removal of the system
+// moved into, and another choice of primary, contradict the move: they are
+// dropped and named. Everything else still waits for Save.
+export function draftAfterMove(d: MemberDraft, moved: { to: string; from: string; left: string[] }): { draft: MemberDraft; dropped: Dropped[] } {
+  const dropped: Dropped[] = [];
+  if (d.removed.has(moved.to)) dropped.push({ change: "removal", system: moved.to });
+  if (d.primary !== undefined && d.primary !== moved.to && d.primary !== moved.from) dropped.push({ change: "primary", system: d.primary });
+  const removed = new Set([...d.removed].filter((id) => id !== moved.to && !moved.left.includes(id)));
+  return { draft: { primary: undefined, removed, added: without(d.added, moved.to) }, dropped };
+}
+
 // planSystemMove: "Move to..." another system, as data. A move is the whole
 // relocation of the component's primary membership: join the destination
 // (staffing a slot there when one was chosen, which creates the membership),

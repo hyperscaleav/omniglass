@@ -21,7 +21,7 @@ export default function PlacementPanel(props: { kind: BindingOwner; id: string; 
   // The list takes a fleet-wide outpost:read (#4376).
   const me = useMe();
   const outposts = useRead(outpostsQuery, () => props.canEdit && canFleet(me.data, "outpost", "read") && ([] as const));
-  const { own } = useOwnerPlacement(() => props.kind, () => props.id);
+  const { own, loading } = useOwnerPlacement(() => props.kind, () => props.id);
 
   const [choice, setChoice] = createSignal("");
   const seeded = () => (own() ? (own()!.outpost ?? SERVER_PIN) : "");
@@ -58,6 +58,9 @@ export default function PlacementPanel(props: { kind: BindingOwner; id: string; 
       <Show when={props.canEdit}>
         <div class="flex flex-wrap items-center gap-2">
           <select
+            // While a read is on its way, what it shows changes on its own, so
+            // a touch then is no baseline to compare with (#4377).
+            data-draft={outposts.isLoading || loading() ? "kept" : undefined}
             aria-label="Outpost"
             class="select select-bordered select-sm min-w-0 flex-1"
             ref={bindSelectValue(picked, () => outposts.data)}

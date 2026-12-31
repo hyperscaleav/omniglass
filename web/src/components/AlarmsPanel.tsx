@@ -204,6 +204,9 @@ export default function AlarmsPanel(props: { component: string; canUpdate: boole
             <select
               class="select select-bordered select-sm w-full min-w-0 sm:w-auto sm:flex-none"
               aria-label="Alarm severity"
+              // Empty until the levels land, so a touch then is no baseline
+              // to compare with (#4377).
+              data-draft={scale().levels.length ? undefined : "kept"}
               onChange={(e) => setChosen(e.currentTarget.value)}
             >
               <For each={scale().levels}>
