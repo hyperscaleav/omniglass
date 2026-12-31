@@ -72,6 +72,7 @@ import {
   awaitShaping,
   readyFailure,
   stepFailure,
+  stepOutput,
   stillName,
 } from './walkthroughlib.mjs';
 import { OVERLAY, turnPage } from './walkthroughoverlay.mjs';
@@ -272,6 +273,8 @@ async function record(file, out) {
         await page.waitForTimeout(left);
       } catch (e) {
         failure = stepFailure(id, step, phase, e?.message ?? e);
+        const printed = stepOutput(step, e?.message ?? e);
+        if (printed) failure += `\n${printed}`;
         await page.screenshot({ path: join(out, stillName(step.n).replace('.png', '-failed.png')) }).catch(() => {});
         break;
       }

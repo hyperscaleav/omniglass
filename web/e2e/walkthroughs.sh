@@ -245,6 +245,8 @@ check_one() {
   fi
   why="the recorder stopped without saying why (its output is above)"
   [ ! -s "$work/failure.txt" ] || why=$(head -n 1 "$work/failure.txt")
+  # A failed command's output follows that line; the still shows the step before.
+  [ "$(wc -l <"$work/failure.txt" 2>/dev/null || echo 0)" -le 1 ] || why="$why (what it printed: $work/failure.txt)"
   picture=$(find "$work" -maxdepth 1 -name 'step-*-failed.png' | head -n 1)
   check_result fail "$id" "${why#walkthrough "$id": }" "$picture"
 }
