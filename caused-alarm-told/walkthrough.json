@@ -1,0 +1,68 @@
+{
+  "id": "caused-alarm-told",
+  "title": "Hear about your codec when you can't open the switch that took it down",
+  "description": "A network switch goes down and takes a codec with it. Someone who can open only the codec gets a message about the codec, naming the switch, and still cannot open the switch.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "The owner sees the room's network switch down. The codec behind it went down with it.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "click",
+      "caption": "Now sign in as Sam, who may open the codec and nothing else.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "type",
+      "caption": "Sam's sign in.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "type",
+      "caption": "Sam's password.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "click",
+      "caption": "Sign in.",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "click",
+      "caption": "Sam's inbox.",
+      "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "wait",
+      "caption": "Sam hears about the codec, with the cause named in plain text. Before this change Sam heard nothing.",
+      "still": "step-07.png"
+    },
+    {
+      "n": 8,
+      "kind": "goto",
+      "caption": "Sam tries to open the switch.",
+      "still": "step-08.png"
+    },
+    {
+      "n": 9,
+      "kind": "wait",
+      "caption": "Sam still cannot open it. The name is all the message gives away.",
+      "still": "step-09.png"
+    }
+  ],
+  "poster": "step-07.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 76.5,
+    "bytes": 585611,
+    "previewBytes": 564898
+  }
+}
