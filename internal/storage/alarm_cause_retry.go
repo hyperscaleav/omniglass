@@ -51,6 +51,12 @@ const retryLaterSQL = `update alarm_root_recheck_due set tries = tries + 1,
 	next_try_at = greatest($4::timestamptz, clock_timestamp()) + make_interval(secs => least($2::float8 * power(2, least(tries + 1, 30)), $3::float8))
 	where failed_alarm_id = any($1::uuid[])`
 
+// retryBusySQL puts off by $2 seconds the checks of the alarms $1, which met a
+// row other work held. Nothing failed, so it is not counted as a try and holds
+// up no other check.
+const retryBusySQL = `update alarm_root_recheck_due set next_try_at = greatest($3::timestamptz, clock_timestamp()) + make_interval(secs => $2)
+	where failed_alarm_id = any($1::uuid[])`
+
 // retryCauseChecks runs the failed checks again, together and in a transaction
 // of its own. The sweep calls it once one is due at now and no try's pause is
 // still running (takeRootRechecksSQL). Those not due yet, new ones, go with it,
@@ -107,7 +113,11 @@ func (p *PG) retryCauseChecks(ctx context.Context, now time.Time) error {
 	if _, err := tx.Exec(ctx, `delete from alarm_root_recheck_due where failed_alarm_id = any($1::uuid[])`, done); err != nil {
 		return fmt.Errorf("storage: drop %d checks for a cause: %w", len(done), err)
 	}
-	if _, err := tx.Exec(ctx, retryLaterSQL, later, retryFirst.Seconds(), retryLast.Seconds(), now); err != nil {
+	putOff, args := retryBusySQL, []any{later, retryFirst.Seconds(), now}
+	if failed != nil {
+		putOff, args = retryLaterSQL, []any{later, retryFirst.Seconds(), retryLast.Seconds(), now}
+	}
+	if _, err := tx.Exec(ctx, putOff, args...); err != nil {
 		return fmt.Errorf("storage: put off %d checks for a cause: %w", len(later), err)
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -141,7 +151,8 @@ func (p *PG) checkAgain(ctx context.Context, tx pgx.Tx, alarms []string) ([]stri
 	for _, id := range mine {
 		delete(held, id)
 	}
-	round.Raised = slices.DeleteFunc(round.Raised, func(id string) bool { return held[id] })
+	// The round's list is the caller's, which still needs every alarm in it.
+	round.Raised = slices.DeleteFunc(slices.Clone(round.Raised), func(id string) bool { return held[id] })
 	round.Alarms = slices.DeleteFunc(round.Alarms, func(a correlate.Alarm) bool { return held[a.ID] })
 	rooted, busy, err := p.rootBy(ctx, tx, round, set, true, false)
 	if err != nil {

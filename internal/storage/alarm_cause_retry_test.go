@@ -388,3 +388,40 @@ func TestChecksRunAgainAreJudgedInTheOrderTheAlarmsOpened(t *testing.T) {
 		}
 	}
 }
+
+// A check that meets an alarm other work is writing is not a failed one: it
+// is run again after the first pause, however often that happens.
+func TestACheckForACauseThatMeetsABusyAlarmDoesNotBackOff(t *testing.T) {
+	t.Parallel()
+	for _, busyIsTheDisplay := range []bool{true, false} {
+		r := newCauseRig(t)
+		display, sw := outageWithNoCheck(t, r, tooSlow)
+		busy := sw
+		if busyIsTheDisplay {
+			busy = display
+		}
+		other := r.second(t)
+		tx, err := r.conn.Begin(r.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(r.ctx, `select 1 from alarm where id = $1::uuid for no key update`, busy.ID); err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		for i := 1; i <= 3; i++ {
+			at := start.Add(time.Duration(i) * time.Minute).Truncate(time.Microsecond)
+			r.sweepAt(t, at)
+			if next, tries := nextTry(t, r.ctx, other, sw); tries != 0 || next.Sub(at) != 5*time.Second {
+				t.Errorf("display busy %v, sweep %d: %d tries, %v; want none and 5s", busyIsTheDisplay, i, tries, next.Sub(at))
+			}
+		}
+		if err := tx.Rollback(r.ctx); err != nil {
+			t.Fatal(err)
+		}
+		r.sweepAt(t, start.Add(4*time.Minute))
+		if got := r.root(t, display); got != "switch-1" {
+			t.Errorf("display busy %v: once let go the display is under %q, want switch-1", busyIsTheDisplay, got)
+		}
+	}
+}

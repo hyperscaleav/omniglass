@@ -34,7 +34,8 @@ refs: [4174, 2895, 3737, 3752, 3869, 4196, 3635, 3638, 4166, 4197, 4198]
      its check again, for up to fifteen seconds, with a pause that doubles from five seconds to five minutes.
      The pause runs from when a check gives up. One sweep runs at most 1,000 of them, and when one is due the
      new ones go with it, in the order the alarms opened, so point 8 holds for them too. While the pause after
-     a failed second try lasts, none runs, so new alarms do not run the failed checks early. The mark goes once the check works or the alarm has closed. A read
+     a failed second try lasts, none runs, so new alarms do not run the failed checks early. A check that
+     only met an alarm other work was writing has not failed: it runs again five seconds later. The mark goes once the check works or the alarm has closed. A read
      of 20,000 alarms takes about half a second, so a check that runs past five seconds means a stalled or
      loaded database. Fifteen seconds gives it three times as long and stays at half of the thirty seconds
      after which a sweep that has not finished raises the server's own alarm. A server from before this
