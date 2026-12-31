@@ -468,7 +468,7 @@ func keepPastRule(ctx context.Context, tx pgx.Tx, before, after *CorrelationRule
 		if after != nil {
 			after.since = 0
 		}
-		if _, err := tx.Exec(ctx, `delete from correlation_rule_past where rule_id = $1::uuid and not included`, before.ID); err != nil {
+		if _, err := tx.Exec(ctx, `delete from past_correlation_rule where rule_id = $1::uuid and not included`, before.ID); err != nil {
 			return fmt.Errorf("storage: drop the earlier forms of correlation rule %q: %w", before.Name, err)
 		}
 		if !before.Enabled {
@@ -493,7 +493,7 @@ func keepPastRule(ctx context.Context, tx pgx.Tx, before, after *CorrelationRule
 
 // insertPastRule keeps r, as the database has it, as the form in force until version.
 func insertPastRule(ctx context.Context, tx pgx.Tx, r *CorrelationRule, version int64, included bool) error {
-	if _, err := tx.Exec(ctx, `insert into correlation_rule_past (rule_id, rule_name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side,
+	if _, err := tx.Exec(ctx, `insert into past_correlation_rule (rule_id, rule_name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side,
 			protocols, same_port, time_limit, "when", rule_official, since, until, included)
 		select id, name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side, protocols, same_port, time_limit, "when", official, since, $2, $3
 		from correlation_rule where id = $1::uuid`, r.ID, version, included); err != nil {
@@ -507,7 +507,7 @@ func insertPastRule(ctx context.Context, tx pgx.Tx, r *CorrelationRule, version 
 // does a change that takes in the open alarms, and so does the boot seed.
 func checkPastRuleLimit(ctx context.Context, q querier) error {
 	var kept int
-	if err := q.QueryRow(ctx, `select count(*) from correlation_rule_past where not included`).Scan(&kept); err != nil {
+	if err := q.QueryRow(ctx, `select count(*) from past_correlation_rule where not included`).Scan(&kept); err != nil {
 		return fmt.Errorf("storage: count the earlier forms of the correlation rules: %w", err)
 	}
 	if kept > maxPastCorrelationRules {
@@ -545,7 +545,7 @@ func (p *PG) tendPastCorrelationRules(ctx context.Context) error {
 		done = `p.replaced_at < now() - interval '10 minutes' and (p.included or not exists (select 1 from held where held.version >= p.since and held.version < p.until))`
 	)
 	var due bool
-	if err := p.pool.QueryRow(ctx, held+`select exists (select 1 from correlation_rule_past p where `+askIncludedDue+` or `+done+`)`).Scan(&due); err != nil || !due {
+	if err := p.pool.QueryRow(ctx, held+`select exists (select 1 from past_correlation_rule p where `+askIncludedDue+` or `+done+`)`).Scan(&due); err != nil || !due {
 		return err
 	}
 	_, err := inRuleTx(ctx, p, "clean up after", func(tx pgx.Tx) (*CorrelationRule, error) {
@@ -556,7 +556,7 @@ func (p *PG) tendPastCorrelationRules(ctx context.Context) error {
 		if err := askIncludedAgain(ctx, tx); err != nil {
 			return nil, err
 		}
-		_, err := tx.Exec(ctx, held+`delete from correlation_rule_past p where `+done)
+		_, err := tx.Exec(ctx, held+`delete from past_correlation_rule p where `+done)
 		return nil, err
 	})
 	return err
@@ -577,7 +577,7 @@ const (
 // them. What the change itself wrote has its very moment, and is left alone.
 func askIncludedAgain(ctx context.Context, tx pgx.Tx) error {
 	if _, err := tx.Exec(ctx, `with due as (
-			update correlation_rule_past p set asked = `+askIncludedTimes+` where `+askIncludedDue+` returning p.until, p.replaced_at)
+			update past_correlation_rule p set asked = `+askIncludedTimes+` where `+askIncludedDue+` returning p.until, p.replaced_at)
 		insert into alarm_root_recheck_due (component_id)
 		select distinct a.component_id from due join alarm a on coalesce(a.correlation_version, 0) < due.until
 			and a.updated_at > due.replaced_at - interval '10 minutes' and a.updated_at <> due.replaced_at
@@ -626,6 +626,13 @@ func (patch CorrelationRulePatch) patched(before *CorrelationRule) (*Correlation
 		patch.Relationship != nil || patch.TimeLimit != nil || patch.When != nil || patch.Type != nil
 }
 
+// switchedOn is whether a change switches an operator's rule on, which checks what
+// it says once more: a value it names may be gone since it was saved. Switching one
+// off checks nothing, since that must always work.
+func switchedOn(before, now *CorrelationRule) bool {
+	return now.Enabled && !before.Enabled && !before.Official
+}
+
 // UpdateCorrelationRule patches a rule, audited; an all-scope write. A shipped
 // rule takes only its enabled switch. The alarms already open stay as they are,
 // also when they are asked again, unless include says to take them in (#4197).
@@ -649,9 +656,7 @@ func (p *PG) UpdateCorrelationRule(ctx context.Context, actorID, ref string, pat
 		if before.Official && says {
 			return nil, ErrCorrelationRuleOfficial
 		}
-		// A switch is not held to what the rule says: turning one off must work
-		// even when a value it names is gone.
-		if says {
+		if says || switchedOn(before, now) {
 			if err := checkCorrelationRule(ctx, tx, now, "", include.Read.All); err != nil {
 				return nil, err
 			}

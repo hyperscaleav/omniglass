@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"strings"
@@ -80,7 +81,7 @@ func TestAnAlarmGroupedAsItsRuleWasSwitchedOffComesApart(t *testing.T) {
 	if err := tx.Commit(r.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.conn.Exec(r.ctx, `update correlation_rule_past set replaced_at = replaced_at - interval '15 seconds'`); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `update past_correlation_rule set replaced_at = replaced_at - interval '15 seconds'`); err != nil {
 		t.Fatal(err)
 	}
 	r.sweep(t)
@@ -89,12 +90,12 @@ func TestAnAlarmGroupedAsItsRuleWasSwitchedOffComesApart(t *testing.T) {
 		t.Errorf("it is under %q, want it alone", got)
 	}
 	// The trace the sweep went by does not stay.
-	if _, err := r.conn.Exec(r.ctx, `update correlation_rule_past set replaced_at = now() - interval '1 hour'`); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `update past_correlation_rule set replaced_at = now() - interval '1 hour'`); err != nil {
 		t.Fatal(err)
 	}
 	r.sweep(t)
 	var kept int
-	if err := r.conn.QueryRow(r.ctx, `select count(*) from correlation_rule_past`).Scan(&kept); err != nil || kept != 0 {
+	if err := r.conn.QueryRow(r.ctx, `select count(*) from past_correlation_rule`).Scan(&kept); err != nil || kept != 0 {
 		t.Errorf("%d traces are kept (%v), want none", kept, err)
 	}
 }
@@ -152,7 +153,7 @@ func TestTheCleanUpOfEarlierFormsWaitsForAWriteToTheRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(r.ctx) }()
-	if _, err := beside.Exec(r.ctx, `update correlation_rule_past set replaced_at = now() - interval '1 hour'`); err != nil {
+	if _, err := beside.Exec(r.ctx, `update past_correlation_rule set replaced_at = now() - interval '1 hour'`); err != nil {
 		t.Fatal(err)
 	}
 	r.down(t, "display-1")
@@ -166,7 +167,7 @@ func TestTheCleanUpOfEarlierFormsWaitsForAWriteToTheRules(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := tx.Exec(r.ctx, `select 1 from correlation_rule_past for update nowait`); err != nil {
+	if _, err := tx.Exec(r.ctx, `select 1 from past_correlation_rule for update nowait`); err != nil {
 		t.Errorf("the write to the rules = %v, want no form held by the clean-up that waits for it", err)
 	}
 	if err := tx.Commit(r.ctx); err != nil {
@@ -341,7 +342,7 @@ func TestTheSweepDoesNotAskAChangesOwnMovesAgain(t *testing.T) {
 	// asks says how often c1 is marked by two sweeps, of a trace asked so often already.
 	asks := func(already int) int {
 		t.Helper()
-		if _, err := r.conn.Exec(r.ctx, `update correlation_rule_past set asked = $1 where included`, already); err != nil {
+		if _, err := r.conn.Exec(r.ctx, `update past_correlation_rule set asked = $1 where included`, already); err != nil {
 			t.Fatal(err)
 		}
 		was := asked()["c1"]
@@ -372,7 +373,7 @@ func TestASweepWithOlderRulesStillCleansUp(t *testing.T) {
 	r := newCauseRig(t)
 	r.cameras(t, nil)
 	r.own(t, powerRule(""))
-	if _, err := r.conn.Exec(r.ctx, `delete from correlation_rule_past`); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `delete from past_correlation_rule`); err != nil {
 		t.Fatal(err)
 	}
 	r.down(t, "strip-1") // this server reads the rules
@@ -388,12 +389,12 @@ func TestASweepWithOlderRulesStillCleansUp(t *testing.T) {
 	r.gw = other
 	r.include(t, "camera-lost-power", false)
 	r.gw = mine
-	if _, err := r.conn.Exec(r.ctx, `update correlation_rule_past set replaced_at = now() - interval '1 hour'`); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `update past_correlation_rule set replaced_at = now() - interval '1 hour'`); err != nil {
 		t.Fatal(err)
 	}
 	r.sweep(t)
 	var kept int
-	if err := r.conn.QueryRow(r.ctx, `select count(*) from correlation_rule_past`).Scan(&kept); err != nil || kept != 0 {
+	if err := r.conn.QueryRow(r.ctx, `select count(*) from past_correlation_rule`).Scan(&kept); err != nil || kept != 0 {
 		t.Errorf("%d traces are kept (%v), want none", kept, err)
 	}
 }
@@ -433,5 +434,33 @@ func TestAPreviewOfANewRuleHasNoMark(t *testing.T) {
 	spec := powerRule("")
 	if p := r.preview(t, storage.CorrelationRuleChange{New: &spec}, r.all); p.Mark != "" {
 		t.Errorf("the mark is %q, want none", p.Mark)
+	}
+}
+
+// A rule's when reads a key that is gone. The rule can still be switched off. It cannot
+// be switched on again, since it would link nothing, and the refusal names the key.
+func TestARuleWhoseKeyIsGoneCannotBeSwitchedOn(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	if _, err := r.conn.Exec(r.ctx, `insert into property_type (name, label, data_type) values ('own-key', 'Own key', 'string')`); err != nil {
+		t.Fatal(err)
+	}
+	spec := powerRule(`!event.has["own-key"]`)
+	r.own(t, spec)
+	if _, err := r.conn.Exec(r.ctx, `delete from property_type where name = 'own-key'`); err != nil {
+		t.Fatal(err)
+	}
+	turn := func(on bool) error {
+		_, err := r.gw.UpdateCorrelationRule(r.ctx, "", spec.Name, storage.CorrelationRulePatch{Enabled: &on}, storage.CorrelationInclude{}, r.all)
+		return err
+	}
+	if err := turn(false); err != nil {
+		t.Fatalf("switch it off: %v", err)
+	}
+	_, preview := r.gw.PreviewCorrelationRule(r.ctx, storage.CorrelationRuleChange{Ref: spec.Name, Patch: storage.CorrelationRulePatch{Enabled: new(true)}}, r.all, nil)
+	for what, err := range map[string]error{"switch it on": turn(true), "preview switching it on": preview} {
+		if !errors.Is(err, storage.ErrCorrelationRuleInvalid) || !strings.Contains(err.Error(), "own-key") {
+			t.Errorf("%s: %v, want a refusal that names own-key", what, err)
+		}
 	}
 }

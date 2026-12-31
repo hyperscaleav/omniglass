@@ -317,7 +317,7 @@ func TestQueryCostOfKeepingEarlierFormsOfRules(t *testing.T) {
 			db.Exec(t, unreachableSQL, `leaf-%`)
 			db.Exec(t, `update alarm set correlation_version = 1000000`)
 			db.Exec(t, `update alarm a set correlation_version = o.n from (select id, row_number() over (order by component_id desc) as n from alarm) o where o.id = a.id and o.n <= $1`, forms)
-			db.Exec(t, `insert into correlation_rule_past (rule_id, rule_name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side, protocols, same_port, time_limit, "when", rule_official, since, until, replaced_at)
+			db.Exec(t, `insert into past_correlation_rule (rule_id, rule_name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side, protocols, same_port, time_limit, "when", rule_official, since, until, replaced_at)
 				select r.id, r.name, r.event_sample_key, r.related_sample_key, r.related_alarm_effect, r.related_caused, r.side, r.protocols, r.same_port, r.time_limit, r."when", r.official, n, n + 1, now() - interval '1 day'
 				from correlation_rule r, generate_series(1, $1::int) n where r.name = 'upstream-down'`, forms)
 			db.Exec(t, `vacuum analyze`)
@@ -325,7 +325,7 @@ func TestQueryCostOfKeepingEarlierFormsOfRules(t *testing.T) {
 		},
 		Verify: func(t testing.TB, db *querycost.DB, items int) {
 			var kept int
-			if err := db.Conn.QueryRow(context.Background(), `select count(*) from correlation_rule_past`).Scan(&kept); err != nil {
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from past_correlation_rule`).Scan(&kept); err != nil {
 				t.Fatal(err)
 			}
 			if kept != forms {
@@ -335,7 +335,7 @@ func TestQueryCostOfKeepingEarlierFormsOfRules(t *testing.T) {
 	})
 	open, read := int64(r.Large.Items+forms), int64(0)
 	for _, c := range r.Large.Costs {
-		read = max(read, querycost.RowsRead(c.Plan, "correlation_rule_past"))
+		read = max(read, querycost.RowsRead(c.Plan, "past_correlation_rule"))
 	}
 	if read < open || read > 2*open {
 		t.Errorf("the sweep read %d rows of alarms, want about the %d open ones, once", read, open)

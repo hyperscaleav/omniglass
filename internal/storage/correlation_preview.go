@@ -403,7 +403,7 @@ func (p *PG) PreviewCorrelationRule(ctx context.Context, change CorrelationRuleC
 		if change.Delete {
 			after = nil
 		} else {
-			if says {
+			if says || switchedOn(before, after) {
 				if err := checkCorrelationRule(ctx, tx, after, "", read.All); err != nil {
 					return nil, err
 				}

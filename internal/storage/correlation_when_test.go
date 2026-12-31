@@ -227,7 +227,7 @@ func TestAChangedRuleLeavesOpenAlarmsAsTheyAre(t *testing.T) {
 	// The earlier forms go once no open alarm opened under them.
 	kept := func() (n int) {
 		t.Helper()
-		if err := r.conn.QueryRow(r.ctx, `select count(*) from correlation_rule_past`).Scan(&n); err != nil {
+		if err := r.conn.QueryRow(r.ctx, `select count(*) from past_correlation_rule`).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n
@@ -235,7 +235,7 @@ func TestAChangedRuleLeavesOpenAlarmsAsTheyAre(t *testing.T) {
 	if n := kept(); n == 0 {
 		t.Fatal("no earlier form is kept for the alarms still open")
 	}
-	if _, err := r.conn.Exec(r.ctx, `update alarm set cleared_at = now() where cleared_at is null; update correlation_rule_past set replaced_at = now() - interval '1 hour'`); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `update alarm set cleared_at = now() where cleared_at is null; update past_correlation_rule set replaced_at = now() - interval '1 hour'`); err != nil {
 		t.Fatal(err)
 	}
 	r.sweep(t)
@@ -261,7 +261,7 @@ func TestOpenAlarmsAreTakenInOnlyAfterAPreview(t *testing.T) {
 		t.Helper()
 		var s string
 		if err := r.conn.QueryRow(r.ctx, `select md5(string_agg(x, '' order by x)) from (
-			select 'a' || a::text from alarm a union all select 'r' || r::text from correlation_rule r union all select 'p' || p::text from correlation_rule_past p
+			select 'a' || a::text from alarm a union all select 'r' || r::text from correlation_rule r union all select 'p' || p::text from past_correlation_rule p
 			union all select 'v' || v::text from correlation_rule_version v union all select 'n' || n::text from notification n
 			union all select 'l' || count(*)::text from audit_log union all select 'm' || count(*)::text from alarm_root_recheck_due
 			union all select 'h' || count(*)::text from health_recompute_due) t(x)`).Scan(&s); err != nil {
