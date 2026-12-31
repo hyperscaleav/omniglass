@@ -167,7 +167,9 @@ the component's own value.
 
 The issue response returns the computed **settlement** (`none` for fire-and-forget,
 else `pending`, `settled`, `failed` or `sent-not-confirmed`). A command settles once its outpost reports running it and a
-reading taken after the run matches. Until then it is pending, and once its window closes it is not
+reading taken after the run matches (or, in
+[one case](/concepts/telemetry/commands/#settlement-the-settlement-is-computed-the-outcome-is-recorded),
+a new value that arrived just before the report). Until then it is pending, and once its window closes it is not
 proven to have taken effect
 ([when nothing proves it](/concepts/telemetry/commands/#when-nothing-proves-it)). A command on a named
 instance is judged on that instance, whichever endpoint observes it, so one switched over one
