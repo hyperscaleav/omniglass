@@ -200,6 +200,7 @@ owns the moment:
 | a finding is filed | `/file-bug` | `scripts/board.sh add <n>`: Backlog |
 | a loop starts | `/run-feature-loop` | for each sub-issue, `scripts/board.sh set <n> Todo` and the definition's milestone; then `set <definition> "In Progress"` |
 | a slice starts | `/run-feature-loop` | `scripts/board.sh set <n> "In Progress"` |
+| the architect picks the bugs to build | `/sweep-bugs` | `scripts/board.sh set <n> Todo` and a milestone |
 | the PR opens | `/ship-slice` | `scripts/board.sh set <n> "In Review"`; a dispatcher session leaves it to the dispatcher (below) |
 | the day's slice starts, then its PR opens | `/autopilot` | the same two moves, listed in the day report |
 | an Actions build starts | `agent-build.yml` | `scripts/board.sh set <n> "In Progress"`; the PR's link moves it to In Review |

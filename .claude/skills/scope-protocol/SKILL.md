@@ -75,7 +75,7 @@ milestone: it is not decided yet
 Title: `feat: the <name> transport` / `feat: the <transport> gains <capability>, proven by a
 <driver> driver` / `feat: specs for the <name> driver`. The body takes the
 [ticket contract](../contribute/references/labels.md#the-ticket-contract)'s five headings, and
-carries, in prose under them:
+carries these under them (the acceptance behaviours as checkboxes):
 
 - **Why:** which components speak it and what operators get.
 - **Scope**, naming each seam it touches:
