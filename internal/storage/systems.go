@@ -1625,7 +1625,8 @@ func (p *PG) DeleteSystem(ctx context.Context, actorID, name string, read, actio
 			ended, err = releaseSystemClaims(ctx, tx, actorID, before.ID)
 			return err
 		}
-		return ended, scopedDelete(ctx, p, cfg, actorID, name, read, action)
+		err := scopedDelete(ctx, p, cfg, actorID, name, read, action)
+		return ended, err
 	})
 	if err != nil {
 		return err
