@@ -1,0 +1,20 @@
+title: A reboot reads sent, not confirmed
+description: Send a codec a reboot. It accepts it, but nothing shows it restarted, so the command ends as sent, not confirmed.
+steps:
+  - goto: /components/hq-divisible-conference-1-codec-1?tab=timeline&range=1h
+    caption: A video codec. Its Timeline tab shows what it was told. Send it a reboot.
+  - click: { role: button, name: Issue a command }
+    caption: Issue a command.
+  - select: { target: 'form select', value: reboot }
+    caption: Pick reboot. It sets no value, so nothing can be read back.
+  - click: { role: button, name: Issue, exact: true }
+    caption: Send it.
+  - wait: { selector: '[data-testid=command-toast]:has-text("sent, not confirmed")', timeout: 60000 }
+    caption: The codec accepted it. Nothing shows it restarted, so it is not called done.
+    hold: 1500
+  - click: { role: button, name: Open }
+    caption: Open the command.
+  - wait: { selector: '[data-testid=command-detail]' }
+    caption: The reason says so, and it is not marked as failed.
+    poster: true
+    hold: 2000
