@@ -35,7 +35,10 @@ Then put each open bug in one bucket:
 
 Bring the architect the close list and the buckets, through the option prompt, before any
 builder starts. Closing an issue needs approval of that close: post a one-line reason on each,
-then close it (`completed`, `not_planned` or `duplicate`).
+then close it (`completed`, `not_planned` or `duplicate`). The bugs the architect picks to build
+are decided: move each to `Todo` and set its milestone
+([Todo, Backlog and releases](../contribute/references/labels.md#todo-backlog-and-releases)).
+One not picked stays where it is.
 
 ## 2. Decisions on one page
 
