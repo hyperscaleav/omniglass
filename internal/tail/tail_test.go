@@ -571,3 +571,44 @@ func TestCommitBytesCountsHeldCapacity(t *testing.T) {
 		t.Fatalf("attributes with 400 bytes of capacity weigh %d, want 400", got)
 	}
 }
+
+// A check time is published only for an entity a stream watches (#4433): the
+// ingest stamps a whole fleet, and unwatched rows would push chart rows off
+// the ring.
+func TestPublishObservedKeepsOnlyTheWatched(t *testing.T) {
+	h := tail.New(8, 0)
+	row := func(id string) tail.Row {
+		return tail.Row{Lane: tail.LaneChange, OwnerKind: "component", OwnerID: id, Key: tail.ChangeObserved}
+	}
+	start := h.Cursor()
+	h.PublishObserved([]tail.Row{row("c1")})
+	if h.Cursor() != start {
+		t.Fatal("a check time published with no watcher")
+	}
+	one := h.WatchObserved([]string{"c1"})
+	two := h.WatchObserved([]string{"c1"})
+	h.PublishObserved([]tail.Row{row("c2")})
+	if h.Cursor() != start {
+		t.Fatal("a check time published for an entity nothing watches")
+	}
+	h.PublishObserved([]tail.Row{row("c2"), row("c1")})
+	commits, next, err := h.Read(start, 0)
+	if err != nil || len(commits) != 1 || len(commits[0].Rows) != 1 || commits[0].Rows[0].OwnerID != "c1" {
+		t.Fatalf("the watched row alone on the ring: %v %+v", err, commits)
+	}
+	one()
+	one()
+	h.PublishObserved([]tail.Row{row("c1")})
+	if h.Cursor() == next {
+		t.Fatal("releasing one of two watchers ended the watch")
+	}
+	two()
+	after := h.Cursor()
+	h.PublishObserved([]tail.Row{row("c1")})
+	if h.Cursor() != after {
+		t.Fatal("a check time published after the last watcher left")
+	}
+	if at, _ := h.Seq(after); h.ChangesDroppedSince(at) {
+		t.Fatal("an unsent check time must not reset a topics cursor: the next check sends again")
+	}
+}

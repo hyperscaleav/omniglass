@@ -3884,6 +3884,43 @@ func TestQueryCostOfListingOneLocationsVariables(t *testing.T) {
 	})
 }
 
+// A watch that follows a system's check times reads its members when it opens,
+// and again when the system changes (#4433), among a fleet of other systems'.
+func TestQueryCostOfReadingOneSystemsMembersToFollow(t *testing.T) {
+	t.Parallel()
+	const members = 12
+	querycost.Check(t, querycost.Path{
+		Name: "read the members a watch follows",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"watched", "others"} {
+				if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: name}, all, all, all); err != nil {
+					t.Fatal(err)
+				}
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'member-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, members+items)
+			db.Exec(t, `insert into membership_relationship (upstream_component_id, downstream_system_id, by) select c.id, s.id, 'hand' from component c
+				join system s on s.name = case when split_part(c.name, '-', 2)::int <= $1 then 'watched' else 'others' end
+				where c.name like 'member-%'`, members)
+			db.Exec(t, `analyze`)
+			return func() error {
+				ms, err := gw.ListMembers(ctx, "watched", all, all)
+				if err != nil {
+					return err
+				}
+				if len(ms) != members {
+					return fmt.Errorf("read %d members, want %d", len(ms), members)
+				}
+				return nil
+			}
+		},
+	})
+}
+
 // placedFleet is items components, half at a location and half elsewhere. Every
 // other one has no location of its own and sits where its system does. A last
 // system holds as many more, and none of them has a location.

@@ -22932,6 +22932,23 @@ components:
         - key
         - instance
       type: object
+    ViewObservedEvent:
+      additionalProperties: false
+      properties:
+        id:
+          description: The entity's uuid
+          type: string
+        kind:
+          description: "The entity's kind: component or system"
+          type: string
+        topic:
+          description: The topic as the watch named it, kind:ref
+          type: string
+      required:
+        - topic
+        - kind
+        - id
+      type: object
     ViewPointBody:
       additionalProperties: false
       properties:
@@ -40677,6 +40694,14 @@ paths:
             description: "The entities whose changes the stream names, comma separated, each kind:ref (a component or a system by name, uuid or dotted address, or an outpost by name; at most 32). A changed event says one moved: refetch its route. Give bindings, topics, or both"
             maxLength: 8192
             type: string
+        - description: "Which of the component and system topics the stream also says were checked again, comma separated, spelled as in topics. An observed event means a property value was read again, changed or not (a metric read sends none): refetch what shows its age. A system topic also hears its members the caller may read, and names only the system"
+          explode: false
+          in: query
+          name: observed
+          schema:
+            description: "Which of the component and system topics the stream also says were checked again, comma separated, spelled as in topics. An observed event means a property value was read again, changed or not (a metric read sends none): refetch what shows its age. A system topic also hears its members the caller may read, and names only the system"
+            maxLength: 8192
+            type: string
         - description: "The position the topics resume after: the last event id the client received. Unset, Last-Event-ID; unset too, the topics follow from now"
           explode: false
           in: query
@@ -40784,6 +40809,21 @@ paths:
                         - event
                         - data
                       title: Event gone
+                      type: object
+                    - properties:
+                        data:
+                          $ref: "#/components/schemas/ViewObservedEvent"
+                        event:
+                          const: observed
+                          description: The event name
+                          type: string
+                        id:
+                          description: The cursor after the event, the resume point; absent on reset
+                          type: string
+                      required:
+                        - event
+                        - data
+                      title: Event observed
                       type: object
                 title: Server Sent Events
                 type: array

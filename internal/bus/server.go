@@ -401,6 +401,9 @@ func (s *Server) subscribe() error {
 	}
 	s.startEndedLogins()
 
+	if err := s.subscribeObserved(); err != nil {
+		return err
+	}
 	if err := s.subscribeSim(); err != nil {
 		return err
 	}

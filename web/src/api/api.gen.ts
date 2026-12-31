@@ -14860,6 +14860,15 @@ export type ViewMarkEvent = {
   cursor: string;
 };
 
+export type ViewObservedEvent = {
+  /** The entity's uuid */
+  id: string;
+  /** The entity's kind: component or system */
+  kind: string;
+  /** The topic as the watch named it, kind:ref */
+  topic: string;
+};
+
 export type ViewResetEvent = {
   /**
      * The bindings whose cursor the tail no longer holds; re-run their history
@@ -15767,6 +15776,11 @@ export type WatchViewsParams = {
    */
   topics?: string;
   /**
+   * Which of the component and system topics the stream also says were checked again, comma separated, spelled as in topics. An observed event means a property value was read again, changed or not (a metric read sends none): refetch what shows its age. A system topic also hears its members the caller may read, and names only the system
+   * @maxLength 8192
+   */
+  observed?: string;
+  /**
    * The position the topics resume after: the last event id the client received. Unset, Last-Event-ID; unset too, the topics follow from now
    * @maxLength 64
    */
@@ -15807,6 +15821,12 @@ export type WatchViews200Item = {
   data: ViewGoneEvent;
   /** The event name */
   event: 'gone';
+  /** The cursor after the event, the resume point; absent on reset */
+  id?: string;
+} | {
+  data: ViewObservedEvent;
+  /** The event name */
+  event: 'observed';
   /** The cursor after the event, the resume point; absent on reset */
   id?: string;
 };

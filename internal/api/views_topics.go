@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -27,6 +28,20 @@ const viewMaxTopics = 32
 // burst of writes to one entity (an alarm storm) reaches the stream as at
 // most one notice per window, so no page refetches in a loop.
 const changeTopicEvery = 250 * time.Millisecond
+
+// observedTopicEvery is the most often one stream says a topic's values were
+// checked again (#4433): each notice costs the page a read, and a fast poll
+// checks its values far more often than a person needs their age moved.
+const observedTopicEvery = 30 * time.Second
+
+// viewObservedEvent says property values of an entity were read again (#4433),
+// changed or not. It carries no value and no time: the client reads them on their
+// route, which decides what the caller sees.
+type viewObservedEvent struct {
+	Topic string `json:"topic" doc:"The topic as the watch named it, kind:ref"`
+	Kind  string `json:"kind" doc:"The entity's kind: component or system"`
+	ID    string `json:"id" doc:"The entity's uuid"`
+}
 
 // viewChangedEvent is a changed notice: the topic as the client named it, the
 // entity it resolved to, the operation, and the tail sequence of the newest
@@ -78,11 +93,90 @@ func parseTopics(in string) ([][2]string, error) {
 	return out, nil
 }
 
+// parseObserved splits the topics whose check times a watch follows: each one
+// of its topics, a component or a system.
+func parseObserved(in string, topics [][2]string) (map[string]bool, error) {
+	asked, err := parseTopics(in)
+	if err != nil {
+		return nil, fmt.Errorf("observed: %w", err)
+	}
+	named := make(map[[2]string]bool, len(topics))
+	for _, t := range topics {
+		named[t] = true
+	}
+	out := make(map[string]bool, len(asked))
+	for i, t := range asked {
+		if !named[t] || t[0] == "outpost" {
+			return nil, fmt.Errorf("observed %d (%s:%s) is not one of the watch's component or system topics", i, t[0], t[1])
+		}
+		out[t[0]+":"+t[1]] = true
+	}
+	return out, nil
+}
+
 // topicMatch is a stream's topics resolved: each entity (kind:uuid) the
 // caller may read, and the spellings the client named it by.
 type topicMatch struct {
 	after   uint64
 	byOwner map[string][]string
+	// observed are the topics, as named, whose check times the stream follows.
+	observed map[string]bool
+	// members are the components (component:uuid) that are members of a
+	// system whose check times the stream follows, each with that system's
+	// topics: a system's At a glance shows its members' values.
+	members map[string][]memberTopic
+}
+
+// memberTopic is a system topic a member's checks are reported under.
+type memberTopic struct{ topic, system string }
+
+// followMembers reads again which components' checks the stream reports under
+// its observed system topics: the members At a glance would show this caller,
+// those their component:read admits. A system gone or out of scope since the
+// stream resolved it has none.
+func (m *topicMatch) followMembers(ctx context.Context, a *authenticator, gw storage.Gateway) error {
+	members := map[string][]memberTopic{}
+	for owner, topics := range m.byOwner {
+		kind, id, _ := strings.Cut(owner, ":")
+		if kind != "system" {
+			continue
+		}
+		for _, topic := range topics {
+			if !m.observed[topic] {
+				continue
+			}
+			ms, err := gw.ListMembers(ctx, id, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "component", "read"))
+			if errors.Is(err, storage.ErrSystemNotFound) {
+				continue
+			}
+			if err != nil {
+				return fmt.Errorf("follow the members of %s: %w", topic, err)
+			}
+			for _, member := range ms {
+				key := "component:" + member.ComponentUUID
+				members[key] = append(members[key], memberTopic{topic: topic, system: id})
+			}
+		}
+	}
+	m.members = members
+	return nil
+}
+
+// watched are the uuids of the entities whose check times the stream follows.
+// A topic that did not resolve has none.
+func (m topicMatch) watched() []string {
+	var out []string
+	for owner := range m.members {
+		_, id, _ := strings.Cut(owner, ":")
+		out = append(out, id)
+	}
+	for owner, topics := range m.byOwner {
+		if slices.ContainsFunc(topics, func(t string) bool { return m.observed[t] }) {
+			_, id, _ := strings.Cut(owner, ":")
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // resolveTopics resolves each topic's entity inside the caller's read scope.
@@ -172,11 +266,37 @@ func (m topicMatch) changes(commits []tail.Commit, seqs []uint64) []viewChangedE
 			continue
 		}
 		for _, r := range commit.Rows {
-			if r.Lane != tail.LaneChange {
+			if r.Lane != tail.LaneChange || r.Key != tail.ChangeUpdate {
 				continue
 			}
 			for _, topic := range m.byOwner[r.OwnerKind+":"+r.OwnerID] {
 				out = append(out, viewChangedEvent{Topic: topic, Kind: r.OwnerKind, ID: r.OwnerID, Op: r.Key, V: seqs[c]})
+			}
+		}
+	}
+	return out
+}
+
+// checks is every check-time notice a run of commits carries for the topics
+// the stream follows them on.
+func (m topicMatch) checks(commits []tail.Commit, seqs []uint64) []viewChangedEvent {
+	var out []viewChangedEvent
+	for c, commit := range commits {
+		if seqs[c] <= m.after {
+			continue
+		}
+		for _, r := range commit.Rows {
+			if r.Lane != tail.LaneChange || r.Key != tail.ChangeObserved {
+				continue
+			}
+			for _, topic := range m.byOwner[r.OwnerKind+":"+r.OwnerID] {
+				if m.observed[topic] {
+					out = append(out, viewChangedEvent{Topic: topic, Kind: r.OwnerKind, ID: r.OwnerID, Op: r.Key, V: seqs[c]})
+				}
+			}
+			// A member's check names its system, never the member.
+			for _, s := range m.members[r.OwnerKind+":"+r.OwnerID] {
+				out = append(out, viewChangedEvent{Topic: s.topic, Kind: "system", ID: s.system, Op: r.Key, V: seqs[c]})
 			}
 		}
 	}

@@ -42,6 +42,10 @@ const (
 // moved (its health recomputed, a slot or member changed).
 const ChangeUpdate = "update"
 
+// ChangeObserved is the change lane's notice that a value of the entity was
+// checked again (#4433). Nothing about the entity moved.
+const ChangeObserved = "observed"
+
 // Row is one landed sample, event, or log line, as the store kept it: owner
 // resolved to its uuid, timestamp capped, value normalized. Fields a lane
 // does not carry stay zero.
@@ -123,6 +127,9 @@ type Hub struct {
 	wake     chan struct{}
 	// followers counts the streams following change notices (#2731).
 	followers atomic.Int64
+	// watched counts the streams watching each entity's check times (#4433),
+	// by the entity's uuid.
+	watched map[string]int
 	// dropped is one past the sequence at which a notice last went unpublished for want
 	// of a follower.
 	dropped uint64
@@ -252,6 +259,52 @@ func (h *Hub) PublishChanges(rows []Row) {
 	h.mu.Lock()
 	h.dropped = h.seq + 1
 	h.mu.Unlock()
+}
+
+// WatchObserved registers a stream that follows the check times of the
+// entities (by uuid) and returns its release.
+func (h *Hub) WatchObserved(ids []string) func() {
+	if h == nil || len(ids) == 0 {
+		return func() {}
+	}
+	ids = append([]string(nil), ids...)
+	h.mu.Lock()
+	if h.watched == nil {
+		h.watched = map[string]int{}
+	}
+	for _, id := range ids {
+		h.watched[id]++
+	}
+	h.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			for _, id := range ids {
+				if h.watched[id]--; h.watched[id] <= 0 {
+					delete(h.watched, id)
+				}
+			}
+		})
+	}
+}
+
+// PublishObserved publishes the check-time notices of watched entities and
+// drops the rest. A dropped one is not remembered: the next check sends again.
+func (h *Hub) PublishObserved(rows []Row) {
+	if h == nil || len(rows) == 0 {
+		return
+	}
+	var keep []Row
+	h.mu.Lock()
+	for _, r := range rows {
+		if h.watched[r.OwnerID] > 0 {
+			keep = append(keep, r)
+		}
+	}
+	h.mu.Unlock()
+	h.Publish(keep)
 }
 
 // ChangesDroppedSince reports whether a change notice went unpublished at or
