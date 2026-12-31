@@ -4019,7 +4019,7 @@ components:
     ConnectionComponentBody:
       additionalProperties: false
       properties:
-        component_id:
+        id:
           description: Its uuid. Absent where the caller may not read it (component:read), who sees its name and label alone
           type: string
         label:

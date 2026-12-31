@@ -90,7 +90,7 @@ describe("a standard's connections", () => {
   });
 });
 
-const end = (name: string, extra: Partial<SystemConnection["from"]> = {}): SystemConnection["from"] => ({ component: { name, component_id: `id-${name}` }, ...extra });
+const end = (name: string, extra: Partial<SystemConnection["from"]> = {}): SystemConnection["from"] => ({ component: { name, id: `id-${name}` }, ...extra });
 
 const made: SystemConnection = { relationship_id: "r1", kind: "power-cord", source: "from_standard", state: "connected", from: end("pdu-1", { port: "1" }), to: end("codec-1") };
 const waiting: SystemConnection = { kind: "power-cord", source: "from_standard", state: "to_apply", from: end("pdu-1", { port: "2" }), to: end("display-1") };

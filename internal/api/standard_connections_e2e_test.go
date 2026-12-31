@@ -23,7 +23,7 @@ type sysConnWire struct {
 	From, To       struct {
 		Component struct {
 			Name string `json:"name"`
-			ID   string `json:"component_id"`
+			ID   string `json:"id"`
 		} `json:"component"`
 		Slot string `json:"slot"`
 		Port string `json:"port"`

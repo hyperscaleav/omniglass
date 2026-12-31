@@ -28,7 +28,7 @@ type End = SystemConnection["from"];
 function EndCell(p: { kind: string; end: End }): JSX.Element {
   return (
     <span>
-      <Show when={p.end.component.component_id} fallback={<span>{entityLabel(p.end.component)}</span>}>
+      <Show when={p.end.component.id} fallback={<span>{entityLabel(p.end.component)}</span>}>
         <a class="link link-hover font-medium" href={withBase(`/components/${encodeURIComponent(p.end.component.name)}`)}>
           {entityLabel(p.end.component)}
         </a>

@@ -66,7 +66,7 @@ type updateStandardConnectionInput struct {
 type connectionComponentBody struct {
 	Name  string `json:"name" doc:"The component's name"`
 	Label string `json:"label,omitempty" doc:"What an operator reads for it"`
-	ID    string `json:"component_id,omitempty" doc:"Its uuid. Absent where the caller may not read it (component:read), who sees its name and label alone"`
+	ID    string `json:"id,omitempty" doc:"Its uuid. Absent where the caller may not read it (component:read), who sees its name and label alone"`
 }
 
 type systemConnectionEndBody struct {

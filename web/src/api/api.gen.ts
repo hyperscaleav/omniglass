@@ -3956,7 +3956,7 @@ export type ComponentTypeBody = {
 
 export type ConnectionComponentBody = {
   /** Its uuid. Absent where the caller may not read it (component:read), who sees its name and label alone */
-  component_id?: string;
+  id?: string;
   /** What an operator reads for it */
   label?: string;
   /** The component's name */

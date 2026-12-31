@@ -7,9 +7,9 @@ import "testing"
 func TestPortsFitAndHeld(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		name                                 string
+		name                               string
 		haveFrom, haveTo, wantFrom, wantTo string
-		fit, held                            bool
+		fit, held                          bool
 	}{
 		{"nothing named", "3", "", "", "", true, true},
 		{"the same ports", "3", "psu-a", "3", "psu-a", true, true},
