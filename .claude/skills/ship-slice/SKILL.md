@@ -206,7 +206,7 @@ Say what changed for the person, not how the code changed. Before and after, fro
 
 | Before | After |
 |---|---|
-| feat: a rule is written once in a catalog and bound where it applies | feat: write a rule once, then turn it on for any product, device or system |
+| feat: a rule is written once in a catalog and bound where it applies | feat: write an event rule once, then turn the event rule on for any product, component or system |
 | fix: the NATS callbacks bound their database calls, so a dead database cannot pin a subscription | fix: a lost database no longer freezes outpost check-ins |
 | fix: the settlement sweep's database calls are bounded, so a shutdown cannot hang | fix: the server shuts down cleanly even when the database is gone |
 | test: the calc fold kept-hours proof runs at fixed instants and counts from the right midnight | test: fix a time test that failed near midnight |
