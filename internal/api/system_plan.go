@@ -37,8 +37,12 @@ const slotsCreateIs = "creating a system with components for its slots"
 // planReachRefusal is the 403 for a right the caller holds that does not reach
 // what the create makes (#3306): it names the right and what to do next. It
 // speaks of rows that do not exist yet, so it tells of none that do.
-func planReachRefusal(r storage.PlanRight) error {
-	return huma.Error403Forbidden(fmt.Sprintf("%s also needs %s over each component it creates, and your %s grants do not reach that far. Pick a location those grants cover, or ask for a wider one.", slotsCreateIs, r, r))
+func planReachRefusal(what string, r storage.PlanRight) error {
+	over := "each component"
+	if r.Resource == "system" {
+		over = "the system"
+	}
+	return huma.Error403Forbidden(fmt.Sprintf("%s also needs %s over %s it creates, and your %s grants do not reach that far. Pick a location those grants cover, or ask for a wider one.", what, r, over, r))
 }
 
 // planOwnRowsText is what a create given slots does not need, and when it does
@@ -85,7 +89,7 @@ func mapPlanErr(err error) error {
 	// the 404 the slot assignment answers, through its stage below.
 	var reach *storage.PlanReachError
 	if errors.As(pe.Err, &reach) && reach.Right.Action != "read" {
-		return planReachRefusal(reach.Right)
+		return planReachRefusal(slotsCreateIs, reach.Right)
 	}
 	switch pe.Stage {
 	case "location":

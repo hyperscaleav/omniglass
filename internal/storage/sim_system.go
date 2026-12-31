@@ -1,10 +1,6 @@
 package storage
 
-import (
-	"context"
-
-	"github.com/hyperscaleav/omniglass/internal/scope"
-)
+import "context"
 
 // SimSystemSpec is a simulated system to create: the system (to a standard,
 // typically), the outpost whose simulator serves its components, and one entry
@@ -25,15 +21,6 @@ type SimSystemComponent struct {
 	Endpoints []EndpointSpec
 }
 
-// SimSystemScopes are the caller's scopes for each write a simulated system
-// makes: the system, its components, their endpoints, and the slot
-// assignments (which make each component a member, and so need both ends in
-// scope, #510: ComponentRead and ComponentUpdate are the component end).
-type SimSystemScopes struct {
-	SystemCreate, LocationRead, ComponentCreate, SystemRead, SystemUpdate, EndpointCreate, SecretRead, SecretBind scope.Set
-	ComponentRead, ComponentUpdate, SimulationUpdate, OutpostRead, SecretAdmin                                    scope.Set
-}
-
 // SimSystem is what CreateSimSystem made.
 type SimSystem struct {
 	System     *System
@@ -45,30 +32,32 @@ type SimSystem struct {
 // planned create's own error (Stage system, component, endpoint or slot).
 type SimSystemError = PlanError
 
-// CreateSimSystem creates a simulated system whole, in one transaction: the
-// system, then for each planned component the component, its endpoints on
-// the outpost, and its slot assignment. It is a consumer of the planned create
-// (CreatePlan): every piece is the ordinary create with the caller's own
-// scope and its own audit row, landing together or not at all.
-func (p *PG) CreateSimSystem(ctx context.Context, actorID string, spec SimSystemSpec, sc SimSystemScopes) (*SimSystem, error) {
-	outpost := spec.Outpost
-	ps := PlannedSystem{System: spec.System}
-	for _, slot := range spec.Components {
+// Planned is the simulated system as a planned create takes it, with every
+// endpoint on the outpost: what CheckPlanReach judges and CreateSimSystem
+// writes.
+func (s SimSystemSpec) Planned() PlannedSystem {
+	ps := PlannedSystem{System: s.System}
+	for _, slot := range s.Components {
 		product := slot.Product
 		pc := PlannedComponent{Slot: slot.Slot, Component: ComponentSpec{ProductName: &product}}
 		for _, e := range slot.Endpoints {
-			n := outpost
+			n := s.Outpost
 			e.Outpost = &n
 			pc.Endpoints = append(pc.Endpoints, e)
 		}
 		ps.Components = append(ps.Components, pc)
 	}
-	made, err := p.CreatePlan(ctx, actorID, Plan{Systems: []PlannedSystem{ps}}, PlanScopes{
-		LocationRead: sc.LocationRead, SystemCreate: sc.SystemCreate, SystemRead: sc.SystemRead, SystemUpdate: sc.SystemUpdate,
-		ComponentCreate: sc.ComponentCreate, ComponentRead: sc.ComponentRead, ComponentUpdate: sc.ComponentUpdate,
-		EndpointCreate: sc.EndpointCreate, SecretRead: sc.SecretRead, SecretBind: sc.SecretBind, SecretAdmin: sc.SecretAdmin,
-		SimulationUpdate: sc.SimulationUpdate, OutpostRead: sc.OutpostRead,
-	})
+	return ps
+}
+
+// CreateSimSystem creates a simulated system whole, in one transaction: the
+// system, then for each planned component the component, its endpoints on
+// the outpost, and its slot assignment. It is a consumer of the planned create
+// (CreatePlan): every piece is the ordinary create with the caller's own
+// scope and its own audit row, landing together or not at all. sc is the
+// caller's scopes from NewSimPlanScopes.
+func (p *PG) CreateSimSystem(ctx context.Context, actorID string, spec SimSystemSpec, sc PlanScopes) (*SimSystem, error) {
+	made, err := p.CreatePlan(ctx, actorID, Plan{Systems: []PlannedSystem{spec.Planned()}}, sc)
 	if err != nil {
 		return nil, err
 	}

@@ -1,18 +1,27 @@
 <!--
 TITLE: "<type>: <what someone can now do, or what is fixed>", in plain words.
 type = feat | fix | docs | ci | chore | refactor | test | perf (CI enforces it).
-No code names in the title (no table, package or protocol names). Examples:
-  feat: write a rule once, then turn it on for any product, device or system
-  fix: a lost database no longer freezes outpost check-ins
+Name the part of the product (component, system, outpost, event rule, alarm),
+say what it does, and say the result. Few pronouns, no code names. The check
+refuses "thing", "things", "something" and "stuff".
+
+| Vague | Clear |
+| --- | --- |
+| a role on a location or a system now reaches everything in it | a role on a location covers every system and component in that location |
+| editing a rule no longer rewrites or refuses the parts you left alone | the event rule form keeps the fire and clear criteria you didn't edit |
+
+The rules are in .claude/skills/contribute/references/titles-and-flows.md.
 
 BODY: a reviewer should get the point in under a minute. Write the top for a
 newcomer at a 6th-grade reading level. The pr-body check enforces this shape
 (web/e2e/storylib.mjs): 2 to 4 sentences and at most 80 words above the video,
 no backticked names in them, a story or "story: none (<reason>)", a Needs you
-line and a Risk line, and at most 16 lines before the fold.
+line and a Risk line, and at most 16 lines before the fold. The first two
+sentences say exactly what the PR changes and for whom. A PR that builds a
+feature with a user flow links it under Closes: **User flow:** in #123
 -->
 
-Say what changed, for whom, and why it matters, in two to four plain sentences.
+Say what changed and for whom in the first two sentences, then why it matters. Two to four plain sentences in all.
 
 <!-- omniglass-demo-clip -->
 <!-- /omniglass-demo-clip -->

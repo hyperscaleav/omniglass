@@ -3,8 +3,9 @@
 //   node web/e2e/story.mjs lint [body-file]
 //       the PR-body lint: the body (the file, else env PR_BODY) opens with a plain summary,
 //       carries a story clip or story: none (<reason>), a Needs you and a Risk
-//       line, and folds the rest; with env PR_TITLE, a body that tells a BREAKING
-//       CHANGE needs a ! in the title; prints each problem and exits 1 on any
+//       line, and folds the rest; with env PR_TITLE, the title has no vague word
+//       (such as "things") and has a ! when the body tells a BREAKING CHANGE;
+//       prints each problem and exits 1 on any
 //   node web/e2e/story.mjs clip <walkthrough.json>
 //       the clip a story writes into the PR body, from its manifest and env
 //       REPO, SHA (the evidence commit), HEAD_SHA (the commit recorded) and,
@@ -12,16 +13,17 @@
 //   node web/e2e/story.mjs splice <body-file> <clip-file>
 //       the body with the clip between its markers, on stdout
 import { readFileSync } from 'node:fs';
-import { breakingProblem, checkBody, spliceClip, storyClip } from './storylib.mjs';
+import { breakingProblem, checkBody, spliceClip, storyClip, vagueTitleProblem } from './storylib.mjs';
 
 const [mode, ...args] = process.argv.slice(2);
 try {
   if (mode === 'lint' && args.length <= 1) {
     const body = args.length ? readFileSync(args[0], 'utf8') : (process.env.PR_BODY ?? '');
-    const breaking = breakingProblem(process.env.PR_TITLE ?? '', body);
-    const problems = [...checkBody(body), ...(breaking ? [breaking] : [])];
+    const title = process.env.PR_TITLE ?? '';
+    const titleProblems = [breakingProblem(title, body), vagueTitleProblem(title)].filter((p) => p !== null);
+    const problems = [...checkBody(body), ...titleProblems];
     if (problems.length) {
-      console.error('The PR body needs work (see .github/pull_request_template.md and the /ship-slice skill):');
+      console.error('The PR title or body needs work (see .github/pull_request_template.md and the /ship-slice skill):');
       for (const p of problems) console.error(`- ${p}`);
       process.exit(1);
     }

@@ -114,6 +114,7 @@ export default defineConfig({
     '/contributing/synthetic-user/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/explore/references/synthetic-user.md',
     '/contributing/demos/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/ship-slice/references/demos.md',
     '/contributing/labels/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/labels.md',
+    '/contributing/titles-and-flows/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/titles-and-flows.md',
     '/contributing/docs-with-everything/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/docs-with-everything.md',
     '/contributing/agents-in-ci/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/agents-in-ci.md',
     '/contributing/test-driven/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/test-driven.md',

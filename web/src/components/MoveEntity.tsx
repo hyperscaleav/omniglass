@@ -12,6 +12,7 @@ import { applyMembershipSteps, componentSystems, planSystemMove, type Member } f
 import { componentSlots } from "../lib/child_slots";
 import { systemSlots, systemSlotsQuery, staffingLabel } from "../lib/system_slots";
 import { useRead } from "../lib/read";
+import { awaiting, unconfirmed } from "../lib/unconfirmed";
 import { entityLabel } from "../lib/entities";
 
 // MoveEntity (#1804): "Move to...", the explicit relocation of a component or a
@@ -53,6 +54,11 @@ export default function MoveEntity(props: {
   // A component only: the systems it may be moved into, and what it is in now.
   systems?: PickerOption[];
   members?: Member[];
+  // The system it is in that the person may not change, by name: a move to
+  // another system would take it out, so it is off (#4485).
+  kept?: string;
+  // Whether a move sent from here is still unanswered.
+  onWaiting?: (waiting: boolean) => void;
   // Called after a move landed, to refresh what the page draws from. A move to
   // another system says what it did to the memberships.
   onMoved: (systems?: { to: string; from: string; left: string[] }) => void | Promise<void>;
@@ -78,11 +84,11 @@ export default function MoveEntity(props: {
 
   // What a half-done move still has to do (#4184): the systems to leave, and
   // what the component served before the first try, which stays. While it is
-  // held, or after a move of any kind that got no answer, the page may be out of
-  // date, so no choice reads as current.
+  // held, or a write has no answer the page has read past (#4439), the page may
+  // be out of date, so no choice reads as current.
   const [owed, setOwed] = createSignal<{ leave: string[]; had: string[] } | undefined>(undefined);
-  const [unread, setUnread] = createSignal(false);
-  const stale = () => unread() || !!owed();
+  const stale = () => unconfirmed(props.id) || !!owed();
+  const kept = () => (mode() === "system" ? props.kept : undefined);
   const fromSystem = () => props.members?.find((m) => m.primary)?.system_id ?? "";
   const options = createMemo<PickerOption[]>(() => {
     const m = mode();
@@ -123,20 +129,25 @@ export default function MoveEntity(props: {
   const save = createFormSave();
   // A step with no answer leaves the memberships unknown until read again.
   const unsure = createUnsure();
-  onCleanup(() => void save.tell());
+  onCleanup(() => {
+    void save.tell();
+    // Nobody is left to see its own button spin.
+    props.onWaiting?.(false);
+  });
   const cancel = () => {
     save.tell();
     tries++;
     setOwed(undefined);
-    setUnread(false);
+    props.onWaiting?.(false);
     setOpen(false);
     reset();
   };
 
   async function run() {
     const to = dest();
-    if (to === null || busy()) return;
+    if (to === null || busy() || kept()) return;
     setBusy(true);
+    props.onWaiting?.(true);
     setErr(null);
     const mine = ++tries;
     const system = mode() === "system";
@@ -152,7 +163,7 @@ export default function MoveEntity(props: {
       await save.run(async (step) => {
         const counted = async <T,>(write: Promise<T>) => {
           wrote = true;
-          const done = await step(unsure.sent("move", write), "the move");
+          const done = await step(unsure.sent("move", awaiting(props.id, write)), "the move");
           landed++;
           return done;
         };
@@ -175,7 +186,13 @@ export default function MoveEntity(props: {
           }
           const [first, ...also] = left;
           const steps = planSystemMove({ members, to, from: first?.system ?? "", toSlot: slot() ?? undefined, fromSlots: first?.slots ?? [], also });
-          await applyMembershipSteps(props.id, steps, counted);
+          const nameOf = (id: string) => {
+            const option = props.systems?.find((o) => o.value === id);
+            if (option) return option.label;
+            const held = members.find((x) => x.system_id === id);
+            return held ? entityLabel({ name: held.system, label: held.system_label }) : id;
+          };
+          await applyMembershipSteps(props.id, steps, counted, nameOf);
         } else {
           const body = mode() === "place" ? { location: to === ROOT ? "" : to } : { parent: to === ROOT ? "" : to };
           if (props.kind === "component") await counted(moveComponent(props.id, body));
@@ -186,7 +203,6 @@ export default function MoveEntity(props: {
       // box opened since as it is.
       if (mine === tries) {
         setOwed(undefined);
-        setUnread(false);
         setDone(`Moved to ${where}.`);
         setOpen(false);
         reset();
@@ -198,7 +214,6 @@ export default function MoveEntity(props: {
       if (mine === tries) setErr(why);
       // Part of it is stored, or may be: show what is.
       if (wrote && (landed || e instanceof NoAnswerError)) {
-        if (mine === tries && !system) setUnread(true);
         if (mine === tries && system) {
           const left = before?.leave ?? [primary];
           setOwed({ leave: [...new Set([...left, ...(had.includes(to) ? [] : [to])])].filter(Boolean), had });
@@ -207,6 +222,7 @@ export default function MoveEntity(props: {
       }
     } finally {
       setBusy(false);
+      props.onWaiting?.(false);
     }
   }
 
@@ -239,9 +255,12 @@ export default function MoveEntity(props: {
               Joins the system, makes it this component's primary, and leaves the one it is in now. To keep both, use Also serves below.
             </p>
           </Show>
+          <Show when={unconfirmed(props.id) && !busy()}>
+            <p role="status" class="text-xs text-warning">Not yet checked what was saved.</p>
+          </Show>
           <Show when={err()}>{(m) => <p role="alert" class="text-sm text-error">{m()}</p>}</Show>
           <span class="flex gap-2">
-            <Button intent="action" size="sm" loading={busy()} disabled={dest() === null} onClick={() => void run()}>Move</Button>
+            <Button intent="action" size="sm" loading={busy()} disabled={dest() === null || !!kept()} title={kept() ? `Moving takes it out of ${kept()}, which needs system:update there.` : undefined} onClick={() => void run()}>Move</Button>
             <Button reads size="sm" onClick={cancel}>Cancel</Button>
           </span>
         </div>

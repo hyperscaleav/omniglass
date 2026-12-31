@@ -12,7 +12,7 @@ definition, not per slice) and who drives the lifecycle between the two human to
 
 **Define.** Work is defined in prose on an `Epic` (multi-slice) or `Feature`
 (single-slice) issue, in the standard approvable shape the `/define-work` skill drafts:
-outcome, scope, thin cuts, out of scope, surfaces touched, acceptance behaviors, proposed
+outcome, user flow, scope, thin cuts, out of scope, surfaces touched, acceptance behaviors, proposed
 sub-issues, planned PR count (default one), and the decisions the definition leaves open.
 No sub-issues exist yet and no branch exists yet.
 
