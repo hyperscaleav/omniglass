@@ -227,7 +227,7 @@ export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; 
       </Show>
       <Show when={q.isSuccess && rows().length === 0}>
         <div class="flex flex-col items-start gap-1.5 rounded-box border border-dashed border-base-300 p-3 text-[12px]" data-testid="bindings-empty">
-          <span class="text-muted">{boundNowhereWords(p.kind)}</span>
+          <span class="text-muted">{boundNowhereWords(p.kind, counted(), allowed().length > 0)}</span>
           <Show when={allowed().length > 0 && !open()}>
             <Button size="xs" intent="quiet" icon={Plus} onClick={begin}>Bind</Button>
           </Show>
