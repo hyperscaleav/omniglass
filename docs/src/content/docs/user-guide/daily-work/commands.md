@@ -32,7 +32,9 @@ where another command's reads **Answered**). A command in flight refreshes every
 
 A command that sets a value reads **settled** only when its outpost says it ran the command and a
 reading taken after that shows the value. If the value was already what you asked for, that alone does
-not settle it.
+not settle it. There is one exception: a value that changes to what you asked for after the command
+went out, and reaches the server before the outpost's report, can
+[count too](/concepts/telemetry/commands/#settlement-the-settlement-is-computed-the-outcome-is-recorded).
 
 A command that could not be run, such as one the component refused, reads **failed** with the error,
 even if the value is already what you asked for. If the command went out and no answer came back,

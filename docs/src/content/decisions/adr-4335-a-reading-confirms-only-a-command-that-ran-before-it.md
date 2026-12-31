@@ -37,17 +37,19 @@ refs: [4335, 4348, 4249, 4253, 4475, 141, 2891]
   which no outpost read, counts when it arrives after the run report, or before it under the ruling.
   A value a component pushes to its outpost carries that outpost's list of runs. For a pushed value
   the list takes in a command from the moment the outpost starts to send it, because the change can
-  arrive before the component's answer does.
+  arrive before the component's answer does. A command with a settle delay, even of 0 s, still needs a complete
+  table read, so a value pushed to the server never settles it.
 - **A restarted outpost gets its open commands back.** An outpost keeps its list of runs in memory.
   Its first pull after a start asks the server for the commands it reported running whose settle
   window is still open, and it pulls before it connects to a component or polls one. When the server
   cannot read them it says so, and the outpost asks again on its next pull. A command it never
   reported can still be delivered again, as before.
-- **Tests changed** to fit the new rule. By reason:
+- **Tests changed.** By reason:
   - A settle window of 0 leaves no time for a report, so a match now times out:
-    `TestCommandStatusRecording` (also a match with no report swept after its window, for a property
-    and a metric) and `TestCommandIssueAPI`. `TestACommandOnAMissingInstanceDoesNotSettleOnItsStaleReading`
+    `TestCommandStatusRecording` (a property and a metric) and `TestCommandIssueAPI`. `TestACommandOnAMissingInstanceDoesNotSettleOnItsStaleReading`
     and `TestDuplicateNamesDoNotBreakIngestPath` now use a 60 s window, a report and then a reading.
+  - Nothing settles with no report: `TestCommandStatusRecording` now times out a match with no report
+    when its window has passed.
   - Nothing settles before the report: `TestAQueuedCommandIsJudgedOnTheEndpointQueuedToCarryIt` now
     waits for the report while the command is queued, `TestARefusedUngatedCommand` now fails on a
     refusal that lands after a matching reading, and `TestCommandStatusReads` reports the run and

@@ -302,6 +302,10 @@ keeps that change, and the report settles the command on it, when all of these a
 
 A value that matched already is no proof, however often it is sent again.
 
+A command with a settle delay (below), even one of 0 seconds as the shipped `set-outlet` has, is
+confirmed only by a complete table read, so a value pushed
+to the server never settles it.
+
 An outpost from an older patch release sends no ids. For a command it ran, the report also settles on
 a matching value the server already has, if the value changed to it after the command was issued. So
 a change that lands between the two can settle it, whichever outpost read it. A metric does not have
