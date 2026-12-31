@@ -178,11 +178,13 @@ describe("SlotsPanel", () => {
     expect(slotRow(getByText("Table microphone")).querySelectorAll(".badge-warning, .badge-error")).toHaveLength(1);
   });
 
-  it("counts an occupant the reader may not open instead of calling the slot empty", async () => {
+  it("names an occupant the reader may not open instead of calling the slot empty", async () => {
     const hiddenOne: FleetHealth = { ...health, slots: health.slots!.map((r) => (r.name === "spare-panel" ? { ...r, hidden: 1, satisfying: 1, healthy: 1, short: 0 } : r)) };
-    const { getByText } = await mount({ health: hiddenOne });
+    const rows = slots.map((r) => (r.name === "spare-panel" ? { ...r, assigned_to: [], unopened_occupants: [{ name: "disp-9", label: "Lobby Display" }] } : r));
+    const { getByText } = await mount({ health: hiddenOne, rows });
     const row = slotRow(getByText("Spare panel"));
-    expect(within(row).getByText("1 not visible to you")).toBeTruthy();
+    const named = within(row).getByText("Lobby Display");
+    expect(named.closest("a")).toBeNull();
     expect(within(row).queryByText("none yet")).toBeNull();
   });
 

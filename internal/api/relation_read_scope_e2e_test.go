@@ -65,11 +65,15 @@ func TestRelationReadsNameOnlyWhatTheirReaderCanOpen(t *testing.T) {
 		Positions    []int    `json:"positions"`
 		Assigned     int      `json:"assigned"`
 		Understaffed int      `json:"understaffed"`
+		Unopened     []struct {
+			Name string `json:"name"`
+		} `json:"unopened_occupants"`
 	}
 	type memberWire struct {
 		System      string `json:"system"`
 		SystemID    string `json:"system_id"`
 		Component   string `json:"component"`
+		ComponentID string `json:"component_id"`
 		SystemCount int    `json:"system_count"`
 	}
 	slots := func(tok string) (slotWire, string) {
@@ -83,7 +87,7 @@ func TestRelationReadsNameOnlyWhatTheirReaderCanOpen(t *testing.T) {
 		}
 		return w.Slots[0], string(raw)
 	}
-	members := func(tok string) ([]string, string) {
+	members := func(tok string) (listed, open []string, body string) {
 		t.Helper()
 		raw := c.do(tok, http.MethodGet, "/systems/room-av/members", nil, http.StatusOK)
 		var w struct {
@@ -92,11 +96,14 @@ func TestRelationReadsNameOnlyWhatTheirReaderCanOpen(t *testing.T) {
 		if err := json.Unmarshal(raw, &w); err != nil {
 			t.Fatalf("decode room-av members %s: %v", raw, err)
 		}
-		out := []string{}
+		listed, open = []string{}, []string{}
 		for _, m := range w.Members {
-			out = append(out, m.Component)
+			listed = append(listed, m.Component)
+			if m.ComponentID != "" {
+				open = append(open, m.Component)
+			}
 		}
-		return out, string(raw)
+		return listed, open, string(raw)
 	}
 	memberships := func(tok string) ([]memberWire, string) {
 		t.Helper()
@@ -152,18 +159,24 @@ func TestRelationReadsNameOnlyWhatTheirReaderCanOpen(t *testing.T) {
 			}
 			c.do(tok, http.MethodGet, "/components/"+n, nil, want)
 		}
-		hidden := func(raw, read string) {
+		// noID is the rule these reads hold to: a row the reader cannot open may
+		// be named, and its id is never said.
+		noID := func(raw, read string) {
 			t.Helper()
 			for _, n := range []string{"room-av", "room-b", "disp-1", "disp-2"} {
-				if slices.Contains(r.opens, n) {
-					continue
-				}
-				for _, leak := range []string{n, ids[n]} {
-					if strings.Contains(raw, leak) {
-						t.Errorf("%s: %s carries %q of %s, which the reader cannot open", r.name, read, leak, n)
-					}
+				if !slices.Contains(r.opens, n) && strings.Contains(raw, ids[n]) {
+					t.Errorf("%s: %s carries the id of %s, which the reader cannot open", r.name, read, n)
 				}
 			}
+		}
+		closed := func(names ...string) []string {
+			out := []string{}
+			for _, n := range names {
+				if !slices.Contains(r.opens, n) {
+					out = append(out, n)
+				}
+			}
+			return out
 		}
 		opened := func(names ...string) []string {
 			out := []string{}
@@ -191,13 +204,20 @@ func TestRelationReadsNameOnlyWhatTheirReaderCanOpen(t *testing.T) {
 			if s.Assigned != full.Assigned || s.Understaffed != full.Understaffed {
 				t.Errorf("%s: slot assigned %d understaffed %d, want the owner's %d and %d: the counts are the slot's own", r.name, s.Assigned, s.Understaffed, full.Assigned, full.Understaffed)
 			}
-			hidden(raw, "the slots read")
-
-			m, raw := members(tok)
-			if !slices.Equal(m, want) {
-				t.Errorf("%s: members %v, want %v", r.name, m, want)
+			unopened := []string{}
+			for _, u := range s.Unopened {
+				unopened = append(unopened, u.Name)
 			}
-			hidden(raw, "the members read")
+			if rest := closed("disp-1", "disp-2"); !slices.Equal(unopened, rest) {
+				t.Errorf("%s: slot unopened_occupants %v, want %v", r.name, unopened, rest)
+			}
+			noID(raw, "the slots read")
+
+			all, open, raw := members(tok)
+			if !slices.Equal(all, []string{"disp-1", "disp-2"}) || !slices.Equal(open, want) {
+				t.Errorf("%s: members %v, opening %v, want both, opening %v", r.name, all, open, want)
+			}
+			noID(raw, "the members read")
 		}
 		if r.readsComponent {
 			ms, raw := memberships(tok)

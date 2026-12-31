@@ -63,9 +63,9 @@ export type MemberGroup = {
   members: MemberRow[];
   // The seats nobody staffs.
   empty: number;
-  // The occupants this reader may not open (#3033): held seats, counted and
-  // never named, so neither an empty slot nor a member row.
-  hidden: number;
+  // What the occupants this reader may not open are called (ADR-4472): held
+  // seats, so neither an empty slot nor a member row.
+  unopened: string[];
 };
 export type MemberContext = {
   health: (id: string) => HealthState | null;
@@ -122,10 +122,12 @@ export function memberModel(body: SystemBody, ctx: MemberContext): { rows: Membe
       // Seats nobody staffs: a down occupant still holds its seat, and its
       // failure is the alarms' to explain, not a gap.
       empty: g.empty,
-      hidden: g.hidden,
+      unopened: g.unopened,
     };
   });
-  return { rows, groups };
+  // A loose member the reader may not open: its name, and nothing to press.
+  const closed = body.unopened.map((label): MemberRow => ({ kind: "component", id: "", name: label, label, slot: "", product: "", icon: "", health: null, alarm: undefined, also: [], noSlot: true }));
+  return { rows: [...rows, ...closed], groups };
 }
 
 // glanceMembers is the members a system's At a glance lists (#3163): every

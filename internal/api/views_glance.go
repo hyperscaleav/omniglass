@@ -179,6 +179,9 @@ func registerGlanceViewRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		out.Body.GlanceFields = own
 		out.Body.Members = []glanceMemberBody{}
 		for _, m := range ms {
+			if m.ComponentUUID == "" {
+				continue // a member the caller cannot open shows none of its values
+			}
 			b, _, err := a.glanceOf(ctx, gw, "component", m.ComponentUUID, "component")
 			if errors.Is(err, storage.ErrComponentNotFound) {
 				continue // left the system, or the caller's scope, since the list

@@ -107,7 +107,9 @@ refs: [3624, 3756, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875,
      [ADR-4165](/developer/architecture/decisions/adr-4165/).) Access to a system is access to all its data, including
      values that arrive through manages and schedules rows. Every relationship list (a system's, a
      component's, the fleet's, and a managing component's own page) holds only what the viewer can
-     read and says nothing of what it leaves out: no name and no count. A service's unmatched records
+     read and says nothing of what it leaves out: no name and no count. **Amended (#4472):** every relationship is listed,
+     and an end the viewer cannot read is its name and label alone
+     ([ADR-4472](/developer/architecture/decisions/adr-4472/)). A service's unmatched records
      show only to someone who may update the service (`component:update`) (a service outside read is a 404, one readable but not updatable a
      403). Each unmatched record carries the `relationship_type` that would match it, the type its
      service's driver provides for that key: manages, or schedules for a booking service's room.
