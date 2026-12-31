@@ -14,8 +14,8 @@ import type { ShownRow } from "../lib/relationship_tree";
 // The side panel of a connection or a host link (#2428, #4036, #4165): how the two are
 // joined, what the connection is and carries, what the switch says of the port, how the
 // other one is, and the way to end it for someone who may. What each of those means is on
-// its (i). What feeds this component and the reader may not open has a name and a port
-// here, and no page to open.
+// its (i). An end the reader may not open has its name here, with no
+// port on it and no page to open.
 export default function ConnectionPanel(props: { row: ShownRow; icon: JSX.Element; holding: boolean; endWord: string; onEnd?: () => void; refusal?: string | null; busy: boolean; now: number; closing: boolean; onClose: () => void }): JSX.Element {
   const r = () => props.row;
   const conn = () => r().conn;
