@@ -118,9 +118,12 @@ export function endingWords(kind: string | undefined, port: string | undefined, 
   return `${gone} If ${feed} goes down, it will no longer be given as the cause when ${need} ${OUTAGES[kind!] === NO_SIGNAL ? "has no signal" : "does too"}.`;
 }
 
-const hostRow = (d: Dependency, side: Side): Joined => ({
-  key: `${side}:host:${side === "up" ? d.upstream_id : d.component_id}`,
-  other: side === "up" ? { kind: "component", id: d.upstream_id, name: d.upstream } : { kind: "component", id: d.component_id, name: d.component },
+// at keys a closed end, which has no id and whose name another may share.
+const hostRow = (d: Dependency, side: Side, at: number): Joined => ({
+  key: `${side}:host:${(side === "up" ? d.upstream_id : d.component_id) || `closed-${at}`}`,
+  other: side === "up"
+    ? { kind: "component", id: d.upstream_id ?? "", name: d.upstream, label: d.upstream_label }
+    : { kind: "component", id: d.component_id ?? "", name: d.component, label: d.component_label },
   ...joinedBy(d.kind, side),
   relies: side === "up",
   record: "",
@@ -169,7 +172,7 @@ export function joinRows(kind: SubjectKind, subjectId: string, relationships: Re
   return [
     ...managed,
     ...all.filter((r) => r.type === "connection").map((r) => connectionRow(r, kind, subjectId)),
-    ...(dependencies?.upstreams ?? []).map((d) => hostRow(d, "up")),
-    ...(dependencies?.dependents ?? []).map((d) => hostRow(d, "down")),
+    ...(dependencies?.upstreams ?? []).map((d, i) => hostRow(d, "up", i)),
+    ...(dependencies?.dependents ?? []).map((d, i) => hostRow(d, "down", i)),
   ];
 }

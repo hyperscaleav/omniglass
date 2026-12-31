@@ -1,6 +1,8 @@
 import { bindingsQuery } from "../lib/rule_bindings";
 import { For, Show, createContext, createMemo, createSignal, createUniqueId, useContext } from "solid-js";
-import { hasChanges } from "../lib/changes";
+import { createUnsure, fieldMarks, hasChanges, rebase, type FieldMark } from "../lib/changes";
+import { SAVED_REST, tellCreatedBeforeTyping } from "../lib/late_typing";
+import { useDrawerDraft } from "../lib/drawerdraft";
 import type { JSX } from "@solidjs/web";
 import { createStore } from "solid-js";
 
@@ -42,6 +44,7 @@ import {
   createCalcRule,
   deleteCalcRule,
   draftFromCalcRule,
+  draftFields,
   emptyCalcDraft,
   hasErrors,
   hiddenWords,
@@ -49,7 +52,9 @@ import {
   liveWords,
   previewCalcBody,
   previewCalcRule,
+  listCalcRules,
   renameCalcRule,
+  ruleFields,
   updateCalcBody,
   updateCalcRule,
   validateCalcDraft,
@@ -197,7 +202,7 @@ function CalcLive(p: { rule: CalcRule }): JSX.Element {
   );
 }
 
-type CalcUi = { openEdit: (name: string) => void };
+type CalcUi = { openEdit: (id: string) => void };
 const CalcUiContext = createContext<CalcUi | null>(null);
 
 export default function CalcRules(): JSX.Element {
@@ -209,9 +214,10 @@ export default function CalcRules(): JSX.Element {
   const [editing, setEditing] = createSignal<string | null>(null);
   // The filter's chips, which the tier control reads and sets too.
   const [chips, setChips] = createSignal<Chip[]>([]);
-  // Every address here is a row address (calcRowId): a component rule and a
-  // system rule may share a name, and each opens and edits its own tier.
-  const editRow = () => findCalcRow(rules.data, editing() ?? "");
+  // The edit drawer holds its rule by uuid, so a rename leaves it open. Every
+  // other address here is a row address (calcRowId): a component rule and a
+  // system rule may share a name, and each opens its own tier.
+  const editRow = () => rules.data?.find((r) => r.id === editing());
   const backToBlade = (id: string) => {
     setEditing(null);
     blades.push({ kind: "calc-rule", id });
@@ -456,7 +462,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
   edit.bind({
     primary: () => {
       const r = row();
-      return r && !r.official && canUpdate() && ui ? { label: "Edit", icon: <Pencil size={15} />, onClick: () => ui.openEdit(calcRowId(r)) } : undefined;
+      return r && !r.official && canUpdate() && ui ? { label: "Edit", icon: <Pencil size={15} />, onClick: () => ui.openEdit(r.id) } : undefined;
     },
     destructive: () => {
       const r = row();
@@ -583,7 +589,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
             resetOn={() => [calcRowId(r()), r().version, bound.data?.bindings]}
             stands={() => [calcRowId(r()), [r().version, bound.data?.bindings]]}
             placeholder={`Where it is bound, or pick ${r().owner_kind === "system" ? "a standard or system" : "a product or component"}…`}
-            run={async (at) => fromCalcPreview(await previewCalcRule({ name: r().name, ...pointBody(at) }, r().owner_kind), r().owner_kind, !at)}
+            run={async (at) => fromCalcPreview(await previewCalcRule({ name: r().name, ...pointBody(at) }, r().owner_kind), r().owner_kind, counted(), !at)}
           />
         </div>
       )}
@@ -767,8 +773,16 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
   // The properties a calc rule may name: `health` is never a plain key.
   const plainProperties = createMemo(() => (properties.data ?? []).filter((x) => x.name !== "health"));
   const saves = createFormSave();
+  const gone = whenGone();
+  // Writes that got no answer (lib/changes).
+  const unsure = createUnsure<FieldMark>();
+  // The last save went through, but more was typed while it ran (#4483).
+  const [late, setLate] = createSignal(false);
+  const notStored = () => !!opened && (hasChanges(updateCalcBody(d, opened)) || d.name.trim() !== opened.name);
+  useDrawerDraft().holds(notStored);
   useFormActions().bind({
     tell: saves.tell,
+    note: () => (late() && notStored() ? SAVED_REST : undefined),
     submitLabel: p.mode === "create" ? "Create rule" : "Save rule",
     submitIcon: p.mode === "create" ? Plus : Save,
     submit: () => void submit(),
@@ -781,25 +795,49 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
     if (!valid()) return;
     setBusy(true);
     setFormErr(null);
+    setLate(false);
+    // The fields as this save took them; what is typed from here on is not in it.
+    const sent = JSON.parse(JSON.stringify(d)) as CalcDraft;
+    const typedSince = () => JSON.stringify([d.ownerKind, createCalcBody(d)]) !== JSON.stringify([sent.ownerKind, createCalcBody(sent)]);
     try {
       if (p.mode === "create") {
-        const saved = await createCalcRule(createCalcBody(d), d.ownerKind);
+        const saved = await createCalcRule(createCalcBody(sent), sent.ownerKind);
         await revalidated(calcRulesQuery.key);
+        if (typedSince()) tellCreatedBeforeTyping(saved.name);
         p.onSaved(saved);
         return;
       }
-      const was = opened!;
-      const to = d.name.trim();
-      const body = updateCalcBody(d, was);
-      let saved = was;
-      // A rename alone, or nothing at all, sends no PATCH.
+      const to = sent.name.trim();
+      // The rule as the server last named it, which the writes go to.
+      let saved = opened!;
       await saves.run(async (step) => {
-        if (hasChanges(body)) saved = await step(updateCalcRule(was, body), "the rule");
-        // What landed is what a retry compares with, should the rename fail.
-        opened = saved;
-        if (to !== was.name) saved = await step(renameCalcRule(was, to), "the new name");
+        // A save with no answer is read again before anything is compared with
+        // it (lib/changes); a read that fails stops the Save.
+        const got = await unsure.settle(async () => (await listCalcRules()).find((r) => r.id === saved.id));
+        if (got) {
+          if (!got.now) throw { detail: "This rule was deleted." };
+          const fields = ruleFields(opened!);
+          rebase(fields, draftFields(sent), got.marks, ruleFields(got.now));
+          opened = { ...got.now, ...fields } as CalcRule;
+          saved = got.now;
+        }
+        const was = opened!;
+        const body = updateCalcBody(sent, was);
+        // A rename alone, or nothing at all, sends no PATCH.
+        if (hasChanges(body)) {
+          saved = await step(unsure.sent(fieldMarks(ruleFields(was), body), updateCalcRule(saved, body)), "the rule");
+          // Only what was sent moves what the next save compares with.
+          const landed = Object.fromEntries(Object.entries(draftFields(sent)).filter(([k]) => k in body));
+          opened = { ...was, ...landed } as CalcRule;
+        }
+        if (to !== was.name) {
+          saved = await step(unsure.sent({ field: "name", sent: to, was: was.name }, renameCalcRule(saved, to)), "the new name");
+          opened = { ...opened!, name: to };
+        }
       });
       await revalidated(calcRulesQuery.key);
+      // More was typed: the drawer stays, with it unsaved (#4483).
+      if (!gone() && typedSince() && notStored()) return setLate(true);
       p.onSaved(saved);
     } catch (e) {
       setFormErr(saves.why(e));
@@ -865,6 +903,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
                     aria-label={`Input ${i + 1} key`}
                     metrics={metrics.data ?? []}
                     properties={plainProperties()}
+                    read={[["metrics", metrics], ["properties", properties]]}
                     sampleKey={x().key}
                     onChange={(v) => setD((s) => { s.inputs = withInputKey(d.inputs, i, v); })}
                     invalid={!!inputErr(i) && !x().key}
@@ -933,6 +972,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
           aria-label="Writes"
           metrics={metrics.data ?? []}
           properties={plainProperties()}
+          read={[["metrics", metrics], ["properties", properties]]}
           sampleKey={d.outputKey}
           onChange={(v) => setD((s) => { s.outputKey = v; })}
           invalid={!!shown(errors().outputKey)}
@@ -978,7 +1018,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
         resetOn={() => [p.rule?.version, previewCalcBody(d, p.rule)]}
         stands={() => (p.rule ? [calcRowId(p.rule), p.rule.version] : undefined)}
         placeholder={p.rule ? `Where it is bound, or pick ${d.ownerKind === "system" ? "a standard or system" : "a product or component"}…` : `Every ${d.ownerKind} you can read, or pick one…`}
-        run={async (at) => fromCalcPreview(await previewCalcRule({ ...previewCalcBody(d, p.rule), ...pointBody(at) }, d.ownerKind), d.ownerKind)}
+        run={async (at) => fromCalcPreview(await previewCalcRule({ ...previewCalcBody(d, p.rule), ...pointBody(at) }, d.ownerKind), d.ownerKind, canFleet(me.data, "component", "read") && canFleet(me.data, "system", "read"))}
       />
     </form>
   );

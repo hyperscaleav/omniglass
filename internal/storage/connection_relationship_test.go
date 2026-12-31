@@ -177,28 +177,28 @@ func TestWhatFeedsAComponentIsNamedToAReaderWhoCannotOpenIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	same(t, "the tv, to a reader of the tv alone", say(list), "pdu(Rack PDU) power-cord 3 id=false hidden=true > tv", "sw(Generic Device) network-link ge2 id=false hidden=true > tv")
+	same(t, "the tv, to a reader of the tv alone", say(list), "pdu(Rack PDU) power-cord  id=false hidden=true > tv", "sw(Generic Device) network-link  id=false hidden=true > tv", "tv(Generic Device) hdmi-cable  id=true hidden=false > lamp")
 	list, err = r.gw.ListRelationships(r.ctx, storage.RelationshipFilter{Type: relationship.TypeConnection, DownstreamKind: "component", Downstream: "tv"}, tvOnly)
 	if err != nil {
 		t.Fatal(err)
 	}
-	same(t, "the same through the fleet's list", say(list), "pdu(Rack PDU) power-cord 3 id=false hidden=true > tv", "sw(Generic Device) network-link ge2 id=false hidden=true > tv")
+	same(t, "the same through the fleet's list", say(list), "pdu(Rack PDU) power-cord  id=false hidden=true > tv", "sw(Generic Device) network-link  id=false hidden=true > tv")
 
 	pduAndTV := storage.RelationshipScopes{ComponentRead: r.only("pdu", "tv")}
 	list, err = r.gw.ListComponentRelationships(r.ctx, "pdu", "", pduAndTV)
 	if err != nil {
 		t.Fatal(err)
 	}
-	same(t, "the pdu, to a reader who cannot open the lamp", say(list), "pdu(Rack PDU) power-cord 3 id=true hidden=false > tv")
+	same(t, "the pdu, to a reader who cannot open the lamp", say(list), "pdu(Rack PDU) power-cord 3 id=true hidden=false > tv", "pdu(Rack PDU) power-cord 4 id=true hidden=false > lamp")
 	// Naming the hidden end does not find it.
 	if _, err := r.gw.ListRelationships(r.ctx, storage.RelationshipFilter{Type: relationship.TypeConnection, UpstreamKind: "component", Upstream: "pdu"}, tvOnly); err == nil {
 		t.Error("a list by an upstream the reader cannot open answered, want it not found")
 	}
 }
 
-// A connection that carries something nobody provides feeds neither end, so its
-// upstream is not named to a reader who cannot open it.
-func TestATrunkDoesNotNameItsHiddenEnd(t *testing.T) {
+// A connection that feeds neither end is a relationship all the same: it is
+// listed, and its hidden end is named with no id and no port (ADR-4472).
+func TestATrunkNamesItsHiddenEndAndNothingElse(t *testing.T) {
 	t.Parallel()
 	r := newConnRig(t, "sw-1", "sw-2")
 	if _, _, err := r.gw.ExportWriteConnection(r.ctx, r.actor, storage.ExportConnection{Kind: connection.KindNetworkLink, From: r.ids["sw-1"], To: r.ids["sw-2"], By: "hand",
@@ -206,8 +206,11 @@ func TestATrunkDoesNotNameItsHiddenEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	l, err := r.gw.ListComponentRelationships(r.ctx, "sw-2", "", storage.RelationshipScopes{ComponentRead: r.only("sw-2")})
-	if err != nil || len(l.Relationships) != 0 {
-		t.Errorf("the far switch's list = %+v, %v; want nothing", l, err)
+	if err != nil || len(l.Relationships) != 1 {
+		t.Fatalf("the far switch's list = %+v, %v; want the link", l, err)
+	}
+	if r := l.Relationships[0]; r.UpstreamName != "sw-1" || r.UpstreamID != "" || r.UpstreamInstance != "" || !r.UpstreamHidden {
+		t.Errorf("the far switch's link = %+v, want sw-1 by name alone", r)
 	}
 }
 

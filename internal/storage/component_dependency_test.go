@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -406,9 +407,9 @@ func TestComponentDependencySchemaRefusesBadEdges(t *testing.T) {
 }
 
 // TestComponentDependencyListSplitsByOtherEndScope pins the list's scope
-// split in both directions at once: an edge whose other end the caller reads
-// is listed on its side, one whose other end it cannot read is left out, and
-// a self root admits its own edges' far end without its subtree.
+// split in both directions at once: every edge is listed on its side, one whose
+// other end the caller cannot read has no id for it (ADR-4472), and a self root
+// admits its own edges' far end without its subtree.
 func TestComponentDependencyListSplitsByOtherEndScope(t *testing.T) {
 	t.Parallel()
 	f := newDepFixture(t)
@@ -433,9 +434,16 @@ func TestComponentDependencyListSplitsByOtherEndScope(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
-	if len(l.Upstreams) != 1 || l.Upstreams[0].UpstreamName != "up-seen-l" ||
-		len(l.Dependents) != 1 || l.Dependents[0].ComponentName != "down-seen-l" {
-		t.Fatalf("scoped list = %+v, want up-seen-l upstream, down-seen-l dependent and nothing of the rest", l)
+	got := map[string]bool{} // the far end's name, and whether it has an id
+	for _, d := range l.Upstreams {
+		got[d.UpstreamName] = d.UpstreamID != ""
+	}
+	for _, d := range l.Dependents {
+		got[d.ComponentName] = d.ComponentID != ""
+	}
+	want := map[string]bool{"up-seen-l": true, "up-hidden-l": false, "down-seen-l": true, "down-hidden-l": false}
+	if len(l.Upstreams) != 2 || len(l.Dependents) != 2 || !maps.Equal(got, want) {
+		t.Fatalf("scoped list = %+v, want all four edges and an id only for the readable ends: %v", l, want)
 	}
 	if _, err := f.gw.ListComponentDependencies(ctx, "mid-l", scope.Set{IDs: []string{ids["up-seen-l"]}}); !errors.Is(err, storage.ErrComponentNotFound) {
 		t.Errorf("list of an unreadable component = %v, want ErrComponentNotFound", err)

@@ -5,6 +5,7 @@ import { NoAnswerError } from "../api/client";
 import type { JSX } from "@solidjs/web";
 import Button from "./Button";
 import Picker, { type PickerOption } from "./ui/Picker";
+import ListProblems, { type Listed } from "./ListProblems";
 import SegmentedControl from "./ui/SegmentedControl";
 import { moveComponent } from "../lib/components";
 import { moveSystem } from "../lib/systems";
@@ -57,6 +58,8 @@ export default function MoveEntity(props: {
   // The system it is in that the person may not change, by name: a move to
   // another system would take it out, so it is off (#4485).
   kept?: string;
+  // The reads behind each mode's choices, to name one that could not load.
+  reads?: Partial<Record<Mode, readonly Listed[]>>;
   // Whether a move sent from here is still unanswered.
   onWaiting?: (waiting: boolean) => void;
   // Called after a move landed, to refresh what the page draws from. A move to
@@ -75,7 +78,9 @@ export default function MoveEntity(props: {
   const [err, setErr] = createSignal<string | null>(null);
   const [done, setDone] = createSignal<string | null>(null);
 
-  const canSystem = () => props.kind === "component" && (props.systems?.length ?? 0) > 0;
+  // Systems that did not load are not "no other system": the mode stays, to say so.
+  const systemsLost = () => props.reads?.system?.some(([, read]) => read.data === undefined && !!read.error);
+  const canSystem = () => props.kind === "component" && ((props.systems?.length ?? 0) > 0 || !!systemsLost());
   const modes = createMemo(() => [
     { value: "place", label: "Another location" },
     ...(canSystem() ? [{ value: "system", label: "Another system" }] : []),
@@ -244,9 +249,13 @@ export default function MoveEntity(props: {
             aria-label="Destination"
             placeholder={mode() === "place" ? "Choose a location" : mode() === "system" ? "Choose a system" : props.kind === "component" ? "Choose a component" : "Choose a system"}
             options={options()}
+            read={props.reads?.[mode()]}
             value={dest()}
             onChange={(v) => { setDest(v); setSlot(null); setErr(null); }}
           />
+          <Show when={mode() === "system" && dest()}>
+            <ListProblems reads={[["slots", slots]]} />
+          </Show>
           <Show when={mode() === "system" && dest() && slotOptions().length > 0}>
             <Picker aria-label="Slot (optional)" placeholder="Slot (optional)" options={slotOptions()} value={slot()} onChange={setSlot} />
           </Show>

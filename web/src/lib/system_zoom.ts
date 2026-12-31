@@ -76,10 +76,11 @@ export type SlotVM = {
   acceptedTypes: string[];
   pinnedProducts: string[];
   occupants: SlotOccupant[];
-  // Occupants the reader may not open: counted by the health read, never
-  // named (#3033). They hold seats, so they are neither an unstaffed gap nor
-  // a position's label.
+  // Occupants the reader may not open: the health read's count of them
+  // (#3033) and what each is called (ADR-4472). They hold seats, so they are
+  // neither an unstaffed gap nor a position's label.
   hidden: number;
+  unopened: string[];
   // The seats nobody fills, the slots read's own count (understaffed).
   empty: number;
 };
@@ -99,6 +100,8 @@ export type SystemZoomVM = {
   // Members filling no slot: in the system and accounted for, which is a
   // legitimate state, never an error.
   noSlot: { componentId: string; name: string; sharedWith: string[] }[];
+  // What the members filling no slot that the reader may not open are called.
+  unopened: string[];
 };
 
 export function systemZoomVM(health: FleetHealth, declared: EffectiveSlot[], view: FleetView, systemId: string): SystemZoomVM {
@@ -169,6 +172,7 @@ export function systemZoomVM(health: FleetHealth, declared: EffectiveSlot[], vie
       pinnedProducts: decl?.pinned_products ?? [],
       occupants,
       hidden: r.hidden ?? 0,
+      unopened: (r.unopened_occupants ?? []).map(entityLabel),
       // A service that has not reported yet holds a seat it does not fill, and is
       // drawn in it (a reader who can't open it is not told of it).
       empty: Math.max(0, (decl?.understaffed ?? 0) - services.filter((s) => s.presence === "never_reported").length),
@@ -205,7 +209,7 @@ export function systemZoomVM(health: FleetHealth, declared: EffectiveSlot[], vie
     .filter((d) => !occupied.has(d.name))
     .map((d) => ({ componentId: d.component, name: d.name, sharedWith: sharedWith(d.component) }));
 
-  return { unconditional, choices, noSlot };
+  return { unconditional, choices, noSlot, unopened: (health.unopened_members ?? []).map(entityLabel) };
 }
 
 // One active alarm on the system, joined for the strip (#785): the health
@@ -445,14 +449,14 @@ export type SlotGroup = {
   empty: number;
   // The occupant names, in position order; empty for an unstaffed slot.
   members: string[];
-  // Occupants the reader may not open: counted, never named (#3033).
-  hidden: number;
+  // What the occupants the reader may not open are called (ADR-4472).
+  unopened: string[];
   // The occupants' full cards, badges included: a grouped component has ONE
   // home on the page (inside its group), so a bar that also answers an
   // ungrouped slot renders here wearing both badges.
   memberCards: ComponentCard[];
 };
-export type SystemBody = { cards: ComponentCard[]; groups: SlotGroup[] };
+export type SystemBody = { cards: ComponentCard[]; groups: SlotGroup[]; unopened: string[] };
 
 export function componentCards(vm: SystemZoomVM): SystemBody {
   // Active slots only: the build not in use stays in the standard editor.
@@ -490,7 +494,7 @@ export function componentCards(vm: SystemZoomVM): SystemBody {
         spare: slot.spare,
         empty: slot.empty,
         members: slot.occupants.map((o) => o.name),
-        hidden: slot.hidden,
+        unopened: slot.unopened,
         memberCards: [],
       });
     }
@@ -511,5 +515,5 @@ export function componentCards(vm: SystemZoomVM): SystemBody {
   // (plus the no-slot members).
   const grouped = new Set(groups.flatMap((g) => g.memberCards));
   const cards = [...byMember.values()].filter((c) => !grouped.has(c));
-  return { cards, groups };
+  return { cards, groups, unopened: vm.unopened };
 }

@@ -42,15 +42,18 @@ var (
 const DependencyHost = "host"
 
 // ComponentDependency is one host link: Component runs on Upstream. Each end
-// comes back as uuid and name.
+// comes back as uuid, name and label. A list leaves the uuid of an end its
+// reader cannot open empty (ADR-4472).
 type ComponentDependency struct {
-	ID            string
-	ComponentID   string
-	ComponentName string
-	UpstreamID    string
-	UpstreamName  string
-	Kind          string
-	CreatedAt     time.Time
+	ID             string
+	ComponentID    string
+	ComponentName  string
+	ComponentLabel string
+	UpstreamID     string
+	UpstreamName   string
+	UpstreamLabel  string
+	Kind           string
+	CreatedAt      time.Time
 }
 
 // ComponentDependencySpec is a create's input: the upstream (name or uuid) and
@@ -61,8 +64,8 @@ type ComponentDependencySpec struct {
 }
 
 // ComponentDependencyList is one component's host links in both directions:
-// Upstreams are what it runs on, Dependents what runs on it. A link whose other
-// end is outside the caller's read is left out.
+// Upstreams are what it runs on, Dependents what runs on it. An end outside the
+// caller's read is its name and label alone.
 type ComponentDependencyList struct {
 	Upstreams  []ComponentDependency
 	Dependents []ComponentDependency
@@ -78,7 +81,12 @@ func (d *ComponentDependency) audit() componentDependencyAudit {
 	return componentDependencyAudit{Component: d.ComponentName, Upstream: d.UpstreamName, Kind: d.Kind}
 }
 
-const dependencyCols = `d.id, d.component_id, dc.name, d.upstream_id, uc.name, d.kind, d.created_at`
+// dependencyCols is the read shape. componentOpen and upstreamOpen are the SQL
+// conditions under which the reader may open each end.
+func dependencyCols(componentOpen, upstreamOpen string) string {
+	return `d.id, ` + openOnly(componentOpen, `d.component_id::text`, `''`) + `, dc.name, coalesce(dc.label, ''), ` +
+		openOnly(upstreamOpen, `d.upstream_id::text`, `''`) + `, uc.name, coalesce(uc.label, ''), d.kind, d.created_at`
+}
 
 const dependencyFrom = ` from component_dependency d
 	join component dc on dc.id = d.component_id
@@ -86,7 +94,7 @@ const dependencyFrom = ` from component_dependency d
 
 func scanDependency(row pgx.Row, extra ...any) (*ComponentDependency, error) {
 	var d ComponentDependency
-	if err := row.Scan(append([]any{&d.ID, &d.ComponentID, &d.ComponentName, &d.UpstreamID, &d.UpstreamName, &d.Kind, &d.CreatedAt}, extra...)...); err != nil {
+	if err := row.Scan(append([]any{&d.ID, &d.ComponentID, &d.ComponentName, &d.ComponentLabel, &d.UpstreamID, &d.UpstreamName, &d.UpstreamLabel, &d.Kind, &d.CreatedAt}, extra...)...); err != nil {
 		return nil, err
 	}
 	return &d, nil
@@ -163,7 +171,7 @@ func insertHostLink(ctx context.Context, tx pgx.Tx, actorID, depID, upID string)
 		values ($1, $2, $3, $4, false)`, id, connection.ProtocolHost, upID, depID); err != nil {
 		return nil, hostLinkWriteErr(err)
 	}
-	after, err := scanDependency(tx.QueryRow(ctx, `select `+dependencyCols+dependencyFrom+` where d.id = $1`, id))
+	after, err := scanDependency(tx.QueryRow(ctx, `select `+dependencyCols(`true`, `true`)+dependencyFrom+` where d.id = $1`, id))
 	if err != nil {
 		return nil, fmt.Errorf("storage: read component dependency: %w", err)
 	}
@@ -185,7 +193,7 @@ func hostLinkWriteErr(err error) error {
 
 // ListComponentDependencies names one component's host links both ways, the
 // component resolved in the caller's read. The other end's read is bound into
-// the query, so a link to a component the caller cannot open is left out.
+// the query: a component the caller cannot open is named, with no id.
 func (p *PG) ListComponentDependencies(ctx context.Context, component string, read scope.Set) (*ComponentDependencyList, error) {
 	c, err := scopedByNameInScope(ctx, p.pool, componentConfig, component, componentConfig.resource, read)
 	if err != nil {
@@ -193,10 +201,9 @@ func (p *PG) ListComponentDependencies(ctx context.Context, component string, re
 	}
 	cf := newNamedReadFilter(componentTable, read, 2, "vis_comp")
 	args := append([]any{c.ID}, cf.Args...)
-	rows, err := p.pool.Query(ctx, joinReadFilters(cf)+`select `+dependencyCols+dependencyFrom+`
-		where (d.component_id = $1 or d.upstream_id = $1)
-		  and `+cf.Pred(`case when d.component_id = $1 then d.upstream_id else d.component_id end`)+`
-		order by uc.name, dc.name`, args...)
+	rows, err := p.pool.Query(ctx, joinReadFilters(cf)+`select `+dependencyCols(cf.Pred(`d.component_id`), cf.Pred(`d.upstream_id`))+dependencyFrom+`
+		where d.component_id = $1 or d.upstream_id = $1
+		order by uc.name, dc.name, d.id`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list component dependencies: %w", err)
 	}
@@ -207,6 +214,7 @@ func (p *PG) ListComponentDependencies(ctx context.Context, component string, re
 		if err != nil {
 			return nil, fmt.Errorf("storage: scan component dependency: %w", err)
 		}
+		// The listed component is open to its reader, so its id is there.
 		if d.ComponentID == c.ID {
 			out.Upstreams = append(out.Upstreams, *d)
 		} else {
@@ -240,7 +248,7 @@ func (p *PG) DeleteComponentDependency(ctx context.Context, actorID, component, 
 	if err != nil {
 		return err
 	}
-	before, err := scanDependency(tx.QueryRow(ctx, `select `+dependencyCols+dependencyFrom+`
+	before, err := scanDependency(tx.QueryRow(ctx, `select `+dependencyCols(`true`, `true`)+dependencyFrom+`
 		where d.component_id = $1 and d.upstream_id = $2 and d.kind = $3`, dep.ID, up.ID, kind))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrDependencyNotFound

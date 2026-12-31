@@ -261,6 +261,9 @@ elsewhere. One owned by the
 platform, or declared in the environment, needs a grant over everything. Anywhere else the secret is left out
 of lists, and opening it by name or id is a 404.
 
+A [sensitive file](/concepts/values/files/) sits at no location, so the admin right on it counts only from a grant over
+everything.
+
 ### Scopes and scope operators
 
 `scope_kind` is `all`, `location`, `system` or `component`. One rule says what a role reaches
@@ -311,11 +314,27 @@ grant shape admitted the location.
 A `self` location grant reads the location and no system placed in it, so its location health lists
 no system, while the health itself is still the location's own, over every system beneath it.
 
-The same holds for a read that lists who is in a system. A system's slots, its members and its health
-name only the components the caller's own `component:read` admits, filtered in the query, so a row outside that scope is never fetched (#3021, #3032). The counts beside the names stay the
-relation's own, over every row: a slot's `assigned` and `understaffed`, and a membership's
-`system_count`, read the same for everyone who may read the parent. A system's member alarms, events and log lines follow
-the same filter.
+**Every relationship of a component or a system you can read is listed**
+([ADR-4472](/developer/architecture/decisions/adr-4472/)). Where you cannot open the other end, you get
+its name and label as plain text and nothing else of it: no id, no link, health, tags, type, location or
+port. One rule covers every such list:
+
+| list | what it says of an end you cannot open |
+| --- | --- |
+| a component's or a system's relationships, connections included | its name and label, and what kind of relationship joins them |
+| a component's host links | its name and label |
+| a system's members | its name and label |
+| a system's slots, and its health | its name and label, under `unopened_occupants`; a member in no slot under `unopened_members` |
+| a component's ports | the name and label of what is plugged in, under `unopened` |
+
+The other end's own side of the row is withheld with it: the port on it, and, where it is the end that
+reports, the record's key and value, when it was last reported and whether it is missing. The end you can
+read keeps its own. The storage query never selects any of it (#3021, #3032). Opening the end is still
+refused, and a secret you cannot read is not named at all.
+
+The counts stay the relation's own, over every row: a slot's `assigned` and `understaffed`, and a
+membership's `system_count`, read the same for everyone who may read the parent. A system's member alarms,
+events and log lines still hold only what the caller's `component:read` admits.
 
 **If you can read a component or a system, you see the name of everything it points at and of everything
 that touched it** ([ADR-3869](/developer/architecture/decisions/adr-3869/)). Where you cannot open that
@@ -375,9 +394,7 @@ that system is, is not yours to know.
 Every other field that names a row beside the one a read serves carries it only where the caller's read
 on that row's tier admits it, and is absent otherwise: a location's own `parent`, a cascade band's owner, an
 alarm's `location` and a search hit's system. A cascade keeps every value that reaches a component the
-caller reads; it drops only the owner it cannot name. A list of relationships leaves out each one whose
-other end the reader cannot read, with no count. One kind stays: what feeds a component through a
-[connection](/concepts/fleet/relationships/) is listed by its name and port, with no id. A slot still counts the occupants it hides (`hidden`).
+caller reads; it drops only the owner it cannot name.
 `TestNoReadNamesARowItsReaderCannotOpen` sweeps every GET route with readers
 scoped to one component, one system and one location. It fails on a body naming a row they cannot
 open, unless it names it by a name and a label alone. A row's dotted address and a label generated

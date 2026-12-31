@@ -165,6 +165,7 @@ type updateSystemEventRuleBindingInput struct {
 
 type effectiveSystemEventRuleBody struct {
 	Rule           string                        `json:"rule" doc:"The rule, by name"`
+	RuleID         string                        `json:"rule_id" doc:"The rule's uuid, which stays the same when the rule is renamed"`
 	RuleNamespace  string                        `json:"rule_namespace"`
 	Official       bool                          `json:"official" doc:"Shipped with the platform: read-only, overridden per binding"`
 	Label          string                        `json:"label,omitempty"`
@@ -197,7 +198,7 @@ func toEffectiveSystemBodies(es []storage.EffectiveSystemEventRule) []effectiveS
 	out := make([]effectiveSystemEventRuleBody, 0, len(es))
 	for _, e := range es {
 		r := e.Rule
-		b := effectiveSystemEventRuleBody{Rule: r.Name, RuleNamespace: r.Namespace, Official: r.Official, Label: r.Label, Description: r.Description,
+		b := effectiveSystemEventRuleBody{Rule: r.Name, RuleID: r.ID, RuleNamespace: r.Namespace, Official: r.Official, Label: r.Label, Description: r.Description,
 			Enabled: r.Enabled, Severity: r.Severity, FireCriteria: criteriaBody{Expr: r.FireCriteria}, ClearCriteria: exprBody(nonEmpty(r.ClearCriteria)),
 			FireSustain: r.FireSustain.String(), ClearSustain: r.ClearSustain.String(),
 			FireEventType: r.FireEventType, ClearEventType: r.ClearEventType, Message: r.Message, Explains: orEmpty(r.Explains),

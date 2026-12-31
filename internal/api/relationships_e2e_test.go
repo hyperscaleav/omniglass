@@ -239,12 +239,12 @@ func TestTheFleetListRefusesMembershipsWithNoEndNamed(t *testing.T) {
 	f.relationships(f.owner, "/relationships?type=manages")
 }
 
-// Reads leave out what the caller cannot read, with no count of it (#3633): a
-// viewer of room-a who cannot read the service sees no relationship there, and
+// Reads name what the caller cannot read and say no more of it (ADR-4472): a
+// viewer of room-a who cannot read the service sees it by name, and
 // making one takes rights on the service too: an editor of the room and of another
 // component is a non-disclosing 404 on a service it cannot read, and a 403 on
 // one it can.
-func TestRelationshipsLeaveOutAnEndTheCallerCannotRead(t *testing.T) {
+func TestRelationshipsNameAnEndTheCallerCannotRead(t *testing.T) {
 	t.Parallel()
 	f := newRelationshipE2E(t)
 	f.c.do(f.owner, http.MethodPost, "/relationships", manageSystemBody("ucc-cloud", "R-1", "room-a"), http.StatusCreated)
@@ -254,8 +254,9 @@ func TestRelationshipsLeaveOutAnEndTheCallerCannotRead(t *testing.T) {
 		raw := f.c.do(roomA, http.MethodGet, path, nil, http.StatusOK)
 		var l relationshipListWire
 		mustJSON(t, raw, &l)
-		if len(l.Relationships) != 0 || strings.Contains(string(raw), "hidden") {
-			t.Fatalf("%s to a reader of room-a only = %s, want no relationship and no count", path, raw)
+		if len(l.Relationships) != 1 || l.Relationships[0].Upstream != "ucc-cloud" || l.Relationships[0].UpstreamID != "" ||
+			strings.Contains(string(raw), f.ids["ucc-cloud"]) || strings.Contains(string(raw), "R-1") {
+			t.Fatalf("%s to a reader of room-a only = %s, want the service by name alone, with no id or record", path, raw)
 		}
 	}
 	if st, raw := f.c.send(roomA, http.MethodGet, "/systems/room-b/relationships", nil); st != http.StatusNotFound {

@@ -82,9 +82,8 @@ import { endRelationship, mayUpdateEnd, refusalWords, unmatchedRecordsQuery, typ
 // row opens: what a managing component reported, and End; a connection, and End; what
 // is pending, and the decision; an unmatched record, and Manage.
 //
-// A relationship whose other end the caller cannot read is not here at all, and
-// nothing says it was left out. What feeds this component is the exception: it is named,
-// with its port, and has no page to open. The server has the last word on
+// A relationship whose other end the caller cannot open is listed by that end's
+// name and label alone, with no page to open (ADR-4472). The server has the last word on
 // every write, and its refusal is shown in plain words.
 
 const HINT: Record<SubjectKind, string> = {
@@ -164,7 +163,7 @@ export default function RelationshipsPanel(props: {
 
   // A relationship names the other end by its label; a host link only by its name.
   const componentLabel = (id: string, name: string) => entityLabel(componentById().get(id) ?? { name });
-  const named = (r: GridRow) => (!r.other ? "" : r.edge ? componentLabel(r.other.id, r.other.name) : entityLabel(r.other));
+  const named = (r: GridRow) => (!r.other ? "" : r.edge && r.other.id ? componentLabel(r.other.id, r.other.name) : entityLabel(r.other));
   // The health of each thing, from the one read of the fleet: a system's own, or a dot's.
   // A component in no system there, such as a platform, has none in it, so those shown
   // here are asked for by name, all at once. One the reader may not read is in neither.
@@ -292,7 +291,9 @@ export default function RelationshipsPanel(props: {
     const r = row.rel;
     if (r.presence === "missing") return "missing";
     if (r.presence === "never_reported") return "never";
-    if (r.type !== "manages") return "fresh";
+    // A closed manager's presence and last report are withheld (ADR-4472), so
+    // the row says nothing about time rather than "not reported yet".
+    if (r.type !== "manages" || !r.upstream_id) return "fresh";
     if (!r.last_reported_at) return "never";
     return r.presence === "unknown" && row.side === "downstream" ? "late" : "fresh";
   };
@@ -368,7 +369,7 @@ export default function RelationshipsPanel(props: {
     setBusy(true);
     setRemoveRefusal(null);
     try {
-      await removeDependency(props.id, d.kind, d.upstream_id);
+      await removeDependency(props.id, d.kind, d.upstream_id ?? d.upstream);
       setRemoving(null);
       await revalidated(dependenciesQuery.keyFor(props.id));
     } catch (e) {
@@ -384,7 +385,9 @@ export default function RelationshipsPanel(props: {
     if (r.conn) return mayEnd(panelRow(r.conn, props.kind, props.id)) ? () => void endConnection(r) : undefined;
     return mayRemove(r) ? () => { setRemoveRefusal(null); setRemoving(r.edge!); } : undefined;
   };
-  const mayRemove = (r: ShownRow) => isComponent() && props.canUpdate && !!r.edge && r.relies;
+  // A host the reader cannot open has nothing to remove by: the server answers
+  // the remove as it does a link that is not there.
+  const mayRemove = (r: ShownRow) => isComponent() && props.canUpdate && !!r.edge?.upstream_id && r.relies;
 
   const [draft, setDraft] = createSignal<Chip | null>(null);
   const chips = createMemo(() => [...props.filter.chips(), ...(draft() ? [draft()!] : [])]);
@@ -446,7 +449,7 @@ export default function RelationshipsPanel(props: {
     ...(depsQ.error ? [{ what: "host", error: depsQ.error, retry: () => void revalidated(dependenciesQuery.keyFor(props.id)) }] : []),
   ];
   const quiet = () => (notHeard() ? lastOfAll() || "quiet" : "");
-  // A relationship with an end the reader may not read is left out and not counted, so
+  // What a reader sees no unmatched record or pending link of may still be there, so
   // only a reader of every component and system is told there are none (#4086).
   const none = () => (canFleet(me.data, "component", "read") && canFleet(me.data, "system", "read") ? "No relationships." : "No relationships you can see.");
   const shown = () => any() || !!d.said() || failures().length > 0 || (canAdd() && adding());
@@ -559,7 +562,7 @@ export default function RelationshipsPanel(props: {
             <Show when={removing()}>
               {(gone) => (
                 <p class="text-sm">
-                  <span class="font-semibold">{componentLabel(gone().upstream_id, gone().upstream)}</span> is no longer shown as what this component runs on, so a restart there no longer holds this one.
+                  <span class="font-semibold">{componentLabel(gone().upstream_id ?? "", gone().upstream)}</span> is no longer shown as what this component runs on, so a restart there no longer holds this one.
                 </p>
               )}
             </Show>

@@ -408,8 +408,13 @@ func TestAManagesRelationshipMayEndOnAComponent(t *testing.T) {
 	for name, id := range map[string]string{"ucc-cloud": f.managedBy, "disp-1": rel.DownstreamID} {
 		one := storage.RelationshipScopes{ComponentRead: scope.Set{IDs: []string{id}}}
 		l, err := f.gw.ListComponentRelationships(f.ctx, name, "", one)
-		if err != nil || len(l.Relationships) != 0 {
-			t.Errorf("%s's list to a reader of it alone = %+v, %v; want it left out", name, l, err)
+		if err != nil || len(l.Relationships) != 1 {
+			t.Fatalf("%s's list to a reader of it alone = %+v, %v; want the one, its other end closed", name, l, err)
+		}
+		r := l.Relationships[0]
+		closed := map[string]string{"ucc-cloud": r.DownstreamID, "disp-1": r.UpstreamID}[name]
+		if closed != "" || r.UpstreamHidden == r.DownstreamHidden {
+			t.Errorf("%s's list to a reader of it alone = %+v, want the other end with no id", name, r)
 		}
 		other := map[string]string{"ucc-cloud": "disp-1", "disp-1": "ucc-cloud"}[name]
 		if _, err := f.gw.ListComponentRelationships(f.ctx, other, "", one); !errors.Is(err, storage.ErrComponentNotFound) {
@@ -429,10 +434,10 @@ func TestAManagesRelationshipMayEndOnAComponent(t *testing.T) {
 	}
 }
 
-// A viewer who can read the system but not the component managing it does not
-// see the relationship on the system's list, and nothing counts it; the fleet
-// list keeps a row only when both its ends are readable (ADR-3624 decision 9).
-func TestAHiddenOtherEndIsLeftOutOfASystemsRelationships(t *testing.T) {
+// A viewer who can read the system but not the component managing it sees the
+// relationship on the system's list and the fleet list, with the component's
+// name and no id (ADR-4472). A row with neither end readable is left out.
+func TestAHiddenOtherEndOfASystemsRelationshipIsOnlyItsName(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -452,17 +457,22 @@ func TestAHiddenOtherEndIsLeftOutOfASystemsRelationships(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(l.Relationships) != 0 {
-		t.Fatalf("a viewer who cannot read ucc-cloud sees %+v, want nothing", l)
+	if len(l.Relationships) != 1 || l.Relationships[0].UpstreamID != "" || !l.Relationships[0].UpstreamHidden || l.Relationships[0].UpstreamName != "ucc-cloud" {
+		t.Fatalf("a viewer who cannot read ucc-cloud sees %+v, want it by name and no id", l)
 	}
 	fleet, err := f.gw.ListRelationships(f.ctx, storage.RelationshipFilter{}, viewer)
-	if err != nil || len(fleet.Relationships) != 0 {
-		t.Fatalf("the fleet list to that viewer: %+v, %v; want nothing", fleet, err)
+	if err != nil || len(fleet.Relationships) != 2 {
+		t.Fatalf("the fleet list to that viewer: %+v, %v; want both rooms' rows", fleet, err)
 	}
 	roomA := storage.RelationshipScopes{SystemRead: scope.Set{IDs: []string{f.rooms["room-a"]}}, ComponentRead: scope.Set{All: true}}
 	fleet, err = f.gw.ListRelationships(f.ctx, storage.RelationshipFilter{}, roomA)
-	if err != nil || len(fleet.Relationships) != 1 || fleet.Relationships[0].DownstreamName != "room-a" {
-		t.Fatalf("the fleet list to a room-a reader: %+v, %v; want room-a's row alone", fleet, err)
+	if err != nil || len(fleet.Relationships) != 2 {
+		t.Fatalf("the fleet list to a room-a reader: %+v, %v; want both, their component being readable", fleet, err)
+	}
+	for _, r := range fleet.Relationships {
+		if (r.DownstreamName == "room-b") != (r.DownstreamID == "") {
+			t.Errorf("the fleet list says %+v, want room-b alone closed", r)
+		}
 	}
 	if _, err := f.gw.ListSystemRelationships(f.ctx, "room-b", roomA); !errors.Is(err, storage.ErrSystemNotFound) {
 		t.Fatalf("room-b's list to a room-a reader = %v, want not found", err)
@@ -573,9 +583,8 @@ func TestARelationshipEndsIntoHistoryAndPurgesWithIt(t *testing.T) {
 }
 
 // A relationship list puts the caller's read scope in its SQL (#3632): the
-// statement returns only rows whose both ends the caller can read, so a
-// narrowly scoped reader never loads another place's relationships or their
-// names.
+// statement returns only rows with an end the caller can read (ADR-4472), so a
+// narrowly scoped reader never loads another place's relationships.
 func TestRelationshipListsReadOnlyTheCallersScope(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -610,8 +619,9 @@ func TestRelationshipListsReadOnlyTheCallersScope(t *testing.T) {
 		// The unnarrowed fleet list leaves the outpost's membership in the
 		// platform system out (#3636).
 		"every place":               {storage.RelationshipScopes{ComponentRead: all, SystemRead: all}, 2, 1},
-		"one room and its service":  {storage.RelationshipScopes{ComponentRead: all, SystemRead: roomA}, 1, 1},
-		"one room, not the service": {storage.RelationshipScopes{ComponentRead: none, SystemRead: roomA}, 0, 0},
+		"one room and its service":  {storage.RelationshipScopes{ComponentRead: all, SystemRead: roomA}, 2, 1},
+		"one room, not the service": {storage.RelationshipScopes{ComponentRead: none, SystemRead: roomA}, 1, 1},
+		"nowhere":                   {storage.RelationshipScopes{ComponentRead: none, SystemRead: none}, 0, 0},
 	} {
 		rows, args := storage.ExportRelationshipsSQL("", "", c.sc)
 		if got := run(rows, args); got != c.fleetRows {

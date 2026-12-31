@@ -49,7 +49,7 @@ export function relatedParties(end: PanelEnd, subject: { kind: SubjectKind; id: 
     manager: { id: mine ? subject.id : end.other.id, label: entityLabel({ label: first.upstream_label, name: first.upstream }) },
     thing: mine
       ? { kind: end.other.kind as SubjectKind, id: end.other.id, label: otherLabel(end.rows[0]!) }
-      : { kind: first.downstream_kind as SubjectKind, id: first.downstream_id, label: entityLabel({ label: first.downstream_label, name: first.downstream }) },
+      : { kind: first.downstream_kind as SubjectKind, id: first.downstream_id ?? "", label: entityLabel({ label: first.downstream_label, name: first.downstream }) },
   };
 }
 
@@ -83,10 +83,13 @@ export function EndPanel(props: {
   const path = useOwnerPath(() => true);
   // The same reads the sections below make: one answer each, so the panel can
   // say "nothing yet" only when all three came back empty.
-  const values = useRead(reportedValuesQuery, () => [who().manager.id, owner()] as const, { retry: false });
-  const events = useRead(reportedEventsQuery, () => [who().manager.id, props.range, owner()] as const, { retry: false });
-  const logs = useRead(reportedLogsQuery, () => [who().manager.id, props.range, owner()] as const, { retry: false });
-  const settled = () => !values.isPending && !events.isPending && !logs.isPending;
+  // What is reported is read through both, so an end the reader cannot open
+  // (no id) leaves the panel its records and relationships alone.
+  const opens = () => !!who().manager.id && !!who().thing.id;
+  const values = useRead(reportedValuesQuery, () => opens() && ([who().manager.id, owner()] as const), { retry: false });
+  const events = useRead(reportedEventsQuery, () => opens() && ([who().manager.id, props.range, owner()] as const), { retry: false });
+  const logs = useRead(reportedLogsQuery, () => opens() && ([who().manager.id, props.range, owner()] as const), { retry: false });
+  const settled = () => opens() && !values.isPending && !events.isPending && !logs.isPending;
   const have = () => (values.data?.rows.length ?? 0) + (events.data?.rows.length ?? 0) + (logs.data?.rows.length ?? 0);
   const errors = () => [values.error, events.error, logs.error].filter((e) => e !== undefined && e !== null);
   // Only a refusal (403, or 404 for a thing the reader may not view) is a
@@ -107,15 +110,17 @@ export function EndPanel(props: {
       onClose={props.onClose}
       title={<span class="flex min-w-0 items-center gap-2">{props.iconOf?.(owner())}<SystemName label={who().thing.label} address={address(who().thing.kind, who().thing.id)} /></span>}
       headerExtra={
-        <a
-          class="link link-hover inline-flex items-center gap-1 text-sm"
-          href={withBase(relationshipsHref(who().thing.kind, who().thing.id))}
-          aria-label={`Open ${who().thing.label}`}
-          data-testid="related-open-page"
-        >
-          Open page
-          <ArrowUpRight size={14} />
-        </a>
+        <Show when={who().thing.id}>
+          <a
+            class="link link-hover inline-flex items-center gap-1 text-sm"
+            href={withBase(relationshipsHref(who().thing.kind, who().thing.id))}
+            aria-label={`Open ${who().thing.label}`}
+            data-testid="related-open-page"
+          >
+            Open page
+            <ArrowUpRight size={14} />
+          </a>
+        </Show>
       }
     >
       <div data-testid="related-panel" class="flex flex-col gap-4 text-sm">
@@ -126,7 +131,9 @@ export function EndPanel(props: {
         </Show>
         <p data-testid="related-line" class="text-base-content/80">
           {relatedVerbs(props.end)}{" "}
-          <a data-testid="related-manager" class="font-medium underline decoration-base-content/40 underline-offset-2 hover:decoration-current" href={withBase(relationshipsHref("component", who().manager.id))}>{who().manager.label}</a>
+          <Show when={who().manager.id} fallback={<span data-testid="related-manager" class="font-medium">{who().manager.label}</span>}>
+            <a data-testid="related-manager" class="font-medium underline decoration-base-content/40 underline-offset-2 hover:decoration-current" href={withBase(relationshipsHref("component", who().manager.id))}>{who().manager.label}</a>
+          </Show>
           <Show when={carried(props.end.rows.map((r) => r.rel))}>{(w) => <span class="text-muted">. {w()} come through.</span>}</Show>
         </p>
         <Show when={failure()}>
@@ -140,7 +147,7 @@ export function EndPanel(props: {
         <Show when={unreadable()}>
           <p class="text-xs text-muted">You may not view what this component reports.</p>
         </Show>
-        <Show when={!unreadable()}>
+        <Show when={opens() && !unreadable()}>
           <ReportedValues component={who().manager.id} owner={owner()} />
           <ReportedEvents component={who().manager.id} range={props.range} owner={owner()} />
           <Show when={nothing()}>
