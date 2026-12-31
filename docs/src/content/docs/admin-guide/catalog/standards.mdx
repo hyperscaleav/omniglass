@@ -288,7 +288,8 @@ switch port. A power cord needs its outlet. One input takes one connection.
 
 Editing this list changes no system that is already built. Each system shows what the standard now
 expects, and [Apply](/user-guide/fleet-setup/entities/#connections-on-a-system) makes it. Withdrawing a
-line leaves the cables that were made from it in place.
+line leaves the cables that were made from it in place. Deleting a system ends the connections that only
+that system claims, and they stay in history.
 
 Declaring and changing a line take `standard:update`; withdrawing one takes `standard:delete`. From the
 CLI, the commands are under `omniglass standard connection`.

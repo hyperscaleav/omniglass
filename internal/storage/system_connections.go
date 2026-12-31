@@ -329,18 +329,79 @@ func releaseClaim(ctx context.Context, tx pgx.Tx, actorID, systemID, lineID, con
 	if tag.RowsAffected() == 0 {
 		return nil, nil
 	}
+	return settleRelease(ctx, tx, actorID, system, before)
+}
+
+// settleRelease follows a claim the named system has given up: a connection with
+// no claim left ends, and is returned.
+func settleRelease(ctx context.Context, tx pgx.Tx, actorID, system string, before *Relationship) (*Relationship, error) {
 	var held bool
-	if err := tx.QueryRow(ctx, `select exists (select 1 from connection_claim where connection_id = $1::uuid)`, connectionID).Scan(&held); err != nil {
+	if err := tx.QueryRow(ctx, `select exists (select 1 from connection_claim where connection_id = $1::uuid)`, before.ID).Scan(&held); err != nil {
 		return nil, fmt.Errorf("storage: read the claims left: %w", err)
 	}
 	if held {
-		return nil, writeAuditRes(ctx, tx, actorID, "update", "relationship", connectionID,
+		return nil, writeAuditRes(ctx, tx, actorID, "update", "relationship", before.ID,
 			claimedRelationship{before.audit(), system}, claimedRelationship{before.audit(), ""})
 	}
-	if err := endConnection(ctx, tx, connectionID); err != nil {
+	if err := endConnection(ctx, tx, before.ID); err != nil {
 		return nil, err
 	}
 	return before, recordConnectionEnd(ctx, tx, actorID, before)
+}
+
+// releaseSystemClaims gives up every claim a system being deleted holds,
+// whatever its line (#3809), and returns the connections that ended with it.
+func releaseSystemClaims(ctx context.Context, tx pgx.Tx, actorID, systemID string) ([]Relationship, error) {
+	rows, err := tx.Query(ctx, `select c.id::text, c.kind from connection_claim m join connection_relationship c on c.id = m.connection_id
+		where m.system_id = $1::uuid order by c.id`, systemID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: read the system's claims: %w", err)
+	}
+	var ids, protocols []string
+	var id, name string
+	if _, err := pgx.ForEachRow(rows, []any{&id, &name}, func() error {
+		ids = append(ids, id)
+		kind, _ := connection.KindByName(name)
+		for _, c := range kind.Carries {
+			protocols = append(protocols, c.Protocol)
+		}
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("storage: read the system's claims: %w", err)
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	// The locks a connection write takes, so two systems going at once cannot
+	// each leave a shared connection to the other.
+	if err := lockProposals(ctx, tx, SourceSwitchTables); err != nil {
+		return nil, err
+	}
+	if err := lockLinks(ctx, tx, protocols); err != nil {
+		return nil, err
+	}
+	var ended []Relationship
+	for _, id := range ids {
+		before, system, err := claimImages(ctx, tx, systemID, id)
+		if err != nil {
+			return nil, err
+		}
+		tag, err := tx.Exec(ctx, `delete from connection_claim where connection_id = $1::uuid and system_id = $2::uuid`, id, systemID)
+		if err != nil {
+			return nil, fmt.Errorf("storage: give up a claim: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			continue // ended while this waited for the locks
+		}
+		r, err := settleRelease(ctx, tx, actorID, system, before)
+		if err != nil {
+			return nil, err
+		}
+		if r != nil {
+			ended = append(ended, *r)
+		}
+	}
+	return ended, nil
 }
 
 // connectWire claims the connection already there when it serves the line, or

@@ -1612,10 +1612,28 @@ func (p *PG) DeleteSystem(ctx context.Context, actorID, name string, read, actio
 	// Its variables go with it, re-evaluating what they reached, which can
 	// cross a batch's locks: retried whole on a deadlock abort.
 	ctx = placeRightsGiven(ctx, read, action)
-	_, err := retryDeadlock(ctx, func() (struct{}, error) {
-		return struct{}{}, scopedDelete(ctx, p, systemConfig, actorID, name, read, action)
+	// The connections only this system claims end with it (#3809), in the
+	// same transaction, and their ports are judged again once it commits.
+	ended, err := retryDeadlock(ctx, func() ([]Relationship, error) {
+		var ended []Relationship
+		cfg := systemConfig
+		cfg.beforeDelete = func(ctx context.Context, p *PG, tx pgx.Tx, actorID string, before *System) error {
+			if err := systemConfig.beforeDelete(ctx, p, tx, actorID, before); err != nil {
+				return err
+			}
+			var err error
+			ended, err = releaseSystemClaims(ctx, tx, actorID, before.ID)
+			return err
+		}
+		return ended, scopedDelete(ctx, p, cfg, actorID, name, read, action)
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	for i := range ended {
+		p.rejudgePortRules(ctx, &ended[i])
+	}
+	return nil
 }
 
 func (p *PG) resolveSystemForAction(ctx context.Context, q querier, name string, read, action scope.Set) (*System, error) {
