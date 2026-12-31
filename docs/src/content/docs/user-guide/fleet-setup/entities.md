@@ -362,8 +362,9 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
     system it is in now, **Move** is greyed out and its hint says why.
   - **No location** (offered once it is placed) unplaces it.
   - **Under a component** or **Under a system**: re-parents it in its own tree. **No parent (top
-    level)** lifts it to a root and needs the all-scoped grant the API requires. A cycle (under itself
-    or one of its own children) is refused.
+    level)** lifts it to a root and needs the all-scoped grant the API requires. A cycle is refused: a component cannot go under
+    itself or one of its own children, and a system cannot go under a system it already holds, as a child or a
+    member at any depth.
   System changes you have not saved yet are still waiting after a move. A move to another system can
   contradict one: you were removing that system, or had chosen another as primary. That change is
   dropped, and a line under **Move to...** names it (**Dropped by the move: removing Lab AV.**). The
@@ -568,14 +569,15 @@ guard: assign a component of the wrong type and you get both parties named
 sign you picked the wrong component or that the slot needs widening.
 
 **A slot can hold systems instead of components.** A meeting system with a codec system can have a slot
-for that codec system. Any system you may change can fill it, not only one that sits inside this system, and
+for that codec system. Any system you may change can fill it, not only a child of this system, and
 the slot can name the standards a system must be built to. The system counts the way a component does: the
 slot is working unless it has an open alarm that means outage. Its picker lists the systems that are not in
 one of this system's slots yet, and **Assign** puts the one you pick in. The systems you can pick come
 first. The rest follow, greyed, and say why: built to a standard the slot does not take, or one you may
 not change (filling a slot changes that system too, so you also cannot take it out). A system in a slot links
-to its own page. Two systems cannot fill each other's slots: if system B is already a member of system A,
-directly or through other systems, putting system A in a slot of system B is refused, and the slot says why.
+to its own page. No system can end up inside itself: if system B is already inside system A, as a member or
+a child, at any depth, putting system A in a slot of system B is refused, and the slot says why. Making B the
+parent of A is refused the same way.
 From the CLI:
 
 ```sh

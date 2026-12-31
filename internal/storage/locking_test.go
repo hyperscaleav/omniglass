@@ -192,6 +192,8 @@ var lockCrossings = map[string]string{
 	"join":           "calc marks (step 9)",
 	"component move": "calc marks (step 9)",
 	"system delete":  "calc marks (step 9)",
+
+	"system given a parent": "calc marks (step 9)",
 }
 
 // holdToOrder runs a writer and holds the locks it took to Locking's order.
