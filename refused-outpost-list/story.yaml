@@ -1,0 +1,35 @@
+title: A form says when you may not see a list
+description: A field tech adds a component and is told the outpost list is not theirs to see.
+steps:
+  - goto: /components
+    caption: Start signed in as the owner, then switch to a field tech
+  - click: { role: button, name: Sign out }
+    caption: Sign out
+  - type: { target: '#login-username', text: tech-regional }
+    caption: This tech works on one regional office only
+  - type: { target: '#login-password', text: dev }
+    caption: Type the password
+  - press: Enter
+    caption: Sign in
+  - wait: { role: button, name: Sign out }
+    caption: The field tech is signed in
+  - goto: /components/add
+    caption: The tech adds a component
+  - click: { role: combobox, name: Product }
+    caption: Pick a product
+  - type: { target: 'role=combobox[name="Product"]', text: Boreal Edge 55 }
+    caption: Type to find the display
+  - click: '[role=option] >> nth=0'
+    caption: Choose the display
+  - type: { target: 'input[placeholder="display-2 (optional)"]', text: lobby-display }
+    caption: Give it a name
+  - click: { role: button, name: Next }
+    caption: Next, say where it is
+  - click: 'main >> text="None" >> nth=-1'
+    caption: Open the location list
+  - click: 'text="Huddle 1" >> nth=-1'
+    caption: Pick a room
+  - click: { role: button, name: Next }
+    caption: Next, the endpoint
+  - wait: { text: You may not see outposts. }
+    caption: The form says the outpost list is refused. No Retry, it cannot work
