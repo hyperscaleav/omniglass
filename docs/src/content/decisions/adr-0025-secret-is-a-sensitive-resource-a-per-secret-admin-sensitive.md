@@ -43,4 +43,7 @@ summary: "`secret` leaves the bare `*` wildcard's reach (direct match and read f
   the IAM directories use the `:admin` tier (no legitimate sub-admin reader) and are not in the sensitive-set,
   `variable` stays viewer-visible by decision and is not in the set. The move of Secrets, Variables, and Config out
   of Settings into Catalog is a separate branch, not this slice.
+- **Amended (#4501):** the `:admin` tier counts where the role that gives it applies, so the API hands the Storage
+  Gateway a scope in place of the `canAdmin` flag
+  ([ADR-4501](/developer/architecture/decisions/adr-4501/)).
 - **Closes:** issue [#210](https://github.com/hyperscaleav/omniglass/issues/210).
