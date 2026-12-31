@@ -32,25 +32,29 @@ const (
 )
 
 // markFailedCheck marks the alarms of a round that could not be checked, to be
-// checked again.
+// checked again. The pause runs from now, not from when the transaction began:
+// the check that failed may have taken all of correlationWait.
 func markFailedCheck(ctx context.Context, tx pgx.Tx, raised []string) error {
 	if _, err := tx.Exec(ctx, `insert into alarm_root_recheck_due (component_id, failed_alarm_id, next_try_at)
-		select component_id, id, now() + make_interval(secs => $2) from alarm
+		select component_id, id, clock_timestamp() + make_interval(secs => $2) from alarm
 		where id = any($1::uuid[]) and component_id is not null`, raised, retryFirst.Seconds()); err != nil {
 		return fmt.Errorf("storage: mark %d alarms to check for a cause again: %w", len(raised), err)
 	}
 	return nil
 }
 
-// retryLaterSQL puts off the next try of the checks of the alarms $1 that were
-// due at $2, by $3 seconds doubled for each try made, up to $4.
+// retryLaterSQL puts off the next try of the checks of the alarms $1, by $2
+// seconds doubled for each try made, up to $3 seconds. The pause runs from when
+// the try ended: a slow one would outlast a pause counted from when the sweep
+// began, at $4, which is later only where a test says so.
 const retryLaterSQL = `update alarm_root_recheck_due set tries = tries + 1,
-	next_try_at = $2::timestamptz + make_interval(secs => least($3::float8 * power(2, least(tries + 1, 30)), $4::float8))
-	where failed_alarm_id = any($1::uuid[]) and next_try_at <= $2::timestamptz`
+	next_try_at = greatest($4::timestamptz, clock_timestamp()) + make_interval(secs => least($2::float8 * power(2, least(tries + 1, 30)), $3::float8))
+	where failed_alarm_id = any($1::uuid[])`
 
 // retryCauseChecks runs the failed checks again, together and in a transaction
-// of its own, once one is due at now. Those not due yet go with it, after those
-// that are: which alarm a loop of connections puts first hangs on judging them
+// of its own. The sweep calls it once one is due at now and no try's pause is
+// still running (takeRootRechecksSQL). Those not due yet, new ones, go with it,
+// after those that are: which alarm a loop of connections puts first hangs on judging them
 // in one round, and one judged alone would go under another still unchecked. A mark another server holds is skipped: that
 // server is running it. The check is run inside a savepoint, so one that fails
 // again, in its read or in a write, is put off for longer while this server
@@ -103,7 +107,7 @@ func (p *PG) retryCauseChecks(ctx context.Context, now time.Time) error {
 	if _, err := tx.Exec(ctx, `delete from alarm_root_recheck_due where failed_alarm_id = any($1::uuid[])`, done); err != nil {
 		return fmt.Errorf("storage: drop %d checks for a cause: %w", len(done), err)
 	}
-	if _, err := tx.Exec(ctx, retryLaterSQL, later, now, retryFirst.Seconds(), retryLast.Seconds()); err != nil {
+	if _, err := tx.Exec(ctx, retryLaterSQL, later, retryFirst.Seconds(), retryLast.Seconds(), now); err != nil {
 		return fmt.Errorf("storage: put off %d checks for a cause: %w", len(later), err)
 	}
 	if err := tx.Commit(ctx); err != nil {

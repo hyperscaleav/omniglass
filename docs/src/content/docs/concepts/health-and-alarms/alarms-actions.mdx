@@ -860,7 +860,7 @@ rule says what it is about.
   seconds as an alarm opens, the alarm stands alone and people are told. The server logs a warning and runs
   the check again about five seconds later, so the alarms behind an outage are still grouped. The second
   check may take fifteen seconds. If it fails too, the wait doubles each time, up to five minutes, until the
-  check works or the alarm clears. Grouping an alarm late never sends its message again.
+  check works or the alarm clears. Checks that fail while another is waiting wait with it. Grouping an alarm late never sends its message again.
 - **An alarm that opened long before the outage is not caused by it.** A display can be noticed a minute
   before the switch that took it down, so an alarm may open up to five minutes before its root. It may not open longer before its direct cause
   than the rule's time limit, when that is shorter. One

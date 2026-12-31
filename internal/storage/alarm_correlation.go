@@ -974,7 +974,9 @@ func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time) erro
 // counts the open transactions of the whole server, so a long one anywhere
 // only makes the second check later. A mark another server holds is skipped:
 // that server is checking it. A mark of a failed check is retryCauseChecks's
-// to take; the one empty row says one is due at $1.
+// to take; the one empty row says to run them at $1: one is due, and none that
+// failed again is still pausing. That pause holds them all, so that alarms
+// opening while checks keep failing do not run the failed ones early.
 const takeRootRechecksSQL = `with due as (
 		select ctid as at, component_id, recheck_after is not null as last from alarm_root_recheck_due
 		where failed_alarm_id is null and (recheck_after is null or recheck_after <= pg_snapshot_xmin(pg_current_snapshot()))
@@ -986,7 +988,9 @@ const takeRootRechecksSQL = `with due as (
 	)
 	select distinct component_id::text from due
 	union all
-	select '' where exists (select 1 from alarm_root_recheck_due where failed_alarm_id is not null and next_try_at <= $1)`
+	select '' where exists (select 1 from alarm_root_recheck_due where failed_alarm_id is not null and next_try_at <= $1)
+		and not exists (select 1 from alarm_root_recheck_due m join alarm a on a.id = m.failed_alarm_id
+			where m.tries > 0 and m.next_try_at > $1 and a.cleared_at is null)`
 
 // recheckRoots checks again the open caused alarms below every marked
 // component (alarm_root_recheck_due): one whose relationship was removed or
