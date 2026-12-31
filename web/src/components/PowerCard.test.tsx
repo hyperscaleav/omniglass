@@ -67,7 +67,7 @@ describe("PowerCard", () => {
 
   it("says why it cannot be cycled and takes no click", async () => {
     await draw({ refusal: "outlet 4 on rack-pdu is off, so a cycle would only turn it on" });
-    expect(screen.getByTestId("power-refusal").textContent).toContain("outlet 4 on rack-pdu is off");
+    expect(screen.getByTestId("power-refusal").textContent).toContain("Outlet 4 on rack-pdu is off");
     expect((screen.getByRole("button", { name: "Power cycle" }) as HTMLButtonElement).disabled).toBe(true);
   });
 

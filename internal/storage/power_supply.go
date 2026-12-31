@@ -115,6 +115,10 @@ func supplyRefusal(s supplyState) string {
 	if sup.FeederHidden {
 		which = "the " + c.portWord
 	}
+	// By what the card calls it: its label, else its name.
+	if sup.FeederLabel != "" {
+		sup.Feeder = sup.FeederLabel
+	}
 	at := which + " on " + sup.Feeder
 	switch {
 	case s.asked != sup.CommandType:

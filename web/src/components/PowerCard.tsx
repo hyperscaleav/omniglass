@@ -28,6 +28,9 @@ const TONE = { good: "badge-success", bad: "badge-error", plain: "badge-ghost" }
 // "outlet 4", or "the outlet" of a PDU the reader may not open (ADR-4472).
 const at = (s: PowerSupply) => (s.port ? `${s.port_word} ${s.port}` : `the ${s.port_word}`);
 const capital = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
+// The server's reason as a sentence. One that opens with the PDU's own name is
+// left as that name is spelled.
+const sentence = (why: string) => (/^(outlet|port|the|this|no|its) /.test(why) ? capital(why) : why);
 
 // The reads and the send address the component by id, as the page's others do;
 // the name is what the question shows.
@@ -48,7 +51,6 @@ export default function PowerCard(props: { id: string; name: string }) {
       title: `${CYCLE_LABEL[type]} ${props.name}?`,
       body: `${capital(at(s))} on ${entityLabel({ name: s.feeder, label: s.feeder_label })} turns off, then on again.`,
       confirmLabel: CYCLE_LABEL[type],
-      tone: "danger",
     });
     if (!ok) return;
     setSending(true);
@@ -109,13 +111,13 @@ export default function PowerCard(props: { id: string; name: string }) {
                 </Button>
               </Show>
               <Show when={powerQ.data?.refusal}>
-                {(why) => <span class="text-xs text-muted" data-testid="power-refusal">{why()}</span>}
+                {(why) => <span class="text-xs text-muted" data-testid="power-refusal">{sentence(why())}</span>}
               </Show>
             </div>
           )}
         </Show>
         <Show when={!command() && powerQ.data?.refusal}>
-          {(why) => <p class="mt-2 text-xs text-muted" data-testid="power-refusal">{why()}</p>}
+          {(why) => <p class="mt-2 text-xs text-muted" data-testid="power-refusal">{sentence(why())}</p>}
         </Show>
       </section>
     </Show>
