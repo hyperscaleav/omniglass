@@ -1,0 +1,34 @@
+title: A system you may not change
+description: Omar is an admin on one floor and may only look at a system in another building. A device on the floor serves it too. The form will not take that system off.
+setup:
+  - put: /systems/branch-01-huddle-room-1/members/hq-auditorium-1-dsp-1
+    body: {}
+  - post: /users
+    body: { username: omar, label: Omar Haddad, password: a-long-lab-password }
+  - post: /users/omar/grants
+    body: { role: admin, scope_kind: location, scope_id: hq-tower-1 }
+  - post: /users/omar/grants
+    body: { role: viewer, scope_kind: system, scope_id: branch-01-huddle-room-1 }
+steps:
+  - goto: /explore
+    caption: The owner sees the whole fleet.
+  - click: { role: button, name: Sign out }
+    caption: Omar is admin on one floor, viewer elsewhere.
+  - type: { target: '#login-username', text: omar }
+    caption: Omar signs in.
+  - type: { target: '#login-password', text: a-long-lab-password }
+    caption: Omar signs in.
+  - click: { role: button, name: Sign in, exact: true }
+    caption: Omar signs in.
+  - wait: { selector: '[data-testid="identity-role"]:has-text("Admin")' }
+    caption: Omar signs in.
+  - goto: /components/hq-auditorium-1-dsp-1?tab=configure
+    caption: This device also serves a system in another building.
+  - click: '[data-testid="tab-rail"] >> role=button[name="Edit"]'
+    caption: Omar edits the device.
+  - hover: '[aria-label^="Remove "][aria-disabled="true"]'
+    caption: That system's X is greyed out.
+  - wait: { text: Taking it off needs system:update }
+    caption: The hint says why. Before, Save said only "forbidden".
+    hold: 2000
+    poster: true
