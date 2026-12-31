@@ -164,7 +164,7 @@ func (p *PG) CreateStandardConnection(ctx context.Context, actorID, standard str
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the declared connection: %w", err)
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "create", "standard_connection", id, nil, made); err != nil {
+	if err := writeAuditRes(ctx, tx, actorID, "create", "standard_connection", made.ID, nil, made); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
