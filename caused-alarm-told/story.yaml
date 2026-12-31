@@ -1,0 +1,42 @@
+title: Hear about your codec when you can't open the switch that took it down
+description: A network switch goes down and takes a codec with it. Someone who can open only the codec gets a message about the codec, naming the switch, and still cannot open the switch.
+setup:
+  - post: /users
+    body: { username: sam.ortiz, email: sam.ortiz@example.com, password: quiet-harbor-lantern-42 }
+  - post: /users/sam.ortiz/grants
+    body: { role: viewer, scope_kind: component, scope_id: hq-divisible-conference-1-codec-1 }
+  - post: /notification-targets
+    body: { name: codec-watchers, kind: user, user: sam.ortiz, channels: [inbox] }
+  - post: /action-rules
+    body: { name: tell-codec-watchers, on: [raised], targets: [codec-watchers] }
+  - until: { get: '/components/hq-divisible-conference-1-codec-1/simulation', contains: '"status":"running"', timeout: 240000 }
+  - pause: 20
+  - put: '/components/hq-divisible-conference-1-network-switch-1/impairment'
+    body: { unplugged: true, latency_ms: 0, jitter_ms: 0, loss_pct: 0, rate_kbit: 0 }
+  - put: '/components/hq-divisible-conference-1-codec-1/impairment'
+    body: { unplugged: true, latency_ms: 0, jitter_ms: 0, loss_pct: 0, rate_kbit: 0 }
+  - until: { get: '/components/hq-divisible-conference-1-codec-1/alarms', contains: raised_at, timeout: 180000 }
+  - pause: 10
+steps:
+  - goto: /components/hq-divisible-conference-1-network-switch-1
+    caption: The owner sees the room's network switch down. The codec behind it went down with it.
+    hold: 1000
+  - click: { role: button, name: Sign out }
+    caption: Now sign in as Sam, who may open the codec and nothing else.
+  - type: { target: '#login-username', text: sam.ortiz }
+    caption: Sam's sign in.
+  - type: { target: '#login-password', text: quiet-harbor-lantern-42 }
+    caption: Sam's password.
+  - click: { role: button, name: Sign in, exact: true }
+    caption: Sign in.
+  - click: '[data-testid="inbox-indicator"]'
+    caption: Sam's inbox.
+  - wait: { text: 'Caused by hq-divisible-conference-1-network-switch-1' }
+    caption: Sam hears about the codec, with the cause named in plain text. Before this change Sam heard nothing.
+    hold: 3500
+    poster: true
+  - goto: /components/hq-divisible-conference-1-network-switch-1
+    caption: Sam tries to open the switch.
+  - wait: { text: "can't open this component" }
+    caption: Sam still cannot open it. The name is all the message gives away.
+    hold: 2000
