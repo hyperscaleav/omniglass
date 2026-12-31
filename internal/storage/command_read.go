@@ -131,14 +131,15 @@ type CommandRecord struct {
 	SettledEventID *int64
 	// RelationshipType and RelationshipID are the relationship it was sent
 	// through (#3633), empty for the component's own command. ViaID and Via
-	// are the component that sends it, empty once that one is deleted.
+	// are the component that sends it. Once that one is deleted, ViaID is
+	// empty and Via keeps its name.
 	RelationshipType string
 	RelationshipID   string
 	ViaID            string
 	Via              string
 	ViaLabel         string
 	// ViaHidden is a command whose sending component the reader may not read, or
-	// one deleted since. It is named by Via and ViaLabel, and the read selects
+	// one deleted since when the reader does not read every component. It is named by Via and ViaLabel, and the read selects
 	// nothing else of it (#3869): not its id, the relationship, the endpoint,
 	// outpost and driver that carry the command, or its answer.
 	ViaHidden bool
