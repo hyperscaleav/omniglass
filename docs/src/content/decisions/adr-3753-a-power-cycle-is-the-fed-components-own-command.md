@@ -2,7 +2,7 @@
 title: "A power cycle is the fed component's own command, sent by what feeds it"
 date: 2026-12-31
 status: Accepted
-summary: "`power-cycle` and `poe-cycle` are command types on the fed component. The PDU or switch sends them as its own outlet or port command, the server rechecks the connection when it hands one out, and a hidden feeder's current is withheld from a shared outlet."
+summary: "`power-cycle` and `poe-cycle` are command types on the fed component. The PDU or switch sends them as its own outlet or port command, the server rechecks the connection when it hands one out, and a feeder the reader may not open gives its name alone."
 refs: [3753, 3634, 3889]
 ---
 
@@ -15,8 +15,9 @@ refs: [3753, 3634, 3889]
      PDU's or switch's outlet or port: a cause needs a value from a device.
   3. The connection is checked and locked at issue, and checked again in the transaction that hands
      the command to an outpost. A cycle whose outlet or port changed is failed, not sent.
-  4. A reader who may not open the PDU is not shown the current of an outlet that also feeds
-     something else.
+  4. A reader who may not open the PDU gets its name and label alone, as
+     [ADR-4472](/architecture/decisions/adr-4472/) says of a closed end: no outlet or port, state or
+     current, in the card, a refusal, the command or its events.
   5. A page on the fed component is woken when the PDU or switch is read. Rules and calculations do
      not read the outlet's values through the connection.
 - **Context:** #3753. The alternative for (1) was to send `set-outlet` on the PDU, which needs a

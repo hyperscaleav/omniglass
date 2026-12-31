@@ -318,7 +318,7 @@ var catalog = []tooldef.Def{
 		QueryParams: []string{"status", "since", "until", "limit"},
 		Annotations: tooldef.Annotations{ReadOnly: true, Destructive: false, Idempotent: true, OpenWorld: false},
 		Class:       tooldef.ClassRead,
-		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"limit\":{\"default\":50,\"description\":\"How many to return, newest first (1 to 500)\",\"format\":\"int64\",\"maximum\":500,\"minimum\":1,\"type\":\"integer\"},\"name\":{\"description\":\"The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)\",\"examples\":[\"hq.west.level-2.boardroom-a.$comp.videobar-1\"],\"type\":\"string\"},\"since\":{\"description\":\"Only the commands issued at or after this RFC3339 time\",\"type\":\"string\"},\"status\":{\"description\":\"Only the commands with this recorded status; issued is every command still in flight\",\"enum\":[\"issued\",\"settled\",\"failed\",\"timed-out\"],\"type\":\"string\"},\"until\":{\"description\":\"Only the commands issued at or before this RFC3339 time\",\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"limit\":{\"default\":50,\"description\":\"How many to return, newest first (1 to 500)\",\"format\":\"int64\",\"maximum\":500,\"minimum\":1,\"type\":\"integer\"},\"name\":{\"description\":\"The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)\",\"examples\":[\"hq.west.level-2.boardroom-a.$comp.videobar-1\"],\"type\":\"string\"},\"since\":{\"description\":\"Only the commands issued at or after this RFC3339 time\",\"type\":\"string\"},\"status\":{\"description\":\"Only the commands with this recorded status; issued is every command still in flight\",\"enum\":[\"issued\",\"settled\",\"failed\",\"timed-out\",\"sent-not-confirmed\"],\"type\":\"string\"},\"until\":{\"description\":\"Only the commands issued at or before this RFC3339 time\",\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
 	},
 	{
 		Name:        "get-component-command",
@@ -349,7 +349,7 @@ var catalog = []tooldef.Def{
 	{
 		Name:        "list-component-dependencies",
 		Title:       "List what a component runs on and what runs on it",
-		Description: "This component's host links both ways: its upstreams (what it runs on) and its dependents (what runs on it). A command that restarts a component also holds the endpoints of everything that runs on it. How a component is powered, cabled and connected is in GET /components/{name}/relationships. Containment (a component's parent) is a different fact and never appears here. A link whose other end is outside the caller's component:read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.",
+		Description: "This component's host links both ways: its upstreams (what it runs on) and its dependents (what runs on it). A command that restarts a component also holds the endpoints of everything that runs on it. How a component is powered, cabled and connected is in GET /components/{name}/relationships. Containment (a component's parent) is a different fact and never appears here. Every link is listed: an end outside the caller's component:read is its name and label alone, with no id. Gated by component:read; a component outside it is a non-disclosing 404.",
 		Method:      "GET",
 		Path:        "/components/{name}/dependencies",
 		Permission:  "component:read",
@@ -374,7 +374,7 @@ var catalog = []tooldef.Def{
 	{
 		Name:        "delete-component-dependency",
 		Title:       "Remove the record that a component runs on another",
-		Description: "Removes this component's host link to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as a link that does not exist is: the list does not name it either. Hard delete: the row is removed.",
+		Description: "Removes this component's host link to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as a link that does not exist is: the list names it, and nothing opens it. Hard delete: the row is removed.",
 		Method:      "DELETE",
 		Path:        "/components/{name}/dependencies/{kind}/{upstream}",
 		Permission:  "component:update",
@@ -475,7 +475,7 @@ var catalog = []tooldef.Def{
 	{
 		Name:        "get-component-power",
 		Title:       "Read what feeds a component",
-		Description: "The PDU outlet or switch PoE port that feeds the component, as its power connections say, with the state and current that outlet or port reports, and why it cannot be power cycled now when it cannot. Issue the command it names (commands:issue) to cycle it. Gated by component:read; an out-of-scope component is a non-disclosing 404. A PDU or switch the reader may not read is given by name and label, with no id.",
+		Description: "The PDU outlet or switch PoE port that feeds the component, as its power connections say, with the state and current that outlet or port reports, and why it cannot be power cycled now when it cannot. Issue the command it names (commands:issue) to cycle it. Gated by component:read; an out-of-scope component is a non-disclosing 404. A PDU or switch the reader may not read is given by name and label alone: no id, outlet or port, state or current.",
 		Method:      "GET",
 		Path:        "/components/{name}/power",
 		Permission:  "component:read",
@@ -524,7 +524,7 @@ var catalog = []tooldef.Def{
 	{
 		Name:        "list-component-relationships",
 		Title:       "List a component's relationships",
-		Description: "This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, the components that manage it, the systems it is a member of, and its connections: what powers it, the network switch it is on, what feeds it a picture or sound, and what it feeds. Each reads as its type's verb, its other end and the row it is on. A connection also says its kind, its ports and what it carries. A relationship whose other end the caller cannot read is left out, and not counted, but for a connection that feeds this component: that names the upstream and its port, with no upstream_id. Gated by component:read; a component outside it is a non-disclosing 404.",
+		Description: "This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, the components that manage it, the systems it is a member of, and its connections: what powers it, the network switch it is on, what feeds it a picture or sound, and what it feeds. Each reads as its type's verb, its other end and the row it is on. A connection also says its kind, its ports and what it carries. Every one is listed: an end the caller cannot open is its name and label alone, with no id, port, record or presence. Gated by component:read; a component outside it is a non-disclosing 404.",
 		Method:      "GET",
 		Path:        "/components/{name}/relationships",
 		Permission:  "component:read",
@@ -1106,7 +1106,7 @@ var catalog = []tooldef.Def{
 	{
 		Name:        "list-relationships",
 		Title:       "List relationships",
-		Description: "The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). Memberships are listed only when an end is named, since every component is a member of some system: type=membership with no end is refused (422), so name a system or a component. Connections are the same: most components have several. A row is listed only when the caller can read both its ends, but for a connection that feeds a component it can read: that names the upstream and its port, with no upstream_id. The rest are left out, and not counted. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.",
+		Description: "The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). Memberships are listed only when an end is named, since every component is a member of some system: type=membership with no end is refused (422), so name a system or a component. Connections are the same: most components have several. A row is listed when the caller can read at least one of its ends. The other, where they cannot open it, is its name and label alone: no id, port, record or presence (ADR-4472). A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.",
 		Method:      "GET",
 		Path:        "/relationships",
 		Permission:  "component:read",
@@ -1443,7 +1443,7 @@ var catalog = []tooldef.Def{
 	{
 		Name:        "get-system-health",
 		Title:       "Read a system's health",
-		Description: "The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, and healthy when none affects health. Each is raised by a system event rule bound to the system, its standard or the platform; GET /system-event-rules lists the shipped ones, which pass the faults of its components and services up to it. Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its quorum (0 for an optional slot), who fills it, how many are working and healthy, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot counts too, since nothing covers for it. Cause and root_alarm say whether the trouble started outside the system. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits, but for a service in a slot, which is named in its services with no id; the health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+		Description: "The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, and healthy when none affects health. Each is raised by a system event rule bound to the system, its standard or the platform; GET /system-event-rules lists the shipped ones, which pass the faults of its components and services up to it. Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its quorum (0 for an optional slot), who fills it, how many are working and healthy, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot counts too, since nothing covers for it. Cause and root_alarm say whether the trouble started outside the system. Ids, health and alarms cover only the components the caller's component:read admits (child systems: system:read). One the caller cannot open is named by name and label alone, in a slot's unopened_occupants, or in unopened_members for a member in no slot; a service in a slot is named in its services with no id. The health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
 		Method:      "GET",
 		Path:        "/systems/{name}/health",
 		Permission:  "system:read",
@@ -1469,7 +1469,7 @@ var catalog = []tooldef.Def{
 	{
 		Name:        "list-system-members",
 		Title:       "List the components in a system",
-		Description: "The components bound into this system, ordered by name. Membership is what a slot attaches to: every component staffing a slot here is a member, and a member may also carry no slot at all (a power conditioner is in the system without filling a declared slot). A service that fills a slot through its link is no member and is not listed here: the system's slots name it. Each member carries its own health, so a system's view can poll its members' health here rather than reading the whole fleet. Lists only the members the caller's component:read admits. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+		Description: "The components bound into this system, ordered by name. Membership is what a slot attaches to: every component staffing a slot here is a member, and a member may also carry no slot at all (a power conditioner is in the system without filling a declared slot). A service that fills a slot through its link is no member and is not listed here: the system's slots name it. Each member carries its own health, so a system's view can poll its members' health here rather than reading the whole fleet. Every member is listed: one outside the caller's component:read is its name and label alone, with no component_id, health or count. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
 		Method:      "GET",
 		Path:        "/systems/{name}/members",
 		Permission:  "system:read",
@@ -1543,7 +1543,7 @@ var catalog = []tooldef.Def{
 	{
 		Name:        "list-system-relationships",
 		Title:       "List a system's relationships",
-		Description: "This system's live relationships at either end, such as the components that manage it, the booking service that schedules it, the system it is a member of and its own members, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by system:read; a system outside it is a non-disclosing 404.",
+		Description: "This system's live relationships at either end, such as the components that manage it, the booking service that schedules it, the system it is a member of and its own members, each read as its type's verb, its other end and the row it is on. Every one is listed: an end the caller cannot open is its name and label alone, with no id, port, record or presence. Gated by system:read; a system outside it is a non-disclosing 404.",
 		Method:      "GET",
 		Path:        "/systems/{name}/relationships",
 		Permission:  "system:read",

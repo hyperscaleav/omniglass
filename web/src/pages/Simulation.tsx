@@ -601,6 +601,7 @@ function AddComponentForm(props: { outposts: string[]; close: () => void }) {
         <Picker
           class={`${PICKER_CLASS} font-data`}
           aria-required="true"
+          read={[["products", profiles]]}
           options={groups().flatMap((g) => g.products.map((p) => ({ value: p, label: p, detail: g.label })))}
           value={draft().product || null}
           onChange={(v) => set("product", v ?? "")}

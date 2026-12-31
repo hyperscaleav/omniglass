@@ -24,7 +24,7 @@ describe("PreviewAnswerView", () => {
   it("says a note many rows share once under the totals, not on every row", () => {
     const owners = Array.from({ length: 12 }, (_, i) => owner(`display-${i + 1}`));
     owners.push(owner("display-13", { state_unknown: [], transitions: [{ kind: "fire", at: "2026-12-06T10:00:00Z" }] }));
-    const answer = fromEventPreview({ owners_judged: 13, owners_total: 13, owner_cap: 200, truncated: false, owners }, { reads: "endpoint-reachable snmp" });
+    const answer = fromEventPreview({ owners_judged: 13, owners_total: 13, owner_cap: 200, truncated: false, owners }, { reads: "endpoint-reachable snmp", all: true });
     render(() => <PreviewAnswerView answer={answer} />);
     const shared = screen.getAllByTestId("preview-shared");
     expect(shared).toHaveLength(1);

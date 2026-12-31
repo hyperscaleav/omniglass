@@ -235,7 +235,7 @@ describe("an entity's effective rules (#3257)", () => {
   it("says when the rules did not load, and retries", async () => {
     const server = await mount({ fail: true });
     const alerts = await screen.findAllByRole("alert");
-    expect(alerts[0]).toHaveTextContent("did not load");
+    expect(alerts[0]).toHaveTextContent("Could not load");
     const before = server.calls.length;
     fireEvent.click(within(alerts[0]).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(server.calls.length).toBeGreaterThan(before));

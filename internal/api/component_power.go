@@ -22,11 +22,11 @@ type powerSupplyBody struct {
 	Feeder      string   `json:"feeder" doc:"The PDU or switch that feeds the component, by name"`
 	FeederLabel string   `json:"feeder_label,omitempty" required:"false" doc:"Its label; absent when it has none"`
 	FeederID    string   `json:"feeder_id,omitempty" required:"false" doc:"Its uuid; absent where you may not read it (component:read)"`
-	Hidden      bool     `json:"hidden,omitempty" required:"false" doc:"True when the PDU or switch is outside your component:read: it is named, and nothing else of it is given but this outlet or port"`
-	Port        string   `json:"port" doc:"The outlet or port, as the PDU or switch names it (4, ge3)"`
+	Hidden      bool     `json:"hidden,omitempty" required:"false" doc:"True when the PDU or switch is outside your component:read: it is named, and nothing else of it is given"`
+	Port        string   `json:"port,omitempty" required:"false" doc:"The outlet or port, as the PDU or switch names it (4, ge3); absent when hidden"`
 	PortWord    string   `json:"port_word" enum:"outlet,port" doc:"What to call it"`
 	State       string   `json:"state,omitempty" required:"false" doc:"The outlet's or port's own reported on or off; absent when it has reported neither"`
-	Current     *float64 `json:"current,omitempty" required:"false" doc:"An outlet's measured current in amperes; absent when it reports none, and when the outlet also feeds something else and you may not read the PDU"`
+	Current     *float64 `json:"current,omitempty" required:"false" doc:"An outlet's measured current in amperes; absent when it reports none, and when hidden"`
 }
 
 type powerOutput struct {
@@ -45,7 +45,7 @@ func registerComponentPowerRoutes(api huma.API, a *authenticator, gw storage.Gat
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/power",
 		Summary:     "Read what feeds a component",
-		Description: "The PDU outlet or switch PoE port that feeds the component, as its power connections say, with the state and current that outlet or port reports, and why it cannot be power cycled now when it cannot. Issue the command it names (commands:issue) to cycle it. Gated by component:read; an out-of-scope component is a non-disclosing 404. A PDU or switch the reader may not read is given by name and label, with no id.",
+		Description: "The PDU outlet or switch PoE port that feeds the component, as its power connections say, with the state and current that outlet or port reports, and why it cannot be power cycled now when it cannot. Issue the command it names (commands:issue) to cycle it. Gated by component:read; an out-of-scope component is a non-disclosing 404. A PDU or switch the reader may not read is given by name and label alone: no id, outlet or port, state or current.",
 	}, "component", "read"), func(ctx context.Context, in *getPowerInput) (*powerOutput, error) {
 		power, err := gw.ComponentPower(ctx, in.Name, a.scopeFor(ctx, "component", "read"))
 		if err != nil {

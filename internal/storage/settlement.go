@@ -36,6 +36,9 @@ const (
 	// SettlementFailed: past the window, the observed value does not match the
 	// intended one (or is absent), so the command did not take effect.
 	SettlementFailed Settlement = "failed"
+	// SettlementUnconfirmed: the command ended sent, not confirmed (#4494). It
+	// is the recorded status, never computed from the series.
+	SettlementUnconfirmed Settlement = StatusSentNotConfirmed
 )
 
 // Settle computes a command's settlement verdict. Pure: the whole judgment is a
@@ -266,6 +269,9 @@ func (p *PG) judgeCommands(ctx context.Context, q txQuerier, ct *CommandType, ow
 			} else if o, err = p.observationOutcome(ctx, q, ct, pc.id, verdict, intended, observed); err != nil {
 				return err
 			}
+			if o, err = p.unreportedOutcome(ctx, q, ct, pc.id, intended, observed, o); err != nil {
+				return err
+			}
 			// A named instance with no live reading may be one a complete
 			// read no longer sees: its stale reading did not count, so the
 			// reason says so (the architect's ruling of 2026-11-29, #2890).
@@ -284,11 +290,40 @@ func (p *PG) judgeCommands(ctx context.Context, q txQuerier, ct *CommandType, ow
 				return err
 			}
 		}
+		if intended != nil {
+			if o, err = lostAnswerOutcome(ctx, q, pc.id, o); err != nil {
+				return err
+			}
+		}
 		if err := recordOutcome(ctx, q, pc.id, o, now); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// lostAnswerOutcome is what a verdict makes of a command whose answer was lost
+// (#4494): one reported run with an error and still waiting on a reading. A
+// reading that matches settles it. Anything else ends sent, not confirmed,
+// whatever value is read. It can only judge a report it has: a command whose
+// window closes before the report arrives is timed out (unreportedOutcome),
+// so in neither order does a lost answer read as failed.
+func lostAnswerOutcome(ctx context.Context, q querier, id int64, o settlementOutcome) (settlementOutcome, error) {
+	if o.status == "settled" {
+		return o, nil
+	}
+	var execErr string
+	if err := q.QueryRow(ctx, `select coalesce(exec_error, '') from command where id = $1 and executed_at is not null`, id).Scan(&execErr); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return o, nil // never reported: nobody knows that it was sent
+		}
+		return o, fmt.Errorf("storage: the report of command %d: %w", id, err)
+	}
+	if execErr == "" {
+		return o, nil
+	}
+	return settlementOutcome{status: StatusSentNotConfirmed, by: SettledByWindow,
+		reason: noAnswerWords(execErr) + "; " + o.reason}, nil
 }
 
 // commandVerdict judges one command on its observation: Settle, or, for a

@@ -38,18 +38,19 @@ func TestValidateSettle(t *testing.T) {
 	}
 }
 
-// A fire-and-forget command cannot declare a settle.
-func TestValidateSettleRefusesFireAndForget(t *testing.T) {
-	// reboot is a fire-and-forget command (no target)
+// A command with nothing to read back may say that the reply decides it, by a
+// confirmation alone: there is no value to compare a reply's against (#4494).
+func TestValidateSettleOfACommandWithNothingToRead(t *testing.T) {
+	// reboot sets no value.
 	s := validSpec()
 	s.Commands[0].CommandType = "reboot"
-	s.Commands[0].Settle = &driver.Settle{From: "response", Extract: &driver.Extract{Regex: `^OK$`}}
-	err := s.Validate(catalog())
-	if err == nil {
-		t.Fatalf("fire-and-forget command with settle: expected error")
+	s.Commands[0].Settle = &driver.Settle{From: "response", Success: &driver.Match{Regex: `^OK$`}}
+	if err := s.Validate(catalog()); err != nil {
+		t.Fatalf("a reply that decides a reboot: %v", err)
 	}
-	if !strings.Contains(err.Error(), "fire-and-forget") {
-		t.Errorf("fire-and-forget error should mention fire-and-forget: %v", err)
+	s.Commands[0].Settle = &driver.Settle{From: "response", Extract: &driver.Extract{Regex: `^OK$`}}
+	if err := s.Validate(catalog()); err == nil || !strings.Contains(err.Error(), "success") {
+		t.Fatalf("an extract with nothing to compare: %v, want it refused naming success", err)
 	}
 
 	// set-input has a target, so settle should be allowed

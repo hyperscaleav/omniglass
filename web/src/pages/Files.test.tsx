@@ -16,8 +16,8 @@ afterEach(cleanup);
 const me: Me = { user: { id: "u", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
 const file = { id: uuidFor("f1"), name: "firmware.bin", content_type: "application/octet-stream", size: 2048, sensitive: false, created_at: ago(3600_000) };
 
-async function mount() {
-  const server = serve({ "/auth/me": me, "/files": { files: [file] } });
+async function mount(who: Me = me) {
+  const server = serve({ "/auth/me": who, "/files": { files: [file] } });
   const r = render(() => (
     <Files />
   ));
@@ -123,5 +123,26 @@ describe("New file name", () => {
     pick("a2-empty.txt");
     pick();
     expect(name.value).toBe("");
+  });
+});
+
+// The server takes a sensitive file only from a grant over everything, so the
+// switch is offered on fleet_permissions alone (#4527).
+describe("New file offers Sensitive (#4527)", () => {
+  async function form(who: Me) {
+    const { server } = await mount(who);
+    fireEvent.click(screen.getByRole("button", { name: /new file/i }));
+    await server.settle();
+  }
+
+  it("shows it to an admin of the whole platform", async () => {
+    await form({ ...me, fleet_permissions: [">"] });
+    expect(screen.getByRole("checkbox", { name: /^Sensitive/ })).toBeInTheDocument();
+  });
+
+  it("hides it from an admin of one location", async () => {
+    await form({ ...me, permissions: ["file:>"], fleet_permissions: ["*:read"] });
+    expect(screen.getByLabelText("Name")).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /^Sensitive/ })).not.toBeInTheDocument();
   });
 });

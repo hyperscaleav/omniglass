@@ -46,6 +46,7 @@ import FieldRow from "./FieldRow";
 import CreateIdentity from "./CreateIdentity";
 import SystemTypeSelect from "./SystemTypeSelect";
 import MembershipsField from "./MembershipsField";
+import { noneWords } from "./ListProblems";
 import MoveEntity from "./MoveEntity";
 import type { PickerOption } from "./ui/Picker";
 import { Plus, RefreshCw } from "./icons";
@@ -248,7 +249,8 @@ export default function EntityForm(props: {
   // the picker offers only systems the caller's update scope reaches.
   const mayWriteMembership = () => canUpdate() && can(me.data, "system", "update") && bindableSystemNodes(systems.data ?? []).length > 0;
   const membershipWhy = () => {
-    if (mayWriteMembership()) return undefined;
+    // Systems not read yet, or not at all, say nothing about scope (#4490).
+    if (mayWriteMembership() || (systems.data === undefined && can(me.data, "system", "update"))) return undefined;
     return !can(me.data, "system", "update")
       ? "Changing a component's systems needs system:update; the memberships stay as they are."
       : "None of the systems you can see is inside your system:update scope; the memberships stay as they are.";
@@ -671,7 +673,7 @@ export default function EntityForm(props: {
         <div class={SECTION}>
           <span class={EYEBROW}>Classification</span>
           <Show when={props.kind === "system"}>
-            <BladeField label="System type" edit={slot} value={() => (row()?.system_type ? labelIn(systemTypes.data, row()!.system_type as string) : "Unclassified")}
+            <BladeField label="System type" lists={[["system types", systemTypes]]} edit={slot} value={() => (row()?.system_type ? labelIn(systemTypes.data, row()!.system_type as string) : "Unclassified")}
               children={slot.editing() ? (
                 // The catalogs answer after ?edit=1 opened the editor on a deep
                 // link, and a <select> keeps no value it has no option for, so
@@ -683,7 +685,7 @@ export default function EntityForm(props: {
                 </select>
               ) : undefined}
             />
-            <BladeField label="Standard" edit={slot} value={() => (row()?.standard ? labelIn(standards.data, row()!.standard as string) : "None (a one-off system)")}
+            <BladeField label="Standard" lists={[["standards", standards]]} edit={slot} value={() => (row()?.standard ? labelIn(standards.data, row()!.standard as string) : "None (a one-off system)")}
               info="The contract this system is built to. Clearing it makes the system a one-off."
               children={slot.editing() ? (
                 <select data-draft="kept" ref={bindSelectValue(standard, () => standards.data)} class="select select-bordered w-full" onChange={(e) => setStandard(e.currentTarget.value)}>
@@ -694,7 +696,7 @@ export default function EntityForm(props: {
             />
           </Show>
           <Show when={props.kind === "location"}>
-            <BladeField label="Location type" edit={slot} value={() => labelIn(locationTypes.data, (row()?.location_type as string) ?? "")}
+            <BladeField label="Location type" lists={[["location types", locationTypes]]} edit={slot} value={() => labelIn(locationTypes.data, (row()?.location_type as string) ?? "")}
               children={slot.editing() ? (
                 <select data-draft="kept" ref={bindSelectValue(locationType, () => locationTypes.data)} class="select select-bordered w-full" onChange={(e) => setLocationType(e.currentTarget.value)}>
                   <For each={locationTypes.data ?? []}>{(t) => <option value={t.name}>{entityLabel(t)}</option>}</For>
@@ -725,6 +727,7 @@ export default function EntityForm(props: {
                   systems={props.kind === "component" ? moveSystemOptions() : undefined}
                   members={props.kind === "component" ? memberList() : undefined}
                   kept={props.kind === "component" ? keptSystem() : undefined}
+                  reads={{ place: [["locations", locations]], system: [["systems", systems]] }}
                   onWaiting={setMoveOut}
                   onMoved={async (moved) => {
                     setMoving(true);
@@ -824,6 +827,7 @@ export default function EntityForm(props: {
               onRetry={() => void memberships.refetch()}
               members={memberList}
               systems={() => systems.data ?? []}
+              systemLists={[["systems", systems]]}
               writable={mayWriteMembership}
               why={membershipWhy}
               primary={primaryDraft}
@@ -1058,10 +1062,10 @@ export function EntityCreateForm(props: {
         <span class={EYEBROW}>Classification</span>
         <div class="flex flex-col gap-3">
           <Show when={isSystem()}>
-            <FieldRow label="Type" hint="What this system is for (meeting, teaching, signage). Separate from the standard: the type is what it IS, the standard is what it is built to. It is also where a generated name's stem comes from.">
+            <FieldRow read={[["system types", systemTypes]]} label="Type" hint="What this system is for (meeting, teaching, signage). Separate from the standard: the type is what it IS, the standard is what it is built to. It is also where a generated name's stem comes from.">
               <SystemTypeSelect types={systemTypes.data ?? []} value={systemType()} onChange={setSystemType} emptyLabel="Unclassified" />
             </FieldRow>
-            <FieldRow label="Standard" hint="The contract this system is built to. Optional.">
+            <FieldRow label="Standard" hint="The contract this system is built to. Optional." read={[["standards", standards]]}>
               <select class="select select-bordered w-full" value={standard()} onChange={(e) => setStandard(e.currentTarget.value)}>
                 <option value="">None (a one-off system)</option>
                 <For each={standardOptions()}>{(st) => <option value={st.name}>{st.label}</option>}</For>
@@ -1069,7 +1073,7 @@ export function EntityCreateForm(props: {
             </FieldRow>
           </Show>
           <Show when={isLocation()}>
-            <FieldRow label="Location type" hint="What kind of location this is. It decides which parents are legal, and whether the platform can name it.">
+            <FieldRow label="Location type" read={[["location types", locationTypes]]} hint="What kind of location this is. It decides which parents are legal, and whether the platform can name it.">
               <select ref={focus.register("locationType")} class={["select select-bordered w-full", { "select-error": !!shown("locationType") }]} aria-invalid={!!shown("locationType") ? "true" : "false"} value={locationType()} onChange={(e) => setLocationType(e.currentTarget.value)}>
                 <option value="" disabled>Select a type…</option>
                 <For each={locationTypes.data}>{(t) => <option value={t.name}>{t.label}</option>}</For>
@@ -1078,7 +1082,7 @@ export function EntityCreateForm(props: {
             </FieldRow>
           </Show>
           <Show when={isComponent()}>
-            <FieldRow label="Product" hint="What this component is an instance of. Required; use a generic until a real product is modeled.">
+            <FieldRow label="Product" read={[["products", products]]} hint="What this component is an instance of. Required; use a generic until a real product is modeled.">
               <select ref={focus.register("product")} class={["select select-bordered w-full", { "select-error": !!shown("product") }]} aria-invalid={!!shown("product") ? "true" : "false"} value={product()} onChange={(e) => setProduct(e.currentTarget.value)}>
                 <option value="" disabled>Choose a product…</option>
                 <For each={productOptions()}>{(pr) => <option value={pr.name}>{pr.label}</option>}</For>
@@ -1096,7 +1100,7 @@ export function EntityCreateForm(props: {
             <FieldRow label="Location">
               <LocationSelect value={location()} onChange={setLocation} rootLabel="None" />
             </FieldRow>
-            <FieldRow label="Parent system">
+            <FieldRow label="Parent system" read={[["systems", systems]]}>
               <TreeSelect items={systemItems()} value={parent()} onChange={setParent} rootLabel="Root (no parent)" />
             </FieldRow>
           </div>
@@ -1117,6 +1121,11 @@ export function EntityCreateForm(props: {
             <Show
               when={mayBindSystem()}
               fallback={
+                systems.data === undefined && !bindNeedsPermission() ? (
+                  <FieldRow label="System" read={[["systems", systems]]}>
+                    <input class="input input-bordered w-full" disabled placeholder={noneWords([["systems", systems]], "None")} />
+                  </FieldRow>
+                ) :
                 <div class="flex flex-col gap-1">
                   <span class="text-[12px] font-medium text-base-content/70">System</span>
                   <Show
@@ -1136,7 +1145,7 @@ export function EntityCreateForm(props: {
               <LocationSelect value={location()} onChange={setLocation} rootLabel="None" />
             </FieldRow>
           </div>
-          <FieldRow label="Parent component" hint="Omit for a root component.">
+          <FieldRow label="Parent component" hint="Omit for a root component." read={[["components", components]]}>
             <TreeSelect items={componentItems()} value={parent()} onChange={setParent} rootLabel="Root (no parent)" />
           </FieldRow>
         </Show>

@@ -22,7 +22,7 @@ func laneCatalog() fakeCatalog {
 	c.lanes["call-started"] = "event"
 	c.lanes["strict-event"] = "event"
 	c.lanes["collection-failed"] = "event"
-	for _, k := range []string{"command-issued", "command-settled", "command-failed", "command-timed-out"} {
+	for _, k := range []string{"command-issued", "command-settled", "command-failed", "command-timed-out", "command-sent-not-confirmed"} {
 		c.lanes[k] = "event"
 	}
 	c.schemas = map[string][]byte{
@@ -61,7 +61,7 @@ func TestAnEventEmitWrites(t *testing.T) {
 }
 
 func TestReservedEventsAreRefusedNamingTheWriter(t *testing.T) {
-	for _, name := range []string{"collection-failed", "command-issued", "command-settled", "command-failed", "command-timed-out"} {
+	for _, name := range []string{"collection-failed", "command-issued", "command-settled", "command-failed", "command-timed-out", "command-sent-not-confirmed"} {
 		err := listenerSpec(driver.Emit{Name: name}).Validate(laneCatalog())
 		if err == nil || !strings.Contains(err.Error(), name) {
 			t.Fatalf("emitting %s = %v, want a refusal naming it", name, err)

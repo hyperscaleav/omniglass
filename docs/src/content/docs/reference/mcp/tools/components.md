@@ -298,7 +298,7 @@ Records a command invocation, writes a caused event, and (for a settleable comma
 
 List what a component runs on and what runs on it
 
-This component's host links both ways: its upstreams (what it runs on) and its dependents (what runs on it). A command that restarts a component also holds the endpoints of everything that runs on it. How a component is powered, cabled and connected is in GET /components/{name}/relationships. Containment (a component's parent) is a different fact and never appears here. A link whose other end is outside the caller's component:read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.
+This component's host links both ways: its upstreams (what it runs on) and its dependents (what runs on it). A command that restarts a component also holds the endpoints of everything that runs on it. How a component is powered, cabled and connected is in GET /components/{name}/relationships. Containment (a component's parent) is a different fact and never appears here. Every link is listed: an end outside the caller's component:read is its name and label alone, with no id. Gated by component:read; a component outside it is a non-disclosing 404.
 
 - Route: `GET /api/v1/components/{name}/dependencies`
 - Gate: `component:read`
@@ -330,7 +330,7 @@ Records that this component runs on the upstream, so a restart of the upstream h
 
 Remove the record that a component runs on another
 
-Removes this component's host link to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as a link that does not exist is: the list does not name it either. Hard delete: the row is removed.
+Removes this component's host link to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as a link that does not exist is: the list names it, and nothing opens it. Hard delete: the row is removed.
 
 - Route: `DELETE /api/v1/components/{name}/dependencies/{kind}/{upstream}`
 - Gate: `component:update`
@@ -473,7 +473,7 @@ The samples behind the effective read's latest value for one series, newest firs
 
 Read what feeds a component
 
-The PDU outlet or switch PoE port that feeds the component, as its power connections say, with the state and current that outlet or port reports, and why it cannot be power cycled now when it cannot. Issue the command it names (commands:issue) to cycle it. Gated by component:read; an out-of-scope component is a non-disclosing 404. A PDU or switch the reader may not read is given by name and label, with no id.
+The PDU outlet or switch PoE port that feeds the component, as its power connections say, with the state and current that outlet or port reports, and why it cannot be power cycled now when it cannot. Issue the command it names (commands:issue) to cycle it. Gated by component:read; an out-of-scope component is a non-disclosing 404. A PDU or switch the reader may not read is given by name and label alone: no id, outlet or port, state or current.
 
 - Route: `GET /api/v1/components/{name}/power`
 - Gate: `component:read`
@@ -538,7 +538,7 @@ Composes, per endpoint, the latest reachability, the probe-layer signals that co
 
 List a component's relationships
 
-This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, the components that manage it, the systems it is a member of, and its connections: what powers it, the network switch it is on, what feeds it a picture or sound, and what it feeds. Each reads as its type's verb, its other end and the row it is on. A connection also says its kind, its ports and what it carries. A relationship whose other end the caller cannot read is left out, and not counted, but for a connection that feeds this component: that names the upstream and its port, with no upstream_id. Gated by component:read; a component outside it is a non-disclosing 404.
+This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, the components that manage it, the systems it is a member of, and its connections: what powers it, the network switch it is on, what feeds it a picture or sound, and what it feeds. Each reads as its type's verb, its other end and the row it is on. A connection also says its kind, its ports and what it carries. Every one is listed: an end the caller cannot open is its name and label alone, with no id, port, record or presence. Gated by component:read; a component outside it is a non-disclosing 404.
 
 - Route: `GET /api/v1/components/{name}/relationships`
 - Gate: `component:read`

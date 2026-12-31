@@ -649,7 +649,7 @@ func (p *PG) markDispatched(ctx context.Context, delivered []dispatch) (map[int6
 // recheckSupplies fails each power cycle of a delivery that may no longer be
 // sent, and returns what is left to claim.
 func (p *PG) recheckSupplies(ctx context.Context, tx pgx.Tx, delivered []dispatch, ids []int64, endpoints []string) ([]int64, []string, error) {
-	refused := map[int64]string{}
+	refused := map[int64]settlementOutcome{}
 	locked := false
 	for _, d := range delivered {
 		if d.supply == nil {
@@ -673,8 +673,13 @@ func (p *PG) recheckSupplies(ctx context.Context, tx pgx.Tx, delivered []dispatc
 		if err != nil {
 			return nil, nil, err
 		}
-		if why != "" {
-			refused[d.id] = why
+		switch {
+		case why == "":
+		case count > 0:
+			// An earlier copy may have gone out, so it is never failed (#4494).
+			refused[d.id] = settlementOutcome{status: StatusSentNotConfirmed, by: SettledByCheck, reason: "not sent again: " + why}
+		default:
+			refused[d.id] = settlementOutcome{status: "failed", by: SettledByCheck, reason: "not sent: " + why}
 		}
 	}
 	if len(refused) == 0 {
@@ -687,12 +692,12 @@ func (p *PG) recheckSupplies(ctx context.Context, tx pgx.Tx, delivered []dispatc
 	var keptIDs []int64
 	var keptEndpoints []string
 	for i, id := range ids {
-		why, ok := refused[id]
+		o, ok := refused[id]
 		if !ok {
 			keptIDs, keptEndpoints = append(keptIDs, id), append(keptEndpoints, endpoints[i])
 			continue
 		}
-		if err := recordOutcome(ctx, tx, id, settlementOutcome{status: "failed", by: SettledByCheck, reason: "not sent: " + why}, now); err != nil {
+		if err := recordOutcome(ctx, tx, id, o, now); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -736,8 +741,10 @@ func (p *PG) recordCommandLatency(ctx context.Context, tx pgx.Tx, id int64, m Pl
 // judgment below reads the reply whole, as the outpost sent it.
 //
 // A fire-and-forget command (one that opened no intended row) is decided by
-// the report itself (#1630): settled when the outpost carried it out, failed
-// with the masked execution error when it did not.
+// the report itself (#1630): failed with the masked execution error when the
+// outpost did not carry it out. An accepted one is done only when its binding
+// says the reply decides; else nothing shows that it took effect, and it ends
+// sent, not confirmed (#4494).
 //
 // An execution error fails any other command at once too (#4253): the run
 // failed, so a value that matches says nothing about it. The one exception is
@@ -755,8 +762,8 @@ func (p *PG) RecordCommandExecution(ctx context.Context, outpost string, command
 // RecordUnansweredExecution is RecordCommandExecution for a command that went
 // out and drew no answer: nobody knows whether it ran, so on a settleable
 // command what is observed still decides it (#4253). A fire-and-forget command,
-// and one that settles from its reply, have nothing else to decide them and
-// fail as with any execution error.
+// and one that settles from its reply, have nothing else to decide them and end
+// sent, not confirmed (#4494).
 func (p *PG) RecordUnansweredExecution(ctx context.Context, outpost string, commandID int64, execErr, reply string) error {
 	return p.recordExecution(ctx, outpost, commandID, execErr, reply, true, false)
 }
@@ -831,15 +838,16 @@ func (p *PG) recordExecution(ctx context.Context, outpost string, commandID int6
 			return err
 		}
 		var o *settlementOutcome
-		if ff {
+		if o, err = p.settleFromResponse(ctx, sp, commandID, ownerKind, arc, instance, commandType, endpointID, storedErr, reply, unanswered); err != nil {
+			return err
+		}
+		if o == nil && ff {
 			// Nothing was told to a series, so no observation can decide it:
 			// the report itself is the outcome (#1630).
-			r := reportOutcome(storedErr)
+			r := reportOutcome(storedErr, unanswered)
 			o = &r
-		} else if o, err = p.settleFromResponse(ctx, sp, commandID, ownerKind, arc, instance, commandType, endpointID, storedErr, reply); err != nil {
-			return err
 		} else if o == nil && storedErr != "" && !unanswered {
-			r := reportOutcome(storedErr)
+			r := reportOutcome(storedErr, false)
 			if r.reason, err = p.withAbsence(ctx, sp, ownerKind, arc, instance, commandType, r.reason); err != nil {
 				return err
 			}
@@ -871,8 +879,14 @@ func (p *PG) recordExecution(ctx context.Context, outpost string, commandID int6
 		slog.Warn("command reply could not settle it", "facility", "command", "command", commandID, "error", serr.Error())
 		// The fallback records the failure plainly, with no lifecycle event:
 		// what failed may be the very write that event needs.
-		if _, err := tx.Exec(ctx, `update command set status = 'failed', settled_at = now(), settled_by = $2,
-				reason = 'the reply could not be judged' where id = $1 and status = 'issued'`, commandID, SettledByReply); err != nil {
+		// A reply the server cannot process proves nothing, so only a run
+		// that is known to have failed reads failed (#4494).
+		status := StatusSentNotConfirmed
+		if storedErr != "" && !unanswered {
+			status = "failed"
+		}
+		if _, err := tx.Exec(ctx, `update command set status = $3, settled_at = now(), settled_by = $2,
+				reason = 'the reply could not be judged' where id = $1 and status = 'issued'`, commandID, SettledByReply, status); err != nil {
 			return fmt.Errorf("storage: record command %d settlement: %w", commandID, err)
 		}
 	} else if err := sp.Commit(ctx); err != nil {
@@ -962,21 +976,28 @@ func fireAndForget(ctx context.Context, q querier, commandID int64) (bool, error
 	return !opens, nil
 }
 
-// reportOutcome is a command's outcome read off its execution report: a
-// fire-and-forget command carried out cleanly settles (#1630), and an execution
-// error (already masked) fails any command with that error as the reason
-// (#4253). Either way the reply decided it.
-func reportOutcome(execErr string) settlementOutcome {
-	if execErr != "" {
-		return settlementOutcome{status: "failed", by: SettledByReply, reason: "the execution failed: " + execErr}
+// reportOutcome is a command's outcome read off its execution report, when no
+// reply or reading decides it: an execution error (already masked) fails it with
+// that error as the reason (#4253), unless its answer was lost; a clean report
+// of a command with nothing to read back says only that the component accepted
+// it (#4494). Pure.
+func reportOutcome(execErr string, unanswered bool) settlementOutcome {
+	switch {
+	case execErr == "":
+		return settlementOutcome{status: StatusSentNotConfirmed, by: SettledByReply,
+			reason: "the component accepted it, and nothing shows whether it took effect"}
+	case unanswered:
+		return settlementOutcome{status: StatusSentNotConfirmed, by: SettledByReply, reason: noAnswerWords(execErr)}
 	}
-	return settlementOutcome{status: "settled", by: SettledByReply, reason: "the outpost carried it out"}
+	return settlementOutcome{status: "failed", by: SettledByReply, reason: "the execution failed: " + execErr}
 }
 
 // recordRenderFault stamps a command whose binding cannot render as executed
 // with the render error, on the endpoint it would have gone out on, so it
-// stops being redelivered and the fault is visible on the row. It was never
-// sent, so it is failed at once with its lifecycle event (#1630, #4253).
+// stops being redelivered and the fault is visible on the row. Never delivered
+// before, it was never sent, so it is failed at once with its lifecycle event
+// (#1630, #4253). Delivered before, an earlier copy may have gone out, so it is
+// never failed for this (#4494).
 func (p *PG) recordRenderFault(ctx context.Context, id int64, endpointID string, fault error) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -999,19 +1020,25 @@ func (p *PG) recordRenderFault(ctx context.Context, id int64, endpointID string,
 		return fmt.Errorf("storage: record render fault for command %d: %w", id, err)
 	}
 	stored := storedText(fault.Error())
-	r := reportOutcome(stored)
-	o := &r
-	// Delivered before, it may have run then, so a command a reading can
-	// decide is left to it (#4253).
-	if delivered > 0 {
+	var o *settlementOutcome
+	if delivered == 0 {
+		r := reportOutcome(stored, false)
+		o = &r
+	} else {
 		ff, err := fireAndForget(ctx, tx, id)
 		if err != nil {
 			return err
 		}
-		if !ff {
-			if o, err = p.settleFromResponse(ctx, tx, id, ownerKind, arc, instance, ofType, endpointID, stored, ""); err != nil {
-				return fmt.Errorf("storage: judge the render fault of command %d: %w", id, err)
-			}
+		// Only a command a reading can decide is left unrecorded.
+		if o, err = p.settleFromResponse(ctx, tx, id, ownerKind, arc, instance, ofType, endpointID, stored, "", true); err != nil {
+			return fmt.Errorf("storage: judge the render fault of command %d: %w", id, err)
+		}
+		if o == nil && ff {
+			r := reportOutcome(stored, true)
+			o = &r
+		}
+		if o != nil {
+			o.reason = "an earlier delivery may have gone out, and this one could not be built: " + stored
 		}
 	}
 	if o != nil {
@@ -1033,8 +1060,9 @@ func (p *PG) recordRenderFault(ctx context.Context, id int64, endpointID string,
 // when that binding settles from the response, and returns the outcome it
 // reaches; nil when it decides nothing and the command waits on observation.
 // execErr is the stored (masked) execution error, which a failure's reason
-// carries.
-func (p *PG) settleFromResponse(ctx context.Context, tx pgx.Tx, commandID int64, ownerKind, arc, instance, commandType, endpointID, execErr, reply string) (*settlementOutcome, error) {
+// carries; unanswered says the answer to it was lost, so the reply decides
+// nothing and the command ends sent, not confirmed (#4494).
+func (p *PG) settleFromResponse(ctx context.Context, tx pgx.Tx, commandID int64, ownerKind, arc, instance, commandType, endpointID, execErr, reply string, unanswered bool) (*settlementOutcome, error) {
 	var epName, transport, via, viaName, managedKey, target string
 	var managed bool
 	var spec []byte
@@ -1072,7 +1100,8 @@ func (p *PG) settleFromResponse(ctx context.Context, tx pgx.Tx, commandID int64,
 		return &settlementOutcome{status: "failed", by: SettledByReply, reason: reason}, nil
 	}
 	if execErr != "" {
-		return failed("the execution failed: " + execErr)
+		r := reportOutcome(execErr, unanswered)
+		return &r, nil
 	}
 	// A reply that is not readable text says nothing a binding can read.
 	if !utf8.ValidString(reply) || strings.ContainsRune(reply, 0) {

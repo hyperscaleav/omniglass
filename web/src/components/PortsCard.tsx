@@ -1,3 +1,4 @@
+import { entityLabel } from "../lib/entities";
 import { For, Match, Show, Switch, createMemo } from "solid-js";
 import type { Read } from "../lib/read";
 import type { ListPortsOutputBody } from "../api/api.gen";
@@ -76,6 +77,7 @@ export default function PortsCard(props: { read: Read<ListPortsOutputBody> }) {
           <For each={p.port.plugged_in ?? []}>
             {(e) => <a href={withBase(`/components/${e.id}`)} class="hover:underline">{endName()(e)}</a>}
           </For>
+          <For each={p.port.unopened ?? []}>{(e) => <span data-testid="hidden-plugged">{entityLabel(e)}</span>}</For>
         </span>
       </Match>
     </Switch>

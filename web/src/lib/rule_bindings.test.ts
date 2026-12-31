@@ -73,7 +73,7 @@ describe("normalizeEffective", () => {
 
   it("reads a system event rule in the component's shape, keeping its label and problem", () => {
     const e = normalizeEffective("system-event", {
-      rule: "no-picture", rule_namespace: "local", label: "No picture", enabled: false, fire_criteria: { expr: "x" }, fire_sustain: "30s",
+      rule: "no-picture", rule_id: uuidFor("ser"), rule_namespace: "local", label: "No picture", enabled: false, fire_criteria: { expr: "x" }, fire_sustain: "30s",
       clear_sustain: "0s", criteria_error: { message: "slot gone" }, fields: {}, bound_via: ["standard"], official: false, reads: [], explains: [], fire_event_type: "rule-fired",
     });
     expect(e.values).toMatchObject({ enabled: "false", fire_criteria: "x", fire_sustain: "30s", clear_sustain: "0s", severity: "" });

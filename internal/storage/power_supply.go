@@ -71,15 +71,13 @@ type PowerSupply struct {
 	// CommandType cycles it: power-cycle for an outlet, poe-cycle for a port.
 	CommandType string
 	// Feeder is the PDU or switch, FeederHidden one the reader may not open:
-	// its name and label alone.
+	// its name and label alone, with no port, state or current (ADR-4472).
 	FeederID, Feeder, FeederLabel string
 	FeederHidden                  bool
 	Port, PortWord                string
 	// State is the outlet's or port's own reported on or off, empty with none.
 	State string
-	// Current is the outlet's measured current in amperes. It is left out
-	// when the outlet also feeds something else and the reader may not open
-	// the PDU, since it would tell them about that.
+	// Current is the outlet's measured current in amperes.
 	Current *float64
 
 	connectionID string
@@ -102,7 +100,8 @@ type supplyState struct {
 
 // supplyRefusal is why the component cannot be power cycled, written for the
 // person asking, empty when it can. It names the PDU or switch by name alone,
-// and says of what else is fed only that there is something. Pure.
+// and says of what else is fed only that there is something. Of a PDU or
+// switch the reader may not open it does not say which outlet or port. Pure.
 func supplyRefusal(s supplyState) string {
 	switch {
 	case len(s.supplies) == 0:
@@ -112,24 +111,28 @@ func supplyRefusal(s supplyState) string {
 	}
 	sup := s.supplies[0]
 	c := supplyCarriers[sup.CommandType]
-	at := c.portWord + " " + sup.Port + " on " + sup.Feeder
+	which := c.portWord + " " + sup.Port
+	if sup.FeederHidden {
+		which = "the " + c.portWord
+	}
+	at := which + " on " + sup.Feeder
 	switch {
 	case s.asked != sup.CommandType:
 		return fmt.Sprintf("%s feeds this component, so send %s", at, sup.CommandType)
 	case s.feederDown:
-		return fmt.Sprintf("%s is down, so it cannot switch %s %s", sup.Feeder, c.portWord, sup.Port)
+		return fmt.Sprintf("%s is down, so it cannot switch %s", sup.Feeder, which)
 	case s.gone:
 		return at + " is gone: the last read did not find it"
 	case s.neverReported:
-		return fmt.Sprintf("%s has never reported %s %s", sup.Feeder, c.portWord, sup.Port)
+		return fmt.Sprintf("%s has never reported %s", sup.Feeder, which)
 	case sup.State == "off":
 		return at + " is off, so a cycle would only turn it on"
 	case sup.State != "on":
-		return fmt.Sprintf("%s has not reported %s %s as on", sup.Feeder, c.portWord, sup.Port)
+		return fmt.Sprintf("%s has not reported %s as on", sup.Feeder, which)
 	case sup.shared:
 		return at + " also feeds something else, so a cycle would cut that too"
 	case !s.canSwitch:
-		return fmt.Sprintf("%s cannot switch %s %s: no driver on it has that command", sup.Feeder, c.portWord, sup.Port)
+		return fmt.Sprintf("%s cannot switch %s: no driver on it has that command", sup.Feeder, which)
 	}
 	return ""
 }
@@ -350,8 +353,9 @@ func (p *PG) reaches(ctx context.Context, q querier, s PowerSupply) (bool, error
 // supplyOf reads what feeds a component and why it cannot be cycled with the
 // command type asked (empty asks with the supply's own), all of it from one
 // querier, so a caller holding a transaction judges and sends on the same
-// state.
-func (p *PG) supplyOf(ctx context.Context, q querier, componentID, asked string) ([]PowerSupply, string, error) {
+// state. read is the set of components the person asking may open, nil for a
+// reason that is stored, which anyone reading the command sees.
+func (p *PG) supplyOf(ctx context.Context, q querier, componentID, asked string, read *scope.Set) ([]PowerSupply, string, error) {
 	supplies, err := p.powerSupplies(ctx, q, componentID)
 	if err != nil {
 		return nil, "", err
@@ -363,6 +367,14 @@ func (p *PG) supplyOf(ctx context.Context, q querier, componentID, asked string)
 		}
 		if s.shared, err = p.reaches(ctx, q, *s); err != nil {
 			return nil, "", err
+		}
+		s.FeederHidden = read == nil
+		if read != nil {
+			if _, err := p.GetComponent(ctx, s.FeederID, *read); errors.Is(err, ErrComponentNotFound) {
+				s.FeederHidden = true
+			} else if err != nil {
+				return nil, "", err
+			}
 		}
 	}
 	state := supplyState{supplies: supplies, asked: asked}
@@ -428,7 +440,7 @@ func (p *PG) ComponentPower(ctx context.Context, ref string, read scope.Set) (*C
 		return nil, fmt.Errorf("storage: begin read power: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	supplies, refusal, err := p.supplyOf(ctx, tx, id, "")
+	supplies, refusal, err := p.supplyOf(ctx, tx, id, "", &read)
 	if err != nil {
 		return nil, err
 	}
@@ -438,20 +450,17 @@ func (p *PG) ComponentPower(ctx context.Context, ref string, read scope.Set) (*C
 	}
 	for i := range out.Supplies {
 		s := &out.Supplies[i]
-		if _, err := p.GetComponent(ctx, s.FeederID, read); errors.Is(err, ErrComponentNotFound) {
-			s.FeederHidden = true
-		} else if err != nil {
-			return nil, err
+		if s.FeederHidden {
+			// A name and a label, and nothing else of it (ADR-4472).
+			s.FeederID, s.Port, s.State = "", "", ""
+			continue
 		}
-		if s.CommandType == CommandPowerCycle && !(s.FeederHidden && s.shared) {
+		if s.CommandType == CommandPowerCycle {
 			amps, err := p.portReading(ctx, tx, &CommandType{TargetMetricType: outletCurrentKey}, s.FeederID, s.Port)
 			if err != nil {
 				return nil, err
 			}
 			s.Current = valueNumber(amps)
-		}
-		if s.FeederHidden {
-			s.FeederID = ""
 		}
 	}
 	return out, nil
@@ -496,7 +505,7 @@ const supplyChanged = "its power connection changed, so nothing was cycled"
 // issuePowerCycle records a power cycle on a component: the component's
 // command, sent by the PDU or switch that feeds it, settling on what that one
 // reports of the outlet or port.
-func (p *PG) issuePowerCycle(ctx context.Context, actorID, componentID string, ct *CommandType, instance string, value, params json.RawMessage) (*Command, error) {
+func (p *PG) issuePowerCycle(ctx context.Context, actorID, componentID string, ct *CommandType, instance string, value, params json.RawMessage, read scope.Set) (*Command, error) {
 	if instance != "" || len(value) > 0 || len(paramsMap(params)) > 0 {
 		return nil, fmt.Errorf("%w: %s takes no instance, value or params: the power connection says which outlet or port", ErrCommandParamsInvalid, ct.Name)
 	}
@@ -513,7 +522,7 @@ func (p *PG) issuePowerCycle(ctx context.Context, actorID, componentID string, c
 	if err := lockSupply(ctx, tx); err != nil {
 		return nil, err
 	}
-	supplies, refusal, err := p.supplyOf(ctx, tx, componentID, ct.Name)
+	supplies, refusal, err := p.supplyOf(ctx, tx, componentID, ct.Name, &read)
 	if err != nil {
 		return nil, err
 	}
@@ -572,7 +581,7 @@ type supplyDispatch struct {
 // redelivery is judged on the connections alone, since its own cycle may be
 // what has the outlet off.
 func (p *PG) stillFeeds(ctx context.Context, tx pgx.Tx, d supplyDispatch, redelivery bool) (string, error) {
-	supplies, refusal, err := p.supplyOf(ctx, tx, d.componentID, d.commandType)
+	supplies, refusal, err := p.supplyOf(ctx, tx, d.componentID, d.commandType, nil)
 	if err != nil {
 		return "", err
 	}

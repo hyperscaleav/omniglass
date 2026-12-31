@@ -19,14 +19,14 @@ Create a file from an upload
 omniglass file create [flags]
 ```
 
-Stores the uploaded bytes as a content-addressed blob (identical bytes dedup to one blob) and writes the file handle pointing at it. Gated by file:create; a sensitive file additionally needs the admin tier (file:create:admin).
+Stores the uploaded bytes as a content-addressed blob (identical bytes dedup to one blob) and writes the file handle pointing at it. Gated by file:create; a sensitive file additionally needs file:create:admin from a grant over the whole install.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--content` | string | (none) | The file bytes, base64-encoded |
 | `--content-type` | string | (none) | The MIME type used to serve the file |
 | `--name` | string | (none) | The file's filename, which is already the label an operator reads (no path separators) |
-| `--sensitive` | bool | `false` | Admin-only visibility; defaults false. Setting true requires the admin tier |
+| `--sensitive` | bool | `false` | Admin-only visibility; defaults false. Setting true requires the admin tier from a grant over the whole install |
 
 Example:
 
@@ -42,7 +42,7 @@ Delete a file
 omniglass file delete <file>
 ```
 
-Removes a file handle. The underlying blob is left in place (garbage collection is a later slice). A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:delete. Hard delete: the row is removed.
+Removes a file handle. The underlying blob is left in place (garbage collection is a later slice). A sensitive file is a non-disclosing 404 without the admin tier from a grant over the whole install. Gated by file:delete. Hard delete: the row is removed.
 
 Example:
 
@@ -58,7 +58,7 @@ Download a file's bytes
 omniglass file download <file>
 ```
 
-Returns a file's bytes (base64-encoded) read from the blob it points at, the hash verified on read. A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:read.
+Returns a file's bytes (base64-encoded) read from the blob it points at, the hash verified on read. A sensitive file is a non-disclosing 404 without the admin tier from a grant over the whole install. Gated by file:read.
 
 Example:
 
@@ -74,7 +74,7 @@ Get a file's metadata
 omniglass file get <file>
 ```
 
-Returns one file handle's searchable metadata (no bytes). A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:read.
+Returns one file handle's searchable metadata (no bytes). A sensitive file is a non-disclosing 404 without the admin tier from a grant over the whole install. Gated by file:read.
 
 Example:
 
@@ -90,7 +90,7 @@ List files
 omniglass file list
 ```
 
-Lists the file handles the caller may see (searchable metadata, no bytes). Sensitive files appear only to the admin tier. Gated by file:read.
+Lists the file handles the caller may see (searchable metadata, no bytes). Sensitive files appear only to the admin tier from a grant over the whole install. Gated by file:read.
 
 Example:
 

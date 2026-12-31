@@ -4,6 +4,7 @@ import type { JSX } from "@solidjs/web";
 import { useRead, revalidated } from "../lib/read";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
+import ListProblems, { noneWords, type Listed } from "./ListProblems";
 import { UnmatchedPanel } from "./RelatedPanel";
 import { Check, Plus, X } from "./icons";
 import { withBase } from "../lib/base";
@@ -104,6 +105,7 @@ export default function UnmatchedRecordPanel(props: {
   // is about a system, never a component.
   const relateForm = (u: () => UnmatchedRecord): JSX.Element => {
     const systemsOnly = () => u().relationship_type === "schedules";
+    const lists = (): Listed[] => (systemsOnly() ? [["systems", systems]] : [["systems", systems], ["components", components]]);
     return (
       <div class="flex flex-col gap-1.5">
         <div class="flex flex-wrap items-center gap-1.5">
@@ -113,7 +115,7 @@ export default function UnmatchedRecordPanel(props: {
             aria-label={`What ${u().value} is about`}
             onChange={(e) => setPicked(e.currentTarget.value)}
           >
-            <option value="">{systemsOnly() ? "Pick a system…" : "Pick a system or component…"}</option>
+            <option value="">{noneWords(lists(), systemsOnly() ? "Pick a system…" : "Pick a system or component…")}</option>
             <Show when={choices().systems.length > 0}>
               <optgroup label="Systems">
                 <For each={choices().systems}>{(s) => <option value={`system:${s.id}`}>{s.text}</option>}</For>
@@ -138,6 +140,7 @@ export default function UnmatchedRecordPanel(props: {
           </Button>
           <Button reads square size="sm" icon={X} label="Cancel" title="Cancel" disabled={busy()} onClick={() => setPicking(false)} />
         </div>
+        <ListProblems reads={lists()} />
         <Show when={refusal()}>
           {(r) => <div role="alert" class="rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">{r()}</div>}
         </Show>

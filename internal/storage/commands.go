@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/key"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
@@ -234,12 +235,18 @@ func (p *PG) recordIssue(ctx context.Context, tx pgx.Tx, actorID, ownerKind, own
 	if len(params) > 0 {
 		attrs = string(params)
 	}
+	// A power cycle's outlet or port stays off the timeline: it belongs to
+	// the PDU or switch, which a reader of these events may not open.
+	eventInstance := instance
+	if in.route != nil && in.route.relationshipType == relationship.TypeConnection {
+		eventInstance, attrs = "", nil
+	}
 	var causedID int64
 	eventSQL := fmt.Sprintf(`insert into event (owner_kind, %s, event_type_id, instance, origin, message, attributes, provenance, source)
 		values ($1, $2, (select id from event_type_in_effect() event_type where name = $6), $3, 'caused', $4, $5, 'observed', 'command')
 		returning id`, col)
 	msg := fmt.Sprintf("command %s issued", commandType)
-	if err := tx.QueryRow(ctx, eventSQL, ownerKind, arc, instance, msg, attrs, commandIssuedEvent).Scan(&causedID); err != nil {
+	if err := tx.QueryRow(ctx, eventSQL, ownerKind, arc, eventInstance, msg, attrs, commandIssuedEvent).Scan(&causedID); err != nil {
 		return nil, fmt.Errorf("storage: record caused event for %q: %w", commandType, err)
 	}
 
@@ -433,7 +440,7 @@ func (p *PG) CommandSettlement(ctx context.Context, ownerKind, ownerID, commandT
 		if err != nil {
 			return "", err
 		}
-		if recorded != "" && (gated || verdict == SettlementSettled) {
+		if recorded != "" && (gated || verdict == SettlementSettled || recorded == SettlementUnconfirmed) {
 			verdict = recorded
 		}
 	}
@@ -466,6 +473,8 @@ func latestCommandVerdict(ctx context.Context, q querier, ct *CommandType, owner
 		return SettlementPending, gated, nil
 	case "settled":
 		return SettlementSettled, gated, nil
+	case StatusSentNotConfirmed:
+		return SettlementUnconfirmed, gated, nil
 	}
 	return SettlementFailed, gated, nil
 }

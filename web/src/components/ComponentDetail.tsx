@@ -38,6 +38,7 @@ import SessionNotice from "./SessionNotice";
 import PollTest from "./PollTest";
 import TelemetryTab from "./TelemetryTab";
 import LoadFailed from "./LoadFailed";
+import ListProblems from "./ListProblems";
 import EffectiveRules from "./EffectiveRules";
 import { COMPONENT_INSTANCES_PREFIX, removeInstance } from "../lib/component_instances";
 import { useBlades } from "../lib/blades";
@@ -380,6 +381,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
         <Show when={!viewLost()}>
           <Show when={!systemsLost()} fallback={<LoadFailed what="its systems" error={memberships.error} retrying={memberships.isFetching} onRetry={() => void memberships.refetch()} />}>
             <SystemsStrip systems={stripSystems()} refused={stripRefused()} loading={view.isPending || memberships.isPending} onOpen={(id) => blades.push({ kind: "system", id })} />
+            <ListProblems reads={slotReads().map((q) => ["slot names", q] as const)} />
           </Show>
           {/* With no location of its own it takes a system's: unread is not None. */}
           <Show when={steps().length > 0 || !systemsLost()}>
@@ -529,6 +531,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
             <Show when={reach.error || reachKeys().length > 0}>
             <section data-testid="leaf-collection" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
               <Eyebrow label="Collection" hint="How this component is read: each endpoint, the outpost collecting it, and the ladder it climbs bottom up (a ping, informational only; the transport answering, the gate; then the login). A held session's state sits beside it. A stale sample under a healthy outpost points at the component or the path, not at collection." />
+              <ListProblems reads={outpostReads().map((q) => ["its outpost", q] as const)} />
               <Show when={reach.error}>
                 {(err) => (
                   <div role="alert" class="mt-2 flex items-center gap-2 rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">

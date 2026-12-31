@@ -72,9 +72,10 @@ describe("PowerCard", () => {
   });
 
   it("names a PDU the reader cannot open without a link", async () => {
-    await draw({ supplies: [supply({ hidden: true, feeder_id: undefined })] });
+    await draw({ supplies: [supply({ hidden: true, feeder_id: undefined, port: undefined, state: undefined, current: undefined })] });
     expect(screen.getByTestId("leaf-power").querySelector("a")).toBeNull();
     expect(screen.getByTestId("leaf-power").textContent).toContain("rack-pdu");
+    expect(screen.getByTestId("leaf-power").textContent).not.toContain("Outlet");
   });
 
   it("draws nothing when nothing feeds it", async () => {

@@ -45,8 +45,9 @@ func startCommandHolds(ctx context.Context, tx pgx.Tx, holds map[int64]bool, cla
 }
 
 // commandRefusedSQL is whether command c was answered with a refusal: a reply
-// came back, and it failed the command.
-const commandRefusedSQL = `(c.reply is not null and (c.exec_error is not null or c.status = 'failed'))`
+// came back, and it failed the command. One that ended sent, not confirmed was
+// not refused: it may have run (#4494).
+const commandRefusedSQL = `(c.reply is not null and c.status <> '` + StatusSentNotConfirmed + `' and (c.exec_error is not null or c.status = 'failed'))`
 
 // holdRunningSQL is whether command c of type ct is inside its hold at now
 // (an SQL expression): its last delivery plus the type's hold_seconds, unless

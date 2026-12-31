@@ -919,6 +919,13 @@ describe("the Simulation page's writes and stale state", () => {
     return r;
   }
 
+  it("names the products when the profiles fail, instead of offering none", async () => {
+    stubFetch({ "GET /simulation/profiles": notFound() });
+    await mount(() => <Simulation />);
+    fireEvent.click(await screen.findByRole("button", { name: /Add simulated component/ }));
+    expect(await screen.findByText(/Could not load products/)).toBeTruthy();
+  });
+
   it("adds a simulated component with a POST to the outpost, then closes", async () => {
     stubFetch({ "POST /outposts/edge-hq/simulation/components": { component: "lab-display-1", address: "127.60.0.4" } });
     await openAdd();
@@ -1252,7 +1259,7 @@ describe("adding a simulated system", () => {
     stubFetch({ "GET /standards": notFound() });
     await mount(() => <Simulation />);
     fireEvent.click(await screen.findByRole("button", { name: /Add simulated system/ }));
-    const alert = await screen.findByTestId("standards-error");
+    const alert = (await screen.findByText(/Could not load standards/)).closest<HTMLElement>('[role="alert"]')!;
     expect(alert.getAttribute("role")).toBe("alert");
     const gets = () => calls.filter((c) => c.method === "GET" && c.path === "/standards").length;
     expect(gets()).toBe(1);
@@ -1264,7 +1271,7 @@ describe("adding a simulated system", () => {
     stubFetch({ "GET /system-types": notFound() });
     await mount(() => <Simulation />);
     fireEvent.click(await screen.findByRole("button", { name: /Add simulated system/ }));
-    const alert = await screen.findByTestId("system-types-error");
+    const alert = (await screen.findByText(/Could not load system types/)).closest<HTMLElement>('[role="alert"]')!;
     const gets = () => calls.filter((c) => c.method === "GET" && c.path === "/system-types").length;
     expect(gets()).toBe(1);
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
@@ -1274,7 +1281,7 @@ describe("adding a simulated system", () => {
   it("alerts with a retry when the locations cannot be read, instead of offering only unplaced", async () => {
     stubFetch({ "GET /locations": notFound() });
     await openAddSystem();
-    const alert = await screen.findByTestId("locations-error");
+    const alert = (await screen.findByText(/Could not load locations/)).closest<HTMLElement>('[role="alert"]')!;
     const gets = () => calls.filter((c) => c.method === "GET" && c.path === "/locations").length;
     expect(gets()).toBe(1);
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));

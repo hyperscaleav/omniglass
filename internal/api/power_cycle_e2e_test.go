@@ -239,9 +239,34 @@ func TestWhoMayPowerCycleOverHTTP(t *testing.T) {
 
 	read := p.power(fed, "codec-1")
 	if len(read.Supplies) != 1 || read.Supplies[0].Feeder != "rack-pdu" || !read.Supplies[0].Hidden || read.Supplies[0].FeederID != "" ||
-		read.Supplies[0].Port != "4" || read.Supplies[0].State != "on" || read.Supplies[0].Current == nil || *read.Supplies[0].Current != 0.42 ||
+		read.Supplies[0].Port != "" || read.Supplies[0].State != "" || read.Supplies[0].Current != nil ||
 		read.CommandType != "power-cycle" || read.Refusal != "" {
 		t.Errorf("what feeds the codec = %+v", read)
+	}
+	open := p.power(p.owner, "codec-1")
+	if len(open.Supplies) != 1 || open.Supplies[0].Port != "4" || open.Supplies[0].State != "on" || open.Supplies[0].Current == nil || *open.Supplies[0].Current != 0.42 {
+		t.Errorf("what feeds the codec, to someone who reads the PDU = %+v", open)
+	}
+
+	// Which outlet it went through goes with the closed end (ADR-4472): not on
+	// the command, and not on the codec's timeline.
+	for _, path := range []string{fmt.Sprintf("/components/codec-1/commands/%d", sent.ID), "/components/codec-1/commands"} {
+		if raw := string(p.c.do(fed, http.MethodGet, path, nil, http.StatusOK)); strings.Contains(raw, `"outlet"`) || strings.Contains(raw, `"instance":"4"`) {
+			t.Errorf("GET %s names the outlet: %s", path, raw)
+		}
+	}
+	conn, err := pgx.Connect(p.ctx, p.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(p.ctx)
+	var named int
+	if err := conn.QueryRow(p.ctx, `select count(*) from event where component_id = $1 and source = 'command'
+		and (coalesce(instance, '') <> '' or attributes ? 'outlet')`, p.ids["codec-1"]).Scan(&named); err != nil {
+		t.Fatal(err)
+	}
+	if named != 0 {
+		t.Errorf("%d command events on the codec name the outlet", named)
 	}
 }
 
@@ -278,19 +303,19 @@ func TestPowerCycleRefusalsOverHTTP(t *testing.T) {
 			set:  func(p *powerFixture) { p.device("ups-1"); p.connect(p.owner, "power-cord", "ups-1", "1", "codec-1") },
 			says: "this component has more than one power connection",
 		},
-		"the other command type": {send: "poe-cycle", says: "outlet 4 on rack-pdu feeds this component, so send power-cycle"},
-		"the outlet is off":      {set: func(p *powerFixture) { p.outlet("4", "off") }, says: "outlet 4 on rack-pdu is off"},
+		"the other command type": {send: "poe-cycle", says: "the outlet on rack-pdu feeds this component, so send power-cycle"},
+		"the outlet is off":      {set: func(p *powerFixture) { p.outlet("4", "off") }, says: "the outlet on rack-pdu is off"},
 		"the outlet was never reported": {
 			set: func(p *powerFixture) {
 				p.exec(`delete from property where component_id = $1::uuid and instance = '4'`, p.ids["rack-pdu"])
 			},
-			says: "rack-pdu has never reported outlet 4",
+			says: "rack-pdu has never reported the outlet",
 		},
 		"the outlet is gone": {
 			set: func(p *powerFixture) {
 				p.exec(`update table_instance set missing_since = now() where instance = '4'`)
 			},
-			says: "outlet 4 on rack-pdu is gone",
+			says: "the outlet on rack-pdu is gone",
 		},
 		"the PDU is down": {
 			set: func(p *powerFixture) {
@@ -305,7 +330,7 @@ func TestPowerCycleRefusalsOverHTTP(t *testing.T) {
 				p.device("panel-9")
 				p.connect(p.owner, "power-cord", "rack-pdu", "4", "panel-9")
 			},
-			says: "outlet 4 on rack-pdu also feeds something else",
+			says: "the outlet on rack-pdu also feeds something else",
 		},
 		"a power strip hides another component": {
 			set: func(p *powerFixture) {
@@ -315,7 +340,7 @@ func TestPowerCycleRefusalsOverHTTP(t *testing.T) {
 				p.connect(p.owner, "power-cord", "strip-1", "a", "codec-1")
 				p.connect(p.owner, "power-cord", "strip-1", "b", "panel-9")
 			},
-			says: "outlet 4 on rack-pdu also feeds something else",
+			says: "the outlet on rack-pdu also feeds something else",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -346,6 +371,12 @@ func TestPowerCycleRefusalsOverHTTP(t *testing.T) {
 			if c.send == "power-cycle" {
 				if got := p.power(fed, target); !strings.Contains(got.Refusal, c.says) {
 					t.Errorf("GET power refusal = %q, want %q", got.Refusal, c.says)
+				}
+			}
+			// Someone who reads the PDU is told which outlet.
+			if strings.Contains(c.says, "the outlet") && c.send == "power-cycle" {
+				if got := p.power(p.owner, target); !strings.Contains(got.Refusal, "outlet 4") {
+					t.Errorf("GET power refusal to a reader of the PDU = %q, want it to name outlet 4", got.Refusal)
 				}
 			}
 			var issued int
@@ -407,6 +438,40 @@ func TestACycleWhoseConnectionChangedIsNotSent(t *testing.T) {
 				t.Errorf("the command = %+v, want failed, not sent", got)
 			}
 		})
+	}
+}
+
+// A cycle already handed out, whose connection then changed, is not sent
+// again, and is not called failed: the first copy may have run (#4494).
+func TestARedeliveryAfterTheConnectionChangedIsNotSentAgain(t *testing.T) {
+	t.Parallel()
+	p := newPowerFixture(t)
+	cord := p.connections(p.owner, "codec-1")[0].ID
+	var sent routedWire
+	st, raw := p.cycle(p.owner, "codec-1", "power-cycle")
+	if st != http.StatusOK {
+		t.Fatalf("cycle = %d %s", st, raw)
+	}
+	mustJSON(t, raw, &sent)
+	if pending, err := p.pg.PendingOutpostCommands(p.ctx, "edge-power"); err != nil || len(pending) != 1 {
+		t.Fatalf("first delivery = %d %v, want the cycle", len(pending), err)
+	}
+	p.c.do(p.owner, http.MethodDelete, "/relationships/"+cord, nil, http.StatusNoContent)
+	conn, err := pgx.Connect(p.ctx, p.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(p.ctx)
+	if _, err := conn.Exec(p.ctx, `update command set dispatched_at = now() - interval '1 hour' where id = $1`, sent.ID); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := p.pg.PendingOutpostCommands(p.ctx, "edge-power"); err != nil || len(pending) != 0 {
+		t.Fatalf("redelivery = %d %v, want nothing", len(pending), err)
+	}
+	var got routedWire
+	mustJSON(t, p.c.do(p.owner, http.MethodGet, fmt.Sprintf("/components/codec-1/commands/%d", sent.ID), nil, http.StatusOK), &got)
+	if got.Status != "sent-not-confirmed" || !strings.Contains(got.Reason, "not sent again: ") {
+		t.Errorf("the command = %+v, want sent, not confirmed, and not sent again", got)
 	}
 }
 

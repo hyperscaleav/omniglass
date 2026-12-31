@@ -1,4 +1,5 @@
 import { untouched } from "../lib/follow_server";
+import { baseline, createUnsure, type FieldMark } from "../lib/changes";
 import ValueOrigin, { ValueOriginLine } from "./ValueOrigin";
 import { CalcRuleLink } from "./RuleLink";
 import { entityLabel } from "../lib/entities";
@@ -158,6 +159,9 @@ export default function PropertiesPanel(
   // For a row put back to what it was opened on: had the server already lost
   // that value when it was put back?
   const asked = new Map<string, Promise<boolean>>();
+  // Writes that got no answer (lib/changes), and the rows they are on.
+  const unsure = createUnsure<FieldMark>();
+  const unanswered = new Set<string>();
   const rows = createMemo<EffectiveProperty[]>(() => {
     const now = live();
     if (!props.edit?.editing()) return now;
@@ -188,6 +192,9 @@ export default function PropertiesPanel(
       return f.draft;
     }
   };
+  // The value a row leaves the owner holding, null for none of its own.
+  const stores = (p: EffectiveProperty, f: { on: boolean; draft: string }) =>
+    f.on && f.draft.trim() !== "" ? saved(p, f, f) : null;
   // What an untouched row shows for the server's read of it.
   const shown = (p: EffectiveProperty) => ({
     on: p.required && !hasDefault(p) ? true : p.is_set,
@@ -251,7 +258,8 @@ export default function PropertiesPanel(
     for (const p of now) {
       const name = p.property_type_name;
       const was = base.get(name);
-      if (!was || notStored(p)) continue;
+      // A lost write is what the person asked for, until a Save reads it.
+      if (!was || notStored(p) || unanswered.has(name)) continue;
       // Nothing new from the server: the row is left as typed.
       if (untouched(was, shown(p))) continue;
       base.delete(name);
@@ -313,6 +321,8 @@ export default function PropertiesPanel(
       unsaved.clear();
       over.clear();
       asked.clear();
+      unsure.clear();
+      unanswered.clear();
       base.clear();
       setOverriding(() => ({}));
       setDrafts(() => ({}));
@@ -350,33 +360,84 @@ export default function PropertiesPanel(
     // where the answer would matter.
     // What the save was pressed with, taken before anything is awaited: leaving
     // the edit meanwhile empties the rows' own state.
-    const pressed = rows().map((p) => ({ p, sent: current(p), changed: notStored(p) }));
-    const waits = rows().filter((p) => isPutBack(p, current(p))).map((p) => {
+    const pressed = rows().map((p) => ({
+      p,
+      sent: current(p),
+      was: base.get(p.property_type_name),
+      changed: notStored(p),
+      holds: !!p.is_set,
+    }));
+    const waits = rows().filter((p) => !unanswered.has(p.property_type_name) && isPutBack(p, current(p))).map((p) => {
       if (!asked.has(p.property_type_name)) askIfLost(p, current(p));
       return [p.property_type_name, asked.get(p.property_type_name)!] as const;
     });
+    // A save with no answer is read again before anything is compared with it
+    // (lib/changes); a read that fails stops the Save.
+    const got = await unsure.settle(() => ownerProperties(kind, name));
+    for (const m of got?.marks ?? []) {
+      const row = pressed.find((r) => r.p.property_type_name === m.field);
+      unanswered.delete(m.field);
+      // Not a row this person has in hand, so nothing is asked of it.
+      if (!row?.was) continue;
+      const now = got!.now.find((x) => x.property_type_name === m.field);
+      const stored = now?.is_set ? now.set_value : null;
+      const wants = stores(row.p, row.sent);
+      const from = baseline(m, stored, wants);
+      row.changed = !untouched(from, wants);
+      row.holds = stored !== null;
+      row.was = from === null ? { on: false, draft: "" } : { on: true, draft: displayValue(from) };
+      over.delete(m.field);
+      if (base.has(m.field)) {
+        base.set(m.field, row.was);
+        seen.set(m.field, { ...seen.get(m.field)!, is_set: row.holds });
+      }
+    }
     const lost = new Set<string>();
-    for (const [n, gone] of waits) if (await gone) lost.add(n);
-    for (const { p, sent, changed } of pressed) {
-      if (!changed && !lost.has(p.property_type_name)) continue;
+    // A check that cannot be read is its own row's failure (#4518).
+    const unread = new Map<string, unknown>();
+    for (const [n, gone] of waits) {
+      try {
+        if (await gone) lost.add(n);
+      } catch (e) {
+        unread.set(n, e);
+      }
+    }
+    for (const { p, sent, was, changed, holds } of pressed) {
+      const property = p.property_type_name;
+      const fail = (e: unknown) => {
+        const msg = describeError(e);
+        setErrs((s) => { s[property] = msg; });
+        if (!failed || (e instanceof NoAnswerError && e.mayHaveLanded)) failed = e;
+      };
+      if (!changed && !lost.has(property)) {
+        if (unread.has(property)) fail(unread.get(property));
+        continue;
+      }
+      const send = async (write: () => Promise<unknown>, value: unknown) => {
+        try {
+          await step(unsure.sent({ field: property, sent: value, was: holds && was ? stores(p, was) : null }, write()));
+        } catch (e) {
+          if (e instanceof NoAnswerError) unanswered.add(property);
+          throw e;
+        }
+      };
       try {
         if (!sent.on || sent.draft.trim() === "") {
           // Inherit: clear a declared value. An unset property is a no-op.
-          if (p.is_set) await step(clearOwnerProperty(kind, name, p.property_type_name));
+          if (holds) await send(() => clearOwnerProperty(kind, name, property), null);
         } else {
-          await step(setOwnerProperty(kind, name, p.property_type_name, parseInput(p.data_type as ValueType, sent.draft, p.property_type_name)));
+          const value = parseInput(p.data_type as ValueType, sent.draft, property);
+          await send(() => setOwnerProperty(kind, name, property, value), value);
         }
         // Gone when the edit was left: there is no row state to move on.
-        if (base.has(p.property_type_name)) {
-          base.set(p.property_type_name, sent);
-          seen.set(p.property_type_name, { ...seen.get(p.property_type_name)!, is_set: sent.on && sent.draft.trim() !== "" });
+        if (base.has(property)) {
+          base.set(property, sent);
+          seen.set(property, { ...seen.get(property)!, is_set: sent.on && sent.draft.trim() !== "" });
         }
-        unsaved.delete(p.property_type_name);
-        over.delete(p.property_type_name);
+        unsaved.delete(property);
+        over.delete(property);
       } catch (e) {
-        const msg = describeError(e);
-        setErrs((s) => { s[p.property_type_name] = msg; });
-        if (!failed || e instanceof NoAnswerError) failed = e;
+        fail(e);
       }
     }
     await revalidated(ownerPropertiesKeys(owner().kind, owner().name));

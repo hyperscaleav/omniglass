@@ -40,6 +40,11 @@ refs: [1630, 1155, 1675]
      logs a report it cannot parse; the node logs a failed pull at Warn on the transition into
      failing and once at Info when a pull succeeds again, so a down server writes two lines rather
      than one each heartbeat, and logs each report it cannot marshal or publish.
+- **Amended 2026-12-31 (#4494):** point 2's `settled` ("the node carried it out") is withdrawn. A
+  clean report says only that the device accepted the command, so it records `sent-not-confirmed`, as
+  does a lost answer. It reads `settled` only where the driver says the reply decides. An error the
+  device or outpost is sure of still records `failed`
+  ([ADR-4253](/developer/architecture/decisions/adr-4253/)).
 - **Divergences and follow-ups:** amends
   [ADR-1155](/developer/architecture/decisions/adr-1155/)
   point 5, which said a fire-and-forget command, settled by its issue, writes no second event, and

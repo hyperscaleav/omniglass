@@ -46,6 +46,9 @@ func (e *lineExchanger) Exchange(ctx context.Context, target, line string, timeo
 		deadline = dl
 	}
 	_ = conn.SetDeadline(deadline)
+	if err := ctx.Err(); err != nil {
+		return "", fmt.Errorf("collection: line send %s: not sent: %w", target, err)
+	}
 	if _, err := fmt.Fprintf(conn, "%s\r\n", line); err != nil {
 		return "", fmt.Errorf("collection: line send %s: %w", target, err)
 	}

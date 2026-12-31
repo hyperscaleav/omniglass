@@ -1488,3 +1488,37 @@ describe("ComponentDetail, when only the dates of the lifecycle could not load",
     expect(screen.queryAllByRole("alert").some((a) => a.textContent?.startsWith("Could not load lifecycle dates"))).toBe(true);
   });
 });
+
+// #4490: single values that stayed blank when their read failed.
+describe.each([
+  [502, "Could not load", () => reply({ status: 502, title: "Bad Gateway", detail: "the database is down" }, 502)],
+  [403, "You may not see", () => reply({ status: 403, title: "Forbidden", detail: "forbidden" }, 403)],
+] as const)("a component page read that fails (%i)", (_status, start, lost) => {
+  const said = (what: string) => screen.queryAllByRole("alert").some((a) => a.textContent?.startsWith(`${start} ${what}`));
+
+  it("says the slot names did not load", async () => {
+    await mountPage(undefined, { over: { "/systems/{name}/slots": lost } });
+    await waitFor(() => expect(said("slot names")).toBe(true));
+  });
+
+  it("says the endpoint's outpost did not load", async () => {
+    await mountPage(undefined, { me: { ...me, fleet_permissions: [">"] }, reach: collected, over: { "/outposts/{name}": lost } });
+    await waitFor(() => expect(said("its outpost")).toBe(true));
+  });
+});
+
+// #4490: the edit face's systems did not load: named, and nothing said of scope.
+describe("Also serves when the systems fail", () => {
+  it.each([
+    ["Could not load", () => reply({ status: 502, title: "Bad Gateway", detail: "the database is down" }, 502)],
+    ["You may not see", () => reply({ status: 403, title: "Forbidden", detail: "forbidden" }, 403)],
+  ] as const)("%s", async (start, lost) => {
+    const r = await mountBlade("/web/explore?tab=configure", { over: { "/systems": lost } });
+    const blade = within(screen.getByRole("dialog"));
+    fireEvent.click(blade.getByRole("tab", { name: "Configure" }));
+    fireEvent.click(await blade.findByRole("button", { name: "Edit" }));
+    await r.server.settle();
+    await waitFor(() => expect(screen.queryAllByRole("alert", { hidden: true }).some((a) => a.textContent?.startsWith(`${start} systems`))).toBe(true));
+    expect(document.body.textContent).not.toContain("is inside your system:update scope");
+  });
+});

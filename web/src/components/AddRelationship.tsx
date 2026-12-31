@@ -4,6 +4,7 @@ import { revalidate } from "@solidjs/router";
 
 import Button from "./Button";
 import InfoTip from "./InfoTip";
+import ListProblems, { noneWords, type Listed } from "./ListProblems";
 import { Check, X } from "./icons";
 import { useRead, revalidated } from "../lib/read";
 import { componentsQuery } from "../lib/components";
@@ -31,6 +32,7 @@ export default function AddRelationship(props: { component: string; onClose: () 
   const [refusal, setRefusal] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
 
+  const lists = (): Listed[] => [["components", components]];
   const cable = () => KINDS.find((k) => k.name === kind());
   const portName = () => { const w = cable()?.portWord ?? ""; return w && w[0]!.toUpperCase() + w.slice(1); };
   const choices = createMemo(() => dependencyChoices(components.data ?? [], props.component, query()));
@@ -76,7 +78,7 @@ export default function AddRelationship(props: { component: string; onClose: () 
           }}
         />
         <select class="select select-bordered select-sm min-w-48 max-w-xs flex-1" aria-label="Component" value={picked()} onChange={(e) => setPicked(e.currentTarget.value)}>
-          <option value="">{choices().length === 0 ? "No component matches" : `Pick a component (${choices().length})…`}</option>
+          <option value="">{choices().length === 0 ? noneWords(lists(), "No component matches") : `Pick a component (${choices().length})…`}</option>
           <For each={choices()}>{(c) => <option value={c.id}>{entityLabel(c)}</option>}</For>
         </select>
         <Show when={cable()}>
@@ -87,6 +89,7 @@ export default function AddRelationship(props: { component: string; onClose: () 
           <Button reads square size="sm" icon={X} label="Cancel" title="Cancel" disabled={busy()} onClick={() => props.onClose()} />
         </span>
       </div>
+      <ListProblems reads={lists()} />
       <Show when={refusal()}>
         {(r) => <div role="alert" class="rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">{r()}</div>}
       </Show>

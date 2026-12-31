@@ -144,8 +144,13 @@ func TestComponentDependencyScopeOverHTTP(t *testing.T) {
 	f.c.do(f.owner, http.MethodPost, "/components/codec-1/dependencies", depBody("pdu-1", "host"), http.StatusCreated)
 
 	raw := string(f.c.do(codecOnly, http.MethodGet, "/components/codec-1/dependencies", nil, http.StatusOK))
-	if l := f.list(codecOnly, "codec-1"); len(l.Upstreams) != 0 || len(l.Dependents) != 0 || strings.Contains(raw, "hidden") {
-		t.Fatalf("scoped list = %s, want neither link and no count", raw)
+	if l := f.list(codecOnly, "codec-1"); len(l.Upstreams) != 1 || len(l.Dependents) != 1 {
+		t.Fatalf("scoped list = %s, want both links", raw)
+	}
+	for _, name := range []string{"pdu-1", "panel-1"} {
+		if strings.Contains(raw, f.ids[name]) {
+			t.Errorf("scoped list says %s's id: %s", name, raw)
+		}
 	}
 	if st, _ := f.c.send(codecOnly, http.MethodDelete, "/components/codec-1/dependencies/host/pdu-1", nil); st != http.StatusNotFound {
 		t.Errorf("delete naming an unreadable upstream = %d, want 404", st)

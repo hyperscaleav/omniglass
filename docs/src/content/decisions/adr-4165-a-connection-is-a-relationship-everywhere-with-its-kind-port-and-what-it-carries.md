@@ -21,6 +21,8 @@ refs: [4165, 3752, 3624, 3633, 3889, 3869, 4036, 3808, 3635, 4167]
      and accepting a proposed one takes the same. Update on either end ends one. Connections made earlier stay.
   4. **What feeds it is named.** A reader who can read a component sees the name, the label and the port of what feeds
      it, with no id, when they cannot open that. What a component feeds and they cannot open is left out, with no count.
+     **Amended (#4472):** both ends are listed, by name and label alone, with no port on the end the reader cannot open
+     ([ADR-4472](/developer/architecture/decisions/adr-4472/)).
   5. **PoE is read off the port.** The list adds PoE to a network link while the switch says the port gives power. It
      is never stored on the link, so an older link shows it too.
   6. **Rules read the ports by what leaves them.** `component.dependent_ports` becomes

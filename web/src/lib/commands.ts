@@ -71,11 +71,12 @@ export const PHASE_WORDS: Record<Command["phase"], string> = {
   settled: "settled",
   failed: "failed",
   "timed-out": "timed out",
+  "sent-not-confirmed": "sent, not confirmed",
 };
 
 // A phase's pill: in flight reads as work in progress (info), settled as
-// healthy, failed as an error, timed out as a warning (no evidence either
-// way, which is not the same as a contrary answer).
+// healthy, failed as an error, timed out and sent, not confirmed as warnings
+// (no evidence either way, which is not the same as a contrary answer).
 export function phaseBadge(phase: Command["phase"]): string {
   switch (phase) {
     case "settled":
@@ -83,6 +84,7 @@ export function phaseBadge(phase: Command["phase"]): string {
     case "failed":
       return "badge-soft badge-error";
     case "timed-out":
+    case "sent-not-confirmed":
       return "badge-soft badge-warning";
     default:
       return "badge-soft badge-info";
@@ -98,11 +100,14 @@ export function intendedText(c: Pick<Command, "intended">): string {
 }
 
 // cycledAt is the outlet or port a power cycle was sent to (#3753), "outlet 4",
-// which the server took from the power connection. Empty for any other command.
+// which the server took from the power connection: "the outlet" where the
+// reader may not open the PDU, which is when the server leaves the number out
+// (ADR-4472). Empty for any other command.
 function cycledAt(c: Pick<Command, "params"> & { command_type?: string }): string {
   const word = c.command_type === "power-cycle" ? "outlet" : c.command_type === "poe-cycle" ? "port" : "";
   const at = word ? ((c.params ?? {}) as Record<string, unknown>)[word] : undefined;
-  return at === undefined || at === null ? "" : `${word} ${String(at)}`;
+  if (!word) return "";
+  return at === undefined || at === null ? `the ${word}` : `${word} ${String(at)}`;
 }
 
 // askedText is what an operator asked of a command whose type carries its
@@ -179,7 +184,7 @@ export function phaseHint(c: Command, wait?: string): string {
     case "queued":
       return `Waiting in the queue for ${outpost} to take it.`;
     case "delivered":
-      if (c.settle_mode === "none") return `${outpost[0].toUpperCase()}${outpost.slice(1)} has it. Its report of carrying it out settles it, or fails it if it could not.`;
+      if (c.settle_mode === "none") return `${outpost[0].toUpperCase()}${outpost.slice(1)} has it. Nothing is read back, so its report ends it: sent, not confirmed (settled if its driver says the reply decides), or failed.`;
       return `${outpost[0].toUpperCase()}${outpost.slice(1)} has it. Its reply decides nothing here: the next observation of ${target} taken after it runs does.`;
     case "awaiting-reply":
       return `${outpost[0].toUpperCase()}${outpost.slice(1)} sent it to the component; the component's reply settles it.`;
@@ -195,6 +200,8 @@ export function phaseHint(c: Command, wait?: string): string {
     case "timed-out":
       if (c.settle_mode === "none") return "Its delivery window closed with no report from its outpost: " + (c.reason ?? "nothing reported.");
       return "Its settle window closed with no evidence either way: " + (c.reason ?? "nothing answered.");
+    case "sent-not-confirmed":
+      return "It may have taken effect. Check the component before sending it again: " + (c.reason ?? "nothing shows either way.");
   }
 }
 
@@ -288,7 +295,7 @@ export function settleRows(c: Pick<Command, "settle_mode" | "settle_window_secon
     return {
       settlesFrom: {
         value: "its outpost's report",
-        hint: "It sets no value, so no observation decides it: its outpost's report of carrying it out settles it, or fails it if it could not.",
+        hint: "It sets no value, so no observation decides it: its outpost's report ends it: sent, not confirmed (settled if its driver says the reply decides), or failed.",
       },
       window: {
         label: "Delivery window",

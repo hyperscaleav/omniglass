@@ -25,7 +25,8 @@ const HINT =
 
 const TONE = { good: "badge-success", bad: "badge-error", plain: "badge-ghost" } as const;
 
-const at = (s: PowerSupply) => `${s.port_word} ${s.port}`;
+// "outlet 4", or "the outlet" of a PDU the reader may not open (ADR-4472).
+const at = (s: PowerSupply) => (s.port ? `${s.port_word} ${s.port}` : `the ${s.port_word}`);
 const capital = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
 
 // The reads and the send address the component by id, as the page's others do;
@@ -86,7 +87,9 @@ export default function PowerCard(props: { id: string; name: string }) {
             {(s) => (
               <li class="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span><Feeder s={s} /></span>
-                <span class="font-data">{capital(at(s))}</span>
+                <Show when={s.port}>
+                  <span class="font-data">{capital(at(s))}</span>
+                </Show>
                 <Show when={s.state}>
                   {(state) => <span class={`badge badge-sm badge-soft ${TONE[stateTone(state())]}`}>{valueWords(state())}</span>}
                 </Show>

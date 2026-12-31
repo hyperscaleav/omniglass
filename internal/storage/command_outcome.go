@@ -25,6 +25,17 @@ type settlementOutcome struct {
 	observed *CurrentValue
 }
 
+// StatusSentNotConfirmed is a command nothing proves either way (#4494): it was
+// sent, or may have been, and neither a reply nor a reading says whether it
+// worked. It is never a failure.
+const StatusSentNotConfirmed = "sent-not-confirmed"
+
+// noAnswerWords leads the reason of a command whose answer was lost. The error
+// says what happened to the exchange. Pure.
+func noAnswerWords(execErr string) string {
+	return "no answer says whether it ran: " + execErr
+}
+
 // recordOutcome stamps a command's terminal outcome, once: a command already
 // terminal is left as it is (the first verdict stands) and writes no second
 // event. The stamp and its lifecycle event share the caller's transaction.
@@ -40,7 +51,8 @@ func recordOutcome(ctx context.Context, q txQuerier, id int64, o settlementOutco
 	err := q.QueryRow(ctx, `update command c set status = $2, settled_at = $3, settled_by = $4, reason = nullif($5, ''),
 			observed_value = $6, observed_at = $7
 		where c.id = $1 and c.status = 'issued'
-		returning c.owner_kind, coalesce(c.component_id, c.system_id, c.location_id, c.outpost_id)::text, c.instance,
+		returning c.owner_kind, coalesce(c.component_id, c.system_id, c.location_id, c.outpost_id)::text,
+			case when c.relationship_type = 'connection' then '' else c.instance end,
 			(select name from command_type where id = c.command_type_id)`,
 		id, o.status, now, o.by, o.reason, obsValue, obsAt).Scan(&ownerKind, &arc, &instance, &commandType)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -53,7 +65,8 @@ func recordOutcome(ctx context.Context, q txQuerier, id int64, o settlementOutco
 }
 
 // writeLifecycleEvent lands a terminal command's lifecycle event (command-
-// settled, command-failed or command-timed-out) on its owner's timeline, a
+// settled, command-failed, command-timed-out or command-sent-not-confirmed) on
+// its owner's timeline, a
 // caused event naming the command, and points the command at it. It is held
 // to the key's writer class like every event (ADR-0161): command-lifecycle
 // admits a command alone.
@@ -93,8 +106,11 @@ func writeLifecycleEvent(ctx context.Context, q txQuerier, id int64, ownerKind, 
 
 // statusWords is a terminal status as a sentence reads it.
 func statusWords(status string) string {
-	if status == "timed-out" {
+	switch status {
+	case "timed-out":
 		return "timed out"
+	case StatusSentNotConfirmed:
+		return "sent, not confirmed"
 	}
 	return status
 }
@@ -138,12 +154,34 @@ func (p *PG) observationOutcome(ctx context.Context, q querier, ct *CommandType,
 	if err != nil {
 		return settlementOutcome{}, err
 	}
-	if observed != nil && (stop.delivered || (!stop.carried && !stop.routed)) {
+	// A value read fails a command only once its run is reported, or when
+	// nothing could ever have sent it (unreportedOutcome has the rest).
+	if observed != nil && (stop.executed || (!stop.delivered && !stop.carried && !stop.routed)) {
 		return settlementOutcome{status: "failed", by: SettledByObservation, observed: observed,
 			reason: fmt.Sprintf("observed %s, not the intended %s, when its %s settle window closed",
 				valueText(observed.Value), valueText(intended.Value), windowText(ct.SettleWindowSeconds))}, nil
 	}
 	return settlementOutcome{status: "timed-out", by: SettledByWindow, reason: stop.words(ct)}, nil
+}
+
+// unreportedOutcome is what a verdict makes of a command an outpost took and
+// never reported on, when the value read is not the one asked for (#4494):
+// nobody knows that it was sent, so it is timed out, never failed, and the
+// reason still gives the value that was read.
+func (p *PG) unreportedOutcome(ctx context.Context, q querier, ct *CommandType, id int64, intended, observed *CurrentValue, o settlementOutcome) (settlementOutcome, error) {
+	if o.status != "timed-out" || observed == nil || sameValue(observed.Value, intended.Value) {
+		return o, nil
+	}
+	stop, err := p.commandStop(ctx, q, id)
+	if err != nil {
+		return o, err
+	}
+	if !stop.delivered || stop.executed {
+		return o, nil
+	}
+	o.observed = observed
+	o.reason = fmt.Sprintf("%s; observed %s, not the intended %s", stop.words(ct), valueText(observed.Value), valueText(intended.Value))
+	return o, nil
 }
 
 // commandStopFacts is how far a command got: delivered to an outpost, executed
