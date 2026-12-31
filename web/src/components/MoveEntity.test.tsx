@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "../testing/render";
 import { serve } from "../testing/server";
+import { uuidFor } from "../lib/testids";
 import MoveEntity from "./MoveEntity";
 import { pickInPicker } from "./ui/Picker.testkit";
 import type { Member } from "../lib/members";
@@ -153,21 +154,21 @@ describe("MoveEntity", () => {
   it("names the systems inside a system, and moves them too only when asked (#4569)", async () => {
     moveSystem.mockResolvedValue({});
     const systems = [
-      { id: "s1", name: "hall", label: "Hall", actions: ["update"] },
-      { id: "s2", name: "booth", label: "Booth", parent_id: "s1", actions: ["update"] },
-      { id: "s3", name: "signage", label: "Signage", actions: [] },
+      { id: uuidFor("hall"), name: "hall", label: "Hall", actions: ["update"] },
+      { id: uuidFor("booth"), name: "booth", label: "Booth", parent_id: uuidFor("hall"), actions: ["update"] },
+      { id: uuidFor("signage"), name: "signage", label: "Signage", actions: [] },
     ];
-    render(() => <MoveEntity kind="system" id="s1" places={places} parents={[]} onMoved={vi.fn()} onPartial={vi.fn()} />);
+    render(() => <MoveEntity kind="system" id={uuidFor("hall")} places={places} parents={[]} onMoved={vi.fn()} onPartial={vi.fn()} />);
     const server = serve({
       "/systems": { systems },
-      "/systems/{name}/member-systems": (req) => ({ members: req.params.name === "s1" ? [{ id: "s3", name: "signage", label: "Signage" }] : [] }),
+      "/systems/{name}/member-systems": (req) => ({ members: req.params.name === uuidFor("hall") ? [{ id: uuidFor("signage"), name: "signage", label: "Signage" }] : [] }),
     });
     openPanel();
     await waitFor(() => expect(screen.getByTestId("move-inner").textContent).toContain("Systems inside it stay where they are: Booth, Signage."));
-    expect(server.callsTo("GET", "/systems/s2/member-systems")).toHaveLength(1);
+    expect(server.callsTo("GET", `/systems/${uuidFor("booth")}/member-systems`)).toHaveLength(1);
     fireEvent.click(screen.getByRole("checkbox", { name: "Move Booth too" }));
     await pickInPicker(destination(), "Boardroom B");
     fireEvent.click(screen.getByRole("button", { name: "Move" }));
-    await waitFor(() => expect(moveSystem.mock.calls).toEqual([["s1", { location: "room-b" }], ["s2", { location: "room-b" }]]));
+    await waitFor(() => expect(moveSystem.mock.calls).toEqual([[uuidFor("hall"), { location: "room-b" }], [uuidFor("booth"), { location: "room-b" }]]));
   });
 });
