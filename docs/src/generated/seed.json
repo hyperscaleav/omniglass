@@ -2013,6 +2013,11 @@
    "description": "A command's settle window closed with no evidence either way: no reply that decided it and no observation of its target. Its message says where it stopped (never taken by an outpost, delivered with no report, or answered with nothing observed after)."
   },
   {
+   "name": "command-sent-not-confirmed",
+   "label": "Command Sent, Not Confirmed",
+   "description": "A command was sent, or may have been, and nothing proves whether it worked: the component accepted a command that has nothing to read back, or no answer came and no reading confirmed it. It did not fail, so check the component before you send it again."
+  },
+  {
    "name": "call-ended",
    "label": "Call Ended",
    "description": "A conferencing endpoint left an active call: call-started's closing half, caught natively or derived. The pair brackets a session for usage reads."

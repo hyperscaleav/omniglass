@@ -96,6 +96,10 @@ func TestLineConnCallerDeadlineIsNotTheDevicesTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = hc.Close() }()
+	// Past the first ask's banner window, so the next line is written at once.
+	if _, err := hc.Exchange(context.Background(), "SPLIT", nil, 2*time.Second); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	if _, err := hc.Exchange(ctx, "MUTE", nil, 2*time.Second); err == nil {

@@ -409,7 +409,7 @@ func (p *PG) CommandSettlement(ctx context.Context, ownerKind, ownerID, commandT
 		if err != nil {
 			return "", err
 		}
-		if recorded != "" && (gated || verdict == SettlementSettled) {
+		if recorded != "" && (gated || verdict == SettlementSettled || recorded == SettlementUnconfirmed) {
 			verdict = recorded
 		}
 	}
@@ -442,6 +442,8 @@ func latestCommandVerdict(ctx context.Context, q querier, ct *CommandType, owner
 		return SettlementPending, gated, nil
 	case "settled":
 		return SettlementSettled, gated, nil
+	case StatusSentNotConfirmed:
+		return SettlementUnconfirmed, gated, nil
 	}
 	return SettlementFailed, gated, nil
 }
