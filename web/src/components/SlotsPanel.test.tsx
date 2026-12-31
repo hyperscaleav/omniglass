@@ -1214,7 +1214,7 @@ describe("a slot that holds systems", () => {
 
   it("says the systems could not be read, and reads them again on Retry, instead of none left", async () => {
     const { getByRole, queryByText, findByLabelText, server } = await mountHalf({ routes: { "/systems": () => reply({ status: 502, title: "Bad Gateway", detail: "upstream down" }, 502) } });
-    expect(getByRole("alert").textContent).toContain("The systems could not be read: upstream down");
+    expect(getByRole("alert").textContent).toContain("Could not load systems: upstream down");
     expect(queryByText(/No system left/)).toBeNull();
     server.set("/systems", { systems: fleet });
     fireEvent.click(getByRole("button", { name: "Retry" }));

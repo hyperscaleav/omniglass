@@ -1,6 +1,7 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import { type ComboboxRootItemComponentProps, type ComboboxRootSectionComponentProps, Content, Control, Input, Item, ItemDescription, ItemLabel, Listbox, Portal, Root, Section, Trigger } from "@kobalte/core/combobox";
 import { ChevronDown, Plus, X } from "../icons";
+import ListProblems, { noneWords, type Listed } from "../ListProblems";
 
 // Picker: choose one or several from a list too long to scan, by typing
 // (#2485), over Kobalte Combobox. The field the reference fields (#2289), the
@@ -51,6 +52,10 @@ interface PickerCommon {
   onCreate?: (text: string) => void;
   createLabel?: (text: string) => string;
   emptyText?: string;
+  // The lists the options come from: one that could not load is named under
+  // the field with a Retry, and the empty list never says there is nothing
+  // (#4490).
+  read?: readonly Listed[];
 }
 
 export type PickerProps =
@@ -183,18 +188,22 @@ export default function Picker(props: PickerProps) {
   const list = () => (
     <Portal>
       <Content class="z-100 rounded-box border border-base-300 bg-base-100 shadow-lg">
-        <Show when={leaves().some((r) => matches(r, text()) || r.create)} fallback={<p class="px-3 py-2 text-sm text-faint">{props.emptyText ?? "No matches"}</p>}>
+        <Show when={leaves().some((r) => matches(r, text()) || r.create)} fallback={<p class="px-3 py-2 text-sm text-faint">{noneWords(props.read ?? [], props.emptyText ?? "No matches")}</p>}>
           <Listbox class="max-h-72 overflow-y-auto p-1 focus:outline-none" />
         </Show>
       </Content>
     </Portal>
   );
   const shell = props.class ?? PICKER_CLASS;
+  const problems = () => (
+    <Show when={props.read}>{(r) => <ListProblems reads={r()} />}</Show>
+  );
 
   if (props.multiple) {
     const p = props;
     const value = () => p.value.map((v) => byValue().get(v)).filter((o): o is PickerOption => !!o);
     return (
+      <>
       <Root<Row>
         {...shared}
         multiple
@@ -233,6 +242,8 @@ export default function Picker(props: PickerProps) {
         </Control>
         {list()}
       </Root>
+      {problems()}
+      </>
     );
   }
   const p = props;
@@ -242,6 +253,7 @@ export default function Picker(props: PickerProps) {
     equals: (a, b) => typed() !== "" && a?.value === b?.value && a?.label === b?.label,
   });
   return (
+    <>
     <Root<Row>
       {...shared}
       value={chosen()}
@@ -257,6 +269,8 @@ export default function Picker(props: PickerProps) {
       </Control>
       {list()}
     </Root>
+    {problems()}
+    </>
   );
 }
 

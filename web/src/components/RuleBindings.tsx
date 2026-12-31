@@ -6,10 +6,12 @@ import { revalidate } from "@solidjs/router";
 import { useRead } from "../lib/read";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
+import LoadFailed from "./LoadFailed";
+import type { Listed } from "./ListProblems";
 import EntityLink from "./EntityLink";
 import Picker, { type PickerOption } from "./ui/Picker";
 import SegmentedControl from "./ui/SegmentedControl";
-import { Plus, RefreshCw, Trash, X } from "./icons";
+import { Plus, Trash, X } from "./icons";
 import Tooltip from "./ui/Tooltip";
 import { FLEET_ALARMS_PREFIX } from "../lib/alarms";
 import { describeError } from "../lib/format";
@@ -87,7 +89,7 @@ function usePointRows(point: () => PointKind | null) {
     ({ id: r.id, label: entityLabel(r), detail: catalogAddress(r), address: catalogAddress(r) });
   const fleet = (r: { id: string; name: string; label?: string }, detail: string): PointRow =>
     ({ id: r.id, label: entityLabel(r), detail, address: r.id });
-  return createMemo<PointRow[]>(() => {
+  const rows = createMemo<PointRow[]>(() => {
     switch (point()) {
       case "product":
         return (products.data ?? []).map(catalog);
@@ -104,13 +106,28 @@ function usePointRows(point: () => PointKind | null) {
         return [];
     }
   });
+  const read = () => {
+    switch (point()) {
+      case "product":
+        return products;
+      case "standard":
+        return standards;
+      case "component":
+        return components;
+      case "system":
+        return systems;
+      case "transport":
+        return transports;
+    }
+  };
+  return { rows, read };
 }
 
 // PointRef names what a binding names by its point's uuid, linked where it
 // can be opened: a product or standard to its catalog row, a component or
 // system to its page. A point the reader cannot list reads as its name.
 export function PointRef(p: { point: PointKind; id?: string; name: string }): JSX.Element {
-  const rows = usePointRows(() => p.point);
+  const { rows } = usePointRows(() => p.point);
   const row = () => rows().find((r) => r.id === p.id);
   if (p.point === "platform") return <span>{POINT_WORDS.platform}</span>;
   return (
@@ -145,7 +162,7 @@ export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; 
   const [target, setTarget] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [err, setErr] = createSignal<string | null>(null);
-  const pointRows = usePointRows(() => (open() ? point() : null));
+  const { rows: pointRows, read: pointRead } = usePointRows(() => (open() ? point() : null));
   // The picker offers only the points the view says: the rule fits them, by
   // its bind's own fit, and the caller may bind there.
   const offered = useRead(bindOptionsQuery, () => open() && ([p.kind, p.rule.namespace, p.rule.name, point()] as const));
@@ -153,6 +170,12 @@ export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; 
     const ids = new Set(offered.data ?? []);
     return pointRows().filter((r) => ids.has(r.id)).map((r) => ({ value: r.id, label: r.label, detail: r.detail }));
   });
+
+  const lists = (): Listed[] => {
+    const read = pointRead();
+    const what = `${POINT_WORDS[point()]}s`;
+    return read ? [[what, offered], [what, read]] : [[what, offered]];
+  };
 
   const begin = () => {
     setOpen(true);
@@ -220,10 +243,7 @@ export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; 
       />
       <Show when={q.isPending}><span class="text-[12px] text-faint">Loading…</span></Show>
       <Show when={q.error}>
-        <div role="alert" class="alert alert-error alert-soft flex items-center py-1.5 text-xs">
-          <span>Its bindings did not load: {describeError(q.error)}</span>
-          <Button reads size="xs" intent="quiet" icon={RefreshCw} class="ml-auto" onClick={() => void q.refetch()}>Retry</Button>
-        </div>
+        <LoadFailed what="its bindings" error={q.error} retrying={q.isFetching} onRetry={() => void q.refetch()} />
       </Show>
       <Show when={q.isSuccess && rows().length === 0}>
         <div class="flex flex-col items-start gap-1.5 rounded-box border border-dashed border-base-300 p-3 text-[12px]" data-testid="bindings-empty">
@@ -275,6 +295,7 @@ export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; 
           </Show>
           <Picker
             options={options()}
+            read={lists()}
             value={target()}
             onChange={setTarget}
             aria-label={`Bind to ${point()}`}
