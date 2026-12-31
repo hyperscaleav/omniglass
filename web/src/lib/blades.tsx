@@ -230,7 +230,9 @@ export type BladeEdit = {
   // bound primary save, so they target the entity's current name before a rename;
   // a contributor that throws aborts the save and keeps the blade in edit mode.
   // Returns an unregister function for onCleanup.
-  onSave: (saver: (step: Step) => Promise<void>) => () => void;
+  // `unsaved` says whether it holds something not stored, which counts toward
+  // `dirty`, so leaving asks about it (#4404).
+  onSave: (saver: (step: Step) => Promise<void>, unsaved?: () => boolean) => () => void;
   destructive: () => BladeDestructive | undefined;
   secondary: () => BladeSecondary[];
   primary: () => BladePrimary | undefined;
@@ -288,6 +290,7 @@ export function createEditSlot(): BladeEdit {
   // Extra savers panels contribute (the fields panel, etc.), flushed before the
   // primary save.
   const contributors = new Set<(step: Step) => Promise<void>>();
+  const held = new Set<() => boolean>();
   return {
     // Not while a save left behind is out: editing would change what it sends.
     editable: () => bound() && editablePred() && !(out() && !saving()),
@@ -296,7 +299,7 @@ export function createEditSlot(): BladeEdit {
     saving,
     valid: () => validPred(),
     saveError,
-    dirty: () => (editing() && (dirtyPred() || typed.chosen())) || typed.dirty(),
+    dirty: () => (editing() && (dirtyPred() || typed.chosen() || [...held].some((u) => u()))) || typed.dirty(),
     watch: typed.watch,
     // Seed BEFORE the edit controls render, so they mount holding the row's
     // values rather than being filled a tick later.
@@ -347,9 +350,13 @@ export function createEditSlot(): BladeEdit {
         setOut(false);
       }
     },
-    onSave: (saver) => {
+    onSave: (saver, unsaved) => {
       contributors.add(saver);
-      return () => contributors.delete(saver);
+      if (unsaved) held.add(unsaved);
+      return () => {
+        contributors.delete(saver);
+        if (unsaved) held.delete(unsaved);
+      };
     },
     destructive: () => (bound() ? destructivePred() : undefined),
     secondary: () => (bound() ? secondaryPred() : []),

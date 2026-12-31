@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
 import { useRead } from "../lib/read";
@@ -35,6 +35,11 @@ export function parsePoint(v: string | null | undefined): PreviewPoint | null {
   const i = v.indexOf(":");
   return { kind: v.slice(0, i) as PreviewPoint["kind"], ref: v.slice(i + 1) };
 }
+
+// How long a preview may go unanswered before the button gives up.
+export const previewWait = { ms: 30_000 };
+// What a run throws when the rule is no longer the one on the page.
+export const RULE_MOVED = Symbol("rule moved");
 
 export const pointBody = (p: PreviewPoint | null): Record<string, string> => (p ? { [p.kind]: p.ref } : {});
 
@@ -77,8 +82,12 @@ export default function RulePreview(p: {
   run: (point: PreviewPoint | null) => Promise<PreviewAnswer>;
   // Whether the draft can be asked about; a saved rule always can.
   ready?: boolean;
-  // The answer is to what was asked: when this changes, it goes.
+  // What the answer is about, beside the point: when its value changes, the
+  // answer goes. A read that hands back an equal value keeps it.
   resetOn?: () => unknown;
+  // The saved rule asked about, and how it stands. A change to the same
+  // rule's standing while a preview is out drops the answer and says so.
+  stands?: () => readonly [id: string, at: unknown] | undefined;
   // A form that keeps the point in its draft passes it in; a blade does not.
   point?: string | null;
   onPoint?: (v: string | null) => void;
@@ -93,19 +102,49 @@ export default function RulePreview(p: {
   const [busy, setBusy] = createSignal(false);
   const [failed, setFailed] = createSignal<string | null>(null);
   let section: HTMLElement | undefined;
-  createEffect(() => [point(), p.resetOn?.()], () => { setAnswer(null); setFailed(null); }, { defer: true });
+  // One string, so equal values compare equal.
+  const about = createMemo(() => JSON.stringify([point(), p.resetOn?.()]));
+  // The request whose answer may still be shown. A change to what was asked
+  // about leaves it behind (#4459), and the button is ready again.
+  let turn = 0;
+  // How the rule stood when the request out now was made.
+  const stands = createMemo(() => { const s = p.stands?.(); return s ? { id: s[0], at: JSON.stringify(s[1]) } : undefined; });
+  let asked: ReturnType<typeof stands>;
+  let out = false;
+  const [moved, setMoved] = createSignal(false);
+  createEffect(about, () => {
+    const now = untrack(stands);
+    if (out && now && asked?.id === now.id && asked.at !== now.at) setMoved(true);
+    out = false;
+    turn++;
+    setAnswer(null);
+    setFailed(null);
+    setBusy(false);
+  }, { defer: true });
+  createEffect(point, () => { setMoved(false); }, { defer: true });
   async function run() {
+    const mine = ++turn;
+    asked = untrack(stands);
+    out = true;
+    setMoved(false);
     setBusy(true);
     setFailed(null);
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      setAnswer(await p.run(parsePoint(point())));
+      const gaveUp = new Promise<never>((_, no) => (timer = setTimeout(() => no({ detail: "The preview got no answer. Press Preview again." }), previewWait.ms)));
+      const a = await Promise.race([p.run(parsePoint(untrack(point))), gaveUp]);
+      if (mine !== turn) return;
+      setAnswer(a);
       // The answer lands at the foot of a long blade or drawer: bring it up.
       section?.scrollIntoView?.({ block: "start", behavior: "smooth" });
     } catch (e) {
+      if (mine !== turn) return;
       setAnswer(null);
-      setFailed(describeError(e));
+      if (e === RULE_MOVED) setMoved(true);
+      else setFailed(describeError(e));
     } finally {
-      setBusy(false);
+      clearTimeout(timer);
+      if (mine === turn) { out = false; setBusy(false); }
     }
   }
   return (
@@ -125,6 +164,7 @@ export default function RulePreview(p: {
           </Show>
         </div>
       </FieldRow>
+      <Show when={moved()}><p role="status" class="text-xs text-warning">The rule changed while the preview ran. Press Preview again.</p></Show>
       <Show when={failed()}>{(m) => <div role="alert" class="alert alert-error alert-soft text-sm"><span>{m()}</span></div>}</Show>
       <Show when={answer()}>{(a) => <PreviewAnswerView answer={a()} />}</Show>
     </section>

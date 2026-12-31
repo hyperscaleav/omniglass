@@ -1,7 +1,8 @@
+import { saveWait } from "../lib/leave_guard";
 import { ownerPropertiesKeys } from "../lib/component_properties";
 import { revalidated } from "../lib/read";
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, fireEvent, within, flush } from "../testing/render";
+import { render, fireEvent, within, flush, waitFor } from "../testing/render";
 import type { JSX } from "@solidjs/web";
 import PropertiesPanel, { propertyResolutionBlade, propertyBladeId } from "./PropertiesPanel";
 import { type EffectiveProperty } from "../lib/component_properties";
@@ -459,5 +460,229 @@ describe("PropertiesPanel while the properties are read again (#4203)", () => {
     expect(queryByDisplayValue("210")).toBeNull();
     await edit.save();
     expect(writes(server, "PUT").filter((c) => c.path.includes("mount.height_cm"))).toEqual([]);
+  });
+});
+
+// What the form shows when it closes is what is stored (#4404).
+describe("a change the panel must not drop (#4404)", () => {
+  const flag: EffectiveProperty = { property_type_name: "display.muted", property_type_id: "display.muted-id", label: "Muted", data_type: "bool", required: false, is_set: false, from_contract: true };
+
+  async function editing(rows: EffectiveProperty[]) {
+    const edit = createEditSlot();
+    const m = await mount(rows, edit);
+    edit.begin();
+    flush();
+    const cell = (label: string) => within(m.getByText(label).closest("[data-property]") as HTMLElement);
+    return { ...m, edit, cell };
+  }
+  const bodies = (server: ReturnType<typeof serve>) => writes(server, "PUT").map((c) => c.body);
+
+  for (const component of ["component", "system", "location"] as const) {
+    it(`stores the false a ${component}'s yes or no property shows once Override is on`, async () => {
+      const edit = createEditSlot();
+      const server = serve({
+        "/auth/me": owner,
+        [`/${component}s/{name}/properties`]: { properties: [flag] },
+        [`PUT /${component}s/{name}/properties/{property}`]: {},
+      });
+      const r = render(() => <PropertiesPanel {...{ [component]: "one" }} edit={edit} />);
+      await server.settle();
+      edit.begin();
+      flush();
+      fireEvent.click(within(r.getByText("Muted").closest("[data-property]") as HTMLElement).getByRole("checkbox", { name: /override/i }));
+      await edit.save();
+      expect(bodies(server)).toEqual([{ value: false }]);
+    });
+  }
+
+  it("writes nothing for a yes or no property switched on and off again", async () => {
+    const { cell, edit, server } = await editing([flag]);
+    fireEvent.click(cell("Muted").getByRole("checkbox", { name: /override/i }));
+    flush();
+    fireEvent.click(cell("Muted").getAllByRole("checkbox")[0]);
+    await edit.save();
+    expect(writes(server, "PUT")).toEqual([]);
+    expect(writes(server, "DELETE")).toEqual([]);
+  });
+
+  const resolution = "display.resolution";
+  const gone = seed.map((p) => (p.property_type_name === resolution ? { ...p, is_set: false, set_value: undefined, value: "1920x1080" } : p));
+  // The other order: taken back first, cleared after. Nothing of the person's is
+  // newer than the clear, so it stands, read or not.
+  it("leaves a clear that came after the value was typed back", async () => {
+    const { getByDisplayValue, edit, server } = await editing(seed);
+    const input = getByDisplayValue("3840x2160") as HTMLInputElement;
+    fireEvent.input(input, { target: { value: "1280x720" } });
+    fireEvent.input(input, { target: { value: "3840x2160" } });
+    await server.settle();
+    server.set("/components/{name}/properties", { component: "disp-1", properties: gone });
+    await edit.save();
+    expect(bodies(server)).toEqual([]);
+  });
+
+  for (const read of ["before it is typed back", "only at Save"] as const) {
+    it(`stores a value typed back after someone cleared it, the clear read ${read}`, async () => {
+      const { getByDisplayValue, edit, server } = await editing(seed);
+      const input = getByDisplayValue("3840x2160") as HTMLInputElement;
+      fireEvent.input(input, { target: { value: "1280x720" } });
+      server.set("/components/{name}/properties", { component: "disp-1", properties: gone });
+      if (read === "before it is typed back") {
+        await revalidated(ownerPropertiesKeys("component", "disp-1"));
+        await server.settle();
+      }
+      fireEvent.input(input, { target: { value: "3840x2160" } });
+      await edit.save();
+      expect(bodies(server)).toEqual([{ value: "3840x2160" }]);
+    });
+  }
+
+  it("does not send again a value it already saved and someone then cleared", async () => {
+    const { getByDisplayValue, edit, server } = await editing(seed);
+    server.set("PUT /components/{name}/properties/{property}", (req: { params: Record<string, string> }) =>
+      req.params.property === "mount.height_cm" ? reply({ title: "Unprocessable", status: 422, detail: "no" }, 422) : {});
+    fireEvent.input(getByDisplayValue("3840x2160"), { target: { value: "1280x720" } });
+    fireEvent.input(getByDisplayValue("210"), { target: { value: "250" } });
+    await expect(edit.save()).rejects.toBeTruthy();
+    server.set("/components/{name}/properties", { component: "disp-1", properties: gone });
+    await expect(edit.save()).rejects.toBeTruthy();
+    expect(writes(server, "PUT").filter((c) => c.path.includes(resolution))).toHaveLength(1);
+  });
+
+  it("does not declare a calculated value nobody typed", async () => {
+    const calc: EffectiveProperty = { property_type_name: "net.zone", property_type_id: "net.zone-id", label: "Zone", data_type: "string", required: true, is_set: false, from_contract: true, value: "east", source_rule: "zone", source_rule_id: "r-1" };
+    const { getByDisplayValue, edit, server } = await editing([calc]);
+    const input = getByDisplayValue("east") as HTMLInputElement;
+    fireEvent.input(input, { target: { value: "eastx" } });
+    fireEvent.input(input, { target: { value: "east" } });
+    await edit.save();
+    expect(writes(server, "PUT")).toEqual([]);
+  });
+});
+
+// Typed back to what it was opened on, over a value someone else cleared, then
+// refused: still not saved (#4404).
+describe("a typed back value whose save is refused (#4404)", () => {
+  for (const contract of [true, false]) {
+    it(`stays on a ${contract ? "contract" : "off contract"} row and is sent again`, async () => {
+      const room: EffectiveProperty = { property_type_name: "room.note", property_type_id: "room.note-id", label: "Note", data_type: "string", required: false, is_set: true, from_contract: contract, value: "old", set_value: "old" };
+      let rows: EffectiveProperty[] = [room];
+      let refuse = true;
+      const edit = createEditSlot();
+      const server = serve({
+        "/auth/me": owner,
+        "/components/{name}/properties": () => ({ component: "disp-1", properties: rows }),
+        "PUT /components/{name}/properties/{property}": () => (refuse ? reply({ detail: "refused" }, 422) : {}),
+      });
+      const r = render(() => <PropertiesPanel component="disp-1" edit={edit} />);
+      await server.settle();
+      edit.begin();
+      flush();
+      const input = () => within(r.getByText("Note").closest("[data-property]") as HTMLElement).getByRole("textbox") as HTMLInputElement;
+      fireEvent.input(input(), { target: { value: "new" } });
+      rows = contract ? [{ ...room, is_set: false, value: undefined, set_value: undefined }] : [];
+      await revalidated(ownerPropertiesKeys("component", "disp-1"));
+      await server.settle();
+      fireEvent.input(input(), { target: { value: "old" } });
+      flush();
+      expect(edit.dirty()).toBe(true);
+      await expect(edit.save()).rejects.toBeTruthy();
+      await server.settle();
+      expect(input().value).toBe("old");
+      expect(edit.dirty()).toBe(true);
+      refuse = false;
+      await edit.save();
+      expect(writes(server, "PUT").map((c) => c.body)).toEqual([{ value: "old" }, { value: "old" }]);
+    });
+  }
+});
+
+// A save sends what it was pressed with, even when the person leaves the edit
+// while it is still asking the server something (#4404).
+describe("leaving the edit while a property save reads first (#4404)", () => {
+  it("still writes what was changed", async () => {
+    const note = (name: string): EffectiveProperty => ({ property_type_name: name, property_type_id: `${name}-id`, label: name, data_type: "string", required: false, is_set: true, from_contract: true, value: "old", set_value: "old" });
+    const rows = [note("room.note"), note("desk.note")];
+    let answer!: () => void;
+    let held = false;
+    // Built inside the render, so its slow-save timer has an owner.
+    let edit!: BladeEdit;
+    const server = serve({
+      "/auth/me": owner,
+      "/components/{name}/properties": () => {
+        const body = { component: "disp-1", properties: rows };
+        if (!held) return body;
+        return new Promise<Response>((r) => (answer = () => r(reply(body))));
+      },
+      "PUT /components/{name}/properties/{property}": {},
+    });
+    const r = render(() => {
+      edit = createEditSlot();
+      return <PropertiesPanel component="disp-1" edit={edit} />;
+    });
+    await server.settle();
+    edit.begin();
+    flush();
+    const input = (label: string) => within(r.getByText(label).closest("[data-property]") as HTMLElement).getByRole("textbox");
+    fireEvent.input(input("room.note"), { target: { value: "new" } });
+    // Typed and put back, so the panel asks whether the server still has it, and
+    // the save waits for that answer.
+    fireEvent.input(input("desk.note"), { target: { value: "other" } });
+    held = true;
+    fireEvent.input(input("desk.note"), { target: { value: "old" } });
+    saveWait.ms = 20;
+    try {
+      const saving = edit.save();
+      await waitFor(() => expect(answer).toBeTruthy());
+      // Cancel is refused until the save is slow.
+      await waitFor(() => {
+        edit.cancel();
+        flush();
+        expect(edit.editing()).toBe(false);
+      });
+      held = false;
+      answer();
+      await saving;
+      await server.settle();
+    } finally {
+      saveWait.ms = 10_000;
+    }
+    expect(writes(server, "PUT").map((c) => c.body)).toEqual([{ value: "new" }]);
+  });
+});
+
+// Override turned back on over a value someone else cleared is a change too
+// (#4404).
+describe("Override back on over a value someone cleared (#4404)", () => {
+  // An off contract row leaves with its value, so it has no switch to turn on.
+  it("is not saved yet, and Save sends it", async () => {
+      const room: EffectiveProperty = { property_type_name: "room.note", property_type_id: "room.note-id", label: "Note", data_type: "string", required: false, is_set: true, from_contract: true, value: "old", set_value: "old" };
+      let rows: EffectiveProperty[] = [room];
+      const edit = createEditSlot();
+      const server = serve({
+        "/auth/me": owner,
+        "/components/{name}/properties": () => ({ component: "disp-1", properties: rows }),
+        "PUT /components/{name}/properties/{property}": {},
+      });
+      const r = render(() => <PropertiesPanel component="disp-1" edit={edit} />);
+      await server.settle();
+      edit.begin();
+      flush();
+      const override = () => within(r.getByText("Note").closest("[data-property]") as HTMLElement).getByRole("checkbox", { name: /override/i });
+      const reread = async () => {
+        await revalidated(ownerPropertiesKeys("component", "disp-1"));
+        await server.settle();
+      };
+      fireEvent.click(override());
+      rows = [{ ...room, is_set: false, value: undefined, set_value: undefined }];
+      await reread();
+      fireEvent.click(override());
+      flush();
+      expect(edit.dirty()).toBe(true);
+      // A later read that changes the list keeps the row and what it holds.
+      rows = [...rows, { ...room, property_type_name: "other", property_type_id: "other-id", label: "Other" }];
+      await reread();
+      expect(edit.dirty()).toBe(true);
+      await edit.save();
+      expect(writes(server, "PUT").map((c) => c.body)).toEqual([{ value: "old" }]);
   });
 });
