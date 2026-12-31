@@ -1,6 +1,6 @@
 // @ts-check
-// The pure core of a PR's story (#3360): the PR-body lint, the clip a story
-// video writes into the body, and the splice that puts it there. Plain ESM with
+// The pure core of a PR's story (#3360): the PR-body and title lint, the clip a
+// story video writes into the body, and the splice that puts it there. Plain ESM with
 // no dependencies, so story.mjs runs it with no build step on a laptop or a
 // runner, and the web unit tests pin it (web/src/story.test.ts).
 //
@@ -125,6 +125,21 @@ export function breakingProblem(title, body) {
     }
   }
   return null;
+}
+
+// Words that hide which part of the product a title is about (#4505). Keep the
+// list short, so a good title is never blocked.
+export const VAGUE_WORDS = ['thing', 'things', 'something', 'stuff'];
+// A listed word on its own, not one inside a longer word such as "nothing".
+const VAGUE_WORD = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${VAGUE_WORDS.join('|')})(?![\\p{L}\\p{N}_])`, 'iu');
+
+// What is wrong when a PR's title has a vague word, or null. The rules for a
+// title are in .claude/skills/contribute/references/titles-and-flows.md.
+/** @param {string} title @returns {string | null} */
+export function vagueTitleProblem(title) {
+  const word = VAGUE_WORD.exec(String(title ?? ''))?.[0];
+  if (!word) return null;
+  return `the title says "${word}", which does not tell a reader which part of the product changed; name it (component, system, outpost, event rule, alarm), say what it does and the result, as in "a role on a location covers every system and component in that location" (.claude/skills/contribute/references/titles-and-flows.md)`;
 }
 
 // Every problem with a PR body, each naming its fix; empty when it passes.

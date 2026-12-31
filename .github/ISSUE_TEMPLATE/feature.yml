@@ -9,9 +9,12 @@ body:
         The five sections below are the ticket contract the dispatcher launches on
         (.claude/skills/contribute/references/labels.md#the-ticket-contract). Write for a fresh session that
         has only this body.
-        TITLE: plain words a newcomer reads at a glance, saying what someone will be able to do or what
-        is wrong ("fix: a lost database freezes outpost check-ins"), with no code names or wordplay.
-        GOAL: open with two or three plain sentences, at a 6th-grade reading level, before any detail.
+        TITLE: name the part of the product (component, system, outpost, event rule, alarm), say what
+        it does, and say the result ("feat: a role on a location covers every system and component in
+        that location"), with no code names or wordplay.
+        GOAL: open with two or three plain sentences, at a 6th-grade reading level, then a numbered
+        user flow, before any detail. The rules are in
+        .claude/skills/contribute/references/titles-and-flows.md.
   - type: input
     id: epic
     attributes:
@@ -25,7 +28,16 @@ body:
       label: Goal
       description: >-
         Two or three plain sentences first: what someone will be able to do, and why it matters, with no
-        code names. Then how it is observed (an assertion, not a vibe).
+        code names. Then a numbered user flow: one act per line, product nouns, at most about eight
+        steps, written before it is built. Add a Mermaid flowchart if the path splits. Then how it is
+        observed (an assertion, not a vibe).
+      placeholder: |
+        A person can use one event rule for a second product, without writing the rule again.
+
+        1. A person opens an event rule that already watches one product.
+        2. The person adds a second product to the event rule and saves.
+        3. A component of the second product reports a bad value.
+        4. An alarm opens on that component.
     validations:
       required: true
   - type: textarea
