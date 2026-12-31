@@ -31932,7 +31932,7 @@ paths:
       x-omniglass-permission: metric_type:create
   /metric-types/{namespace}/{name}:
     delete:
-      description: "Removes a custom metric type by name. Official metric types are read-only. A metric type a calc rule writes is a 409 naming the rule. A metric type that a correlation rule reads in its when is a 409 naming the rule. That holds while the rule is on, and after a change to the rule until the alarms from before it have cleared and some twenty minutes have passed. Gated by metric_type:delete. metric_type:delete counts only from a grant over the whole install. Hard delete: the row is removed."
+      description: "Removes a custom metric type by name. Official metric types are read-only. A metric type a calc rule writes is a 409 naming the rule. A metric type that a correlation rule reads in its when is a 409 naming the rule. That holds while the rule is on, and after a change to the rule until the open alarms that still go by it have cleared, and for ten minutes at least. The answer says which alarms those are. Gated by metric_type:delete. metric_type:delete counts only from a grant over the whole install. Hard delete: the row is removed."
       operationId: delete-metric-type
       parameters:
         - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
@@ -33989,7 +33989,7 @@ paths:
       x-omniglass-permission: property_type:create
   /property-types/{namespace}/{name}:
     delete:
-      description: "Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one relationships use as their record's key is a 409 counting them. A property that a correlation rule reads in its when is a 409 naming the rule. That holds while the rule is on, and after a change to the rule until the alarms from before it have cleared and some twenty minutes have passed. Gated by property_type:delete. property_type:delete counts only from a grant over the whole install. Hard delete: the row is removed."
+      description: "Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one relationships use as their record's key is a 409 counting them. A property that a correlation rule reads in its when is a 409 naming the rule. That holds while the rule is on, and after a change to the rule until the open alarms that still go by it have cleared, and for ten minutes at least. The answer says which alarms those are. Gated by property_type:delete. property_type:delete counts only from a grant over the whole install. Hard delete: the row is removed."
       operationId: delete-property-type
       parameters:
         - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"

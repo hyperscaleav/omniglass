@@ -88,6 +88,40 @@ func TestAKeyACorrelationRuleReadsCannotBeDeleted(t *testing.T) {
 	}
 }
 
+// A rule that is gone holds a key it read only for the alarms it can still be asked
+// about: not for any other alarm that opened in its time. The refusal says which.
+func TestAKeyIsHeldOnlyForTheAlarmsThatGoByTheRule(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	r.cameras(t, map[string]float64{"c1": -1})
+	r.exec(t, `insert into property_type (name, label, data_type) values ('own-key', 'Own key', 'string')`)
+	r.own(t, powerRule(`!event.has["own-key"]`))
+	strip, c1 := r.down(t, "strip-1"), r.down(t, "c1")
+	lamp := r.wornLamp(t, "display-1")
+	if err := r.gw.DeleteCorrelationRule(r.ctx, "", "camera-lost-power", storage.CorrelationInclude{}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	clearAll := `update alarm set cleared_at = now() where id in ('` + strip.ID + `', '` + c1.ID + `')`
+	r.exec(t, `update past_correlation_rule set replaced_at = '2026-01-02 03:04:05Z'`)
+	err := r.gw.DeletePropertyType(r.ctx, "", "own-key")
+	if err == nil || !strings.Contains(err.Error(), "camera-lost-power (alarms about "+powerRule("").Event.SampleKey+" from before 2026-01-02 03:04 UTC)") {
+		t.Errorf("with one of its alarms open: %v, want a refusal that says which alarms hold it", err)
+	}
+	// Just after the change an alarm may still be opening under it, unseen.
+	r.exec(t, clearAll+`; update past_correlation_rule set replaced_at = now()`)
+	var held *storage.KeyReadByWhenError
+	if err := r.gw.DeletePropertyType(r.ctx, "", "own-key"); !errors.As(err, &held) {
+		t.Errorf("a moment after the change: %v, want it refused still", err)
+	}
+	r.exec(t, `update past_correlation_rule set replaced_at = now() - interval '11 minutes'`)
+	if err := r.gw.DeletePropertyType(r.ctx, "", "own-key"); err != nil {
+		t.Errorf("with only a worn lamp's alarm open: %v", err)
+	}
+	if got := r.alarm(t, lamp.ComponentName, lamp.ID); got.ClearedAt != nil {
+		t.Error("the lamp's alarm has cleared, so this proves nothing")
+	}
+}
+
 // A change that takes in the open alarms leaves none that goes by the rule as it was, so
 // a key it read can be deleted at once.
 func TestAKeyIsFreeOnceTheOpenAlarmsAreIncluded(t *testing.T) {

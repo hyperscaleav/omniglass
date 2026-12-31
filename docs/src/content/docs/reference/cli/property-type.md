@@ -44,7 +44,7 @@ Delete a property
 omniglass property-type delete <name>
 ```
 
-Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one relationships use as their record's key is a 409 counting them. A property that a correlation rule reads in its when is a 409 naming the rule. That holds while the rule is on, and after a change to the rule until the alarms from before it have cleared and some twenty minutes have passed. Gated by property_type:delete. property_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.
+Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one relationships use as their record's key is a 409 counting them. A property that a correlation rule reads in its when is a 409 naming the rule. That holds while the rule is on, and after a change to the rule until the open alarms that still go by it have cleared, and for ten minutes at least. The answer says which alarms those are. Gated by property_type:delete. property_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.
 
 Example:
 

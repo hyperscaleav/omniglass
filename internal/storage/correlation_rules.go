@@ -587,26 +587,23 @@ func (p *PG) sawPastRules(ctx context.Context, now time.Time) error {
 }
 
 // whenReader is a correlation rule with a when, or an earlier form of one that is kept
-// for the alarms that opened under it.
-type whenReader struct {
-	rule    string
-	earlier bool
-}
+// for the alarms that opened under it: alarms says which, "" for a rule that is on.
+type whenReader struct{ rule, alarms string }
 
 // brokenWhens is the correlation rules whose when does not compile against the catalog
 // of values as it is: of those that are on, and of the earlier forms open alarms are
 // asked by.
 func brokenWhens(ctx context.Context, q querier) (map[whenReader]bool, error) {
-	rows, err := q.Query(ctx, `select name, false, "when" from correlation_rule where enabled and "when" <> ''
+	rows, err := q.Query(ctx, `select name, '', "when" from correlation_rule where enabled and "when" <> ''
 		union
-		select rule_name, true, "when" from past_correlation_rule where not included and "when" <> ''`)
+		select rule_name, 'alarms about ' || event_sample_key || ' from before ' || to_char(max(replaced_at) over (partition by rule_name, event_sample_key) at time zone 'UTC', 'YYYY-MM-DD HH24:MI "UTC"'), "when" from past_correlation_rule where not included and "when" <> ''`)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the correlation rules with a when: %w", err)
 	}
 	whens := map[whenReader][]string{}
 	var by whenReader
 	var when string
-	if _, err := pgx.ForEachRow(rows, []any{&by.rule, &by.earlier, &when}, func() error { whens[by] = append(whens[by], when); return nil }); err != nil {
+	if _, err := pgx.ForEachRow(rows, []any{&by.rule, &by.alarms, &when}, func() error { whens[by] = append(whens[by], when); return nil }); err != nil {
 		return nil, fmt.Errorf("storage: read the correlation rules with a when: %w", err)
 	}
 	broken := map[whenReader]bool{}
@@ -630,11 +627,20 @@ func brokenWhens(ctx context.Context, q querier) (map[whenReader]bool, error) {
 // keepsWhens runs remove, which takes key out of the catalog, and refuses it when a
 // correlation rule reads key: the rule would go on showing as on and link nothing, and
 // an open alarm would lose the rule it opened under. It holds the version of the rules,
-// as every write to them does, so none is written beside it.
+// as every write to them does, so none is written beside it. An earlier form that no open
+// alarm can be asked by goes first: the sweep keeps one for any alarm that opened in its
+// time, where only those about its event go by it.
 func keepsWhens(ctx context.Context, tx pgx.Tx, key string, remove func() error) error {
 	// A statement of its own: what is read next must see the write it waited for.
 	if _, err := tx.Exec(ctx, `select 1 from correlation_rule_version for update`); err != nil {
 		return fmt.Errorf("storage: hold the correlation rules: %w", err)
+	}
+	// One replaced a moment ago stays: an alarm may have opened under it and not have
+	// committed.
+	if _, err := tx.Exec(ctx, `delete from past_correlation_rule p where not p.included and p."when" <> '' and p.replaced_at < now() - $1::interval
+		and not exists (select 1 from alarm a join component_event_rule r on r.id = a.raised_by_rule_id where a.cleared_at is null and a.component_id is not null
+			and r.sample_key = p.event_sample_key and coalesce(a.correlation_version, 0) >= p.since and coalesce(a.correlation_version, 0) < p.until)`, pastRulesEvery); err != nil {
+		return fmt.Errorf("storage: drop the earlier forms of rules no alarm goes by: %w", err)
 	}
 	before, err := brokenWhens(ctx, tx)
 	if err != nil {
@@ -651,8 +657,8 @@ func keepsWhens(ctx context.Context, tx pgx.Tx, key string, remove func() error)
 	for by := range after {
 		switch {
 		case before[by]:
-		case by.earlier:
-			held.Earlier = append(held.Earlier, by.rule)
+		case by.alarms != "":
+			held.Earlier = append(held.Earlier, by.rule+" ("+by.alarms+")")
 		default:
 			held.Rules = append(held.Rules, by.rule)
 		}
@@ -667,18 +673,17 @@ func keepsWhens(ctx context.Context, tx pgx.Tx, key string, remove func() error)
 
 // KeyReadByWhenError is a delete of a property or metric type that the when of a
 // correlation rule reads: Rules are on, and Earlier are rules as they were before a
-// change or a delete, which open alarms still go by.
+// change or a delete, each with the open alarms that still go by it.
 type KeyReadByWhenError struct {
 	Key            string
 	Rules, Earlier []string
 }
 
 func (e *KeyReadByWhenError) Error() string {
-	const wait = "It can be deleted some twenty minutes after the alarms that opened while the rule was on have cleared"
 	if len(e.Rules) == 0 {
-		return fmt.Sprintf("%s was read by a correlation rule before it was changed or deleted: %s. Open alarms still go by that. %s", e.Key, strings.Join(e.Earlier, ", "), wait)
+		return fmt.Sprintf("%s was read by a correlation rule before it was changed or deleted: %s. Open alarms still go by that. It can be deleted once those alarms have cleared, and ten minutes after the change", e.Key, strings.Join(e.Earlier, ", "))
 	}
-	return fmt.Sprintf("%s is read by the when of a correlation rule that is on: %s. Switch the rule off or change it first. %s, or at once if that change includes the open alarms", e.Key, strings.Join(e.Rules, ", "), wait)
+	return fmt.Sprintf("%s is read by the when of a correlation rule that is on: %s. Switch the rule off or change it first. If that change includes the open alarms, the key can be deleted at once. If not, wait until the alarms that still go by the rule have cleared, and ten minutes after the change", e.Key, strings.Join(e.Rules, ", "))
 }
 
 // pastRulesEvery is how often a server looks for earlier forms that may go. It is the
