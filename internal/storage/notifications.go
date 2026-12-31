@@ -222,11 +222,23 @@ func (p *PG) queueSystemNotificationsTx(ctx context.Context, tx pgx.Tx, systemID
 	return p.queueOwnerNotificationsTx(ctx, tx, alarmOwner{kind: "system", id: systemID}, alarmID, transition)
 }
 
+// queuePromotedTx queues the raise of a caused alarm that now stands on its
+// own (#3101): whoever was already told of it is not told again (#4510).
+func (p *PG) queuePromotedTx(ctx context.Context, tx pgx.Tx, owner alarmOwner, alarmID string) error {
+	return p.queueSavedTx(ctx, tx, owner.kind, notifyAsk{owner: owner.id, alarm: alarmID, promoted: true}, TransitionRaised)
+}
+
 func (p *PG) queueOwnerNotificationsTx(ctx context.Context, tx pgx.Tx, owner alarmOwner, alarmID, transition string) error {
 	if s := settlingFrom(ctx); s != nil && owner.kind == "component" {
 		s.notices = append(s.notices, alarmNotice{owner: owner.id, alarm: alarmID, transition: transition})
 		return nil
 	}
+	return p.queueSavedTx(ctx, tx, owner.kind, notifyAsk{owner: owner.id, alarm: alarmID}, transition)
+}
+
+// queueSavedTx queues one alarm's notifications under a savepoint of its own.
+func (p *PG) queueSavedTx(ctx context.Context, tx pgx.Tx, kind string, ask notifyAsk, transition string) error {
+	alarmID := ask.alarm
 	ctx = context.WithValue(ctx, outboxWriteKey{}, true)
 	// Everything a notification writes runs under a savepoint: whatever goes
 	// wrong in it (a rule deleted between the read and the insert, a value
@@ -236,7 +248,7 @@ func (p *PG) queueOwnerNotificationsTx(ctx context.Context, tx pgx.Tx, owner ala
 	if _, err := tx.Exec(ctx, `savepoint notify_queue`); err != nil {
 		return fmt.Errorf("storage: notification savepoint: %w", err)
 	}
-	if err := p.queueNotifications(ctx, tx, owner, alarmID, transition); err != nil {
+	if err := p.queueNotificationsMany(ctx, tx, kind, transition, []notifyAsk{ask}); err != nil {
 		if _, rerr := tx.Exec(ctx, `rollback to savepoint notify_queue`); rerr != nil {
 			return fmt.Errorf("storage: roll back the notification savepoint: %w (after %v)", rerr, err)
 		}
@@ -248,10 +260,6 @@ func (p *PG) queueOwnerNotificationsTx(ctx context.Context, tx pgx.Tx, owner ala
 		return fmt.Errorf("storage: release the notification savepoint: %w", err)
 	}
 	return nil
-}
-
-func (p *PG) queueNotifications(ctx context.Context, tx pgx.Tx, owner alarmOwner, alarmID, transition string) error {
-	return p.queueNotificationsMany(ctx, tx, owner.kind, transition, []notifyAsk{{owner: owner.id, alarm: alarmID}})
 }
 
 // loadOptOuts reads, in one statement, who opted out of each firing rule
@@ -519,8 +527,21 @@ func (p *PG) DeliverNext(ctx context.Context, send SendFunc) (bool, error) {
 		}
 		// A clear is judged again too: its raise, queued ahead of it when
 		// the clear was written, may have been suppressed since.
-		if suppressed, err = causedSuppression(ctx, tx, ns.AlarmID, ns.Transition); err != nil {
+		var by string
+		if suppressed, by, err = judgeQueuedRow(ctx, tx, ns.AlarmID, ns.Transition, recipientID); err != nil {
 			return true, err
+		}
+		// A raise sent past its cause names it, as one written that way does.
+		if was := ns.Facts[causeFact]; by != "" && by != was {
+			ns.Text = withCause(ns.Text, was, by)
+			if ns.Facts == nil {
+				ns.Facts = map[string]string{}
+			}
+			ns.Facts[causeFact] = by
+			if _, err := tx.Exec(ctx, `update notification set text = $2, facts = facts || jsonb_build_object($3::text, $4::text) where id = $1`,
+				ns.ID, ns.Text, causeFact, by); err != nil {
+				return true, fmt.Errorf("storage: name the cause on notification %s: %w", ns.ID, err)
+			}
 		}
 	}
 	if suppressed != "" {

@@ -29,7 +29,7 @@ import (
 //
 // A caused alarm stays its own row. What it changes is who is told:
 // its notifications are written suppressed with a neutral reason (ADR-1318's
-// primitive, causedSuppression), and the console groups it under the
+// primitive, causedVerdict), and the console groups it under the
 // root.
 
 // ruleSet is the correlation rules that are on, as one version of the table has
@@ -800,22 +800,6 @@ func (p *PG) rootNow(ctx context.Context, tx pgx.Tx, alarmID string) (correlate.
 // it. A read names the root through the alarm, under the reader's scope.
 const CausedSuppressed = "caused by an upstream outage: its root alarm notifies for it"
 
-// causedSuppression is the reason a transition of alarmID is written
-// suppressed because the alarm is a caused alarm (#3100), "" when it is not:
-// the alarm names a root, and the transition is its raise, or a clear of a
-// raise that was never announced (every raise row suppressed, or none
-// written). A raise still queued counts as announced, so its clear is
-// queued too, and the delivery tick, which takes the older raise first,
-// judges the clear again once the raise has settled. An alarm
-// whose raise did reach people always has its clear told.
-func causedSuppression(ctx context.Context, q querier, alarmID, transition string) (string, error) {
-	out, err := causedSuppressions(ctx, q, []string{alarmID}, transition)
-	if err != nil {
-		return "", err
-	}
-	return out[alarmID], nil
-}
-
 // causedRootSQL, over an alarm row in an UPDATE ... RETURNING, is its
 // root while it is a caused alarm (named, not promoted), ” otherwise: what a
 // clear's audit image names (#3101).
@@ -944,7 +928,7 @@ func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time) erro
 	if err := p.RecomputeHealth(ctx, tx, compID); err != nil {
 		return err
 	}
-	if err := p.queueNotificationsTx(ctx, tx, compID, alarmID, TransitionRaised); err != nil {
+	if err := p.queuePromotedTx(ctx, tx, alarmOwner{kind: "component", id: compID}, alarmID); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

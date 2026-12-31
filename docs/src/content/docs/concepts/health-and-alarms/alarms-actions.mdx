@@ -781,7 +781,8 @@ alarm, and fires the action again. Two rules close it:
 
 When a component fails, what depends on it alarms too. Omniglass shows that as one outage, not a storm
 (#2895, [ADR-2895](/developer/architecture/decisions/adr-2895/)): the first alarm is the **root alarm**,
-and each alarm it caused is a **caused alarm**, linked to it. People are told about the root alone.
+and each alarm it caused is a **caused alarm**, linked to it. You hear about the root alone, if you can
+open it ([who is told](#who-is-told-about-a-caused-alarm)).
 
 An alarm says another one caused it only where a **correlation rule** says it can
 ([ADR-3737](/developer/architecture/decisions/adr-3737/),
@@ -885,12 +886,7 @@ rule says what it is about.
   never takes in an alarm that its own root leads back to, so two alarms never name each other. In such a
   loop, which alarm opened first can also decide what a dark port is under.
 - **It stays its own row.** A caused alarm keeps its timeline, its acknowledgement and its
-  health effect; nothing is lost. What changes is who is told: its notifications are written
-  `suppressed` because it is caused by an upstream outage, the
-  primitive snooze built.
-  Its raise is suppressed always; its clear only when its raise was, so an alarm already announced
-  before its parent went down always has its clear told. The delivery tick judges a queued raise again
-  before sending, so a child raised in the same instant as its root is not paged.
+  health effect; nothing is lost. What changes is [who is told](#who-is-told-about-a-caused-alarm).
 - **The parent first, then whatever is still wrong.** When a root clears, its caused alarms are checked
   again by their own rules (#3101). One whose condition cleared with it closes quietly, its timeline
   saying it closed with the upstream outage that explained it. One still failing once its rule's
@@ -937,6 +933,32 @@ rule says what it is about.
   The console folds what an alarm caused under it
   ([one outage, not a storm](/user-guide/daily-work/alarms/#one-outage-not-a-storm);
   [health carries its cause](/concepts/health-and-alarms/health/#health-carries-its-cause)).
+
+### Who is told about a caused alarm
+
+A caused alarm is held back only from those the root already covers. Someone who cannot open the root
+would otherwise never hear that their own room is down
+([ADR-4510](/developer/architecture/decisions/adr-4510/)).
+
+| Who the rule names | What they get for a caused alarm |
+| --- | --- |
+| A person who can open the root's component or system | Nothing. They hear about the root. |
+| A person who cannot | The message about their own component or system, ending **Caused by** and the root's name. Nothing else of the root is in it. |
+| A webhook or a mailbox | Nothing, as for the root's other caused alarms. |
+
+- **Can open** means the same as for reading it in the console: a role on the component, on a system or
+  a location that reaches it ([scopes](/concepts/access/identity-access/#scopes-and-scope-operators)),
+  or on everything.
+- **Held back is written down.** The row is kept with the status `suppressed` and the reason "caused by
+  an upstream outage".
+- **The all-clear follows the first message.** A person gets it only if they got the raise. A webhook
+  or a mailbox gets it only if the alarm was announced before it was caused.
+- **Nobody is told twice.** When a caused alarm is promoted, those already told of it are not told
+  again. The end of a snooze re-sends, as it does for any alarm.
+- **It is decided as the message is written**, and once more before an email goes out. So an alarm
+  raised in the same instant as its root is not paged to someone who can open the root.
+- **A root that changes sends nothing.** When an alarm moves under another root, nobody is told then,
+  even someone who cannot open the new one.
 
 A planned disruption (a reboot, an outlet cycle) raises no alarm while its hold stands, the
 `port-link-down` alarm of the switch port its device is plugged into included,

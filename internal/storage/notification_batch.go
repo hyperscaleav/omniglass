@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"time"
@@ -26,7 +27,12 @@ import (
 // path to drift from this one.
 
 // notifyAsk is one alarm transition to queue for: the alarm and what it is on.
-type notifyAsk struct{ owner, alarm string }
+type notifyAsk struct {
+	owner, alarm string
+	// promoted is set for the raise of a caused alarm that now stands on its
+	// own: a person already told of it is not told again (#4510).
+	promoted bool
+}
 
 // queueNotificationsMany writes the notifications asks cause on transition,
 // all on owners of kind, in the caller's transaction: for every enabled action
@@ -161,10 +167,8 @@ func (p *PG) queueNotificationsMany(ctx context.Context, tx pgx.Tx, kind, transi
 	// A snoozed alarm (#1318, ADR-1318): every row a firing rule would send or
 	// deliver is written suppressed with the reason instead, on every channel.
 	// A rule that failed stays failed, so a broken rule is still visible
-	// during a snooze. An alarm caused by an upstream's outage (#3100, ADR-2895)
-	// is suppressed the same way, with a neutral reason (the root is named at
-	// read time, within the reader's scope): its raise, and the clear of a
-	// raise that was never announced.
+	// during a snooze. What an upstream's outage caused (#3100, ADR-2895) is
+	// judged row by row below (causedVerdict).
 	alarms := make([]string, len(all))
 	for i, j := range all {
 		alarms[i] = j.ask.alarm
@@ -179,12 +183,9 @@ func (p *PG) queueNotificationsMany(ctx context.Context, tx pgx.Tx, kind, transi
 			unsnoozed = append(unsnoozed, a)
 		}
 	}
-	caused, err := causedSuppressions(ctx, tx, unsnoozed, transition)
+	caused, err := causedRows(ctx, tx, unsnoozed)
 	if err != nil {
 		return err
-	}
-	for a, r := range caused {
-		reasons[a] = r
 	}
 	var firing []*queuedRule
 	byID := map[string]*queuedRule{}
@@ -210,9 +211,29 @@ func (p *PG) queueNotificationsMany(ctx context.Context, tx pgx.Tx, kind, transi
 			return err
 		}
 	}
+	var candidates []string
+	for _, byTarget := range people {
+		for _, list := range byTarget {
+			for _, m := range list {
+				candidates = append(candidates, m.id)
+			}
+		}
+	}
+	for _, r := range firing {
+		if r.ownerID != "" {
+			candidates = append(candidates, r.ownerID)
+		}
+	}
+	openers, err := causeOpeners(ctx, tx, caused, distinctIDs(candidates))
+	if err != nil {
+		return err
+	}
 	var out []notifyRow
 	for _, j := range all {
 		reason := reasons[j.ask.alarm]
+		c := caused[j.ask.alarm]
+		// The facts of a row told past the cause, encoded once an alarm.
+		var causeFacts []byte
 		for _, f := range j.fires {
 			if reason != "" && f.status == NotificationQueued {
 				f.status, f.reason = NotificationSuppressed, reason
@@ -222,7 +243,33 @@ func (p *PG) queueNotificationsMany(ctx context.Context, tx pgx.Tx, kind, transi
 			for _, row := range rowsFor(r, f.status, people[j.ask.owner]) {
 				rr := r
 				row.rule, row.subject, row.text, row.reason = &rr, f.subject, f.text, f.reason
-				out = append(out, notifyRow{queuedRow: row, ask: j.ask, facts: j.factsJSON})
+				factsJSON := j.factsJSON
+				if c != nil && f.status == NotificationQueued {
+					person := ""
+					if row.recipientID != nil {
+						person = *row.recipientID
+					}
+					switch {
+					case c.caused:
+						suppress, by := causedVerdict(c, transition, person, openers[c.causeID][person])
+						if suppress {
+							row.status, row.reason = NotificationSuppressed, CausedSuppressed
+						} else if by != "" {
+							if causeFacts == nil {
+								data := maps.Clone(facts[j.ask.alarm].data)
+								data[causeFact] = by
+								if causeFacts, err = json.Marshal(data); err != nil {
+									return fmt.Errorf("storage: encode notification facts: %w", err)
+								}
+							}
+							row.text, factsJSON = withCause(row.text, "", by), causeFacts
+						}
+					case j.ask.promoted && slices.Contains(c.heard, person):
+						// Told when it was raised: that row is the record.
+						continue
+					}
+				}
+				out = append(out, notifyRow{queuedRow: row, ask: j.ask, facts: factsJSON})
 			}
 		}
 	}
@@ -752,40 +799,6 @@ func alarmSnoozes(ctx context.Context, q txQuerier, alarmIDs []string, lock bool
 			return nil, fmt.Errorf("storage: read alarm snoozes: %w", err)
 		}
 		out[id] = SnoozeReason(until, userIdent(username, serviceName, outpostName))
-	}
-	return out, rows.Err()
-}
-
-// causedSuppressions is causedSuppression for many alarms on one
-// transition: the neutral reason each caused alarm's rows are suppressed with, by
-// alarm id (absent for an alarm that is not one, or for the clear of a raise
-// that was announced). An alarm whose root was deleted, or stopped explaining
-// it, is still one until it is promoted (dueCausedSQL,
-// dueSystemCausedSQL), so one that closes first closes as quietly as it
-// opened.
-func causedSuppressions(ctx context.Context, q querier, alarmIDs []string, transition string) (map[string]string, error) {
-	out := map[string]string{}
-	if len(alarmIDs) == 0 {
-		return out, nil
-	}
-	rows, err := q.Query(ctx, `select a.id::text, exists (select 1 from notification n where n.alarm_id = a.id and n.transition = 'raised'
-			and n.status <> 'suppressed')
-		from alarm a where a.id = any($1::uuid[]) and a.promoted_at is null
-		  and (a.root_alarm_id is not null or a.root_gone)`, alarmIDs)
-	if err != nil {
-		return nil, fmt.Errorf("storage: caused alarms among %d alarms: %w", len(alarmIDs), err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		var announced bool
-		if err := rows.Scan(&id, &announced); err != nil {
-			return nil, fmt.Errorf("storage: caused alarms: %w", err)
-		}
-		if transition != TransitionRaised && announced {
-			continue
-		}
-		out[id] = CausedSuppressed
 	}
 	return out, rows.Err()
 }
