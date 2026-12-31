@@ -112,6 +112,25 @@ func TestValidateExpression(t *testing.T) {
 		t.Fatalf("diagnostic %+v, want it to name the binding component", shape.Diagnostics)
 	}
 
+	// A correlation rule's when needs no key: its bindings are the keys it reads, and it
+	// is refused as saving it would be.
+	when := validate(viewer, map[string]any{"site": "correlation", "source": `event.has["room-temperature"] && event.value["room-temperature"] > 30 && relationship.protocol == "ac_power"`}, http.StatusOK)
+	names := map[string]string{}
+	for _, b := range when.Bindings {
+		names[b.Name] = b.Type
+	}
+	if !when.OK || when.ResultType != "bool" || names["event.value.room-temperature"] != "float64" || names["related_event.product"] != "string" {
+		t.Fatalf("a good when: %+v, want it to compile with the key it reads among the bindings", when)
+	}
+	noKey := validate(viewer, map[string]any{"site": "correlation", "source": `relationship.protocol == "ip" &&
+  event.value["no-such-key"] > 1`}, http.StatusOK)
+	if noKey.OK || len(noKey.Diagnostics) != 1 || noKey.Diagnostics[0].Line != 2 || !strings.Contains(noKey.Diagnostics[0].Message, "no-such-key") {
+		t.Fatalf("a when that reads no known key: %+v, want one diagnostic on line 2 that names it", noKey)
+	}
+	if parts := validate(viewer, map[string]any{"site": "correlation", "source": `event.value["interface-oper-status"] == "down"`}, http.StatusOK); parts.OK {
+		t.Fatalf("a when that names no part of a value that has several: %+v, want a refusal", parts)
+	}
+
 	validate(viewer, map[string]any{"site": "nope", "source": "true", "key": "room-temperature"}, http.StatusUnprocessableEntity)
 	validate(viewer, map[string]any{"site": "criteria", "source": "true", "key": "no-such-key"}, http.StatusUnprocessableEntity)
 	validate(limited, map[string]any{"site": "criteria", "source": "true", "key": "room-temperature"}, http.StatusForbidden)

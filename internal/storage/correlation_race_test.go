@@ -93,6 +93,7 @@ func TestAnAlarmGroupedAsItsRuleWasSwitchedOffComesApart(t *testing.T) {
 	if _, err := r.conn.Exec(r.ctx, `update past_correlation_rule set replaced_at = now() - interval '1 hour'`); err != nil {
 		t.Fatal(err)
 	}
+	r.gw.ExportLookAtPastRulesAgain()
 	r.sweep(t)
 	var kept int
 	if err := r.conn.QueryRow(r.ctx, `select count(*) from past_correlation_rule`).Scan(&kept); err != nil || kept != 0 {
@@ -392,6 +393,7 @@ func TestASweepWithOlderRulesStillCleansUp(t *testing.T) {
 	if _, err := r.conn.Exec(r.ctx, `update past_correlation_rule set replaced_at = now() - interval '1 hour'`); err != nil {
 		t.Fatal(err)
 	}
+	r.gw.ExportLookAtPastRulesAgain()
 	r.sweep(t)
 	var kept int
 	if err := r.conn.QueryRow(r.ctx, `select count(*) from past_correlation_rule`).Scan(&kept); err != nil || kept != 0 {

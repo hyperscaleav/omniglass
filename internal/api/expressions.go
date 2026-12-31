@@ -14,9 +14,9 @@ import (
 
 type validateExpressionInput struct {
 	Body struct {
-		Site      string          `json:"site" enum:"action,calc,criteria" doc:"Where the expression is written: action, an action rule's when; calc, a calc rule's reduce; criteria, an event rule's fire_criteria or clear_criteria"`
+		Site      string          `json:"site" enum:"action,calc,correlation,criteria" doc:"Where the expression is written: action, an action rule's when; calc, a calc rule's reduce; correlation, a correlation rule's when; criteria, an event rule's fire_criteria or clear_criteria"`
 		Source    string          `json:"source" doc:"The expression"`
-		Key       string          `json:"key,omitempty" required:"false" doc:"The sample key that types the expression (required at both sites). For criteria, the key the rule reads: its lane and data type type the value (a metric is a number; a property is text, or a bool for a bool property). For calc, the rule's output key: its type is the result the reduce must yield"`
+		Key       string          `json:"key,omitempty" required:"false" doc:"The sample key that types the expression (required for criteria and calc). For criteria, the key the rule reads: its lane and data type type the value (a metric is a number; a property is text, or a bool for a bool property). For calc, the rule's output key: its type is the result the reduce must yield"`
 		Tier      string          `json:"tier,omitempty" required:"false" enum:"component,system" doc:"For calc, the rule's tier, named as the routes name it (/calc-rules for component, /system-calc-rules for system): each input binds by its alias as the list of its current values (one per instance on a component, every member's on a system); a system also binds members, one record per slot-bound member with value.<alias> and has.<alias> per input; defaults to component"`
 		OwnerKind string          `json:"owner_kind,omitempty" required:"false" enum:"component,system" doc:"Deprecated: the older name of tier, read when tier is absent; a body giving both, differently, is a 422"`
 		Inputs    []calcInputBody `json:"inputs,omitempty" required:"false" doc:"For calc (required there), the rule's inputs: each bound by its alias, typed by its key (by name or uuid)"`
@@ -84,7 +84,7 @@ func registerExpressionRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Method:      http.MethodPost,
 		Path:        "/expressions:validate",
 		Summary:     "Validate an expression",
-		Description: "Compiles an expression against a registered site's environment and answers whether it compiles, with positioned diagnostics, and the site's bindings, admitted builtins and run budget, all generated from the site's declaration. For criteria a sample key is required, and types the value (a metric is a number; a property is text, or a bool for a bool property). For calc the key is the rule's output key, typing the result, and the rule's inputs (and its tier, component by default) give the bindings, each input's alias bound to the list of its key's type (a system also binds members, one record per member); an input that is unknown, or an alias that is not an identifier, is reserved or repeats, is a 422; a name the expression uses that no alias binds is a diagnostic carrying that name (unbound); the answer's value_type so reveals a key's lane and data type to a rule:read holder, as the rule list already does. Compiles without the engine's program cache and stores and runs nothing. An unknown site, a missing or unknown key is a 422. Gated by rule:read.",
+		Description: "Compiles an expression against a registered site's environment and answers whether it compiles, with positioned diagnostics, and the site's bindings, admitted builtins and run budget, all generated from the site's declaration. For criteria a sample key is required, and types the value (a metric is a number; a property is text, or a bool for a bool property). A correlation rule's when is checked against the catalog the keys it reads come from, and the bindings then list those keys too. For calc the key is the rule's output key, typing the result, and the rule's inputs (and its tier, component by default) give the bindings, each input's alias bound to the list of its key's type (a system also binds members, one record per member); an input that is unknown, or an alias that is not an identifier, is reserved or repeats, is a 422; a name the expression uses that no alias binds is a diagnostic carrying that name (unbound); the answer's value_type so reveals a key's lane and data type to a rule:read holder, as the rule list already does. Compiles without the engine's program cache and stores and runs nothing. An unknown site, a missing or unknown key is a 422. Gated by rule:read.",
 	}, "rule", "read"), func(ctx context.Context, in *validateExpressionInput) (*validateExpressionOutput, error) {
 		site, ok := rules.LookupSite(in.Body.Site)
 		if !ok {
@@ -130,7 +130,18 @@ func registerExpressionRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		if site.Bindings != "" {
 			check = rules.CheckCalc
 		}
-		diags, err := check(in.Body.Source, env)
+		var diags []expression.Diagnostic
+		var err error
+		if site.Name == rules.SiteCorrelation {
+			// Its bindings are the keys it reads, so the check answers them.
+			c, failed := gw.CheckCorrelationWhen(ctx, in.Body.Source)
+			if failed != nil {
+				return nil, huma.Error500InternalServerError("checking the expression failed")
+			}
+			env, diags, err = c.Env, c.Diagnostics, c.Refused
+		} else {
+			diags, err = check(in.Body.Source, env)
+		}
 		if err != nil {
 			d := expressionDiagnostic{Phase: "type", Severity: string(expression.SeverityError), Message: err.Error()}
 			var ee *expression.Error

@@ -1685,6 +1685,9 @@ func (UnimplementedGateway) DeleteCorrelationRule(context.Context, string, strin
 func (UnimplementedGateway) PreviewCorrelationRule(context.Context, CorrelationRuleChange, scope.Set, *RecipientView) (*CorrelationRulePreview, error) {
 	return nil, ErrCorrelationRuleNotFound
 }
+func (UnimplementedGateway) CheckCorrelationWhen(context.Context, string) (*CorrelationWhenCheck, error) {
+	return &CorrelationWhenCheck{}, nil
+}
 func (UnimplementedGateway) ListActionRules(context.Context) ([]ActionRule, error) { return nil, nil }
 func (UnimplementedGateway) GetActionRule(context.Context, string) (*ActionRule, error) {
 	return nil, ErrActionRuleNotFound

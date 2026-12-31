@@ -536,17 +536,29 @@ func checkOwnRuleLimit(ctx context.Context, q querier, before, after *Correlatio
 // have missed, and removes the earlier forms of rules that no open alarm opened under.
 // One replaced a moment ago stays: an alarm may have opened under it and not have
 // committed. It goes by the database: this server may not have read the rules since.
-// The sweep calls it.
+// The sweep calls it. It asks at every sweep, and looks for what may go only once in
+// pastRulesEvery, since that reads every open alarm.
 func (p *PG) tendPastCorrelationRules(ctx context.Context) error {
-	// The versions open alarms opened at are read once, and only when a form is old
-	// enough to go: there may be many forms, and thousands of alarms.
+	// The versions open alarms opened at are read once, however many forms are kept.
 	const (
 		held = `with held as materialized (select distinct coalesce(a.correlation_version, 0) as version from alarm a where a.cleared_at is null and a.component_id is not null) `
 		done = `p.replaced_at < now() - interval '10 minutes' and (p.included or not exists (select 1 from held where held.version >= p.since and held.version < p.until))`
 	)
-	var due bool
-	if err := p.pool.QueryRow(ctx, held+`select exists (select 1 from past_correlation_rule p where `+askIncludedDue+` or `+done+`)`).Scan(&due); err != nil || !due {
+	now := time.Now()
+	look := now.Sub(time.Unix(0, p.pastRulesLooked.Load())) >= pastRulesEvery
+	due := `select exists (select 1 from past_correlation_rule p where ` + askIncludedDue + `)`
+	if look {
+		due = held + `select exists (select 1 from past_correlation_rule p where ` + askIncludedDue + ` or ` + done + `)`
+	}
+	var some bool
+	if err := p.pool.QueryRow(ctx, due).Scan(&some); err != nil {
 		return err
+	}
+	if !some {
+		if look {
+			p.pastRulesLooked.Store(now.UnixNano())
+		}
+		return nil
 	}
 	_, err := inRuleTx(ctx, p, "clean up after", func(tx pgx.Tx) (*CorrelationRule, error) {
 		// The version first, as every write to the rules takes it.
@@ -556,11 +568,21 @@ func (p *PG) tendPastCorrelationRules(ctx context.Context) error {
 		if err := askIncludedAgain(ctx, tx); err != nil {
 			return nil, err
 		}
+		if !look {
+			return nil, nil
+		}
 		_, err := tx.Exec(ctx, held+`delete from past_correlation_rule p where `+done)
 		return nil, err
 	})
+	if err == nil && look {
+		p.pastRulesLooked.Store(now.UnixNano())
+	}
 	return err
 }
+
+// pastRulesEvery is how often a server looks for earlier forms that may go. It is the
+// age a form must have before it can.
+const pastRulesEvery = 10 * time.Minute
 
 // The alarms a change could not see are asked again four times: at the next sweep, then
 // 15 seconds, a minute and ten minutes after the change. A round waits 5 seconds for

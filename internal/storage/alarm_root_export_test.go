@@ -40,3 +40,13 @@ func (p *PG) ExportRoundTakes(ctx context.Context, alarmID string) ([]string, er
 func (p *PG) ExportTendPastCorrelationRules(ctx context.Context) error {
 	return p.tendPastCorrelationRules(ctx)
 }
+
+// ExportLookAtPastRulesAgain makes the next sweep look for earlier forms of correlation
+// rules that may go, as it does ten minutes after it last did.
+func (p *PG) ExportLookAtPastRulesAgain() { p.pastRulesLooked.Store(0) }
+
+// The limits the docs name.
+const (
+	ExportMaxPastCorrelationRules = maxPastCorrelationRules
+	ExportPreviewClosedFor        = previewClosedFor
+)

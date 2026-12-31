@@ -238,6 +238,14 @@ func TestAChangedRuleLeavesOpenAlarmsAsTheyAre(t *testing.T) {
 	if _, err := r.conn.Exec(r.ctx, `update alarm set cleared_at = now() where cleared_at is null; update past_correlation_rule set replaced_at = now() - interval '1 hour'`); err != nil {
 		t.Fatal(err)
 	}
+	// A look reads every open alarm, so this server looks every ten minutes, not at
+	// every sweep.
+	was := kept()
+	r.sweep(t)
+	if n := kept(); n != was {
+		t.Errorf("a sweep moments after the last look left %d earlier forms of %d, want them all", n, was)
+	}
+	r.gw.ExportLookAtPastRulesAgain()
 	r.sweep(t)
 	if n := kept(); n != 0 {
 		t.Errorf("%d earlier forms are kept with no alarm open, want none", n)

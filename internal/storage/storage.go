@@ -1719,6 +1719,7 @@ type Gateway interface {
 	UpdateCorrelationRule(ctx context.Context, actorID, ref string, patch CorrelationRulePatch, include CorrelationInclude, action scope.Set) (*CorrelationRule, error)
 	DeleteCorrelationRule(ctx context.Context, actorID, ref string, include CorrelationInclude, action scope.Set) error
 	PreviewCorrelationRule(ctx context.Context, change CorrelationRuleChange, read scope.Set, people *RecipientView) (*CorrelationRulePreview, error)
+	CheckCorrelationWhen(ctx context.Context, when string) (*CorrelationWhenCheck, error)
 	// The action rule (#618): reads catalog-shaped, writes all-scope.
 	ListActionRules(ctx context.Context) ([]ActionRule, error)
 	// UpsertNotificationTarget and UpsertActionRule install the shipped
@@ -1808,6 +1809,9 @@ type PG struct {
 	// the correlationWait default while it is not zero.
 	correlation     atomic.Pointer[ruleSet]
 	correlationWait atomic.Int64
+	// pastRulesLooked is when this server last looked for earlier forms of
+	// correlation rules that no open alarm needs, in unix nanoseconds.
+	pastRulesLooked atomic.Int64
 
 	// evaluationWait, set only by a test, takes the place of the
 	// evaluationWait default while it is not zero. It is atomic since the

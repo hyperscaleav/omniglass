@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/correlate"
+	"github.com/hyperscaleav/omniglass/internal/expression"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 )
 
@@ -376,6 +377,42 @@ func severalValues(ctx context.Context, q querier, key string, fleet bool) (stri
 	return strings.Join(parts, ", "), slices.Contains(portFactKeys(), key) || table && !one, nil
 }
 
+// savedCorrelationSpec is what a when is checked against as it is saved. failed holds
+// what went wrong with the database while it was asked.
+func savedCorrelationSpec(ctx context.Context, q querier, catalog rules.StandardEnvSpec, fleet bool) (spec rules.CorrelationEnvSpec, failed *error) {
+	failed = new(error)
+	return rules.CorrelationEnvSpec{Property: catalog.Property, Metric: catalog.Metric, Several: func(key string) (string, bool) {
+		parts, several, err := severalValues(ctx, q, key, fleet)
+		*failed = errors.Join(*failed, err)
+		return parts, several
+	}}, failed
+}
+
+// CorrelationWhenCheck is what checking a when found: the environment it was checked
+// in, and why it does not compile (Refused) or what is worth saying of one that does.
+type CorrelationWhenCheck struct {
+	Env         expression.Env
+	Diagnostics []expression.Diagnostic
+	Refused     error
+}
+
+// CheckCorrelationWhen checks a when as saving a rule does, and saves nothing. It asks
+// the catalog and the drivers which values come in several parts, and never what the
+// components report, which not every reader of rules may know.
+func (p *PG) CheckCorrelationWhen(ctx context.Context, when string) (*CorrelationWhenCheck, error) {
+	catalog, err := catalogEnvSpec(ctx, p.pool, nil)
+	if err != nil {
+		return nil, err
+	}
+	spec, failed := savedCorrelationSpec(ctx, p.pool, catalog, false)
+	var out CorrelationWhenCheck
+	out.Env, out.Diagnostics, out.Refused = rules.CheckCorrelation(spec, when)
+	if *failed != nil {
+		return nil, *failed
+	}
+	return &out, nil
+}
+
 // checkCorrelationWhen compiles a when as it is written, and refuses one that
 // could not mean one thing. fleet is as severalValues has it.
 func checkCorrelationWhen(ctx context.Context, q querier, when string, fleet bool) error {
@@ -386,14 +423,10 @@ func checkCorrelationWhen(ctx context.Context, q querier, when string, fleet boo
 	if err != nil {
 		return err
 	}
-	var failed error
-	_, err = rules.CompileCorrelation(rules.CorrelationEnvSpec{Property: catalog.Property, Metric: catalog.Metric, Several: func(key string) (string, bool) {
-		parts, several, err := severalValues(ctx, q, key, fleet)
-		failed = errors.Join(failed, err)
-		return parts, several
-	}}, when)
-	if failed != nil {
-		return failed
+	spec, failed := savedCorrelationSpec(ctx, q, catalog, fleet)
+	_, err = rules.CompileCorrelation(spec, when)
+	if *failed != nil {
+		return *failed
 	}
 	if err != nil {
 		return fmt.Errorf("%w: when: %w", ErrCorrelationRuleInvalid, err)

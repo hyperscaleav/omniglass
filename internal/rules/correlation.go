@@ -158,36 +158,36 @@ type correlationUse struct {
 	value bool
 }
 
-// CompileCorrelation compiles a when. A refusal is an *expression.Error with its
-// line and column.
-func CompileCorrelation(spec CorrelationEnvSpec, src string) (*CorrelationWhen, error) {
-	root, source, err := expression.ParseTree(src, correlationParse)
+// readCorrelation parses a when and finds every value it reads, by its type in the
+// catalog. root is the slot of the whole expression, which can itself be such a read.
+func readCorrelation(spec CorrelationEnvSpec, src string) (w *CorrelationWhen, root *ast.Node, uses []correlationUse, err error) {
+	tree, source, err := expression.ParseTree(src, correlationParse)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
-	w := &CorrelationWhen{field: map[[2]string]int{}, types: map[string]string{}, whole: map[[2]string]bool{}}
-	uses, bad := w.uses(&root, source)
+	w = &CorrelationWhen{field: map[[2]string]int{}, types: map[string]string{}, whole: map[[2]string]bool{}}
+	uses, bad := w.uses(&tree, source)
 	if bad != nil {
-		return nil, bad
+		return nil, nil, nil, bad
 	}
 	for _, u := range uses {
 		r := &u.read
 		dt, ok := spec.Property(r.Key)
 		if !ok {
 			if spec.Metric == nil || !spec.Metric(r.Key) {
-				return nil, posError(source, u.key, "%q is not a property or a metric in the catalog: a key is written by its exact name, for example %s.value[\"battery-charge\"]", r.Key, r.Side)
+				return nil, nil, nil, posError(source, u.key, "%q is not a property or a metric in the catalog: a key is written by its exact name, for example %s.value[\"battery-charge\"]", r.Key, r.Side)
 			}
 			dt, r.Metric = "number", true
 		}
 		w.types[r.Key] = dt
 		at := [2]string{r.Side, r.Key}
 		if whole, known := w.whole[at]; known && whole != (r.Instance == "") {
-			return nil, posError(source, u.key, "%s reads %q both as one value and by part; read it one way", r.Side, r.Key)
+			return nil, nil, nil, posError(source, u.key, "%s reads %q both as one value and by part; read it one way", r.Side, r.Key)
 		}
 		w.whole[at] = r.Instance == ""
 		if r.Instance == "" && spec.Several != nil {
 			if parts, several := spec.Several(r.Key); several {
-				return nil, posError(source, u.key, "a component can report several values of %q (%s): name one, for example %s.value[%q][\"%s\"]", r.Key, parts, r.Side, r.Key, strings.Split(parts, ", ")[0])
+				return nil, nil, nil, posError(source, u.key, "a component can report several values of %q (%s): name one, for example %s.value[%q][\"%s\"]", r.Key, parts, r.Side, r.Key, strings.Split(parts, ", ")[0])
 			}
 		}
 		if !slices.Contains(w.reads, *r) {
@@ -195,6 +195,32 @@ func CompileCorrelation(spec CorrelationEnvSpec, src string) (*CorrelationWhen, 
 		}
 	}
 	slices.SortFunc(w.reads, func(a, b CorrelationRead) int { return strings.Compare(a.Side+"\x00"+a.Ref(), b.Side+"\x00"+b.Ref()) })
+	return w, &tree, uses, nil
+}
+
+// CheckCorrelation checks a when as CompileCorrelation does and compiles nothing to
+// keep (the validate route). It answers the environment the when was checked in, with
+// the keys it reads, and the warnings and hints of one that compiles.
+func CheckCorrelation(spec CorrelationEnvSpec, src string) (expression.Env, []expression.Diagnostic, error) {
+	w, _, _, err := readCorrelation(spec, src)
+	if err != nil {
+		return correlationSiteEnv, nil, err
+	}
+	env := w.env(false)
+	diags, err := expression.Check(src, env)
+	return env, diags, err
+}
+
+// correlationSiteEnv is what every when may read, before it names a key.
+var correlationSiteEnv = (&CorrelationWhen{}).env(false)
+
+// CompileCorrelation compiles a when. A refusal is an *expression.Error with its
+// line and column.
+func CompileCorrelation(spec CorrelationEnvSpec, src string) (*CorrelationWhen, error) {
+	w, root, uses, err := readCorrelation(spec, src)
+	if err != nil {
+		return nil, err
+	}
 	// Compiled twice. First as written, over plain values, so a refusal is in the
 	// author's words and at the author's column. Then with each value guarded and
 	// held by pointer, so that reading one that is not there fails the run, where
@@ -212,7 +238,7 @@ func CompileCorrelation(spec CorrelationEnvSpec, src string) (*CorrelationWhen, 
 	if err != nil {
 		return nil, fmt.Errorf("rules: correlation environment: %w", err)
 	}
-	if w.prog, err = expression.Compile(root.String(), env); err != nil {
+	if w.prog, err = expression.Compile((*root).String(), env); err != nil {
 		return nil, fmt.Errorf("rules: the when could not be made safe to run: %w", err)
 	}
 	return w, nil
@@ -355,7 +381,7 @@ func childSlots(n ast.Node) []*ast.Node {
 }
 
 func (w *CorrelationWhen) env(safe bool) expression.Env {
-	return expression.MustEnvFor(w.envType(safe), expression.Bool, expression.WithBuiltins(expression.CriteriaBuiltins()...))
+	return expression.MustEnvFor(w.envType(safe), expression.Bool, expression.WithBuiltins(expression.CriteriaBuiltins()...), expression.WithSite(SiteCorrelation))
 }
 
 // Fields of a when's environment, and of each side's record.
@@ -373,9 +399,9 @@ const (
 )
 
 type correlationRelationship struct {
-	Protocol         string `expr:"protocol"`
-	EventPort        string `expr:"event_port"`
-	RelatedEventPort string `expr:"related_event_port"`
+	Protocol         string `expr:"protocol" doc:"what the connection between the two components carries, for example ac_power"`
+	EventPort        string `expr:"event_port" doc:"the port on the event's component, empty when not known"`
+	RelatedEventPort string `expr:"related_event_port" doc:"the port on the related event's component, empty when not known"`
 }
 
 // envType generates the environment: a record for each side, holding the keys the
@@ -407,7 +433,8 @@ func (w *CorrelationWhen) envType(safe bool) reflect.Type {
 			has = append(has, field(fmt.Sprintf("H%d", len(has)), h, r.Key))
 		}
 		return reflect.StructOf([]reflect.StructField{
-			field("Type", reflect.TypeFor[string](), "type"), field("Product", reflect.TypeFor[string](), "product"),
+			{Name: "Type", Type: reflect.TypeFor[string](), Tag: `expr:"type" doc:"the component's type, by name"`},
+			{Name: "Product", Type: reflect.TypeFor[string](), Tag: `expr:"product" doc:"the component's product, by name"`},
 			field("Value", reflect.StructOf(values), "value"), field("Has", reflect.StructOf(has), "has"),
 		})
 	}
