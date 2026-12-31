@@ -857,8 +857,11 @@ rule says what it is about.
   one power strip died failed for another reason. In a chain the strictest limit on the way counts.
 - **A component with no alarm of its own passes the cause on.** A power strip nobody can monitor says nothing
   when it loses power. The display behind it is still grouped under what fed the strip.
-- **When the rules cannot be asked, nothing is linked.** If the check fails or takes more than five
-  seconds, the alarm stands alone and people are told. The server logs a warning.
+- **When the rules cannot be asked, the alarm opens anyway.** If the check fails or takes more than five
+  seconds as an alarm opens, or as people are about to be told of it, the alarm stands alone and people are told. The server logs a warning and runs
+  the check again about five seconds later, so the alarms behind an outage are still grouped. The second
+  check may take fifteen seconds. If it fails too, the wait doubles each time, up to five minutes, until the
+  check works or the alarm clears. Checks that fail while another is waiting wait with it. Grouping an alarm late never sends its message again.
 - **An alarm that opened long before the outage is not caused by it.** A display can be noticed a minute
   before the switch that took it down, so an alarm may open up to five minutes before its root. It may not open longer before its direct cause
   than the rule's time limit, when that is shorter. One
@@ -1173,7 +1176,6 @@ with the targets it sends to and its opt-outs, and the `notification` delivery r
 ## Limits today
 
 - **A correlation rule reads two alarms and a dependency.** It has no condition of its own ([#4197](https://github.com/hyperscaleav/omniglass/issues/4197)), and it cannot name an event that no value stands behind or only show two alarms as related ([#4198](https://github.com/hyperscaleav/omniglass/issues/4198)).
-- **A check that failed is not tried again for the alarms below.** When the rules cannot be asked as an outage opens, the alarms already open below it stay on their own. Tracked in [#4413](https://github.com/hyperscaleav/omniglass/issues/4413).
 - **Nothing shows what a correlation rule would do before you switch it on or off.** So a switch moves no open alarm. One already grouped by a rule you switch off or delete stays grouped, and people are not told about it, until its cause clears or something else has it checked. Tracked in [#4197](https://github.com/hyperscaleav/omniglass/issues/4197).
 - **A second way up is not weighed.** A display with two power supplies is grouped under a PDU that failed in the last ten minutes even when the other still feeds it, and a display is grouped under a failed core switch even when the switch between them still answers. Tracked in [#3638](https://github.com/hyperscaleav/omniglass/issues/3638).
 - **A second power feed that is dead but not seen leaves an extra root.** A display has two power strips and both are dead, but nothing reports the second one. The display's switch port then keeps an alarm of its own beside the first strip's. Tracked in [#3637](https://github.com/hyperscaleav/omniglass/issues/3637).

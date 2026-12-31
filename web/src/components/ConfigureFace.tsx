@@ -117,7 +117,11 @@ export default function ConfigureFace(props: {
           </>
         )}
       </Show>
-      <EntityForm kind={props.kind} id={props.id} slot={slot} host="page" destructive={props.destructive} />
+      {/* Held still while a save is out, as a blade's body is (#4192): what was
+          typed then would not be in it, and the form would close on it (#4404). */}
+      <div class="flex flex-col" data-testid="configure-body" inert={slot.saving() ? true : undefined}>
+        <EntityForm kind={props.kind} id={props.id} slot={slot} host="page" destructive={props.destructive} />
+      </div>
     </section>
   );
 }

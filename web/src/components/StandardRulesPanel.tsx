@@ -1,5 +1,7 @@
-import { followServer } from "../lib/follow_server";
-import { For, Show, createEffect, createMemo, createSignal, useContext } from "solid-js";
+import { changedKeys, followServer, typedSince, unsavedIn } from "../lib/follow_server";
+import { whenGone } from "../lib/leave_guard";
+import { SAVED_REST, madeBeforeTyping } from "../lib/late_typing";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, useContext } from "solid-js";
 import { hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
 import { useRead, revalidated } from "../lib/read";
@@ -46,6 +48,23 @@ import { describeError } from "../lib/format";
 // immediate, and an official standard's rules are read-only in the catalog.
 // The preview is a read (standard:read) and is offered in either mode.
 
+// The panel's own Save would close a rule row over what it holds, so it is
+// refused while a row is not saved, and leaving asks (#4404).
+function useHeldRow(unsaved: () => boolean) {
+  const blade = useContext(BladeEditContext) ?? undefined;
+  const off = blade?.onSave(async () => {
+    if (!unsaved()) return;
+    const held = "A rule row here is not saved. Save or cancel it, then press Save again.";
+    throw Object.assign(new Error(held), { detail: held });
+  }, unsaved);
+  onCleanup(() => off?.());
+}
+
+// What a form says when a save went through while more was typed (#4404).
+function LateLine(p: { message: string | null }): JSX.Element {
+  return <Show when={p.message}><p role="status" class="text-xs text-warning">{p.message}</p></Show>;
+}
+
 function RuleEditForm(p: { std: { namespace: string; id: string }; rule: StandardRule; onWritten: () => Promise<unknown>; onClose: () => void }): JSX.Element {
   // The edit starts from the rule as the catalog holds it, never the values a
   // binding overrides here, and sends only what the author changed.
@@ -60,6 +79,11 @@ function RuleEditForm(p: { std: { namespace: string; id: string }; rule: Standar
   });
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
+  const [late, setLate] = createSignal<string | null>(null);
+  const notStored = () => !!form.base && !!draft() && unsavedIn(form.base, draft()!, DRAFT_UNITS);
+  useHeldRow(notStored);
+  // Cancel can close the form while its save is out.
+  const gone = whenGone();
   async function save() {
     const d = draft();
     const c = form.base;
@@ -69,10 +93,15 @@ function RuleEditForm(p: { std: { namespace: string; id: string }; rule: Standar
     const changed = changedSpec(c, d, spec);
     setBusy(true);
     setErr(null);
+    setLate(null);
     try {
       // By uuid: someone else may have renamed it since the list was read.
       if (hasChanges(changed)) await updateStandardRule({ rule_namespace: p.rule.rule_namespace, name: catalog.data?.id || p.rule.name }, changed);
+      form.landed(d, changedKeys(c, d, DRAFT_UNITS));
       await p.onWritten();
+      if (gone()) return;
+      // More was typed: the form stays, with it unsaved (#4404).
+      if (notStored()) return setLate(SAVED_REST);
       p.onClose();
     } catch (e) {
       setErr(describeError(e));
@@ -98,6 +127,7 @@ function RuleEditForm(p: { std: { namespace: string; id: string }; rule: Standar
           />
         )}
       </Show>
+      <LateLine message={late() && notStored() ? late() : null} />
       <ErrorLine message={err()} />
     </div>
   );
@@ -108,17 +138,29 @@ function RuleAddRow(p: { std: { namespace: string; id: string }; onWritten: () =
   const [draft, setDraft] = createSignal(draftOf());
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
-  const reset = () => { setName(""); setDraft(draftOf()); setErr(null); };
+  const [late, setLate] = createSignal<string | null>(null);
+  // Cancel empties the row while an add is out: what it holds then is not
+  // text typed after Add.
+  let emptied = 0;
+  useHeldRow(() => !!name().trim());
+  const reset = () => { emptied++; setName(""); setDraft(draftOf()); setErr(null); setLate(null); };
   async function add() {
     const n = name().trim();
     if (!n) return;
-    const spec = specOf(draft());
+    const sent = draft();
+    const spec = specOf(sent);
     if (typeof spec === "string") { setErr(spec); return; }
     setBusy(true);
     setErr(null);
+    setLate(null);
+    const at = emptied;
     try {
       await createStandardRule(p.std, n, spec);
       await p.onWritten();
+      // Cancelled meanwhile: the row is already empty, or holds a new rule.
+      if (emptied !== at) return;
+      // More was typed: the row keeps it rather than emptying (#4404).
+      if (name().trim() !== n || typedSince(sent, sent, draft(), DRAFT_UNITS)) return setLate(madeBeforeTyping(n, "was added", "Add"));
       reset();
     } catch (e) {
       setErr(describeError(e));
@@ -142,6 +184,7 @@ function RuleAddRow(p: { std: { namespace: string; id: string }; onWritten: () =
           }
         />
       </Show>
+      <LateLine message={late()} />
       <ErrorLine message={err()} />
     </div>
   );

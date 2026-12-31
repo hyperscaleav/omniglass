@@ -195,6 +195,24 @@ describe("a Configure save that is out (#4180)", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Save" })).toBeNull());
   });
 
+  // Nothing typed while a save is out would be in it (#4404).
+  for (const [end, status] of [["accepted", 200], ["refused", 500]] as const) {
+    it(`holds the form still until the save is ${end}`, async () => {
+      const h = held();
+      await mount(h.over);
+      await edit();
+      typeLabel();
+      const body = () => screen.getByTestId("configure-body");
+      expect(body().hasAttribute("inert")).toBe(false);
+      fireEvent.click(button("Save"));
+      await waitFor(() => expect(body().hasAttribute("inert")).toBe(true));
+      expect(body().contains(screen.getAllByPlaceholderText("Operator label")[0])).toBe(true);
+      expect(body().contains(document.querySelector("[data-property=room-number]"))).toBe(true);
+      h.answer(reply(status === 200 ? { id } : { status, detail: "no" }, status));
+      await waitFor(() => expect(body().hasAttribute("inert")).toBe(false));
+    });
+  }
+
   it("lets the person leave, and says a refusal that lands after", async () => {
     const h = held();
     await mount(h.over);

@@ -267,3 +267,8 @@ export function fromCalcPreview(r: CalcPreview, kind: "component" | "system", wh
     owners,
   };
 }
+
+// What of a saved rule a preview's answer is about. A new label or description
+// leaves an answer right, so it is not here (#4459).
+const EVALUATED = ["sample_key", "fire_criteria", "clear_criteria", "fire_sustain", "clear_sustain", "severity"] as const;
+export const evaluatedAs = (rule: object): string => JSON.stringify(EVALUATED.map((k) => (rule as Record<string, unknown>)[k]));
