@@ -132,6 +132,15 @@ var dueMarkInsertSQL = `insert into component_event_due (component_id, lane, key
 			set ts = greatest(component_event_due.ts, excluded.ts), eval_key = excluded.eval_key,
 				marked_at = ` + unparkedAtSQL
 
+// dueMarkAnywaySQL is dueMarkInsertSQL for marks to evaluate whatever was
+// evaluated before (wakeComponents): what a rule reads changed and no sample
+// did, so the mark says it, for the backstop to read if the wake is lost.
+var dueMarkAnywaySQL = strings.NewReplacer(
+	"marked_at, eval_key)", "marked_at, evaluate_anyway, eval_key)",
+	"k.t, now(), ", "k.t, now(), true, ",
+	"on conflict (component_id, lane, key, instance, source) do update\n\t\t\tset ", "on conflict (component_id, lane, key, instance, source) do update\n\t\t\tset evaluate_anyway = true, ",
+).Replace(dueMarkInsertSQL)
+
 // unparkedAtSQL is the marked_at a landing leaves on a due mark already there:
 // its own, unless the mark was parked, which the landing makes due now.
 const unparkedAtSQL = `case when component_event_due.marked_at = 'infinity' then now() else component_event_due.marked_at end`
@@ -398,7 +407,7 @@ func (e *batchEvaluator) evaluateFallback(ctx context.Context) error {
 	mine, args := holding.inSQL().where("d.eval_key", 2)
 	// The read is the drain's, on the component event rules' account.
 	rctx, done := beginEval(ctx, EvalComponentEvent)
-	rows, err := e.p.pool.Query(rctx, `select d.component_id::text, d.lane, d.key, d.instance, d.source, d.ts from component_event_due d
+	rows, err := e.p.pool.Query(rctx, `select d.component_id::text, d.lane, d.key, d.instance, d.source, d.ts, d.evaluate_anyway from component_event_due d
 		where d.marked_at <= now() - $1::interval`+mine+` order by d.marked_at limit `+fmt.Sprint(backstopBatch),
 		append([]any{fallbackAge}, args...)...)
 	if err != nil {
@@ -407,17 +416,22 @@ func (e *batchEvaluator) evaluateFallback(ctx context.Context) error {
 	}
 	spend := map[seriesMark]time.Time{}
 	var marks []seriesMark
+	anyway := map[seriesMark]bool{}
 	for rows.Next() {
 		var m seriesMark
 		var lane string
 		var ts time.Time
-		if err := rows.Scan(&m.component, &lane, &m.key, &m.instance, &m.source, &ts); err != nil {
+		var forced bool
+		if err := rows.Scan(&m.component, &lane, &m.key, &m.instance, &m.source, &ts, &forced); err != nil {
 			rows.Close()
 			done()
 			return err
 		}
 		m.lane = rules.Lane(lane)
 		marks, spend[m] = append(marks, m), ts
+		if forced {
+			anyway[m] = true
+		}
 	}
 	rows.Close()
 	done()
@@ -443,7 +457,7 @@ func (e *batchEvaluator) evaluateFallback(ctx context.Context) error {
 	}
 	slices.SortFunc(mine2, compareMarks)
 	e.fallbacks.Add(int64(len(mine2)))
-	return e.evaluateAll(ctx, mine2, evaluateOpts{spend: spend, prints: true})
+	return e.evaluateAll(ctx, mine2, evaluateOpts{spend: spend, anyway: anyway, prints: true})
 }
 
 // dueMarkOrderSQL is compareMarks' order over the due table aliased t: its

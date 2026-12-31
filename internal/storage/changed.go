@@ -98,6 +98,17 @@ func rerunPortRules(p *PG, ctx context.Context, tx pgx.Tx, c dataChange) error {
 	return p.wakeComponents(ctx, tx, c.components, rulePortsSQL, c.ports)
 }
 
+// portsGoWith runs the port rules of what was connected to a component about
+// to be deleted: its connections go with its row, and with them what was on
+// those ports.
+func (p *PG) portsGoWith(ctx context.Context, tx pgx.Tx, componentID string) error {
+	var peers, ports []string
+	if err := tx.QueryRow(ctx, portsOfPeersSQL, componentID).Scan(&peers, &ports); err != nil {
+		return fmt.Errorf("storage: read what component %s is connected to: %w", componentID, err)
+	}
+	return p.rerunRules(ctx, tx, dataChange{kind: changedPorts, components: peers, ports: ports})
+}
+
 // portsOfPeersSQL is every component with a network port that leads to
 // component $1, and those ports: what deleting it takes something off.
 const portsOfPeersSQL = `select coalesce(array_agg(distinct from_component_id::text), '{}'), coalesce(array_agg(distinct from_port) filter (where from_port is not null), '{}')

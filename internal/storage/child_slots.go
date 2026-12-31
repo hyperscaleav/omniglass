@@ -534,7 +534,6 @@ func (p *PG) releaseFills(ctx context.Context, tx pgx.Tx, actorID, column, fille
 	auditIDs := make([]string, 0, len(ended))
 	befores := make([]any, 0, len(ended))
 	parents := make([]string, 0, len(ended))
-	var staffed []string // the systems it sat in, whose calc rules read it
 	for _, x := range fills {
 		position, ok := ended[x.ID]
 		if !ok {
@@ -549,9 +548,6 @@ func (p *PG) releaseFills(ctx context.Context, tx pgx.Tx, actorID, column, fille
 		auditIDs = append(auditIDs, x.ID)
 		befores = append(befores, before)
 		parents = append(parents, x.systemID)
-		if !x.byLink {
-			staffed = append(staffed, x.systemID)
-		}
 	}
 	if len(parents) == 0 {
 		return nil
@@ -561,11 +557,7 @@ func (p *PG) releaseFills(ctx context.Context, tx pgx.Tx, actorID, column, fille
 	}
 	slices.Sort(parents)
 	parents = slices.Compact(parents)
-	slices.Sort(staffed)
-	if err := p.rerunRules(ctx, tx, dataChange{kind: changedMembers, systems: parents}); err != nil {
-		return err
-	}
-	return markSystemCalcRules(ctx, tx, slices.Compact(staffed)...)
+	return p.rerunRules(ctx, tx, dataChange{kind: changedMembers, systems: parents})
 }
 
 // markParentsOfFaults marks due each parent whose slot holds one of systems

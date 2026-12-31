@@ -377,6 +377,9 @@ func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, acti
 		if err := p.noteServiceGone(ctx, tx, *componentID); err != nil {
 			return err
 		}
+		if err := p.portsGoWith(ctx, tx, *componentID); err != nil {
+			return err
+		}
 		c, err := scanComponent(tx.QueryRow(ctx, `delete from component where id = $1 returning `+componentCols, *componentID))
 		if err != nil {
 			return fmt.Errorf("storage: delete outpost %q's platform component: %w", name, err)

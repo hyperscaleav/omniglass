@@ -8180,6 +8180,12 @@
       "name": "eval_key",
       "type": "text",
       "nullable": false
+     },
+     {
+      "name": "evaluate_anyway",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
      }
     ]
    },

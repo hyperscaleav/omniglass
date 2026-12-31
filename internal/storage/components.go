@@ -336,12 +336,7 @@ func (p *PG) beforeComponentDelete(ctx context.Context, tx pgx.Tx, actorID strin
 	if err := p.rerunRules(ctx, tx, dataChange{kind: changedMembers, systems: systems}); err != nil {
 		return err
 	}
-	// Its connections go with its row, and with them what was on those ports.
-	var peers, ports []string
-	if err := tx.QueryRow(ctx, portsOfPeersSQL, before.ID).Scan(&peers, &ports); err != nil {
-		return fmt.Errorf("storage: read what component %s is connected to: %w", before.ID, err)
-	}
-	return p.rerunRules(ctx, tx, dataChange{kind: changedPorts, components: peers, ports: ports})
+	return p.portsGoWith(ctx, tx, before.ID)
 }
 
 // refuseOwnedEndpoints is a *ComponentHasEndpointsError when any endpoint still

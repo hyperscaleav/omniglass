@@ -308,6 +308,8 @@ type evaluateOpts struct {
 	carried map[seriesMark]newestSample
 	spend   map[seriesMark]time.Time
 	prints  bool
+	// anyway is the marks that ask to be evaluated whatever was before.
+	anyway map[seriesMark]bool
 	// suffix is what a series' print holds beyond its value: the variables a
 	// rule on it reads, resolved (variableSuffixes).
 	suffix map[seriesMark]string
@@ -343,6 +345,12 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 			return err
 		}
 		maps.Copy(newest, got)
+	}
+	for m := range o.anyway {
+		if s, ok := newest[m]; ok {
+			s.unparked = true
+			newest[m] = s
+		}
 	}
 	if h := e.p.batchHook; h != nil {
 		if err := h("read"); err != nil {

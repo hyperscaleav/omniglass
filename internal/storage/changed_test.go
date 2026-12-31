@@ -140,6 +140,19 @@ func TestAPortRuleRunsAgainWhenItsConnectionsChange(t *testing.T) {
 	})
 }
 
+// The wake that follows a connection can be lost: the server stops, or the
+// message to the server holding the component does not arrive. The mark it
+// left in the database still has the rule run.
+func TestAPortRuleRunsAgainWhenTheWakeOfItsConnectionIsLost(t *testing.T) {
+	t.Parallel()
+	r := newBusyRig(t, busyConnected, bindSwitch(t))
+	r.gw.SetWaker(&dropWaker{})
+	r.connect(t)
+	time.Sleep(1500 * time.Millisecond)
+	r.tick(t)
+	r.open(t, "connected, wake lost", 1)
+}
+
 // A connection runs only the series of its own port, unless a rule reads the
 // list another way.
 func TestAConnectionRunsOnlyWhatReadsItsPort(t *testing.T) {

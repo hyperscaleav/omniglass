@@ -8,6 +8,8 @@ import (
 // linkWriteSQL is SQL that adds or takes away a link a rule can read.
 var linkWriteSQL = []*regexp.Regexp{
 	regexp.MustCompile(`\b(?:insert\s+into|update|delete\s+from|merge\s+into)\s+(?:only\s+)?(?:membership_relationship|slot_fill|connection_relationship|connection_edge|manages_relationship)\b`),
+	// A delete of a component takes its connections with it.
+	regexp.MustCompile(`\bdelete\s+from\s+component\b`),
 }
 
 // dynamicWriteSQL is a write of a table the code names at run time. It is a
@@ -31,7 +33,7 @@ func linkFuncs(t *testing.T) map[string]*placeFunc {
 // rerunPaths are the calls that have the rules run again after a write.
 // memberMoved and noteRules are the paths of one member and of a service's
 // record.
-var rerunPaths = []string{"rerunRules", "memberMoved", "noteRules"}
+var rerunPaths = []string{"rerunRules", "portsGoWith", "beforeComponentDelete", "memberMoved", "noteRules"}
 
 // linkHelpers write a link and leave the rerun to each function that calls
 // them.

@@ -747,7 +747,8 @@ func linkStart(ctx context.Context, tx pgx.Tx, relType, upID, keyID, value, down
 // may end it (#3889): update on one end is enough, whether or not the caller
 // can read the other. A person's or a token's end writes one audit row.
 func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) error {
-	ended, err := p.endRelationship(ctx, actorID, id, sc)
+	// An end and a delete of the far component can each wait on the other.
+	ended, err := retryDeadlock(ctx, func() (*Relationship, error) { return p.endRelationship(ctx, actorID, id, sc) })
 	if err != nil {
 		return err
 	}

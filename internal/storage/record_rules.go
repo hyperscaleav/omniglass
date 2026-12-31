@@ -166,7 +166,7 @@ func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps []string, only
 	}
 	slices.SortFunc(series, compareMarks)
 	c, ln, k, in, sr, tss := markColumns(series, func(m seriesMark) time.Time { return newest[m].ts })
-	if _, err := tx.Exec(ctx, dueMarkInsertSQL, c, ln, k, in, sr, tss); err != nil {
+	if _, err := tx.Exec(ctx, dueMarkAnywaySQL, c, ln, k, in, sr, tss); err != nil {
 		return fmt.Errorf("storage: mark what components say now due: %w", err)
 	}
 	wakes := make([]Wake, len(series))
