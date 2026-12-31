@@ -15,10 +15,6 @@ refs: [3809, 3752, 3889, 3869, 3756]
      standard's line. Two systems that share a connection hold one claim each.
   3. **Only this system's claim moves.** A refill releases it from the old connection and places it on
      the new one. A connection with no claim left ends.
-     Deleting a system gives up all its claims, those from a withdrawn line included, so its
-     connections end unless another claim holds them (the architect, 2026-12-31: connections exist only
-     insofar as their components exist). The right to delete the system is enough, as deleting a
-     component ends its slot fills ([ADR-0051](/developer/architecture/decisions/adr-0051/)).
   4. **Both ends are checked, before any write.** `component:update` and `command:issue` on each, as for a
      connection made by hand ([ADR-3889](/developer/architecture/decisions/adr-3889/)). Releasing a claim
      takes `component:update` on either end of the old connection.
@@ -32,5 +28,4 @@ refs: [3809, 3752, 3889, 3869, 3756]
 - **Context:** every system built from a standard is cabled the same way, and drawing that by hand on each
   one is the work the standard exists to remove.
 - **Not chosen:** showing the standard's lines on a system without making connections, which alarms could
-  not read. Leaving a deleted system's cables live with no claim, since a record cannot say a patch cable
-  is still plugged in. Applying an edit to every built system at once, which would move cables nobody had looked at.
+  not read. Applying an edit to every built system at once, which would move cables nobody had looked at.
