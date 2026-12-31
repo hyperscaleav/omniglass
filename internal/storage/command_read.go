@@ -149,6 +149,9 @@ type CommandRecord struct {
 const (
 	hiddenViaError  = "it could not be sent"
 	hiddenViaReason = "it was sent through a component you may not read, so what that component answered is not shown"
+	// A power cycle is decided by the PDU's or switch's own reading.
+	hiddenSettledReason   = "the reading that confirmed it is not shown"
+	hiddenUnsettledReason = "the reading that decided it is not shown"
 )
 
 // CommandFilter narrows a component's command history: by recorded status,
@@ -236,8 +239,12 @@ var commandRideSQL = `left join lateral (
 var commandReadCols = `c.id, c.ts, c.component_id::text, comp.name, ct.name, c.instance, c.params, c.status,
 	c.dispatched_at, c.first_dispatched_at, c.delivery_count, c.executed_at, c.settled_at, case when sender.open or coalesce(c.exec_error, '') = '' then coalesce(c.exec_error, '') else '` + hiddenViaError + `' end,
 	case when sender.open then c.reply end,
-	case when sender.open or coalesce(c.reason, '') = '' or c.settled_by in ('` + SettledByObservation + `', '` + SettledByCheck + `') then coalesce(c.reason, '') else '` + hiddenViaReason + `' end,
-	coalesce(c.settled_by, ''), c.observed_value, c.observed_at, c.caused_event_id, c.settled_event_id,
+	case when not sender.open and c.relationship_type = 'connection' and c.settled_by = '` + SettledByObservation + `'
+		then case when c.status = 'settled' then '` + hiddenSettledReason + `' else '` + hiddenUnsettledReason + `' end
+		when sender.open or coalesce(c.reason, '') = '' or c.settled_by in ('` + SettledByObservation + `', '` + SettledByCheck + `') then coalesce(c.reason, '') else '` + hiddenViaReason + `' end,
+	coalesce(c.settled_by, ''),
+	case when sender.open or c.relationship_type is distinct from 'connection' then c.observed_value end,
+	case when sender.open or c.relationship_type is distinct from 'connection' then c.observed_at end, c.caused_event_id, c.settled_event_id,
 	coalesce(c.actor::text, ''), ` + userIdentCols("c.actor") + `,
 	ct.settle_window_seconds, coalesce(pt.name, ''), coalesce(mt.name, ''),
 	(select pr.value from property pr where pr.command_id = c.id and pr.provenance = 'intended' order by pr.id desc limit 1),

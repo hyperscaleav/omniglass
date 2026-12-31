@@ -213,7 +213,8 @@ into the display. So you ask for it on the display.
 
 Neither takes a value or params: the connection says which outlet or port. A component with no
 endpoint between the two, such as a power strip, is walked through. A switch port counts while it
-reads a power draw, or while its power is set off.
+reads a power draw. With nothing else feeding the component, it also counts while its power is set
+off or it reads no draw, and the cycle is refused.
 
 **It takes `command:issue` on the component alone.** Nothing on the PDU or switch is needed, and the
 grant gives you nothing else of it: not its other ports, its values or its credentials. The command
@@ -225,6 +226,7 @@ is the component's own, on its history. The PDU or switch sends it as its own `s
 - no power connection says what feeds the component, or there is more than one;
 - the outlet or port also feeds something else, so a cycle would cut that too;
 - the outlet or port is off, was never reported or is gone;
+- the switch port is on and gives no power;
 - the PDU or switch is down, or no driver on it has the command.
 
 A refusal names the PDU or switch. Of what else it feeds, it says only that there is something.
@@ -233,13 +235,14 @@ A refusal names the PDU or switch. Of what else it feeds, it says only that ther
 checked again when an outpost takes it. If the cord has moved or been removed, nothing is sent and
 the command fails with `not sent:` and the reason.
 
-It settles when the outlet or port is read off and then on again. While it runs, the component's
+It settles when the outlet or port is read off and then on again. The PDU's or switch's answer to
+the request never settles it. While it runs, the component's
 endpoints are held, out-of-band ones included, since it loses power too.
 
 `GET /components/{name}/power` says what feeds a component, the outlet's or port's state, the
 outlet's measured current, the command that cycles it and why it is refused now. A reader who may
-not open the PDU gets its name and label only: no outlet or port, state or current, here, in a
-refusal or on the command.
+not open the PDU gets its name and label only: no outlet or port, state or current, here or on the
+command, and not the reading that settled it. A refusal still says why, without the outlet's number.
 
 ## Actuation: the wire to the device
 

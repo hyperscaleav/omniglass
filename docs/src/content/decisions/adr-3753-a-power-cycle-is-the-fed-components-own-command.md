@@ -17,7 +17,8 @@ refs: [3753, 3634, 3889]
      the command to an outpost. A cycle whose outlet or port changed is failed, not sent.
   4. A reader who may not open the PDU gets its name and label alone, as
      [ADR-4472](/developer/architecture/decisions/adr-4472/) says of a closed end: no outlet or port, state or
-     current, in the card, a refusal, the command or its events.
+     current on the card or the command, and no reading that settled it. A refusal does say why, so
+     it can say that the outlet is off, gone or never reported, without saying which outlet.
   5. A page on the fed component is woken when the PDU or switch is read. Rules and calculations do
      not read the outlet's values through the connection.
 - **Context:** #3753. The alternative for (1) was to send `set-outlet` on the PDU, which needs a

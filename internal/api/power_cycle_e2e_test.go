@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -304,7 +305,17 @@ func TestPowerCycleRefusalsOverHTTP(t *testing.T) {
 			says: "this component has more than one power connection",
 		},
 		"the other command type": {send: "poe-cycle", says: "the outlet on rack-pdu feeds this component, so send power-cycle"},
-		"the outlet is off":      {set: func(p *powerFixture) { p.outlet("4", "off") }, says: "the outlet on rack-pdu is off"},
+		"the port gives no power": {
+			set: func(p *powerFixture) {
+				p.device("cam-2")
+				p.ids["codec-1"] = p.ids["cam-2"]
+				p.connect(p.owner, "network-link", "rack-switch", "ge5", "cam-2")
+				p.port("ge5", "on", 0)
+			},
+			send: "poe-cycle",
+			says: "the port on rack-switch gives no power",
+		},
+		"the outlet is off": {set: func(p *powerFixture) { p.outlet("4", "off") }, says: "the outlet on rack-pdu is off"},
 		"the outlet was never reported": {
 			set: func(p *powerFixture) {
 				p.exec(`delete from property where component_id = $1::uuid and instance = '4'`, p.ids["rack-pdu"])
@@ -354,6 +365,10 @@ func TestPowerCycleRefusalsOverHTTP(t *testing.T) {
 			if name == "nothing feeds it" {
 				target = "bare-1"
 				fed = p.user("fed-bare", p.on("component-commander", "bare-1"))
+			}
+			if name == "the port gives no power" {
+				target = "cam-2"
+				fed = p.user("fed-cam", p.on("component-commander", "cam-2"))
 			}
 			if c.send == "" {
 				c.send = "power-cycle"
@@ -540,4 +555,67 @@ func TestAWatchOnAFedComponentHearsItsOutletOverHTTP(t *testing.T) {
 		}
 		return c.Topic == "component:codec-1"
 	})
+}
+
+// How a cycle ended is read from the outlet's reading, which is the PDU's: a
+// reader who may not open the PDU gets the ending and not the reading.
+func TestAPowerCycleOutcomeKeepsTheOutletReadingClosed(t *testing.T) {
+	t.Parallel()
+	p := newPowerFixture(t)
+	fed := p.user("fed-only", p.on("component-commander", "codec-1"))
+	var sent routedWire
+	st, raw := p.cycle(fed, "codec-1", "power-cycle")
+	if st != http.StatusOK {
+		t.Fatalf("cycle = %d %s", st, raw)
+	}
+	mustJSON(t, raw, &sent)
+	path := fmt.Sprintf("/components/codec-1/commands/%d", sent.ID)
+	type outcome struct {
+		Status    string          `json:"status"`
+		SettledBy string          `json:"settled_by"`
+		Reason    string          `json:"reason"`
+		Observed  json.RawMessage `json:"observed"`
+	}
+	for _, end := range []struct{ status, reading, reason string }{
+		{"settled", "on", "observed on, the intended value"},
+		{"failed", "off", "observed off, not the intended on"},
+	} {
+		// The verdict as the outlet's reading records it.
+		p.exec(`update command set status = $2, settled_at = now(), settled_by = 'observation', reason = $3,
+			observed_value = to_jsonb($4::text), observed_at = now() where id = $1`, sent.ID, end.status, end.reason, end.reading)
+		var open, closed outcome
+		mustJSON(t, p.c.do(p.owner, http.MethodGet, path, nil, http.StatusOK), &open)
+		mustJSON(t, p.c.do(fed, http.MethodGet, path, nil, http.StatusOK), &closed)
+		if open.Reason != end.reason || len(open.Observed) == 0 {
+			t.Fatalf("to a reader of the PDU = %+v", open)
+		}
+		if closed.Status != end.status || len(closed.Observed) != 0 || strings.Contains(closed.Reason, "observed") || closed.Reason == "" {
+			t.Errorf("to a reader of the codec alone = %+v", closed)
+		}
+	}
+}
+
+// A power read holds one database connection, so many at once cannot each hold
+// one and wait for a second.
+func TestAPowerReadNeedsOneConnection(t *testing.T) {
+	t.Parallel()
+	p := newPowerFixture(t)
+	sep := "?"
+	if strings.Contains(p.dsn, "?") {
+		sep = "&"
+	}
+	gw, err := storage.NewPG(p.ctx, p.dsn+sep+"pool_max_conns=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(p.ctx, 15*time.Second)
+	defer cancel()
+	got, err := gw.ComponentPower(ctx, "codec-1", scope.Set{IDs: []string{p.ids["codec-1"]}})
+	if err != nil {
+		t.Fatalf("read with one connection: %v", err)
+	}
+	if len(got.Supplies) != 1 || !got.Supplies[0].FeederHidden {
+		t.Errorf("supplies = %+v", got.Supplies)
+	}
+	gw.Close()
 }

@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 
@@ -83,6 +82,8 @@ type PowerSupply struct {
 	connectionID string
 	// shared: the outlet or port reaches something beside this component.
 	shared bool
+	// idle: the port is on and nothing is drawing power from it.
+	idle bool
 	// chain is the component and the carriers between it and the feeder.
 	chain []string
 	// connections are the connections walked from the component to the feeder.
@@ -115,8 +116,9 @@ func supplyRefusal(s supplyState) string {
 	if sup.FeederHidden {
 		which = "the " + c.portWord
 	}
-	// By what the card calls it: its label, else its name.
-	if sup.FeederLabel != "" {
+	// By what the card calls it: its label, else its name. One the reader may
+	// not open goes by its name.
+	if !sup.FeederHidden && sup.FeederLabel != "" {
 		sup.Feeder = sup.FeederLabel
 	}
 	at := which + " on " + sup.Feeder
@@ -133,6 +135,8 @@ func supplyRefusal(s supplyState) string {
 		return at + " is off, so a cycle would only turn it on"
 	case sup.State != "on":
 		return fmt.Sprintf("%s has not reported %s as on", sup.Feeder, which)
+	case sup.idle:
+		return at + " gives no power, so a cycle would do nothing"
 	case sup.shared:
 		return at + " also feeds something else, so a cycle would cut that too"
 	case !s.canSwitch:
@@ -211,13 +215,14 @@ func valueNumber(v *CurrentValue) *float64 {
 
 // powerSupplies is what feeds a component. An outlet counts whether it is on
 // or off. A switch port counts while it gives power, or, with nothing else
-// feeding the component, when its power is set off (a cycle would turn it on).
+// feeding the component, when its power is set off or it is on and gives none
+// (both refused).
 func (p *PG) powerSupplies(ctx context.Context, q querier, componentID string) ([]PowerSupply, error) {
 	direct, err := edgesIn(ctx, q, componentID)
 	if err != nil {
 		return nil, err
 	}
-	var live, off []PowerSupply
+	var live, off, idle []PowerSupply
 	for _, first := range direct {
 		ups, err := p.climb(ctx, q, componentID, first, map[string]bool{componentID: true})
 		if err != nil {
@@ -236,11 +241,19 @@ func (p *PG) powerSupplies(ctx context.Context, q querier, componentID string) (
 				live = append(live, s)
 			} else if s.State == "off" {
 				off = append(off, s)
+			} else if s.State == "on" && w != nil {
+				s.idle = true
+				idle = append(idle, s)
 			}
 		}
 	}
 	if len(live) == 0 {
-		return off, nil
+		live = off
+	}
+	// A port that is on and gives nothing is still where the component is
+	// plugged in: a hung camera draws nothing.
+	if len(live) == 0 {
+		return idle, nil
 	}
 	return live, nil
 }
@@ -374,11 +387,13 @@ func (p *PG) supplyOf(ctx context.Context, q querier, componentID, asked string,
 		}
 		s.FeederHidden = read == nil
 		if read != nil {
-			if _, err := p.GetComponent(ctx, s.FeederID, *read); errors.Is(err, ErrComponentNotFound) {
-				s.FeederHidden = true
-			} else if err != nil {
+			// On q, not the pool: a caller holding a transaction must not
+			// wait for a second connection.
+			open, err := inScopeTree(ctx, q, componentConfig.table, s.FeederID, *read)
+			if err != nil {
 				return nil, "", err
 			}
+			s.FeederHidden = !open
 		}
 	}
 	state := supplyState{supplies: supplies, asked: asked}
@@ -609,5 +624,13 @@ func (p *PG) stillFeeds(ctx context.Context, tx pgx.Tx, d supplyDispatch, redeli
 // supplyBinding is the feeder's binding that carries a power cycle, nil when
 // its driver has none.
 func supplyBinding(sp *driver.Spec, commandType string) *driver.CommandBinding {
-	return ownBinding(sp, supplyCarriers[commandType].command)
+	b := ownBinding(sp, supplyCarriers[commandType].command)
+	if b == nil || b.Settle == nil || b.Settle.From != driver.SettleFromResponse {
+		return b
+	}
+	// A power cycle settles on what the outlet or port reads, never on the
+	// PDU's or switch's answer to the request.
+	read := *b
+	read.Settle = nil
+	return &read
 }

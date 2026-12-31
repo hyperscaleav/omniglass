@@ -1,6 +1,10 @@
 package storage
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/hyperscaleav/omniglass/internal/driver"
+)
 
 // Each reason a component cannot be power cycled (#3753), in the order a
 // person is told them.
@@ -33,6 +37,8 @@ func TestSupplyRefusal(t *testing.T) {
 			"outlet 4 on rack-pdu is off, so a cycle would only turn it on"},
 		{"not on", supplyState{supplies: with(func(s *PowerSupply) { s.State = "" }), asked: CommandPowerCycle},
 			"rack-pdu has not reported outlet 4 as on"},
+		{"idle port", supplyState{supplies: []PowerSupply{{CommandType: CommandPoECycle, Feeder: "rack-switch", Port: "ge5", State: "on", idle: true}}, asked: CommandPoECycle, canSwitch: true},
+			"port ge5 on rack-switch gives no power, so a cycle would do nothing"},
 		{"shared", supplyState{supplies: with(func(s *PowerSupply) { s.shared = true }), asked: CommandPowerCycle, canSwitch: true},
 			"outlet 4 on rack-pdu also feeds something else, so a cycle would cut that too"},
 		{"no driver", supplyState{supplies: []PowerSupply{outlet}, asked: CommandPowerCycle},
@@ -56,5 +62,20 @@ func TestSupplyParams(t *testing.T) {
 		if got := string(supplyParams(supplyCarriers[c.command], c.port)); got != c.want {
 			t.Errorf("supplyParams(%s, %s) = %s, want %s", c.command, c.port, got, c.want)
 		}
+	}
+}
+
+// A power cycle settles on the outlet's reading, whatever the PDU's driver
+// says of its reply.
+func TestSupplyBindingNeverSettlesByReply(t *testing.T) {
+	t.Parallel()
+	sp := &driver.Spec{Commands: []driver.CommandBinding{{CommandType: "set-outlet",
+		Settle: &driver.Settle{From: driver.SettleFromResponse}}}}
+	b := supplyBinding(sp, CommandPowerCycle)
+	if b == nil || b.Settle != nil {
+		t.Errorf("binding = %+v, want set-outlet with no reply settle", b)
+	}
+	if sp.Commands[0].Settle == nil {
+		t.Error("the driver's own binding was changed")
 	}
 }
