@@ -1,0 +1,56 @@
+package storage
+
+import "testing"
+
+// Each reason a component cannot be power cycled (#3753), in the order a
+// person is told them.
+func TestSupplyRefusal(t *testing.T) {
+	outlet := PowerSupply{CommandType: CommandPowerCycle, Feeder: "rack-pdu", Port: "4", State: "on"}
+	with := func(change func(*PowerSupply)) []PowerSupply {
+		s := outlet
+		change(&s)
+		return []PowerSupply{s}
+	}
+	for _, c := range []struct {
+		name string
+		in   supplyState
+		want string
+	}{
+		{"nothing feeds it", supplyState{}, "no power connection says what feeds this component"},
+		{"two supplies", supplyState{supplies: []PowerSupply{outlet, outlet}},
+			"this component has more than one power connection, so cycling one would not turn it off"},
+		{"ready", supplyState{supplies: []PowerSupply{outlet}, asked: CommandPowerCycle, canSwitch: true}, ""},
+		{"wrong command", supplyState{supplies: []PowerSupply{outlet}, asked: CommandPoECycle},
+			"outlet 4 on rack-pdu feeds this component, so send power-cycle"},
+		{"feeder down", supplyState{supplies: []PowerSupply{outlet}, asked: CommandPowerCycle, feederDown: true},
+			"rack-pdu is down, so it cannot switch outlet 4"},
+		{"gone", supplyState{supplies: []PowerSupply{outlet}, asked: CommandPowerCycle, gone: true},
+			"outlet 4 on rack-pdu is gone: the last read did not find it"},
+		{"never reported", supplyState{supplies: with(func(s *PowerSupply) { s.State = "" }), asked: CommandPowerCycle, neverReported: true},
+			"rack-pdu has never reported outlet 4"},
+		{"off", supplyState{supplies: with(func(s *PowerSupply) { s.State = "off" }), asked: CommandPowerCycle},
+			"outlet 4 on rack-pdu is off, so a cycle would only turn it on"},
+		{"not on", supplyState{supplies: with(func(s *PowerSupply) { s.State = "" }), asked: CommandPowerCycle},
+			"rack-pdu has not reported outlet 4 as on"},
+		{"shared", supplyState{supplies: with(func(s *PowerSupply) { s.shared = true }), asked: CommandPowerCycle, canSwitch: true},
+			"outlet 4 on rack-pdu also feeds something else, so a cycle would cut that too"},
+		{"no driver", supplyState{supplies: []PowerSupply{outlet}, asked: CommandPowerCycle},
+			"rack-pdu cannot switch outlet 4: no driver on it has that command"},
+	} {
+		if got := supplyRefusal(c.in); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestSupplyParams(t *testing.T) {
+	for _, c := range []struct{ command, port, want string }{
+		{CommandPowerCycle, "4", `{"outlet":4,"state":"reboot"}`},
+		{CommandPowerCycle, "A1", `{"outlet":"A1","state":"reboot"}`},
+		{CommandPoECycle, "ge3", `{"port":"ge3","state":"cycle"}`},
+	} {
+		if got := string(supplyParams(supplyCarriers[c.command], c.port)); got != c.want {
+			t.Errorf("supplyParams(%s, %s) = %s, want %s", c.command, c.port, got, c.want)
+		}
+	}
+}
