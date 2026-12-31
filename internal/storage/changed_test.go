@@ -348,3 +348,32 @@ func TestARemovedCableClosesAnAlarmWhoseRuleNoLongerTrips(t *testing.T) {
 		reason(t, r)
 	})
 }
+
+// A calculated value still stands under a value a person declared on top of it,
+// so a cable still runs the rule that reads it (#4411).
+func TestAPortRuleReadsACalculatedValueUnderADeclaredOne(t *testing.T) {
+	t.Parallel()
+	r := &busyRig{connRig: newConnRig(t, "sw", "tv")}
+	r.sc = storagetest.LinkScopes(r.all)
+	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "busy-port", SampleKey: storage.PortLinkKey,
+		Fire: exprCriteria(`value == "down" && len(component.connection_ports.network.source) > 0`), Severity: "high", FireEventType: "rule-fired"}, all); err != nil {
+		t.Fatal(err)
+	}
+	bindComponents(t, r.gw, "busy-port", "sw")
+	for _, q := range []string{
+		`insert into component_calc_rule (name, label, description, reduce, output_lane, output_property_type_id)
+			select 'derived-link', 'Derived link', '', '{}', 'property', id from property_type where name = 'link-state'`,
+		`insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source, source_rule, source_rule_version)
+			select now() - interval '1 minute', 'component', c.id, t.id, '', '"down"', 'calculated', 'calc', 'derived-link', 1 from component c, property_type t
+			where c.name = 'sw' and t.name = 'link-state'`,
+		`insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source)
+			select now(), 'component', c.id, t.id, '', '"up"', 'declared', 'operator' from component c, property_type t
+			where c.name = 'sw' and t.name = 'link-state'`,
+	} {
+		if _, err := r.conn.Exec(r.ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.connect(t)
+	r.open(t, "connected", 1)
+}

@@ -148,12 +148,18 @@ func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps, lost []string
 			select s.component_id::text, 'property', t.name, s.instance, n.source, n.ts, 0, coalesce(n.value #>> '{}', '')
 			from walk s cross join lateral (select s.name) t cross join lateral (
 				` + observerWalkSQL("s.component_id", "s.type_id", "s.instance") + `
-				select o.source, o.ts, o.value from src cross join lateral (select x.source, x.ts, x.value from property x
-					where ` + its + ` and x.provenance = 'observed' and x.source = src.source and ` + rowStandsSQL("x", rules.OwnerComponent) + `
-					order by x.ts desc, x.id desc limit 1) o
+				select o.source, o.ts, o.value from src cross join lateral (select q.source, q.ts, q.value from (
+						` + newestObservedSQL("component_id", "s.component_id", "s.type_id", "s.instance", "src.source", "value") + `) q
+					where ` + linkStandsSQL("q.upstream_component_id", "q.record_id", "q.ts", "'component'", "s.component_id") + `
+						and ` + notOverSQL("q.upstream_component_id", "s.component_id", "s.type_id", "q.ts") + `
+					order by q.ts desc, q.id desc limit 1) o
 				union all
-				select u.source, u.ts, u.value from (select * from property x where ` + its + ` order by x.ts desc, x.id desc limit 1) u
-					where u.provenance = 'calculated' and ` + rowStandsSQL("u", rules.OwnerComponent) + `) n
+				-- A calculated value, under whatever was declared since. A calc
+				-- rule writes its component's own value alone.
+				select u.source, u.ts, u.value from (select * from property x where ` + its + ` and x.provenance = 'calculated'
+						and s.instance = '' and exists (select 1 from component_calc_rule cr where cr.output_property_type_id = s.type_id)
+					order by x.ts desc, x.id desc limit 1) u
+					where ` + rowStandsSQL("u", rules.OwnerComponent) + `) n
 			where ` + read("s", "property") + `)`
 	}
 

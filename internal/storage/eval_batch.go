@@ -366,7 +366,7 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 		}
 	}
 	settled := map[seriesMark]bool{}
-	var saw map[seriesMark][]string
+	var lost map[seriesMark][]string
 	if len(todo) > 0 {
 		ev, err := e.p.newRuleEvaluator(ctx, tx, markKeys(todo))
 		if err != nil {
@@ -433,12 +433,7 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 					delete(spend, m)
 				}
 			}
-			saw = map[seriesMark][]string{}
-			for _, m := range marks {
-				if _, ok := newest[m]; ok {
-					saw[m] = ev.lost[m]
-				}
-			}
+			lost = ev.lost
 			if err := e.p.flushComponentTransitions(hctx, tx, tb); err != nil {
 				return err
 			}
@@ -451,6 +446,14 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 			if err := ev.stampJudged(jctx, tx); err != nil {
 				return err
 			}
+		}
+	}
+	// A series with a sample was looked at, evaluated or not, so a mark naming
+	// a port nothing here read stays. One with no sample is spent.
+	saw := map[seriesMark][]string{}
+	for _, m := range marks {
+		if _, ok := newest[m]; ok {
+			saw[m] = lost[m]
 		}
 	}
 	if err := spendDue(ctx, tx, spend, saw); err != nil {
@@ -552,6 +555,9 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 		newest[m] = s
 	}
 	if len(e.due([]seriesMark{m}, newest)) == 0 {
+		if _, ok := newest[m]; ok {
+			saw = map[seriesMark][]string{m: nil}
+		}
 		if err := spend(); err != nil {
 			return err
 		}
