@@ -1,0 +1,25 @@
+title: A calculated value keeps what you type while it saves
+description: Save a calc rule while the database is busy, keep typing, and the drawer stays open with the late text until you save it.
+setup:
+  - post: /metric-types
+    body: { name: tcp-worst, data_type: float, label: Slowest connect time }
+  - post: /calc-rules
+    body: { name: tcp-worst, inputs: [{ alias: tcp, key: tcp-connect-time }], reduce: { expr: "max(tcp)" }, output_key: tcp-worst, enabled: true }
+steps:
+  - goto: /calc-rules?open=tcp-worst
+    caption: A calculated value's rule. The database is busy, so saving is slow.
+  - click: { role: button, name: Edit, exact: true }
+    caption: Edit it.
+  - type: { target: { role: textbox, name: Description, exact: true }, text: Worst connect time }
+    caption: Add a description.
+  - click: { role: button, name: Save rule }
+    caption: Press Save rule.
+  - type: { target: { role: textbox, name: Label, exact: true }, text: Slowest connect }
+    caption: While it saves, keep typing a label.
+  - wait: { text: Saved. What you typed after pressing Save is not saved yet., timeout: 30000 }
+    caption: It stays open and says so.
+    poster: true
+  - click: { role: button, name: Save rule }
+    caption: Save again to keep it.
+  - wait: { selector: 'aside[data-blade] >> text=Slowest connect', timeout: 20000 }
+    caption: Both the description and the label are stored.
