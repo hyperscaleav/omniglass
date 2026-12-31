@@ -40,23 +40,28 @@ type Member struct {
 	ComponentID   string
 	SystemUUID    string
 	ComponentUUID string
-	// SystemLabel is the system's label, "" when it has none.
-	SystemLabel string
-	IsPrimary   bool
-	SystemCount int
+	// SystemLabel and ComponentLabel are each end's label, "" when it has none.
+	SystemLabel    string
+	ComponentLabel string
+	IsPrimary      bool
+	SystemCount    int
 	// ComponentHealth is the component's own recorded verdict (#940), the
 	// same read the fleet view's dots make: a system's view polls its members'
 	// health off its members read rather than the whole fleet view.
 	ComponentHealth string
 }
 
-// memberCols is the read shape. systemID is the expression the system's uuid is
-// read by: a read that names a system its caller may not open selects the uuid
-// only where they may (ComponentMemberships).
-func memberCols(systemID string) string {
-	return `m.id, s.name, coalesce(s.label, ''), c.name, ` + systemID + `, c.id, m.is_primary,
-	(select count(*) from membership_relationship peer where peer.upstream_component_id = m.upstream_component_id), ` +
-		latestComponentHealth("c")
+// memberCols is the read shape. systemOpen and componentOpen are the SQL
+// conditions under which the reader may open each end: outside one, the read
+// selects that end's name and label and nothing else of it (ADR-4472). What a
+// membership says of its component (its health, how many systems it is in and
+// whether this is its primary) is the component's.
+func memberCols(systemOpen, componentOpen string) string {
+	return `m.id, s.name, coalesce(s.label, ''), c.name, coalesce(c.label, ''), ` +
+		openOnly(systemOpen, `s.id::text`, `''`) + `, ` + openOnly(componentOpen, `c.id::text`, `''`) + `, ` +
+		openOnly(componentOpen, `m.is_primary`, `false`) + `, ` +
+		openOnly(componentOpen, `(select count(*) from membership_relationship peer where peer.upstream_component_id = m.upstream_component_id)`, `0`) + `, ` +
+		openOnly(componentOpen, latestComponentHealth("c"), `''`)
 }
 
 // memberFrom joins both ends back to their names, because a membership is
@@ -69,7 +74,7 @@ const memberFrom = ` from membership_relationship m
 
 func scanMember(row pgx.Row) (*Member, error) {
 	var m Member
-	if err := row.Scan(&m.ID, &m.SystemID, &m.SystemLabel, &m.ComponentID, &m.SystemUUID, &m.ComponentUUID, &m.IsPrimary, &m.SystemCount, &m.ComponentHealth); err != nil {
+	if err := row.Scan(&m.ID, &m.SystemID, &m.SystemLabel, &m.ComponentID, &m.ComponentLabel, &m.SystemUUID, &m.ComponentUUID, &m.IsPrimary, &m.SystemCount, &m.ComponentHealth); err != nil {
 		return nil, err
 	}
 	return &m, nil
@@ -595,11 +600,10 @@ func (p *PG) setPrimaryMemberOnce(ctx context.Context, actorID, systemName, comp
 	return nil
 }
 
-// ListMembers returns the components bound into a system that the caller may
-// read, ordered by name. read admits the system; compRead, the caller's
-// component:read set, decides which members it names (#3032, the rule the
-// system's health read follows, #458): the scope is injected into the query,
-// so a member the caller cannot read is never fetched.
+// ListMembers returns every component bound into a system, ordered by name.
+// read admits the system; compRead, the caller's component:read set, decides
+// which members they may open: outside it the row is the component's name and
+// label and nothing else (ADR-4472), no ComponentUUID among what it leaves out.
 func (p *PG) ListMembers(ctx context.Context, systemName string, read, compRead scope.Set) ([]Member, error) {
 	if err := checkScopeWiring(compRead, "component"); err != nil {
 		return nil, err
@@ -609,7 +613,7 @@ func (p *PG) ListMembers(ctx context.Context, systemName string, read, compRead 
 		return nil, err
 	}
 	f := newReadFilter(componentTable, compRead, 2)
-	return p.listMembers(ctx, f, `s.id::text`, `m.downstream_system_id = $1::uuid and `+f.Pred(`c.id`)+` order by c.name`, sys.ID)
+	return p.listMembers(ctx, f, `true`, f.Pred(`c.id`), `m.downstream_system_id = $1::uuid order by c.name, c.id`, sys.ID)
 }
 
 // ComponentMemberships returns every system a component is bound into, ordered
@@ -629,13 +633,13 @@ func (p *PG) ComponentMemberships(ctx context.Context, componentName string, rea
 		return nil, err
 	}
 	f := newReadFilter(systemTable, sysRead, 2)
-	return p.listMembers(ctx, f, `case when `+f.Pred(`s.id`)+` then s.id::text else '' end`, `m.upstream_component_id = $1::uuid order by s.name, s.id`, c.ID)
+	return p.listMembers(ctx, f, f.Pred(`s.id`), `true`, `m.upstream_component_id = $1::uuid order by s.name, s.id`, c.ID)
 }
 
-// listMembers lists the memberships where admits (binding arg as $1), the
-// system's uuid read by systemID. f is the read filter either one uses.
-func (p *PG) listMembers(ctx context.Context, f readFilter, systemID, where, arg string) ([]Member, error) {
-	sql := `select ` + memberCols(systemID) + memberFrom + ` where ` + where
+// listMembers lists the memberships where admits (binding arg as $1), each end
+// open as memberCols reads it. f is the read filter the closable end uses.
+func (p *PG) listMembers(ctx context.Context, f readFilter, systemOpen, componentOpen, where, arg string) ([]Member, error) {
+	sql := `select ` + memberCols(systemOpen, componentOpen) + memberFrom + ` where ` + where
 	if f.With != "" {
 		sql = f.With + ` ` + sql
 	}

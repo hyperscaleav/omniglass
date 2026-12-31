@@ -25,7 +25,7 @@ import { systemMetricsQuery } from "../lib/system_metrics";
 import { propertiesQuery } from "../lib/properties";
 import { declaredValues, stateFill, valueColorIndex } from "../lib/state_palette";
 import { ownerPropertiesQuery } from "../lib/owner_properties";
-import { systemMembersQuery } from "../lib/members";
+import { systemMembersQuery, type Member } from "../lib/members";
 import { metricBucketsBetweenQuery } from "../lib/series";
 import { LOG_SEVERITIES, type LogSeverity } from "../lib/logs";
 import { commandsPollMs, type Command } from "../lib/commands";
@@ -178,7 +178,8 @@ export default function TimelineOverlay(props: {
   const healthQ = useRead(healthOverQuery, () => [props.kind, props.id, win().from, win().to] as const, live);
   const alarmsQ = useRead(alarmsOverQuery, () => [props.kind, props.id, win().from, win().to] as const, live);
   const membersQ = useRead(systemMembersQuery, () => !isComponent() && ([props.id] as const));
-  const members = () => (isComponent() ? [] : (membersQ.data ?? []));
+  // A member the reader cannot open has no id, and so no lane to read.
+  const members = () => (isComponent() ? [] : (membersQ.data ?? []).filter((m): m is Member & { component_id: string } => !!m.component_id));
   // A member reads by its label where it has one (the catalog's word, as the
   // Components list reads it), its name where it has none.
   const componentsQ = useRead(componentsQuery, () => !isComponent() && ([] as const), { staleTime: 60_000 });

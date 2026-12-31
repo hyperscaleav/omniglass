@@ -139,18 +139,21 @@ func (r *orderRig) sweep(t *testing.T) {
 // run, as it always was: nothing it sends says otherwise.
 func TestAReadingConfirmsOnlyACommandThatRanBeforeIt(t *testing.T) {
 	t.Parallel()
-	const settled, failed, timedOut = "settled", "failed", "timed-out"
+	const settled, failed, timedOut, unconfirmed = "settled", "failed", "timed-out", "sent-not-confirmed"
 	readings := []string{"none", "before the run", "before the run, held back", "after the run", "after the run, ahead of the report", "after the window"}
 	// want is by report, then by reading: the old outpost's end, the new one's.
 	type ends struct{ old, new string }
 	never := ends{timedOut, timedOut}
 	refused := ends{failed, failed}
 	decided := []ends{never, never, {settled, timedOut}, {settled, settled}, {timedOut, settled}, never}
+	// A lost answer that no reading decides is not confirmed (#4494).
+	noProof := ends{unconfirmed, unconfirmed}
+	lost := []ends{noProof, noProof, {settled, unconfirmed}, {settled, settled}, {unconfirmed, settled}, noProof}
 	want := map[string][]ends{
 		"none":       {never, never, never, never, never, never},
 		"ran":        decided,
 		"refused":    {refused, refused, refused, refused, refused, refused},
-		"unanswered": decided,
+		"unanswered": lost,
 	}
 	for kind, rig := range orderRigs {
 		for _, listed := range []bool{false, true} {
@@ -196,7 +199,7 @@ func TestAReadingConfirmsOnlyACommandThatRanBeforeIt(t *testing.T) {
 						}
 						// What settles or fails does so as the proof arrives, not
 						// when the window closes.
-						if end != timedOut && inside != end {
+						if end != timedOut && end != unconfirmed && inside != end {
 							t.Errorf("report %s, reading %s: %s while the window was open, want %s at once", report, reading, inside, end)
 						}
 						if report == "none" && !strings.Contains(reason, "report") {

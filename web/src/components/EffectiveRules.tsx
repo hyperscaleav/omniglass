@@ -1,5 +1,5 @@
 import RuleSeverity from "./RuleSeverity";
-import { For, Show, createMemo, createSignal, createUniqueId, untrack } from "solid-js";
+import { For, Show, createMemo, createSignal, createUniqueId, mapArray, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
@@ -8,11 +8,12 @@ import RuleFields, { RULE_FIELD_HINTS } from "./RuleFields";
 import RuleBindings, { invalidateRuleReads } from "./RuleBindings";
 import Picker from "./ui/Picker";
 import Tooltip from "./ui/Tooltip";
-import { ChevronDown, Plus, RefreshCw, Trash, X } from "./icons";
+import { ChevronDown, Plus, Trash, X } from "./icons";
 import { describeError } from "../lib/format";
 import { entityLabel } from "../lib/entities";
 import { confirmAction } from "../lib/confirm";
 import { useRead } from "../lib/read";
+import LoadFailed from "./LoadFailed";
 import { useSeverity } from "../lib/severity";
 import {
   ENTITIES,
@@ -23,6 +24,7 @@ import {
   effectiveQuery,
   overriddenHere,
   patchBinding,
+  rowKey,
   ruleCatalogQuery,
   transportOf,
   unbindRule,
@@ -108,7 +110,7 @@ function RuleGroup(
   const movesHealth = (r: EffectiveRule) => !!r.severity && scale().effect(r.severity) !== "none";
   const title = () => (split() ? "Health rules" : KINDS[p.kind].title);
   const lists = createMemo(() => {
-    const keys = (rs: EffectiveRule[]) => rs.map((r) => `${r.namespace}/${r.rule}`);
+    const keys = (rs: EffectiveRule[]) => rs.map(rowKey);
     if (!split()) return [{ label: title(), keys: keys(rows()) }];
     return [
       { label: title(), keys: keys(rows().filter(movesHealth)) },
@@ -121,7 +123,8 @@ function RuleGroup(
     const ws = rows().map((r) => viaWords(r.boundVia, p.entity.kind));
     return ws.length > 1 && ws.every((w) => w === ws[0]) ? ws[0] : "";
   });
-  const byKey = createMemo(() => new Map(rows().map((r) => [`${r.namespace}/${r.rule}`, r])));
+  const byKey = createMemo(() => new Map(rows().map((r) => [rowKey(r), r])));
+  const named = createMemo(() => new Set(rows().map((r) => `${r.namespace}/${r.rule}`)));
 
   const [adding, setAdding] = createSignal(false);
   const [pick, setPick] = createSignal<string | null>(null);
@@ -129,7 +132,7 @@ function RuleGroup(
   const [err, setErr] = createSignal<string | null>(null);
   const options = createMemo(() =>
     (catalog.data ?? [])
-      .filter((c) => !byKey().has(`${c.namespace}/${c.name}`))
+      .filter((c) => !named().has(`${c.namespace}/${c.name}`))
       .map((c) => ({ value: `${c.namespace}/${c.name}`, label: entityLabel(c), detail: `${c.namespace}/${c.name}${c.enabled ? "" : ", disabled"}` })),
   );
   async function bind() {
@@ -150,6 +153,19 @@ function RuleGroup(
     }
   }
 
+  // Each rule's row is built once here, not in the list that shows it: a
+  // severity changed moves a rule between the two lists, and its row moves
+  // with it, open and with what was typed in it (#4441).
+  const built = createMemo(mapArray(
+    () => rows().map(rowKey),
+    (k) => [k, (
+      <Show when={byKey().get(k)}>
+        {(r) => <RuleRow rule={r()} label={labelOf(r())} canEdit={canEdit()} viaShared={!!sharedVia()} {...p} />}
+      </Show>
+    )] as const,
+  ));
+  const rowsByKey = createMemo(() => new Map(built()));
+
   // A kind with no rule here is drawn only for someone who can add one.
   const none = () => q.isSuccess && rows().length === 0 && !canEdit() && !p.footer;
   return (
@@ -168,10 +184,7 @@ function RuleGroup(
         <div class="h-9 rounded-box border border-base-300 px-3 py-2 text-[12px] text-faint">Loading…</div>
       </Show>
       <Show when={q.error}>
-        <div role="alert" class="alert alert-error alert-soft flex items-center py-1.5 text-xs">
-          <span>The {KINDS[p.kind].noun}s here did not load: {describeError(q.error)}</span>
-          <Button reads size="xs" intent="quiet" icon={RefreshCw} class="ml-auto" onClick={() => void q.refetch()}>Retry</Button>
-        </div>
+        <LoadFailed what={`the ${KINDS[p.kind].noun}s here`} error={q.error} retrying={q.isFetching} onRetry={() => void q.refetch()} />
       </Show>
       <Show when={q.isSuccess && rows().length === 0}>
         <div class="flex flex-wrap items-center gap-2 rounded-box border border-dashed border-base-300 px-3 py-2 text-[12px]" data-testid={`effective-${p.kind}-empty`}>
@@ -187,13 +200,7 @@ function RuleGroup(
             <Show when={l().keys.length > 0}>
               <Show when={i() > 0}><span class="eyebrow pt-1">{l().label} ({l().keys.length})</span></Show>
               <ul aria-label={l().label} class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300">
-                <For each={l().keys}>
-                  {(k) => (
-                    <Show when={byKey().get(k)}>
-                      {(r) => <RuleRow rule={r()} label={labelOf(r())} canEdit={canEdit()} viaShared={!!sharedVia()} {...p} />}
-                    </Show>
-                  )}
-                </For>
+                <For each={l().keys}>{(k) => <>{rowsByKey().get(k)}</>}</For>
               </ul>
             </Show>
           )}
@@ -206,6 +213,7 @@ function RuleGroup(
         <div class="flex flex-col gap-2 rounded-box border border-base-300 p-2.5" data-testid={`bind-here-${p.kind}`}>
           <Picker
             options={options()}
+            read={[[`${KINDS[p.kind].noun}s`, catalog]]}
             value={pick()}
             onChange={setPick}
             aria-label={`${KINDS[p.kind].noun} to bind here`}
@@ -231,7 +239,9 @@ function RuleRow(
   const [open, setOpen] = createSignal(false);
   const [err, setErr] = createSignal<string | null>(null);
   const panelId = createUniqueId();
-  const ref = () => ({ namespace: p.rule.namespace, name: p.rule.rule });
+  // Reads and writes name the rule by uuid where the read has one: the list
+  // may be older than a rename (#4441). The name is for words and links.
+  const ref = () => ({ namespace: p.rule.namespace, name: p.rule.ruleId ?? p.rule.rule });
   const here = () => p.entity.kind;
   const subjectParts = () => (p.rule.subject ? p.rule.subject.split(", ") : ["its slots"]);
   // The binding at this entity's point is the read's own here_binding_id:

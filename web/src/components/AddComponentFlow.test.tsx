@@ -707,3 +707,39 @@ describe("AddComponentFlow", () => {
     expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual([]);
   });
 });
+
+// #4490: the flow's choice lists, each through a failed and a refused read.
+describe.each([
+  [502, "Could not load", () => reply({ status: 502, title: "Bad Gateway", detail: "the database is down" }, 502)],
+  [403, "You may not see", () => reply({ status: 403, title: "Forbidden", detail: "forbidden" }, 403)],
+] as const)("a list the flow could not read (%i)", (_status, start, lost) => {
+  const said = (what: string) => screen.queryAllByRole("alert").some((a) => a.textContent?.startsWith(`${start} ${what}`));
+  const toWhere = async () => {
+    await mount("/components/add?product=boreal-edge-55");
+    await next();
+    await waitFor(() => expect(current()).toBe("Where"));
+    await fake.settle();
+  };
+
+  it("names the products", async () => {
+    stub().server.set("/products", lost);
+    await mount();
+    expect(said("products")).toBe(true);
+  });
+
+  it("names the systems, and does not say none is in scope", async () => {
+    stub().server.set("/systems", lost);
+    await toWhere();
+    expect(said("systems")).toBe(true);
+    expect(document.body.textContent).not.toContain("on a system you can see");
+  });
+
+  it("names the slots, and does not say none takes the product", async () => {
+    stub().server.set("/systems/{name}/slots", lost);
+    await toWhere();
+    await pickTree(screen.getByLabelText("System"), "Lobby AV");
+    await fake.settle();
+    expect(said("slots")).toBe(true);
+    expect(document.body.textContent).not.toContain("No slot of this system takes this product");
+  });
+});

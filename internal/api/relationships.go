@@ -26,25 +26,25 @@ type relationshipBody struct {
 	Upstream           string           `json:"upstream" doc:"Name of the upstream end, the thing the relationship starts from: the component that manages, or the booking service that schedules"`
 	UpstreamLabel      string           `json:"upstream_label,omitempty" doc:"What an operator reads for the upstream; absent when it has no label, and the name stands in"`
 	UpstreamKind       string           `json:"upstream_kind" enum:"component,system" doc:"What kind of thing the upstream is"`
-	UpstreamID         string           `json:"upstream_id,omitempty" doc:"The upstream's uuid, the address to navigate by. Absent on a connection whose upstream the caller cannot open: it is named, with its port, because it feeds a component the caller can"`
-	UpstreamInstance   string           `json:"upstream_instance" doc:"The row of the upstream the relationship is on: a record, named by its value. Empty for a connection, which says upstream_port"`
+	UpstreamID         string           `json:"upstream_id,omitempty" doc:"The upstream's uuid, the address to navigate by. Absent where the caller cannot open the upstream, which is its name and label alone"`
+	UpstreamInstance   string           `json:"upstream_instance,omitempty" doc:"The row of the upstream the relationship is on: a record, named by its value. Absent for a connection, which says upstream_port, and where the caller cannot open the upstream"`
 	Downstream         string           `json:"downstream" doc:"Name of the downstream end, the thing the relationship points to: the system or component managed, or the system scheduled"`
 	DownstreamLabel    string           `json:"downstream_label,omitempty" doc:"What an operator reads for the downstream; absent when it has no label, and the name stands in"`
 	DownstreamKind     string           `json:"downstream_kind" enum:"component,system" doc:"What kind of thing the downstream is"`
-	DownstreamID       string           `json:"downstream_id" doc:"The downstream's uuid, the address to navigate by"`
+	DownstreamID       string           `json:"downstream_id,omitempty" doc:"The downstream's uuid, the address to navigate by. Absent where the caller cannot open the downstream, which is its name and label alone"`
 	DownstreamInstance *string          `json:"downstream_instance,omitempty" doc:"The row of the downstream the relationship is on, when its type names one"`
 	Key                string           `json:"key,omitempty" doc:"The record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id)"`
 	Value              string           `json:"value,omitempty" doc:"The record's value: the upstream's own id for what it manages or schedules"`
 	Kind               string           `json:"kind,omitempty" enum:"hdmi-cable,network-link,power-cord,rs232-control,speaker-wire" doc:"For a connection, what it is: a power cord, a network link, an HDMI cable, a speaker wire or an RS-232 control cable"`
-	UpstreamPort       string           `json:"upstream_port,omitempty" doc:"For a connection, the upstream's port it comes from: a PDU's outlet (3), a switch's port (ge2). Absent when none is named"`
-	DownstreamPort     string           `json:"downstream_port,omitempty" doc:"For a connection, the downstream's port it goes to. Absent when none is named"`
+	UpstreamPort       string           `json:"upstream_port,omitempty" doc:"For a connection, the upstream's port it comes from: a PDU's outlet (3), a switch's port (ge2). Absent when none is named, or the caller cannot open the upstream"`
+	DownstreamPort     string           `json:"downstream_port,omitempty" doc:"For a connection, the downstream's port it goes to. Absent when none is named, or the caller cannot open the downstream"`
 	Carries            []carriedBody    `json:"carries,omitempty" doc:"For a connection, what it carries. A network link also carries poe while the port it comes from says it is giving power"`
 	PortState          string           `json:"port_state,omitempty" enum:"up,down,unknown" doc:"For a network link with an upstream_port, the port's link as the upstream last reported it: down explains the downstream being out of reach. unknown while the upstream reports none. Absent when the caller cannot open the upstream"`
 	By                 string           `json:"by" enum:"hand,proposal,match,derived,seed" doc:"How the relationship was made: by hand (a person or a token), an approved proposal, a match (an older version made these by itself), derived from another, or the lab seed"`
 	CreatedAt          time.Time        `json:"created_at" doc:"When the relationship starts. That is when it was made, or, for a proposal someone approved, when the match first proposed it"`
 	EndedAt            *time.Time       `json:"ended_at,omitempty" doc:"When the relationship was ended; absent while it is live"`
 	LastReportedAt     *time.Time       `json:"last_reported_at,omitempty" doc:"For a manages relationship, when the managing component last reported the record; absent until it has"`
-	Presence           string           `json:"presence" enum:"live,missing,ended,never_reported,unknown" doc:"What the upstream says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the upstream has reported it, unknown while the upstream is not heard. A schedules relationship keeps no presence: unknown while it is live"`
+	Presence           string           `json:"presence,omitempty" enum:"live,missing,ended,never_reported,unknown" doc:"Absent where the caller cannot open the upstream. What the upstream says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the upstream has reported it, unknown while the upstream is not heard. A schedules relationship keeps no presence: unknown while it is live"`
 	MissingSince       *time.Time       `json:"missing_since,omitempty" doc:"For a manages relationship, since when the record has been missing; absent while it is not"`
 	Match              *recordMatchBody `json:"match,omitempty" doc:"What the managing component's driver matches the record to: on a relationship a match made by itself, as an older version did, the line that made it; on any, what the match finds now when it no longer agrees. Absent when the driver's match says nothing of it. The lists answer it"`
 	ComesThrough       []string         `json:"comes_through" enum:"values,commands" doc:"What comes through the relationship, from its type's behaviors (#3739): values (what the upstream reports lands on the downstream), commands (the downstream's commands go through the upstream). Empty for a type that passes on neither"`
@@ -101,6 +101,7 @@ func toRelationshipBody(r storage.Relationship) relationshipBody {
 	if kind, ok := connection.KindByName(r.Kind); ok {
 		b.UpstreamVerb, b.DownstreamVerb = kind.UpstreamVerb, kind.DownstreamVerb
 	}
+	// UpstreamInstance is the port; storage selects none for a hidden end.
 	b.Kind, b.UpstreamInstance, b.UpstreamPort, b.PortState = r.Kind, "", r.UpstreamInstance, portStateWord(r)
 	if r.DownstreamInstance != nil {
 		b.DownstreamInstance, b.DownstreamPort = nil, *r.DownstreamInstance
@@ -173,7 +174,7 @@ type listRelationshipsInput struct {
 
 type listRelationshipsOutput struct {
 	Body struct {
-		Relationships []relationshipBody `json:"relationships" doc:"The live relationships whose both ends the caller can read, and the connections that feed a downstream it can read; the rest are left out, and not counted"`
+		Relationships []relationshipBody `json:"relationships" doc:"The live relationships with an end the caller can read. The other end, where the caller cannot open it, is its name and label alone"`
 	}
 }
 
@@ -184,7 +185,7 @@ type systemRelationshipsInput struct {
 type listSystemRelationshipsOutput struct {
 	Body struct {
 		System        string             `json:"system" doc:"The system, as addressed"`
-		Relationships []relationshipBody `json:"relationships" doc:"The system's live relationships whose other end the caller can read; the rest are left out, and not counted"`
+		Relationships []relationshipBody `json:"relationships" doc:"The system's live relationships. An end the caller cannot open is its name and label alone"`
 	}
 }
 
@@ -196,7 +197,7 @@ type componentRelationshipsInput struct {
 type listComponentRelationshipsOutput struct {
 	Body struct {
 		Component     string             `json:"component" doc:"The component, as addressed"`
-		Relationships []relationshipBody `json:"relationships" doc:"The component's live relationships, at either end, whose other end the caller can read, and the connections that feed it; the rest are left out, and not counted"`
+		Relationships []relationshipBody `json:"relationships" doc:"The component's live relationships, at either end. An end the caller cannot open is its name and label alone"`
 	}
 }
 
@@ -266,7 +267,7 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Method:      http.MethodGet,
 		Path:        "/relationships",
 		Summary:     "List relationships",
-		Description: "The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). Memberships are listed only when an end is named, since every component is a member of some system: type=membership with no end is refused (422), so name a system or a component. Connections are the same: most components have several. A row is listed only when the caller can read both its ends, but for a connection that feeds a component it can read: that names the upstream and its port, with no upstream_id. The rest are left out, and not counted. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.",
+		Description: "The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). Memberships are listed only when an end is named, since every component is a member of some system: type=membership with no end is refused (422), so name a system or a component. Connections are the same: most components have several. A row is listed when the caller can read at least one of its ends. The other, where they cannot open it, is its name and label alone: no id, port, record or presence (ADR-4472). A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.",
 	}, []string{"component", "read"}, []string{"system", "read"}), func(ctx context.Context, in *listRelationshipsInput) (*listRelationshipsOutput, error) {
 		if (in.Upstream != "") != (in.UpstreamKind != "") || (in.Downstream != "") != (in.DownstreamKind != "") {
 			return nil, huma.Error422UnprocessableEntity("name an end with its kind: upstream with upstream_kind, downstream with downstream_kind")
@@ -287,7 +288,7 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Method:      http.MethodGet,
 		Path:        "/systems/{name}/relationships",
 		Summary:     "List a system's relationships",
-		Description: "This system's live relationships at either end, such as the components that manage it, the booking service that schedules it, the system it is a member of and its own members, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by system:read; a system outside it is a non-disclosing 404.",
+		Description: "This system's live relationships at either end, such as the components that manage it, the booking service that schedules it, the system it is a member of and its own members, each read as its type's verb, its other end and the row it is on. Every one is listed: an end the caller cannot open is its name and label alone, with no id, port, record or presence. Gated by system:read; a system outside it is a non-disclosing 404.",
 	}, "system", "read"), func(ctx context.Context, in *systemRelationshipsInput) (*listSystemRelationshipsOutput, error) {
 		l, err := gw.ListSystemRelationships(ctx, in.Name, relationshipScopes(ctx, a))
 		if err != nil {
@@ -305,7 +306,7 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/relationships",
 		Summary:     "List a component's relationships",
-		Description: "This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, the components that manage it, the systems it is a member of, and its connections: what powers it, the network switch it is on, what feeds it a picture or sound, and what it feeds. Each reads as its type's verb, its other end and the row it is on. A connection also says its kind, its ports and what it carries. A relationship whose other end the caller cannot read is left out, and not counted, but for a connection that feeds this component: that names the upstream and its port, with no upstream_id. Gated by component:read; a component outside it is a non-disclosing 404.",
+		Description: "This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, the components that manage it, the systems it is a member of, and its connections: what powers it, the network switch it is on, what feeds it a picture or sound, and what it feeds. Each reads as its type's verb, its other end and the row it is on. A connection also says its kind, its ports and what it carries. Every one is listed: an end the caller cannot open is its name and label alone, with no id, port, record or presence. Gated by component:read; a component outside it is a non-disclosing 404.",
 	}, "component", "read"), func(ctx context.Context, in *componentRelationshipsInput) (*listComponentRelationshipsOutput, error) {
 		l, err := gw.ListComponentRelationships(ctx, in.Name, in.Type, relationshipScopes(ctx, a))
 		if err != nil {

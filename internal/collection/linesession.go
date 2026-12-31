@@ -182,9 +182,32 @@ type lineAsk struct {
 	// gone is closed when the exchange gave up without recycling the
 	// connection (a shaped timeout or abandonment): the reader drops it.
 	gone chan struct{}
+	// claim is who took the request first, the write or a cancel, so a
+	// command is never both written and reported as not sent (#4494).
+	claim *atomic.Int32
 	// wrote is set once the request is on the wire (AnswerLost).
 	wrote *atomic.Bool
 }
+
+// The claims on an ask. It starts unclaimed.
+const (
+	askUnclaimed int32 = iota
+	askWriting
+	askCancelled
+)
+
+// newLineAsk is an unclaimed ask.
+func newLineAsk(line string, reply *driver.Reply, timeout time.Duration) lineAsk {
+	return lineAsk{line: line, reply: reply, timeout: timeout, answer: make(chan lineAnswer, 1), gone: make(chan struct{}),
+		claim: &atomic.Int32{}, wrote: &atomic.Bool{}}
+}
+
+// write claims the ask for the writer; false when a cancel got there first.
+func (a *lineAsk) write() bool { return a.claim.CompareAndSwap(askUnclaimed, askWriting) }
+
+// cancel claims the ask so it is never written; false when the writer has it,
+// so it may have gone out.
+func (a *lineAsk) cancel() bool { return a.claim.CompareAndSwap(askUnclaimed, askCancelled) }
 
 func (a *lineAsk) abandoned() bool {
 	select {
@@ -344,7 +367,6 @@ func (r *reader) arm(ask lineAsk) bool {
 	end := now.Add(drainWindow)
 	if !r.served {
 		end = connectQuietEnd(c.opened, c.connectQuiet, ask.timeout, now)
-		r.served = true
 	}
 	_ = c.c.SetReadDeadline(end)
 	for {
@@ -370,6 +392,17 @@ func (r *reader) arm(ask lineAsk) bool {
 		r.complete() // armed is nil: routed to a listener or unclaimed
 	}
 	_ = c.c.SetReadDeadline(time.Time{})
+	if !ask.write() {
+		// Cancelled first. A later ask may have interrupted the drain
+		// above, so it is taken now rather than left waiting.
+		select {
+		case next := <-c.asks:
+			return r.arm(next)
+		default:
+			return true
+		}
+	}
+	r.served = true
 	_ = c.c.SetWriteDeadline(time.Now().Add(ask.timeout))
 	if _, err := fmt.Fprintf(c.c, "%s\r\n", ask.line); err != nil {
 		ask.answer <- lineAnswer{err: fmt.Errorf("collection: line session send %s: %w", c.target, err)}
@@ -440,8 +473,15 @@ func (c *lineConn) Exchange(ctx context.Context, line string, reply *driver.Repl
 		return "", fmt.Errorf("collection: line session %s: %w", c.target, c.Err())
 	default:
 	}
-	ask := lineAsk{line: line, reply: reply, timeout: timeout, answer: make(chan lineAnswer, 1), gone: make(chan struct{}), wrote: &atomic.Bool{}}
-	c.asks <- ask // capacity 1, and xmu admits one ask at a time
+	if err := ctx.Err(); err != nil {
+		return "", fmt.Errorf("collection: line session %s: not sent: %w", c.target, err)
+	}
+	ask := newLineAsk(line, reply, timeout)
+	select {
+	case c.asks <- ask: // capacity 1, and xmu admits one ask at a time
+	case <-c.done:
+		return "", fmt.Errorf("collection: line session %s: %w", c.target, c.Err())
+	}
 	// Interrupt the reader's blocked read so it takes the ask now.
 	_ = c.c.SetReadDeadline(time.Now())
 	t := time.NewTimer(timeout)
@@ -465,8 +505,12 @@ func (c *lineConn) Exchange(ctx context.Context, line string, reply *driver.Repl
 			return settle(a)
 		default:
 		}
-		return "", lostIf(ask.wrote.Load(), fmt.Errorf("collection: line session %s: %w", c.target, c.Err()))
+		return "", lostIf(!ask.cancel(), fmt.Errorf("collection: line session %s: %w", c.target, c.Err()))
 	case <-ctx.Done():
+		if ask.cancel() {
+			// Never written: nothing is owed, and the connection is kept.
+			return "", fmt.Errorf("collection: line session %s: not sent: %w", c.target, ctx.Err())
+		}
 		if reply != nil {
 			close(ask.gone) // shaped: the connection is kept, its answer owed
 			c.owed.owe(timeout)
@@ -478,6 +522,11 @@ func (c *lineConn) Exchange(ctx context.Context, line string, reply *driver.Repl
 		c.fail(fmt.Errorf("exchange abandoned (%v); connection recycled", ctx.Err()))
 		return "", lostAnswer{fmt.Errorf("collection: line session %s: %w", c.target, ctx.Err())}
 	case <-t.C:
+		if ask.cancel() {
+			err := fmt.Errorf("collection: line session %s: %q was not sent within %s: %w", c.target, line, timeout, ErrExchangeTimeout)
+			c.fail(ErrExchangeTimeout)
+			return "", err
+		}
 		if reply != nil {
 			close(ask.gone)
 			c.owed.owe(timeout)

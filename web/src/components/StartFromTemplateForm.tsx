@@ -2,6 +2,7 @@ import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
 import FieldRow from "./FieldRow";
+import type { Listed } from "./ListProblems";
 import { Plus } from "./icons";
 import { useFormActions } from "../lib/formactions";
 import { useMe, can, canFleet } from "../lib/auth";
@@ -98,7 +99,7 @@ export function useHeldSlots(byName: (name: string) => { namespace: string; id: 
     const h = held();
     return !!h && ([h.id, h.namespace] as const);
   });
-  return () => (held() ? slots.data : undefined);
+  return { rows: () => (held() ? slots.data : undefined), read: ["slots", slots] as Listed };
 }
 
 // What the form still lacks to start, given its own choices; an alert names
@@ -128,6 +129,7 @@ export function OutpostSelect(props: { value: string; onChange: (v: string) => v
   return (
     <FieldRow
       label="Outpost"
+      read={[["outposts", outposts, canFleet(me.data, "outpost", "read")]]}
       info="The outpost an attached endpoint is placed on, so its collection reaches the component. Needed only when you give an address."
       hint={props.needed ? "An address needs an outpost to place its endpoint on." : undefined}
     >
@@ -185,7 +187,7 @@ function StandardForm(props: StartFormProps): JSX.Element {
       <NameField value={d().name} onInput={(v) => set("name", v)} placeholder={props.template.name} info="The standard's name. Empty takes the template's; a second standard from the same template needs a name of its own." />
       <LabelField value={d().label} onInput={(v) => set("label", v)} placeholder={props.template.label} />
       <Show when={parentOf()}>
-        <FieldRow label="Variant of" info="This template is a variant: it hangs off a standard you hold. The default is yours named for the template's parent.">
+        <FieldRow label="Variant of" read={[["standards", standards]]} info="This template is a variant: it hangs off a standard you hold. The default is yours named for the template's parent.">
           <select class="select select-bordered w-full" aria-label="Variant of" value={d().parent} onChange={(e) => set("parent", e.currentTarget.value)}>
             <option value="">Yours named {parentOf()}</option>
             <For each={options()} keyed={(s) => s.name}>{(s) => <option value={s().name}>{entityLabel(s())}</option>}</For>

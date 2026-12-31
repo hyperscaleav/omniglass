@@ -1,6 +1,6 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { type Read, revalidated, useRead } from "../lib/read";
+import { revalidated, useRead } from "../lib/read";
 import FieldRow from "./FieldRow";
 import Eyebrow from "./Eyebrow";
 import Button from "./Button";
@@ -10,7 +10,6 @@ import { can, useMe } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { entityLabel } from "../lib/entities";
 import { componentsQuery } from "../lib/components";
-import { locationsQuery } from "../lib/locations";
 import LocationSelect from "./LocationSelect";
 import { standardsQuery } from "../lib/standards";
 import { systemTypesQuery } from "../lib/system_types";
@@ -41,7 +40,6 @@ export default function AddSimSystemForm(props: { outposts: string[]; close: () 
   const canReadLocations = () => can(me.data, "location", "read");
   const standards = useRead(standardsQuery);
   const types = useRead(systemTypesQuery);
-  const locations = useRead(locationsQuery, () => canReadLocations() && ([] as const));
   const [draft, setDraft] = createSignal<AddSystemDraft>({
     outpost: props.outposts.length === 1 ? props.outposts[0] : "",
     standard: "",
@@ -111,9 +109,9 @@ export default function AddSimSystemForm(props: { outposts: string[]; close: () 
           <For each={props.outposts}>{(n) => <option value={n}>{n}</option>}</For>
         </select>
       </FieldRow>
-      <LoadError what="the standards" query={standards} testid="standards-error" />
       <FieldRow
         label="Standard"
+        read={[["standards", standards]]}
         info="The contract the system is built to. Its slots say which components a system of this standard holds and how many; each slot is staffed with the first simulated product that fits it, and where the standard offers a choice, one alternate is taken."
         hint={shown("standard") ?? (standards.data?.length === 0 ? "No standards yet: define one under Catalog, Standards." : undefined)}
       >
@@ -131,9 +129,9 @@ export default function AddSimSystemForm(props: { outposts: string[]; close: () 
           onRetry={() => void plan.refetch()}
         />
       </Show>
-      <LoadError what="the system types" query={types} testid="system-types-error" />
       <FieldRow
         label="System type"
+        read={[["system types", types]]}
         info="What kind of system this is. The type also mints the system's name when none is given."
         hint={shown("system_type") ?? (types.data?.length === 0 ? "No system types yet: define one under Catalog, System types." : undefined)}
       >
@@ -143,8 +141,7 @@ export default function AddSimSystemForm(props: { outposts: string[]; close: () 
         </select>
       </FieldRow>
       <Show when={canReadLocations()}>
-        <LoadError what="the locations" query={locations} testid="locations-error" />
-        <FieldRow label="Location" info="Where the system and its components sit. Optional: an unplaced system is still served and collected.">
+          <FieldRow label="Location" info="Where the system and its components sit. Optional: an unplaced system is still served and collected.">
           <LocationSelect value={draft().location} onChange={(v) => set("location", v)} addressOf={(l) => l.path || l.name} rootLabel="(unplaced)" disabled={busy()} />
         </FieldRow>
       </Show>
@@ -170,19 +167,6 @@ export default function AddSimSystemForm(props: { outposts: string[]; close: () 
 }
 
 const PILL_WARN = "badge badge-sm badge-soft badge-warning";
-
-// LoadError: a list a select depends on could not be read; says so, with a
-// retry, instead of leaving the select silently empty.
-function LoadError(props: { what: string; query: Read<unknown>; testid: string }): JSX.Element {
-  return (
-    <Show when={props.query.error && !props.query.data}>
-      <div role="alert" class="alert alert-error alert-soft text-sm" data-testid={props.testid}>
-        <span class="flex-1">Could not read {props.what}: {describeError(props.query.error)}</span>
-        <Button reads size="xs" icon={RotateCcw} loading={props.query.isFetching} onClick={() => void props.query.refetch()}>Retry</Button>
-      </div>
-    </Show>
-  );
-}
 
 // PlanPreview: what the chosen standard's system will hold, slot by slot, read
 // from the plan before anything is created.

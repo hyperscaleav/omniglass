@@ -123,9 +123,9 @@ func TestAManagesRelationshipToAComponentIsOnARecord(t *testing.T) {
 	}
 }
 
-// A managing component's list shows only what its reader can see, and says
-// nothing of the rest: no row, and no count (ADR-3624 decision 9).
-func TestAManagingComponentsListLeavesOutWhatItsReaderCannotSee(t *testing.T) {
+// A managing component's list shows every link of it, and an end its reader
+// cannot open has no id (ADR-4472).
+func TestAManagingComponentsListNamesWhatItsReaderCannotOpen(t *testing.T) {
 	t.Parallel()
 	f := managedFixture(t, "codec-a", "codec-b")
 	for _, spec := range []storage.RelationshipSpec{manage("ucc-cloud", "D-1", "codec-a"), manage("ucc-cloud", "D-2", "codec-b"), manageRoom("R-1", "room-a")} {
@@ -138,16 +138,20 @@ func TestAManagingComponentsListLeavesOutWhatItsReaderCannotSee(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got []string
+	var got, open []string
 	for _, r := range l.Relationships {
 		got = append(got, r.DownstreamName)
+		if r.DownstreamID != "" {
+			open = append(open, r.DownstreamName)
+		}
 	}
-	if !slices.Equal(got, []string{"codec-a"}) {
-		t.Errorf("the platform's list to a reader of codec-a = %v, want codec-a alone", got)
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"codec-a", "codec-b", "room-a"}) || !slices.Equal(open, []string{"codec-a"}) {
+		t.Errorf("the platform's list to a reader of codec-a names %v and opens %v", got, open)
 	}
 	l, err = f.gw.ListRelationships(f.ctx, storage.RelationshipFilter{Type: "manages"}, storage.RelationshipScopes{ComponentRead: scope.Set{IDs: []string{f.rooms["codec-a"]}}})
-	if err != nil || len(l.Relationships) != 0 {
-		t.Errorf("the list to a reader of codec-a alone = %+v, %v; want its managing component left out", l, err)
+	if err != nil || len(l.Relationships) != 1 || l.Relationships[0].UpstreamID != "" || l.Relationships[0].UpstreamName != "ucc-cloud" {
+		t.Errorf("the list to a reader of codec-a alone = %+v, %v; want its managing component by name", l, err)
 	}
 }
 

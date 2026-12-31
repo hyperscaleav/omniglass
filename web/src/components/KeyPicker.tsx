@@ -1,5 +1,6 @@
 import { createMemo } from "solid-js";
 import Picker, { PICKER_CLASS } from "./ui/Picker";
+import type { Listed } from "./ListProblems";
 import { readsOptions, readsValue, type ReadsSources } from "../lib/rule_form";
 
 export type KeyLane = "metric" | "property";
@@ -15,6 +16,7 @@ export default function KeyPicker(props: ReadsSources & {
   onChange: (key: string, lane: KeyLane) => void;
   invalid?: boolean;
   "aria-label"?: string;
+  read?: readonly Listed[];
 }) {
   const lane = (): KeyLane => props.lane ?? (props.metrics.some((m) => m.name === props.sampleKey) ? "metric" : "property");
   // Memoized: the picker reads its options many times, and they are a sort of
@@ -23,6 +25,7 @@ export default function KeyPicker(props: ReadsSources & {
   return (
     <Picker
       options={options()}
+      read={props.read}
       value={props.sampleKey ? readsValue(lane(), props.sampleKey) : null}
       onChange={(v) => {
         if (!v) return;

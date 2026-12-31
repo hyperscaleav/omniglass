@@ -145,7 +145,7 @@ describe("ServiceHoursLine", () => {
     const server = serve({ "/locations/{name}/effective-service-hours": () => reply({ status: 500, title: "Internal Server Error" }, 500) });
     render(() => <ServiceHoursLine kind="location" id={ROOM} />);
     await server.settle();
-    await waitFor(() => expect(screen.getByTestId("service-hours-unread").textContent).toBe("Could not be read"));
+    await waitFor(() => expect(screen.getByTestId("service-hours-unread").textContent).toContain("Could not load service hours"));
     expect(screen.queryByText("Reading…")).toBeNull();
   });
 });

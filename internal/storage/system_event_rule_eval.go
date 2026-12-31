@@ -1673,7 +1673,7 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 				map[string]any{"system": c.system, "Message": CausedPromoted}); err != nil {
 				return err
 			}
-			if err := p.queueSystemNotificationsTx(ctx, tx, c.system, c.id, TransitionRaised); err != nil {
+			if err := p.queuePromotedTx(ctx, tx, alarmOwner{kind: "system", id: c.system}, c.id); err != nil {
 				return err
 			}
 			moved[c.system] = true

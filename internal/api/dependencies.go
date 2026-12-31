@@ -17,17 +17,20 @@ import (
 // different fact and never appears here. These routes go when a host link is a
 // relationship too (#3635).
 type componentDependencyBody struct {
-	Component   string    `json:"component" doc:"Name of the component that runs on the other, and goes down with it"`
-	ComponentID string    `json:"component_id" doc:"Its uuid"`
-	Upstream    string    `json:"upstream" doc:"Name of the component it runs on"`
-	UpstreamID  string    `json:"upstream_id" doc:"The upstream component's uuid"`
-	Kind        string    `json:"kind" enum:"host" doc:"Always host: the component runs on the upstream (a line card in its chassis, a virtual codec on its server)"`
-	CreatedAt   time.Time `json:"created_at" doc:"When the link was recorded"`
+	Component      string    `json:"component" doc:"Name of the component that runs on the other, and goes down with it"`
+	ComponentLabel string    `json:"component_label,omitempty" doc:"Its label; absent when it has none"`
+	ComponentID    string    `json:"component_id,omitempty" doc:"Its uuid. Absent where the caller cannot open it, which is its name and label alone"`
+	Upstream       string    `json:"upstream" doc:"Name of the component it runs on"`
+	UpstreamLabel  string    `json:"upstream_label,omitempty" doc:"Its label; absent when it has none"`
+	UpstreamID     string    `json:"upstream_id,omitempty" doc:"The upstream component's uuid. Absent where the caller cannot open it, which is its name and label alone"`
+	Kind           string    `json:"kind" enum:"host" doc:"Always host: the component runs on the upstream (a line card in its chassis, a virtual codec on its server)"`
+	CreatedAt      time.Time `json:"created_at" doc:"When the link was recorded"`
 }
 
 func toComponentDependencyBody(d storage.ComponentDependency) componentDependencyBody {
 	return componentDependencyBody{
-		Component: d.ComponentName, ComponentID: d.ComponentID, Upstream: d.UpstreamName, UpstreamID: d.UpstreamID,
+		Component: d.ComponentName, ComponentLabel: d.ComponentLabel, ComponentID: d.ComponentID,
+		Upstream: d.UpstreamName, UpstreamLabel: d.UpstreamLabel, UpstreamID: d.UpstreamID,
 		Kind: d.Kind, CreatedAt: d.CreatedAt,
 	}
 }
@@ -73,7 +76,7 @@ func registerComponentDependencyRoutes(api huma.API, a *authenticator, gw storag
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/dependencies",
 		Summary:     "List what a component runs on and what runs on it",
-		Description: "This component's host links both ways: its upstreams (what it runs on) and its dependents (what runs on it). A command that restarts a component also holds the endpoints of everything that runs on it. How a component is powered, cabled and connected is in GET /components/{name}/relationships. Containment (a component's parent) is a different fact and never appears here. A link whose other end is outside the caller's component:read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.",
+		Description: "This component's host links both ways: its upstreams (what it runs on) and its dependents (what runs on it). A command that restarts a component also holds the endpoints of everything that runs on it. How a component is powered, cabled and connected is in GET /components/{name}/relationships. Containment (a component's parent) is a different fact and never appears here. Every link is listed: an end outside the caller's component:read is its name and label alone, with no id. Gated by component:read; a component outside it is a non-disclosing 404.",
 	}, "component", "read"), func(ctx context.Context, in *componentDependenciesInput) (*listComponentDependenciesOutput, error) {
 		l, err := gw.ListComponentDependencies(ctx, in.Name, a.scopeFor(ctx, "component", "read"))
 		if err != nil {
@@ -117,7 +120,7 @@ func registerComponentDependencyRoutes(api huma.API, a *authenticator, gw storag
 		Path:          "/components/{name}/dependencies/{kind}/{upstream}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Remove the record that a component runs on another",
-		Description:   "Removes this component's host link to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as a link that does not exist is: the list does not name it either.",
+		Description:   "Removes this component's host link to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as a link that does not exist is: the list names it, and nothing opens it.",
 	}), "component", "update"), func(ctx context.Context, in *deleteComponentDependencyInput) (*struct{}, error) {
 		if err := gw.DeleteComponentDependency(ctx, actorID(ctx), in.Name, in.Kind, in.Upstream,
 			a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "update")); err != nil {

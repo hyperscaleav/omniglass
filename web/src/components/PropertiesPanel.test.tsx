@@ -686,3 +686,149 @@ describe("Override back on over a value someone cleared (#4404)", () => {
       expect(writes(server, "PUT").map((c) => c.body)).toEqual([{ value: "old" }]);
   });
 });
+
+// One failed check is that row's failure, not the whole save's (#4518).
+describe("a property check that cannot be read (#4518)", () => {
+  it("still saves the other rows, and says why on the row", async () => {
+    let down = false;
+    const edit = createEditSlot();
+    const server = serve({
+      "/auth/me": owner,
+      "/components/{name}/properties": () => {
+        if (down) throw new TypeError("Failed to fetch");
+        return { component: "disp-1", properties: seed };
+      },
+      "PUT /components/{name}/properties/{property}": {},
+    });
+    const r = render(() => <PropertiesPanel component="disp-1" edit={edit} />);
+    await server.settle();
+    edit.begin();
+    flush();
+    const res = r.getByDisplayValue("3840x2160");
+    fireEvent.input(r.getByDisplayValue("210"), { target: { value: "250" } });
+    fireEvent.input(res, { target: { value: "1280x720" } });
+    down = true;
+    fireEvent.input(res, { target: { value: "3840x2160" } });
+    await server.settle();
+    await expect(edit.save()).rejects.toBeTruthy();
+    flush();
+    expect(writes(server, "PUT").map((c) => c.body)).toEqual([{ value: 250 }]);
+    const row = r.container.querySelector('[data-property="display.resolution"]') as HTMLElement;
+    expect(row.textContent).toContain("The server could not be reached.");
+    expect(edit.editing()).toBe(true);
+  });
+});
+
+// A save with no answer may have stored the value, so the next Save reads what
+// is stored before it compares anything with it (#4419).
+describe("putting a property back after a save with no answer (#4419)", () => {
+  async function lostAnswer(rows: EffectiveProperty[] = seed) {
+    let stored = rows;
+    let down = false;
+    let lose = true;
+    const put = (name: string, p: Partial<EffectiveProperty>) =>
+      (stored = stored.map((x) => (x.property_type_name === name ? { ...x, ...p } : x)));
+    const lost = () => {
+      if (!lose) return;
+      down = true;
+      throw new TypeError("Failed to fetch");
+    };
+    const edit = createEditSlot();
+    const server = serve({
+      "/auth/me": owner,
+      "/components/{name}/properties": () => {
+        if (down) throw new TypeError("Failed to fetch");
+        return { component: "disp-1", properties: stored };
+      },
+      "PUT /components/{name}/properties/{property}": (req: { params: Record<string, string>; body: unknown }) => {
+        const { value } = req.body as { value: unknown };
+        put(req.params.property, { is_set: true, set_value: value, value });
+        lost();
+        return {};
+      },
+      "DELETE /components/{name}/properties/{property}": (req: { params: Record<string, string> }) => {
+        const was = stored.find((x) => x.property_type_name === req.params.property)!;
+        put(req.params.property, { is_set: false, set_value: undefined, value: was.default_value });
+        lost();
+        return new Response(null, { status: 204 });
+      },
+    });
+    const r = render(() => <PropertiesPanel component="disp-1" edit={edit} />);
+    await server.settle();
+    edit.begin();
+    flush();
+    const back = async () => {
+      await server.settle();
+      down = false;
+      lose = false;
+    };
+    const sent = () => server.calls.filter((c) => c.method === "PUT" || c.method === "DELETE").map((c) => [c.method, c.body]);
+    const read = async () => {
+      await revalidated(ownerPropertiesKeys("component", "disp-1"));
+      await server.settle();
+    };
+    return { ...r, server, edit, back, sent, read, set: put, offline: () => (down = true), now: (name: string) => stored.find((x) => x.property_type_name === name)! };
+  }
+  const resolution = "display.resolution";
+
+  it("stores the old value", async () => {
+    const t = await lostAnswer();
+    const input = t.getByDisplayValue("3840x2160");
+    fireEvent.input(input, { target: { value: "1280x720" } });
+    await expect(t.edit.save()).rejects.toBeTruthy();
+    await t.back();
+    fireEvent.input(input, { target: { value: "3840x2160" } });
+    await t.edit.save();
+    expect(t.now(resolution).value).toBe("3840x2160");
+    expect(t.edit.editing()).toBe(false);
+  });
+
+  it("stores the old value after the page has read the new one", async () => {
+    const t = await lostAnswer();
+    const input = t.getByDisplayValue("3840x2160") as HTMLInputElement;
+    fireEvent.input(input, { target: { value: "1280x720" } });
+    await expect(t.edit.save()).rejects.toBeTruthy();
+    await t.back();
+    fireEvent.input(input, { target: { value: "3840x2160" } });
+    await t.read();
+    expect(input.value).toBe("3840x2160");
+    await t.edit.save();
+    expect(t.now(resolution).value).toBe("3840x2160");
+  });
+
+  it("clears an override that was stored when the switch goes back off", async () => {
+    const t = await lostAnswer();
+    const cell = () => within(t.getByText("Diagonal inches").closest("[data-property]") as HTMLElement);
+    fireEvent.click(cell().getByRole("checkbox"));
+    fireEvent.input(cell().getByRole("spinbutton"), { target: { value: "65" } });
+    await expect(t.edit.save()).rejects.toBeTruthy();
+    await t.back();
+    fireEvent.click(cell().getByRole("checkbox"));
+    await t.edit.save();
+    expect(t.now("display.diagonal_in").is_set).toBe(false);
+  });
+
+  it("stays open and says so when it cannot read what is stored", async () => {
+    const t = await lostAnswer();
+    const input = t.getByDisplayValue("3840x2160");
+    fireEvent.input(input, { target: { value: "1280x720" } });
+    await expect(t.edit.save()).rejects.toBeTruthy();
+    fireEvent.input(input, { target: { value: "3840x2160" } });
+    await expect(t.edit.save()).rejects.toThrow(/could not be reached/);
+    expect(t.edit.editing()).toBe(true);
+    expect(t.sent()).toHaveLength(1);
+    await t.back();
+    await t.edit.save();
+    expect(t.now(resolution).value).toBe("3840x2160");
+  });
+
+  it("leaves someone else's value when nothing new is asked for", async () => {
+    const t = await lostAnswer();
+    fireEvent.input(t.getByDisplayValue("3840x2160"), { target: { value: "1280x720" } });
+    await expect(t.edit.save()).rejects.toBeTruthy();
+    await t.back();
+    t.set(resolution, { set_value: "800x600", value: "800x600" });
+    await t.edit.save();
+    expect(t.sent()).toHaveLength(1);
+  });
+});

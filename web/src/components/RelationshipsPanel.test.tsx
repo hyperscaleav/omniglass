@@ -625,6 +625,13 @@ describe("RelationshipsPanel", () => {
       expect(flat(row(n, never))).toContain("not reported yet");
     });
 
+    it("says nothing about time for a manager the reader cannot open (ADR-4472)", async () => {
+      const closed = rel("dev-42", { upstream_id: undefined, presence: undefined, last_reported_at: undefined });
+      const q = await mount({ id: CODEC, rels: { relationships: [closed] } });
+      expect(within(row(q, closed)).queryByTestId("freshness")).toBeNull();
+      expect(flat(row(q, closed))).not.toContain("not reported yet");
+    });
+
     it("marks a row late when its managing component has gone quiet, and says so", async () => {
       const unknown = rel("dev-42", { last_reported_at: ago(120), presence: "unknown" });
       const q = await mount({ id: CODEC, rels: { relationships: [unknown] } });
@@ -1160,7 +1167,7 @@ describe("RelationshipsPanel", () => {
     describe("with many records", () => {
       const many = Array.from({ length: 60 }, (_, i) => onSystem(`zr-room-${String(i + 1).padStart(3, "0")}`, `room-${i + 1}`, `Room ${i + 1}`));
       const lost = Array.from({ length: 40 }, (_, i) => ({ ...annex, value: `zr-lost-${String(i + 1).padStart(3, "0")}` }));
-      const manySystems: System[] = many.map((r) => ({ id: r.downstream_id, name: r.downstream, label: r.downstream_label, member_count: 1, actions: ["update"] }));
+      const manySystems: System[] = many.map((r) => ({ id: r.downstream_id!, name: r.downstream, label: r.downstream_label, member_count: 1, actions: ["update"] }));
 
       it("shows the first 50, then more on request, what needs a person first, and keeps its place through a refresh", async () => {
         const q = await mount({ rels: { relationships: many }, unmatched: inbox(...lost), systems: manySystems });

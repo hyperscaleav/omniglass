@@ -3,6 +3,7 @@ import type { JSX } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
+import ListProblems from "./ListProblems";
 import ServiceHoursLine, { useEffectiveServiceHours } from "./ServiceHoursLine";
 import { entityLabel } from "../lib/entities";
 import { effectiveServiceHoursQuery, removeServiceHours, schedulesQuery, setServiceHours, assignedToLabel, type OwnerKind } from "../lib/schedule";
@@ -67,6 +68,7 @@ export default function ServiceHoursPanel(props: { kind: OwnerKind; id: string; 
             <Button intent="quiet" size="sm" disabled={busy()} onClick={() => void run(() => removeServiceHours(props.kind, props.id))}>Remove</Button>
           </Show>
         </div>
+        <ListProblems reads={[["schedules", schedules]]} />
       </Show>
       <Show when={(effective()?.candidates ?? []).length > 1}>
         <ul data-testid="service-hours-candidates" class="flex flex-col gap-0.5 text-sm text-base-content/70">

@@ -229,8 +229,11 @@ type EffectiveSlot struct {
 	RouteInstances []string
 	// AssignedTo is the components filling this slot in this system that the
 	// caller may read (its component:read set), by name (#3032). An occupant
-	// outside that set is counted in AssignedCount and never named.
+	// outside that set is counted in AssignedCount and named in Unopened.
 	AssignedTo []string
+	// Unopened is the occupants the caller cannot open, by name and label
+	// alone (ADR-4472), in position order; a service is in Services instead.
+	Unopened []NameOnly
 	// Positions is AssignedTo's own 1-based position, index for index: a
 	// slot's occupants persist gaps (an unassign never compacts, #626), so
 	// AssignedTo[i]'s real position is Positions[i], never i+1. A caller that
@@ -644,6 +647,12 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRe
 		       (select count(*) from `+fillRows+` ra
 		         where ra.slot_id = slots.id and ra.system_id = sys.id and ra.presence <> '`+presenceNeverReported+`') as assigned_count,
 		       slots.holds, `+slotStandardsSQL("slots.id")+`,
+		       -- the occupants the reader cannot open, by name and label
+		       -- (ADR-4472); a service is named among the services
+		       coalesce((select jsonb_agg(jsonb_build_object('Name', coalesce(ac.name, cs.name), 'Label', coalesce(ac.label, cs.label, '')) order by ra.position)
+		                   from `+fillRows+` ra left join component ac on ac.id = ra.component_id
+		                   left join system cs on cs.id = ra.child_system_id
+		                  where ra.slot_id = slots.id and ra.system_id = sys.id and not ra.is_service and not `+shown+`), '[]') as unopened,
 		       coalesce((select jsonb_agg(jsonb_build_object('ID', case when `+comp.Pred("ra.component_id")+` then ac.id::text else '' end, 'Name', ac.name, 'Label', coalesce(ac.label, ''), 'Presence', case when `+comp.Pred("ra.component_id")+` then `+slotServicePresenceSQL+` else '' end) order by ra.position)
 		                   from `+fillRows+` ra join component ac on ac.id = ra.component_id
 		                  where ra.slot_id = slots.id and ra.system_id = sys.id and ra.is_service
@@ -663,7 +672,7 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRe
 			&e.Alternate, &e.FromStandard, &e.CreatedAt, &e.UpdatedAt,
 			&e.ExpectedInput, &e.ExpectedInputDefault, &e.ExpectedInputOverridden,
 			&e.QuorumDefault, &e.QuorumOverridden, &e.RouteInstances,
-			&e.AcceptedTypes, &e.PinnedProducts, &e.AcceptedTypeIDs, &e.PinnedProductIDs, &e.AcceptedStandardIDs, &e.AssignedTo, &e.Positions, &e.AssignedCount, &e.Holds, &e.AcceptedStandards, &e.Services); err != nil {
+			&e.AcceptedTypes, &e.PinnedProducts, &e.AcceptedTypeIDs, &e.PinnedProductIDs, &e.AcceptedStandardIDs, &e.AssignedTo, &e.Positions, &e.AssignedCount, &e.Holds, &e.AcceptedStandards, &e.Unopened, &e.Services); err != nil {
 			return nil, fmt.Errorf("storage: scan effective slot: %w", err)
 		}
 		out = append(out, e)

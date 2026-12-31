@@ -13,20 +13,25 @@ import (
 // membership that answers a question asked without a system in hand; it is a
 // default for context-free callers, not a resolution rule.
 type systemMemberBody struct {
-	System      string `json:"system" doc:"Name of the system, or a dotted address (e.g. boi.17c.$sys.av)"`
-	SystemLabel string `json:"system_label,omitempty" doc:"The system's label; absent when it has none"`
-	SystemID    string `json:"system_id,omitempty" doc:"The system's uuid, the address to navigate by: a bare name is unique only within its placement, so a shared component's memberships can name two systems that share a name. Absent where the caller may not read the system (system:read), who sees its name and label alone"`
-	Component   string `json:"component" doc:"Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)"`
-	ComponentID string `json:"component_id" doc:"The component's uuid"`
-	Primary     bool   `json:"primary" doc:"Whether this membership is the component's default when no system is given"`
-	SystemCount int    `json:"system_count" doc:"How many systems this component belongs to in total, including any the caller may not read; more than one means it is shared"`
+	System         string `json:"system" doc:"Name of the system, or a dotted address (e.g. boi.17c.$sys.av)"`
+	SystemLabel    string `json:"system_label,omitempty" doc:"The system's label; absent when it has none"`
+	SystemID       string `json:"system_id,omitempty" doc:"The system's uuid, the address to navigate by: a bare name is unique only within its placement, so a shared component's memberships can name two systems that share a name. Absent where the caller may not read the system (system:read), who sees its name and label alone"`
+	Component      string `json:"component" doc:"Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)"`
+	ComponentLabel string `json:"component_label,omitempty" doc:"The component's label; absent when it has none"`
+	ComponentID    string `json:"component_id,omitempty" doc:"The component's uuid. Absent where the caller cannot open the component, which is its name and label alone"`
+	Primary        *bool  `json:"primary,omitempty" doc:"Whether this membership is the component's default when no system is given. Absent where the caller cannot open the component"`
+	SystemCount    int    `json:"system_count,omitempty" doc:"How many systems this component belongs to in total, including any the caller may not read; more than one means it is shared. Absent where the caller cannot open the component"`
 	// The component's verdict, not the system's: a system's view polls its
 	// members' health here (#940), one request for the system.
-	ComponentHealth string `json:"component_health" doc:"The component's own recorded health (healthy, degraded, or outage), the one its active alarms make; never the system's"`
+	ComponentHealth string `json:"component_health,omitempty" doc:"Absent where the caller cannot open the component. The component's own recorded health (healthy, degraded, or outage), the one its active alarms make; never the system's"`
 }
 
 func toSystemMemberBody(m storage.Member) systemMemberBody {
-	return systemMemberBody{System: m.SystemID, SystemLabel: m.SystemLabel, SystemID: m.SystemUUID, Component: m.ComponentID, ComponentID: m.ComponentUUID, Primary: m.IsPrimary, SystemCount: m.SystemCount, ComponentHealth: m.ComponentHealth}
+	b := systemMemberBody{System: m.SystemID, SystemLabel: m.SystemLabel, SystemID: m.SystemUUID, Component: m.ComponentID, ComponentLabel: m.ComponentLabel, ComponentID: m.ComponentUUID, SystemCount: m.SystemCount, ComponentHealth: m.ComponentHealth}
+	if m.ComponentUUID != "" {
+		b.Primary = &m.IsPrimary
+	}
+	return b
 }
 
 func toSystemMemberBodies(ms []storage.Member) []systemMemberBody {
@@ -106,7 +111,7 @@ func registerMemberRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/systems/{name}/members",
 		Summary:     "List the components in a system",
-		Description: "The components bound into this system, ordered by name. Membership is what a slot attaches to: every component staffing a slot here is a member, and a member may also carry no slot at all (a power conditioner is in the system without filling a declared slot). A service that fills a slot through its link is no member and is not listed here: the system's slots name it. Each member carries its own health, so a system's view can poll its members' health here rather than reading the whole fleet. Lists only the members the caller's component:read admits. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+		Description: "The components bound into this system, ordered by name. Membership is what a slot attaches to: every component staffing a slot here is a member, and a member may also carry no slot at all (a power conditioner is in the system without filling a declared slot). A service that fills a slot through its link is no member and is not listed here: the system's slots name it. Each member carries its own health, so a system's view can poll its members' health here rather than reading the whole fleet. Every member is listed: one outside the caller's component:read is its name and label alone, with no component_id, health or count. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
 	}, "system", "read"), func(ctx context.Context, in *systemMembersInput) (*listSystemMembersOutput, error) {
 		ms, err := gw.ListMembers(ctx, in.Name, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "component", "read"))
 		if err != nil {

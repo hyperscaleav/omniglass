@@ -30,7 +30,7 @@ import (
 var (
 	// ErrRelationshipNotFound is an id naming no relationship the caller may
 	// see: none, or one with an end outside the caller's read (a
-	// non-disclosing not-found, as the list counts it without naming it).
+	// non-disclosing not-found; a list names that end and nothing more of it).
 	ErrRelationshipNotFound = errors.New("storage: relationship not found")
 	// ErrRelationshipForbidden is an end of a relationship by a caller who can
 	// read both its ends and may update neither: either one is enough (#3889).
@@ -129,13 +129,16 @@ type Relationship struct {
 	Kind      string
 	Carries   []connection.Carried
 	PortState string
-	// UpstreamHidden is a connection whose upstream the reader cannot open: it
-	// feeds the downstream, so it is named with its port, and UpstreamID is
-	// empty.
-	UpstreamHidden bool
-	By             string
-	CreatedAt      time.Time
-	EndedAt        *time.Time
+	// UpstreamHidden and DownstreamHidden are an end the reader cannot open
+	// (ADR-4472): its kind, name and label are filled, and nothing else of it.
+	// An upstream's is its id, its row (the record or the port), the record's
+	// key and value and what it says of the record; a downstream's is its id
+	// and its row. A create leaves both false.
+	UpstreamHidden   bool
+	DownstreamHidden bool
+	By               string
+	CreatedAt        time.Time
+	EndedAt          *time.Time
 	// LastReportedAt is when the upstream last reported the record (a
 	// manages row's), nil until it has.
 	LastReportedAt *time.Time
@@ -153,10 +156,9 @@ type Relationship struct {
 	Match *MatchFinding
 }
 
-// RelationshipList is relationships as the caller may see them: those whose
-// both ends it can read, and each connection a component it can read depends
-// on, whose upstream is then named and nothing more (UpstreamHidden). Any other
-// with an end it cannot read is left out, and not counted (ADR-3624 decision 9).
+// RelationshipList is relationships as the caller may see them: every one with
+// an end it can read, the other named and nothing more where it cannot
+// (ADR-4472).
 type RelationshipList struct {
 	Relationships []Relationship
 }
@@ -1119,9 +1121,9 @@ func resolveRelationshipFilterEnd(ctx context.Context, q querier, end, kind, ref
 	return id, nil
 }
 
-// ListRelationships is the fleet list: every live relationship whose two ends
-// the caller can read, narrowed by the filter. A row with an end it cannot
-// read is left out, but for what feeds a component it can (RelationshipList).
+// ListRelationships is the fleet list: every live relationship with an end the
+// caller can read, narrowed by the filter (RelationshipList). A filter naming
+// an end the caller cannot read is that end's not-found.
 func (p *PG) ListRelationships(ctx context.Context, f RelationshipFilter, sc RelationshipScopes) (*RelationshipList, error) {
 	if f.Type != "" {
 		if _, ok := relationship.ByName(f.Type); !ok {
@@ -1155,9 +1157,8 @@ func (p *PG) ListRelationships(ctx context.Context, f RelationshipFilter, sc Rel
 }
 
 // ListSystemRelationships is one system's relationships: the system resolves
-// in system read (a non-disclosing not-found outside it), and each live
-// relationship it is an end of is listed when the caller can read its other
-// end, else left out.
+// in system read (a non-disclosing not-found outside it), and every live
+// relationship it is an end of is listed (RelationshipList).
 func (p *PG) ListSystemRelationships(ctx context.Context, system string, sc RelationshipScopes) (*RelationshipList, error) {
 	s, err := scopedByNameInScope(ctx, p.pool, systemConfig, system, "system", sc.SystemRead)
 	if err != nil {
@@ -1168,9 +1169,8 @@ func (p *PG) ListSystemRelationships(ctx context.Context, system string, sc Rela
 
 // ListComponentRelationships is one component's relationships, at either end,
 // of relType when it is named: the component resolves in component read (a
-// non-disclosing not-found outside it), and each live relationship is listed
-// when the caller can read its other end, else left out, but for what feeds
-// the component (RelationshipList).
+// non-disclosing not-found outside it), and every live relationship it is an
+// end of is listed (RelationshipList).
 func (p *PG) ListComponentRelationships(ctx context.Context, component, relType string, sc RelationshipScopes) (*RelationshipList, error) {
 	if relType != "" {
 		if _, ok := relationship.ByName(relType); !ok {
@@ -1189,9 +1189,9 @@ func (p *PG) ListComponentRelationships(ctx context.Context, component, relType 
 }
 
 // relationshipListQuery is a relationship list's statement over the types'
-// own tables: the live rows whose both ends the caller can read. It carries
-// the caller's read scope in its WHERE, so the database never returns a row
-// or a name outside it. Args binds it.
+// own tables: the live rows with an end the caller can read. It carries the
+// caller's read scope in the statement, so the database returns nothing of a
+// closed end but its kind, name and label. Args binds it.
 type relationshipListQuery struct {
 	Rows string
 	Args []any
@@ -1201,7 +1201,7 @@ type relationshipListQuery struct {
 type relationshipEndIs struct{ end, kind, id string }
 
 // fleetRelationshipsQuery is the fleet list's statements: every live
-// relationship (of relType, when named) whose downstream the caller can read,
+// relationship (of relType, when named) with an end the caller can read,
 // narrowed to the ends given by id (each of the kind named beside it), and
 // membership and connection only when an end is named. false when no type can
 // hold such a row.
@@ -1251,9 +1251,8 @@ func componentRelationshipsQuery(componentID, relType string, sc RelationshipSco
 // relationshipsQuery renders a list's statements as one arm for each type that
 // can hold the rows asked for (relType alone when it is named) and each set of
 // ends in either: a row is listed when every end of one set is the id given.
-// A row is listed when the caller can read both its ends, or, for a connection,
-// its downstream when that depends on the upstream: the last column then says
-// the upstream is hidden. Nothing counts the rest. false when no type has an arm.
+// A row is listed when the caller can read either of its ends, and the last two
+// columns say which. false when no type has an arm.
 func relationshipsQuery(relType string, either [][]relationshipEndIs, sc RelationshipScopes) (relationshipListQuery, bool) {
 	return relationshipsQueryOf(func(t relationship.Type) bool { return relType == "" || t.Name == relType }, either, sc)
 }
@@ -1321,18 +1320,24 @@ func relationshipsQueryOf(typeFits func(relationship.Type) bool, either [][]rela
 		}
 		up, down := readable(a.t, "upstream", a.t.UpstreamKinds), readable(a.t, "downstream", a.t.DownstreamKinds)
 		rd := relationshipReads[a.t.Name]
-		hidden := "false"
-		if a.t.Name == relationship.TypeConnection {
-			hidden = "not " + up
-			up = "(" + up + " or exists (select 1 from connection_edge e where e.connection_id = r.id and e.dependent_component_id = r.to_component_id))"
-		}
-		rows = append(rows, "select "+rd.cols+", "+hidden+rd.from+" where "+where+" and "+down+" and "+up)
+		rows = append(rows, "select "+rd.cols+", "+up+", "+down+rd.from+" where "+where+" and ("+down+" or "+up+")")
 	}
 	with := joinReadFilters(cf, sf)
 	return relationshipListQuery{
 		Rows: with + `
+		select rel_id, rel_type, up_kind, ` + openOnly("up_open", "up_id", "''") + ` as up_id, up_name, up_label,
+			` + openOnly("up_open", "up_instance", "''") + ` as up_instance,
+			down_kind, ` + openOnly("down_open", "down_id", "''") + ` as down_id, down_name, down_label,
+			` + openOnly("down_open", "down_instance", "null") + ` as down_instance,
+			` + openOnly("up_open", "key_name", "''") + ` as key_name, ` + openOnly("up_open", "value", "''") + ` as value,
+			by, created_at, ended_at, ` + openOnly("up_open", "last_reported_at", "null") + ` as last_reported_at,
+			` + openOnly("up_open", "missing_since", "null") + ` as missing_since, ` + openOnly("up_open", "presence", "''") + ` as presence,
+			kind, up_open, down_open
+		from (
 		` + strings.Join(rows, `
 		union all `) + `
+		) as x(rel_id, rel_type, up_kind, up_id, up_name, up_label, up_instance, down_kind, down_id, down_name, down_label,
+			down_instance, key_name, value, by, created_at, ended_at, last_reported_at, missing_since, presence, kind, up_open, down_open)
 		order by down_name, up_name, key_name, up_instance, rel_type, rel_id`,
 		Args: args,
 	}, true
@@ -1354,14 +1359,12 @@ func (p *PG) runRelationshipList(ctx context.Context, q relationshipListQuery, s
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var hidden bool
-		r, err := scanRelationship(rows, &hidden)
+		var upOpen, downOpen bool
+		r, err := scanRelationship(rows, &upOpen, &downOpen)
 		if err != nil {
 			return nil, fmt.Errorf("storage: scan relationship: %w", err)
 		}
-		if hidden {
-			r.UpstreamHidden, r.UpstreamID = true, ""
-		}
+		r.UpstreamHidden, r.DownstreamHidden = !upOpen, !downOpen
 		out.Relationships = append(out.Relationships, *r)
 	}
 	if err := rows.Err(); err != nil {

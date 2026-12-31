@@ -135,6 +135,23 @@ describe("a rule's bindings (#3257)", () => {
     expect(within(empty).getByRole("button", { name: "Bind" })).toBeInTheDocument();
   });
 
+  // The list holds only the bindings the reader may read, so an empty one says
+  // the rule is bound nowhere only to who may read them all (#4137).
+  for (const kind of ["component-event", "system-event"] as const) {
+    it.each([
+      ["a reader of everything who may bind", ["*:read"], ["component"], "Bound nowhere, so it evaluates nothing.", true],
+      ["a reader of everything who may not", ["*:read"], [], "Bound nowhere, so it evaluates nothing.", false],
+      ["a reader of one location who may bind", [], ["component"], "No binding you can see.", true],
+      ["a reader of one location who may not", [], [], "No binding you can see.", false],
+    ])(`says a ${kind} rule's empty bindings to %s`, async (_who, fleet, bindPoints, claim, advised) => {
+      await mount({ kind, bindings: [], bindPoints, me: { ...owner, fleet_permissions: fleet } });
+      const text = screen.getByTestId("bindings-empty").querySelector("span")!.textContent!;
+      expect(text.startsWith(claim)).toBe(true);
+      expect(text.includes("Bind it to")).toBe(advised);
+      if (!advised) expect(text).toBe(claim);
+    });
+  }
+
   it("says the same for a system rule, in a standard's words", async () => {
     await mount({ bindings: [], kind: "system-calc" });
     expect(screen.getByTestId("bindings-empty")).toHaveTextContent("Bind it to a standard to cover every system built to it, or to one system.");

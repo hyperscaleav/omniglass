@@ -127,6 +127,11 @@ value row below it. The blade's **Save** commits every property you touched alon
 rest of the detail, and **Cancel** discards them. While the save runs, the form is held still, so
 nothing typed then can be left out.
 
+If a **Save** gets no answer, it may or may not have worked. The next **Save** first reads what is
+stored, so an old value you put back is stored. If it cannot read, the form stays open and says so.
+A check on a single property can also fail, for a value you typed and then put back. That row says why, and your other
+changes are still saved.
+
 - **The Override switch is the choice.** With the switch **off** the property inherits the resolved
   value (what was reported, else the contract default), shown muted with no editable input and marked
   **reported** or **default**. Flip it **on** and a type-aware

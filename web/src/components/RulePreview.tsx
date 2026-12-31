@@ -6,6 +6,7 @@ import Eyebrow from "./Eyebrow";
 import FieldRow from "./FieldRow";
 import Button from "./Button";
 import Picker, { type PickerOption } from "./ui/Picker";
+import type { Listed } from "./ListProblems";
 import Tooltip from "./ui/Tooltip";
 import { X } from "./icons";
 import { entityLabel } from "../lib/entities";
@@ -48,13 +49,16 @@ const byLabel = <T extends { name: string; label?: string }>(xs: readonly T[] | 
 // usePointChoices is where a tier previews: a product (every component built
 // from it) or one component; a standard (every system built to it) or one
 // system built to a standard.
-export function usePointChoices(tier: () => PreviewTier): () => PickerOption[] {
+export function usePointChoices(tier: () => PreviewTier): { options: () => PickerOption[]; lists: () => Listed[] } {
   const comp = () => tier() === "component";
   const products = useRead(productsQuery, () => comp() && ([] as const));
   const components = useRead(componentsQuery, () => comp() && ([] as const));
   const standards = useRead(standardsQuery, () => !comp() && ([] as const));
   const systems = useRead(systemsQuery, () => !comp() && ([] as const));
-  return createMemo<PickerOption[]>(() => comp()
+  const lists = (): Listed[] => comp()
+    ? [["products", products], ["components", components]]
+    : [["standards", standards], ["systems", systems]];
+  const options = createMemo<PickerOption[]>(() => comp()
     ? [
       ...byLabel(products.data).map((x) => ({ value: `product:${x.id}`, label: entityLabel(x), detail: "every component built from it", group: "Products" })),
       ...componentOptions(components.data ?? []).map((o) => ({ ...o, value: `component:${o.value}`, group: "Components" })),
@@ -64,6 +68,7 @@ export function usePointChoices(tier: () => PreviewTier): () => PickerOption[] {
       ...byLabel((systems.data ?? []).filter((s) => !!s.standard_id || !!s.standard))
         .map((s) => ({ value: `system:${s.path || s.name}`, label: entityLabel(s), detail: s.path || s.name, group: "Systems" })),
     ]);
+  return { options, lists };
 }
 
 const TONE: Record<PreviewTone, string> = {
@@ -157,7 +162,7 @@ export default function RulePreview(p: {
       <FieldRow label="Preview at" info={p.pointHint}>
         <div class="flex items-center gap-1.5">
           <div class="min-w-0 flex-1">
-            <Picker options={choices()} value={point()} onChange={setPoint} aria-label="Preview at" placeholder={p.placeholder} />
+            <Picker options={choices.options()} read={choices.lists()} value={point()} onChange={setPoint} aria-label="Preview at" placeholder={p.placeholder} />
           </div>
           <Show when={point()}>
             <Button reads square size="xs" icon={X} label="Clear the preview point" title="Clear" onClick={() => setPoint(null)} />

@@ -23,8 +23,8 @@ carries what the abstract signal does not:
   anything is recorded.
 - **The target**: a **settleable** command names the value it sets in exactly one lane,
   `target_property_type_id` (`set-input` sets `video-input`) **or** `target_metric_type_id` (a
-  volume), never both. A command with no target is **fire-and-forget** (`reboot`): its outpost's
-  execution report decides it.
+  volume), never both. A command with no target is **fire-and-forget** (`reboot`): it has no value to
+  read, so it ends on its outpost's execution report, and a clean report is not proof it worked.
 - **`settle_window_seconds`**: how long the device takes to act (a projector warms up in twenty
   seconds), so a difference from the reported value is not called a failure before then. At least 0.
 - **The disruption**: a **disruptive** type takes its device down. It carries a `quiet_seconds`, during
@@ -215,12 +215,14 @@ The issue records; the wire actuates
   `${value}` is the intended value, `${arg.key}` an issue param. A substituted value carrying a
   control character is refused, so an operator's value can never smuggle a second line onto the
   device. The outpost receives a finished instruction, never a template; a binding that cannot
-  render is never sent, and the command keeps the render error in `exec_error`. It fails at once,
-  unless it was delivered before and a reading can still decide it.
+  render is never sent, and the command keeps the render error in `exec_error`. Never delivered before,
+  it fails at once. Delivered before, an earlier copy may have gone out: it waits for a reading, or
+  ends [sent, not confirmed](#when-nothing-proves-it) where no reading can decide it.
 - **At-least-once, idempotent.** Each take stamps `dispatched_at`, the first `first_dispatched_at`,
   and counts `delivery_count`. A take whose report never lands is redelivered after 30 s of silence,
   and after ten minutes is no longer delivered. The outpost remembers each command's outcome by id,
-  so a redelivery repeats the **report**, never the actuation.
+  so a redelivery repeats the **report**, never the actuation. It keeps that memory only while it
+  runs: after a restart, a command it never reported can run a second time.
 - **The report is confined.** The outpost reports on `og.v1.commandstatus.<outpost>` with the
   device's reply; `executed_at` stamps once, and only from the outpost serving the dispatched
   endpoint. A report from any other outpost is rejected and logged.
@@ -249,6 +251,7 @@ A command's effect is worked out from the value you asked for, the outpost's rep
 readings taken after that, and the settle window:
 
 - **none**: nothing was told (fire-and-forget); the recorded status carries the outcome.
+- **sent-not-confirmed**: it was sent, and nothing shows whether it took effect.
 - **settled**: the outpost reported running the command, and a reading taken after the run matches,
   as soon as both are in.
 - **pending**: within the window, not settled yet.
@@ -271,8 +274,10 @@ asked for, so a match alone proves nothing. Two things must be true
 ([ADR-4335](/developer/architecture/decisions/adr-4335/)):
 
 - **The outpost reported that it ran the command.** With no report, no reading settles
-  it. When its window closes it times out, or fails if the value read is not the one asked for. A run nobody could confirm ([below](#settlement-the-settlement-is-computed-the-outcome-is-recorded))
-  counts here too: a later reading decides it.
+  it. When its window closes it times out, even when the value read is not the one asked for, and the
+  reason gives that value. A run nobody could confirm
+  is different: it counts as reported, a later reading that matches settles it, and otherwise it ends
+  [sent, not confirmed](#when-nothing-proves-it).
 - **The reading was taken after the run, and reached the server inside the settle window.** The
   outpost sends, with each reading, the ids of the commands it had run before the reading started. A
   reading of its own that leaves the command out was taken before the run and never settles it, even
@@ -282,18 +287,27 @@ asked for, so a match alone proves nothing. Two things must be true
   change can arrive before the component's answer does.
 
 An outpost that did not run the command cannot list it. Its reading counts when it reaches the server
-after the report. The server never compares the outpost's clock with its own.
+after the report, and so does a value pushed to the server, such as by a webhook. The server never
+compares the outpost's clock with its own.
+
+**A restarted outpost gets its list back.** An outpost keeps the ids in memory. After a restart it asks
+the server for the commands it reported running whose settle window is still open, before it connects
+to a component or polls one. When the server cannot read them, the outpost asks again the next time it
+asks for commands.
 
 **A new value can beat the report.** A component may send its new value once, by a webhook or
 through another outpost, before the outpost that ran the command has reported. Today the server
 keeps that change, and the report settles the command on it, when all of these are true:
 
 - the server had already handed the command to its outpost;
-- the value was something else before, so the reading changed it to the one asked for;
+- the server did not already hold the asked-for value, so this is a change to it;
 - it did not come from the outpost that ran the command, which would have listed it;
 - the value still holds when the report arrives.
 
 A value that matched already is no proof, however often it is sent again.
+
+A command with a settle delay (below), even one of 0 seconds as the shipped `set-outlet` has, is
+confirmed only by a complete table read, so a value pushed to the server never settles it.
 
 An outpost from an older patch release sends no ids. For a command it ran, the report also settles on
 a matching value the server already has, if the value changed to it after the command was issued. So
@@ -307,9 +321,24 @@ component answered with a refusal (a 503 and the driver's own error line include
 did not send it. It fails even when the value it reads already matches
 ([#4253](https://github.com/hyperscaleav/omniglass/issues/4253)).
 
-When nobody can know whether it ran, a later reading still decides it. That covers:
+### When nothing proves it
 
-- the request went out and no answer came back;
+A command ends as `sent-not-confirmed` ("sent, not confirmed") when it may have taken effect and
+nothing proves it either way. It is not a failure and not a success. Check the component before you
+send it again.
+
+| The command is decided by | Good answer | Lost answer | Refused, or never sent |
+|---|---|---|---|
+| nothing (no value to read, such as a plain `reboot`) | `sent-not-confirmed` | `sent-not-confirmed` | `failed` |
+| the reply | `settled` | `sent-not-confirmed` | `failed` |
+| a reading | waits for the reading; none comes: `timed-out` | waits for the reading; none comes: `sent-not-confirmed` | `failed` |
+
+A driver can say the reply decides a command with no value to read, with
+`settle: { from: response, success: { regex: ... } }`. A good reply then settles it.
+
+A **lost answer** is any of these:
+
+- the request went out and no answer came back, after a timeout or because the outpost was stopped;
 - the answer was a redirect, a 502 or a 504, or a success too long to read;
 - a refusal that may answer an earlier line on the same connection, which gave up waiting. The
   command's record quotes it;
@@ -317,8 +346,20 @@ When nobody can know whether it ran, a later reading still decides it. That cove
   reported), so this failure says nothing about the first try;
 - the outpost runs an older patch release that does not say which of these happened.
 
-A command that settles from its reply, or one that sets nothing, has nothing else to go on, and
-fails ([ADR-4253](/developer/architecture/decisions/adr-4253/)).
+A command that was cancelled before the outpost wrote it was never sent, so it fails.
+
+A reply the server cannot process is also `sent-not-confirmed`. An answer that does not match what
+the driver expects is `failed`. An outpost that never reports is `timed-out`.
+
+For a command that waits on a reading, a reading that shows the value still settles it after a lost
+answer. A reading that shows another value does not fail it: once its window closes it is
+`sent-not-confirmed` ([ADR-4253](/developer/architecture/decisions/adr-4253/),
+[#4494](https://github.com/hyperscaleav/omniglass/issues/4494)).
+
+The same holds while the outpost has not reported. A command an outpost took and never reported on is
+`timed-out` when its window closes, whatever the value reads, and its reason gives the value read. A
+lost answer reported after that does not change it. So in neither order does a lost answer read as
+`failed`.
 
 A sweep every few seconds judges each command whose window has passed, so one nothing settles reaches
 `timed-out` on its own.
@@ -394,8 +435,9 @@ never settles on a reading: it fails when the value differs, else it times out. 
 by one clock, the database's.
 
 Beside the computed settlement the row **records its lifecycle**: `status` is `issued` until a
-terminal `settled`, `failed` or `timed-out`, and a CHECK ties it to `settled_at`. Each terminal status
-writes a `command-settled`, `command-failed` or `command-timed-out` event on the component's timeline
+terminal `settled`, `failed`, `timed-out` or `sent-not-confirmed`, and a CHECK ties it to `settled_at`.
+Each terminal status writes a `command-settled`, `command-failed`, `command-timed-out` or
+`command-sent-not-confirmed` event on the component's timeline
 in the same transaction, linked as `settled_event_id`.
 
 ## Reading a command: from issue to settlement
@@ -466,7 +508,7 @@ neither reply nor error.
     command_type_id: 'What the component was told to do',
     params: 'The issue&#39;s arguments, validated against the type&#39;s schema',
     actor: 'Who told it',
-    status: 'issued until a terminal settled, failed or timed-out',
+    status: 'issued until a terminal settled, failed, timed-out or sent-not-confirmed',
     settled_at: 'The terminal moment; null exactly while issued',
     caused_event_id: 'The command-issued event',
     dispatched_endpoint_id: 'The endpoint chosen to actuate over; anchors the report&#39;s confinement',
