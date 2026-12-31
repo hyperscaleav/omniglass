@@ -110,9 +110,9 @@ has no step to take.
 **After upgrading from 0.2.0, a page for your own system rule can stop.** A system's alarm now counts as
 [caused](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms) by the alarm
 of a component it is about. That takes a High or Disaster alarm on the component, or an Average one too where the
-rule reads the whole system. A caused alarm's notification is written and held back. So if an action rule sends you
-only the system's alarm, for example with a `when` that tests `system`, and no rule sends the component's, nobody is
-told. Make an action rule send the component's alarm to the same people. That alarm's `system` is empty, so match it
+rule reads the whole system. A caused alarm's notification is written and held back from webhooks, mailboxes and
+anyone who can open that component. So if an action rule sends them only the system's alarm, for example with a
+`when` that tests `system`, and no rule sends the component's, they are not told. Make an action rule send the component's alarm to the same people. That alarm's `system` is empty, so match it
 another way, such as by `component`. If the component recovers and the system's rule still fires, the system's alarm
 is sent then.
 

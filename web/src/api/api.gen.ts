@@ -645,7 +645,7 @@ export type AlarmBody = {
   active: boolean;
   /** What a component's alarm was put down to directly: the alarm that caused it, the correlation rule that linked the two and the relationship it went through. root_alarm names the start of the chain, which may be further up. Kept once the alarm stands on its own (promoted_at), as root_alarm is. Absent for an alarm nothing caused and for a system's own */
   cause?: AlarmCauseBody;
-  /** Whether another alarm caused this one. A component's alarm is caused only where a correlation rule that is on links it to an alarm on something it depends on (cause names the two). A system's is caused by the alarms of its members, or by a rule that explains it. A caused alarm is grouped under root_alarm, and its notifications are written suppressed as caused by an upstream outage while it is one (its clear too, unless its raise was told). False for a root */
+  /** Whether another alarm caused this one. A component's alarm is caused only where a correlation rule that is on links it to an alarm on something it depends on (cause names the two). A system's is caused by the alarms of its members, or by a rule that explains it. A caused alarm is grouped under root_alarm, and while it is one its notifications are written suppressed as caused by an upstream outage, except to a person who cannot open the root, who is told with the root's name (its clear follows whoever was told). False for a root */
   caused?: boolean;
   /** Null while the alarm is active */
   cleared_at?: string;
@@ -4000,7 +4000,7 @@ export type CorrelationRelationshipBody = {
 export type CorrelationRuleBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** Whether the related event caused the event: the alarms are grouped and people are told about the root alone */
+  /** Whether the related event caused the event: the alarms are grouped, and whoever can open the root is told about it alone */
   cause: boolean;
   created_at: string;
   description?: string;
@@ -22995,7 +22995,7 @@ export const getCreateCorrelationRuleUrl = () => {
 }
 
 /**
- * Adds a rule that says one event caused another, on a component joined to its own by a connection. When both events opened alarms the two are grouped, and people are told about the root alone. It is off until enabled. An unknown value or protocol, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform. rule:create counts only from a grant over the whole install.
+ * Adds a rule that says one event caused another, on a component joined to its own by a connection. When both events opened alarms the two are grouped, and whoever can open the root is told about it alone. It is off until enabled. An unknown value or protocol, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform. rule:create counts only from a grant over the whole install.
  * @summary Create a correlation rule
  */
 export const createCorrelationRule = async (createCorrelationRuleInputBody: NonReadonly<CreateCorrelationRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createCorrelationRuleResponse> => {

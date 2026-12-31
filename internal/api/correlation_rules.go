@@ -57,7 +57,7 @@ type correlationRuleBody struct {
 	RelatedEvent correlationRelatedBody      `json:"related_event" doc:"The event that explains it"`
 	Relationship correlationRelationshipBody `json:"relationship" doc:"What joins the two events' components"`
 	TimeLimit    string                      `json:"time_limit" doc:"The longest time allowed between the two events, such as 10m0s"`
-	Cause        bool                        `json:"cause" doc:"Whether the related event caused the event: the alarms are grouped and people are told about the root alone"`
+	Cause        bool                        `json:"cause" doc:"Whether the related event caused the event: the alarms are grouped, and whoever can open the root is told about it alone"`
 	Enabled      bool                        `json:"enabled" doc:"Whether the rule is on. Switching it changes no open alarm at once: each is evaluated by the rules there are when it is next evaluated"`
 	Namespace    string                      `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
 	Official     bool                        `json:"official" doc:"Shipped with Omniglass by the boot seed: only its enabled switch is the operator's, and it cannot be deleted"`
@@ -166,7 +166,7 @@ func registerCorrelationRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		Path:          "/correlation-rules",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create a correlation rule",
-		Description:   "Adds a rule that says one event caused another, on a component joined to its own by a connection. When both events opened alarms the two are grouped, and people are told about the root alone. It is off until enabled. An unknown value or protocol, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform.",
+		Description:   "Adds a rule that says one event caused another, on a component joined to its own by a connection. When both events opened alarms the two are grouped, and whoever can open the root is told about it alone. It is off until enabled. An unknown value or protocol, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform.",
 	}, "rule", "create"), func(ctx context.Context, in *createCorrelationRuleInput) (*correlationRuleOutput, error) {
 		if err := refuseWhen(in.Body.When); err != nil {
 			return nil, err
