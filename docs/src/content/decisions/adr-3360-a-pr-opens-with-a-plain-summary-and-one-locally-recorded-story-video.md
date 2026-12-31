@@ -6,7 +6,7 @@ summary: "A PR body opens with two to four plain sentences, then one story video
 refs: [3360, 1180, 1132, 149]
 ---
 
-- **Date:** 2026-12-07 | **Status:** Accepted | **Pages:** [demos](/contributing/demos/), [labels](/contributing/labels/), [slice workflow](/contributing/slice-workflow/), [release and CI](/contributing/release-ci/), [docs with everything](/contributing/docs-with-everything/)
+- **Date:** 2026-12-07 | **Status:** Accepted | **Pages:** [demos](/contributing/demos/), [labels](/contributing/labels/), [slice workflow](/contributing/slice-workflow/), [release and CI](/contributing/release-ci/), [docs with everything](/contributing/docs-with-everything/), [titles and user flows](/contributing/titles-and-flows/)
 - **Decision:** (#3360, superseding [ADR-1180](/developer/architecture/decisions/adr-1180/) and amending [ADR-1132](/developer/architecture/decisions/adr-1132/).)
   1. **One body shape.** A PR title reads `<type>: <what someone can now do, or what is fixed>` in
      plain words, with no code names. The body opens with two to four plain sentences (at most 80
@@ -58,3 +58,13 @@ refs: [3360, 1180, 1132, 149]
   its own records a story; an agent records its PR's story inside its build run.
 - **Amended (#3996):** a docs walkthrough may now run up to 120 seconds, not the 60 that point 5
   names. A story's ceiling stays 90 seconds ([ADR-3996](/developer/architecture/decisions/adr-3996/)).
+- **Amended (#4505, 2026-12-31):** titles and issues say which part of the product changes, so the
+  architect can approve a design by reading the top. A PR or issue title names the product noun
+  (component, system, outpost, event rule, alarm), says what it does and the result. The `pr-body`
+  check also refuses a PR title with "thing", "things", "something" or "stuff"; the list stays short
+  so a good title is never blocked, and the reviewer judges the rest as an advisory finding. The
+  first two sentences of a PR say exactly what changes and for whom. A feature issue's Goal and an
+  epic's Outcome hold a numbered user flow, written before the work is built, and the PR that builds
+  it links to it. Bugs, chores and docs tickets need none. The rules live on one page,
+  [titles and user flows](/contributing/titles-and-flows/). Rejected: a check that a title holds a
+  glossary word (it would block good titles) and a check that fails an issue with no user flow.

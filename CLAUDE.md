@@ -148,6 +148,11 @@ on close), and never set Priority or the iteration: those are the architect's al
   level: short sentences, common words, one idea at a time. In docs, PRs and issues, explain what a
   thing does and why it matters before how it works. No points for being clever: no wordplay, no jargon a newcomer would
   have to look up, no showing off. Docs pages follow the fuller rules in `/write-docs`.
+- **Titles name the product, features start with a user flow.** A PR or issue title names the part of
+  the product it changes (component, system, outpost, event rule, alarm), says what it does and the
+  result. A feature issue or epic opens with a few plain sentences, then a numbered user flow,
+  before anything is built. The rules and examples:
+  [titles and user flows](.claude/skills/contribute/references/titles-and-flows.md).
 - **Words on screen: name it, state it, stop.** The console does not explain itself in the flow. A
   heading names what is under it, a table cell is a value, and no sentence repeats down a column. An
   explanation goes in the `(i)` hint, once, or in the docs. Examples:
