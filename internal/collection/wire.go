@@ -222,6 +222,25 @@ type CommandDelivery struct {
 	// cadence, while the command is unsettled. The outpost learns nothing of
 	// settlement, so it reads to the end of the window.
 	Watch []SettleWatch `json:"watch,omitempty"`
+	// SettleMs is how long a reading may still confirm the command, a duration
+	// as SettleWatch.ForMs is. The outpost lists the command with every reading
+	// it starts after running it, that long (#4335). Zero for a command nothing
+	// observed settles, and from a server that reads no lists.
+	SettleMs int64 `json:"settle_ms,omitempty"`
+}
+
+// CommandRun is a command the outpost ran that a reading may still confirm.
+type CommandRun struct {
+	ID       int64 `json:"id"`
+	SettleMs int64 `json:"settle_ms"`
+}
+
+// CommandPull is an outpost's request for its command queue. An empty body,
+// which an older outpost sends, asks for the commands alone.
+type CommandPull struct {
+	// Started asks for the commands this outpost ran before it started: it
+	// keeps them in memory, so a restart loses them (#4335).
+	Started bool `json:"started,omitempty"`
 }
 
 // SettleWatch is one task a delivered command's settle watch reads. ForMs is
@@ -240,6 +259,11 @@ type CommandPullReply struct {
 	Commands []CommandDelivery `json:"commands"`
 	// Refused is why the server sent no commands (#3403).
 	Refused string `json:"refused,omitempty"`
+	// Ran answers CommandPull.Started.
+	Ran []CommandRun `json:"ran,omitempty"`
+	// RanUnread says the server could not read Ran, so the outpost asks again
+	// on its next pull (#4335).
+	RanUnread bool `json:"ran_unread,omitempty"`
 }
 
 // CommandStatus is an outpost's execution report for one command: an empty Error
@@ -257,4 +281,9 @@ type CommandStatus struct {
 	// command on such an Error (#4253). It is always sent; nil is an outpost
 	// from before the field, which cannot say.
 	Unanswered *bool `json:"unanswered"`
+	// ListsRuns says this outpost sends, with each reading, the ids of the
+	// commands it had run before the reading started (TaskGroup.commands_run,
+	// #4335), so a reading of its own that leaves this one out never confirms
+	// it. An outpost from before the field sends no ids and leaves it false.
+	ListsRuns bool `json:"lists_runs,omitempty"`
 }

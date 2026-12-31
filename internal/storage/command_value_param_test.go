@@ -205,6 +205,7 @@ func TestIssuingAValueParamCommandIntendsTheParamAndSettlesOnIt(t *testing.T) {
 		('snmp', 'snmp', $1::uuid, (select user_id from outpost where name = 'edge'), '{"target":"10.0.0.1:161"}'::jsonb)`, comp.ID); err != nil {
 		t.Fatal(err)
 	}
+	mustExec(t, conn, `update command set executed_at = now() where id = $1`, cmd.ID) // its run is reported
 	if _, err := gw.LandBatch(ctx, storage.IngestBatch{BatchID: "relay-off", Writer: storage.OutpostWriter(comp.ID, "snmp"),
 		Properties: []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: comp.ID, Key: "relay-state",
 			Instance: "3", Source: "snmp", Value: "off", TS: time.Now().UTC()}}}); err != nil {
@@ -319,6 +320,7 @@ func TestAFixedValueCommandTypeIntendsItsValue(t *testing.T) {
 		('http', 'http', $1::uuid, (select user_id from outpost where name = 'edge'), '{"target":"10.0.0.1:80"}'::jsonb)`, comp.ID); err != nil {
 		t.Fatal(err)
 	}
+	mustExec(t, conn, `update command set executed_at = now() where id = $1`, cmd.ID) // its run is reported
 	if _, err := gw.LandBatch(ctx, storage.IngestBatch{BatchID: "lamp-off", Writer: storage.OutpostWriter(comp.ID, "http"),
 		Properties: []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: comp.ID, Key: "fixture-lamp-state",
 			Source: "http", Value: "off", TS: time.Now().UTC()}}}); err != nil {

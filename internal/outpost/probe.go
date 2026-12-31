@@ -107,6 +107,7 @@ func (c *collector) runPoll(ctx context.Context, task collection.TaskSpec) error
 	ownRequest := c.sessions.lookup(task.EndpointID) == nil || driver.IsHTTP(task.Transport)
 	gt, refused := c.sessions.refusedAt(task.EndpointID, statelessRung(task))
 	refused = refused && ownRequest
+	var ran []int64
 	var dps []collection.Sample
 	var faults []error
 	if refused {
@@ -115,6 +116,9 @@ func (c *collector) runPoll(ctx context.Context, task collection.TaskSpec) error
 		faults = []error{fmt.Errorf("outpost: task %s: the endpoint is gated: %w", task.ID, gt.refusal())}
 		c.report.refused(task.EndpointID)
 	} else {
+		// Read before the poll starts: a command that runs while it reads
+		// is not one it was taken after (#4335).
+		ran = commandRunsOf(c.sessions).beforeRead()
 		cost := measureRun(func() { dps, faults = collectDriverTask(ctx, c.runner, task, c.sessions) })
 		if establishingRun(dps, faults) {
 			// The endpoint's held session is still making its first
@@ -169,7 +173,7 @@ func (c *collector) runPoll(ctx context.Context, task collection.TaskSpec) error
 		slog.Info("payload time ahead of arrival, landed at arrival", "facility", "collection", "task", task.ID, "count", n, "window", driver.ClampWindow.String())
 	}
 	if landed := c.sched.changed(task.ID, dps); len(landed) > 0 {
-		if err := publishBatch(c.out, c.outpost, task.ID, landed); err != nil {
+		if err := publishRead(c.out, task.ID, landed, ran); err != nil {
 			return err
 		}
 	}
@@ -333,12 +337,20 @@ func publishBatch(out *telemetrySpool, _, taskID string, dps []collection.Sample
 	return out.add(groupFor(taskID, dps))
 }
 
+// publishRead is publishBatch for a poll's reading, sent with the commands the
+// outpost had run before it started (commandRuns).
+func publishRead(out *telemetrySpool, taskID string, dps []collection.Sample, ran []int64) error {
+	g := groupFor(taskID, dps)
+	g.CommandsRun = ran
+	return out.add(g)
+}
+
 // publishPushed adds a session's pushed samples to the spool and flushes it
 // at once, the groups already pending riding along: a push is a change the
 // endpoint just reported, so it does not wait out the tick's flush timer.
 // Polled groups coalesce on the timer; a push costs the batch it flushes.
-func publishPushed(out *telemetrySpool, taskID string, dps []collection.Sample) error {
-	if err := out.add(groupFor(taskID, dps)); err != nil {
+func publishPushed(out *telemetrySpool, taskID string, dps []collection.Sample, ran []int64) error {
+	if err := publishRead(out, taskID, dps, ran); err != nil {
 		return err
 	}
 	out.flush()

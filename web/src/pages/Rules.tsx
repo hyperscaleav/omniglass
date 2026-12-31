@@ -77,16 +77,17 @@ import {
   defaultSeverity,
   deleteEventRule,
   draftFromRule,
+  instancesApart,
+  writtenAs,
+  opWas,
   emptyDraft,
   fireWords,
   judgedWords,
   eventRulesQuery,
   ruleStateQuery,
   listEventRules,
-  lowerShort,
   opLabel,
   previewBody,
-  readValue,
   changedBody, ruleUnits,
   toBuilder,
   toExpression,
@@ -1029,16 +1030,20 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   // What a preview asks, and the rule it asks about: a memo, so a read that
   // changes neither keeps the answer.
   const previewAsked = createMemo(() => `${p.rule?.version}:${JSON.stringify(previewBody({ ...d, previewAt: null }, dataType(), p.rule))}`);
-  const lowered = (side: "fire" | "clear") =>
-    side === "fire"
-      ? lowerShort(d.fireOp, readValue(d.fireValue, d.lane).value, d.lane, dataType())
-      : lowerShort(d.clearOp, readValue(d.clearValue, d.lane).value, d.lane, dataType());
+  const lowered = (side: "fire" | "clear") => writtenAs(d, side, dataType());
   const setMode = (side: "fire" | "clear", expression: boolean) => {
     setExprOk((s) => { s[side] = undefined; });
     const next = expression ? toExpression(d, side, dataType()) : toBuilder(d, side);
     setD((s) => { Object.assign(s, { fireExpr: next.fireExpr, fireOp: next.fireOp, fireValue: next.fireValue, fireKept: next.fireKept,
       clearExpr: next.clearExpr, clearOp: next.clearOp, clearValue: next.clearValue, clearKept: next.clearKept }); });
   };
+  const apart = createMemo(() => instancesApart(d, instanceWords().one));
+  const Was = (q: { side: "fire" | "clear" }) => (
+    <Show when={opWas(d, q.side)}>{(op) => <span data-testid={`${q.side}-was`} class="text-[11px] text-warning">Was "{op()}", which this reading cannot compare.</span>}</Show>
+  );
+  const About = (q: { side: "fire" | "clear" }) => (
+    <Show when={apart()?.[q.side]}>{(words) => <span data-testid={`${q.side}-about`} class="text-[11px] text-faint">{words()}</span>}</Show>
+  );
   const ModeToggle = (q: { side: "fire" | "clear" }) => (
     <label class="-mt-2 inline-flex w-fit cursor-pointer items-center gap-2 text-[12px] text-base-content/70">
       <input
@@ -1078,9 +1083,8 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
     touch("sampleKey");
     const sep = v.indexOf(":");
     if (sep < 0) return;
-    // Another key's instances are its own: a named one does not carry over.
     const key = v.slice(sep + 1);
-    setD((s) => { Object.assign(s, withLane({ ...d, instance: key === d.sampleKey ? d.instance : "" }, key, v.slice(0, sep) as RuleLane)); });
+    setD((s) => { Object.assign(s, withLane({ ...d }, key, v.slice(0, sep) as RuleLane)); });
   }
 
   const actions = useFormActions();
@@ -1237,7 +1241,9 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
               />
             </div>
             {err("fireValue")}
+            <Was side="fire" />
             <Lowered side="fire" />
+            <About side="fire" />
           </FieldRow>
         }
       >
@@ -1252,6 +1258,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
             onCheck={(ok) => setExprOk((s) => { s.fire = ok; })}
           />
           {err("fireExpr")}
+          <About side="fire" />
         </FieldRow>
       </Show>
       <ModeToggle side="fire" />
@@ -1294,7 +1301,9 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
                 />
               </div>
               {err("clearValue")}
+              <Was side="clear" />
               <Lowered side="clear" />
+              <About side="clear" />
             </FieldRow>
           }
         >
@@ -1309,6 +1318,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
               onCheck={(ok) => setExprOk((s) => { s.clear = ok; })}
             />
             {err("clearExpr")}
+            <About side="clear" />
           </FieldRow>
         </Show>
         <ModeToggle side="clear" />

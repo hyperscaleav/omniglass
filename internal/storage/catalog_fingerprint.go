@@ -16,9 +16,11 @@ var (
 	metricTypeListSQL   = `select ` + metricTypeCols + ` from metric_type`
 	propertyTypeListSQL = `select ` + propertyCols + ` from property_type`
 	eventTypeListSQL    = `select id, name, coalesce(label, ''), description, payload_schema, official, namespace from event_type`
-	// commandTargetedSQL is the property types some command type targets: the
-	// observations settlement has to look at (#1299 keeps it with the catalog).
-	commandTargetedSQL = `select distinct pt.name from command_type ct join property_type pt on pt.id = ct.target_property_type_id`
+	// commandTargetedSQL is the property and metric types some command type
+	// targets: the observations settlement has to look at (#1299 keeps it with
+	// the catalog).
+	commandTargetedSQL = `select pt.name from command_type ct join property_type pt on pt.id = ct.target_property_type_id
+		union select mt.name from command_type ct join metric_type mt on mt.id = ct.target_metric_type_id`
 )
 
 // catalogListSQL is every statement the consumer's kept catalog is built

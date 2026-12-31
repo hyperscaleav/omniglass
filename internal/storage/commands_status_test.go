@@ -122,14 +122,16 @@ func TestCommandStatusRecording(t *testing.T) {
 		t.Fatalf("create command type: %v", err)
 	}
 
-	t.Run("zero-window match settles and names the command", func(t *testing.T) {
+	// Nothing can report a run inside a window of zero, so a value that already
+	// matches times out (#4348).
+	t.Run("zero-window match with no report times out and names the command", func(t *testing.T) {
 		cmd, err := gw.IssueCommand(ctx, actor, "component", "disp-1", "set-now", "", json.RawMessage(`"hdmi2"`), nil)
 		if err != nil {
 			t.Fatalf("issue: %v", err)
 		}
 		status, settledAt := commandStatus(t, conn, cmd.ID)
-		if status != "settled" || settledAt == nil {
-			t.Errorf("matched command: status=%q settled_at=%v, want settled with a moment", status, settledAt)
+		if status != "timed-out" || settledAt == nil {
+			t.Errorf("matched command: status=%q settled_at=%v, want timed-out with a moment", status, settledAt)
 		}
 		// The intended row names its command; the caused event stays stamped.
 		var eventID *int64
@@ -242,20 +244,21 @@ func TestCommandStatusRecording(t *testing.T) {
 		if status != "issued" || settledAt != nil {
 			t.Errorf("in-window command: status=%q settled_at=%v, want issued with no settled_at", status, settledAt)
 		}
-		// The window expires (backdate the command and its intended row), and
-		// the next settle-check records the outcome.
+		// The window expires with no report (backdate the command and its
+		// intended row), and the next settle-check records the outcome: the
+		// value matches, but nothing says the command ran (#4348).
 		mustExec(t, conn, `update command set ts = ts - interval '1 hour' where id = $1`, cmd.ID)
 		mustExec(t, conn, `update property set ts = ts - interval '1 hour' where command_id = $1`, cmd.ID)
 		verdict, err := gw.CommandSettlement(ctx, "component", "disp-3", "set-slow", "")
 		if err != nil {
 			t.Fatalf("settlement: %v", err)
 		}
-		if verdict != storage.SettlementSettled {
-			t.Errorf("expired matched verdict = %q, want settled", verdict)
+		if verdict != storage.SettlementFailed {
+			t.Errorf("expired matched verdict = %q, want failed", verdict)
 		}
 		status, settledAt = commandStatus(t, conn, cmd.ID)
-		if status != "settled" || settledAt == nil {
-			t.Errorf("swept command: status=%q settled_at=%v, want settled with a moment", status, settledAt)
+		if status != "timed-out" || settledAt == nil {
+			t.Errorf("swept command: status=%q settled_at=%v, want timed-out with a moment", status, settledAt)
 		}
 	})
 
@@ -283,8 +286,8 @@ func TestCommandStatusRecording(t *testing.T) {
 		if got != 50 || eventID == nil || *eventID != cmd.CausedEventID {
 			t.Errorf("intended metric row = (%v, event %v), want (50, event %d)", got, eventID, cmd.CausedEventID)
 		}
-		if status, _ := commandStatus(t, conn, cmd.ID); status != "settled" {
-			t.Errorf("matched metric command status = %q, want settled", status)
+		if status, _ := commandStatus(t, conn, cmd.ID); status != "timed-out" {
+			t.Errorf("matched metric command with no report = %q, want timed-out", status)
 		}
 	})
 

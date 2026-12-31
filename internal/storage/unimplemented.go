@@ -620,6 +620,12 @@ func (UnimplementedGateway) RecordCommandExecution(context.Context, string, int6
 func (UnimplementedGateway) RecordUnansweredExecution(context.Context, string, int64, string, string) error {
 	return nil
 }
+func (UnimplementedGateway) RecordListedExecution(context.Context, string, int64, string, string, bool) error {
+	return nil
+}
+func (UnimplementedGateway) OpenCommandRuns(context.Context, string) ([]CommandRun, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) SweepCommandSettlements(context.Context) error { return nil }
 func (UnimplementedGateway) GetSimImpairment(context.Context, string) (impair.Impairment, error) {
 	return impair.Impairment{}, nil

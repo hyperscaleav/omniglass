@@ -662,7 +662,14 @@ type TaskGroup struct {
 	// names them. Absent when the task lists no records, or its read failed,
 	// was capped or left a record unnamed, which says nothing of which records
 	// exist; present and empty for an empty list.
-	RecordRead    *RecordRead `protobuf:"bytes,8,opt,name=record_read,json=recordRead,proto3" json:"record_read,omitempty"`
+	RecordRead *RecordRead `protobuf:"bytes,8,opt,name=record_read,json=recordRead,proto3" json:"record_read,omitempty"`
+	// commands_run is the ids of the commands the outpost had run before it
+	// started this reading and that a reading may still confirm (#4335). The
+	// server confirms a command by a reading of the outpost that ran it only when
+	// the reading lists it, so no two clocks are compared. For values a component
+	// pushed, it lists a command from when the outpost began to send it. Empty
+	// from an outpost that sends none.
+	CommandsRun   []int64 `protobuf:"varint,9,rep,packed,name=commands_run,json=commandsRun,proto3" json:"commands_run,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -749,6 +756,13 @@ func (x *TaskGroup) GetTableRead() *TableRead {
 func (x *TaskGroup) GetRecordRead() *RecordRead {
 	if x != nil {
 		return x.RecordRead
+	}
+	return nil
+}
+
+func (x *TaskGroup) GetCommandsRun() []int64 {
+	if x != nil {
+		return x.CommandsRun
 	}
 	return nil
 }
@@ -1476,7 +1490,7 @@ const file_proto_og_v1_telemetry_proto_rawDesc = "" +
 	"\x05count\x18\x02 \x01(\x04R\x05count\x12\x16\n" +
 	"\x06before\x18\x03 \x01(\x04R\x06before\"<\n" +
 	"\vOutpostSelf\x12-\n" +
-	"\ametrics\x18\x01 \x03(\v2\x13.og.v1.MetricSampleR\ametrics\"\xf4\x02\n" +
+	"\ametrics\x18\x01 \x03(\v2\x13.og.v1.MetricSampleR\ametrics\"\x97\x03\n" +
 	"\tTaskGroup\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12*\n" +
 	"\x02ts\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x02ts\x12-\n" +
@@ -1489,7 +1503,8 @@ const file_proto_og_v1_telemetry_proto_rawDesc = "" +
 	"\n" +
 	"table_read\x18\a \x01(\v2\x10.og.v1.TableReadR\ttableRead\x122\n" +
 	"\vrecord_read\x18\b \x01(\v2\x11.og.v1.RecordReadR\n" +
-	"recordRead\"6\n" +
+	"recordRead\x12!\n" +
+	"\fcommands_run\x18\t \x03(\x03R\vcommandsRun\"6\n" +
 	"\n" +
 	"RecordRead\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +

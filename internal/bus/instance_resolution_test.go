@@ -80,6 +80,11 @@ func TestInstanceResolvesTheSameWayInIngestReconciliationAndSettlement(t *testin
 		t.Fatalf("issue set-input: %v", err)
 	}
 
+	// Its run is reported, so the next reading may confirm it.
+	if _, err := conn.Exec(ctx, `update command set executed_at = now() where id = $1`, cmd.ID); err != nil {
+		t.Fatal(err)
+	}
+
 	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, gw)
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
