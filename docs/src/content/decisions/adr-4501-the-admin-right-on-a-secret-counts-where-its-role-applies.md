@@ -15,7 +15,7 @@ refs: [4501, 4527]
   2. **One rule for every use:** list, a component's effective secrets, create, update, delete, reveal, copy, and
      binding one to an endpoint, a planned or simulated system, a notification target or the mail relay.
   3. **A platform secret, or one from the environment, needs a grant over everything.**
-  4. **A sensitive file has no place, so the admin right on it needs a grant over everything** (#4527), for every
+  4. **A sensitive file sits at no location, so the admin right on it needs a grant over everything** (#4527), for every
      action on the file.
   5. **Where the right does not apply the secret or file is hidden:** left out of lists and effective secrets, and a 404 by
      name or id. The filter is part of the list's one query.

@@ -34,7 +34,7 @@ types) or to none, so it is install-wide, gated by two layers:
   ([ADR-0025](/developer/architecture/decisions/adr-0025/)):
   a flagged file needs the action at the admin tier (`file:read:admin`, `file:create:admin`,
   `file:delete:admin`) from a grant over everything, is hidden from a lister, and is a non-disclosing 404 to
-  a reader without it. A file has no place, so a role held at one location does not give the tier
+  a reader without it. A file sits at no location, so a role held at one location does not give the tier
   ([ADR-4501](/developer/architecture/decisions/adr-4501/)).
 
 Unlike a secret the flag defaults false, so the viewer floor reads ordinary files.

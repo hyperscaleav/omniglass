@@ -66,7 +66,7 @@ type downloadFileOutput struct {
 
 // canFileAdmin reports whether the caller holds file:<action>:admin, which
 // admin and owner reach via file:> / >, from a grant over everything. A file
-// belongs to no place, so a role at one location does not give it (ADR-4501).
+// sits at no location, so a role at one location does not give it (ADR-4501).
 // It gates sensitive files: they are hidden from a lister without it and answered
 // with a non-disclosing 404 to a reader without it, and only such a caller may
 // create one.

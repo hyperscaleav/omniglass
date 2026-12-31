@@ -13,7 +13,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// A file belongs to no place, so the admin right on a sensitive file counts
+// A file sits at no location, so the admin right on a sensitive file counts
 // only from a grant over everything, for every action on it (#4527).
 func TestTheAdminRightOnAFileNeedsAGrantOverEverything(t *testing.T) {
 	t.Parallel()
