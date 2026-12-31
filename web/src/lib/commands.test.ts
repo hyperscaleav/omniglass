@@ -10,6 +10,7 @@ import {
   intendedText,
   observedText,
   offsetWords,
+  PHASE_WORDS,
   phaseBadge,
   phaseHint,
   readCommandValue,
@@ -63,6 +64,7 @@ describe("phaseBadge", () => {
     expect(phaseBadge("settled")).toBe("badge-healthy");
     expect(phaseBadge("failed")).toContain("badge-error");
     expect(phaseBadge("timed-out")).toContain("badge-warning");
+    expect(phaseBadge("sent-not-confirmed")).toContain("badge-warning");
   });
 });
 
@@ -93,6 +95,13 @@ describe("phaseHint", () => {
     expect(hint).toMatch(/delivery window/);
     expect(hint).not.toMatch(/settle window/);
     expect(hint).toMatch(/sent no report/);
+  });
+  it("never words sent, not confirmed as a failure", () => {
+    const c = command({ status: "sent-not-confirmed", phase: "sent-not-confirmed", reason: "the component accepted it" });
+    expect(PHASE_WORDS[c.phase]).toBe("sent, not confirmed");
+    expect(phaseHint(c)).toMatch(/may have taken effect.*accepted/);
+    expect(commandsPollMs([c])).toBe(COMMANDS_IDLE_POLL_MS);
+    expect(commandSteps(c).at(-1)?.label).toBe("Sent, not confirmed");
   });
   it("carries the reason once terminal", () => {
     expect(phaseHint(command({ status: "timed-out", phase: "timed-out", reason: "queued for outpost edge-dark" }))).toMatch(/edge-dark/);

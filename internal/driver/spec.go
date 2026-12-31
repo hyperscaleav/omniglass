@@ -803,8 +803,10 @@ func validateSettle(c CommandBinding, httpBinding bool, cat Catalog) error {
 	default:
 		return fmt.Errorf("driver: command binding %q settles from %q; want response or observe", c.CommandType, st.From)
 	}
-	if cat != nil && cat.CommandTarget(c.CommandType) == "" {
-		return fmt.Errorf("driver: command %q is fire-and-forget: it settles at its issue, so it declares no settle", c.CommandType)
+	// A command with nothing to read back may still say that the reply decides
+	// it (#4494); with no value to compare, the reply can only confirm.
+	if cat != nil && cat.CommandTarget(c.CommandType) == "" && st.Extract != nil {
+		return fmt.Errorf("driver: command %q sets no value, so its reply has nothing to be compared with: use success, not extract", c.CommandType)
 	}
 	if (st.Extract == nil) == (st.Success == nil) {
 		return fmt.Errorf("driver: command binding %q settles from its response and needs exactly one of extract or success", c.CommandType)

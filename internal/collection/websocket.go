@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -454,7 +453,9 @@ func (c *wsConn) route() {
 			if !c.boundary(ask) {
 				return
 			}
-			armed = &ask
+			if ask.claim.Load() == askWriting {
+				armed = &ask
+			}
 		}
 	}
 }
@@ -484,6 +485,9 @@ drain:
 			ask.answer <- lineAnswer{err: fmt.Errorf("collection: websocket %s: %w", c.target, c.Err())}
 			return false
 		}
+	}
+	if !ask.write() {
+		return true // cancelled first
 	}
 	_ = c.ws.SetWriteDeadline(time.Now().Add(ask.timeout))
 	if err := c.ws.WriteMessage(websocket.TextMessage, []byte(ask.line)); err != nil {
@@ -594,7 +598,10 @@ func (c *wsConn) Exchange(ctx context.Context, frame string, reply *driver.Reply
 		return "", fmt.Errorf("collection: websocket %s: %w", c.target, c.Err())
 	default:
 	}
-	ask := lineAsk{line: frame, reply: reply, timeout: timeout, answer: make(chan lineAnswer, 1), gone: make(chan struct{}), wrote: &atomic.Bool{}}
+	if err := ctx.Err(); err != nil {
+		return "", fmt.Errorf("collection: websocket %s: not sent: %w", c.target, err)
+	}
+	ask := newLineAsk(frame, reply, timeout)
 	select {
 	case c.asks <- ask: // capacity 1, and xmu admits one ask at a time
 	case <-c.done:
@@ -621,8 +628,11 @@ func (c *wsConn) Exchange(ctx context.Context, frame string, reply *driver.Reply
 			return settle(a)
 		default:
 		}
-		return "", lostIf(ask.wrote.Load(), fmt.Errorf("collection: websocket %s: %w", c.target, c.Err()))
+		return "", lostIf(!ask.cancel(), fmt.Errorf("collection: websocket %s: %w", c.target, c.Err()))
 	case <-ctx.Done():
+		if ask.cancel() {
+			return "", fmt.Errorf("collection: websocket %s: not sent: %w", c.target, ctx.Err())
+		}
 		if reply != nil {
 			close(ask.gone)
 			c.owed.owe(timeout)
@@ -631,6 +641,10 @@ func (c *wsConn) Exchange(ctx context.Context, frame string, reply *driver.Reply
 		c.fail(fmt.Errorf("exchange abandoned (%v); connection recycled", ctx.Err()))
 		return "", lostAnswer{fmt.Errorf("collection: websocket %s: %w", c.target, ctx.Err())}
 	case <-t.C:
+		if ask.cancel() {
+			c.fail(ErrExchangeTimeout)
+			return "", fmt.Errorf("collection: websocket %s: not sent within %s: %w", c.target, timeout, ErrExchangeTimeout)
+		}
 		if reply != nil {
 			close(ask.gone)
 			c.owed.owe(timeout)

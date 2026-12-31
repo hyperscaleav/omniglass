@@ -617,6 +617,9 @@ const (
 	CommandSettled  = "command-settled"
 	CommandFailed   = "command-failed"
 	CommandTimedOut = "command-timed-out"
+	// CommandUnconfirmed: it was sent, or may have been, and nothing proves
+	// whether it worked (#4494).
+	CommandUnconfirmed = "command-sent-not-confirmed"
 )
 
 // commandLifecycle maps each event of a command's lifecycle to what it says.
@@ -624,10 +627,11 @@ const (
 // one would put a command on the timeline that nobody issued, or settle one
 // nobody's evidence decided.
 var commandLifecycle = map[string]string{
-	CommandIssued:   "a command's issue, on the timeline of the owner it was issued to",
-	CommandSettled:  "a command settling, from its reply or an observation of its target",
-	CommandFailed:   "a command failing: its execution failed, or its evidence contradicted its intent",
-	CommandTimedOut: "a command timing out: its settle window closed with no evidence",
+	CommandIssued:      "a command's issue, on the timeline of the owner it was issued to",
+	CommandSettled:     "a command settling, from its reply or an observation of its target",
+	CommandFailed:      "a command failing: its execution failed, or its evidence contradicted its intent",
+	CommandTimedOut:    "a command timing out: its settle window closed with no evidence",
+	CommandUnconfirmed: "a command ending sent, not confirmed: nothing proves whether it worked",
 }
 
 // The events a hand-raised alarm lands on its component's timeline (#4196): a
@@ -657,6 +661,8 @@ func CommandOutcomeEvent(status string) (string, bool) {
 		return CommandFailed, true
 	case "timed-out":
 		return CommandTimedOut, true
+	case "sent-not-confirmed":
+		return CommandUnconfirmed, true
 	}
 	return "", false
 }

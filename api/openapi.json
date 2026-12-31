@@ -4399,7 +4399,8 @@
               "awaiting-observation",
               "settled",
               "failed",
-              "timed-out"
+              "timed-out",
+              "sent-not-confirmed"
             ],
             "type": "string"
           },
@@ -4441,27 +4442,29 @@
             "type": "string"
           },
           "settled_event_id": {
-            "description": "The event its terminal status put there: command-settled, command-failed or command-timed-out",
+            "description": "The event its terminal status put there: command-settled, command-failed, command-timed-out or command-sent-not-confirmed",
             "format": "int64",
             "type": "integer"
           },
           "settlement": {
-            "description": "On an issue's answer only: the computed settlement at that moment (none/pending/settled/failed)",
+            "description": "On an issue's answer only: the computed settlement at that moment (none/pending/settled/failed/sent-not-confirmed)",
             "enum": [
               "none",
               "pending",
               "settled",
-              "failed"
+              "failed",
+              "sent-not-confirmed"
             ],
             "type": "string"
           },
           "status": {
-            "description": "The recorded status: issued until a terminal settled, failed, or timed-out",
+            "description": "The recorded status: issued until a terminal settled, failed, timed-out, or sent-not-confirmed (sent, or maybe sent, and nothing proves whether it worked: not a failure)",
             "enum": [
               "issued",
               "settled",
               "failed",
-              "timed-out"
+              "timed-out",
+              "sent-not-confirmed"
             ],
             "type": "string"
           },
@@ -35731,7 +35734,8 @@
                 "issued",
                 "settled",
                 "failed",
-                "timed-out"
+                "timed-out",
+                "sent-not-confirmed"
               ],
               "type": "string"
             }

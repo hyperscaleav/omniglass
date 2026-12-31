@@ -2889,6 +2889,7 @@ export const CommandBodyPhase = {
   settled: 'settled',
   failed: 'failed',
   'timed-out': 'timed-out',
+  'sent-not-confirmed': 'sent-not-confirmed',
 } as const;
 
 /**
@@ -2917,7 +2918,7 @@ export const CommandBodySettledBy = {
 } as const;
 
 /**
- * On an issue's answer only: the computed settlement at that moment (none/pending/settled/failed)
+ * On an issue's answer only: the computed settlement at that moment (none/pending/settled/failed/sent-not-confirmed)
  */
 export type CommandBodySettlement = typeof CommandBodySettlement[keyof typeof CommandBodySettlement];
 
@@ -2927,10 +2928,11 @@ export const CommandBodySettlement = {
   pending: 'pending',
   settled: 'settled',
   failed: 'failed',
+  'sent-not-confirmed': 'sent-not-confirmed',
 } as const;
 
 /**
- * The recorded status: issued until a terminal settled, failed, or timed-out
+ * The recorded status: issued until a terminal settled, failed, timed-out, or sent-not-confirmed (sent, or maybe sent, and nothing proves whether it worked: not a failure)
  */
 export type CommandBodyStatus = typeof CommandBodyStatus[keyof typeof CommandBodyStatus];
 
@@ -2940,6 +2942,7 @@ export const CommandBodyStatus = {
   settled: 'settled',
   failed: 'failed',
   'timed-out': 'timed-out',
+  'sent-not-confirmed': 'sent-not-confirmed',
 } as const;
 
 /**
@@ -3049,11 +3052,11 @@ export type CommandBody = {
   settled_at?: string;
   /** What decided it, once terminal: its reply (for a fire-and-forget command, its outpost's execution report), an observation of its target, or its window closing on no evidence; issue marks a fire-and-forget command recorded before it waited on its report */
   settled_by?: CommandBodySettledBy;
-  /** The event its terminal status put there: command-settled, command-failed or command-timed-out */
+  /** The event its terminal status put there: command-settled, command-failed, command-timed-out or command-sent-not-confirmed */
   settled_event_id?: number;
-  /** On an issue's answer only: the computed settlement at that moment (none/pending/settled/failed) */
+  /** On an issue's answer only: the computed settlement at that moment (none/pending/settled/failed/sent-not-confirmed) */
   settlement?: CommandBodySettlement;
-  /** The recorded status: issued until a terminal settled, failed, or timed-out */
+  /** The recorded status: issued until a terminal settled, failed, timed-out, or sent-not-confirmed (sent, or maybe sent, and nothing proves whether it worked: not a failure) */
   status: CommandBodyStatus;
   /** The property or metric it sets, by name */
   target?: string;
@@ -15140,6 +15143,7 @@ export const ListComponentCommandsStatus = {
   settled: 'settled',
   failed: 'failed',
   'timed-out': 'timed-out',
+  'sent-not-confirmed': 'sent-not-confirmed',
 } as const;
 
 export type IssueComponentCommandParams = {
