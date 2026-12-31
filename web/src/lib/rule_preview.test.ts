@@ -144,16 +144,19 @@ describe("one answer for every rule kind", () => {
         { owner: "lobby", owner_id: "s2", owner_kind: "system", missing: ["temp"], no_members: false, differs: false, skipped: [], skipped_hidden: 0, stale: [], stale_hidden: 0 },
       ],
     } as unknown as CalcPreview;
-    const a: PreviewAnswer = fromCalcPreview(r, "system");
+    const a: PreviewAnswer = fromCalcPreview(r, "system", true);
     expect(a.summary).toBe("Computed on 2 systems as they read now.");
     expect(a.owners[0]).toMatchObject({ href: "/systems/s1", outcome: "would write 21.5", tone: "write" });
     // Each skipped member is its own part, so the list wraps between names.
     expect(a.owners[0].lines).toEqual([{ text: "now 20" }, { tone: "quiet", text: "skipped", parts: ["t-2", "1 member you cannot read"] }]);
     expect(a.owners[1]).toMatchObject({ outcome: "no value of temp", tone: "warn" });
     const many = { ...r, owners: [{ ...r.owners[0], skipped: ["a", "b", "c", "d", "e", "f"].map((component) => ({ component })), skipped_hidden: 0 }] } as unknown as CalcPreview;
-    expect(fromCalcPreview(many, "system").owners[0].lines[1].parts).toEqual(["a", "b", "c", "d", "and 2 more"]);
+    expect(fromCalcPreview(many, "system", true).owners[0].lines[1].parts).toEqual(["a", "b", "c", "d", "and 2 more"]);
     const none = { ...r, owners: [], owners_total: 0 };
-    expect(fromCalcPreview(none, "system", true).summary).toBe("It is bound nowhere you can read, so it computes nothing. Pick a standard or system to preview it there.");
-    expect(fromCalcPreview(none, "component").summary).toBe("It reaches no component you can read.");
+    expect(fromCalcPreview(none, "system", true, true).summary).toBe("It is bound nowhere you can read, so it computes nothing. Pick a standard or system to preview it there.");
+    expect(fromCalcPreview(none, "component", true).summary).toBe("It reaches no component you can read.");
+    // Bound past what the reader sees, it still computes there (#4533).
+    expect(fromCalcPreview(none, "system", false, true).summary).toBe("It is bound nowhere you can read. Pick a standard or system to preview it there.");
+    expect(fromCalcPreview(none, "component", false, true).summary).toBe("It is bound nowhere you can read. Pick a product or component to preview it there.");
   });
 });

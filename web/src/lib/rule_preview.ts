@@ -234,7 +234,7 @@ function valueText(v: unknown): string {
 // holds, and what it found no value of or skipped.
 // whereBound says the saved rule was asked about where it is bound (no point):
 // reaching nothing then means it is bound nowhere the caller reads.
-export function fromCalcPreview(r: CalcPreview, kind: "component" | "system", whereBound = false): PreviewAnswer {
+export function fromCalcPreview(r: CalcPreview, kind: "component" | "system", all: boolean, whereBound = false): PreviewAnswer {
   const owners = r.owners.map((o): PreviewOwner => {
     const has = o.value !== undefined && o.value !== null;
     const lines: PreviewLine[] = [];
@@ -261,7 +261,7 @@ export function fromCalcPreview(r: CalcPreview, kind: "component" | "system", wh
   return {
     summary: r.owners_total === 0
       ? whereBound
-        ? `It is bound nowhere you can read, so it computes nothing. Pick ${kind === "system" ? "a standard or system" : "a product or component"} to preview it there.`
+        ? `It is bound nowhere you can read${all ? ", so it computes nothing" : ""}. Pick ${kind === "system" ? "a standard or system" : "a product or component"} to preview it there.`
         : `It reaches no ${kind} you can read.`
       : `Computed on ${plural(r.owners_total, kind)} as they read now.`,
     cap: capWords(r, kind),
