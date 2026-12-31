@@ -1,0 +1,46 @@
+title: A standard says what is cabled to what
+description: Declare a power cord on a standard, apply it to a system, then remove it the same way.
+steps:
+  - goto: /standards?open=divisible-conference
+    caption: Open the standard the conference systems are built from
+  - click: { role: button, name: Edit }
+    caption: Edit it
+  - select: { target: '[aria-label="Connection kind"]', value: power-cord }
+    caption: Declare a power cord
+  - select: { target: '[aria-label="From slot"]', value: power }
+    caption: From the slot that holds the PDU
+  - type: { target: '[aria-label="From port"]', text: '4' }
+    caption: Outlet 4
+  - select: { target: '[aria-label="To slot"]', value: camera }
+    caption: Into the camera
+  - click: { role: button, name: Declare connection }
+    caption: Add it
+  - wait: { selector: '[data-testid=standard-connections]' }
+    caption: No system changes yet
+  - goto: /systems/hq-divisible-conference-1?tab=relationships
+    caption: On a system built from it, the new cord waits to be applied
+  - wait: { text: To apply, exact: true }
+    caption: It reads To apply
+  - click: { role: button, name: Apply, exact: true }
+    caption: Apply it
+  - wait: { text: From the standard, exact: true }
+    caption: The cord now comes from the standard
+    hold: 2000
+  - goto: /standards?open=divisible-conference
+    caption: Now take the line off the standard
+  - click: { role: button, name: Edit }
+    caption: Edit it
+  - click: { role: button, name: Withdraw connection into camera }
+    caption: Withdraw the line
+  - click: { role: button, name: Withdraw connection, exact: true }
+    caption: No system changes yet
+  - goto: /systems/hq-divisible-conference-1?tab=relationships
+    caption: The system offers the removal
+  - wait: { text: "To apply: remove", exact: true }
+    caption: It reads To apply, remove
+    hold: 1500
+  - click: { role: button, name: Apply, exact: true }
+    caption: Apply it
+  - wait: { selector: 'body:not(:has([data-state=to_apply]))' }
+    caption: The cord is gone
+    hold: 1500
