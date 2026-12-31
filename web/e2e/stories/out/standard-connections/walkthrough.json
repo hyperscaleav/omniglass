@@ -1,7 +1,7 @@
 {
   "id": "standard-connections",
   "title": "A standard says what is cabled to what",
-  "description": "Declare a power cord on a standard, then apply it to a system built from it.",
+  "description": "Declare a power cord on a standard, apply it to a system, then remove it the same way.",
   "steps": [
     {
       "n": 1,
@@ -30,13 +30,13 @@
     {
       "n": 5,
       "kind": "type",
-      "caption": "Outlet 1",
+      "caption": "Outlet 4",
       "still": "step-05.png"
     },
     {
       "n": 6,
       "kind": "select",
-      "caption": "Into the codec",
+      "caption": "Into the camera",
       "still": "step-06.png"
     },
     {
@@ -74,13 +74,61 @@
       "kind": "wait",
       "caption": "The cord now comes from the standard",
       "still": "step-12.png"
+    },
+    {
+      "n": 13,
+      "kind": "goto",
+      "caption": "Now take the line off the standard",
+      "still": "step-13.png"
+    },
+    {
+      "n": 14,
+      "kind": "click",
+      "caption": "Edit it",
+      "still": "step-14.png"
+    },
+    {
+      "n": 15,
+      "kind": "click",
+      "caption": "Withdraw the line",
+      "still": "step-15.png"
+    },
+    {
+      "n": 16,
+      "kind": "click",
+      "caption": "No system changes yet",
+      "still": "step-16.png"
+    },
+    {
+      "n": 17,
+      "kind": "goto",
+      "caption": "The system offers the removal",
+      "still": "step-17.png"
+    },
+    {
+      "n": 18,
+      "kind": "wait",
+      "caption": "It reads To apply, remove",
+      "still": "step-18.png"
+    },
+    {
+      "n": 19,
+      "kind": "click",
+      "caption": "Apply it",
+      "still": "step-19.png"
+    },
+    {
+      "n": 20,
+      "kind": "wait",
+      "caption": "The cord is gone",
+      "still": "step-20.png"
     }
   ],
-  "poster": "step-12.png",
+  "poster": "step-20.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 51.8,
-    "bytes": 742184,
-    "previewBytes": 571566
+    "seconds": 83.2,
+    "bytes": 1312490,
+    "previewBytes": 1095074
   }
 }
