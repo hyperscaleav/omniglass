@@ -1782,6 +1782,9 @@ type Gateway interface {
 
 // PG is the Postgres-backed Gateway implementation over a pgx connection pool.
 type PG struct {
+	// observedRelay carries read-again owners across a server cluster (#4433);
+	// nil is this server's tail alone.
+	observedRelay atomic.Pointer[func([]ObservedOwner)]
 	// systemCountMu queues this process's system-adding writes ahead of the
 	// advisory lock (WithSystemCountLock, #3434).
 	systemCountMu sync.Mutex

@@ -453,3 +453,53 @@ it("draws an empty value as a value, beside the gaps and the shared slice", asyn
   expect(hatched).toHaveLength(1);
   expect(slices(share)).toHaveLength(3);
 });
+
+// openWatch is a stream that says where it stands and then what the test sends.
+function openWatch() {
+  let out: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const say = (event: string, data: unknown) => out!.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+  const open = () =>
+    new Response(new ReadableStream<Uint8Array>({ start: (c) => { out = c; say("mark", { cursor: "boot.1" }); } }), { status: 200, headers: { "content-type": "text/event-stream" } });
+  return { open, say };
+}
+
+// #4433: the value is checked again and is the same, so nothing is stored and
+// its component:<id> topic is not named. The stream says it was checked, the
+// row reads its time again, and when the checks stop the age grows.
+it("keeps the age fresh while a value is checked, and lets it grow when the checks stop", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    let checkedAt = -5;
+    const checked = (url: string) =>
+      url.includes("/properties") && !url.includes("/property-types")
+        ? { properties: [{ property_type_name: "input", property_type_id: "p", data_type: "string", label: "Input", value: "usbc", observed_at: at(checkedAt), is_set: false, from_contract: true, required: false }] }
+        : facts(url);
+    const s = widgetServer(history, checked);
+    const watch = openWatch();
+    const asked: string[] = [];
+    const fetched = globalThis.fetch;
+    vi.stubGlobal("fetch", (req: Request) => {
+      if (!req.url.includes("/views:watch")) return fetched(req);
+      asked.push(new URL(req.url).searchParams.get("observed") ?? "");
+      return Promise.resolve(watch.open());
+    });
+    const r = render(() => <PropertyTimeline binding={{ ...binding, refs: ["amp"] }} options={{}} hub={s.hub} />);
+    const row = () => r.getAllByTestId("property-row")[0].textContent;
+    await vi.waitFor(() => expect(row()).toContain("seen 5s ago"));
+    // A stream that has just opened reads once more; let that pass first.
+    await vi.advanceTimersByTimeAsync(5_000);
+    const topics = asked.at(-1)!.split(",").filter(Boolean);
+    expect(topics.length).toBeGreaterThan(0);
+
+    checkedAt = 595;
+    await vi.advanceTimersByTimeAsync(600_000);
+    for (const topic of topics) watch.say("observed", { topic, kind: "component", id: topic.split(":")[1] });
+    await vi.waitFor(() => expect(row()).toMatch(/seen \d+s ago/));
+
+    // Nothing checks it now: the age counts from the last check.
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(row()).toContain("seen 10m ago");
+  } finally {
+    vi.useRealTimers();
+  }
+});

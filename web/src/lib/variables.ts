@@ -108,7 +108,10 @@ export function valueError(valueType: ValueType, text: string): string | null {
 // caller shows them instead of sending a different value.
 export function parseInput(valueType: ValueType, text: string, typeName?: string): unknown {
   // A lifecycle date (#2366) is a string the catalog holds to an ISO-8601 date.
-  if (typeName && isLifecycleDate(typeName) && !isIsoDate(text.trim())) throw new Error(`not a date (YYYY-MM-DD): ${text}`);
+  if (typeName && isLifecycleDate(typeName) && !isIsoDate(text.trim())) {
+    const bad = `"${text.trim()}" is not a date (YYYY-MM-DD).`;
+    throw Object.assign(new Error(bad), { detail: bad });
+  }
   if (valueType === "int" || valueType === "json") {
     const bad = valueError(valueType, text);
     if (bad) throw Object.assign(new Error(bad), { detail: bad });

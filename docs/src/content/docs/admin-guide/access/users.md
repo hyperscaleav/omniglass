@@ -62,7 +62,8 @@ page, whatever else they hold.
   signs the user out of every session** (its API tokens are kept, a token not being tied to the
   password), so it cuts off a compromised or departing account's logins at once. The set password stays copyable so you can hand it over; the user changes it after
   signing in. The reset is audited with **you** as the actor. It is refused on your **own** account (change your own password from **Your
-  profile**, which verifies your current one) and on an **owner** (owners cannot be reset by anyone).
+  profile**, which verifies your current one) and on an **owner** (owners cannot be reset by anyone); the
+  kebab does not offer it on either.
   This is a console path for what the CLI does with `omniglass set-password`; unlike that trusted
   direct-DB lane, the console reset enforces the password policy and the takeover guard.
 - **View as** and **Act as**, in the same kebab, let an owner or an admin of the whole fleet

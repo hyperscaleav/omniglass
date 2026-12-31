@@ -24,7 +24,8 @@ machine user, or an operator who works from the CLI) and the console authenticat
 
 A session can end while you are in the middle of a form: it runs out, or you sign out in another
 browser tab. You do not lose what you typed. A box titled **Your session ended** opens over the page.
-Sign in there and carry on where you were.
+Sign in there and carry on where you were. The box does not open on the sign-in page, which is a sign-in
+form already.
 
 - **The page waits.** While the box is open, the page behind it cannot be used, sends nothing and
   shows nothing new.
