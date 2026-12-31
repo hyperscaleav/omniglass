@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen } from "../testing/render";
 import PowerCard from "./PowerCard";
+import { idleWatch } from "../testing/idle_watch";
 import * as confirm from "../lib/confirm";
 import { answerConfirms, resetAnswers } from "../lib/confirm.testkit";
 import { serve } from "../testing/server";
@@ -26,6 +27,7 @@ const supply = (over: Record<string, unknown> = {}) => ({
 async function draw(power: Record<string, unknown>, extra: Record<string, unknown> = {}) {
   const server = serve({
     "/auth/me": me,
+    "/views:watch": idleWatch,
     "/components/{name}/power": { component: "codec-1", supplies: [supply()], command_type: "power-cycle", ...power },
     "POST /components/{name}/commands:issue": { id: 1 },
     ...extra,
