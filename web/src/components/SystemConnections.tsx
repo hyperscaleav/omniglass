@@ -4,6 +4,7 @@ import type { JSX } from "@solidjs/web";
 import Button from "./Button";
 import ConnectionIcon, { pointsSomewhere } from "./ConnectionIcon";
 import LoadFailed from "./LoadFailed";
+import Tooltip from "./ui/Tooltip";
 import { can, useMe } from "../lib/auth";
 import { withBase } from "../lib/base";
 import { entityLabel } from "../lib/entities";
@@ -12,7 +13,7 @@ import { revalidated, useRead } from "../lib/read";
 import {
   SOURCE_WORDS,
   applyConnections,
-  kindOf,
+  kindLabel,
   portText,
   systemConnectionsLive,
   type SystemConnection,
@@ -42,7 +43,7 @@ function EndCell(p: { kind: string; end: End }): JSX.Element {
 // What the standard names, on a row that is not as it says.
 const expected = (c: SystemConnection): string =>
   [
-    c.expected_kind && c.expected_kind !== c.kind ? kindOf(c.expected_kind)?.label ?? c.expected_kind : "",
+    c.expected_kind && c.expected_kind !== c.kind ? kindLabel(c.expected_kind) : "",
     portText(c.expected_kind || c.kind, c.expected_from_port),
     c.expected_to_port ? `into ${portText(c.expected_kind || c.kind, c.expected_to_port)}` : "",
   ]
@@ -91,10 +92,10 @@ export default function SystemConnections(props: { name: string; canUpdate: bool
             <For each={rows()}>
               {(c) => (
                 <li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm" data-source={c.source} data-state={c.state}>
-                  <span class="text-muted" title={kindOf(c.kind)?.label ?? c.kind}>
+                  <Tooltip as="span" class="text-muted" content={kindLabel(c.kind)}>
                     <ConnectionIcon way={c.kind} />
-                    <span class="sr-only">{kindOf(c.kind)?.label ?? c.kind}</span>
-                  </span>
+                    <span class="sr-only">{kindLabel(c.kind)}</span>
+                  </Tooltip>
                   <span class="min-w-0 flex-1">
                     <EndCell kind={c.kind} end={c.from} />
                     <span class="px-1.5 text-faint">{pointsSomewhere(c.kind) ? "→" : "–"}</span>

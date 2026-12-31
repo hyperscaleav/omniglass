@@ -5,16 +5,19 @@ import { revalidate } from "@solidjs/router";
 import Button from "./Button";
 import ConnectionIcon, { pointsSomewhere } from "./ConnectionIcon";
 import LoadFailed from "./LoadFailed";
+import Tooltip from "./ui/Tooltip";
 import { Check, Pencil, Plus, Trash, X } from "./icons";
 import { useMe, can } from "../lib/auth";
 import { BladeEditContext } from "../lib/blades";
 import { confirmAction } from "../lib/confirm";
 import { CONNECTION_KINDS } from "../lib/connections.gen";
+import { entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
 import { useRead } from "../lib/read";
 import {
   changeConnectionPorts,
   declareConnection,
+  kindLabel,
   kindOf,
   portText,
   standardConnectionsQuery,
@@ -33,6 +36,8 @@ type End = DeclaredConnection["from"];
 // A slot with more than one position names which one.
 const positions = (slot: DeclaredSlot | undefined): number =>
   slot ? slot.capacity ?? Math.max(slot.quorum, slot.position_labels?.length ?? 0, 2) : 1;
+
+const slotName = (e: End): string => entityLabel({ name: e.slot, label: e.slot_label });
 
 const positionName = (slot: DeclaredSlot | undefined, n: number): string => slot?.position_labels?.[n - 1] ?? String(n);
 
@@ -74,7 +79,7 @@ export default function StandardConnections(props: { namespace: string; id: stri
   }
 
   async function withdraw(c: DeclaredConnection) {
-    const title = `Withdraw the ${kindOf(c.kind)?.label ?? c.kind} into ${c.to.slot_label || c.to.slot}?`;
+    const title = `Withdraw the ${kindLabel(c.kind)} into ${slotName(c.to)}?`;
     if (!(await confirmAction({ title, body: "Connections already made stay.", confirmLabel: "Withdraw connection", tone: "danger" }))) return;
     await run(() => withdrawConnection(ref(), c.id));
   }
@@ -82,7 +87,7 @@ export default function StandardConnections(props: { namespace: string; id: stri
   const endText = (kind: string, e: End): string => {
     const slot = slotNamed(e.slot);
     const which = positions(slot) > 1 ? ` ${positionName(slot, e.position)}` : "";
-    return [`${e.slot_label || e.slot}${which}`, portText(kind, e.port)].filter(Boolean).join(", ");
+    return [`${slotName(e)}${which}`, portText(kind, e.port)].filter(Boolean).join(", ");
   };
 
   return (
@@ -103,10 +108,10 @@ export default function StandardConnections(props: { namespace: string; id: stri
             {(c) => (
               <div class="flex flex-col gap-2 px-3 py-2">
                 <div class="flex items-center gap-2 text-sm">
-                  <span class="text-muted" title={kindOf(c().kind)?.label ?? c().kind}>
+                  <Tooltip as="span" class="text-muted" content={kindLabel(c().kind)}>
                     <ConnectionIcon way={c().kind} />
-                    <span class="sr-only">{kindOf(c().kind)?.label ?? c().kind}</span>
-                  </span>
+                    <span class="sr-only">{kindLabel(c().kind)}</span>
+                  </Tooltip>
                   <span class="min-w-0 flex-1">
                     {endText(c().kind, c().from)}
                     <span class="px-1.5 text-faint">{pointsSomewhere(c().kind) ? "→" : "–"}</span>
@@ -192,7 +197,7 @@ function DeclareRow(p: { slots: DeclaredSlot[]; onDeclare: (body: Declared) => P
           onChange={(e) => set({ [`${side}_slot`]: e.currentTarget.value, [`${side}_position`]: 1 })}
         >
           <option value="">Slot…</option>
-          <For each={p.slots}>{(s) => <option value={s.name}>{s.label || s.name}</option>}</For>
+          <For each={p.slots}>{(s) => <option value={s.name}>{entityLabel(s)}</option>}</For>
         </select>
         <Show when={positions(slot()) > 1}>
           <select

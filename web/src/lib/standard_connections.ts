@@ -3,6 +3,7 @@ import { api } from "../api/client";
 import type { CreateStandardConnectionInputBody, StandardConnectionBody, SystemConnectionBody, UpdateStandardConnectionInputBody } from "../api/api.gen";
 import type { CatalogIdRef } from "./catalog_key";
 import { CONNECTION_KINDS } from "./connections.gen";
+import { entityLabel } from "./entities";
 import { keyPrefix } from "./read";
 import { liveRead } from "./live";
 
@@ -53,6 +54,8 @@ export async function applyConnections(name: string): Promise<void> {
 }
 
 export const kindOf = (name: string) => CONNECTION_KINDS.find((k) => k.name === name);
+
+export const kindLabel = (name: string): string => entityLabel(kindOf(name) ?? { name });
 
 // portText is a port as a row says it: "outlet 4", "port ge1", or nothing.
 export const portText = (kind: string, port?: string): string => (port ? `${kindOf(kind)?.portWord ?? "port"} ${port}` : "");
