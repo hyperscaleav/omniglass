@@ -80,7 +80,7 @@ export default function StandardConnections(props: { namespace: string; id: stri
 
   async function withdraw(c: DeclaredConnection) {
     const title = `Withdraw the ${kindLabel(c.kind)} into ${slotName(c.to)}?`;
-    if (!(await confirmAction({ title, body: "Connections already made stay.", confirmLabel: "Withdraw connection", tone: "danger" }))) return;
+    if (!(await confirmAction({ title, body: "Each built system shows the removal, to apply.", confirmLabel: "Withdraw connection", tone: "danger" }))) return;
     await run(() => withdrawConnection(ref(), c.id));
   }
 
