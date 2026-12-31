@@ -1,0 +1,45 @@
+title: A fault in a system inside a system is its own
+description: An amplifier fails in Boardroom Audio, which fills a slot of the Boardroom. The boardroom reads it as its own fault, and cannot then be put inside its own audio system.
+setup:
+  - post: /systems
+    body: { name: boardroom, label: Boardroom }
+  - post: /systems
+    body: { name: boardroom-audio, label: Boardroom Audio }
+  - post: /components
+    body: { name: boardroom-amp, label: Boardroom Amplifier, product: polaris-amp-4100 }
+  - put: /systems/boardroom-audio/members/boardroom-amp
+    body: {}
+  - post: /components/boardroom-amp/alarms
+    body: { severity: high, message: The amplifier has failed, dedup_key: story-amp }
+  - until: { get: /systems/boardroom-audio/health, contains: '"outage"', timeout: 120000 }
+steps:
+  - goto: /systems/boardroom-audio
+    caption: Boardroom Audio is down, its amplifier failed.
+    hold: 1000
+  - cli: { run: omniglass system slot update boardroom audio --holds systems, shows: audio }
+    caption: Give the Boardroom an audio slot.
+  - cli: { run: omniglass system slot system-assignment update boardroom audio boardroom-audio && echo filled, shows: filled }
+    caption: Put Boardroom Audio in it.
+  - goto: /systems/boardroom
+    caption: The Boardroom is now down too.
+    hold: 2500
+  - cli: { run: "omniglass system health get boardroom | grep -w -E 'health|cause'", shows: own }
+    caption: The fault is inside it, so it is its own.
+    poster: true
+  - goto: /systems/boardroom?tab=configure
+    caption: Now try to put the Boardroom inside its audio.
+  - click: '[data-testid="tab-rail"] >> role=button[name="Edit"]'
+    caption: Edit the Boardroom.
+  - click: { role: button, name: Move to... }
+    caption: Move it.
+  - click: 'role=radio[name="Under a system"]'
+    caption: Under another system.
+  - type: { target: 'role=combobox[name="Destination"]', text: Boardroom Audio }
+    caption: Choose Boardroom Audio.
+  - click: 'role=option[name=/Boardroom Audio/]'
+    caption: There it is.
+  - click: { role: button, name: Move, exact: true }
+    caption: Move.
+  - wait: { text: already holds }
+    caption: Refused. The Boardroom already holds it.
+    hold: 2000

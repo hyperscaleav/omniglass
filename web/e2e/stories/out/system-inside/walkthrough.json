@@ -1,0 +1,92 @@
+{
+  "id": "system-inside",
+  "title": "A fault in a system inside a system is its own",
+  "description": "An amplifier fails in Boardroom Audio, which fills a slot of the Boardroom. The boardroom reads it as its own fault, and cannot then be put inside its own audio system.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "Boardroom Audio is down, its amplifier failed.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "cli",
+      "caption": "Give the Boardroom an audio slot.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "cli",
+      "caption": "Put Boardroom Audio in it.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "goto",
+      "caption": "The Boardroom is now down too.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "cli",
+      "caption": "The fault is inside it, so it is its own.",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "goto",
+      "caption": "Now try to put the Boardroom inside its audio.",
+      "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "click",
+      "caption": "Edit the Boardroom.",
+      "still": "step-07.png"
+    },
+    {
+      "n": 8,
+      "kind": "click",
+      "caption": "Move it.",
+      "still": "step-08.png"
+    },
+    {
+      "n": 9,
+      "kind": "click",
+      "caption": "Under another system.",
+      "still": "step-09.png"
+    },
+    {
+      "n": 10,
+      "kind": "type",
+      "caption": "Choose Boardroom Audio.",
+      "still": "step-10.png"
+    },
+    {
+      "n": 11,
+      "kind": "click",
+      "caption": "There it is.",
+      "still": "step-11.png"
+    },
+    {
+      "n": 12,
+      "kind": "click",
+      "caption": "Move.",
+      "still": "step-12.png"
+    },
+    {
+      "n": 13,
+      "kind": "wait",
+      "caption": "Refused. The Boardroom already holds it.",
+      "still": "step-13.png"
+    }
+  ],
+  "poster": "step-05.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 84.5,
+    "bytes": 988769,
+    "previewBytes": 883686
+  }
+}
