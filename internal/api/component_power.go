@@ -36,7 +36,7 @@ type powerOutput struct {
 		CommandType string            `json:"command_type,omitempty" required:"false" doc:"The command that power cycles it; absent unless exactly one thing feeds it"`
 		Refusal     string            `json:"refusal,omitempty" required:"false" doc:"Why it cannot be power cycled now, in words; absent when it can"`
 		// A count only: it includes components the caller may not read.
-		NetworkDependents int `json:"network_dependents,omitempty" required:"false" doc:"How many components get their network through this one, however far down, so lose it while it restarts; counts ones you may not read and names none; absent when there are none, and unless exactly one thing feeds it"`
+		NetworkDependents int `json:"network_dependents,omitempty" required:"false" doc:"How many components lose their network while this one restarts, however far down. It counts ones you may not read and names none. Absent when there are none, or when this component is not fed by exactly one thing."`
 	}
 }
 

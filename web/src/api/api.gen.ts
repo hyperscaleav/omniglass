@@ -11378,7 +11378,7 @@ export type PowerOutputBody = {
   command_type?: string;
   /** The component's name */
   component: string;
-  /** How many components get their network through this one, however far down, so lose it while it restarts; counts ones you may not read and names none; absent when there are none, and unless exactly one thing feeds it */
+  /** How many components lose their network while this one restarts, however far down. It counts ones you may not read and names none. Absent when there are none, or when this component is not fed by exactly one thing. */
   network_dependents?: number;
   /** Why it cannot be power cycled now, in words; absent when it can */
   refusal?: string;
