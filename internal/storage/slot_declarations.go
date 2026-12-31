@@ -669,7 +669,7 @@ func (p *PG) deleteSystemSlotOnce(ctx context.Context, actorID, ownerKind, owner
 		if err != nil {
 			return fmt.Errorf("storage: find slot %s/%s/%s: %w", ownerKind, ownerID, name, err)
 		}
-		if err := auditWithdrawnBySlot(ctx, tx, actorID, slotID); err != nil {
+		if err := auditWithdrawn(ctx, tx, actorID, `$1::uuid in (l.from_slot_id, l.to_slot_id)`, slotID); err != nil {
 			return err
 		}
 	}

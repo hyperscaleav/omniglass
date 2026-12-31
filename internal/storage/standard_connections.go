@@ -249,17 +249,17 @@ func (p *PG) DeleteStandardConnection(ctx context.Context, actorID, standard, id
 	return nil
 }
 
-// auditWithdrawnBySlot writes the delete row of each declared connection that
-// deleting a standard's slot takes with it, before the cascade does.
-func auditWithdrawnBySlot(ctx context.Context, tx pgx.Tx, actorID, slotID string) error {
+// auditWithdrawn writes the delete row of each declared connection matching
+// where, before the delete of its slot or standard cascades it away.
+func auditWithdrawn(ctx context.Context, tx pgx.Tx, actorID, where, id string) error {
 	rows, err := tx.Query(ctx, standardConnectionSQL+`
-		where $1::uuid in (l.from_slot_id, l.to_slot_id) order by l.created_at, l.id for update of l`, slotID)
+		where `+where+` order by l.created_at, l.id for update of l`, id)
 	if err != nil {
-		return fmt.Errorf("storage: read the slot's declared connections: %w", err)
+		return fmt.Errorf("storage: read the declared connections to withdraw: %w", err)
 	}
 	lines, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (StandardConnection, error) { return scanStandardConnection(row) })
 	if err != nil {
-		return fmt.Errorf("storage: read the slot's declared connections: %w", err)
+		return fmt.Errorf("storage: read the declared connections to withdraw: %w", err)
 	}
 	for _, l := range lines {
 		if err := writeAuditRes(ctx, tx, actorID, "delete", "standard_connection", l.ID, l, nil); err != nil {

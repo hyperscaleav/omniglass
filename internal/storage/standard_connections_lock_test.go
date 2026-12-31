@@ -104,3 +104,22 @@ func TestDeletingASlotAuditsTheLinesItWithdraws(t *testing.T) {
 		t.Errorf("delete audit rows for the withdrawn line = %d, want 1", rows)
 	}
 }
+
+// Deleting a standard withdraws every line it declares, each with its audit row.
+func TestDeletingAStandardAuditsTheLinesItWithdraws(t *testing.T) {
+	t.Parallel()
+	f, conn, _ := cabledStandard(t)
+	if err := f.gw.DeleteSystem(f.ctx, "", "cabled-1", f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.DeleteStandard(f.ctx, "", "cabled"); err != nil {
+		t.Fatal(err)
+	}
+	var rows int
+	if err := conn.QueryRow(f.ctx, `select count(*) from audit_log where verb = 'delete' and resource = 'standard_connection'`).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 1 {
+		t.Errorf("delete audit rows for the withdrawn line = %d, want 1", rows)
+	}
+}
