@@ -641,8 +641,12 @@ it and says what to ask for.
 | `component:create`, `component:read` | each new component | reaches |
 | `endpoint:create` | each new component that attaches | reaches |
 
+A system whose standard [declares connections](/concepts/fleet/relationships/#connections-a-standard-declares)
+needs two more: `component:update` and `command:issue` on both ends of each one the create makes.
+Without them the create is refused.
+
 Every row of that table reaches at a location, so **Deploy** at one location is enough to create a
-whole system there. Filling the slots of the new system, and setting the values it starts with, needs
+whole system there whose standard declares no connections. Filling the slots of the new system, and setting the values it starts with, needs
 no update permission: those rows belong to the create
 ([ADR-4147](/developer/architecture/decisions/adr-4147/)). Once it is made, changing it is an ordinary
 edit, and takes `system:update` or `component:update` over it.

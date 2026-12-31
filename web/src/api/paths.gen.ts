@@ -3220,6 +3220,42 @@ export interface paths {
       error: og.updateStandardResponseError["data"];
     };
   };
+  "/standards/{namespace}/{id}/connections": {
+    get: {
+      path: { "namespace": string; "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listStandardConnectionsResponseSuccess["data"];
+      error: og.listStandardConnectionsResponseError["data"];
+    };
+    post: {
+      path: { "namespace": string; "id": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.createStandardConnection>[2]>;
+      bodyRequired: true;
+      data: og.createStandardConnectionResponseSuccess["data"];
+      error: og.createStandardConnectionResponseError["data"];
+    };
+  };
+  "/standards/{namespace}/{id}/connections/{connection}": {
+    delete: {
+      path: { "namespace": string; "id": string; "connection": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.deleteStandardConnectionResponseSuccess["data"];
+      error: og.deleteStandardConnectionResponseError["data"];
+    };
+    patch: {
+      path: { "namespace": string; "id": string; "connection": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.updateStandardConnection>[3]>;
+      bodyRequired: true;
+      data: og.updateStandardConnectionResponseSuccess["data"];
+      error: og.updateStandardConnectionResponseError["data"];
+    };
+  };
   "/standards/{namespace}/{id}/metrics": {
     get: {
       path: { "namespace": string; "id": string };
@@ -3700,6 +3736,16 @@ export interface paths {
       error: og.unsnoozeSystemAlarmResponseError["data"];
     };
   };
+  "/systems/{name}/connections": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listSystemConnectionsResponseSuccess["data"];
+      error: og.listSystemConnectionsResponseError["data"];
+    };
+  };
   "/systems/{name}/effective-service-hours": {
     get: {
       path: { "name": string };
@@ -3976,6 +4022,16 @@ export interface paths {
       bodyRequired: false;
       data: og.listSystemSystemEventRulesResponseSuccess["data"];
       error: og.listSystemSystemEventRulesResponseError["data"];
+    };
+  };
+  "/systems/{name}:applyConnections": {
+    post: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.applySystemConnectionsResponseSuccess["data"];
+      error: og.applySystemConnectionsResponseError["data"];
     };
   };
   "/systems/{name}:listTags": {

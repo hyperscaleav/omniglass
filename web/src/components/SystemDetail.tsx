@@ -22,6 +22,8 @@ import AtAGlance from "./AtAGlance";
 import { orderMembers, starredOf, systemGlanceLive } from "../lib/glance";
 import SystemEmpty from "./SystemEmpty";
 import RelationshipsPanel from "./RelationshipsPanel";
+import SystemConnections from "./SystemConnections";
+import { systemConnectionsLive } from "../lib/standard_connections";
 import { fleetViewQuery } from "../lib/fleet";
 import { systemHealthLive, healthOf, hiddenCount } from "../lib/health";
 import { systemSlotsLive } from "../lib/system_slots";
@@ -217,6 +219,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   });
   const linksFilter = createRelationshipFilter(props.host, tabState.select);
   const tab = tabState.active;
+  const connections = useRead(systemConnectionsLive, () => tab() === RELATIONSHIPS_TAB && !!id() && ([id()] as const));
   // Uptime is the availability KPI over a fixed rolling 30 days (#2607,
   // health.md's service levels), not a troubleshooting readout: it reads the
   // current report, whose default window is those 30 days, whatever range the
@@ -419,11 +422,15 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
         <Show when={tab() === RELATIONSHIPS_TAB && id()} keyed>
           {(sid) => (
             <div data-testid="relationships-tab">
+              <div class="flex flex-col gap-2 px-4 pt-4 empty:hidden">
+                <SystemConnections name={sid} canUpdate={can(me.data, "system", "update") && (listed()?.actions ?? ["update"]).includes("update")} />
+              </div>
               <RelationshipsPanel
                 kind="system"
                 id={sid}
                 canUpdate={can(me.data, "system", "update") && (listed()?.actions ?? ["update"]).includes("update")}
                 canDecide={canDecide()}
+                saysNone={!connections.data?.length}
                 host={props.host}
                 range={range()}
                 filter={linksFilter}

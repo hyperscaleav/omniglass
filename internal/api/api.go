@@ -597,6 +597,7 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	registerComponentPortRoutes(api, a, gw)
 	registerComponentPowerRoutes(api, a, gw)
 	registerSlotRoutes(api, a, gw)
+	registerStandardConnectionRoutes(api, a, gw)
 	registerSystemEventRuleRoutes(api, a, gw)
 	registerSystemEventRuleBindingRoutes(api, a, gw)
 	registerMemberRoutes(api, a, gw)

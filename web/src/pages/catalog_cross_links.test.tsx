@@ -106,6 +106,7 @@ const catalogs = (): Table => ({
   "/standards/{namespace}/{id}/properties": { properties: [] },
   "/standards/{namespace}/{id}/metrics": { metrics: [] },
   "/standards/{namespace}/{id}/slots": { slots: [] },
+  "/standards/{namespace}/{id}/connections": { connections: [] },
   "/views/products/{namespace}/{id}/event-rules": { event_rules: [], actions: [] },
   "/views/products/{namespace}/{id}/calc-rules": { calc_rules: [], actions: [] },
   "/views/standards/{namespace}/{id}/system-event-rules": { system_event_rules: [], actions: [] },

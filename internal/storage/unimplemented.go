@@ -1952,3 +1952,27 @@ func (UnimplementedGateway) EndRelationship(context.Context, string, string, Rel
 func (UnimplementedGateway) PurgeRelationship(context.Context, string, string, RelationshipScopes) error {
 	return nil
 }
+
+func (UnimplementedGateway) ListStandardConnections(context.Context, string) ([]StandardConnection, error) {
+	return nil, nil
+}
+
+func (UnimplementedGateway) CreateStandardConnection(context.Context, string, string, StandardConnectionSpec) (*StandardConnection, error) {
+	return nil, nil
+}
+
+func (UnimplementedGateway) UpdateStandardConnection(context.Context, string, string, string, *string, *string) (*StandardConnection, error) {
+	return nil, nil
+}
+
+func (UnimplementedGateway) DeleteStandardConnection(context.Context, string, string, string) error {
+	return nil
+}
+
+func (UnimplementedGateway) ListSystemConnections(context.Context, string, scope.Set, scope.Set) ([]SystemConnection, error) {
+	return nil, nil
+}
+
+func (UnimplementedGateway) ApplySystemConnections(context.Context, string, string, scope.Set, scope.Set, scope.Set, ConnectionScopes) ([]SystemConnection, error) {
+	return nil, nil
+}

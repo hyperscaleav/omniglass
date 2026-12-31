@@ -10,7 +10,8 @@ import { dirname, join } from 'node:path';
 export const CLI_TIMEOUT = 30_000;
 
 /** The command a cli step's `run` becomes: in the sandbox when there is one,
- * else on this host with the repo's freshly built bin/ first on PATH. The
+ * else on this host with OG_CLI_BIN (a folder check on a release, #4345), or
+ * the repo's freshly built bin/, first on PATH. The
  * script's text is one argument to a shell in the container, never read by a
  * shell here.
  * @param {string} base @param {string} cmd @param {Record<string, string | undefined>} env
@@ -27,7 +28,7 @@ export function cliCommand(base, cmd, env) {
     const flags = ['--user', user, '--env', 'OMNIGLASS_TOKEN', '--env', 'NO_COLOR'];
     return { file: 'docker', args: ['exec', ...flags, env.LAB_SANDBOX, 'timeout', String(CLI_TIMEOUT / 1000), 'sh', ...run], env: vars };
   }
-  const bin = join(dirname(new URL(import.meta.url).pathname), '..', '..', 'bin');
+  const bin = env.OG_CLI_BIN || join(dirname(new URL(import.meta.url).pathname), '..', '..', 'bin');
   return { file: 'sh', args: run, env: { ...vars, PATH: `${bin}:${env.PATH ?? ''}`, OMNIGLASS_SERVER: base } };
 }
 

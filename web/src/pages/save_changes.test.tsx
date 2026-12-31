@@ -59,6 +59,7 @@ const beside: Table = {
   "/standards/{namespace}/{id}/properties": { properties: [] },
   "/standards/{namespace}/{id}/metrics": { metrics: [] },
   "/standards/{namespace}/{id}/slots": { slots: [] },
+  "/standards/{namespace}/{id}/connections": { connections: [] },
   "/views/products/{namespace}/{id}/event-rules": { actions: [], event_rules: [] },
   "/views/products/{namespace}/{id}/calc-rules": { actions: [], calc_rules: [] },
   "/views/standards/{namespace}/{id}/system-event-rules": { actions: [], system_event_rules: [] },
