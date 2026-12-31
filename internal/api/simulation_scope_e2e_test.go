@@ -982,7 +982,7 @@ func TestAPlannedSystemIsAimedOnlyAtASimulationInReach(t *testing.T) {
 	scopes := func(sim scope.Set) storage.PlanScopes {
 		return storage.PlanScopes{LocationCreate: all, LocationRead: all, SystemCreate: all, SystemRead: all, SystemUpdate: all,
 			ComponentCreate: all, ComponentRead: all, ComponentUpdate: all, EndpointCreate: all, SecretRead: all, SecretBind: all,
-			CanAdmin: true, SimulationUpdate: sim}
+			SecretAdmin: scope.Set{All: true}, SimulationUpdate: sim}
 	}
 	// Operator on the tower: the new component sits there, panel-out does not.
 	own := scope.Set{Resource: "component", LocationIDs: []string{entityID(t, s.c, s.tok["owner"], "/locations", tower)}}

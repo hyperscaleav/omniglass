@@ -94,7 +94,7 @@ func TestOmnibotRunsOnTheConfiguredModel(t *testing.T) {
 		api.WithLogger(slog.New(slog.NewTextHandler(logs, nil))))
 	if _, err := p.gw.CreateSecret(p.ctx, "", storage.SecretSpec{
 		Name: "models-key", SecretType: "api-key", OwnerKind: "platform", Fields: map[string]string{"key": liveKey},
-	}, scope.Set{All: true}, true); err != nil {
+	}, scope.Set{All: true}, scope.Set{All: true}); err != nil {
 		t.Fatal(err)
 	}
 	p.person("olga", "operator", "all", "")
@@ -160,7 +160,7 @@ func TestOmnibotRunsOnTheConfiguredModel(t *testing.T) {
 	}
 
 	// A bound key that no longer resolves refuses the run, naming why.
-	if err := p.gw.DeleteSecret(p.ctx, "", "models-key", scope.Set{All: true}, scope.Set{All: true}, true, true); err != nil {
+	if err := p.gw.DeleteSecret(p.ctx, "", "models-key", scope.Set{All: true}, scope.Set{All: true}, scope.Set{All: true}, true); err != nil {
 		t.Fatal(err)
 	}
 	p.c.do(p.toks["olga"], http.MethodPost, "/assistant/conversations", map[string]any{"name": "keyless"}, http.StatusCreated)

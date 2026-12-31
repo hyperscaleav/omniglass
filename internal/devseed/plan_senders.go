@@ -165,13 +165,13 @@ func seedPlanSenders(ctx context.Context, gw storage.Gateway, actorID string, se
 		if _, err := gw.CreateSecret(ctx, actorID, storage.SecretSpec{
 			Name: s.Secret, Label: s.Component + " webhook signing key", SecretType: s.SecretType,
 			OwnerKind: "platform", Fields: fields,
-		}, all, true); err != nil && !errors.Is(err, storage.ErrSecretExists) {
+		}, all, scope.Set{All: true}); err != nil && !errors.Is(err, storage.ErrSecretExists) {
 			return 0, fmt.Errorf("devseed: create the signing secret of %s: %w", s.Component, err)
 		}
 		comp, drv := compIDs[s.Comp], s.Driver
 		if _, err := gw.CreateEndpoint(ctx, actorID, storage.EndpointSpec{
 			Driver: &drv, Inputs: map[string]string{s.Input: s.Secret}, Label: "Room webhooks",
-			Component: &comp, SecretRead: all, SecretBind: all, CanAdmin: true,
+			Component: &comp, SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true},
 		}, all); err != nil && !errors.Is(err, storage.ErrEndpointExists) {
 			return 0, fmt.Errorf("devseed: create the webhook endpoint of %s: %w", s.Component, err)
 		}

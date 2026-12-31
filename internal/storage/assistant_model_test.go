@@ -34,12 +34,12 @@ func TestTheModelKeyIsBoundLikeAnyCredential(t *testing.T) {
 		{Name: "models-key", SecretType: "api-key", OwnerKind: "platform", Fields: map[string]string{"key": "ghp-real"}},
 		{Name: "relay-login", SecretType: "basic-auth", OwnerKind: "platform", Fields: map[string]string{"username": "u", "password": "p"}},
 	} {
-		if _, err := gw.CreateSecret(ctx, "", s, all, true); err != nil {
+		if _, err := gw.CreateSecret(ctx, "", s, all, scope.Set{All: true}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	noBind := storage.SecretUse{Read: all}
-	bind := storage.SecretUse{Read: all, Bind: all, CanAdmin: true}
+	bind := storage.SecretUse{Read: all, Bind: all, Admin: scope.Set{All: true}}
 
 	m, err := gw.OmnibotModel(ctx)
 	if err != nil || m != nil {
@@ -64,7 +64,7 @@ func TestTheModelKeyIsBoundLikeAnyCredential(t *testing.T) {
 	if err != nil || m == nil || m.Provider != "openai" || m.Model != "openai/gpt-4.1" || m.BaseURL != "https://openrouter.ai/api/v1" || m.Key != "ghp-real" {
 		t.Fatalf("the configured model = %+v, %v", m, err)
 	}
-	if err := gw.DeleteSecret(ctx, "", "models-key", all, all, true, true); err != nil {
+	if err := gw.DeleteSecret(ctx, "", "models-key", all, all, scope.Set{All: true}, true); err != nil {
 		t.Fatal(err)
 	}
 	if m, err := gw.OmnibotModel(ctx); !errors.Is(err, storage.ErrModelKeyInvalid) || m != nil {

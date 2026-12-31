@@ -1124,21 +1124,22 @@ type Gateway interface {
 	UpsertSecretType(ctx context.Context, st SecretType) error
 	ListSecretTypes(ctx context.Context) ([]SecretType, error)
 	GetSecretType(ctx context.Context, id string) (*SecretType, error)
-	// canAdmin reports whether the caller holds the secret action at the :admin
-	// tier (e.g. secret:reveal:admin), which admin/owner reach via secret:> / >.
-	// It gates admin-sensitive secrets: those are hidden from a lister/resolver
-	// without it, refused to a revealer/updater/deleter without it (non-disclosing),
-	// and cannot be created by a caller without it. Placement scope still fences
-	// where; canAdmin fences the sensitivity tier. A secret reference is its uuid,
+	// admin is where the caller holds the secret action at the :admin tier (e.g.
+	// secret:reveal:admin), which admin/owner reach via secret:> / >: a scope over
+	// the secret's owner, beside the scope of the action itself (ADR-4501). An
+	// admin-sensitive secret whose owner is outside it is hidden from a list or a
+	// resolve, is a non-disclosing not-found to a reveal, update or delete, and
+	// cannot be created. A platform secret needs it over everything, as it does
+	// the action's scope. A secret reference is its uuid,
 	// its name, or `<owner>/<name>` (#1133), resolved among the secrets the caller
 	// may see before the read/action split runs on the row it names.
-	ListSecrets(ctx context.Context, read scope.Set, canAdmin bool) ([]Secret, error)
-	CreateSecret(ctx context.Context, actorID string, spec SecretSpec, create scope.Set, canAdmin bool) (*Secret, error)
-	UpdateSecret(ctx context.Context, actorID, ref string, patch SecretPatch, read, action scope.Set, canAdmin, canPlatform bool) (*Secret, error)
-	DeleteSecret(ctx context.Context, actorID, ref string, read, action scope.Set, canAdmin, canPlatform bool) error
-	RevealSecret(ctx context.Context, actorID, ref string, read, action scope.Set, canAdmin bool) (map[string]string, error)
-	CopySecret(ctx context.Context, actorID, ref string, read, action scope.Set, canAdmin bool) (map[string]string, error)
-	ResolveSecrets(ctx context.Context, componentID string, read scope.Set, canAdmin bool) ([]ResolvedSecret, error)
+	ListSecrets(ctx context.Context, read, admin scope.Set) ([]Secret, error)
+	CreateSecret(ctx context.Context, actorID string, spec SecretSpec, create, admin scope.Set) (*Secret, error)
+	UpdateSecret(ctx context.Context, actorID, ref string, patch SecretPatch, read, action, admin scope.Set, canPlatform bool) (*Secret, error)
+	DeleteSecret(ctx context.Context, actorID, ref string, read, action, admin scope.Set, canPlatform bool) error
+	RevealSecret(ctx context.Context, actorID, ref string, read, action, admin scope.Set) (map[string]string, error)
+	CopySecret(ctx context.Context, actorID, ref string, read, action, admin scope.Set) (map[string]string, error)
+	ResolveSecrets(ctx context.Context, componentID string, read, admin scope.Set) ([]ResolvedSecret, error)
 
 	// The variable tier: a typed, cascade-resolved plaintext value (a macro),
 	// owned on the same exclusive arc as a secret but shown in the clear (no

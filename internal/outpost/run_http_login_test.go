@@ -140,7 +140,7 @@ func (s *httpStack) grows(what string, count func() int64, from, n int64) {
 
 func (s *httpStack) setPassword(sec *storage.Secret, pass string) {
 	s.t.Helper()
-	if _, err := s.gw.UpdateSecret(s.ctx, "", sec.ID, storage.SecretPatch{Fields: map[string]string{"username": "admin", "password": pass}}, s.all, s.all, true, true); err != nil {
+	if _, err := s.gw.UpdateSecret(s.ctx, "", sec.ID, storage.SecretPatch{Fields: map[string]string{"username": "admin", "password": pass}}, s.all, s.all, s.all, true); err != nil {
 		s.t.Fatal(err)
 	}
 }

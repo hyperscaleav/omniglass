@@ -67,3 +67,22 @@ func TestAdmitsPlacementJudgesWhereTheRowSits(t *testing.T) {
 		t.Error("an unplaced row was admitted by a location root")
 	}
 }
+
+// WithRoots puts back the roots a grant leaves out for an action, and nothing
+// else: a row admitted by it alone is one the caller knows of and may not
+// change.
+func TestWithRootsPutsBackTheRootsAGrantLeavesOut(t *testing.T) {
+	under := scope.Set{IDs: []string{"wing", "hall"}, ExcludeRootIDs: []string{"wing"}, SelfIDs: []string{"room"}, Resource: "secret"}
+	whole := under.WithRoots()
+	if under.AdmitsChain([]string{"wing"}) || !whole.AdmitsChain([]string{"wing"}) {
+		t.Errorf("the root itself: %v in the set, %v with its roots, want false and true", under.AdmitsChain([]string{"wing"}), whole.AdmitsChain([]string{"wing"}))
+	}
+	for _, chain := range [][]string{{"desk", "wing"}, {"hall"}, {"room"}, {"attic"}} {
+		if under.AdmitsChain(chain) != whole.AdmitsChain(chain) {
+			t.Errorf("%v changed", chain)
+		}
+	}
+	if len(under.ExcludeRootIDs) != 1 || whole.Resource != "secret" {
+		t.Errorf("set %+v, with its roots %+v", under, whole)
+	}
+}

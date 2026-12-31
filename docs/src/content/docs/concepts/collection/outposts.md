@@ -223,8 +223,10 @@ The outpost sends **at-least-once** and the platform lands each batch **once**
   its folder, and a second is refused it. The queue keeps only a short record of each batch in memory and reads
   its bytes back to send it. A file the outpost cannot read is never dropped quietly: one a newer
   outpost wrote is left for that outpost, a damaged one is moved to `unreadable/` in the folder, and
-  each is named in a warning at start. An outpost that cannot write its folder still runs, holding in
-  memory at the memory caps below, and says so in a warning.
+  each is named in a warning at start. An outpost that cannot write its spool folder still runs, holding in
+  memory at the memory caps below, and says so in a warning. That is the spool folder alone. The
+  [identity folder](#a-certificate-for-each-outpost) must be writable when the outpost trades its token,
+  or the outpost stops and names it.
 - **Bounded, and told.** On disk the spool keeps at most 256 MiB (`--spool-max-mib`) or 12 hours
   (`--spool-max-age`, at most 20), and 50,000 batches; in memory, 10,000 batches, 16 MiB or 12 hours.
   A batch carried over a restart ages from when it was first queued. Past a cap

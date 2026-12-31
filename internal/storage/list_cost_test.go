@@ -624,7 +624,7 @@ func TestNameRefCostIsFlatInCandidates(t *testing.T) {
 			t.Fatalf("endpoint in %s: %v", room, err)
 		}
 		if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{Name: "core-snmp", SecretType: "snmp-community", OwnerKind: "location",
-			OwnerName: strptr("boi." + room), Fields: map[string]string{"community": room}}, all, true); err != nil {
+			OwnerName: strptr("boi." + room), Fields: map[string]string{"community": room}}, all, scope.Set{All: true}); err != nil {
 			t.Fatalf("secret in %s: %v", room, err)
 		}
 		if i == 0 {
@@ -640,7 +640,7 @@ func TestNameRefCostIsFlatInCandidates(t *testing.T) {
 	}
 	resolveEndpointAll := func() (int, error) { _, err := gw.GetEndpoint(ctx, "display-1/snmp", all); return unresolved(err) }
 	resolveSecretAll := func() (int, error) {
-		_, err := gw.RevealSecret(ctx, "", "core-snmp", all, all, true)
+		_, err := gw.RevealSecret(ctx, "", "core-snmp", all, all, scope.Set{All: true})
 		return unresolved(err)
 	}
 	scoped := func(get func() error) func() (int, error) {
@@ -652,7 +652,7 @@ func TestNameRefCostIsFlatInCandidates(t *testing.T) {
 	})
 	resolveSecretScoped := scoped(func() error {
 		roomScope := scope.Set{IDs: []string{firstRoom}}
-		_, err := gw.RevealSecret(ctx, "", "core-snmp", roomScope, roomScope, false)
+		_, err := gw.RevealSecret(ctx, "", "core-snmp", roomScope, roomScope, scope.Set{})
 		return err
 	})
 

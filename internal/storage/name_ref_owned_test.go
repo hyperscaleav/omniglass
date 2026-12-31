@@ -44,7 +44,7 @@ func newOwnedNameFixture(t *testing.T) *ownedNameFixture {
 			v := true
 			spec.AdminSensitive = &v
 		}
-		s, err := gw.CreateSecret(ctx, "", spec, all, true)
+		s, err := gw.CreateSecret(ctx, "", spec, all, scope.Set{All: true})
 		if err != nil {
 			t.Fatalf("secret %s@%s: %v", name, ownerKind, err)
 		}
@@ -81,7 +81,7 @@ func TestSecretAnswersToItsName(t *testing.T) {
 		"codec-1/panel-login":                   f.comp,
 		"campus.room.$comp.codec-1/panel-login": f.comp,
 	} {
-		got, err := f.gw.UpdateSecret(ctx, "", ref, storage.SecretPatch{Label: &label}, all, all, true, true)
+		got, err := f.gw.UpdateSecret(ctx, "", ref, storage.SecretPatch{Label: &label}, all, all, scope.Set{All: true}, true)
 		if err != nil {
 			t.Fatalf("update %q: %v", ref, err)
 		}
@@ -95,7 +95,7 @@ func TestSecretAnswersToItsName(t *testing.T) {
 		}
 	}
 
-	fields, err := f.gw.RevealSecret(ctx, "", "$platform/panel-login", all, all, true)
+	fields, err := f.gw.RevealSecret(ctx, "", "$platform/panel-login", all, all, scope.Set{All: true})
 	if err != nil || fields["community"] != "panel-login-platform" {
 		t.Fatalf("reveal $platform/panel-login = %v (err %v)", fields, err)
 	}
@@ -118,7 +118,7 @@ func TestSecretNameAmbiguityIsJudgedInScope(t *testing.T) {
 	f := newOwnedNameFixture(t)
 	ctx := context.Background()
 
-	_, err := f.gw.RevealSecret(ctx, "", "panel-login", all, all, true)
+	_, err := f.gw.RevealSecret(ctx, "", "panel-login", all, all, scope.Set{All: true})
 	var unresolved *storage.ErrUnresolvedRef
 	if !errors.As(err, &unresolved) || !errors.Is(err, storage.ErrSecretNotFound) {
 		t.Fatalf("all-scope reveal panel-login = %v, want an ErrUnresolvedRef that is ErrSecretNotFound", err)
@@ -132,7 +132,7 @@ func TestSecretNameAmbiguityIsJudgedInScope(t *testing.T) {
 	// row (all scope only) nor the component's (a location root does not reach
 	// the component tier), so the bare name is unambiguous there.
 	label := "x"
-	got, err := f.gw.UpdateSecret(ctx, "", "panel-login", storage.SecretPatch{Label: &label}, f.roomScope, f.roomScope, false, false)
+	got, err := f.gw.UpdateSecret(ctx, "", "panel-login", storage.SecretPatch{Label: &label}, f.roomScope, f.roomScope, scope.Set{}, false)
 	if err != nil || got.ID != f.room {
 		t.Fatalf("room-scoped update panel-login = %+v (err %v), want the room's", got, err)
 	}
@@ -145,9 +145,9 @@ func TestSecretNameLookupDisclosesNothing(t *testing.T) {
 	t.Parallel()
 	f := newOwnedNameFixture(t)
 	ctx := context.Background()
-	refusal := func(ref string, read scope.Set, canAdmin bool) string {
+	refusal := func(ref string, read, admin scope.Set) string {
 		t.Helper()
-		_, err := f.gw.RevealSecret(ctx, "", ref, read, read, canAdmin)
+		_, err := f.gw.RevealSecret(ctx, "", ref, read, read, admin)
 		var unresolved *storage.ErrUnresolvedRef
 		if !errors.As(err, &unresolved) {
 			t.Fatalf("reveal %q = %v, want ErrUnresolvedRef", ref, err)
@@ -157,17 +157,17 @@ func TestSecretNameLookupDisclosesNothing(t *testing.T) {
 		}
 		return strings.ReplaceAll(unresolved.Error(), ref, "REF")
 	}
-	absent := refusal("no-such-secret", all, true)
-	if got := refusal("hidden", all, false); got != absent {
+	absent := refusal("no-such-secret", all, scope.Set{All: true})
+	if got := refusal("hidden", all, scope.Set{}); got != absent {
 		t.Errorf("admin-sensitive without the tier refuses %q, absent refuses %q", got, absent)
 	}
-	if got := refusal("annex-only", f.roomScope, false); got != absent {
+	if got := refusal("annex-only", f.roomScope, scope.Set{}); got != absent {
 		t.Errorf("out-of-scope refuses %q, absent refuses %q", got, absent)
 	}
-	if got := refusal("$platform/panel-login", f.roomScope, false); got != absent {
+	if got := refusal("$platform/panel-login", f.roomScope, scope.Set{}); got != absent {
 		t.Errorf("a platform secret to a scoped caller refuses %q, absent refuses %q", got, absent)
 	}
-	if got := refusal("annex/annex-only", f.roomScope, false); got != absent {
+	if got := refusal("annex/annex-only", f.roomScope, scope.Set{}); got != absent {
 		t.Errorf("an owner-qualified out-of-scope secret refuses %q, absent refuses %q", got, absent)
 	}
 }
@@ -179,16 +179,16 @@ func TestSecretWritesByNameKeepTheScopeSplit(t *testing.T) {
 	f := newOwnedNameFixture(t)
 	ctx := context.Background()
 	label := "x"
-	if _, err := f.gw.UpdateSecret(ctx, "", "solo", storage.SecretPatch{Label: &label}, f.roomScope, scope.Set{}, false, false); !errors.Is(err, storage.ErrSecretForbidden) {
+	if _, err := f.gw.UpdateSecret(ctx, "", "solo", storage.SecretPatch{Label: &label}, f.roomScope, scope.Set{}, scope.Set{}, false); !errors.Is(err, storage.ErrSecretForbidden) {
 		t.Errorf("update readable-not-actionable by name = %v, want ErrSecretForbidden", err)
 	}
-	if _, err := f.gw.UpdateSecret(ctx, "", "$platform/panel-login", storage.SecretPatch{Label: &label}, all, all, true, false); !errors.Is(err, storage.ErrSecretForbidden) {
+	if _, err := f.gw.UpdateSecret(ctx, "", "$platform/panel-login", storage.SecretPatch{Label: &label}, all, all, scope.Set{All: true}, false); !errors.Is(err, storage.ErrSecretForbidden) {
 		t.Errorf("update a platform secret by name without the platform permission = %v, want ErrSecretForbidden", err)
 	}
-	if err := f.gw.DeleteSecret(ctx, "", "solo", f.roomScope, f.roomScope, false, false); err != nil {
+	if err := f.gw.DeleteSecret(ctx, "", "solo", f.roomScope, f.roomScope, scope.Set{}, false); err != nil {
 		t.Fatalf("delete by name: %v", err)
 	}
-	if _, err := f.gw.RevealSecret(ctx, "", f.solo, all, all, true); !errors.Is(err, storage.ErrSecretNotFound) {
+	if _, err := f.gw.RevealSecret(ctx, "", f.solo, all, all, scope.Set{All: true}); !errors.Is(err, storage.ErrSecretNotFound) {
 		t.Errorf("reveal the deleted secret by uuid = %v, want ErrSecretNotFound", err)
 	}
 }

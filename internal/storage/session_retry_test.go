@@ -80,7 +80,7 @@ func TestWorklistCarriesTheSessionBlockAndRetryMovesTheRevision(t *testing.T) {
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 		Name: "panel-login", SecretType: "basic-auth", OwnerKind: "platform",
 		Fields: map[string]string{"username": "admin", "password": "newtron"},
-	}, all, true); err != nil {
+	}, all, scope.Set{All: true}); err != nil {
 		t.Fatalf("create secret: %v", err)
 	}
 	if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: "panel-login", Label: "Panel Login", Version: "1.0.0", Spec: []byte(loginLineSpec)}); err != nil {
@@ -90,7 +90,7 @@ func TestWorklistCarriesTheSessionBlockAndRetryMovesTheRevision(t *testing.T) {
 	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
 		Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Inputs:     map[string]string{"host": "10.20.4.41", "login": "panel-login"},
-		SecretRead: all, SecretBind: all, CanAdmin: true,
+		SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true},
 	}, all)
 	if err != nil {
 		t.Fatalf("attach: %v", err)

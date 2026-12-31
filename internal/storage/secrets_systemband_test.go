@@ -30,7 +30,7 @@ func TestSecretSystemBandRetired(t *testing.T) {
 	_, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 		Name: "dead", SecretType: "snmp-community", OwnerKind: "system", OwnerName: strptr("sys"),
 		Fields: map[string]string{"community": "x"},
-	}, all, true)
+	}, all, scope.Set{All: true})
 	if !errors.Is(err, storage.ErrSecretOwnerNotFound) {
 		t.Errorf("create system-owned secret = %v, want ErrSecretOwnerNotFound", err)
 	}

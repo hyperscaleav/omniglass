@@ -60,7 +60,7 @@ func TestCLIAddressesByName(t *testing.T) {
 		t.Fatalf("endpoint: %v", err)
 	}
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{Name: "demo-panel-login", SecretType: "basic-auth", OwnerKind: "platform",
-		Fields: map[string]string{"username": "admin", "password": "newtron"}}, all, true); err != nil {
+		Fields: map[string]string{"username": "admin", "password": "newtron"}}, all, scope.Set{All: true}); err != nil {
 		t.Fatalf("secret: %v", err)
 	}
 	srv := httptest.NewServer(api.NewHandler(gw))

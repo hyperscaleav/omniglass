@@ -39,6 +39,22 @@ func signInFor(t *testing.T, f spoolFixture, secret, dir string) SignInConfig {
 	return SignInConfig{ServerURL: api.URL, Name: "edge-1", Token: token, IdentityDir: dir}
 }
 
+// The outpost keeps to the name it was started with: a claim reply for another
+// name is refused, and nothing is kept.
+func TestAnOutpostKeepsTheNameItWasStartedWith(t *testing.T) {
+	t.Parallel()
+	f := newSpoolFixture(t)
+	cfg := signInFor(t, f, "token-1", t.TempDir())
+	cfg.Name = "edge-2" // signInFor's server answers for edge-1
+	_, err := SignIn(f.ctx, cfg)
+	if !errors.Is(err, ErrClaimRejected) || !strings.Contains(err.Error(), "the server answered for another outpost") {
+		t.Errorf("err = %v, want a refusal that says the server answered for another outpost", err)
+	}
+	if left, err := os.ReadDir(cfg.IdentityDir); err != nil || len(left) != 0 {
+		t.Errorf("the folder holds %d files (%v), want none", len(left), err)
+	}
+}
+
 // pullsWork proves creds sign in as the outpost: they read its worklist.
 func pullsWork(t *testing.T, creds Credentials) {
 	t.Helper()
@@ -179,13 +195,30 @@ func TestARunningOutpostSaysWhenItWasReplaced(t *testing.T) {
 	if nc.IsConnected() || nc.IsClosed() {
 		t.Errorf("connected %t, closed %t: want neither, it keeps trying", nc.IsConnected(), nc.IsClosed())
 	}
+	// A server that cannot reach its database refuses too, so it says so first.
+	for _, part := range []string{"the outpost keeps trying", "may only be unable to check it right now", "while the server is healthy"} {
+		if !strings.Contains(log.String(), part) {
+			t.Errorf("the advice does not say %q: %s", part, log.String())
+		}
+	}
 	os.Stderr = real
 	_ = w.Close()
 	if out := <-printed; strings.Contains(out, "authorization violation") {
 		t.Errorf("the library printed its own errors: %.200s", out)
 	}
-	if _, err := connectBus(creds, "edge-1"); err == nil || !strings.Contains(creds.Refused(err).Error(), advice) {
-		t.Errorf("started again: %v, want what to do", err)
+	// At start a refusal ends the run, so it does not say it keeps trying.
+	_, err = connectBus(creds, "edge-1")
+	if err == nil {
+		t.Fatal("started again with the old certificate")
+	}
+	got := creds.Refused(err).Error()
+	for _, part := range []string{advice, "may only be unable to check it right now", "while the server is healthy"} {
+		if !strings.Contains(got, part) {
+			t.Errorf("started again: %q, want %q", got, part)
+		}
+	}
+	if strings.Contains(got, "keeps trying") {
+		t.Errorf("started again: %q says it keeps trying", got)
 	}
 }
 

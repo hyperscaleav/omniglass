@@ -1178,7 +1178,7 @@ func seedLabSSO(ctx context.Context, gw *storage.PG) error {
 	all := scope.Set{All: true}
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{Name: lab.SSOClientSecret, SecretType: "oauth2-client", OwnerKind: "platform",
 		Label:  "The lab's demo client at its Dex",
-		Fields: map[string]string{"client_id": lab.DexClientID, "client_secret": lab.DexClientSecret}}, all, true); err != nil && !errors.Is(err, storage.ErrSecretExists) {
+		Fields: map[string]string{"client_id": lab.DexClientID, "client_secret": lab.DexClientSecret}}, all, scope.Set{All: true}); err != nil && !errors.Is(err, storage.ErrSecretExists) {
 		return fmt.Errorf("lab seed: the sso client secret: %w", err)
 	}
 	bindings, err := gw.GetSettingBindings(ctx, "platform")
@@ -1308,7 +1308,7 @@ func dropStoredLabOmnibotKey(ctx context.Context, gw *storage.PG) error {
 			return err
 		}
 	}
-	if err := gw.DeleteSecret(ctx, "", lab.OmnibotKeySecret, all, all, true, true); err != nil && !errors.Is(err, storage.ErrSecretNotFound) {
+	if err := gw.DeleteSecret(ctx, "", lab.OmnibotKeySecret, all, all, scope.Set{All: true}, true); err != nil && !errors.Is(err, storage.ErrSecretNotFound) {
 		return err
 	}
 	return nil
@@ -1810,7 +1810,7 @@ func placeSiteOutposts(ctx context.Context, gw storage.Gateway, plan *labscenari
 			continue
 		}
 		outpost := labscenario.SiteOutpost(site.Name)
-		if _, err := gw.SetOutpostBinding(ctx, "", "location", site.Name, &outpost, storage.AnyOutpost, all, all, false, storage.SecretUse{Read: all, Bind: all, CanAdmin: true}); err != nil {
+		if _, err := gw.SetOutpostBinding(ctx, "", "location", site.Name, &outpost, storage.AnyOutpost, all, all, false, storage.SecretUse{Read: all, Bind: all, Admin: scope.Set{All: true}}); err != nil {
 			return fmt.Errorf("bind %s to %s: %w", site.Name, outpost, err)
 		}
 	}

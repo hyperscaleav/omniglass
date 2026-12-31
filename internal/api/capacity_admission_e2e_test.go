@@ -185,7 +185,7 @@ func TestAdmissionDriverAttach(t *testing.T) {
 		}
 	}
 	if _, err := r.gw.CreateSecret(r.ctx, "", storage.SecretSpec{Name: "lab-community", SecretType: "snmp-community", OwnerKind: "platform",
-		Fields: map[string]string{"community": "public"}}, all, true); err != nil {
+		Fields: map[string]string{"community": "public"}}, all, scope.Set{All: true}); err != nil {
 		t.Fatal(err)
 	}
 	attach := func(comp string, want int) []byte {

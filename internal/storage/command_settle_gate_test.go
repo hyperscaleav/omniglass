@@ -36,12 +36,12 @@ func newGateRig(t *testing.T) *gateRig {
 	t.Cleanup(gw.Close)
 	f.gw = gw
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{Name: "pdu-g-community", SecretType: "snmp-community", OwnerKind: "platform",
-		Fields: map[string]string{"community": "public"}}, all, true); err != nil {
+		Fields: map[string]string{"community": "public"}}, all, scope.Set{All: true}); err != nil {
 		t.Fatal(err)
 	}
 	drv, comp, outpost := "ferrite-pdu-snmp", "pdu-g", f.outpost
 	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
-		Inputs: map[string]string{"host": "10.20.9.30", "community": "pdu-g-community"}, SecretRead: all, SecretBind: all, CanAdmin: true}, all)
+		Inputs: map[string]string{"host": "10.20.9.30", "community": "pdu-g-community"}, SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true}}, all)
 	if err != nil {
 		t.Fatalf("attach ferrite-pdu-snmp: %v", err)
 	}

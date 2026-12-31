@@ -126,7 +126,7 @@ is a 422 naming the fault: a missing required input, an undeclared one, a secret
 ([ADR-0820](/developer/architecture/decisions/adr-0820/)). The secrets that apply are the component's own,
 its parents', its location's and the platform's. Give a name and the attach takes the nearest one of that
 name; give an id and it takes that one. You need to be able to read it and to bind it, and an
-admin-sensitive one needs the admin tier. If you may not use it, the attach is refused the same way as for a
+admin-sensitive one needs the admin tier where it is owned. If you may not use it, the attach is refused the same way as for a
 secret that does not exist, and no other secret is tried.
 
 The endpoint stores the secret's id. So a new secret of the same name changes nothing for it, and rotating
