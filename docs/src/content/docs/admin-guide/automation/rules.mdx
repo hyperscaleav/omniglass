@@ -686,7 +686,10 @@ omniglass correlation-rule update network-lost --enabled
 This one says a component with no signal lost it because what gives it its network stopped answering. The type
 `caused_by` says that: the alarm is grouped under its cause. It is the only type there is. A
 new rule starts off, so you can see what it would do before it does it. The time limit is from one minute to
-seven days. Writing one takes `rule:create` on a grant over the whole install. At most 20 rules of your own can be on at once.
+seven days.
+
+To write, change or delete a rule, or to switch one on or off, you need `rule:create`, `rule:update` or
+`rule:delete` on a grant over the whole install. Of the roles that ship, only Administrator and Owner have these.
 
 A cause can also be on the other side of the connection: a component that depends on the one with the alarm.
 Such a rule says `"side":"downstream"`, and it needs `"caused":true` in the related event and
@@ -710,8 +713,7 @@ omniglass correlation-rule create --name battery-ran-out --label "Battery ran ou
 
 A camera last read at 80% stands alone and people are told. One last read at 4% is grouped under the outlet.
 The shipped `upstream-down` covers power too, and does not ask about batteries. Switch it off, and copy it
-without `ac_power`, or it still groups both. The copy is then your own rule, so it can put at most 200 alarms
-under one root. The shipped rule has no such limit.
+without `ac_power`, or it still groups both.
 
 `when` only narrows. The other fields pick the two alarms, and `when` can then say no. It reads the two
 events and the connection between them. The [table of expressions](/concepts/rules/expressions/) lists each
@@ -762,14 +764,20 @@ omniglass correlation-rule update battery-ran-out --enabled \
 Only someone who may read every component can include them, since the change can move alarms anywhere.
 
 The alarms that stay as they are go on by the rule they opened under, so the server keeps that earlier form of
-it. When more than 50 are kept, you cannot switch a rule on, or change one that is on, unless you include the open
-alarms. Or wait: a form goes some twenty minutes after the last alarm that opened under it has cleared. Switching a rule off and deleting
-one always work.
+it. A form goes some twenty minutes after the last alarm that opened under it has cleared.
 
 ### When a rule groups too much
 
-Your own rules can put at most 200 alarms under one root. After that an alarm stands alone, people are told, and the
-server logs it. Shipped rules have no such limit.
+Rules of your own are an advanced feature. One rule covers every alarm everywhere, and it can put any number of
+alarms under one root. So a rule that is too wide can hide a real fault. Preview a rule before you switch it on. If
+it groups too much, switch it off:
+
+```bash
+omniglass correlation-rule preview --name battery-ran-out --enabled=false
+omniglass correlation-rule update battery-ran-out --enabled=false
+```
+
+That is for new alarms. To let go of the alarms it has already grouped, include the open alarms too.
 
 To learn why an alarm was grouped, or why not, ask for its
 correlation: `omniglass component alarm correlation display-1 <alarm-id>`.

@@ -2,6 +2,7 @@ package correlate_test
 
 import (
 	"fmt"
+	"maps"
 	"math/rand"
 	"testing"
 	"time"
@@ -94,7 +95,7 @@ func TestAnAlarmKeepsTheRulesItOpenedUnder(t *testing.T) {
 		// The recheck and an outage that opens later answer the same.
 		stood := camera
 		if c.want != "" {
-			stood.Root, stood.Cause = "outlet", correlate.Cause{Alarm: "outlet", Rule: "mine", Via: "outlet", Protocol: "network", Own: true}
+			stood.Root, stood.Cause = "outlet", correlate.Cause{Alarm: "outlet", Rule: "mine", Via: "outlet", Protocol: "network"}
 			round.Alarms, round.Raised = []correlate.Alarm{gone("outlet", 0), stood}, []string{"camera"}
 			if moved := correlate.Recheck(round); len(moved) != 0 {
 				t.Errorf("opened at version %d: the recheck moves it to %v, want nothing moved", c.version, moved)
@@ -103,120 +104,68 @@ func TestAnAlarmKeepsTheRulesItOpenedUnder(t *testing.T) {
 	}
 }
 
-// An operator's rules put no more than the limit under one root. The rest stand
-// alone, whether they open one by one, together, or are asked again, and nobody
-// already there loses a place.
-func TestAGroupStopsAtItsLimit(t *testing.T) {
+// A rule of an operator's groups exactly as a shipped one of the same shape does, over
+// random fleets: how many it may put under one root has no limit of its own.
+func TestARuleOfYourOwnGroupsAsAShippedOneDoes(t *testing.T) {
 	t.Parallel()
-	const most, all = 3, 8
+	const all = 500
 	var edges []correlate.Edge
 	alarms := []correlate.Alarm{gone("core", 0)}
 	var ids []string
 	for i := range all {
 		c := fmt.Sprintf("c%d", i)
-		edges = append(edges, edge(c, "core", "network"))
-		alarms = append(alarms, gone(c, 1+i))
-		ids = append(ids, c)
+		edges, alarms, ids = append(edges, edge(c, "core", "network")), append(alarms, gone(c, 1)), append(ids, c)
 	}
-	under := func(roots map[string]correlate.Rooting) (n int) {
-		for _, r := range roots {
-			if r.Root == "core" {
-				n++
-			}
+	if got := correlate.Decide(correlate.Round{Rules: []correlate.Rule{mine(nil)}, Edges: edges, Alarms: alarms, Raised: ids}).Raised; len(got) != all {
+		t.Errorf("%d are grouped, want all %d", len(got), all)
+	}
+	for seed := range int64(1000) {
+		rng := rand.New(rand.NewSource(seed))
+		edges, alarms := fleet(rng)
+		round := correlate.Round{Edges: edges, Alarms: alarms}
+		for _, a := range alarms {
+			round.Raised = append(round.Raised, a.ID)
 		}
-		return n
-	}
-	round := correlate.Round{Rules: []correlate.Rule{mine(nil)}, Edges: edges, Alarms: alarms, Raised: ids, MostGrouped: most}
-	if n := under(correlate.Decide(round).Raised); n != most {
-		t.Errorf("together: %d grouped, want %d", n, most)
-	}
-	if n := under(correlate.Replay(round)); n != most {
-		t.Errorf("replayed: %d grouped, want %d", n, most)
-	}
-	round.Grouped = map[string]int{"core": 2}
-	if n := under(correlate.Decide(round).Raised); n != 1 {
-		t.Errorf("with two grouped outside the round: %d grouped, want 1", n)
-	}
-	round.Grouped = nil
-	taken := round
-	taken.Raised, taken.Adopt, taken.Adopting = []string{"core"}, ids, true
-	if n := under(correlate.Decide(taken).Adopted); n != most {
-		t.Errorf("the outage opening last takes in %d, want %d", n, most)
-	}
-	// A full group asked again stays as it is, and one more is turned away.
-	full := round
-	full.Alarms = nil
-	for i, a := range alarms {
-		if i > 0 && i <= most {
-			a.Root, a.Cause = "core", correlate.Cause{Alarm: "core", Rule: "mine", Via: "core", Protocol: "network", Own: true}
+		by := func(shippedToo bool) map[string]correlate.Rooting {
+			own := mine(nil)
+			own.Shipped = shippedToo
+			round.Rules = append([]correlate.Rule{own}, shipped...)
+			return correlate.Replay(round)
 		}
-		full.Alarms = append(full.Alarms, a)
-	}
-	if moved := correlate.Recheck(full); len(moved) != 0 {
-		t.Errorf("a full group asked again moves %v, want nothing", moved)
-	}
-	if v := correlate.Explain(full.Alarms[all], full); len(v) != 1 || v[0].Miss != correlate.MissGroup {
-		t.Errorf("explained as %+v, want the group limit", v)
-	}
-	// So it is when the operator's rule is not the first step: a shipped one leads to
-	// a switch that shows no alarm, and the operator's from there to the core.
-	two := correlate.Round{Alarms: alarms, Raised: ids, MostGrouped: most, Edges: []correlate.Edge{edge("switch", "core", "network")}}
-	for _, c := range ids {
-		two.Edges = append(two.Edges, edge(c, "switch", "ac_power"))
-	}
-	first := mine(nil)
-	first.ID, first.Name, first.Shipped, first.Protocols = "first", "first", true, []string{"ac_power"}
-	two.Rules = []correlate.Rule{first, mine(nil)}
-	if n := under(correlate.Decide(two).Raised); n != most {
-		t.Errorf("by an operator's rule further up: %d grouped, want %d", n, most)
-	}
-	if n := under(correlate.Replay(two)); n != most {
-		t.Errorf("by an operator's rule further up, replayed: %d grouped, want %d", n, most)
-	}
-	// An alarm the shipped rules group by themselves takes no place, whichever way
-	// the walk finds first.
-	second := first
-	second.ID, second.Name, second.Protocols = "second", "second", []string{"network"}
-	two.Rules = append(two.Rules, second)
-	if n := under(correlate.Decide(two).Raised); n != all {
-		t.Errorf("where the shipped rules do it too: %d grouped, want all %d", n, all)
-	}
-	// A shipped rule has no limit.
-	round.Rules = shipped
-	if n := under(correlate.Decide(round).Raised); n != all {
-		t.Errorf("by the shipped rules: %d grouped, want all %d", n, all)
+		if a, b := by(false), by(true); !maps.Equal(a, b) {
+			t.Fatalf("seed %d: an operator's rule gives %v, a shipped one %v", seed, a, b)
+		}
 	}
 }
 
-// Over random fleets, rules with whens and limits: a replay is a place to rest.
-// Written down, asking every alarm again moves none of them, no alarm ends in its
-// own chain, and no root holds more than the limit by an operator's rule.
+// Over random fleets and rules with whens: a replay is a place to rest. Written
+// down, asking every alarm again moves none of them, and no alarm ends in its own
+// chain.
 func TestAReplayIsAPlaceToRest(t *testing.T) {
 	t.Parallel()
 	rounds := 6000
 	if testing.Short() {
 		rounds = 1000
 	}
-	grouped, full := 0, 0
+	grouped := 0
 	for seed := range int64(rounds) {
 		rng := rand.New(rand.NewSource(seed))
 		edges, alarms := fleet(rng)
 		own := mine(low)
 		own.TimeLimit = time.Hour
 		rules := append([]correlate.Rule{own}, shipped[rng.Intn(len(shipped)+1):]...)
-		round := correlate.Round{Rules: rules, Edges: edges, Alarms: alarms, MostGrouped: 2}
+		round := correlate.Round{Rules: rules, Edges: edges, Alarms: alarms}
 		for _, a := range alarms {
 			round.Raised = append(round.Raised, a.ID)
 		}
 		at := correlate.Replay(round)
-		roots, held := map[string]string{}, map[string]int{}
+		roots := map[string]string{}
 		written := round
 		written.Alarms = nil
 		for _, a := range alarms {
 			a.Root, a.Named, a.Cause = at[a.ID].Root, at[a.ID].Root, at[a.ID].Cause
 			roots[a.ID] = a.Root
-			if a.Cause.Own {
-				held[a.Root]++
+			if a.Cause.Rule == own.ID {
 				grouped++
 			}
 			written.Alarms = append(written.Alarms, a)
@@ -224,20 +173,12 @@ func TestAReplayIsAPlaceToRest(t *testing.T) {
 		if id := loops(roots); id != "" {
 			t.Fatalf("seed %d: %s's chain never ends: %v", seed, id, roots)
 		}
-		for root, n := range held {
-			if n > 2 {
-				t.Fatalf("seed %d: %d under %s, want at most 2", seed, n, root)
-			}
-			if n == 2 {
-				full++
-			}
-		}
 		if moved := correlate.Recheck(written); len(moved) != 0 {
 			t.Fatalf("seed %d: asked again after the replay, %v moved\nedges %v", seed, moved, edges)
 		}
 	}
-	if grouped < rounds/10 || full == 0 {
-		t.Errorf("the own rule grouped %d alarms and filled %d groups in %d fleets: too few to say anything", grouped, full, rounds)
+	if grouped < rounds/10 {
+		t.Errorf("the own rule grouped %d alarms in %d fleets: too few to say anything", grouped, rounds)
 	}
 }
 
@@ -281,7 +222,7 @@ func TestAChangeMovesWhatTheNewRulesSay(t *testing.T) {
 		own.TimeLimit = time.Hour
 		without := shipped[rng.Intn(len(shipped)+1):]
 		with := append([]correlate.Rule{own}, without...)
-		round := correlate.Round{Rules: without, Edges: edges, Alarms: alarms, MostGrouped: 2}
+		round := correlate.Round{Rules: without, Edges: edges, Alarms: alarms}
 		for _, a := range alarms {
 			round.Raised = append(round.Raised, a.ID)
 		}

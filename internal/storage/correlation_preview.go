@@ -186,7 +186,7 @@ func openWorldSQL(rules []correlate.Rule, whens bool) string {
 	})
 	return `with named_rule(id, key) as materialized (` + namedRulesSQL(rules) + `)
 	select distinct 'edge', d.dependent_component_id::text, d.provider_component_id::text, d.protocol, coalesce(d.provider_port, ''),
-		null::timestamptz, '', '', false, '', null::timestamptz, '', '', '', '', '', '', ` + port + `, 0::bigint, false
+		null::timestamptz, '', '', false, '', null::timestamptz, '', '', '', '', '', '', ` + port + `, 0::bigint
 	from connection_edge d where ` + anyOfSQL("d.protocol", protocols) + `
 	union all
 	` + alarmRowsSQL(portSQL(rules), facts, "a.promoted_at is null") + `
@@ -232,26 +232,7 @@ func (p *PG) openOutcome(ctx context.Context, tx pgx.Tx, now *ruleSet, before, a
 	would := round
 	now.rulesFor(&round, taken)
 	run := next.rulesFor(&would, taken)
-	round.MostGrouped = MaxCorrelationGroup
 	return &changeOutcome{round: round, set: next, move: correlate.Change(round, would.Rules), run: run}, nil
-}
-
-// sameLink reports whether two places an alarm may stand read the same to a person:
-// what the limit counts it as is no part of that.
-func sameLink(a, b correlate.Rooting) bool {
-	a.Own, b.Own = false, false
-	return a == b
-}
-
-// shown is the moves a person is told of.
-func (o *changeOutcome) shown() map[string]correlate.Rooting {
-	out := maps.Clone(o.move)
-	for _, a := range o.round.Alarms {
-		if to, moves := out[a.ID]; moves && sameLink(to, correlate.Rooting{Root: a.Root, Cause: a.Cause}) {
-			delete(out, a.ID)
-		}
-	}
-	return out
 }
 
 // admitted is round without what read does not admit: the components it may not
@@ -368,7 +349,7 @@ func (p *PG) includeOpenAlarms(ctx context.Context, tx pgx.Tx, before, after *Co
 		if err := markBelowMoved(ctx, tx, changed); err != nil {
 			return nil, err
 		}
-		return &openAlarmsIncluded{Moved: len(o.shown())}, markMovedRoots(ctx, tx, o.set, changed, true)
+		return &openAlarmsIncluded{Moved: len(o.move)}, markMovedRoots(ctx, tx, o.set, changed, true)
 	}, nil
 }
 
@@ -409,9 +390,6 @@ func (p *PG) PreviewCorrelationRule(ctx context.Context, change CorrelationRuleC
 					return nil, err
 				}
 			}
-			if err := checkOwnRuleLimit(ctx, tx, before, after); err != nil {
-				return nil, err
-			}
 		}
 	}
 	now, err := readRuleSet(ctx, tx)
@@ -441,7 +419,7 @@ func (p *PG) PreviewCorrelationRule(ctx context.Context, change CorrelationRuleC
 		from[a.ID] = a.Root
 	}
 	out.Open = CorrelationOutcome{Evaluated: len(o.round.Raised), NotSaved: len(o.run.unsaved[id])}
-	if err := p.describeMoves(ctx, tx, &out.Open, from, o.shown(), people); err != nil {
+	if err := p.describeMoves(ctx, tx, &out.Open, from, o.move, people); err != nil {
 		return nil, err
 	}
 	closed := newWhenRun()
@@ -676,7 +654,7 @@ func (p *PG) closedOutcome(ctx context.Context, tx pgx.Tx, out *CorrelationRuleP
 			continue
 		}
 		x := alarms[i]
-		round := correlate.Round{MostGrouped: MaxCorrelationGroup}
+		round := correlate.Round{}
 		// What it could have been grouped with: near is every component up from its own.
 		near, walk := map[string]bool{x.Component: true}, []string{x.Component}
 		if ports {
@@ -707,7 +685,7 @@ func (p *PG) closedOutcome(ctx context.Context, tx pgx.Tx, out *CorrelationRuleP
 		round.Rules = was.Rules
 		then := correlate.Replay(round)[ask]
 		round.Rules = would.Rules
-		if to := correlate.Replay(round)[ask]; !sameLink(to, then) {
+		if to := correlate.Replay(round)[ask]; to != then {
 			move[ask], from[ask] = to, then.Root
 		}
 	}

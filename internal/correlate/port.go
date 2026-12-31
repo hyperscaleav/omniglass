@@ -76,7 +76,7 @@ func (g *graph) plugged(x Alarm, ri int, tell seen) []offer {
 		if tell != nil {
 			tell(MissRelated, "", e.Dependent, e)
 		}
-		first := hop{r.ID, e.Dependent, e, !r.Shipped}
+		first := hop{r.ID, e.Dependent, e}
 		for _, i := range g.byComp[e.Dependent] {
 			a := g.alarms[i]
 			if g.hidden[a.ID] {
@@ -94,8 +94,6 @@ func (g *graph) plugged(x Alarm, ri int, tell seen) []offer {
 					miss = MissLoop
 				case r.When != nil && !g.holds([]ask{{ri, e}}, x, a):
 					miss = MissWhen
-				case g.full(x, first, a.rootID()):
-					miss = MissGroup
 				default:
 					found = append(found, offer{alarm: a, first: first})
 				}
@@ -332,7 +330,6 @@ func (g *graph) afresh(components, ports []int, keep bool) {
 				}
 			}
 			if root.id == b.Named && root.cause == b.Cause {
-				g.count(i)
 				continue
 			}
 			moved = true
@@ -342,7 +339,6 @@ func (g *graph) afresh(components, ports []int, keep bool) {
 					b.name(named{})
 				}
 			}
-			g.count(i)
 		}
 		return moved
 	}

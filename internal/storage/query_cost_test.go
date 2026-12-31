@@ -258,8 +258,8 @@ func TestQueryCostOfAnOutageMovingTheAlarmsBelowIt(t *testing.T) {
 }
 
 // A power strip dies under everything it feeds, with a rule of an operator's own
-// on that reads each one's battery (#4197). Every open alarm below is asked, and
-// the rule groups no more than its limit.
+// on that reads each one's battery (#4197). Every open alarm below is asked,
+// and all of them are grouped.
 func TestQueryCostOfAnOutageAskingARuleOfYourOwn(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
@@ -292,8 +292,8 @@ func TestQueryCostOfAnOutageAskingARuleOfYourOwn(t *testing.T) {
 			if err := db.Conn.QueryRow(context.Background(), `select count(*) from alarm where root_alarm_id is not null`).Scan(&under); err != nil {
 				t.Fatal(err)
 			}
-			if want := min(items, storage.MaxCorrelationGroup); under != want {
-				t.Errorf("the strip took in %d alarms, want %d", under, want)
+			if under != items {
+				t.Errorf("the strip took in %d alarms, want %d", under, items)
 			}
 		},
 	})

@@ -17,7 +17,6 @@ package correlate
 
 import (
 	"cmp"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -37,12 +36,9 @@ type Edge struct {
 // Protocol and Port the relationship its component is on: the component at the
 // other end, what the relationship carries and the port there. Via is the
 // cause's own component, or one with no alarm the walk passed on its way to it.
-// Own is whether a rule of an operator's was needed on the way, at any step: what
-// their limit counts (Round.MostGrouped).
 // The zero value is an alarm that stands alone.
 type Cause struct {
 	Alarm, Rule, Via, Protocol, Port string
-	Own                              bool
 }
 
 // Rooting is where an alarm stands: the root it names, "" for none, and its
@@ -177,7 +173,6 @@ type graph struct {
 	portAlarms map[portID][]int
 	loops      map[string]string // wiringLoops, once asked
 	fits       map[pair]bool     // what each When said, so none runs twice
-	groups     groups
 }
 
 func newGraph(rules []Rule, edges []Edge, alarms []Alarm) *graph {
@@ -222,7 +217,7 @@ func (g *graph) root(x Alarm) (named, bool) {
 		return named{}, false
 	}
 	o := pick(found)
-	return named{o.alarm.rootID(), o.alarm.rootSince(), Cause{o.alarm.ID, o.first.rule, o.first.via, o.first.edge.Protocol, o.first.edge.Port, o.first.own}}, true
+	return named{o.alarm.rootID(), o.alarm.rootSince(), Cause{o.alarm.ID, o.first.rule, o.first.via, o.first.edge.Protocol, o.first.edge.Port}}, true
 }
 
 // state is a component as a walk along the rules passes it: what it would
@@ -233,12 +228,10 @@ func (g *graph) root(x Alarm) (named, bool) {
 type state struct{ component, key, port string }
 
 // hop is one step of a walk: the rule (by id), the component it reached and the
-// edge it went along. own is whether a rule of an operator's was used, here or on
-// the way that began here.
+// edge it went along.
 type hop struct {
 	rule, via string
 	edge      Edge
-	own       bool
 }
 
 // offer is an alarm that may be x's cause: the first hop from x on the way to
@@ -290,8 +283,7 @@ type seen func(miss Miss, alarm, via string, e Edge)
 //
 // Only the rules that apply to x are walked (Rule.covers), however new or old the
 // alarms it meets. An alarm a rule's When turns down is passed over like any other
-// that does not fit, and so is one whose root an operator's rules have already put
-// all they may under (groups).
+// that does not fit.
 //
 // only, when set, is the one rule (by id) the first step may take, for asking
 // why, and tell what it met.
@@ -306,7 +298,7 @@ func (g *graph) offered(x Alarm, only string, tell seen) []offer {
 	ports := g.portsOf(x)
 	var last []offer
 	allowed := map[state]time.Duration{{component: x.Component, key: x.Key}: -1}
-	var asking map[state][]visit // the visits that came by a When or by a rule of an operator's
+	var asking map[state][]visit // the visits that came by a When
 	level := []visit{{state: state{component: x.Component, key: x.Key}}}
 	for depth := 0; len(level) > 0; depth++ {
 		var found, backs []offer
@@ -335,7 +327,6 @@ func (g *graph) offered(x Alarm, only string, tell seen) []offer {
 					if depth == 0 {
 						first = hop{rule: r.ID, via: e.Upstream, edge: e}
 					}
-					first.own = first.own || !r.Shipped
 					asks := v.asks
 					if r.When != nil {
 						asks = append(slices.Clip(asks), ask{ri, e})
@@ -360,8 +351,6 @@ func (g *graph) offered(x Alarm, only string, tell seen) []offer {
 								miss = MissLoop
 							case !g.holds(asks, x, a):
 								miss = MissWhen
-							case g.full(x, first, a.rootID()):
-								miss = MissGroup
 							case len(ports) > 0 && g.leads(a, ports):
 								backs = append(backs, offer{a, first, r.SamePort})
 							default:
@@ -378,7 +367,7 @@ func (g *graph) offered(x Alarm, only string, tell seen) []offer {
 						continue
 					}
 					to := visit{up, first, limit, asks}
-					if len(asks) == 0 && !first.own {
+					if len(asks) == 0 {
 						allowed[up] = limit
 					} else if known := asking[up]; slices.ContainsFunc(known, to.within) || len(known) >= maxWays {
 						continue
@@ -429,18 +418,11 @@ func pick(found []offer) offer {
 		}
 		return 0
 	}
-	// Where the shipped rules offer the same alarm, an operator's add nothing.
-	own := func(o offer) int {
-		if o.first.own {
-			return 1
-		}
-		return 0
-	}
 	return slices.MinFunc(found, func(a, b offer) int {
 		return cmp.Or(cmp.Compare(late(a), late(b)), cmp.Compare(port(a), port(b)),
 			cmp.Compare(a.alarm.Component, b.alarm.Component), cmp.Compare(a.alarm.Key, b.alarm.Key),
 			cmp.Compare(a.alarm.Instance, b.alarm.Instance), cmp.Compare(a.alarm.EventRule, b.alarm.EventRule), cmp.Compare(a.alarm.ID, b.alarm.ID),
-			cmp.Compare(own(a), own(b)), cmp.Compare(a.first.rule, b.first.rule), cmp.Compare(a.first.edge.Upstream, b.first.edge.Upstream),
+			cmp.Compare(a.first.rule, b.first.rule), cmp.Compare(a.first.edge.Upstream, b.first.edge.Upstream),
 			cmp.Compare(a.first.edge.Protocol, b.first.edge.Protocol), cmp.Compare(a.first.edge.Port, b.first.edge.Port),
 			cmp.Compare(a.first.edge.DependentPort, b.first.edge.DependentPort))
 	})
@@ -549,29 +531,21 @@ func under(depth map[state]int, x, b Alarm) (int, bool) {
 // the components those edges name that a rule can read, the alarms the round
 // raised in the order it raised them, and, when it is Adopting, the open alarms
 // already standing it may adopt (below a raise along the rules).
-//
-// MostGrouped is the most alarms an operator's rules may put under one root, 0
-// for no limit, and Grouped how many they have put under each already, but for
-// the alarms of the round itself.
 type Round struct {
-	Rules       []Rule
-	Edges       []Edge
-	Alarms      []Alarm
-	Raised      []string
-	Adopt       []string
-	Adopting    bool
-	MostGrouped int
-	Grouped     map[string]int
+	Rules    []Rule
+	Edges    []Edge
+	Alarms   []Alarm
+	Raised   []string
+	Adopt    []string
+	Adopting bool
 }
 
 // Decision is a round's roots: each raised alarm that has one (absent for
 // none), and each adoptable alarm whose root or cause moves, to where it stands
-// now. Full is the roots an alarm was turned away from because an operator's
-// rules already held all they may under it.
+// now.
 type Decision struct {
 	Raised  map[string]Rooting
 	Adopted map[string]Rooting
-	Full    []string
 }
 
 // name points a at its root, the zero value for none.
@@ -617,7 +591,6 @@ func Decide(r Round) Decision {
 		judged[id] = true
 	}
 	g.settle(judged)
-	g.limitGroups(r)
 	initial := make(map[string]Rooting, len(alarms))
 	for _, a := range alarms {
 		initial[a.ID] = Rooting{a.Named, a.Cause}
@@ -640,7 +613,6 @@ func Decide(r Round) Decision {
 		x := &alarms[g.at[id]]
 		if root, ok := g.root(*x); ok && x.Named == "" {
 			x.name(root)
-			g.count(g.at[id])
 		}
 		if !r.Adopting {
 			continue
@@ -697,11 +669,9 @@ func Decide(r Round) Decision {
 					continue
 				case ok && root.id == b.Named:
 					b.name(root) // the same root, by a nearer cause
-					g.count(i)
 					continue
 				}
 				b.name(root)
-				g.count(i)
 				again = true
 			}
 		}
@@ -716,7 +686,6 @@ func Decide(r Round) Decision {
 			d.Adopted[a.ID] = now
 		}
 	}
-	d.Full = slices.Sorted(maps.Keys(g.groups.full))
 	return d
 }
 
@@ -751,7 +720,6 @@ func Recheck(r Round) map[string]Rooting {
 	alarms := slices.Clone(r.Alarms)
 	g := newGraph(r.Rules, r.Edges, alarms)
 	g.settle(nil)
-	g.limitGroups(r)
 	var asked, ports []int
 	was := map[int]Alarm{}
 	for _, id := range r.Raised {
@@ -780,7 +748,6 @@ func Recheck(r Round) map[string]Rooting {
 			root, _ := g.root(*x)
 			changed = changed || root.id != x.Root
 			x.name(root)
-			g.count(i)
 		}
 		if !changed {
 			break
@@ -802,7 +769,6 @@ func Replay(r Round) map[string]Rooting {
 	alarms := slices.Clone(r.Alarms)
 	g := newGraph(r.Rules, r.Edges, alarms)
 	g.settle(nil)
-	g.limitGroups(r)
 	var components, ports []int
 	for _, id := range r.Raised {
 		if i, ok := g.at[id]; !ok {

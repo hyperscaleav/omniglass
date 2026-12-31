@@ -1,7 +1,6 @@
 package storage_test
 
 import (
-	"fmt"
 	"testing"
 	"time"
 
@@ -68,7 +67,7 @@ func TestACheckRunAgainReadsNoValueFromLater(t *testing.T) {
 }
 
 // A rule is changed while an alarm whose check timed out waits to be asked again. The
-// alarm is asked by the rule as it was when it opened, and the group counts it once.
+// alarm is asked by the rule as it was when it opened.
 func TestACheckRunAgainAfterItsRuleChanged(t *testing.T) {
 	t.Parallel()
 	for name, change := range map[string]storage.CorrelationRulePatch{
@@ -78,36 +77,26 @@ func TestACheckRunAgainAfterItsRuleChanged(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := newCauseRig(t)
-			r.cameras(t, nil)
-			r.many(t, storage.MaxCorrelationGroup+2, "strip-1", "ac_power")
+			r.cameras(t, map[string]float64{"c1": -1, "late": -1})
 			r.own(t, powerRule(""))
 			r.down(t, "strip-1")
-			for i := range storage.MaxCorrelationGroup - 1 {
-				r.down(t, fmt.Sprintf("many-%d", i+1))
-			}
-			// Room for one is left, and two open with no check.
 			lift := tooSlow(t, r)
-			first := r.down(t, fmt.Sprintf("many-%d", storage.MaxCorrelationGroup))
-			second := r.down(t, fmt.Sprintf("many-%d", storage.MaxCorrelationGroup+1))
+			c1 := r.down(t, "c1")
 			lift()
-			if a, b := r.root(t, first), r.root(t, second); a != "" || b != "" {
-				t.Fatalf("with no check they are under %q and %q, want both alone", a, b)
+			if got := r.root(t, c1); got != "" {
+				t.Fatalf("with no check it is under %q, want it alone", got)
 			}
 			if _, err := r.gw.UpdateCorrelationRule(r.ctx, "", "camera-lost-power", change, storage.CorrelationInclude{}, r.all); err != nil {
 				t.Fatal(err)
 			}
-			late := r.down(t, fmt.Sprintf("many-%d", storage.MaxCorrelationGroup+2))
+			late := r.down(t, "late")
 			for range 2 { // the second sweep finds nothing left to do
 				r.sweepIn(t, 6*time.Second)
 				if marks, _ := r.failed(t); marks != 0 {
 					t.Fatalf("%d checks still wait, want them run", marks)
 				}
-				if a, b, c := r.root(t, first), r.root(t, second), r.root(t, late); a != "strip-1" || b != "" || c != "" {
-					t.Errorf("they are under %q, %q and %q, want the first under strip-1, the second past the limit and the late one by the changed rule", a, b, c)
-				}
-				var counted int
-				if err := r.conn.QueryRow(r.ctx, `select count(*) from alarm where correlation_own and root_alarm_id is not null and cleared_at is null`).Scan(&counted); err != nil || counted != storage.MaxCorrelationGroup {
-					t.Errorf("the group counts %d alarms (%v), want %d", counted, err, storage.MaxCorrelationGroup)
+				if a, b := r.root(t, c1), r.root(t, late); a != "strip-1" || b != "" {
+					t.Errorf("they are under %q and %q, want the first under strip-1 and the late one alone by the changed rule", a, b)
 				}
 			}
 		})

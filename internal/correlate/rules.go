@@ -90,11 +90,10 @@ const (
 	MissTime         Miss = "time_limit"
 	MissLoop         Miss = "loop"
 	MissWhen         Miss = "when"
-	MissGroup        Miss = "group_limit"
 )
 
 // Misses is every way a rule can miss, in the order it is checked.
-var Misses = []Miss{MissOff, MissNewer, MissEvent, MissRelationship, MissRelated, MissEffect, MissCaused, MissPort, MissTime, MissLoop, MissWhen, MissGroup}
+var Misses = []Miss{MissOff, MissNewer, MissEvent, MissRelationship, MissRelated, MissEffect, MissCaused, MissPort, MissTime, MissLoop, MissWhen}
 
 // misses is the first thing about a that keeps it from being the rule's related
 // event along e, but for time and place in the chain. A port that is not known,
@@ -132,7 +131,6 @@ type Verdict struct {
 func Explain(x Alarm, r Round) []Verdict {
 	g := newGraph(r.Rules, r.Edges, slices.Clone(r.Alarms))
 	g.settle(nil)
-	g.limitGroups(r)
 	out := make([]Verdict, 0, len(g.rules))
 	said := map[string]bool{}
 	for _, rule := range g.rules {

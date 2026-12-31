@@ -111,9 +111,6 @@ var (
 	// ErrCorrelationRuleOfficial is changing or deleting a shipped rule: only
 	// its enabled switch is the operator's.
 	ErrCorrelationRuleOfficial = errors.New("storage: a shipped correlation rule is read-only but for its enabled switch")
-	// ErrCorrelationRuleLimit is a change past what the platform keeps up with: too
-	// many rules on, or too many earlier forms kept for alarms still open.
-	ErrCorrelationRuleLimit = errors.New("storage: too many correlation rules")
 	// ErrCorrelationRuleWholeFleet is a change that takes in the open alarms asked
 	// for by someone who may not read every component.
 	ErrCorrelationRuleWholeFleet = errors.New("storage: a change to open alarms needs the right to read every component")
@@ -503,36 +500,6 @@ func insertPastRule(ctx context.Context, tx pgx.Tx, r *CorrelationRule, version 
 	return nil
 }
 
-// checkPastRuleLimit refuses a change that switches a rule on, or changes one that
-// is on, while too many earlier forms are kept. Switching one off always works, so
-// does a change that takes in the open alarms, and so does the boot seed.
-func checkPastRuleLimit(ctx context.Context, q querier) error {
-	var kept int
-	if err := q.QueryRow(ctx, `select count(*) from past_correlation_rule where not included`).Scan(&kept); err != nil {
-		return fmt.Errorf("storage: count the earlier forms of the correlation rules: %w", err)
-	}
-	if kept > maxPastCorrelationRules {
-		return fmt.Errorf("%w: %d earlier forms of rules are already kept for alarms that are still open. Include the open alarms in this change, or make it once some have cleared", ErrCorrelationRuleLimit, maxPastCorrelationRules)
-	}
-	return nil
-}
-
-// checkOwnRuleLimit refuses to switch on one more of an operator's rules than may
-// be on, as before becomes after.
-func checkOwnRuleLimit(ctx context.Context, q querier, before, after *CorrelationRule) error {
-	if before.Enabled || !after.Enabled || before.Official {
-		return nil
-	}
-	var on int
-	if err := q.QueryRow(ctx, `select count(*) from correlation_rule where enabled and not official`).Scan(&on); err != nil {
-		return fmt.Errorf("storage: count the correlation rules that are on: %w", err)
-	}
-	if on >= MaxOwnCorrelationRules {
-		return fmt.Errorf("%w: at most %d rules of your own may be on at once. Switch one off first", ErrCorrelationRuleLimit, MaxOwnCorrelationRules)
-	}
-	return nil
-}
-
 // tendPastCorrelationRules asks again what a change that took in the open alarms may
 // have missed, and removes the earlier forms of rules that no open alarm opened under.
 // One replaced a moment ago stays, and so does one that a transaction still open may
@@ -799,20 +766,12 @@ func (p *PG) UpdateCorrelationRule(ctx context.Context, actorID, ref string, pat
 				return nil, err
 			}
 		}
-		if err := checkOwnRuleLimit(ctx, tx, before, now); err != nil {
-			return nil, err
-		}
 		finish, err := p.includeOpenAlarms(ctx, tx, before, now, include)
 		if err != nil {
 			return nil, err
 		}
 		if err := keepPastRule(ctx, tx, before, now, version, include.OpenAlarms); err != nil {
 			return nil, err
-		}
-		if now.Enabled && now.since == version {
-			if err := checkPastRuleLimit(ctx, tx); err != nil {
-				return nil, err
-			}
 		}
 		if _, err := tx.Exec(ctx, `update correlation_rule set label = $1, description = $2, event_sample_key = $3, related_sample_key = $4,
 				related_alarm_effect = $5, related_caused = $6, side = $7, protocols = $8, same_port = $9, time_limit = $10, type = $11, "when" = $12,

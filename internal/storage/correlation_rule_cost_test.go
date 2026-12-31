@@ -19,14 +19,14 @@ import (
 // evaluation (#4197): a batch in which 100 components' alarms open, one in which
 // they clear and one in which nothing changes, with so many rules on. Each rule
 // reads a battery, and each component hangs off a power strip that is down, so each
-// alarm is asked by every rule, and only the last fits. forms=50 has fifty earlier forms of rules kept too, and
+// alarm is asked by every rule, and only the last fits. forms= has so many earlier forms of rules kept too, and
 // stand=1000 a thousand alarms already under one of the strips.
 // With no rule of an operator's it runs as it stands on a tree without them, to
 // compare the two:
 //
 //	go test ./internal/storage -run '^$' -bench 'OwnCorrelationRules/own=0' -count=6
 func BenchmarkOwnCorrelationRules(b *testing.B) {
-	for _, c := range []struct{ own, forms, stand int }{{0, 0, 0}, {1, 0, 0}, {10, 0, 0}, {20, 0, 0}, {20, 50, 0}, {20, 0, 1000}, {50, 0, 0}, {100, 0, 0}} {
+	for _, c := range []struct{ own, forms, stand int }{{0, 0, 0}, {1, 0, 0}, {10, 0, 0}, {20, 0, 0}, {20, 50, 0}, {20, 1000, 0}, {20, 0, 1000}, {50, 0, 0}, {100, 0, 0}} {
 		name := fmt.Sprintf("own=%d", c.own)
 		if c.forms > 0 {
 			name += fmt.Sprintf("/forms=%d", c.forms)
@@ -86,7 +86,7 @@ func BenchmarkOwnCorrelationRules(b *testing.B) {
 			if c.stand > 0 {
 				run(`insert into component (name, product_id) select 'stood-' || i, (select id from product where name = 'generic-device') from generate_series(1, $1::int) i`, c.stand)
 				run(unreachableSQL, "stood-%")
-				run(`update alarm a set root_alarm_id = s.id, cause_alarm_id = s.id, correlation_own = true, correlation_rule_id = (select id from correlation_rule where name = 'own-0')
+				run(`update alarm a set root_alarm_id = s.id, cause_alarm_id = s.id, correlation_rule_id = (select id from correlation_rule where name = 'own-0')
 					from alarm s join component sc on sc.id = s.component_id, component c where sc.name = 'strip-0' and c.id = a.component_id and c.name like 'stood-%'`)
 			}
 			rows, err := conn.Query(ctx, `select id::text from component where name like 'item-%'`)

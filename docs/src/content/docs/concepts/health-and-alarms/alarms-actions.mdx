@@ -897,8 +897,8 @@ rule says what it is about.
   [ADR-4197](/developer/architecture/decisions/adr-4197/)). The values a `when` reads are saved as the alarm
   opens, so a check a day later gives the same answer. An alarm that opened before any rule read a value has
   none saved: a rule that reads one does not fit it. Nor does it fit an alarm whose first check failed.
-- **A rule of your own can group only so many.** An admin's rules put at most 200 alarms under one root, so a
-  rule that fits half the fleet cannot silence it. The next alarm stands alone and people are told.
+- **A rule of your own has no cap.** It groups every alarm it fits, as a shipped one does. A rule that is too
+  wide can hide a real fault, so [preview it first](/admin-guide/automation/rules/#when-a-rule-groups-too-much).
 - **It stays its own row.** A caused alarm keeps its timeline, its acknowledgement and its
   health effect; nothing is lost. What changes is [who is told](#who-is-told-about-a-caused-alarm).
 - **The parent first, then whatever is still wrong.** When a root clears, its caused alarms are checked
@@ -938,7 +938,7 @@ rule says what it is about.
   why an alarm is grouped. For one that stands alone it names each rule and the first thing that did not fit:
   the rule is `off`, it is `newer` than the alarm, the alarm is about another `event`, no such `relationship` is there, no
   `related_event` is open, its `alarm_effect` is too mild, it is not itself `caused` by something else, it is not the `same_port`, the `time_limit` has
-  passed, the link would be a `loop`, the rule's `when` is not true, or the root is at its `group_limit`. It is evaluated from what you may open: a component you may not open is left out
+  passed, the link would be a `loop`, or the rule's `when` is not true. It is evaluated from what you may open: a component you may not open is left out
   before the rules are asked.
 - **Alarm reads carry it.** Every alarm read (a component's, a system's, the fleet queue, the API, the
   CLI) carries `caused` and `root_alarm` (its id, component and label, message and times). A reader who

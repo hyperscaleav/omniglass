@@ -26,7 +26,7 @@ refs: [4197, 4174, 4229, 3638, 3759]
      install that writing a rule already takes ([ADR-4229](/developer/architecture/decisions/adr-4229/)). Anyone
      who may write rules can still make the change for new alarms alone.
   4. **A preview leaves out what its reader may not open before any rule is asked.** No name, no count and no mark
-     tells of it. The limit on a group then counts only what they may see, so their preview can differ from what happens.
+     tells of it. So their preview can differ from what happens.
   5. **The preview and the change ask one function** (`correlate.Change`). It moves an alarm only where the rules before and
      after answer differently. An alarm the change says nothing about is not touched, even if its answer is out of date.
   6. **The values a `when` reads are saved as the alarm opens,** and only those that a rule in force can ask that alarm for.
@@ -40,13 +40,11 @@ refs: [4197, 4174, 4229, 3638, 3759]
      driver reports the value by several parts and none reports it as one. A key reported both ways is let through, since a
      battery is one value on a camera and two on a receiver. On the receiver the rule then does not fit. A writer who may not read every
      component is refused only by what the drivers say, since anything more would tell of a component they may not see.
-  9. **Two limits, on an operator's own rules alone:** 20 may be on at once, and they may put 200 alarms under one
-     root. Past the second, an alarm stands alone and people are told, and the server logs it. An alarm counts when such
-     a rule was needed at any step on the way to its root, not at the first step alone. An alarm already in the
-     group keeps its place. A shipped rule has no such limit, since one dead core switch does take down a building.
-     A third limit is on the earlier forms of point 1. When more than 50 are kept, switching a rule on, or changing one that is on, is refused
-     unless the change includes the open alarms. Switching a rule off and deleting one always work. A preview does not say so,
-     since to a reader of part of the fleet it would tell of open alarms they may not see.
+  9. **An operator's own rules have no caps.** The architect ruled it on 2026-12-31: they are an advanced feature for
+     administrators, and they can have results nobody meant. So any number of them may be on, one may put any number of
+     alarms under one root, and any number of earlier forms may be kept. An own rule groups exactly as a shipped one
+     does. What keeps this safe is that a rule starts off, that a preview shows what it would do, that the open
+     alarms are included only by choice, and points 7 and 3.
   10. **A preview over closed alarms uses the connections of that moment,** from the history of connections. A host link
       keeps no history, so the preview says when a rule goes along one.
   11. **A rule has a `type` in place of the `cause` switch.** The architect ruled it on 2026-12-30. `caused_by` is the only
@@ -56,4 +54,5 @@ refs: [4197, 4174, 4229, 3638, 3759]
 - **Rejected:** a row for every version of a rule, with each alarm naming its version, since most changes happen while a
   rule is off and nothing would ever read those rows. A time in place of a counter, since servers' clocks differ and an alarm can open
   while a rule is being written. Reading the version of the rules as an alarm is inserted, since an alarm must open even
-  when the tables of rules cannot be read. Applying as much of a preview as still fits, since nobody has seen that outcome.
+  when the tables of rules cannot be read. Applying as much of a preview as still fits, since nobody has seen that outcome. Caps on an operator's rules (how many are on, how many
+  alarms go under one root, how many earlier forms are kept): the architect turned them down on 2026-12-31.

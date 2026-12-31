@@ -469,8 +469,6 @@ func TestAPreviewTellsNothingOfWhatItsReaderMayNotSee(t *testing.T) {
 	}
 }
 
-// A rule that would group half the fleet stops at the limit. The rest stand alone
-// and are told, and each says why.
 // many adds n components, many-1 and on, each connected to upstream.
 func (r *causeRig) many(t *testing.T, n int, upstream, protocol string) {
 	t.Helper()
@@ -486,113 +484,90 @@ func (r *causeRig) many(t *testing.T, n int, upstream, protocol string) {
 	}
 }
 
-func TestARuleThatWouldGroupHalfTheFleetStops(t *testing.T) {
+// A rule that would group half the fleet says so in its preview, before it changes
+// anything: every alarm is counted, also past those it lists. Then it does so, since a
+// rule of an operator's has no cap, as a shipped one has none. The architect ruled that
+// on 2026-12-31 (ADR-4197).
+func TestARuleThatWouldGroupHalfTheFleetSaysSoFirst(t *testing.T) {
 	t.Parallel()
 	r := newCauseRig(t)
-	const over = 3
-	n := storage.MaxCorrelationGroup + over
-	r.cameras(t, nil)
+	const n = 210
+	r.cameras(t, map[string]float64{"later": -1})
 	r.many(t, n, "strip-1", "ac_power")
-	r.own(t, powerRule(""))
+	if _, err := r.gw.CreateCorrelationRule(r.ctx, "", powerRule(""), r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
 	r.down(t, "strip-1")
-	var last *storage.Alarm
 	for i := range n {
-		last = r.down(t, fmt.Sprintf("many-%d", i+1))
+		r.down(t, fmt.Sprintf("many-%d", i+1))
 	}
-	grouped := func() (g int) {
+	grouped := func(want int) {
 		t.Helper()
-		if err := r.conn.QueryRow(r.ctx, `select count(*) from alarm where root_alarm_id is not null and cleared_at is null`).Scan(&g); err != nil {
-			t.Fatal(err)
+		var g int
+		if err := r.conn.QueryRow(r.ctx, `select count(*) from alarm where root_alarm_id is not null and cleared_at is null`).Scan(&g); err != nil || g != want {
+			t.Errorf("%d are grouped (%v), want %d", g, err, want)
 		}
-		return g
 	}
-	if g := grouped(); g != storage.MaxCorrelationGroup {
-		t.Errorf("%d are grouped, want %d", g, storage.MaxCorrelationGroup)
+	p := r.preview(t, turned("camera-lost-power", true), r.all)
+	if p.Open.Total != n || p.Open.By[storage.CorrelationGrouped] != n {
+		t.Errorf("the preview counts %d alarms, %d of them grouped, want all %d", p.Open.Total, p.Open.By[storage.CorrelationGrouped], n)
 	}
-	if got := r.root(t, last); got != "" {
-		t.Errorf("the last is under %q, want it alone", got)
-	}
-	_, vs, err := r.gw.ExplainAlarm(r.ctx, last.ComponentID, last.ID, r.all)
-	if err != nil {
+	grouped(0)
+	if _, err := r.gw.UpdateCorrelationRule(r.ctx, "", "camera-lost-power", storage.CorrelationRulePatch{Enabled: new(true)}, storage.CorrelationInclude{OpenAlarms: true, Preview: p.Mark, Read: r.all}, r.all); err != nil {
 		t.Fatal(err)
 	}
-	for _, v := range vs {
-		if v.RuleName == "camera-lost-power" && v.Failed != correlate.MissGroup {
-			t.Errorf("the last says %q, want the limit", v.Failed)
-		}
-	}
-	// Somebody who may see two components is not told how many others there are.
-	if _, vs, err = r.gw.ExplainAlarm(r.ctx, last.ComponentID, last.ID, scope.Set{IDs: []string{last.ComponentID, r.comps["strip-1"]}}); err != nil {
-		t.Fatal(err)
-	}
-	for _, v := range vs {
-		if v.Failed == correlate.MissGroup {
-			t.Error("a reader of two components learns the group is full")
-		}
-	}
+	grouped(n)
+	r.down(t, "later")
+	grouped(n + 1)
 	r.recheck(t)
-	if g := grouped(); g != storage.MaxCorrelationGroup {
-		t.Errorf("asked again, %d are grouped, want the same %d", g, storage.MaxCorrelationGroup)
-	}
-	if told := r.sent(t); told[last.ID] == 0 || len(told) != over+1 {
-		t.Errorf("%d alarms were told of, want the strip and the %d past the limit", len(told), over)
-	}
+	grouped(n + 1)
 }
 
-// No more of an operator's rules are on than the platform keeps up with. Switching
-// one off always works.
-func TestSoManyRulesOfYourOwnMayBeOn(t *testing.T) {
+// Any number of an operator's rules may be on, and the preview of one more says so.
+func TestAnyNumberOfRulesOfYourOwnMayBeOn(t *testing.T) {
 	t.Parallel()
 	r := newCauseRig(t)
-	rule := func(i int) string { return fmt.Sprintf("own-%d", i) }
-	for i := range storage.MaxOwnCorrelationRules + 1 {
+	for i := range 25 {
 		s := powerRule("")
-		s.Name = rule(i)
-		if i < storage.MaxOwnCorrelationRules {
-			r.own(t, s)
-		} else if _, err := r.gw.CreateCorrelationRule(r.ctx, "", s, r.all, r.all); err != nil {
+		s.Name = fmt.Sprintf("own-%d", i)
+		if _, err := r.gw.CreateCorrelationRule(r.ctx, "", s, r.all, r.all); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := r.gw.PreviewCorrelationRule(r.ctx, turned(s.Name, true), r.all, nil); err != nil {
+			t.Fatalf("the preview of rule %d = %v", i+1, err)
+		}
+		r.enable(t, s.Name, true)
 	}
-	on := func() error {
-		_, err := r.gw.UpdateCorrelationRule(r.ctx, "", rule(storage.MaxOwnCorrelationRules), storage.CorrelationRulePatch{Enabled: new(true)}, storage.CorrelationInclude{}, r.all)
-		return err
-	}
-	if err := on(); !errors.Is(err, storage.ErrCorrelationRuleLimit) {
-		t.Errorf("one more = %v, want it refused", err)
-	}
-	if _, err := r.gw.PreviewCorrelationRule(r.ctx, turned(rule(storage.MaxOwnCorrelationRules), true), r.all, nil); !errors.Is(err, storage.ErrCorrelationRuleLimit) {
-		t.Errorf("a preview of one more = %v, want it refused as the change is", err)
-	}
-	r.enable(t, rule(0), false)
-	if err := on(); err != nil {
-		t.Errorf("with one off, one more = %v", err)
-	}
-	r.enable(t, "source-down", false)
-	r.enable(t, "source-down", true)
 }
 
-// The earlier forms kept for open alarms are bounded, also for a rule that is only
-// switched off and on. That stops no rule from being switched off, no change that
-// takes in the open alarms, and no server from starting.
-func TestSoManyEarlierFormsAreKept(t *testing.T) {
+// A rule can be switched off and on any number of times while alarms are open: each
+// earlier form is kept. A change that takes in the open alarms lets go of them, and
+// they stop no server from starting.
+func TestAnyNumberOfEarlierFormsIsKept(t *testing.T) {
 	t.Parallel()
+	const times = 60
 	r := newCauseRig(t)
 	r.own(t, powerRule(""))
 	turn := func(on bool, include storage.CorrelationInclude) error {
 		_, err := r.gw.UpdateCorrelationRule(r.ctx, "", "camera-lost-power", storage.CorrelationRulePatch{Enabled: &on}, include, r.all)
 		return err
 	}
-	var err error
-	for i := 0; i < 60 && err == nil; i++ {
-		if err := turn(false, storage.CorrelationInclude{}); err != nil {
-			t.Fatalf("switching it off = %v", err)
+	kept := func(want int) {
+		t.Helper()
+		var n int
+		if err := r.conn.QueryRow(r.ctx, `select count(*) from past_correlation_rule where not included and rule_name = 'camera-lost-power'`).Scan(&n); err != nil || n != want {
+			t.Errorf("%d earlier forms are kept (%v), want %d", n, err, want)
 		}
-		err = turn(true, storage.CorrelationInclude{})
 	}
-	if !errors.Is(err, storage.ErrCorrelationRuleLimit) {
-		t.Errorf("switched off and on 60 times = %v, want it refused in the end", err)
+	for i := range times {
+		if err := turn(false, storage.CorrelationInclude{}); err != nil {
+			t.Fatalf("switching it off, time %d = %v", i+1, err)
+		}
+		if err := turn(true, storage.CorrelationInclude{}); err != nil {
+			t.Fatalf("switching it on, time %d = %v", i+1, err)
+		}
 	}
+	kept(times)
 	if err := r.gw.UpsertCorrelationRules(r.ctx, []storage.CorrelationRuleSpec{{Name: "source-down", Event: storage.CorrelationEvent{SampleKey: "signal-state"},
 		Related:      storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: "endpoint-reachable"}},
 		Relationship: storage.CorrelationRelationship{Side: "upstream", Protocols: []string{"network"}}, TimeLimit: time.Hour, Type: storage.CorrelationCausedBy, Enabled: true}}); err != nil {
@@ -602,6 +577,7 @@ func TestSoManyEarlierFormsAreKept(t *testing.T) {
 	if err := turn(true, storage.CorrelationInclude{OpenAlarms: true, Preview: mark, Read: r.all}); err != nil {
 		t.Errorf("with the open alarms taken in = %v", err)
 	}
+	kept(0)
 }
 
 // A when that could mean two things, or nothing, is refused as it is saved.

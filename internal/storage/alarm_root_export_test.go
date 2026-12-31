@@ -59,8 +59,7 @@ func (p *PG) ExportLookAtPastRulesAgain() { p.pastRulesLooked.Store(0) }
 
 // The limits the docs name.
 const (
-	ExportMaxPastCorrelationRules = maxPastCorrelationRules
-	ExportPreviewClosedFor        = previewClosedFor
+	ExportPreviewClosedFor = previewClosedFor
 )
 
 // ExportPastEdges is the connections a preview reads for the closed alarms of the

@@ -3,7 +3,6 @@ package storage_test
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"strings"
 	"testing"
@@ -99,7 +98,7 @@ func TestAnAlarmTheRulesCouldNotBeReadForIsNotAskedByOlderOnes(t *testing.T) {
 	t.Parallel()
 	r := newCauseRig(t)
 	r.cameras(t, map[string]float64{"c1": -1})
-	r.own(t, powerRule(""))
+	r.own(t, powerRule(`event.product != "no-such-product"`)) // with a when, a round reads the saved values
 	r.down(t, "strip-1")
 	other, err := storage.NewPG(r.ctx, r.dsn)
 	if err != nil {
@@ -110,11 +109,11 @@ func TestAnAlarmTheRulesCouldNotBeReadForIsNotAskedByOlderOnes(t *testing.T) {
 	if _, err := other.UpdateCorrelationRule(r.ctx, "", "camera-lost-power", storage.CorrelationRulePatch{Enabled: &off}, storage.CorrelationInclude{}, r.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.conn.Exec(r.ctx, `alter table alarm rename correlation_own to gone`); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `alter table alarm rename correlation_facts to gone`); err != nil {
 		t.Fatal(err)
 	}
 	c1 := r.down(t, "c1")
-	if _, err := r.conn.Exec(r.ctx, `alter table alarm rename gone to correlation_own`); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `alter table alarm rename gone to correlation_facts`); err != nil {
 		t.Fatal(err)
 	}
 	var current bool
@@ -199,32 +198,6 @@ func TestAPreviewTakesNoLockOnASnooze(t *testing.T) {
 	p, err := r.gw.PreviewCorrelationRule(ctx, turned("camera-lost-power", true), r.all, &storage.RecipientView{All: true})
 	if err != nil || p.Open.Total != 1 {
 		t.Errorf("the preview = %+v, %v, want c1 listed", p, err)
-	}
-}
-
-// The limit holds too where a shipped rule is the first step and the operator's is
-// the next, over a component with no alarm of its own, one alarm at a time.
-func TestTheLimitCountsAnOperatorsRuleFurtherUp(t *testing.T) {
-	t.Parallel()
-	r := newCauseRig(t)
-	r.cameras(t, map[string]float64{"mid": -1})
-	const over = 2
-	n := storage.MaxCorrelationGroup + over
-	r.many(t, n, "mid", "network")
-	if _, err := r.conn.Exec(r.ctx, `update correlation_rule set enabled = true, protocols = '{network}' where name = 'upstream-down'`); err != nil {
-		t.Fatal(err)
-	}
-	r.own(t, powerRule(""))
-	r.down(t, "strip-1")
-	for i := range n {
-		r.down(t, fmt.Sprintf("many-%d", i+1))
-	}
-	var under, own int
-	if err := r.conn.QueryRow(r.ctx, `select count(*) filter (where root_alarm_id is not null), count(*) filter (where correlation_own) from alarm where cleared_at is null`).Scan(&under, &own); err != nil {
-		t.Fatal(err)
-	}
-	if under != storage.MaxCorrelationGroup || own != under {
-		t.Errorf("%d are grouped and %d counted, want %d of each", under, own, storage.MaxCorrelationGroup)
 	}
 }
 

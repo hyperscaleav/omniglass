@@ -59,13 +59,10 @@ CREATE OR REPLACE TRIGGER past_correlation_rule_changed AFTER INSERT OR UPDATE O
 -- correlation_version is the version of the rules an alarm opened at, NULL for
 -- one from before there were any. correlation_facts is what its component said
 -- of itself then, for a rule's "when" to read: the values a rule that was on
--- could read, and no others. It is NULL when no rule read any. correlation_own is
--- whether an operator's rule was needed to put the alarm under its root, at any step
--- on the way: what the limit on a group counts.
+-- could read, and no others. It is NULL when no rule read any.
 ALTER TABLE public.alarm
     ADD COLUMN IF NOT EXISTS correlation_version bigint,
-    ADD COLUMN IF NOT EXISTS correlation_facts jsonb,
-    ADD COLUMN IF NOT EXISTS correlation_own boolean NOT NULL DEFAULT false;
+    ADD COLUMN IF NOT EXISTS correlation_facts jsonb;
 
 -- A "when" is compiled against the catalog of values, and servers keep it compiled. So
 -- a key that comes, goes or changes its type counts as a change to the rules, while
@@ -99,7 +96,6 @@ DROP TRIGGER IF EXISTS correlation_property_type_changed ON public.property_type
 DROP TRIGGER IF EXISTS correlation_property_type_added ON public.property_type;
 DROP FUNCTION IF EXISTS public.correlation_catalog_changed();
 ALTER TABLE public.alarm
-    DROP COLUMN IF EXISTS correlation_own,
     DROP COLUMN IF EXISTS correlation_facts,
     DROP COLUMN IF EXISTS correlation_version;
 DROP TABLE IF EXISTS public.past_correlation_rule;

@@ -6854,12 +6854,6 @@
       "name": "correlation_facts",
       "type": "jsonb",
       "nullable": true
-     },
-     {
-      "name": "correlation_own",
-      "type": "boolean",
-      "nullable": false,
-      "default": "false"
      }
     ],
     "checks": [

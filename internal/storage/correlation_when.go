@@ -22,18 +22,6 @@ import (
 // as it opens (saveFacts) and never read again. Only the values a rule in force can
 // read are saved: with no such rule, nothing here runs and no statement changes.
 
-// The limits on an operator's own correlation rules. A shipped rule has none.
-const (
-	// MaxOwnCorrelationRules is how many of them may be on at once.
-	MaxOwnCorrelationRules = 20
-	// MaxCorrelationGroup is how many alarms they may put under one root. Past it
-	// an alarm stands alone and people are told.
-	MaxCorrelationGroup = 200
-	// maxPastCorrelationRules is how many earlier forms of rules may be kept for
-	// the alarms that opened under them.
-	maxPastCorrelationRules = 50
-)
-
 // correlationWhenBudget is how long one round may spend running whens. Past it
 // none holds, so each alarm left stands alone and people are told.
 const correlationWhenBudget = time.Second
