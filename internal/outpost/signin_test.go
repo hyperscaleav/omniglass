@@ -270,7 +270,7 @@ func TestARunningOutpostRenewsItsCertificate(t *testing.T) {
 }
 
 // TestARenewalThatCouldNotBeSavedIsSavedLater: a renewal the folder would not
-// take (a full disk, a folder made read-only) is held, and saved once it can be,
+// take (a full disk, a folder that is gone) is held, and saved once it can be,
 // so a restart does not go back to the old certificate.
 func TestARenewalThatCouldNotBeSavedIsSavedLater(t *testing.T) {
 	// Serial: it shortens the retry wait.
@@ -292,10 +292,11 @@ func TestARenewalThatCouldNotBeSavedIsSavedLater(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer nc.Close()
-	if err := os.Chmod(cfg.IdentityDir, 0o500); err != nil {
+	// Moved away rather than made read-only, which would not stop root.
+	away := cfg.IdentityDir + "-away"
+	if err := os.Rename(cfg.IdentityDir, away); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = os.Chmod(cfg.IdentityDir, 0o700) }()
 	ctx, stop := context.WithCancel(f.ctx)
 	defer stop()
 	log := &syncBuffer{}
@@ -309,7 +310,7 @@ func TestARenewalThatCouldNotBeSavedIsSavedLater(t *testing.T) {
 	if time.Until(creds.Identity.Certificate().Leaf.NotAfter) < 80*day {
 		t.Fatal("the renewed certificate is not held")
 	}
-	if err := os.Chmod(cfg.IdentityDir, 0o700); err != nil {
+	if err := os.Rename(away, cfg.IdentityDir); err != nil {
 		t.Fatal(err)
 	}
 	noToken := cfg
