@@ -389,13 +389,13 @@ func TestFireAndForgetSettlesOnItsReport(t *testing.T) {
 		return status, by, reason, events
 	}
 
-	t.Run("a clean report settles it", func(t *testing.T) {
+	t.Run("a clean report is not a proof", func(t *testing.T) {
 		status, by, reason, events := report(t, "")
-		if status != "settled" || by != storage.SettledByReply || reason != "the outpost carried it out" {
-			t.Errorf("clean report = %s by %q (%q), want settled by reply", status, by, reason)
+		if status != "sent-not-confirmed" || by != storage.SettledByReply || !strings.Contains(reason, "accepted") {
+			t.Errorf("clean report = %s by %q (%q), want sent, not confirmed", status, by, reason)
 		}
-		if len(events) != 1 || events[0] != "command-settled" {
-			t.Errorf("lifecycle events = %v, want one command-settled", events)
+		if len(events) != 1 || events[0] != "command-sent-not-confirmed" {
+			t.Errorf("lifecycle events = %v, want one command-sent-not-confirmed", events)
 		}
 	})
 	t.Run("an execution error fails it", func(t *testing.T) {

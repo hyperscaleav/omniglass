@@ -58,8 +58,8 @@ type commandBody struct {
 	Intended            json.RawMessage     `json:"intended,omitempty" doc:"The value it set; absent for a fire-and-forget command"`
 	TargetKind          string              `json:"target_kind,omitempty" enum:"property,metric" doc:"The lane of the value it sets; absent for a fire-and-forget command"`
 	Target              string              `json:"target,omitempty" doc:"The property or metric it sets, by name"`
-	Status              string              `json:"status" enum:"issued,settled,failed,timed-out" doc:"The recorded status: issued until a terminal settled, failed, or timed-out"`
-	Phase               string              `json:"phase" enum:"queued,delivered,awaiting-reply,awaiting-observation,settled,failed,timed-out" doc:"Where it sits now: queued for its outpost; delivered to it (a binding that settles on observation, or a fire-and-forget command its outpost's execution report decides); awaiting the reply that settles it; awaiting the observation that does, within its window; or, once terminal, its status"`
+	Status              string              `json:"status" enum:"issued,settled,failed,timed-out,sent-not-confirmed" doc:"The recorded status: issued until a terminal settled, failed, timed-out, or sent-not-confirmed (sent, or maybe sent, and nothing proves whether it worked: not a failure)"`
+	Phase               string              `json:"phase" enum:"queued,delivered,awaiting-reply,awaiting-observation,settled,failed,timed-out,sent-not-confirmed" doc:"Where it sits now: queued for its outpost; delivered to it (a binding that settles on observation, or a fire-and-forget command its outpost's execution report decides); awaiting the reply that settles it; awaiting the observation that does, within its window; or, once terminal, its status"`
 	SettleMode          string              `json:"settle_mode" enum:"reply,observation,none" doc:"How its driver binding says it settles: from the component's reply, from the next observation of its target, or none (it sets nothing, so its outpost's execution report decides it)"`
 	SettleWindowSeconds int                 `json:"settle_window_seconds" doc:"How long it waits for its evidence"`
 	Deadline            time.Time           `json:"deadline" doc:"When its window closes (its settle window, or a fire-and-forget command's delivery window); a command still issued past it is timed out by the next sweep"`
@@ -81,9 +81,9 @@ type commandBody struct {
 	Issuer              string              `json:"issuer,omitempty" doc:"Who issued it, by name; empty once that user is purged (the audit log keeps the name)"`
 	IssuerID            string              `json:"issuer_id,omitempty" doc:"The issuer's uuid, the actor on the command's audit row"`
 	CausedEventID       *int64              `json:"caused_event_id,omitempty" doc:"The command-issued event it put on the component's timeline"`
-	SettledEventID      *int64              `json:"settled_event_id,omitempty" doc:"The event its terminal status put there: command-settled, command-failed or command-timed-out"`
+	SettledEventID      *int64              `json:"settled_event_id,omitempty" doc:"The event its terminal status put there: command-settled, command-failed, command-timed-out or command-sent-not-confirmed"`
 	Via                 *commandVia         `json:"via,omitempty" doc:"The component that sends it and the relationship it goes through, for a command sent by a component that manages this one; absent for the component's own command"`
-	Settlement          string              `json:"settlement,omitempty" enum:"none,pending,settled,failed" doc:"On an issue's answer only: the computed settlement at that moment (none/pending/settled/failed)"`
+	Settlement          string              `json:"settlement,omitempty" enum:"none,pending,settled,failed,sent-not-confirmed" doc:"On an issue's answer only: the computed settlement at that moment (none/pending/settled/failed/sent-not-confirmed)"`
 }
 
 // commandObservation is the sample that decided a command.
@@ -137,7 +137,7 @@ type commandOutput struct {
 
 type listCommandsInput struct {
 	Name   string `path:"name" doc:"The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)" example:"hq.west.level-2.boardroom-a.$comp.videobar-1"`
-	Status string `query:"status" enum:"issued,settled,failed,timed-out" doc:"Only the commands with this recorded status; issued is every command still in flight"`
+	Status string `query:"status" enum:"issued,settled,failed,timed-out,sent-not-confirmed" doc:"Only the commands with this recorded status; issued is every command still in flight"`
 	Since  string `query:"since" doc:"Only the commands issued at or after this RFC3339 time"`
 	Until  string `query:"until" doc:"Only the commands issued at or before this RFC3339 time"`
 	Limit  int    `query:"limit" minimum:"1" maximum:"500" default:"50" doc:"How many to return, newest first (1 to 500)"`

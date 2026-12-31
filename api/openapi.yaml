@@ -3308,6 +3308,7 @@ components:
             - settled
             - failed
             - timed-out
+            - sent-not-confirmed
           type: string
         reason:
           description: "Why it reached its terminal status, in words: the reply that confirmed it, the value observed instead, where it stopped when it timed out"
@@ -3339,24 +3340,26 @@ components:
             - window
           type: string
         settled_event_id:
-          description: "The event its terminal status put there: command-settled, command-failed or command-timed-out"
+          description: "The event its terminal status put there: command-settled, command-failed, command-timed-out or command-sent-not-confirmed"
           format: int64
           type: integer
         settlement:
-          description: "On an issue's answer only: the computed settlement at that moment (none/pending/settled/failed)"
+          description: "On an issue's answer only: the computed settlement at that moment (none/pending/settled/failed/sent-not-confirmed)"
           enum:
             - none
             - pending
             - settled
             - failed
+            - sent-not-confirmed
           type: string
         status:
-          description: "The recorded status: issued until a terminal settled, failed, or timed-out"
+          description: "The recorded status: issued until a terminal settled, failed, timed-out, or sent-not-confirmed (sent, or maybe sent, and nothing proves whether it worked: not a failure)"
           enum:
             - issued
             - settled
             - failed
             - timed-out
+            - sent-not-confirmed
           type: string
         target:
           description: The property or metric it sets, by name
@@ -26164,6 +26167,7 @@ paths:
               - settled
               - failed
               - timed-out
+              - sent-not-confirmed
             type: string
         - description: Only the commands issued at or after this RFC3339 time
           explode: false

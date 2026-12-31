@@ -23,8 +23,8 @@ carries what the abstract signal does not:
   anything is recorded.
 - **The target**: a **settleable** command names the value it sets in exactly one lane,
   `target_property_type_id` (`set-input` sets `video-input`) **or** `target_metric_type_id` (a
-  volume), never both. A command with no target is **fire-and-forget** (`reboot`): its outpost's
-  execution report decides it.
+  volume), never both. A command with no target is **fire-and-forget** (`reboot`): it has no value to
+  read, so it ends on its outpost's execution report, and a clean report is not proof it worked.
 - **`settle_window_seconds`**: how long the device takes to act (a projector warms up in twenty
   seconds), so a difference from the reported value is not called a failure before then. At least 0.
 - **The disruption**: a **disruptive** type takes its device down. It carries a `quiet_seconds`, during
@@ -249,6 +249,7 @@ A command's effect is worked out from the value you asked for, the outpost's rep
 readings taken after that, and the settle window:
 
 - **none**: nothing was told (fire-and-forget); the recorded status carries the outcome.
+- **sent-not-confirmed**: it was sent, and nothing shows whether it took effect.
 - **settled**: the outpost reported running the command, and a reading taken after the run matches,
   as soon as both are in.
 - **pending**: within the window, not settled yet.
@@ -307,9 +308,24 @@ component answered with a refusal (a 503 and the driver's own error line include
 did not send it. It fails even when the value it reads already matches
 ([#4253](https://github.com/hyperscaleav/omniglass/issues/4253)).
 
-When nobody can know whether it ran, a later reading still decides it. That covers:
+### When nothing proves it
 
-- the request went out and no answer came back;
+A command ends as `sent-not-confirmed` ("sent, not confirmed") when it may have taken effect and
+nothing proves it either way. It is not a failure and not a success. Check the component before you
+send it again.
+
+| The command is decided by | Good answer | Lost answer | Refused, or never sent |
+|---|---|---|---|
+| nothing (no value to read, such as a plain `reboot`) | `sent-not-confirmed` | `sent-not-confirmed` | `failed` |
+| the reply | `settled` | `sent-not-confirmed` | `failed` |
+| a reading | waits for the reading; none comes: `timed-out` | waits for the reading; none comes: `sent-not-confirmed` | `failed` |
+
+A driver can say the reply decides a command with no value to read, with
+`settle: { from: response, success: { regex: ... } }`. A good reply then settles it.
+
+A **lost answer** is any of these:
+
+- the request went out and no answer came back, after a timeout or because the outpost was stopped;
 - the answer was a redirect, a 502 or a 504, or a success too long to read;
 - a refusal that may answer an earlier line on the same connection, which gave up waiting. The
   command's record quotes it;
@@ -317,8 +333,15 @@ When nobody can know whether it ran, a later reading still decides it. That cove
   reported), so this failure says nothing about the first try;
 - the outpost runs an older patch release that does not say which of these happened.
 
-A command that settles from its reply, or one that sets nothing, has nothing else to go on, and
-fails ([ADR-4253](/developer/architecture/decisions/adr-4253/)).
+A command that was cancelled before the outpost wrote it was never sent, so it fails.
+
+A reply the server cannot process is also `sent-not-confirmed`. An answer that does not match what
+the driver expects is `failed`. An outpost that never reports is `timed-out`.
+
+For a command that waits on a reading, a reading that shows the value still settles it after a lost
+answer. A reading taken since the command was issued that shows another value fails it
+([ADR-4253](/developer/architecture/decisions/adr-4253/),
+[#4494](https://github.com/hyperscaleav/omniglass/issues/4494)).
 
 A sweep every few seconds judges each command whose window has passed, so one nothing settles reaches
 `timed-out` on its own.
@@ -394,8 +417,9 @@ never settles on a reading: it fails when the value differs, else it times out. 
 by one clock, the database's.
 
 Beside the computed settlement the row **records its lifecycle**: `status` is `issued` until a
-terminal `settled`, `failed` or `timed-out`, and a CHECK ties it to `settled_at`. Each terminal status
-writes a `command-settled`, `command-failed` or `command-timed-out` event on the component's timeline
+terminal `settled`, `failed`, `timed-out` or `sent-not-confirmed`, and a CHECK ties it to `settled_at`.
+Each terminal status writes a `command-settled`, `command-failed`, `command-timed-out` or
+`command-sent-not-confirmed` event on the component's timeline
 in the same transaction, linked as `settled_event_id`.
 
 ## Reading a command: from issue to settlement
@@ -466,7 +490,7 @@ neither reply nor error.
     command_type_id: 'What the component was told to do',
     params: 'The issue&#39;s arguments, validated against the type&#39;s schema',
     actor: 'Who told it',
-    status: 'issued until a terminal settled, failed or timed-out',
+    status: 'issued until a terminal settled, failed, timed-out or sent-not-confirmed',
     settled_at: 'The terminal moment; null exactly while issued',
     caused_event_id: 'The command-issued event',
     dispatched_endpoint_id: 'The endpoint chosen to actuate over; anchors the report&#39;s confinement',

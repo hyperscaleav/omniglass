@@ -25,6 +25,17 @@ type settlementOutcome struct {
 	observed *CurrentValue
 }
 
+// StatusSentNotConfirmed is a command nothing proves either way (#4494): it was
+// sent, or may have been, and neither a reply nor a reading says whether it
+// worked. It is never a failure.
+const StatusSentNotConfirmed = "sent-not-confirmed"
+
+// noAnswerWords leads the reason of a command whose answer was lost. The error
+// says what happened to the exchange. Pure.
+func noAnswerWords(execErr string) string {
+	return "no answer says whether it ran: " + execErr
+}
+
 // recordOutcome stamps a command's terminal outcome, once: a command already
 // terminal is left as it is (the first verdict stands) and writes no second
 // event. The stamp and its lifecycle event share the caller's transaction.
@@ -53,7 +64,8 @@ func recordOutcome(ctx context.Context, q txQuerier, id int64, o settlementOutco
 }
 
 // writeLifecycleEvent lands a terminal command's lifecycle event (command-
-// settled, command-failed or command-timed-out) on its owner's timeline, a
+// settled, command-failed, command-timed-out or command-sent-not-confirmed) on
+// its owner's timeline, a
 // caused event naming the command, and points the command at it. It is held
 // to the key's writer class like every event (ADR-0161): command-lifecycle
 // admits a command alone.
@@ -93,8 +105,11 @@ func writeLifecycleEvent(ctx context.Context, q txQuerier, id int64, ownerKind, 
 
 // statusWords is a terminal status as a sentence reads it.
 func statusWords(status string) string {
-	if status == "timed-out" {
+	switch status {
+	case "timed-out":
 		return "timed out"
+	case StatusSentNotConfirmed:
+		return "sent, not confirmed"
 	}
 	return status
 }
