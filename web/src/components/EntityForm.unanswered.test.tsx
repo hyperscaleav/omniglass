@@ -5,7 +5,7 @@ import { BladesContext, createBladeController, createEditSlot, type BladeEdit } 
 import type { Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { pickInPicker, typeInPicker } from "./ui/Picker.testkit";
-import { serve, type Req } from "../testing/server";
+import { reply, serve, type Req } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 import { SCHEDULE_ROUTES } from "../testing/schedule";
 
@@ -21,7 +21,7 @@ async function mount(key: string) {
   const roomB = uuidFor("ua-room-b");
   const row = { name: "mic", at: roomA };
   // down: the network is gone. hang: a write is stored and never answered.
-  const net = { down: false, hang: false, loseNext: false, dropNext: false };
+  const net = { down: false, hang: false, loseNext: false, dropNext: false, hidden: false };
   const lost = (): never => {
     throw new TypeError("network error");
   };
@@ -44,7 +44,7 @@ async function mount(key: string) {
   const server = serve({
     "/auth/me": owner,
     "/components": () => (net.down ? lost() : { components: [{ id, name: row.name, label: "Mic", product: "generic-device", location_id: row.at, actions: ["update"] }] }),
-    "/components/{name}/memberships": () => (net.down ? lost() : { memberships: [] }),
+    "/components/{name}/memberships": () => (net.down ? lost() : net.hidden ? reply({ title: "Forbidden", status: 403, detail: "forbidden" }, 403) : { memberships: [] }),
     "POST /components/{name}:rename": (req: Req) => write(() => (row.name = (req.body as { name: string }).name)),
     "POST /components/{name}:move": (req: Req) => write(() => (row.at = (req.body as { location: string }).location)),
     "/systems": { systems: [] },
@@ -148,6 +148,18 @@ describe("a form after a save with no answer (#4439)", () => {
     // Read again, or said to be unchecked: never the old name offered as stored.
     expect(b.checking()).toContain("Checking what was saved");
     expect(b.slot.editable()).toBe(false);
+  });
+
+  it("does not wait on systems the person may not read", async () => {
+    const f = await mount("hidden");
+    f.net.hidden = true;
+    const a = await f.open();
+    f.net.dropNext = true;
+    await a.rename("desk-mic");
+    expect(a.checking()).toBe("");
+    a.slot.cancel();
+    flush();
+    expect(a.slot.editable()).toBe(true);
   });
 
   it("says nothing when the read after the lost answer works", async () => {

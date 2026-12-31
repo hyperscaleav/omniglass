@@ -23,6 +23,7 @@ import { bindSelectValue } from "../lib/selectvalue";
 import { createPen } from "../lib/namegen";
 import { can, useMe } from "../lib/auth";
 import { describeError } from "../lib/format";
+import { isRefusal } from "../api/client";
 import { notSaved, whenGone } from "../lib/leave_guard";
 import { entityLabel } from "../lib/entities";
 import { listSystems, systemsQuery, updateSystem, renameSystem, checkSystemRename, type NameCheck } from "../lib/systems";
@@ -182,7 +183,8 @@ export default function EntityForm(props: {
   const raw = () => row() as { id: string; name: string; label?: string; label_generated?: boolean } | undefined;
 
   // What this row's reads answer for, after a write with no answer (#4439).
-  const reads = () => (props.kind === "component" ? [list(), memberships] : [list()]);
+  // A refused read has nothing to show, so there is nothing of it to wait on.
+  const reads = () => (props.kind === "component" && !isRefusal(memberships.error) ? [list(), memberships] : [list()]);
   createEffect(
     () => (unconfirmed(props.id), reads().map((r) => r.sentAt)),
     () => readPast(props.id, reads()),
