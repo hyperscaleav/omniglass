@@ -60,7 +60,7 @@ An example:
 > 1. A person opens an event rule that already watches one product.
 > 2. The person adds a second product to the event rule and saves.
 > 3. A component of the second product reports a bad value.
-> 4. An alarm opens on that component.
+> 4. The event rule raises an alarm on that component.
 
 ### When the path splits
 
@@ -78,7 +78,7 @@ flowchart TD
 
 For an architecture decision, follow the data or the request in place of a person:
 
-> 1. A component reports a reading to its outpost.
+> 1. An outpost reads a temperature from a component.
 > 2. The outpost sends the reading to the server.
-> 3. The server stores the reading and runs the event rules on it.
-> 4. A rule that matches opens an alarm.
+> 3. An event rule finds the temperature over its limit.
+> 4. The event rule raises an alarm on the component.

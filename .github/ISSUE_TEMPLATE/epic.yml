@@ -21,7 +21,7 @@ body:
         1. A person opens an event rule that already watches one product.
         2. The person adds a second product to the event rule and saves.
         3. A component of the second product reports a bad value.
-        4. An alarm opens on that component.
+        4. The event rule raises an alarm on that component.
     validations:
       required: true
   - type: textarea
