@@ -76,6 +76,7 @@ func TestSystemEventRuleAPI(t *testing.T) {
 	c.do(viewer, http.MethodPost, "/system-event-rules", rule, http.StatusForbidden)
 	c.do(scopedAdmin, http.MethodPost, "/system-event-rules", rule, http.StatusForbidden)
 	var created struct {
+		ID        string   `json:"id"`
 		Name      string   `json:"name"`
 		Namespace string   `json:"namespace"`
 		Slots     []string `json:"slots"`
@@ -163,6 +164,7 @@ func TestSystemEventRuleAPI(t *testing.T) {
 	var eff struct {
 		SystemEventRules []struct {
 			Rule     string `json:"rule"`
+			RuleID   string `json:"rule_id"`
 			Severity string `json:"severity"`
 			Fields   map[string]struct {
 				From string `json:"from"`
@@ -185,6 +187,10 @@ func TestSystemEventRuleAPI(t *testing.T) {
 	if len(eff.SystemEventRules) != 1 || eff.SystemEventRules[0].Severity != "high" || eff.SystemEventRules[0].Fields["fire_sustain"].From != "system" ||
 		eff.SystemEventRules[0].Fields["severity"].From != "rule" || strings.Join(eff.SystemEventRules[0].BoundVia, ",") != "standard,system" {
 		t.Fatalf("ser-room-a's effective rules = %+v", eff)
+	}
+	// Each row names its rule's uuid, which a rename leaves alone (#4441).
+	if eff.SystemEventRules[0].RuleID == "" || eff.SystemEventRules[0].RuleID != created.ID {
+		t.Fatalf("effective rule_id = %q, want the rule's id %q", eff.SystemEventRules[0].RuleID, created.ID)
 	}
 	// A field the platform's binding overrides says so, and the API's own
 	// contract names every level a field can come from.

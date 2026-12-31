@@ -4,11 +4,12 @@ import type { JSX } from "@solidjs/web";
 import { useRead } from "../lib/read";
 import InfoTip from "../components/InfoTip";
 import KeyedFor from "../components/KeyedFor";
+import LoadFailed from "../components/LoadFailed";
 import Pager from "../components/Pager";
 import PlatformSection from "../components/PlatformSection";
 import { deviceStateText, devicePlaceText, filterDevices, pageSlice, simulationSummary } from "../lib/platform_sections";
 import { can, useMe } from "../lib/auth";
-import { describeError, fmtTime } from "../lib/format";
+import { fmtTime } from "../lib/format";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
 import { useShowcase } from "../lib/authStatus";
 import { simulationQuery, sidebarPollMs, simulatorConnected } from "../lib/simulation";
@@ -90,11 +91,14 @@ export default function PlatformSimulation(props: { open: boolean; onOpenChange:
               />
             </div>
             <Show when={sim.error}>
-              <div role="alert" class="alert alert-soft alert-warning text-sm">
-                {(sim.error as { status?: number }).status === 404
-                  ? "This needs component and simulation read over the whole fleet; yours reach only part of it."
-                  : describeError(sim.error)}
-              </div>
+              <Show
+                when={(sim.error as { status?: number }).status === 404}
+                fallback={<LoadFailed what="the simulation" error={sim.error} retrying={sim.isFetching} onRetry={() => void sim.refetch()} />}
+              >
+                <div role="alert" class="alert alert-soft alert-warning text-sm">
+                  This needs component and simulation read over the whole fleet; yours reach only part of it.
+                </div>
+              </Show>
             </Show>
             <Show when={sim.data}>
               {(v) => (

@@ -150,6 +150,9 @@ export type EffectiveRule = {
   kind: RuleKind;
   rule: string;
   namespace: string;
+  // The rule's uuid, where the read carries it (a system event rule's): it
+  // stays the same when the rule is renamed.
+  ruleId?: string;
   label?: string;
   // What the rule checks, in its author's words.
   description?: string;
@@ -168,6 +171,11 @@ export type EffectiveRule = {
   hereOfficial: boolean;
   raw: EffectiveEventRuleBody | EffectiveSystemEventRuleBody | EffectiveCalcRuleBody;
 };
+
+// rowKey is what a list of effective rules holds a row by: the rule's uuid,
+// so a rename leaves the row as it is (#4441), else its namespace and name (a
+// builtin and a local rule may share a name).
+export const rowKey = (r: Pick<EffectiveRule, "ruleId" | "namespace" | "rule">): string => r.ruleId ?? `${r.namespace}/${r.rule}`;
 
 // An entity's effective rules of one kind, and what the caller may do there.
 export type EffectiveSet = { rules: EffectiveRule[]; actions: string[] };
@@ -211,7 +219,7 @@ export function normalizeEffective(kind: RuleKind, body: EffectiveEventRuleBody 
   const b = body as EffectiveEventRuleBody | EffectiveSystemEventRuleBody;
   const subject = "sample_key" in b ? b.sample_key : (b.reads ?? []).map((r) => `${r.slot}.${r.key}`).join(", ");
   return {
-    ...base, label: "label" in b ? b.label : undefined, description: ("description" in b ? b.description : undefined) || undefined, severity: b.severity, subject, problem: b.criteria_error?.message,
+    ...base, ruleId: "rule_id" in b ? b.rule_id : undefined, label: "label" in b ? b.label : undefined, description: ("description" in b ? b.description : undefined) || undefined, severity: b.severity, subject, problem: b.criteria_error?.message,
     values: { enabled: String(b.enabled), severity: b.severity ?? "", fire_criteria: b.fire_criteria.expr, fire_sustain: b.fire_sustain, clear_criteria: b.clear_criteria?.expr ?? "", clear_sustain: b.clear_sustain },
   };
 }

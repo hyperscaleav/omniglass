@@ -33,6 +33,7 @@ import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { confirmDelete } from "../lib/confirm";
 import { whenGone } from "../lib/leave_guard";
 import Unopened from "./Unopened";
+import ListProblems from "./ListProblems";
 
 // The endpoint blades, salvaged from the retired standalone page and folded
 // onto the component detail's shared blade stack (an endpoint belongs to its
@@ -75,11 +76,14 @@ export function OutpostSelect(props: { value: string; onChange: (v: string) => v
   // routinely on screen first, so the control takes its value through the shared
   // binder rather than a value= prop (lib/selectvalue.ts, #772).
   return (
+    <>
     <select id={props.id} ref={bindSelectValue(() => props.value, () => outposts.data)} class="select select-bordered w-full" disabled={props.disabled} onChange={(e) => props.onChange(e.currentTarget.value)}>
       <Show when={props.allowNone ?? true}><option value="">{inheritedLabel(props.inherits)}</option></Show>
       <option value={SERVER_PIN}>{props.allowNone ?? true ? "The server (pinned)" : "The server"}</option>
       <For each={outposts.data}>{(n) => <option value={n.name}>{n.name}</option>}</For>
     </select>
+    <ListProblems reads={[["outposts", outposts, canFleet(me.data, "outpost", "read")]]} />
+    </>
   );
 }
 

@@ -49,6 +49,7 @@ import { confirmAction } from "../lib/confirm";
 import Tooltip from "./ui/Tooltip";
 import Picker, { type PickerOption } from "./ui/Picker";
 import LoadFailed from "./LoadFailed";
+import ListProblems, { noneWords, type Listed } from "./ListProblems";
 
 // A badge is one line tall by default. One that holds a name grows with it, so a
 // long name on a narrow screen wraps inside its box (#3700).
@@ -234,6 +235,9 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
         return { value: c.id, label: label(c), detail: detail.join(" · "), disabled: !!why };
       }),
     );
+
+  // What the component picker chooses from, and judges each choice by.
+  const fillReads = (): Listed[] => [["components", components], ["component types", types], ["products", products]];
 
   const childrenFor = (slot: EffectiveSlot) =>
     openFirst(
@@ -539,6 +543,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
               aria-label={`Component to fill ${r().name}`}
               placeholder="Assign a component…"
               options={componentOptions(r())}
+              emptyText={noneWords(fillReads(), "No matches")}
               value={picked[r().name] || null}
               onChange={(v) => setPicked((p) => { p[r().name] = v ?? ""; })}
             />
@@ -557,10 +562,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
       </Show>
 
       <Show when={props.canUpdate && holdsSystems(r()) && systems.error && !systems.data}>
-        <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs">
-          <span>The systems could not be read: {describeError(systems.error)}</span>
-          <Button reads size="xs" intent="quiet" loading={systems.isFetching} onClick={() => void systems.refetch()}>Retry</Button>
-        </div>
+        <LoadFailed what="systems" error={systems.error} retrying={systems.isFetching} onRetry={() => void systems.refetch()} />
       </Show>
       <Show when={props.canUpdate && holdsSystems(r()) && systems.data}>
         <Show
@@ -617,6 +619,10 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
       </div>
       <Show when={q.error}>
         <LoadFailed what="slots" error={q.error} retrying={q.isFetching} onRetry={() => q.refetch()} />
+      </Show>
+      {/* Said once here, not under every slot's picker. */}
+      <Show when={props.canUpdate}>
+        <ListProblems reads={fillReads()} />
       </Show>
       <Show when={gone.notice()}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{gone.notice()}</span></div>

@@ -1234,6 +1234,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
           <KeyPicker
             metrics={metrics.data ?? []}
             properties={properties.data ?? []}
+            read={[["metrics", metrics], ["properties", properties]]}
             onComponent={onComponent()}
             sampleKey={d.sampleKey}
             lane={d.lane}
@@ -1376,7 +1377,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         </select>
       </FieldRow>
 
-      <FieldRow label="Fire event type" info={RULE_HINTS.events}>
+      <FieldRow label="Fire event type" read={[["event types", eventTypes]]} info={RULE_HINTS.events}>
         <select
           ref={[focus.register("fireEventType"), bindSelectValue(() => d.fireEventType, () => eventTypes.data)]}
           class={["select select-bordered w-full font-data", { "select-error": !!shown("fireEventType") }]}
@@ -1386,7 +1387,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         </select>
         {err("fireEventType")}
       </FieldRow>
-      <FieldRow label="Clear event type" info={RULE_HINTS.events}>
+      <FieldRow label="Clear event type" read={[["event types", eventTypes]]} info={RULE_HINTS.events}>
         <select
           ref={bindSelectValue(() => d.clearEventType, () => eventTypes.data)}
           class="select select-bordered w-full font-data"

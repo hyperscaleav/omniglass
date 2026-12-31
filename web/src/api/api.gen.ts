@@ -6718,6 +6718,8 @@ export type EffectiveSystemEventRuleBody = {
   reads: SystemEventRuleReadBody[] | null;
   /** The rule, by name */
   rule: string;
+  /** The rule's uuid, which stays the same when the rule is renamed */
+  rule_id: string;
   rule_namespace: string;
   /** The severity level the system's alarm opens at here; absent, the rule writes its events alone */
   severity?: string;
