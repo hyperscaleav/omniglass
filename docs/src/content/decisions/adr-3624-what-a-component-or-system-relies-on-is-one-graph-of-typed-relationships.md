@@ -152,7 +152,7 @@ refs: [3624, 3756, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875,
   ([#3780](https://github.com/hyperscaleav/omniglass/issues/3780)), which systems are inside a system
   for an alarm's root still follows parents. (**Amended (#4544, 2026-12-31):** it follows memberships too.
   Inside a system are the systems that are its members, in a slot or not, the systems it is the parent of,
-  and theirs, at any depth, so a cause in any of them reads as the system's own. It changes only that word:
+  and theirs, at any depth, so a cause in any of them reads as the system's own. It changes only `own` or `impacted`:
   a system in no slot still moves nothing in the outer one's health.) Deleting a component or a system that fills a slot ends its
   fills in the same step, each audited, where it was refused before
   ([ADR-0051](/developer/architecture/decisions/adr-0051/) is amended to match).

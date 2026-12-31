@@ -362,8 +362,9 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
     system it is in now, **Move** is greyed out and its hint says why.
   - **No location** (offered once it is placed) unplaces it.
   - **Under a component** or **Under a system**: re-parents it in its own tree. **No parent (top
-    level)** lifts it to a root and needs the all-scoped grant the API requires. A cycle (under itself
-    or one of its own children) is refused.
+    level)** lifts it to a root and needs the all-scoped grant the API requires. A cycle is refused: a component cannot go under
+    itself or one of its own children, and a system cannot go under a system it already holds, as a child or a
+    member at any depth.
   System changes you have not saved yet are still waiting after a move. A move to another system can
   contradict one: you were removing that system, or had chosen another as primary. That change is
   dropped, and a line under **Move to...** names it (**Dropped by the move: removing Lab AV.**). The

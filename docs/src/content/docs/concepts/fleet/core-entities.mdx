@@ -192,8 +192,8 @@ system gets any, or a conforming one adds more). Each carries:
   such as a meeting platform, by the same guard.
 
 A slot **holds** components (the default) or systems. A slot that holds systems is filled by another
-system, a codec system for a meeting system, say. It can be any system you may change: it need not sit
-inside this one. The slot can name the standards a filling system must be built to (none named accepts
+system, a codec system for a meeting system, say. It can be any system you may change: it need not be a child
+of this one. The slot can name the standards a filling system must be built to (none named accepts
 any system). It takes no types or products, and what a slot holds changes only while it is empty. A
 system fills at most one slot on a given system, and counts there by its alarms, as a component does: it
 works unless it has an open alarm that means outage. Filling a slot makes it a
