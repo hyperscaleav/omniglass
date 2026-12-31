@@ -1,6 +1,6 @@
 ---
 name: define-work
-description: "Use when drafting a body of work for architect approval before a feature loop: an Epic (multi-slice) or Feature (single slice) issue in the standard approvable shape (outcome, scope, thin cuts, out of scope, surfaces, acceptance, proposed sub-issues, planned PR count, open decisions). The definition half of the feature-loops contract (ADR-0074); no sub-issues and no branch until the architect approves."
+description: "Use when drafting a body of work for architect approval before a feature loop: an Epic (multi-slice) or Feature (single slice) issue in the standard approvable shape (outcome, user flow, scope, thin cuts, out of scope, surfaces, acceptance, proposed sub-issues, planned PR count, open decisions). The definition half of the feature-loops contract (ADR-0074); no sub-issues and no branch until the architect approves."
 ---
 
 # Define a body of work
@@ -25,13 +25,18 @@ slice with no sub-structure, skip this skill and file a normal feature issue per
 The architect approves from the top of the issue, so the top is written for a newcomer, the
 same rule as a PR body ([ship-slice](../ship-slice/SKILL.md#the-pr-title-and-body)):
 
-- **Title** in plain words, saying what someone will be able to do. No code names (tables,
-  packages, protocols, internal jobs), no wordplay. `feat: write a rule once, then turn it on for
-  any product, device or system`, not `feat: a rule is written once in a catalog and bound where
-  it applies`.
+- **Title** names the part of the product (component, system, outpost, event rule, alarm), says
+  what it does, and says the result. Few pronouns, no code names, no wordplay. The rules are in
+  [titles and user flows](../contribute/references/titles-and-flows.md#titles).
+
+  | Vague | Clear |
+  | --- | --- |
+  | a role on a location or a system now reaches everything in it | a role on a location covers every system and component in that location |
+  | editing a rule no longer rewrites or refuses the parts you left alone | the event rule form keeps the fire and clear criteria you didn't edit |
 - **Outcome** is two or three plain sentences at a 6th-grade reading level, no backticks: what
   changes for people and why it matters. It is the first thing in the body.
-- **Fold the support.** Sections 2 to 9 stay short bullets. Long material (surface lists,
+- **User flow** comes right after it, so the architect can approve the design by reading the top.
+- **Fold the support.** Sections 3 to 10 stay short bullets. Long material (surface lists,
   design notes, measurements, link lists) goes inside `<details><summary>...</summary>` under
   its section, so the definition reads top to bottom in a minute.
 - **No video.** A definition describes work not yet built; the story video belongs to the PR
@@ -40,20 +45,25 @@ same rule as a PR body ([ship-slice](../ship-slice/SKILL.md#the-pr-title-and-bod
 ## The shape (every section, in this order)
 
 1. **Outcome.** Two or three plain sentences, user-observable, leading the body (see above).
-2. **Scope.** What ships, in prose or short bullets. Name the seam and the primitive it
+2. **User flow.** A numbered list: a person does this, then this, and the result is this. One act
+   per line, product nouns, at most about eight steps, written before anything is built. Add a
+   small Mermaid flowchart when the path splits; for a decision with no screen, follow the data or
+   the request. It sits under Outcome (inside `### Goal` in a feature issue). Detail and an example:
+   [user flows](../contribute/references/titles-and-flows.md#user-flows).
+3. **Scope.** What ships, in prose or short bullets. Name the seam and the primitive it
    builds or consumes (primitive-first).
-3. **Thin cuts.** The deliberate simplifications, stated up front so approval covers them.
-4. **Out of scope.** What a reasonable reader might assume is included but is not, each
+4. **Thin cuts.** The deliberate simplifications, stated up front so approval covers them.
+5. **Out of scope.** What a reasonable reader might assume is included but is not, each
    with its home (an issue, a sibling epic, or "later, unfiled").
-5. **Surfaces touched.** API routes, CLI commands, console pages, schema elements,
+6. **Surfaces touched.** API routes, CLI commands, console pages, schema elements,
    docs pages; and the authorization surface (the permission checked, the scope injected).
-6. **Acceptance behaviors.** The tests that must exist and pass, phrased as behaviors
+7. **Acceptance behaviors.** The tests that must exist and pass, phrased as behaviors
    ("a viewer cannot X", "a re-run changes nothing"), not implementation.
-7. **Proposed sub-issues.** The slice breakdown with conventional-commit prefixes. These
+8. **Proposed sub-issues.** The slice breakdown with conventional-commit prefixes. These
    are proposals; the loop creates them only after approval.
-8. **Planned PR count.** Default **one** rollup PR (ADR-0074). More than one is the
+9. **Planned PR count.** Default **one** rollup PR (ADR-0074). More than one is the
    exception and must be justified here, never improvised mid-loop.
-9. **Decisions left open.** The forks the architect may want to rule on now; anything
+10. **Decisions left open.** The forks the architect may want to rule on now; anything
    unresolved here is outside what approval covers.
 
 ## House rules for the draft

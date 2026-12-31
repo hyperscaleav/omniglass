@@ -155,7 +155,7 @@ that commits the agents' own config. Then work through the list for what it cann
      CLI, API or console behavior always has a story.
 
    The `pr-body` check (`node web/e2e/story.mjs lint`, run it locally with
-   `PR_BODY="$(cat body.md)"`) fails a body with no clip and no `story: none (<reason>)`, so the
+   `PR_BODY="$(cat body.md)"`, and add `PR_TITLE="<title>"` to check the title too) fails a body with no clip and no `story: none (<reason>)`, so the
    verdict cannot be `ready` without it. The tapes under `scripts/demo/` and the walkthroughs under
    `web/e2e/walkthroughs/` still record locally with `make demo ID=<id>` (the docs embed
    walkthroughs); nothing records them in CI.
@@ -192,12 +192,21 @@ that commits the agents' own config. Then work through the list for what it cann
 ## The PR: title and body
 
 **Title.** `<type>: <what someone can now do, or what is fixed>`, in plain words a newcomer
-reads at a glance. No code names (tables, packages, protocols, internal jobs), no wordplay. Say
-what changed for the person, not how the code changed. Before and after, from real PRs:
+reads at a glance. Name the part of the product (component, system, outpost, event rule, alarm),
+say what it does, and say the result. Few pronouns, no code names, no wordplay. The `pr-body`
+check refuses "thing", "things", "something" and "stuff". The rules are in
+[titles and user flows](../contribute/references/titles-and-flows.md#titles).
+
+| Vague | Clear |
+| --- | --- |
+| a role on a location or a system now reaches everything in it | a role on a location covers every system and component in that location |
+| editing a rule no longer rewrites or refuses the parts you left alone | the event rule form keeps the fire and clear criteria you didn't edit |
+
+Say what changed for the person, not how the code changed. Before and after, from real PRs:
 
 | Before | After |
 |---|---|
-| feat: a rule is written once in a catalog and bound where it applies | feat: write a rule once, then turn it on for any product, device or system |
+| feat: a rule is written once in a catalog and bound where it applies | feat: write an event rule once, then turn the event rule on for any product, component or system |
 | fix: the NATS callbacks bound their database calls, so a dead database cannot pin a subscription | fix: a lost database no longer freezes outpost check-ins |
 | fix: the settlement sweep's database calls are bounded, so a shutdown cannot hang | fix: the server shuts down cleanly even when the database is gone |
 | test: the calc fold kept-hours proof runs at fixed instants and counts from the right midnight | test: fix a time test that failed near midnight |
@@ -210,12 +219,15 @@ what changed for the person, not how the code changed. Before and after, from re
 holds it. A reviewer sees, in order:
 
 1. **Two to four plain sentences** (at most 80 words): what changed, for whom, and why it
-   matters. Write for a newcomer at a 6th-grade reading level: short words, short sentences, no
-   code names, no backticks. Explain; do not be clever.
+   matters. The first two say exactly what the PR changes and for whom. Write for a newcomer at a
+   6th-grade reading level: short words, short sentences, no code names, no backticks. Explain; do
+   not be clever.
 2. **The story video** (item 10), or `story: none (<reason>)`.
 3. **Needs you:** the decision you need, or "nothing". **Risk:** one line, how risky and how
    reversible.
-4. `Closes #N`, each on its own line.
+4. `Closes #N`, each on its own line. A PR that builds a feature with a
+   [user flow](../contribute/references/titles-and-flows.md#the-top-of-a-pr) also links it:
+   `**User flow:** in #N`.
 5. **Everything else folded** under `<details><summary>Details for reviewers</summary>`: the
    ship-review below as short markdown bullets (never a fenced block, which renders as a wall of
    monospace), the pasted test output, screenshots, links. At most 16 lines show before the fold.

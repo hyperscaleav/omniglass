@@ -21,8 +21,11 @@ type PlanRight struct {
 	Resource string
 	Action   string
 	over     planRightOver
-	set      func(*PlanScopes) *scope.Set
-	tier     string // the tier the action is held at, empty for the plain one
+	// ownRows is what the right must reach in a plan that does not cover its
+	// own rows (PlanScopes.CoversOwnRows), where that differs from over.
+	ownRows planRightOver
+	set     func(*PlanScopes) *scope.Set
+	tier    string // the tier the action is held at, empty for the plain one
 }
 
 // String is the permission as an operator writes it.
@@ -56,28 +59,37 @@ const (
 )
 
 var planRights = []PlanRight{
-	{"system", "create", overSystem, func(s *PlanScopes) *scope.Set { return &s.SystemCreate }, ""},
-	{"system", "read", overSystem, func(s *PlanScopes) *scope.Set { return &s.SystemRead }, ""},
-	{"system", "update", overNamed, func(s *PlanScopes) *scope.Set { return &s.SystemUpdate }, ""},
-	{"component", "create", overComponent, func(s *PlanScopes) *scope.Set { return &s.ComponentCreate }, ""},
-	{"component", "read", overComponent, func(s *PlanScopes) *scope.Set { return &s.ComponentRead }, ""},
-	{"component", "update", overNamed, func(s *PlanScopes) *scope.Set { return &s.ComponentUpdate }, ""},
-	{"endpoint", "create", overAttached, func(s *PlanScopes) *scope.Set { return &s.EndpointCreate }, ""},
-	{"location", "create", overNamed, func(s *PlanScopes) *scope.Set { return &s.LocationCreate }, ""},
-	{"location", "read", overNamed, func(s *PlanScopes) *scope.Set { return &s.LocationRead }, ""},
-	{"secret", "read", overNamed, func(s *PlanScopes) *scope.Set { return &s.SecretRead }, ""},
-	{"secret", "bind", overNamed, func(s *PlanScopes) *scope.Set { return &s.SecretBind }, ""},
-	{"secret", "bind", overNamed, func(s *PlanScopes) *scope.Set { return &s.SecretAdmin }, "admin"},
-	{"simulation", "update", overNamed, func(s *PlanScopes) *scope.Set { return &s.SimulationUpdate }, ""},
-	{"outpost", "read", overNamed, func(s *PlanScopes) *scope.Set { return &s.OutpostRead }, ""},
+	{Resource: "system", Action: "create", over: overSystem, set: func(s *PlanScopes) *scope.Set { return &s.SystemCreate }},
+	{Resource: "system", Action: "read", over: overSystem, set: func(s *PlanScopes) *scope.Set { return &s.SystemRead }},
+	{Resource: "system", Action: "update", ownRows: overSystem, set: func(s *PlanScopes) *scope.Set { return &s.SystemUpdate }},
+	{Resource: "component", Action: "create", over: overComponent, set: func(s *PlanScopes) *scope.Set { return &s.ComponentCreate }},
+	{Resource: "component", Action: "read", over: overComponent, set: func(s *PlanScopes) *scope.Set { return &s.ComponentRead }},
+	{Resource: "component", Action: "update", ownRows: overComponent, set: func(s *PlanScopes) *scope.Set { return &s.ComponentUpdate }},
+	{Resource: "endpoint", Action: "create", over: overAttached, set: func(s *PlanScopes) *scope.Set { return &s.EndpointCreate }},
+	{Resource: "location", Action: "create", set: func(s *PlanScopes) *scope.Set { return &s.LocationCreate }},
+	{Resource: "location", Action: "read", set: func(s *PlanScopes) *scope.Set { return &s.LocationRead }},
+	{Resource: "secret", Action: "read", set: func(s *PlanScopes) *scope.Set { return &s.SecretRead }},
+	{Resource: "secret", Action: "bind", set: func(s *PlanScopes) *scope.Set { return &s.SecretBind }},
+	{Resource: "secret", Action: "bind", tier: "admin", set: func(s *PlanScopes) *scope.Set { return &s.SecretAdmin }},
+	{Resource: "simulation", Action: "update", set: func(s *PlanScopes) *scope.Set { return &s.SimulationUpdate }},
+	{Resource: "outpost", Action: "read", set: func(s *PlanScopes) *scope.Set { return &s.OutpostRead }},
 }
 
 // PlanNeeds are the permissions a create of a system with components must
 // hold, whatever it names: those over the system and its components, and with
 // attaches those over the components that attach.
 func PlanNeeds(attaches bool) []PlanRight {
+	return PlanScopes{CoversOwnRows: true}.Needs(attaches)
+}
+
+// Needs is PlanNeeds for a plan under sc: scopes that do not cover the plan's
+// own rows need both updates over them too.
+func (sc PlanScopes) Needs(attaches bool) []PlanRight {
 	var out []PlanRight
 	for _, r := range planRights {
+		if !sc.CoversOwnRows && r.ownRows != overNamed {
+			r.over = r.ownRows
+		}
 		if r.over == overSystem || r.over == overComponent || (attaches && r.over == overAttached) {
 			out = append(out, r)
 		}
@@ -98,6 +110,14 @@ func NewPlanScopes(scopeFor func(resource, action string, tier ...string) scope.
 		}
 		*r.set(&sc) = scopeFor(r.Resource, r.Action, tier...)
 	}
+	return sc
+}
+
+// NewSimPlanScopes is NewPlanScopes for a simulated system, which takes both
+// updates over the system and the components it makes.
+func NewSimPlanScopes(scopeFor func(resource, action string, tier ...string) scope.Set) PlanScopes {
+	sc := NewPlanScopes(scopeFor)
+	sc.CoversOwnRows = false
 	return sc
 }
 
@@ -185,7 +205,7 @@ func (p *PG) CheckPlanReach(ctx context.Context, systems []PlannedSystem, sc Pla
 // reachEverything reports whether no right over what is created, nor over a
 // secret it names, is bounded, so there is nothing to check.
 func (sc PlanScopes) reachEverything() bool {
-	for _, r := range PlanNeeds(true) {
+	for _, r := range sc.Needs(true) {
 		if !r.set(&sc).All {
 			return false
 		}
@@ -389,7 +409,7 @@ func (p *PG) planReach(ctx context.Context, places []planPlace, sc PlanScopes) (
 	}
 	parents, locations = distinctIDs(parents), distinctIDs(locations)
 	var out planReaches
-	for _, r := range PlanNeeds(true) {
+	for _, r := range sc.Needs(true) {
 		if r.Resource == "system" && r.Action == "create" {
 			continue // judged on the parent or the location, by planPlaces
 		}
