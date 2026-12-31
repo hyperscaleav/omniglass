@@ -590,6 +590,21 @@ Declaring the slots is on the [Standards guide](/admin-guide/catalog/standards/#
 this panel is where they get staffed.
 
 
+## Connections on a system
+
+A system's **Relationships** tab lists the connections between its components, with the port on each
+end, and where each one comes from:
+
+- **From the standard.** The system's standard declares it.
+- **Changed here.** The two components are connected for this job, but not as the standard says. The
+  row shows what the standard names.
+- **Added here.** A connection this system's standard does not declare.
+
+Filling slots makes the [connections the standard declares](/admin-guide/catalog/standards/#connections-what-is-cabled-to-what),
+once both ends are filled. A row marked **To apply** is one the standard expects and nobody has made
+yet, for example because the standard was edited after the system was built. **Apply** makes those. A
+row marked **Blocked** says what already holds that input; end that connection first, then apply.
+
 ## Read what a system or component has been saying
 
 A system's and a component's **Timeline** both list their **events** and **log lines**, and both

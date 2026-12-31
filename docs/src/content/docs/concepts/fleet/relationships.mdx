@@ -341,6 +341,28 @@ its name there and nothing else of it. The slot's count and the system's own ala
 about every system the service looks after
 ([ADR-3756](/developer/architecture/decisions/adr-3756/)).
 
+## Connections a standard declares
+
+A [standard](/admin-guide/catalog/standards/#connections-what-is-cabled-to-what) can declare
+connections between positions in its slots. When both positions of a system are filled, the connection
+is made. It is an ordinary connection, with a **claim** on it that names the system and the line of the
+standard it came from.
+
+- **Making it takes rights on both ends.** A fill that would make a connection takes `component:update`
+  and `command:issue` on both components, along with what the fill itself takes. It is all checked
+  first: someone who falls short is told which component and which right, and nothing changes. A
+  component they cannot open is given by name only.
+- **Two systems can share one connection.** A connection that is already there is not made twice. The
+  system adds its own claim.
+- **A refill moves only this system's claim.** Put another codec in the slot and the system's claim
+  moves to the new cable. The old one ends only when no claim is left on it. A connection a person made
+  by hand has their own claim, so it stays.
+- **Taking a component out of a slot ends nothing.** The claim moves at the next fill of that position.
+- **A cable already in the way is left alone.** If the input is taken, or the connection would close a
+  loop, the fill still happens and the system's row reads **To apply** or **Blocked**.
+- **Editing the standard changes no built system.** Each shows the new expected connection, to apply.
+- **Either end can still end it**, as with any connection.
+
 ## A service that sends its own records
 
 Some services are never polled. A booking service sends what it knows to Omniglass with
@@ -1003,6 +1025,9 @@ generated from them.
 - **Instance parents are still in place.** System parents and component parents still exist beside relationships.
   System parents come out in [#3780](https://github.com/hyperscaleav/omniglass/issues/3780), and component
   parents with runtime bays ([#3635](https://github.com/hyperscaleav/omniglass/issues/3635)).
+- **One system cannot differ from its standard's connections on purpose.** There is no way yet to
+  change a port for one system and have a refill keep it, or to say a connection is not wired there
+  ([#3809](https://github.com/hyperscaleav/omniglass/issues/3809)).
 - **A host link is not a relationship yet.** What a component runs on is read and written with
   `omniglass component dependency`, and only the console lists it with the rest. It moves in
   [#3635](https://github.com/hyperscaleav/omniglass/issues/3635).
