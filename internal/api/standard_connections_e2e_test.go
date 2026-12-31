@@ -294,7 +294,7 @@ func TestEditingAStandardChangesNoSystemUntilAppliedOverHTTP(t *testing.T) {
 	wantList(t, "cables after the edit", f.cables(), "pdu-1:1>codec-1 standard@huddle-a")
 	wantList(t, "the system after the edit", f.on("huddle-a"), "pdu-1:1>codec-1 from_standard to_apply wants 7")
 
-	viewer := userWithGrants(t, f.ctx, f.dsn, "room-only", []grant{{role: "system-editor", scopeKind: "system", scopeID: f.ids["huddle-a"]},
+	viewer := userWithGrants(t, f.ctx, f.dsn, "huddle-only", []grant{{role: "system-editor", scopeKind: "system", scopeID: f.ids["huddle-a"]},
 		{role: "component-editor", scopeKind: "component", scopeID: f.ids["codec-1"]}})
 	if st, raw := f.c.send(viewer, http.MethodPost, "/systems/huddle-a:applyConnections", nil); st != http.StatusForbidden || !strings.Contains(string(raw), "pdu-1") {
 		t.Errorf("apply without rights = %d %s, want a 403 naming pdu-1", st, raw)
@@ -343,7 +343,7 @@ func TestASystemsConnectionsNameAHiddenEndOverHTTP(t *testing.T) {
 	f := newWiringE2E(t)
 	f.fill(f.owner, "huddle-a", "pdu", "pdu-1")
 	f.fill(f.owner, "huddle-a", "codec", "codec-1")
-	tok := userWithGrants(t, f.ctx, f.dsn, "room-reader", []grant{
+	tok := userWithGrants(t, f.ctx, f.dsn, "huddle-reader", []grant{
 		{role: "system-reader", scopeKind: "system", scopeID: f.ids["huddle-a"]},
 		{role: "viewer", scopeKind: "component", scopeID: f.ids["display-1"]},
 	})
@@ -368,21 +368,21 @@ func TestTwoFillsAtTheSameMomentOverHTTP(t *testing.T) {
 	t.Parallel()
 	f := newWiringE2E(t)
 	for i := range 6 {
-		room := fmt.Sprintf("race-%d", i)
+		sys := fmt.Sprintf("race-%d", i)
 		pdu, codec := fmt.Sprintf("pdu-%d", i+10), fmt.Sprintf("codec-%d", i+10)
-		f.system(room)
+		f.system(sys)
 		f.add(pdu)
 		f.add(codec)
 		var wg sync.WaitGroup
 		codes := make([]int, 2)
 		for j, s := range [][2]string{{"pdu", pdu}, {"codec", codec}} {
-			wg.Go(func() { codes[j], _ = f.c.send(f.owner, http.MethodPut, assignPath(room, s[0], s[1]), nil) })
+			wg.Go(func() { codes[j], _ = f.c.send(f.owner, http.MethodPut, assignPath(sys, s[0], s[1]), nil) })
 		}
 		wg.Wait()
 		if codes[0] != http.StatusNoContent || codes[1] != http.StatusNoContent {
-			t.Fatalf("%s: fills = %v", room, codes)
+			t.Fatalf("%s: fills = %v", sys, codes)
 		}
-		wantList(t, room, f.on(room), pdu+":1>"+codec+" from_standard connected")
+		wantList(t, sys, f.on(sys), pdu+":1>"+codec+" from_standard connected")
 	}
 	// And two systems sharing both ends make one cable with two claims.
 	f.system("huddle-b")
@@ -391,7 +391,7 @@ func TestTwoFillsAtTheSameMomentOverHTTP(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	for _, sys := range []string{"huddle-a", "huddle-b"} {
-		wg.Go(func() { f.c.send(f.owner, http.MethodPut, assignPath(room, "codec", "codec-1"), nil) })
+		wg.Go(func() { f.c.send(f.owner, http.MethodPut, assignPath(sys, "codec", "codec-1"), nil) })
 	}
 	wg.Wait()
 	if n := f.count(`select count(*) from connection_claim m join connection_relationship c on c.id = m.connection_id where c.to_component_id = $1`, f.ids["codec-1"]); n != 2 {
@@ -405,18 +405,18 @@ func TestASystemCreatedWithItsComponentsIsWiredOverHTTP(t *testing.T) {
 	t.Parallel()
 	f := newWiringE2E(t)
 	slots := map[string]any{"pdu": map[string]any{"product": f.display}, "codec": map[string]any{"product": f.display}}
-	body := map[string]any{"name": "room-c", "standard_id": "huddle", "slots": slots}
+	body := map[string]any{"name": "huddle-c", "standard_id": "huddle", "slots": slots}
 	// Everything a create takes, and update on components, but no commands.
 	noCommand := userWithGrants(t, f.ctx, f.dsn, "creates-without-commands", []grant{{role: "wirer-without-commands", scopeKind: "all"}})
 	st, raw := f.c.send(noCommand, http.MethodPost, "/systems", body)
 	if st != http.StatusForbidden || !strings.Contains(string(raw), "command:issue on ") {
 		t.Errorf("create without command:issue = %d %s, want a 403 naming it", st, raw)
 	}
-	if n := f.count(`select count(*) from system where name = 'room-c'`); n != 0 {
+	if n := f.count(`select count(*) from system where name = 'huddle-c'`); n != 0 {
 		t.Fatalf("the refused create left the system behind")
 	}
 	f.c.do(f.owner, http.MethodPost, "/systems", body, http.StatusCreated)
-	got := f.on("room-c")
+	got := f.on("huddle-c")
 	if len(got) != 1 || !strings.Contains(got[0], ":1>") || !strings.HasSuffix(got[0], "from_standard connected") {
 		t.Errorf("the new system = %v, want the codec powered from the PDU's outlet 1", got)
 	}
