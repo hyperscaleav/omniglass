@@ -4243,7 +4243,7 @@
             "type": "string"
           },
           "username": {
-            "description": "The outpost's NATS username (its outpost name). Its password is the secret in its enrollment token, which this reply never repeats",
+            "description": "The outpost's NATS username (its outpost name). It signs in with the certificate it trades its enrollment token for on the bus",
             "type": "string"
           }
         },
@@ -31191,6 +31191,29 @@
         ],
         "type": "object"
       },
+      "ViewObservedEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The entity's uuid",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The entity's kind: component or system",
+            "type": "string"
+          },
+          "topic": {
+            "description": "The topic as the watch named it, kind:ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic",
+          "kind",
+          "id"
+        ],
+        "type": "object"
+      },
       "ViewPointBody": {
         "additionalProperties": false,
         "properties": {
@@ -45777,7 +45800,7 @@
     },
     "/outposts:claim": {
       "post": {
-        "description": "The outpost-facing exchange: an outpost presents the hash of its enrollment token's secret and receives the bus's address and the certificate authority to check it by. Neither side sends a secret. Public (the hash is the authentication); one that matches no outpost is a 401.",
+        "description": "The outpost-facing exchange: an outpost presents the hash of its enrollment token's secret and receives the bus's address and the certificate authority to check it by. Neither side sends a secret, and the reply holds no credential: the outpost gets its certificate over the encrypted bus. A token whose certificate was already issued is still answered here, since the outpost it belongs to asks again when it restarts. Public (the hash is the authentication); one that matches no outpost is a 401.",
         "operationId": "claim-outpost",
         "requestBody": {
           "content": {
@@ -45831,7 +45854,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Claim an outpost identity in exchange for its NATS credential"
+        "summary": "Tell an outpost where the bus is and which certificate authority to check it by"
       }
     },
     "/platform/capacity": {
@@ -58263,6 +58286,17 @@
             }
           },
           {
+            "description": "Which of the component and system topics the stream also says were checked again, comma separated, spelled as in topics. An observed event means a property value was read again, changed or not (a metric read sends none): refetch what shows its age. A system topic also hears its members the caller may read, and names only the system",
+            "explode": false,
+            "in": "query",
+            "name": "observed",
+            "schema": {
+              "description": "Which of the component and system topics the stream also says were checked again, comma separated, spelled as in topics. An observed event means a property value was read again, changed or not (a metric read sends none): refetch what shows its age. A system topic also hears its members the caller may read, and names only the system",
+              "maxLength": 8192,
+              "type": "string"
+            }
+          },
+          {
             "description": "The position the topics resume after: the last event id the client received. Unset, Last-Event-ID; unset too, the topics follow from now",
             "explode": false,
             "in": "query",
@@ -58413,6 +58447,28 @@
                           "data"
                         ],
                         "title": "Event gone",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/ViewObservedEvent"
+                          },
+                          "event": {
+                            "const": "observed",
+                            "description": "The event name",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The cursor after the event, the resume point; absent on reset",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "event",
+                          "data"
+                        ],
+                        "title": "Event observed",
                         "type": "object"
                       }
                     ]

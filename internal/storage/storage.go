@@ -1006,6 +1006,11 @@ type Gateway interface {
 	SetEnrollmentToken(ctx context.Context, actorID, name, tokenHashHex string, action scope.Set) (*Outpost, error)
 	ClaimOutpost(ctx context.Context, name, tokenHashHex string) (*Outpost, error)
 	AuthenticateOutpost(ctx context.Context, name, tokenHashHex string) (bool, error)
+	// UseEnrollmentToken, OutpostKeyHolds and OutpostKeys are an outpost's
+	// certificate (#1250): the token traded for it, and whether it still holds.
+	UseEnrollmentToken(ctx context.Context, name, tokenHashHex, keyHashHex string) error
+	OutpostKeyHolds(ctx context.Context, name, keyHashHex string) (bool, error)
+	OutpostKeys(ctx context.Context) (map[string]string, error)
 	RecordHeartbeat(ctx context.Context, name, release string) error
 	// RecordOrphanedBatches counts an outpost's batches the confinement fence
 	// orphaned (#1200), once per flush rather than per batch.
@@ -1780,6 +1785,9 @@ type Gateway interface {
 
 // PG is the Postgres-backed Gateway implementation over a pgx connection pool.
 type PG struct {
+	// observedRelay carries read-again owners across a server cluster (#4433);
+	// nil is this server's tail alone.
+	observedRelay atomic.Pointer[func([]ObservedOwner)]
 	// systemCountMu queues this process's system-adding writes ahead of the
 	// advisory lock (WithSystemCountLock, #3434).
 	systemCountMu sync.Mutex

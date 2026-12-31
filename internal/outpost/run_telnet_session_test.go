@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -100,7 +101,7 @@ func TestOutpostTelnetSessionRejectsThenRecoversOnTheFix(t *testing.T) {
 	runCtx, stop := context.WithCancel(ctx)
 	ran := make(chan error, 1)
 	go func() {
-		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-t", Token: enrollment(t, token, srv), HeartbeatEvery: 100 * time.Millisecond, ProbeEvery: 100 * time.Millisecond})
+		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-t", Token: enrollment(t, token, srv), IdentityDir: identitytest.Dir(t, token), HeartbeatEvery: 100 * time.Millisecond, ProbeEvery: 100 * time.Millisecond})
 		ran <- err
 	}()
 	defer func() {

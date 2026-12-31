@@ -29,9 +29,10 @@ import (
 
 const (
 	// serverName is the one name every bus certificate carries and every
-	// client asks for. The CA signs nothing but bus certificates, so the name
-	// proves nothing more than the CA does, and a bus reached through a load
-	// balancer or a tunnel needs no certificate for that address.
+	// client asks for. The CA signs nothing but the bus's certificates and the
+	// outposts' (which cannot stand for the bus), so the name proves nothing
+	// more than the CA does, and a bus reached through a load balancer or a
+	// tunnel needs no certificate for that address.
 	serverName = "bus.omniglass.internal"
 
 	caLife   = 10 * 365 * 24 * time.Hour
@@ -133,6 +134,10 @@ func (c *CA) ServerTLS(now func() time.Time) *tls.Config {
 	var ends time.Time
 	return &tls.Config{
 		MinVersion: tls.VersionTLS13,
+		// Asked for, not required: an outpost that is enrolling has none yet,
+		// nor has the server's own client. Who may do what without one is the
+		// bus's authentication to decide.
+		ClientAuth: tls.RequestClientCert,
 		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 			mu.Lock()
 			defer mu.Unlock()

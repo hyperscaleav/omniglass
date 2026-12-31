@@ -3185,7 +3185,7 @@ components:
           description: The NATS URL the outpost dials
           type: string
         username:
-          description: The outpost's NATS username (its outpost name). Its password is the secret in its enrollment token, which this reply never repeats
+          description: The outpost's NATS username (its outpost name). It signs in with the certificate it trades its enrollment token for on the bus
           type: string
       required:
         - nats_url
@@ -23222,6 +23222,23 @@ components:
         - key
         - instance
       type: object
+    ViewObservedEvent:
+      additionalProperties: false
+      properties:
+        id:
+          description: The entity's uuid
+          type: string
+        kind:
+          description: "The entity's kind: component or system"
+          type: string
+        topic:
+          description: The topic as the watch named it, kind:ref
+          type: string
+      required:
+        - topic
+        - kind
+        - id
+      type: object
     ViewPointBody:
       additionalProperties: false
       properties:
@@ -32808,7 +32825,7 @@ paths:
       x-omniglass-permission: simulation:update
   /outposts:claim:
     post:
-      description: "The outpost-facing exchange: an outpost presents the hash of its enrollment token's secret and receives the bus's address and the certificate authority to check it by. Neither side sends a secret. Public (the hash is the authentication); one that matches no outpost is a 401."
+      description: "The outpost-facing exchange: an outpost presents the hash of its enrollment token's secret and receives the bus's address and the certificate authority to check it by. Neither side sends a secret, and the reply holds no credential: the outpost gets its certificate over the encrypted bus. A token whose certificate was already issued is still answered here, since the outpost it belongs to asks again when it restarts. Public (the hash is the authentication); one that matches no outpost is a 401."
       operationId: claim-outpost
       requestBody:
         content:
@@ -32841,7 +32858,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
-      summary: Claim an outpost identity in exchange for its NATS credential
+      summary: Tell an outpost where the bus is and which certificate authority to check it by
   /platform/capacity:
     get:
       description: Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The evaluation queue's forecast is a range, this install's rules priced at the lowest and highest rates the evaluation bench saw, shown only when the cost model has passed its check on kinds of systems it was not fitted on; its single figure, headroom, scale action, where it fills, where it falls late and whether it is the bottleneck are read from the high end. Otherwise, and always for the database pool and the server CPU (#3612), the row carries forecast_withheld in place of the forecast, its headroom, where it fills and where it falls late, it is never the bottleneck by that forecast, and the systems one server holds and the server cores that lean on it are left out; its actual utilization and backlog stand. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.
@@ -41007,6 +41024,14 @@ paths:
             description: "The entities whose changes the stream names, comma separated, each kind:ref (a component or a system by name, uuid or dotted address, or an outpost by name; at most 32). A changed event says one moved: refetch its route. Give bindings, topics, or both"
             maxLength: 8192
             type: string
+        - description: "Which of the component and system topics the stream also says were checked again, comma separated, spelled as in topics. An observed event means a property value was read again, changed or not (a metric read sends none): refetch what shows its age. A system topic also hears its members the caller may read, and names only the system"
+          explode: false
+          in: query
+          name: observed
+          schema:
+            description: "Which of the component and system topics the stream also says were checked again, comma separated, spelled as in topics. An observed event means a property value was read again, changed or not (a metric read sends none): refetch what shows its age. A system topic also hears its members the caller may read, and names only the system"
+            maxLength: 8192
+            type: string
         - description: "The position the topics resume after: the last event id the client received. Unset, Last-Event-ID; unset too, the topics follow from now"
           explode: false
           in: query
@@ -41114,6 +41139,21 @@ paths:
                         - event
                         - data
                       title: Event gone
+                      type: object
+                    - properties:
+                        data:
+                          $ref: "#/components/schemas/ViewObservedEvent"
+                        event:
+                          const: observed
+                          description: The event name
+                          type: string
+                        id:
+                          description: The cursor after the event, the resume point; absent on reset
+                          type: string
+                      required:
+                        - event
+                        - data
+                      title: Event observed
                       type: object
                 title: Server Sent Events
                 type: array

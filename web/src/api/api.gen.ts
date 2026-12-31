@@ -2861,7 +2861,7 @@ export type ClaimOutputBody = {
   ca_certificate: string;
   /** The NATS URL the outpost dials */
   nats_url: string;
-  /** The outpost's NATS username (its outpost name). Its password is the secret in its enrollment token, which this reply never repeats */
+  /** The outpost's NATS username (its outpost name). It signs in with the certificate it trades its enrollment token for on the bus */
   username: string;
 };
 
@@ -15025,6 +15025,15 @@ export type ViewMarkEvent = {
   cursor: string;
 };
 
+export type ViewObservedEvent = {
+  /** The entity's uuid */
+  id: string;
+  /** The entity's kind: component or system */
+  kind: string;
+  /** The topic as the watch named it, kind:ref */
+  topic: string;
+};
+
 export type ViewResetEvent = {
   /**
      * The bindings whose cursor the tail no longer holds; re-run their history
@@ -15939,6 +15948,11 @@ export type WatchViewsParams = {
    */
   topics?: string;
   /**
+   * Which of the component and system topics the stream also says were checked again, comma separated, spelled as in topics. An observed event means a property value was read again, changed or not (a metric read sends none): refetch what shows its age. A system topic also hears its members the caller may read, and names only the system
+   * @maxLength 8192
+   */
+  observed?: string;
+  /**
    * The position the topics resume after: the last event id the client received. Unset, Last-Event-ID; unset too, the topics follow from now
    * @maxLength 64
    */
@@ -15979,6 +15993,12 @@ export type WatchViews200Item = {
   data: ViewGoneEvent;
   /** The event name */
   event: 'gone';
+  /** The cursor after the event, the resume point; absent on reset */
+  id?: string;
+} | {
+  data: ViewObservedEvent;
+  /** The event name */
+  event: 'observed';
   /** The cursor after the event, the resume point; absent on reset */
   id?: string;
 };
@@ -29178,8 +29198,8 @@ export const getClaimOutpostUrl = () => {
 }
 
 /**
- * The outpost-facing exchange: an outpost presents the hash of its enrollment token's secret and receives the bus's address and the certificate authority to check it by. Neither side sends a secret. Public (the hash is the authentication); one that matches no outpost is a 401.
- * @summary Claim an outpost identity in exchange for its NATS credential
+ * The outpost-facing exchange: an outpost presents the hash of its enrollment token's secret and receives the bus's address and the certificate authority to check it by. Neither side sends a secret, and the reply holds no credential: the outpost gets its certificate over the encrypted bus. A token whose certificate was already issued is still answered here, since the outpost it belongs to asks again when it restarts. Public (the hash is the authentication); one that matches no outpost is a 401.
+ * @summary Tell an outpost where the bus is and which certificate authority to check it by
  */
 export const claimOutpost = async (claimOutpostInputBody: NonReadonly<ClaimOutpostInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<claimOutpostResponse> => {
 

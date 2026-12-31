@@ -4,6 +4,7 @@ package outpost_test
 
 import (
 	"context"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"net"
 	"net/http/httptest"
 	"strconv"
@@ -110,7 +111,7 @@ func TestAWorklistChangeReachesTheOutpostAtOnce(t *testing.T) {
 	runCtx, stop := context.WithCancel(ctx)
 	ran := make(chan error, 1)
 	go func() {
-		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-n", Token: enrollment(t, token, srv),
+		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-n", Token: enrollment(t, token, srv), IdentityDir: identitytest.Dir(t, token),
 			HeartbeatEvery: 50 * time.Millisecond, ProbeEvery: 50 * time.Millisecond,
 			WorklistEvery: time.Hour, Line: line})
 		ran <- err

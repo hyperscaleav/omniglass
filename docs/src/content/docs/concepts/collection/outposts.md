@@ -168,10 +168,7 @@ version in yellow as a reminder to put both on the same version when you can. It
 warning alarm, **Outpost version differs**, which clears when the versions match, or gives way to
 **Outpost upgrade required** if the two fall out of step.
 
-The credential is a shared secret: the part of the enrollment token before the dot is the outpost's bus
-password. It is sent only inside the encrypted connection ([below](#an-encrypted-connection)).
-The decentralized nkey and JWT model is deferred
-([ADR-0036](/developer/architecture/decisions/adr-0036/)).
+An outpost signs in with a [certificate of its own](#a-certificate-for-each-outpost).
 
 ### Commands: a durable server queue, a stateless edge
 
@@ -226,8 +223,10 @@ The outpost sends **at-least-once** and the platform lands each batch **once**
   its folder, and a second is refused it. The queue keeps only a short record of each batch in memory and reads
   its bytes back to send it. A file the outpost cannot read is never dropped quietly: one a newer
   outpost wrote is left for that outpost, a damaged one is moved to `unreadable/` in the folder, and
-  each is named in a warning at start. An outpost that cannot write its folder still runs, holding in
-  memory at the memory caps below, and says so in a warning.
+  each is named in a warning at start. An outpost that cannot write its spool folder still runs, holding in
+  memory at the memory caps below, and says so in a warning. That is the spool folder alone. The
+  [identity folder](#a-certificate-for-each-outpost) must be writable when the outpost trades its token,
+  or the outpost stops and names it.
 - **Bounded, and told.** On disk the spool keeps at most 256 MiB (`--spool-max-mib`) or 12 hours
   (`--spool-max-age`, at most 20), and 50,000 batches; in memory, 10,000 batches, 16 MiB or 12 hours.
   A batch carried over a restart ages from when it was first queued. Past a cap
@@ -279,7 +278,8 @@ and never writes them; a rotated secret moves the connection fingerprint and rec
 An outpost is created server-side first. Pressing **Enroll** mints a per-outpost enrollment token
 (`POST /outposts/{name}:enroll`), and the outpost claims its identity on first connect
 (`POST /outposts:claim`). It sends the hash of the token's secret, never the secret, and is told where the
-bus is and which certificate authority to check it by.
+bus is and which certificate authority to check it by. It then trades the token for its own certificate over the
+encrypted bus.
 
 ### An encrypted connection
 
@@ -298,9 +298,33 @@ no way to turn it off ([ADR-1250](/developer/architecture/decisions/adr-1250/)).
 An outpost started with a token that does not name the server's CA stops and says to enroll it again. That
 happens after an upgrade from a release without TLS, and after the CA is
 [replaced](/deployment/production/#replacing-the-bus-ca). One already running when the CA is replaced logs the
-same advice and keeps trying. Either way the old tokens no longer sign in.
+same advice and keeps trying. Either way the old tokens and certificates no longer sign in.
 
 An outpost also checks the certificate's dates, so its clock has to be right to within a day.
+
+### A certificate for each outpost
+
+The server checks the outpost too. Each outpost signs in with its own certificate, so a token someone copies
+later opens nothing.
+
+- **The token works once.** On its first start the outpost makes a private key, saves it, and trades its token for a
+  certificate. The key never leaves the outpost. After that the token is refused for any other key. The audit
+  trail records the trade as a `certify` on the outpost, with the hash of the key it took.
+- **The certificate is for one outpost.** The server writes the outpost's name on it, and it signs in as that
+  outpost only.
+- **It renews on its own.** A certificate lasts 90 days, and a running outpost replaces it in the last 30. If its
+  folder will not take the new one (a full disk), it runs on with it and tries to save it every minute.
+- **It can be ended.** Enrolling the outpost again, deleting it, or replacing the CA ends its certificate. An outpost
+  still connected is cut off within about 15 seconds.
+
+The key and certificate live in the outpost's **identity folder**: `identity/<name>` under the data folder, or
+`--identity-dir`. Keep the folder private, and on a volume that outlives the container. An outpost that loses it
+cannot use its old token, so enroll it again and start it with the new one. An outpost that cannot write the folder
+stops before it uses its token.
+
+An outpost that has its folder starts without a token. Leaving the token in its settings is still useful: if the
+outpost is cut off until its certificate ends, it trades the same token again, for the same key, and is back on its
+own. Without the token, enroll it again.
 
 ## Placement
 
@@ -614,7 +638,6 @@ so an outpost keeping its schedule logs nothing.
 - **One reply carries the whole worklist.** An outpost's worklist is capped by the bus's `max_payload` (1 MB), so one outpost can run only so much. Tracked in [#2606](https://github.com/hyperscaleav/omniglass/issues/2606).
 - **A command waits for the heartbeat.** The outpost pulls commands on its heartbeat, so a command can wait up to one heartbeat before it runs. Tracked in [#1635](https://github.com/hyperscaleav/omniglass/issues/1635).
 - **A killed boot's tail is uncounted.** Batches spooled when an outpost is killed never settle, and the loss read cannot say how many items they held. Tracked in [#1733](https://github.com/hyperscaleav/omniglass/issues/1733).
-- **An outpost signs in with a password.** It proves who it is with its token's secret, not a certificate of its own, and the token works until the outpost is enrolled again. It also holds its endpoints' secrets in memory unsealed. Tracked in [#1250](https://github.com/hyperscaleav/omniglass/issues/1250).
 - **Enrollment is per outpost.** Each outpost needs its own enrollment token; there is no shared token for a fleet. Tracked in [#1025](https://github.com/hyperscaleav/omniglass/issues/1025).
 - **Push listeners sit on one side.** A webhook is received only by the server; syslog, SNMP traps and shared-port tcp and udp listeners are not built. Tracked in [#1157](https://github.com/hyperscaleav/omniglass/issues/1157) and [#1158](https://github.com/hyperscaleav/omniglass/issues/1158).
 - **Command health can land on the wrong server in a cluster.** The server's engine runs on the holder of the `server-collection` lease, but command-queue figures are written by whichever server holds the separate `command-health` lease, so with more than one server they can land on a different server's component. Tracked in [#3263](https://github.com/hyperscaleav/omniglass/issues/3263).

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"net"
 	"net/http/httptest"
 	"strings"
@@ -108,7 +109,7 @@ func TestDriverFixReachesTheNextPoll(t *testing.T) {
 	defer apiSrv.Close()
 	runOnce := func() {
 		t.Helper()
-		if _, err := outpost.Run(ctx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-f", Token: enrollment(t, token, srv), Once: true}); err != nil {
+		if _, err := outpost.Run(ctx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-f", Token: enrollment(t, token, srv), IdentityDir: identitytest.Dir(t, token), Once: true}); err != nil {
 			t.Fatalf("outpost run: %v", err)
 		}
 	}
@@ -230,7 +231,7 @@ func TestOutpostHonorsThePollSchedule(t *testing.T) {
 	runCtx, stop := context.WithCancel(ctx)
 	ran := make(chan error, 1)
 	go func() {
-		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-s2", Token: enrollment(t, token, srv),
+		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-s2", Token: enrollment(t, token, srv), IdentityDir: identitytest.Dir(t, token),
 			HeartbeatEvery: 50 * time.Millisecond, ProbeEvery: 50 * time.Millisecond, Line: line})
 		ran <- err
 	}()

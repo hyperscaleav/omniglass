@@ -34,6 +34,7 @@ func outpostPermissions(outpost string) *server.Permissions {
 			collection.TelemetrySubject(outpost),
 			collection.CommandSubject(outpost),
 			collection.CommandStatusSubject(outpost),
+			collection.RenewSubject(outpost),
 			// A simulator beside the outpost shares its credential.
 			collection.SimlistSubject(outpost),
 			collection.SimHitSubject(outpost),
@@ -65,5 +66,15 @@ func fullPermissions() *server.Permissions {
 	return &server.Permissions{
 		Publish:   &server.SubjectPermission{Allow: []string{">"}},
 		Subscribe: &server.SubjectPermission{Allow: []string{">"}},
+	}
+}
+
+// enrollPermissions is what an enrollment token opens: the request for a
+// certificate and its answer. The answer has an inbox of its own, so a token
+// already used hears nothing meant for the outpost.
+func enrollPermissions(outpost string) *server.Permissions {
+	return &server.Permissions{
+		Publish:   &server.SubjectPermission{Allow: []string{collection.EnrollSubject(outpost)}},
+		Subscribe: &server.SubjectPermission{Allow: []string{collection.EnrollInboxPrefix(outpost) + ".>"}},
 	}
 }

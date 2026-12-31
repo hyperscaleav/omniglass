@@ -1,8 +1,10 @@
 package outpost
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"strings"
 	"sync"
 	"testing"
@@ -30,7 +32,8 @@ type HopRig struct {
 func NewHopRig(t *testing.T, maxBatches int) *HopRig {
 	t.Helper()
 	f := newSpoolFixture(t)
-	nc, err := connectBus(Credentials{NatsURL: f.srv.ClientURL(), Username: "edge-1", Password: "token-1", CACert: f.srv.CACert()}, "edge-1")
+	nc, err := connectBus(Credentials{NatsURL: f.srv.ClientURL(), Username: "edge-1", CACert: f.srv.CACert(),
+		Identity: identitytest.Identity(t, f.srv.ClientURL(), f.srv.CACert(), "edge-1", "token-1")}, "edge-1")
 	if err != nil {
 		t.Fatalf("connect as the outpost: %v", err)
 	}
@@ -103,3 +106,9 @@ const NudgeGap = nudgeGap
 var Patience = patience
 
 const PushWindow = pushWindow
+
+// Claim is the claim alone, without the certificate that follows it.
+func Claim(ctx context.Context, serverURL, name, token string) (Credentials, error) {
+	creds, _, err := claim(ctx, serverURL, name, token)
+	return creds, err
+}

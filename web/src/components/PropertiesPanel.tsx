@@ -24,6 +24,7 @@ import FieldControl from "./FieldControl";
 import BladeTitle from "./BladeTitle";
 import { Check } from "./icons";
 import type { Step } from "../lib/leave_guard";
+import LoadFailed from "./LoadFailed";
 
 // PropertiesPanel lists an owner's effective properties. A property comes from the
 // owner's CLASSIFIER: the product a component is an instance of, the standard a
@@ -362,7 +363,7 @@ export default function PropertiesPanel(
         <span class="shrink-0 text-[10.5px] text-faint">{copy().hint}</span>
       </div>
       <Show when={q.error}>
-        <div role="alert" class="alert alert-error alert-soft text-sm"><span>{describeError(q.error)}</span></div>
+        <LoadFailed what="properties" error={q.error} retrying={q.isFetching} onRetry={() => q.refetch()} />
       </Show>
       {/* The empty line is the claim that nothing resolves: it never shows
           while the owner has rows the Reconciliation table above lists from

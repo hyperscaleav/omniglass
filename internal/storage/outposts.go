@@ -395,8 +395,8 @@ func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, acti
 // SetEnrollmentToken installs the outpost's enrollment secret as a bearer
 // credential ROW on its user (the same machinery a service bearer token
 // uses), taking the hex sha256 of a freshly minted token (the cleartext is shown
-// once by the API and never stored). Re-enrolling replaces any existing bearer
-// credential, so the previous token stops working. Audited. Requires an all
+// once by the API and never stored). Re-enrolling replaces any existing token and
+// certificate, so the outpost that held them is signed out. Audited. Requires an all
 // action scope.
 func (p *PG) SetEnrollmentToken(ctx context.Context, actorID, name, tokenHashHex string, action scope.Set) (*Outpost, error) {
 	if err := RejectAddressForm("outpost", name); err != nil {
@@ -421,11 +421,14 @@ func (p *PG) SetEnrollmentToken(ctx context.Context, actorID, name, tokenHashHex
 	} else if err != nil {
 		return nil, fmt.Errorf("storage: load outpost %q: %w", name, err)
 	}
-	// Replace any prior bearer credential so a re-enroll invalidates the old
-	// token, then install the new one. The secret is stored only as its hash; the
+	if err := lockOutpostCredentials(ctx, tx, before.UserID); err != nil {
+		return nil, err
+	}
+	// Replace any prior token and certificate, so a re-enroll ends both, then
+	// install the new token. The secret is stored only as its hash; the
 	// prefix is the outpost name, a non-secret locator for scanners and audit.
 	if _, err := tx.Exec(ctx,
-		`delete from credential where user_id = $1 and kind = 'bearer'`, before.UserID); err != nil {
+		`delete from credential where user_id = $1 and kind in ('bearer', 'certificate')`, before.UserID); err != nil {
 		return nil, fmt.Errorf("storage: clear outpost credential %q: %w", name, err)
 	}
 	if _, err := tx.Exec(ctx,
@@ -479,8 +482,8 @@ func (p *PG) ClaimOutpost(ctx context.Context, name, tokenHashHex string) (*Outp
 }
 
 // AuthenticateOutpost reports whether the presented token hash matches the outpost's
-// bearer credential. The NATS auth callback calls this to admit an outpost
-// connection; a non-match, an unenrolled outpost, or an unknown outpost is a clean
+// enrollment token, used or not. The NATS auth callback calls this to let an
+// outpost ask for its certificate, and nothing else; a non-match, an unenrolled outpost, or an unknown outpost is a clean
 // false, not an error.
 func (p *PG) AuthenticateOutpost(ctx context.Context, name, tokenHashHex string) (bool, error) {
 	pr, err := p.authenticateOutpostCredential(ctx, name, tokenHashHex)

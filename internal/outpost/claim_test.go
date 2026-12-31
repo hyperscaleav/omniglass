@@ -92,7 +92,7 @@ func TestAClaimSendsNoSecret(t *testing.T) {
 	if strings.Contains(*sent, "ogp_enroll") {
 		t.Errorf("the claim sent the secret: %s", *sent)
 	}
-	if creds.Password != "ogp_enroll" || creds.Username != "edge-hq" || creds.NatsURL != "tls://bus:4222" || string(creds.CACert) != string(ca) {
+	if creds.Password != "" || creds.Username != "edge-hq" || creds.NatsURL != "tls://bus:4222" || string(creds.CACert) != string(ca) {
 		t.Errorf("credentials = %+v", creds)
 	}
 }

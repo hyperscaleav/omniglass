@@ -111,10 +111,12 @@ type Server struct {
 	// serverSecret is the password the server's own collection engine logs in
 	// with (#3513), made at boot and held only here: nothing stores it and
 	// nothing logs it.
-	serverSecret    string
-	sims            *simhub.Registry          // the simulators beside this server's outposts
-	stopSweep       chan struct{}             // ends the settlement sweep
-	stopReconcile   context.CancelFunc        // ends the rule reconcile loop
+	serverSecret  string
+	sims          *simhub.Registry   // the simulators beside this server's outposts
+	stopSweep     chan struct{}      // ends the settlement sweep
+	stopReconcile context.CancelFunc // ends the rule reconcile loop
+	// stopEndedLogins ends the check of open connections (certificates.go).
+	stopEndedLogins func()
 	stopInstanceEnd context.CancelFunc        // ends the table row expiry sweep (#2887)
 	calcLastPass    atomic.Int64              // unix nanoseconds of the calc tick's last finished pass, zero before the first
 	stopCalc        context.CancelFunc        // ends the calc tick
@@ -248,7 +250,7 @@ func New(cfg Config, store Store) (*Server, error) {
 		TLSConfig:                  cfg.CA.ServerTLS(time.Now),
 		TLSHandshakeFirst:          true,
 		TLSTimeout:                 tlsTimeout.Seconds(),
-		CustomClientAuthentication: &outpostAuth{store: store, internalToken: s.internalToken, serverSecret: s.serverSecret},
+		CustomClientAuthentication: &outpostAuth{store: store, ca: cfg.CA, internalToken: s.internalToken, serverSecret: s.serverSecret},
 	}
 	if cfg.Cluster.Clustered() {
 		cluster, routes, err := cfg.Cluster.options()
@@ -394,7 +396,14 @@ func (s *Server) subscribe() error {
 		return fmt.Errorf("bus: subscribe command status: %w", err)
 	}
 	s.subs = append(s.subs, wl, hb, cq, cs)
+	if err := s.subscribeCertificates(); err != nil {
+		return fmt.Errorf("bus: subscribe certificates: %w", err)
+	}
+	s.startEndedLogins()
 
+	if err := s.subscribeObserved(); err != nil {
+		return err
+	}
 	if err := s.subscribeSim(); err != nil {
 		return err
 	}
@@ -535,6 +544,9 @@ func (s *Server) Shutdown() {
 	// what it reads through.
 	if s.stopInstanceEnd != nil {
 		s.stopInstanceEnd()
+	}
+	if s.stopEndedLogins != nil {
+		s.stopEndedLogins()
 	}
 	if s.stopCalc != nil {
 		s.stopCalc()

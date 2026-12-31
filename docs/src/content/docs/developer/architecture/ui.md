@@ -47,6 +47,9 @@ A list that has never loaded is not an empty list. When its read has failed and 
 show, the shared list and outline pieces show the error, with no "none yet" line and no count
 (`unread` in `web/src/lib/unread.ts`, `LoadFailed` for a list inside a panel). A list that loaded once
 and failed to read again keeps its rows.
+`LoadFailed` names what did not load and offers Retry, and a page with several small lists, as
+Explore has, names all that failed in one message. A count or a "none" that depends on a list still
+unread is left out.
 
 ## Whose answer it is
 
@@ -394,8 +397,7 @@ lacks), never a dash.
 - **No page draws the widgets.** They are built and tested, and nothing in the console places one. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833).
 - **`event-list` names an event's rule but does not link it.** The view's row carries the rule's name and no id. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).
 - **`event-list` has no alarm timeline on a system.** The view's row does not say which component the alarm is on. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).
-- **A property widget keeps only its first 8 devices current.** Each of those reads its ages and menu when it opens. It also follows one live topic. Any other device reads them once, when you point at it or tab to it, and its ages then count on from that read. Tracked in [#4421](https://github.com/hyperscaleav/omniglass/issues/4421).
-- **A value's age on a property widget can read older than it is.** A value that has not changed names no live topic, so the widget keeps the time it first read, even while collection still checks it. Tracked in [#4433](https://github.com/hyperscaleav/omniglass/issues/4433).
+- **A property widget keeps only its first 8 devices current.** Each of those reads its ages and menu when it opens. It also follows one live topic. Any other device reads them once, when you point at it or tab to it, and its ages then count on from that read, even while collection still checks the value. Tracked in [#4421](https://github.com/hyperscaleav/omniglass/issues/4421).
 - **No timeline or health widget.** A page's Timeline draws one component or system, and no widget does. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).
 - **A new row in `event-list` is short for a moment.** The live stream carries no source, rule or alarm, so they appear when the list reads again. Tracked in [#4371](https://github.com/hyperscaleav/omniglass/issues/4371).
 - **The list widgets cannot filter by message text, and `event-list` cannot filter by severity or source.** A view binding does not read by them. Tracked in [#1832](https://github.com/hyperscaleav/omniglass/issues/1832).

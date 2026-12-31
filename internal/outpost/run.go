@@ -13,7 +13,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/hyperscaleav/omniglass/internal/busca"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/delivery"
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
@@ -87,6 +86,9 @@ type Config struct {
 	// Version is the release this outpost runs, sent on its heartbeat and its
 	// pulls. A server on another release sends it no work.
 	Version string
+	// IdentityDir is the folder that keeps the outpost's key and certificate
+	// (#1250). Empty keeps them in memory alone.
+	IdentityDir string
 	// SpoolDir is the folder the outpost keeps the batches it has not sent in,
 	// so they survive a restart and an upgrade (#3413). Empty keeps them in
 	// memory alone.
@@ -105,8 +107,8 @@ type Config struct {
 	Once bool
 	// Credentials, when set, is the bus credential the engine runs with, so it
 	// makes no claim: the server's own in-process engine (#3513) is handed the
-	// one it minted itself. Nil claims it from ServerURL with Name and Token,
-	// as an outpost process does.
+	// one it minted itself. Nil signs in with ServerURL, Name, Token and
+	// IdentityDir, as an outpost process does.
 	Credentials *Credentials
 	// KeepDefaultLogger leaves the process's default logger as it is. An
 	// outpost process owns its process, so by default Run makes its own logger
@@ -175,7 +177,7 @@ type Config struct {
 	DialGuard *collection.Guard
 }
 
-// Run claims the outpost's NATS credential, connects outbound-only to the bus,
+// Run signs the outpost in, connects outbound-only to the bus,
 // pulls its worklist, and heartbeats until the context is cancelled (or a single
 // cycle if Once). It returns the last worklist it pulled.
 func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
@@ -216,16 +218,21 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 		creds = *cfg.Credentials
 	} else {
 		var err error
-		if creds, err = Claim(ctx, cfg.ServerURL, cfg.Name, cfg.Token); err != nil {
+		if creds, err = SignIn(ctx, SignInConfig{ServerURL: cfg.ServerURL, Name: cfg.Name, Token: cfg.Token, IdentityDir: cfg.IdentityDir}); err != nil {
 			return collection.WorklistReply{}, err
 		}
 	}
 	nc, err := connectBus(creds, cfg.Name)
 	if err != nil {
-		return collection.WorklistReply{}, fmt.Errorf("outpost: connect bus at %s: %w", creds.NatsURL, err)
+		return collection.WorklistReply{}, fmt.Errorf("outpost: connect bus at %s: %w", creds.NatsURL, creds.Refused(err))
 	}
 	defer nc.Close()
 	logger.Info("connected to bus", "facility", "enrollment", "url", creds.NatsURL)
+	if creds.Identity != nil {
+		renewing, stop := context.WithCancel(ctx)
+		defer stop()
+		go KeepRenewed(renewing, creds.Identity, nc, logger)
+	}
 	// Every telemetry send goes through the spool (#453, #454, #3300): a
 	// request a server answers after the Postgres commit, one batch in flight,
 	// a batch no server has acked held and sent again, backing off with
@@ -734,18 +741,30 @@ var (
 // credential and inbox, over TLS that trusts the server's CA alone (#1250),
 // reconnecting without limit.
 func connectBus(creds Credentials, name string) (*nats.Conn, error) {
-	// A CA replaced while the outpost runs is said once per outage: it keeps
-	// trying, but only a new token brings it back.
+	// A CA or a certificate replaced while the outpost runs is said once per
+	// outage: it keeps trying, but only a new token brings it back.
 	var said atomic.Bool
-	return nats.Connect(creds.NatsURL,
+	return nats.Connect(creds.NatsURL, append(creds.Options(),
 		nats.ReconnectErrHandler(func(_ *nats.Conn, err error) {
-			if errors.As(err, new(x509.UnknownAuthorityError)) && said.CompareAndSwap(false, true) {
-				slog.Error("the server's bus certificate is not from the CA this outpost trusts: if the CA was replaced, enroll the outpost again and start it with the new token", "outpost", name, "error", err)
+			switch {
+			case errors.As(err, new(x509.UnknownAuthorityError)):
+				if said.CompareAndSwap(false, true) {
+					slog.Error("the server's bus certificate is not from the CA this outpost trusts: if the CA was replaced, enroll the outpost again and start it with the new token", "outpost", name, "error", err)
+				}
+			case errors.Is(err, nats.ErrAuthorization):
+				if creds.Identity != nil && !creds.Identity.Usable(time.Now()) {
+					if said.CompareAndSwap(false, true) {
+						slog.Error("this outpost's certificate has ended: it asks for another with its enrollment token, or, started without one, has to be enrolled again", "outpost", name, "error", err)
+					}
+				} else if said.CompareAndSwap(false, true) {
+					slog.Error("the server refused this outpost's certificate, and the outpost keeps trying: "+replacedAdvice, "outpost", name, "error", err)
+				}
 			}
 		}),
 		nats.ReconnectHandler(func(*nats.Conn) { said.Store(false) }),
-		busca.Trust(creds.CACert),
-		nats.UserInfo(creds.Username, creds.Password),
+		// A server that cannot reach its database refuses every sign-in, so a
+		// refusal is tried again like any other outage, not taken as final.
+		nats.IgnoreAuthErrorAbort(),
 		nats.CustomInboxPrefix(collection.InboxPrefix(name)),
 		nats.Name("omniglass-outpost-"+name),
 		nats.ReconnectWait(reconnectWait),
@@ -761,7 +780,7 @@ func connectBus(creds Credentials, name string) (*nats.Conn, error) {
 		// property series sees its batches in order). The heartbeat is
 		// loss-tolerant by design.
 		nats.ReconnectBufSize(-1),
-	)
+	)...)
 }
 
 // jitteredAckBackoff is the spool's wait before the attempt-th retry of a send

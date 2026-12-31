@@ -13,13 +13,13 @@ Commands for the outpost resource
 
 ### `omniglass outpost claim`
 
-Claim an outpost identity in exchange for its NATS credential
+Tell an outpost where the bus is and which certificate authority to check it by
 
 ```
 omniglass outpost claim [flags]
 ```
 
-The outpost-facing exchange: an outpost presents the hash of its enrollment token's secret and receives the bus's address and the certificate authority to check it by. Neither side sends a secret. Public (the hash is the authentication); one that matches no outpost is a 401.
+The outpost-facing exchange: an outpost presents the hash of its enrollment token's secret and receives the bus's address and the certificate authority to check it by. Neither side sends a secret, and the reply holds no credential: the outpost gets its certificate over the encrypted bus. A token whose certificate was already issued is still answered here, since the outpost it belongs to asks again when it restarts. Public (the hash is the authentication); one that matches no outpost is a 401.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -219,19 +219,22 @@ omniglass outpost removeTag <name> --key key
 
 ### `omniglass outpost run`
 
-Run the edge outpost: claim, pull the worklist, and heartbeat over NATS
+Run the edge outpost: enroll, pull the worklist, and heartbeat over NATS
 
 ```
 omniglass outpost run [flags]
 ```
 
-Runs the edge outpost: claims its NATS credential with the enrollment token, pulls its worklist, collects, and heartbeats until interrupted. Outbound-only: the outpost dials the server, never the reverse.
+Runs the edge outpost: trades its enrollment token for a certificate the first time, pulls its worklist, collects, and heartbeats until interrupted. Outbound-only: the outpost dials the server, never the reverse.
+
+The token works once. The outpost keeps its certificate in --identity-dir, renews it by itself, and signs in with it from then on, so a later start needs no token.
 
 --simulate also runs the simulator in the same process, serving the simulated components placed on this outpost on its own loopback (each on its 127.x address), with this outpost's identity: one process, one enrollment, nothing to arrange between them. --impairments, --port-offset and --poll are the simulator's and are refused without --simulate. `omniglass sim run` is the same simulator as a process of its own, beside an outpost.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--heartbeat` | duration | `30s` | heartbeat interval |
+| `--identity-dir` | string | (none) | the folder that keeps this outpost's key and certificate, on a volume that outlives its container: an outpost that loses it is enrolled again (env OMNIGLASS_OUTPOST_IDENTITY_DIR; default identity/<name> under OMNIGLASS_DATA_DIR) |
 | `--impairments` | bool | `false` | with --simulate: apply impairments (unplug, latency, loss) and truthful ping by rewriting the firewall and traffic shaping of this network namespace; needs NET_ADMIN, and is meant for a namespace of the outpost's own (a container) |
 | `--lane-workers` | string | `auto` | how many endpoint lanes run at once, each sending one request to its endpoint at a time, an operator's ahead of the scheduled; auto sizes them from the CPU and memory the outpost may use (env OMNIGLASS_LANE_WORKERS) |
 | `--name` | string | (none) | this outpost's registered name (env OMNIGLASS_OUTPOST_NAME) |
@@ -245,7 +248,7 @@ Runs the edge outpost: claims its NATS credential with the enrollment token, pul
 | `--spool-dir` | string | (none) | the folder this outpost keeps the data it has not sent yet in, so it survives a restart or an upgrade; give each outpost its own, on a volume that outlives its container (env OMNIGLASS_OUTPOST_SPOOL_DIR; default spool/<name> under OMNIGLASS_DATA_DIR) |
 | `--spool-max-age` | duration | `12h0m0s` | how long the spool keeps data no server has taken, at most 20h, so a batch sent again is still known to the server (env OMNIGLASS_OUTPOST_SPOOL_MAX_AGE) |
 | `--spool-max-mib` | int | `256` | the most data, in MiB, the spool folder keeps; past it the oldest is dropped and counted (env OMNIGLASS_OUTPOST_SPOOL_MAX_MIB) |
-| `--token` | string | (none) | enrollment token from POST /outposts/{name}:enroll (env OMNIGLASS_OUTPOST_TOKEN) |
+| `--token` | string | (none) | enrollment token from POST /outposts/{name}:enroll, needed the first time and works once (env OMNIGLASS_OUTPOST_TOKEN) |
 | `--worklist-every` | duration | `30s` | how often the outpost pulls its worklist, apart from the heartbeat; a change to the outpost's worklist nudges it to pull at once, and only a lost nudge waits for this pull |
 
 ### `omniglass outpost setTag`

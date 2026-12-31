@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"net"
 	"sync"
 	"testing"
@@ -168,7 +169,7 @@ func (r *HARig) waitDiscovered(t *testing.T, n int) {
 // any other server it learned from the cluster.
 func (r *HARig) connect(t *testing.T, i int) *nats.Conn {
 	t.Helper()
-	nc, err := nats.Connect(r.srvs[i].ClientURL(), busca.Trust(r.srvs[i].CACert()), nats.UserInfo("edge-1", "token-1"),
+	nc, err := nats.Connect(r.srvs[i].ClientURL(), busca.Trust(r.srvs[i].CACert()), identitytest.Login(t, r.srvs[i].ClientURL(), r.srvs[i].CACert(), "edge-1", "token-1"),
 		nats.CustomInboxPrefix(collection.InboxPrefix("edge-1")),
 		nats.MaxReconnects(-1), nats.ReconnectWait(20*time.Millisecond), nats.ReconnectBufSize(-1))
 	if err != nil {

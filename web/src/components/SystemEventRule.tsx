@@ -55,6 +55,7 @@ import {
 } from "../lib/system_event_rules";
 import { withBase } from "../lib/base";
 import { createFormSave } from "../lib/leave_guard";
+import LoadFailed from "./LoadFailed";
 
 // A system event rule's own parts on the Event rules page (#3329), which lists
 // both tiers as Calc rules does: its blade (its criteria over a standard's
@@ -99,9 +100,9 @@ export function statusCell(r: SystemEventRule): JSX.Element {
 
 // useRuleLookup reads one rule by its row address, system:<namespace>/<name>
 // or a uuid, and whether the list has loaded.
-function useRuleLookup(ref: string): { row: () => SystemEventRule | undefined; loaded: () => boolean } {
+function useRuleLookup(ref: string) {
   const rules = useRead(systemEventRulesQuery);
-  return { row: () => findCatalogRow(rules.data, systemAddressOf(ref)), loaded: () => rules.isSuccess };
+  return { row: (): SystemEventRule | undefined => findCatalogRow(rules.data, systemAddressOf(ref)), loaded: () => rules.isSuccess, rules };
 }
 
 function RuleBladeTitle(p: { address: string }): JSX.Element {
@@ -197,8 +198,10 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
     <Show
       when={row()}
       fallback={
-        <Show when={lookup.loaded()} fallback={<p class="text-sm text-faint">Loading…</p>}>
-          <p class="text-sm text-faint">System event rule not found.</p>
+        <Show when={!lookup.rules.error} fallback={<LoadFailed what="this rule" error={lookup.rules.error} retrying={lookup.rules.isFetching} onRetry={() => lookup.rules.refetch()} />}>
+          <Show when={lookup.loaded()} fallback={<p class="text-sm text-faint">Loading…</p>}>
+            <p class="text-sm text-faint">System event rule not found.</p>
+          </Show>
         </Show>
       }
     >
@@ -265,9 +268,12 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
 
           <RuleBindings kind="system-event" rule={{ namespace: r().namespace, name: r().name }} label={entityLabel(r())} />
 
+          <Show when={state.error && !state.data}>
+            <LoadFailed what="what this rule is doing" error={state.error} retrying={state.isFetching} onRetry={() => state.refetch()} />
+          </Show>
           <section class="flex flex-col gap-2" aria-label="Firing">
             <Eyebrow label={`Firing${state.data && counted() ? ` (${state.data.firings.length})` : ""}`} hint={SYSTEM_RULE_HINTS.firings} />
-            <Show when={state.data} fallback={<span class="text-[12px] text-faint">Loading…</span>}>
+            <Show when={state.data} fallback={<Show when={!state.error}><span class="text-[12px] text-faint">Loading…</span></Show>}>
               <SystemStateList
                 items={state.data!.firings}
                 empty="Not firing anywhere."
@@ -282,7 +288,7 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
               hint={SYSTEM_RULE_HINTS.open}
               right={<a href={withBase(alarmsForRuleHref(r().name))} class="link text-[11px] text-muted hover:text-base-content">See them on the alarms page</a>}
             />
-            <Show when={state.data} fallback={<span class="text-[12px] text-faint">Loading…</span>}>
+            <Show when={state.data} fallback={<Show when={!state.error}><span class="text-[12px] text-faint">Loading…</span></Show>}>
               <SystemStateList
                 items={state.data!.open}
                 empty="No open alarms."

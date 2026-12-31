@@ -15,7 +15,7 @@ import { describeError } from "../lib/format";
 // owner. The assignments that reach it are listed with the winner first.
 export default function ServiceHoursPanel(props: { kind: OwnerKind; id: string; canEdit: boolean }): JSX.Element {
   const schedules = useRead(schedulesQuery, () => props.canEdit && ([] as const));
-  const { effective } = useEffectiveServiceHours(() => props.kind, () => props.id);
+  const { read, effective } = useEffectiveServiceHours(() => props.kind, () => props.id);
   const own = () => (effective()?.candidates ?? []).find((c) => c.owner_kind === props.kind && c.owner_id === props.id);
 
   const [choice, setChoice] = createSignal("");
@@ -50,6 +50,9 @@ export default function ServiceHoursPanel(props: { kind: OwnerKind; id: string; 
       <Show when={props.canEdit}>
         <div class="flex flex-wrap items-center gap-2">
           <select
+            // While a read is on its way, what it shows changes on its own, so
+            // a touch then is no baseline to compare with (#4377).
+            data-draft={schedules.isLoading || read.isLoading ? "kept" : undefined}
             aria-label="Service hours"
             class="select select-bordered select-sm min-w-0 flex-1"
             ref={bindSelectValue(picked, () => schedules.data)}

@@ -20,6 +20,7 @@ import FlatList from "./FlatList";
 import Sidebar from "./Sidebar";
 import ForceChangePassword from "./ForceChangePassword";
 import { AuthGuard } from "./AuthGuard";
+import { comeBack } from "../testing/tab";
 
 // A session that ends while somebody is working (#4194): the sign-in box opens
 // over the page, holds the page still, and gives it back only to the person it
@@ -1159,4 +1160,29 @@ it("covers a toast already up", async () => {
   session = null;
   await box();
   expect(screen.getByTestId("toast").closest("[inert]")).not.toBeNull();
+});
+
+// The sign-in page is a sign-in form itself, so the box never opens over it
+// (#4436). This tab still knows who it was when the next sign-in fails.
+describe("a sign-in that fails on the sign-in page", () => {
+  it("leaves one sign-in form on screen", async () => {
+    window.history.pushState({}, "", "/login");
+    const server = open();
+    await screen.findByRole("button", { name: "Sign in" });
+    await server.settle();
+    session = null;
+    type("Username", "ann");
+    type("Password", "wrong");
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Invalid username or password.");
+    await vi.advanceTimersByTimeAsync(60_000);
+    await comeBack(server);
+    expect(server.callsTo("GET", "/auth/me").length).toBeGreaterThan(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getAllByLabelText("Username")).toHaveLength(1);
+    // And the form on the page still signs them in.
+    type("Password", "right");
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/"));
+  });
 });

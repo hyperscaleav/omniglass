@@ -37,7 +37,7 @@ type Read = { path: string; search: URLSearchParams; body?: { bindings: { primit
 
 // When the stubbed component's health was first recorded; unset reads as long ago.
 let firstRecorded: string | undefined;
-function stub(reads: Read[], permissions: string[] = ["*:*"], fleet: string[] = permissions) {
+function stub(reads: Read[], permissions: string[] = ["*:*"], fleet: string[] = permissions, lost = new Set<string>()) {
   const json = (b: unknown) => new Response(JSON.stringify(marked(b)), { status: 200, headers: { "content-type": "application/json" } });
   vi.stubGlobal(
     "fetch",
@@ -47,6 +47,7 @@ function stub(reads: Read[], permissions: string[] = ["*:*"], fleet: string[] = 
       const path = u.pathname.replace(/^\/api\/v1/, "");
       const body = req.method === "POST" ? await req.clone().json() : undefined;
       reads.push({ path, search: u.searchParams, body });
+      if (lost.has(path)) return new Response(JSON.stringify({ status: 502, title: "Bad Gateway" }), { status: 502, headers: { "content-type": "application/problem+json" } });
       if (path === "/components/disp/health")
         return json({ owner: "disp", owner_kind: "component", health: "healthy", carried_in: "healthy", first_recorded_at: firstRecorded, slots: [], systems: [], transitions: [{ ts: ago(40), health: "outage" }, { ts: ago(26), health: "healthy" }] });
       if (path === "/components/disp/alarms")
@@ -277,5 +278,26 @@ describe("TimelineOverlay", () => {
     await waitFor(() => expect(screen.getByTestId("timeline-events-row").textContent).toContain("needs view:read"));
     expect(screen.getByTestId("timeline-logs-row").textContent).toContain("needs view:read");
     expect(reads.some((r) => r.path === "/views:run")).toBe(false);
+  });
+});
+
+// Members that could not be read are not no members (#4484).
+describe("TimelineOverlay, when a system's members could not load", () => {
+  it("says a lane could not be read, counts no members, and Retry reads them again", async () => {
+    const lost = new Set(["/systems/room/members"]);
+    const reads: Read[] = [];
+    stub(reads, ["*:*"], ["*:*"], lost);
+    render(() => (
+      <CursorProvider cursor={createCursor()}>
+        <TimelineOverlay starred={[]} kind="systems" id="room" range={hour} />
+      </CursorProvider>
+    ));
+    await screen.findByText("Some lanes could not be read.");
+    expect(document.body.textContent).not.toMatch(/Members\s*0/);
+    lost.clear();
+    const before = reads.filter((r) => r.path === "/systems/room/members").length;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.queryByText("Some lanes could not be read.")).toBeNull());
+    expect(reads.filter((r) => r.path === "/systems/room/members").length).toBeGreaterThan(before);
   });
 });

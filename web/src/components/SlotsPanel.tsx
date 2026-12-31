@@ -48,6 +48,7 @@ import {
 import { confirmAction } from "../lib/confirm";
 import Tooltip from "./ui/Tooltip";
 import Picker, { type PickerOption } from "./ui/Picker";
+import LoadFailed from "./LoadFailed";
 
 // A badge is one line tall by default. One that holds a name grows with it, so a
 // long name on a narrow screen wraps inside its box (#3700).
@@ -612,7 +613,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
         <span class="shrink-0 text-[10.5px] text-faint">the slots this system needs filled</span>
       </div>
       <Show when={q.error}>
-        <div role="alert" class="alert alert-error alert-soft text-sm"><span>{describeError(q.error)}</span></div>
+        <LoadFailed what="slots" error={q.error} retrying={q.isFetching} onRetry={() => q.refetch()} />
       </Show>
       <Show when={gone.notice()}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{gone.notice()}</span></div>

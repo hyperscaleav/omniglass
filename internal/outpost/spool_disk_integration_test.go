@@ -1,6 +1,7 @@
 package outpost
 
 import (
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"testing"
 	"time"
 
@@ -25,7 +26,7 @@ func TestAPausedOutpostSendsWhatItHeldOnceUpgraded(t *testing.T) {
 	}
 	t.Cleanup(srv.Shutdown)
 	connect := func() *nats.Conn {
-		nc, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), nats.UserInfo("edge-1", "token-1"), nats.CustomInboxPrefix(collection.InboxPrefix("edge-1")))
+		nc, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), identitytest.Login(t, srv.ClientURL(), srv.CACert(), "edge-1", "token-1"), nats.CustomInboxPrefix(collection.InboxPrefix("edge-1")))
 		if err != nil {
 			t.Fatalf("connect as the outpost: %v", err)
 		}

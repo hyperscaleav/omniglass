@@ -27,6 +27,8 @@ import { valueWords } from "../lib/value_format";
 import Tooltip from "./ui/Tooltip";
 import { entityLabel } from "../lib/entities";
 import { withBase } from "../lib/base";
+import LoadFailed from "./LoadFailed";
+import Unopened from "./Unopened";
 
 // EndpointDetail (#2436): the one body that tells an endpoint's whole story.
 // The component page's endpoint row (expanded) and the endpoint drawer both
@@ -94,11 +96,23 @@ export default function EndpointDetail(props: {
   const rungs = createMemo(() => (held() ? ladder(held()!) : []));
   const word = createMemo(() => (held() ? endpointWord(held()!, now()) : "unknown"));
 
+  // What a driver declares, and what was read, is said only once each has
+  // answered: a read that failed or is on its way is not "none" (#4484).
+  const driverUnread = () => !!ep()?.driver && !drivers.data;
+  const reachUnread = () => !!cid() && !reach.data;
+  const readings = [metricsQ, propsQ];
+  const readingsUnread = () => !!cid() && readings.some((r) => !r.data);
+  const readingsError = () => readings.find((r) => r.error && !r.data)?.error;
+  const waiting = (error: unknown) => (error ? null : none("Loading…"));
+
   const names = (rows: { name: string }[]) => rows.map((r) => r.name).join(", ");
 
   return (
     <div data-testid="endpoint-detail" data-host={props.host} class="flex flex-col gap-4">
-      <Show when={ep()} fallback={<p class="text-sm text-faint">This endpoint is no longer available.</p>}>
+      <Show
+        when={ep()}
+        fallback={<Unopened noun="endpoint" pending={endpoints.isPending} error={endpoints.error} retrying={endpoints.isFetching} onRetry={() => endpoints.refetch()} />}
+      >
         {(e) => (
           <>
             <section data-field="identity" class="grid grid-cols-2 gap-4">
@@ -143,11 +157,17 @@ export default function EndpointDetail(props: {
                   </Show>
                 </span>
               </Show>
+              <Show when={driverUnread() && drivers.error}>
+                <LoadFailed what="its driver" error={drivers.error} retrying={drivers.isFetching} onRetry={() => drivers.refetch()} />
+              </Show>
             </section>
 
             <section data-field="availability" class="flex flex-col gap-1.5">
               <Eyebrow label="Availability" hint="Up and down over the recent window, drawn from the recorded transitions of the endpoint's reachability. The percentage is the share of that window it was up." />
-              <Show when={held()} fallback={none("no reachability read yet")}>
+              <Show when={reachUnread() && reach.error}>
+                <LoadFailed what="its reachability" error={reach.error} retrying={reach.isFetching} onRetry={() => reach.refetch()} />
+              </Show>
+              <Show when={held()} fallback={reachUnread() ? waiting(reach.error) : none("no reachability read yet")}>
                 {(h) => (
                   <div class="flex items-center gap-3">
                     <div class="min-w-0 flex-1"><AvailabilityStrip iface={h()} /></div>
@@ -162,7 +182,7 @@ export default function EndpointDetail(props: {
               label="Reach ladder"
               summary={rungs().length ? `${rungs().filter((r) => r.status === "pass").length} of ${rungs().length} rungs passing` : undefined}
             >
-              <Show when={held()} fallback={none("nothing probed yet")}>
+              <Show when={held()} fallback={reachUnread() ? waiting(reach.error) : none("nothing probed yet")}>
                 {(h) => (
                   <div class="flex flex-col gap-2">
                     <ReachLadder iface={h()} />
@@ -177,7 +197,7 @@ export default function EndpointDetail(props: {
                 label="Connection"
                 hint="The outpost checks an endpoint bottom up: a ping (informational only), the transport answering (the gate), then the login. A held session's state sits beside the ladder; a gate held for another reason (a reboot, an unreachable probe, an upstream gateway) is listed with when it began."
               />
-              <Show when={held()} fallback={none("no session state yet")}>
+              <Show when={held()} fallback={reachUnread() ? waiting(reach.error) : none("no session state yet")}>
                 {(h) => (
                   <>
                     <div class="flex flex-wrap items-center gap-2">
@@ -222,8 +242,8 @@ export default function EndpointDetail(props: {
               </Show>
             </Section>
 
-            <Section field="inputs" label="Inputs" summary={inputs().length ? `${inputs().length} · ${names(inputs())}` : "none"}>
-              <Show when={inputs().length} fallback={none(e().driver ? "the driver declares no inputs" : "a bare probe endpoint takes none")}>
+            <Section field="inputs" label="Inputs" summary={inputs().length ? `${inputs().length} · ${names(inputs())}` : driverUnread() ? undefined : "none"}>
+              <Show when={inputs().length} fallback={driverUnread() ? waiting(drivers.error) : none(e().driver ? "the driver declares no inputs" : "a bare probe endpoint takes none")}>
                 <dl class="grid grid-cols-[minmax(0,auto)_1fr_auto] gap-x-4 gap-y-1 text-[12px]">
                   <For each={inputs()}>
                     {(r) => (
@@ -250,7 +270,7 @@ export default function EndpointDetail(props: {
 
             <section data-field="secrets" class="flex flex-col gap-1">
               <Eyebrow label="Secrets bound" hint="The names of the secrets this endpoint keeps. A value is never shown here. A secret marked deleted, does not apply or pick again is not sent: edit the endpoint and pick one." />
-              <Show when={secrets().length} fallback={none("no secret bound")}>
+              <Show when={secrets().length} fallback={driverUnread() ? waiting(drivers.error) : none("no secret bound")}>
                 <ul class="flex flex-wrap gap-1.5">
                   <For each={secrets()}>
                     {(s) => (
@@ -272,9 +292,17 @@ export default function EndpointDetail(props: {
             <Section
               field="polls"
               label="Polls"
-              summary={polls().length ? polls().map((p) => `${p.name} every ${p.every}`).join(", ") : "none"}
+              summary={polls().length ? polls().map((p) => `${p.name} every ${p.every}`).join(", ") : driverUnread() ? undefined : "none"}
             >
-              <Show when={polls().length} fallback={none(e().driver ? "the driver declares no polls" : "a bare probe endpoint has no polls")}>
+              <Show when={polls().length && readingsError()}>
+                <LoadFailed
+                  what="what the polls read"
+                  error={readingsError()}
+                  retrying={readings.some((r) => r.isFetching)}
+                  onRetry={() => readings.forEach((r) => r.error && r.refetch())}
+                />
+              </Show>
+              <Show when={polls().length} fallback={driverUnread() ? waiting(drivers.error) : none(e().driver ? "the driver declares no polls" : "a bare probe endpoint has no polls")}>
                 <ul class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300">
                   <For each={polls()}>
                     {(p) => (
@@ -285,7 +313,9 @@ export default function EndpointDetail(props: {
                           <Show when={p.lastRun}>{(ts) => <Tooltip as="span" tabIndex={0} class="text-faint" content={ts()}>last run {rel(ts(), now())}</Tooltip>}</Show>
                           <Show when={p.duration}>{(d) => <span class="text-faint">{Number(d().value.toFixed(1))} {d().unit} mean</span>}</Show>
                         </span>
-                        <span class={p.reads.length ? "text-base-content/70" : "text-faint"}>{p.result}</span>
+                        <Show when={p.reads.length || !readingsUnread()}>
+                          <span class={p.reads.length ? "text-base-content/70" : "text-faint"}>{p.result}</span>
+                        </Show>
                         <Show when={p.reads.length}>
                           <span class="font-data text-muted">
                             {p.reads.map((r) => `${r.name} ${valueWords(r.value, r.unit)}`).join(" · ")}

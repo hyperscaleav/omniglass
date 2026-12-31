@@ -8355,8 +8355,8 @@ func generatedCommands() []*cobra.Command {
 				var fTokenHash string
 				cmd := &cobra.Command{
 					Use:     "claim",
-					Short:   "Claim an outpost identity in exchange for its NATS credential",
-					Long:    "The outpost-facing exchange: an outpost presents the hash of its enrollment token's secret and receives the bus's address and the certificate authority to check it by. Neither side sends a secret. Public (the hash is the authentication); one that matches no outpost is a 401.",
+					Short:   "Tell an outpost where the bus is and which certificate authority to check it by",
+					Long:    "The outpost-facing exchange: an outpost presents the hash of its enrollment token's secret and receives the bus's address and the certificate authority to check it by. Neither side sends a secret, and the reply holds no credential: the outpost gets its certificate over the encrypted bus. A token whose certificate was already issued is still answered here, since the outpost it belongs to asks again when it restarts. Public (the hash is the authentication); one that matches no outpost is a 401.",
 					Example: "  omniglass outpost claim --name name --token-hash token_hash",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -16199,6 +16199,7 @@ func generatedCommands() []*cobra.Command {
 			cmd := func() *cobra.Command {
 				var qBindings string
 				var qTopics string
+				var qObserved string
 				var qTopicsCursor string
 				var qDurationSeconds int
 				cmd := &cobra.Command{
@@ -16216,6 +16217,9 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("topics") {
 							q.Set("topics", fmt.Sprintf("%v", qTopics))
 						}
+						if cmd.Flags().Changed("observed") {
+							q.Set("observed", fmt.Sprintf("%v", qObserved))
+						}
 						if cmd.Flags().Changed("topics-cursor") {
 							q.Set("topics_cursor", fmt.Sprintf("%v", qTopicsCursor))
 						}
@@ -16230,6 +16234,7 @@ func generatedCommands() []*cobra.Command {
 				}
 				cmd.Flags().StringVar(&qBindings, "bindings", "", "The bindings followed, as a JSON array: each the body of a /views:run binding plus its cursor (the result's cursor it resumes after; unset follows from now). Give bindings, topics, or both")
 				cmd.Flags().StringVar(&qTopics, "topics", "", "The entities whose changes the stream names, comma separated, each kind:ref (a component or a system by name, uuid or dotted address, or an outpost by name; at most 32). A changed event says one moved: refetch its route. Give bindings, topics, or both")
+				cmd.Flags().StringVar(&qObserved, "observed", "", "Which of the component and system topics the stream also says were checked again, comma separated, spelled as in topics. An observed event means a property value was read again, changed or not (a metric read sends none): refetch what shows its age. A system topic also hears its members the caller may read, and names only the system")
 				cmd.Flags().StringVar(&qTopicsCursor, "topics-cursor", "", "The position the topics resume after: the last event id the client received. Unset, Last-Event-ID; unset too, the topics follow from now")
 				cmd.Flags().IntVar(&qDurationSeconds, "duration-seconds", 0, "Ends the stream after this many seconds, for a script or the CLI reading a bounded tail. Unset, or past it, the stream ends at its 900 second lifetime, and the client reconnects from its position")
 				return cmd
