@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -165,18 +166,28 @@ func TestAReportCommittedWhileAReadingLands(t *testing.T) {
 	}
 }
 
-// TestANoReportCommandFailsOnAnotherValue (#4348): with no report nothing
-// settles the command, and one whose component still shows another value when
-// the window closes fails, naming that value.
-func TestANoReportCommandFailsOnAnotherValue(t *testing.T) {
+// TestANoReportCommandTimesOutOnAnotherValue (#4494): with no report nobody
+// knows that the command was sent, so one whose component still shows another
+// value when the window closes is timed out, never failed. The reason still
+// gives the value that was read (ruled by the architect on #4494).
+func TestANoReportCommandTimesOutOnAnotherValue(t *testing.T) {
 	t.Parallel()
-	sr := newSettleRig(t, "")
-	r := &orderRig{gw: sr.gw, conn: sr.conn}
-	id := sr.issueAndDispatch(t, "hdmi3")
-	sr.pollFrom(t, "edge", "hdmi1", time.Now())
-	r.closeWindow(t, id)
-	r.sweep(t)
-	if got, reason, _ := commandEnd(t, r.conn, id); got != "failed" {
-		t.Fatalf("no report and another value: %s (%s), want failed", got, reason)
+	for name, gated := range map[string]string{"plain": "", "with a settle delay": "settle_after_seconds = 1", "with a value to pass through": `settle_through = '"off"'`} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			sr := newSettleRig(t, "")
+			r := &orderRig{gw: sr.gw, conn: sr.conn}
+			id := sr.issueAndDispatch(t, "hdmi3")
+			if gated != "" {
+				mustExec(t, sr.conn, `update command set `+gated+` where id = $1`, id)
+			}
+			sr.pollFrom(t, "edge", "hdmi1", time.Now())
+			r.closeWindow(t, id)
+			r.sweep(t)
+			got, reason, _ := commandEnd(t, r.conn, id)
+			if got != "timed-out" || !strings.Contains(reason, "no execution report") || !strings.Contains(reason, "hdmi1") {
+				t.Fatalf("no report and another value: %s (%s), want timed-out naming the value read", got, reason)
+			}
+		})
 	}
 }

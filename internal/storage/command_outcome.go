@@ -153,12 +153,34 @@ func (p *PG) observationOutcome(ctx context.Context, q querier, ct *CommandType,
 	if err != nil {
 		return settlementOutcome{}, err
 	}
-	if observed != nil && (stop.delivered || (!stop.carried && !stop.routed)) {
+	// A value read fails a command only once its run is reported, or when
+	// nothing could ever have sent it (unreportedOutcome has the rest).
+	if observed != nil && (stop.executed || (!stop.delivered && !stop.carried && !stop.routed)) {
 		return settlementOutcome{status: "failed", by: SettledByObservation, observed: observed,
 			reason: fmt.Sprintf("observed %s, not the intended %s, when its %s settle window closed",
 				valueText(observed.Value), valueText(intended.Value), windowText(ct.SettleWindowSeconds))}, nil
 	}
 	return settlementOutcome{status: "timed-out", by: SettledByWindow, reason: stop.words(ct)}, nil
+}
+
+// unreportedOutcome is what a verdict makes of a command an outpost took and
+// never reported on, when the value read is not the one asked for (#4494):
+// nobody knows that it was sent, so it is timed out, never failed, and the
+// reason still gives the value that was read.
+func (p *PG) unreportedOutcome(ctx context.Context, q querier, ct *CommandType, id int64, intended, observed *CurrentValue, o settlementOutcome) (settlementOutcome, error) {
+	if o.status != "timed-out" || observed == nil || sameValue(observed.Value, intended.Value) {
+		return o, nil
+	}
+	stop, err := p.commandStop(ctx, q, id)
+	if err != nil {
+		return o, err
+	}
+	if !stop.delivered || stop.executed {
+		return o, nil
+	}
+	o.observed = observed
+	o.reason = fmt.Sprintf("%s; observed %s, not the intended %s", stop.words(ct), valueText(observed.Value), valueText(intended.Value))
+	return o, nil
 }
 
 // commandStopFacts is how far a command got: delivered to an outpost, executed

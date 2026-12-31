@@ -176,7 +176,8 @@ func TestALostAnswerWithNoReadingIsNotConfirmed(t *testing.T) {
 		"lost, another value read before the run": {lost: true, before: true, want: unconfirmed},
 		"lost, another value read after the run":  {lost: true, after: true, want: unconfirmed},
 		// An outpost that never reports: nobody knows that it was sent.
-		"never reported, nothing read": {silent: true, want: "timed-out"},
+		"never reported, nothing read":   {silent: true, want: "timed-out"},
+		"never reported, an old reading": {stale: true, silent: true, want: "timed-out"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

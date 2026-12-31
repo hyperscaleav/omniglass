@@ -37,7 +37,8 @@ not settle it.
 A command that could not be run, such as one the component refused, reads **failed** with the error,
 even if the value is already what you asked for. If the command went out and no answer came back,
 it may have run. A reading that shows the value settles it. Otherwise it reads **sent, not
-confirmed**, as it does at once when there is nothing to read.
+confirmed**, as it does at once when there is nothing to read. If its outpost never reports back, it
+reads **timed out**, even when the component shows another value, and the reason says what was read.
 
 The arrow at a line's start opens the command in place, with a link to it: its **arc**, the issue's time and each later
 step (delivered to its outpost, answered or, for a fire-and-forget command, carried out, then settled) as how long after the issue it came; **why** it

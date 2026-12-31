@@ -249,6 +249,9 @@ func (p *PG) judgeCommands(ctx context.Context, q txQuerier, ct *CommandType, ow
 			} else if o, err = p.observationOutcome(ctx, q, ct, pc.id, verdict, intended, observed); err != nil {
 				return err
 			}
+			if o, err = p.unreportedOutcome(ctx, q, ct, pc.id, intended, observed, o); err != nil {
+				return err
+			}
 			// A named instance with no live reading may be one a complete
 			// read no longer sees: its stale reading did not count, so the
 			// reason says so (the architect's ruling of 2026-11-29, #2890).
@@ -281,8 +284,10 @@ func (p *PG) judgeCommands(ctx context.Context, q txQuerier, ct *CommandType, ow
 
 // lostAnswerOutcome is what a verdict makes of a command whose answer was lost
 // (#4494): one reported run with an error and still waiting on a reading. A
-// reading that matches settles it. Anything else ends sent, not confirmed: a
-// lost answer never reads as failed, whatever value is read.
+// reading that matches settles it. Anything else ends sent, not confirmed,
+// whatever value is read. It can only judge a report it has: a command whose
+// window closes before the report arrives is timed out (unreportedOutcome),
+// so in neither order does a lost answer read as failed.
 func lostAnswerOutcome(ctx context.Context, q querier, id int64, o settlementOutcome) (settlementOutcome, error) {
 	if o.status == "settled" {
 		return o, nil

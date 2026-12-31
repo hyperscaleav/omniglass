@@ -215,8 +215,9 @@ The issue records; the wire actuates
   `${value}` is the intended value, `${arg.key}` an issue param. A substituted value carrying a
   control character is refused, so an operator's value can never smuggle a second line onto the
   device. The outpost receives a finished instruction, never a template; a binding that cannot
-  render is never sent, and the command keeps the render error in `exec_error`. It fails at once,
-  unless it was delivered before and a reading can still decide it.
+  render is never sent, and the command keeps the render error in `exec_error`. Never delivered before,
+  it fails at once. Delivered before, an earlier copy may have gone out: it waits for a reading, or
+  ends [sent, not confirmed](#when-nothing-proves-it) where no reading can decide it.
 - **At-least-once, idempotent.** Each take stamps `dispatched_at`, the first `first_dispatched_at`,
   and counts `delivery_count`. A take whose report never lands is redelivered after 30 s of silence,
   and after ten minutes is no longer delivered. The outpost remembers each command's outcome by id,
@@ -272,7 +273,8 @@ asked for, so a match alone proves nothing. Two things must be true
 ([ADR-4335](/developer/architecture/decisions/adr-4335/)):
 
 - **The outpost reported that it ran the command.** With no report, no reading settles
-  it. When its window closes it times out, or fails if the value read is not the one asked for. A run nobody could confirm
+  it. When its window closes it times out, even when the value read is not the one asked for, and the
+  reason gives that value. A run nobody could confirm
   is different: it counts as reported, a later reading that matches settles it, and otherwise it ends
   [sent, not confirmed](#when-nothing-proves-it).
 - **The reading was taken after the run, and reached the server inside the settle window.** The
@@ -343,6 +345,11 @@ For a command that waits on a reading, a reading that shows the value still sett
 answer. A reading that shows another value does not fail it: once its window closes it is
 `sent-not-confirmed` ([ADR-4253](/developer/architecture/decisions/adr-4253/),
 [#4494](https://github.com/hyperscaleav/omniglass/issues/4494)).
+
+The same holds while the outpost has not reported. A command an outpost took and never reported on is
+`timed-out` when its window closes, whatever the value reads, and its reason gives the value read. A
+lost answer reported after that does not change it. So in neither order does a lost answer read as
+`failed`.
 
 A sweep every few seconds judges each command whose window has passed, so one nothing settles reaches
 `timed-out` on its own.

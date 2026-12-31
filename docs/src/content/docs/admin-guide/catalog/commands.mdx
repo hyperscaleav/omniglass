@@ -175,7 +175,9 @@ on a table row a complete read no longer sees is issued, but the row's last read
 nothing, so past its window it times out saying which instance is missing and since when (or
 when it ended), or fails at once, saying the same, when the component refuses it. A command given no
 instance is judged on what the endpoint that carries it (the one it went out over, or the one it is
-queued for) observes of the component's own value. One no endpoint can carry is never run, so no reading
+queued for) observes of the component's own value. One an outpost took and never reported on times
+out, even when the value read is not the one asked for; the reason gives that value, since nobody
+knows that it was sent. One no endpoint can carry is never run, so no reading
 settles it: when its window closes it times out, or fails if the value read is not the one asked for
 ([which observation](/concepts/telemetry/commands/#settlement-the-settlement-is-computed-the-outcome-is-recorded)). The command row also
 records a terminal **status**, `issued` until it is stamped `settled`, `failed` (the run failed, the
