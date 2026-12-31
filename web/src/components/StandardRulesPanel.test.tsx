@@ -277,7 +277,7 @@ describe("a standard's rules (#3211)", () => {
     const server = await mount();
     open("routing-mismatch");
     fireEvent.click(await screen.findByRole("button", { name: "Inherit Enabled for routing-mismatch" }));
-    const path = `/system-event-rules/local/routing-mismatch/bindings/${SB2}`;
+    const path = `/system-event-rules/local/${uuidFor("ser-routing-mismatch")}/bindings/${SB2}`;
     await waitFor(() => expect(server.callsTo("PATCH", path)).toHaveLength(1));
     expect(server.callsTo("PATCH", path)[0]).toMatchObject({ body: { enabled: null } });
   });
@@ -286,9 +286,20 @@ describe("a standard's rules (#3211)", () => {
     const server = await mount();
     open("no-picture");
     fireEvent.click(screen.getByRole("button", { name: "Disable no-picture here" }));
-    const path = `/system-event-rules/local/no-picture/bindings/${SB1}`;
+    const path = `/system-event-rules/local/${R1}/bindings/${SB1}`;
     await waitFor(() => expect(server.callsTo("PATCH", path)).toHaveLength(1));
     expect(server.callsTo("PATCH", path)[0]).toMatchObject({ body: { enabled: false } });
+  });
+
+  // The list may be older than a rename, and the old name is then not found.
+  it("writes an override by the rule's uuid, which a rename leaves alone (#4441)", async () => {
+    const server = await mount();
+    open("no-picture");
+    fireEvent.click(await screen.findByRole("button", { name: "Override For at least for no-picture" }));
+    fireEvent.input(screen.getByLabelText("For at least for no-picture"), { target: { value: "2m" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save For at least for no-picture" }));
+    const path = `/system-event-rules/local/${R1}/bindings/${SB1}`;
+    await waitFor(() => expect(server.callsTo("PATCH", path)).toHaveLength(1));
   });
 
   it("unbinds a rule from the standard once confirmed", async () => {
@@ -296,7 +307,7 @@ describe("a standard's rules (#3211)", () => {
     const server = await mount();
     open("no-picture");
     fireEvent.click(await screen.findByRole("button", { name: "Unbind no-picture here" }));
-    await waitFor(() => expect(server.callsTo("DELETE", `/system-event-rules/local/no-picture/bindings/${SB1}`)).toHaveLength(1));
+    await waitFor(() => expect(server.callsTo("DELETE", `/system-event-rules/local/${R1}/bindings/${SB1}`)).toHaveLength(1));
   });
 
   it("keeps an official standard's rules read-only", async () => {
@@ -374,7 +385,7 @@ describe("a standard's health rules (#3697)", () => {
     server.set("POST /system-event-rules/{namespace}/{name}/bindings", {});
     open("component-outage");
     fireEvent.click(await screen.findByRole("button", { name: "Disable component-outage here" }));
-    const path = "/system-event-rules/builtin/component-outage/bindings";
+    const path = `/system-event-rules/builtin/${uuidFor("ser-component-outage")}/bindings`;
     await waitFor(() => expect(server.callsTo("POST", path)).toHaveLength(1));
     expect(server.callsTo("POST", path)[0].body).toEqual({ standard: uuidFor("std"), enabled: false });
   });

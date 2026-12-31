@@ -254,10 +254,13 @@ function RuleRow(
   const overridden = () => overriddenHere(p.rule.from, here()) - (offHere() ? 1 : 0);
   const label = () => (p.label ? p.label : entityLabel({ name: p.rule.rule, label: p.rule.label }));
 
+  // A write names the rule by uuid where the read has one: the list may be
+  // older than a rename (#4441).
+  const writeRef = () => ({ namespace: p.rule.namespace, name: p.rule.ruleId ?? p.rule.rule });
   async function write(body: Record<string, unknown>) {
     const at = mine();
-    if (at) await patchBinding(p.kind, ref(), at, body);
-    else await bindRule(p.kind, ref(), bindBody(here(), targetOf(p.entity), body));
+    if (at) await patchBinding(p.kind, writeRef(), at, body);
+    else await bindRule(p.kind, writeRef(), bindBody(here(), targetOf(p.entity), body));
     await invalidateRuleReads();
   }
   async function unbindHere() {
@@ -274,7 +277,7 @@ function RuleRow(
     if (!ok) return;
     setErr(null);
     try {
-      await unbindRule(p.kind, ref(), at);
+      await unbindRule(p.kind, writeRef(), at);
       await invalidateRuleReads();
     } catch (e) {
       setErr(describeError(e));
