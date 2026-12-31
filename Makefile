@@ -669,7 +669,7 @@ test-walkthroughs: all
 # from the tag's source where the release image cannot be pulled. ID="<a> <b>"
 # checks those alone. A script's layout and its lab-run line are described in
 # web/e2e/walkthroughcheck.mjs.
-check-walkthroughs: $(if $(RELEASE),check-walkthroughs-deps,all)
+check-walkthroughs: check-walkthroughs-deps $(if $(RELEASE),,all)
 	@test -n "$(DIR)" || { echo "check-walkthroughs: give DIR=<a folder of scripts>"; exit 2; }
 	bash web/e2e/walkthroughs.sh check "$(DIR)" $(if $(RELEASE),--release $(RELEASE)) $(if $(BUILD),--build) $(ID)
 

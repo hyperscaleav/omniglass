@@ -7,6 +7,8 @@
 #   release_build <tag> <dir>          build tag <tag> (v0.3.0) from source into
 #                                      <dir>/src/bin/omniglass and its image, for a
 #                                      machine that cannot pull the release image
+#   release_env                        drop what this shell exports that would change
+#                                      what a lab on a release runs
 
 release_download() {
   local version=$1 dir=$2 os arch tar base
@@ -28,6 +30,13 @@ release_build() {
     mkdir -p "$dir"
     git clone -q --depth 1 --branch "$tag" "$origin" "$dir/src" || { echo "no tag $tag at $origin" >&2; return 1; }
   fi
+  # An older Makefile ignores SHARED_TAG=0 and would hand the release the
+  # shared omniglass:dev tag that other checkouts on this machine run.
+  grep -q '^SHARED_TAG ' "$dir/src/Makefile" || { echo "$tag cannot be built without taking over the shared omniglass:dev image tag; leave BUILD=1 out" >&2; return 1; }
   # A build of its own: what this shell passed to make is not for that tree.
-  env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u DIR -u RELEASE -u BUILD -u ID make -C "$dir/src" >&2
+  env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u DIR -u RELEASE -u BUILD -u ID make -C "$dir/src" SHARED_TAG=0 >&2
+}
+
+release_env() {
+  unset OMNIGLASS_LAB_IMAGE
 }

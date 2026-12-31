@@ -266,6 +266,7 @@ check() {
   [ -z "$release" ] || [[ $release =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "walkthroughs: --release takes a tag such as v0.3.0" >&2; exit 2; }
   # A lab's world is what its scripts ask for, not what this shell sets.
   unset STACK_SCENARIO STACK_SYSTEMS
+  [ -z "$release" ] || release_env
 
   local plan
   plan=$(node web/e2e/walkthroughcheck.mjs plan "$dir" ${ids[@]+"${ids[@]}"}) || exit 2
