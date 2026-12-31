@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 
 	"github.com/jackc/pgx/v5"
@@ -52,7 +53,7 @@ func TestOnDemandRunsOverTheWire(t *testing.T) {
 	sec, err := s.gw.CreateSecret(s.ctx, "", storage.SecretSpec{
 		Name: "display-login", SecretType: "basic-auth", OwnerKind: "platform",
 		Fields: map[string]string{"username": auth.DefaultUser, "password": auth.DefaultPassword},
-	}, s.all, true)
+	}, s.all, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("create secret: %v", err)
 	}

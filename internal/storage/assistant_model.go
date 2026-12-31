@@ -99,7 +99,7 @@ func (p *PG) checkModelKey(ctx context.Context, q querier, ref string, use Secre
 		}
 		return nil
 	}
-	row, _, err := p.secretRowForAction(ctx, q, ref, use.Read, use.Bind, use.CanAdmin, true)
+	row, _, err := p.secretRowForAction(ctx, q, ref, use.Read, use.Bind, use.Admin, true)
 	if err != nil {
 		return err
 	}

@@ -5191,7 +5191,7 @@ export const CreateSecretInputBodyOwnerKind = {
 export type CreateSecretInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** Admin-only visibility; omit to use the type default. Setting true requires the admin tier */
+  /** Admin-only visibility; omit to use the type default. Setting true requires the admin tier over the owner */
   admin_sensitive?: boolean;
   /** The operator field map, validated against the type shape */
   fields: CreateSecretInputBodyFields;
@@ -9574,7 +9574,7 @@ export const SecretBodySource = {
 export type SecretBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** When true, only the admin tier may see or reveal this secret, regardless of placement */
+  /** When true, only a caller with the admin tier where this secret is owned may see or reveal it; a platform one needs it over everything */
   admin_sensitive: boolean;
   /**
      * The masked fields; empty for an env secret, whose value never leaves the server
@@ -20732,7 +20732,7 @@ export const getEffectiveSecretsUrl = (name: string,) => {
 }
 
 /**
- * Resolves the secrets that cascade onto a component (platform -> location -> component), with the winner and the shadowed candidates it overrode. There is NO system band: a secret is device-facing, and the room a component happens to serve is the wrong owner for a credential the device itself answers with. Fields are masked, as in the directory; plaintext is only ever the audited reveal. Gated by secret:read, which the viewer floor does not carry, and admin-sensitive secrets appear only to the admin tier.
+ * Resolves the secrets that cascade onto a component (platform -> location -> component), with the winner and the shadowed candidates it overrode. There is NO system band: a secret is device-facing, and the room a component happens to serve is the wrong owner for a credential the device itself answers with. Fields are masked, as in the directory; plaintext is only ever the audited reveal. Gated by secret:read, which the viewer floor does not carry, and admin-sensitive secrets appear only where the caller holds the admin tier over their owner.
  * @summary Effective secrets for a component
  */
 export const effectiveSecrets = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<effectiveSecretsResponse> => {
@@ -28922,7 +28922,7 @@ export const getAddOutpostSimulationSystemUrl = (outpost: string,) => {
 }
 
 /**
- * Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope. Each of those it also needs must reach what it covers, checked before anything is written: the system and its components at the location named (with none, the whole fleet), and outpost:read a grant over the whole install. One that does not reach is a 403 naming it. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, as is an address that is no longer available when the system is written, and a standard nothing simulated can staff a 422. Admission, as POST /systems: capacity_warnings names the queues the new system and its components' driver attaches take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and a configured capacity.plan_limit it would exceed refuses it with a 409 (plan-limit-exceeded). The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
+ * Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope. The system, component and endpoint permissions must reach the system and its components at the location named (with none, the whole fleet), and outpost:read takes a grant over the whole install, checked before anything is written: one that falls short is a 403 naming it. A location the caller cannot read is not named that way: it answers as one that does not exist (422). A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, as is an address that is no longer available when the system is written, and a standard nothing simulated can staff a 422. Admission, as POST /systems: capacity_warnings names the queues the new system and its components' driver attaches take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and a configured capacity.plan_limit it would exceed refuses it with a 409 (plan-limit-exceeded). The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
  * @summary Add a simulated system
  */
 export const addOutpostSimulationSystem = async (outpost: string,
@@ -30890,7 +30890,7 @@ export const getListSecretsUrl = () => {
 }
 
 /**
- * Lists the secrets the caller may see, with masked fields, filtered to the read scope; admin-sensitive secrets appear only to the admin tier. Gated by secret:read, which the viewer floor does not carry (secret is a sensitive resource).
+ * Lists the secrets the caller may see, with masked fields, filtered to the read scope; admin-sensitive secrets appear only where the caller holds the admin tier over their owner. Gated by secret:read, which the viewer floor does not carry (secret is a sensitive resource).
  * @summary List secrets
  */
 export const listSecrets = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listSecretsResponse> => {
@@ -31107,7 +31107,7 @@ export const getRevealSecretUrl = (secret: string,) => {
 }
 
 /**
- * Decrypts and returns a secret's field values, auditing the decrypt. Gated by secret:reveal at the caller's scope; an admin-sensitive secret additionally needs the admin tier (secret:reveal:admin), so a scoped operator reveals device secrets but never a platform credential.
+ * Decrypts and returns a secret's field values, auditing the decrypt. Gated by secret:reveal at the caller's scope; an admin-sensitive secret additionally needs the admin tier (secret:reveal:admin) over its owner, so a scoped operator reveals device secrets but never a platform credential.
  * @summary Reveal a secret's plaintext
  */
 export const revealSecret = async (secret: string, options?: Parameters<typeof ogFetch>[1]): Promise<revealSecretResponse> => {

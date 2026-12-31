@@ -150,7 +150,7 @@ func TestThePDUShowsItsOutletsAsPortsWithTheirState(t *testing.T) {
 	r.ids["pdu-r"] = componentID(t, r.dsn, "pdu-r")
 	drv, comp, outpost := "ferrite-pdu-snmp", "pdu-r", r.outpost
 	if _, err := r.gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
-		Inputs: map[string]string{"host": "10.20.9.41", "community": "sw-r-community"}, SecretRead: all, SecretBind: all, CanAdmin: true}, all); err != nil {
+		Inputs: map[string]string{"host": "10.20.9.41", "community": "sw-r-community"}, SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true}}, all); err != nil {
 		t.Fatalf("attach ferrite-pdu-snmp: %v", err)
 	}
 	r.land(t, "pdu-r", "outlets", map[string]map[string]any{

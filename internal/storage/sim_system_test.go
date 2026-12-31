@@ -1,12 +1,15 @@
 package storage_test
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
@@ -23,7 +26,7 @@ func TestCreateSimSystem(t *testing.T) {
 	}
 	ctx := context.Background()
 	dsn := storagetest.NewDSN(t)
-	gw, err := storage.NewPG(ctx, dsn)
+	gw, err := storage.NewPG(ctx, dsn, storage.WithSecretProvider(secret.NewStaticProvider(bytes.Repeat([]byte{0x7}, 32))))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +64,7 @@ func TestCreateSimSystem(t *testing.T) {
 			Endpoints: []storage.EndpointSpec{{Transport: "tcp", Params: []byte(`{"target":"` + target + `"}`)}}}
 	}
 	sc := storage.PlanScopes{SystemCreate: all, OutpostRead: all, LocationRead: all, ComponentCreate: all,
-		SystemRead: all, SystemUpdate: all, EndpointCreate: all, SecretRead: all, SecretBind: all, CanAdmin: true,
+		SystemRead: all, SystemUpdate: all, EndpointCreate: all, SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true},
 		ComponentRead: all, ComponentUpdate: all}
 	spec := storage.SimSystemSpec{
 		System:  storage.SystemSpec{SystemTypeID: &sysType, StandardID: &standard, LocationName: &loc},
@@ -113,5 +116,28 @@ func TestCreateSimSystem(t *testing.T) {
 	}
 	if n := count(`select count(*) from audit_log where resource = 'slot_fill'`); n < 3 {
 		t.Fatalf("%d slot assignment audit rows, want each assignment audited", n)
+	}
+
+	// An endpoint takes an admin-only secret only where the caller's admin role
+	// applies (#4501).
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "loc-t", LocationType: "campus"}, all, all); err != nil {
+		t.Fatal(err)
+	}
+	sealed := true
+	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{Name: "loc-comm", SecretType: "snmp-community", OwnerKind: "location", OwnerName: &loc,
+		AdminSensitive: &sealed, Fields: map[string]string{"community": "public"}}, all, all); err != nil {
+		t.Fatal(err)
+	}
+	drv := "snmp-generic"
+	spec.Components = []storage.SimSystemComponent{{Slot: "main-display", Product: disp.Name,
+		Endpoints: []storage.EndpointSpec{{Driver: &drv, Inputs: map[string]string{"host": "127.60.0.9", "community": "loc-comm"}}}}}
+	sc.SimulationUpdate = all
+	sc.SecretAdmin = scope.Set{IDs: []string{mustLocID(t, gw, "loc-t")}}
+	if _, err := gw.CreateSimSystem(ctx, "", spec, sc); !errors.Is(err, storage.ErrAttachInvalid) {
+		t.Fatalf("an admin-only secret outside the caller's admin places = %v, want %v", err, storage.ErrAttachInvalid)
+	}
+	sc.SecretAdmin = scope.Set{IDs: []string{mustLocID(t, gw, loc)}}
+	if _, err := gw.CreateSimSystem(ctx, "", spec, sc); err != nil {
+		t.Fatalf("an admin-only secret where the caller is admin: %v", err)
 	}
 }

@@ -78,7 +78,7 @@ func planDevicesOver(cat *spec.Catalog, rows planRows, drivers map[string]string
 func seedPlanEndpoints(ctx context.Context, gw storage.Gateway, actorID string, rows planRows, compIDs []string, opts PlanOptions, run *planRun) (int, *Induced, error) {
 	all := scope.Set{All: true}
 	for _, sec := range simSecrets {
-		if _, err := gw.CreateSecret(ctx, actorID, sec, all, true); err != nil && !isSecretExists(err) {
+		if _, err := gw.CreateSecret(ctx, actorID, sec, all, scope.Set{All: true}); err != nil && !isSecretExists(err) {
 			return 0, nil, fmt.Errorf("devseed: create simulator secret %s: %w", sec.Name, err)
 		}
 	}
@@ -143,7 +143,7 @@ func seedPlanEndpoints(ctx context.Context, gw storage.Gateway, actorID string, 
 		}
 		created++
 		outpost := opts.pinOf(rows.Components[e.Comp])
-		spec := storage.EndpointSpec{Component: &comp, Outpost: outpost, Choice: storage.AnyOutpost, SecretRead: all, SecretBind: all, CanAdmin: true}
+		spec := storage.EndpointSpec{Component: &comp, Outpost: outpost, Choice: storage.AnyOutpost, SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true}}
 		if e.Driver != "" {
 			drv := e.Driver
 			if in != nil && in.done == nil {
@@ -223,7 +223,7 @@ func bindSiteOutposts(ctx context.Context, gw storage.Gateway, actorID string, p
 		if outpost == nil || have[site.Name] {
 			continue
 		}
-		if _, err := gw.SetOutpostBinding(ctx, actorID, "location", site.Name, outpost, storage.AnyOutpost, all, all, false, storage.SecretUse{Read: all, Bind: all, CanAdmin: true}); err != nil {
+		if _, err := gw.SetOutpostBinding(ctx, actorID, "location", site.Name, outpost, storage.AnyOutpost, all, all, false, storage.SecretUse{Read: all, Bind: all, Admin: scope.Set{All: true}}); err != nil {
 			return fmt.Errorf("devseed: bind %s to %s: %w", site.Name, *outpost, err)
 		}
 	}

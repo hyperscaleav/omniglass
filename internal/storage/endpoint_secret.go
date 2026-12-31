@@ -178,18 +178,19 @@ func (p *PG) secretsFor(ctx context.Context, q querier, asks []secretAsk) ([]*he
 }
 
 // secretRight is what a caller may do with one secret: see it (their read
-// scope, and the admin tier for an admin-sensitive one) and bind it. A secret
+// scope, and for an admin-sensitive one where they hold the admin tier) and bind it. A secret
 // they may not see they may not bind.
 type secretRight struct{ visible, bindable bool }
 
 // secretRights is the caller's right over each of these secrets, by id. It runs
-// at most two statements for each kind of owner.
+// at most two statements for each kind of owner, and two more for the owners of
+// admin-sensitive secrets.
 func (p *PG) secretRights(ctx context.Context, q querier, secrets []*heldSecret, use SecretUse) (map[string]secretRight, error) {
 	out := map[string]secretRight{}
 	owned := map[string][]*heldSecret{} // by the kind of owner
 	for _, s := range secrets {
 		switch {
-		case s.adminSensitive && !use.CanAdmin:
+		case s.ownerKind == "platform" && s.adminSensitive && !use.Admin.All:
 		case s.ownerKind == "platform":
 			out[s.id] = secretRight{visible: use.Read.All, bindable: use.Read.All && use.Bind.All}
 		case s.ownerID != nil:
@@ -201,11 +202,14 @@ func (p *PG) secretRights(ctx context.Context, q querier, secrets []*heldSecret,
 		if !ok {
 			continue
 		}
-		owners := make([]string, len(of))
-		for i, s := range of {
-			owners[i] = *s.ownerID
+		var owners, sealed []string // sealed own an admin-sensitive one
+		for _, s := range of {
+			owners = append(owners, *s.ownerID)
+			if s.adminSensitive {
+				sealed = append(sealed, *s.ownerID)
+			}
 		}
-		owners = distinctIDs(owners)
+		owners, sealed = distinctIDs(owners), distinctIDs(sealed)
 		read, err := inScopeTreeMany(ctx, q, tbl, owners, use.Read)
 		if err != nil {
 			return nil, err
@@ -214,8 +218,20 @@ func (p *PG) secretRights(ctx context.Context, q querier, secrets []*heldSecret,
 		if err != nil {
 			return nil, err
 		}
+		adminSees, err := inScopeTreeMany(ctx, q, tbl, sealed, use.Admin.WithRoots())
+		if err != nil {
+			return nil, err
+		}
+		adminBinds := adminSees
+		if len(use.Admin.ExcludeRootIDs) > 0 {
+			if adminBinds, err = inScopeTreeMany(ctx, q, tbl, sealed, use.Admin); err != nil {
+				return nil, err
+			}
+		}
 		for _, s := range of {
-			out[s.id] = secretRight{visible: read[*s.ownerID], bindable: read[*s.ownerID] && bind[*s.ownerID]}
+			owner := *s.ownerID
+			visible := read[owner] && (!s.adminSensitive || adminSees[owner])
+			out[s.id] = secretRight{visible: visible, bindable: visible && bind[owner] && (!s.adminSensitive || adminBinds[owner])}
 		}
 	}
 	return out, nil
@@ -359,7 +375,7 @@ func (p *PG) movedSecrets(ctx context.Context, q querier, ids []string, use Secr
 func (c *movedSecretChecks) mayMove(id string) (string, bool) {
 	if name, ok := strings.CutPrefix(id, envSecretIDPrefix); ok {
 		if e := c.p.envSecretNamed(name); e != nil {
-			return name, envSecretVisible(e, c.use.Read, c.use.CanAdmin) && c.use.Bind.All
+			return name, envSecretVisible(e, c.use.Read, c.use.Admin) && c.use.Bind.All
 		}
 		// Not declared now, but it can be at the next start.
 		return name, c.use.Read.All && c.use.Bind.All

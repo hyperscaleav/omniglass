@@ -25,10 +25,16 @@ type PlanRight struct {
 	// own rows (PlanScopes.CoversOwnRows), where that differs from over.
 	ownRows planRightOver
 	set     func(*PlanScopes) *scope.Set
+	tier    string // the tier the action is held at, empty for the plain one
 }
 
 // String is the permission as an operator writes it.
-func (r PlanRight) String() string { return r.Resource + ":" + r.Action }
+func (r PlanRight) String() string {
+	if r.tier != "" {
+		return r.Resource + ":" + r.Action + ":" + r.tier
+	}
+	return r.Resource + ":" + r.Action
+}
 
 // planRightOver is what a right must reach for the create to land.
 type planRightOver int
@@ -64,6 +70,7 @@ var planRights = []PlanRight{
 	{Resource: "location", Action: "read", set: func(s *PlanScopes) *scope.Set { return &s.LocationRead }},
 	{Resource: "secret", Action: "read", set: func(s *PlanScopes) *scope.Set { return &s.SecretRead }},
 	{Resource: "secret", Action: "bind", set: func(s *PlanScopes) *scope.Set { return &s.SecretBind }},
+	{Resource: "secret", Action: "bind", tier: "admin", set: func(s *PlanScopes) *scope.Set { return &s.SecretAdmin }},
 	{Resource: "simulation", Action: "update", set: func(s *PlanScopes) *scope.Set { return &s.SimulationUpdate }},
 	{Resource: "outpost", Action: "read", set: func(s *PlanScopes) *scope.Set { return &s.OutpostRead }},
 }
@@ -91,20 +98,25 @@ func (sc PlanScopes) Needs(attaches bool) []PlanRight {
 }
 
 // NewPlanScopes is a caller's scopes for every write a plan can make, each
-// right of the list resolved by scopeFor. secretAdmin is the bind admin tier.
+// right of the list resolved by scopeFor, with the tier it is held at when it has
+// one.
 // The plan covers its own rows (#4147): PlanNeeds asks no update over them.
-func NewPlanScopes(scopeFor func(resource, action string) scope.Set, secretAdmin bool) PlanScopes {
-	sc := PlanScopes{CanAdmin: secretAdmin, CoversOwnRows: true}
+func NewPlanScopes(scopeFor func(resource, action string, tier ...string) scope.Set) PlanScopes {
+	sc := PlanScopes{CoversOwnRows: true}
 	for _, r := range planRights {
-		*r.set(&sc) = scopeFor(r.Resource, r.Action)
+		var tier []string
+		if r.tier != "" {
+			tier = []string{r.tier}
+		}
+		*r.set(&sc) = scopeFor(r.Resource, r.Action, tier...)
 	}
 	return sc
 }
 
 // NewSimPlanScopes is NewPlanScopes for a simulated system, which takes both
 // updates over the system and the components it makes.
-func NewSimPlanScopes(scopeFor func(resource, action string) scope.Set, secretAdmin bool) PlanScopes {
-	sc := NewPlanScopes(scopeFor, secretAdmin)
+func NewSimPlanScopes(scopeFor func(resource, action string, tier ...string) scope.Set) PlanScopes {
+	sc := NewPlanScopes(scopeFor)
 	sc.CoversOwnRows = false
 	return sc
 }
@@ -505,7 +517,7 @@ func (p *PG) planSecrets(ctx context.Context, systems []PlannedSystem, places []
 		c.secrets[asks[i]] = s
 	}
 	found = slices.DeleteFunc(found, func(s *heldSecret) bool { return s == nil })
-	c.rights, err = p.secretRights(ctx, p.pool, found, SecretUse{Read: sc.SecretRead, Bind: sc.SecretBind, CanAdmin: sc.CanAdmin})
+	c.rights, err = p.secretRights(ctx, p.pool, found, SecretUse{Read: sc.SecretRead, Bind: sc.SecretBind, Admin: sc.SecretAdmin})
 	return c, err
 }
 
@@ -554,7 +566,7 @@ func (c planSecretCheck) refusal(ctx context.Context, ps PlannedSystem, location
 
 // endpoint is a planned endpoint under the caller's scopes.
 func (sc PlanScopes) endpoint(e EndpointSpec) EndpointSpec {
-	e.SecretRead, e.SecretBind, e.CanAdmin = sc.SecretRead, sc.SecretBind, sc.CanAdmin
+	e.SecretRead, e.SecretBind, e.SecretAdmin = sc.SecretRead, sc.SecretBind, sc.SecretAdmin
 	e.ComponentRead, e.SimulationUpdate = sc.ComponentRead, sc.SimulationUpdate
 	e.Choice = OutpostChoice{Outposts: sc.OutpostRead, Locations: sc.LocationRead, Components: sc.ComponentRead}
 	return e

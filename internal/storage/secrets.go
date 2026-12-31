@@ -216,7 +216,7 @@ const secretCols = `id, name, coalesce(label, ''), (select st.name from secret_t
 // against the type shape, and the row plus its audit are written in one
 // transaction. Secret fields are AES-256-GCM sealed with their (owner, name,
 // field) bound as AAD, so a ciphertext cannot be lifted into another row.
-func (p *PG) CreateSecret(ctx context.Context, actorID string, spec SecretSpec, create scope.Set, canAdmin bool) (*Secret, error) {
+func (p *PG) CreateSecret(ctx context.Context, actorID string, spec SecretSpec, create, admin scope.Set) (*Secret, error) {
 	// The name is checked before the provider, so an illegal name is a 422 about the
 	// name rather than a 500 about crypto configuration.
 	if err := ValidateName("secret", spec.Name); err != nil {
@@ -228,6 +228,9 @@ func (p *PG) CreateSecret(ctx context.Context, actorID string, spec SecretSpec, 
 	// The environment holds this platform name: a stored one beside it would
 	// make every bare-name reference ambiguous (#2223).
 	if e := p.envSecretNamed(spec.Name); e != nil && spec.OwnerKind == "platform" {
+		if e.typ.DefaultAdminSensitive && !admin.All {
+			return nil, ErrSecretExists // the caller may not see which variable holds it
+		}
 		return nil, &SecretFromEnvError{Name: e.Name, Var: e.Var}
 	}
 	st, err := p.GetSecretType(ctx, spec.SecretType)
@@ -236,13 +239,15 @@ func (p *PG) CreateSecret(ctx context.Context, actorID string, spec SecretSpec, 
 	}
 	// admin-sensitivity defaults to the type's default when the caller does not set
 	// it. An admin-sensitive secret is an admin credential: only a caller who holds
-	// the admin tier may create one, so an operator cannot mint a platform credential
-	// (nor pick a type that defaults to admin-sensitive).
+	// the admin tier over its owner may create one, so an operator cannot mint a
+	// platform credential (nor pick a type that defaults to admin-sensitive). A
+	// caller who holds it nowhere is refused before anything the body names is
+	// looked up; the owner itself is judged below, once it has resolved.
 	adminSensitive := st.DefaultAdminSensitive
 	if spec.AdminSensitive != nil {
 		adminSensitive = *spec.AdminSensitive
 	}
-	if adminSensitive && !canAdmin {
+	if adminSensitive && admin.Empty() {
 		return nil, ErrSecretForbidden
 	}
 	shape := st.Shape()
@@ -269,6 +274,14 @@ func (p *PG) CreateSecret(ctx context.Context, actorID string, spec SecretSpec, 
 	ownerID, err := p.resolveSecretOwner(ctx, tx, spec.OwnerKind, spec.OwnerName, create, spec.OwnerRead)
 	if err != nil {
 		return nil, err
+	}
+
+	if adminSensitive {
+		if ok, err := p.secretOwnerInScope(ctx, tx, spec.OwnerKind, ownerID, admin); err != nil {
+			return nil, err
+		} else if !ok {
+			return nil, ErrSecretForbidden
+		}
 	}
 
 	value, err := p.sealFields(ctx, shape, spec.OwnerKind, ownerID, spec.Name, spec.Fields)
@@ -304,11 +317,10 @@ func (p *PG) CreateSecret(ctx context.Context, actorID string, spec SecretSpec, 
 // ListSecrets returns the secrets the caller may see, with masked fields (the
 // directory). Two filters compose: placement scope (a secret whose owner is not
 // within the read scope is dropped, so a location-scoped operator sees only its
-// subtree) and admin-sensitivity (an admin-sensitive secret is dropped unless the
-// caller holds the admin tier). The masked value never leaks, so filtering after
-// the scan is safe. The rows are loaded first, then filtered per owner, since the
-// scope check runs its own query.
-func (p *PG) ListSecrets(ctx context.Context, read scope.Set, canAdmin bool) ([]Secret, error) {
+// subtree) and admin-sensitivity (an admin-sensitive secret is dropped unless its
+// owner is also within admin, where the caller holds the admin tier). Both are in
+// the one query.
+func (p *PG) ListSecrets(ctx context.Context, read, admin scope.Set) ([]Secret, error) {
 	shapes, err := p.shapeIndex(ctx)
 	if err != nil {
 		return nil, err
@@ -317,6 +329,7 @@ func (p *PG) ListSecrets(ctx context.Context, read scope.Set, canAdmin bool) ([]
 	// takes every row, a rooted scope takes the filter over the three kinds of
 	// owner (newArcFilter), and a platform row rides only with all.
 	// Admin sensitivity filters in the same query; one round trip either way.
+	sealed := newAdminFilter(admin, 1)
 	sel := `
 		select ` + secretColsQualified("s") + `,
 		       coalesce(c.name, sy.name, l.name, '') as owner_name
@@ -324,18 +337,18 @@ func (p *PG) ListSecrets(ctx context.Context, read scope.Set, canAdmin bool) ([]
 		left join component c on s.component_id = c.id
 		left join system    sy on s.system_id   = sy.id
 		left join location  l on s.location_id  = l.id
-		where (not s.admin_sensitive or $1)`
+		where ` + sealed.Pred("s")
 	var rows pgx.Rows
 	// Both arms order the same way, by the label an operator reads with the
 	// unlabelled last (D4, #613). Two statements is two chances to order
 	// differently, which is why the ordering test drives this list rather than
 	// assuming the arms agree.
 	if read.All {
-		rows, err = p.pool.Query(ctx, sel+` order by s.label nulls last, s.name`, canAdmin)
+		rows, err = p.pool.Query(ctx, sealed.With("")+sel+` order by s.label nulls last, s.name`, sealed.Args()...)
 	} else {
-		f := newArcFilter(read, 2)
-		rows, err = p.pool.Query(ctx, f.With()+sel+` and `+f.Pred("s")+` order by s.label nulls last, s.name`,
-			append([]any{canAdmin}, f.Args()...)...)
+		f := newArcFilter(read, len(sealed.Args())+1)
+		rows, err = p.pool.Query(ctx, sealed.With(f.With())+sel+` and `+f.Pred("s")+` order by s.label nulls last, s.name`,
+			append(sealed.Args(), f.Args()...)...)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("storage: list secrets: %w", err)
@@ -356,7 +369,7 @@ func (p *PG) ListSecrets(ctx context.Context, read scope.Set, canAdmin bool) ([]
 	// The env-backed platform secrets follow the stored ones, under the same
 	// scope and admin filter a stored platform secret meets (#2223).
 	for _, name := range p.envSecretNames() {
-		if e := p.envSecrets[name]; envSecretVisible(e, read, canAdmin) {
+		if e := p.envSecrets[name]; envSecretVisible(e, read, admin) {
 			out = append(out, e.asSecret())
 		}
 	}
@@ -367,16 +380,16 @@ func (p *PG) ListSecrets(ctx context.Context, read scope.Set, canAdmin bool) ([]
 // action scope (all for a platform secret); an unknown id or one out of read scope
 // is the non-disclosing ErrSecretNotFound. canPlatform is the caller's
 // platform:delete permission, required to remove a secret at the platform tier.
-func (p *PG) DeleteSecret(ctx context.Context, actorID, ref string, read, action scope.Set, canAdmin, canPlatform bool) error {
+func (p *PG) DeleteSecret(ctx context.Context, actorID, ref string, read, action, admin scope.Set, canPlatform bool) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin delete secret: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	before, err := p.secretForAction(ctx, tx, ref, read, action, canAdmin, canPlatform)
+	before, err := p.secretForAction(ctx, tx, ref, read, action, admin, canPlatform)
 	if errors.Is(err, ErrSecretNotFound) {
-		if envErr := p.refuseEnvSecret(ref, read, canAdmin); envErr != nil {
+		if envErr := p.refuseEnvSecret(ref, read, admin); envErr != nil {
 			return envErr
 		}
 	}
@@ -414,7 +427,7 @@ func (p *PG) DeleteSecret(ctx context.Context, actorID, ref string, read, action
 // it empty. Requires the owner within the action scope; an unknown or
 // out-of-scope id is ErrSecretNotFound. canPlatform is the caller's
 // platform:update permission, required to edit a secret at the platform tier.
-func (p *PG) UpdateSecret(ctx context.Context, actorID, ref string, patch SecretPatch, read, action scope.Set, canAdmin, canPlatform bool) (*Secret, error) {
+func (p *PG) UpdateSecret(ctx context.Context, actorID, ref string, patch SecretPatch, read, action, admin scope.Set, canPlatform bool) (*Secret, error) {
 	if p.secret == nil {
 		return nil, ErrNoSecretProvider
 	}
@@ -424,9 +437,9 @@ func (p *PG) UpdateSecret(ctx context.Context, actorID, ref string, patch Secret
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	row, shape, err := p.secretRowForAction(ctx, tx, ref, read, action, canAdmin, canPlatform)
+	row, shape, err := p.secretRowForAction(ctx, tx, ref, read, action, admin, canPlatform)
 	if errors.Is(err, ErrSecretNotFound) {
-		if envErr := p.refuseEnvSecret(ref, read, canAdmin); envErr != nil {
+		if envErr := p.refuseEnvSecret(ref, read, admin); envErr != nil {
 			return nil, envErr
 		}
 	}
@@ -497,16 +510,16 @@ func (p *PG) UpdateSecret(ctx context.Context, actorID, ref string, patch Secret
 
 // RevealSecret decrypts a secret's fields for on-screen display, audited as a
 // `reveal`. See decryptSecret for the mechanics.
-func (p *PG) RevealSecret(ctx context.Context, actorID, ref string, read, action scope.Set, canAdmin bool) (map[string]string, error) {
-	return p.decryptSecret(ctx, actorID, ref, "reveal", read, action, canAdmin)
+func (p *PG) RevealSecret(ctx context.Context, actorID, ref string, read, action, admin scope.Set) (map[string]string, error) {
+	return p.decryptSecret(ctx, actorID, ref, "reveal", read, action, admin)
 }
 
 // CopySecret decrypts a secret's fields for clipboard copy, audited as a `copy`.
 // It is the same exposure as a reveal (the plaintext leaves the server), gated
 // by the same secret:reveal capability, but recorded under a distinct verb so the
 // audit trail tells a copy from an on-screen view.
-func (p *PG) CopySecret(ctx context.Context, actorID, ref string, read, action scope.Set, canAdmin bool) (map[string]string, error) {
-	return p.decryptSecret(ctx, actorID, ref, "copy", read, action, canAdmin)
+func (p *PG) CopySecret(ctx context.Context, actorID, ref string, read, action, admin scope.Set) (map[string]string, error) {
+	return p.decryptSecret(ctx, actorID, ref, "copy", read, action, admin)
 }
 
 // decryptSecret unseals a secret's fields and returns their plaintext, auditing
@@ -515,7 +528,7 @@ func (p *PG) CopySecret(ctx context.Context, actorID, ref string, read, action s
 // non-secret fields are returned as-is. Requires the owner within the action
 // scope; an unknown or out-of-scope id is ErrSecretNotFound. Every decrypt is
 // audited (no token cache in slice 1).
-func (p *PG) decryptSecret(ctx context.Context, actorID, ref, verb string, read, action scope.Set, canAdmin bool) (map[string]string, error) {
+func (p *PG) decryptSecret(ctx context.Context, actorID, ref, verb string, read, action, admin scope.Set) (map[string]string, error) {
 	if p.secret == nil {
 		return nil, ErrNoSecretProvider
 	}
@@ -528,11 +541,11 @@ func (p *PG) decryptSecret(ctx context.Context, actorID, ref, verb string, read,
 	// Revealing reads a secret, it never writes at the platform tier, so the tier
 	// permission does not apply here: the read/action scopes and the admin tier are
 	// the whole gate. Passing true keeps the shared fetch from re-gating a read.
-	row, shape, err := p.secretRowForAction(ctx, tx, ref, read, action, canAdmin, true)
+	row, shape, err := p.secretRowForAction(ctx, tx, ref, read, action, admin, true)
 	if errors.Is(err, ErrSecretNotFound) {
 		// An env secret's value is the server's environment: it is never
 		// handed back over the API (#2223).
-		if envErr := p.refuseEnvSecret(ref, read, canAdmin); envErr != nil {
+		if envErr := p.refuseEnvSecret(ref, read, admin); envErr != nil {
 			return nil, envErr
 		}
 	}
@@ -597,7 +610,7 @@ func (p *PG) unsealSecretFields(ctx context.Context, row secretRow, shape secret
 // The component must be within the read scope (a secret that cascades from a
 // broader tier is legitimately visible on a component the caller can see); an
 // out-of-scope component is the non-disclosing ErrComponentNotFound.
-func (p *PG) ResolveSecrets(ctx context.Context, componentID string, read scope.Set, canAdmin bool) ([]ResolvedSecret, error) {
+func (p *PG) ResolveSecrets(ctx context.Context, componentID string, read, admin scope.Set) ([]ResolvedSecret, error) {
 	in, err := inScopeTree(ctx, p.pool, componentTable, componentID, read)
 	if err != nil {
 		return nil, err
@@ -609,10 +622,11 @@ func (p *PG) ResolveSecrets(ctx context.Context, componentID string, read scope.
 	if err != nil {
 		return nil, err
 	}
-	// Admin-sensitive secrets are excluded before ranking when the caller lacks the
-	// admin tier, so a hidden secret cannot be the winner an operator then cannot
-	// see; the operator's effective view is over the visible candidates only.
-	rows, err := p.pool.Query(ctx, resolveSecretsSQL, componentID, canAdmin)
+	// An admin-sensitive secret whose owner is outside admin is excluded before
+	// ranking, so a hidden secret cannot be the winner a caller then cannot see;
+	// the effective view is over the visible candidates only.
+	sealed := newAdminFilter(admin, 2)
+	rows, err := p.pool.Query(ctx, resolveSecretsSQL(sealed), append([]any{componentID}, sealed.Args()...)...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: resolve secrets: %w", err)
 	}
@@ -639,7 +653,7 @@ func (p *PG) ResolveSecrets(ctx context.Context, componentID string, read scope.
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return p.withEnvCandidates(out, canAdmin), nil
+	return p.withEnvCandidates(out, admin), nil
 }
 
 // withEnvCandidates adds the env-backed platform secrets to a component's
@@ -647,7 +661,7 @@ func (p *PG) ResolveSecrets(ctx context.Context, componentID string, read scope.
 // carries its name, and shows its masked fields as a stored one does. The
 // component is already in the caller's read scope, as for a stored platform
 // secret.
-func (p *PG) withEnvCandidates(out []ResolvedSecret, canAdmin bool) []ResolvedSecret {
+func (p *PG) withEnvCandidates(out []ResolvedSecret, admin scope.Set) []ResolvedSecret {
 	if len(p.envSecrets) == 0 {
 		return out
 	}
@@ -657,7 +671,7 @@ func (p *PG) withEnvCandidates(out []ResolvedSecret, canAdmin bool) []ResolvedSe
 	}
 	for _, name := range p.envSecretNames() {
 		e := p.envSecrets[name]
-		if e.typ.DefaultAdminSensitive && !canAdmin {
+		if e.typ.DefaultAdminSensitive && !admin.All {
 			continue
 		}
 		out = append(out, ResolvedSecret{
@@ -671,9 +685,11 @@ func (p *PG) withEnvCandidates(out []ResolvedSecret, canAdmin bool) []ResolvedSe
 // resolveSecretsSQL walks the three owner trees up from a component, tags each
 // owner with its cascade band and depth, joins the secrets owned at those scopes,
 // and ranks per name (highest band, then nearest depth wins). It returns the
-// winner and every shadowed candidate, each with its owner's label. The
+// winner and every shadowed candidate, each with its owner's label. sealed keeps
+// an admin-sensitive secret to a caller who may see it, bound from $2. The
 // CYCLE guards protect against a corrupted parent edge.
-const resolveSecretsSQL = `
+func resolveSecretsSQL(sealed adminFilter) string {
+	return sealed.With(`
 with recursive
 target as (
     select id, location_id from component where id = $1
@@ -704,8 +720,8 @@ ranked as (
     join owners o
       on o.owner_kind = s.owner_kind
      and o.owner_id is not distinct from coalesce(s.component_id, s.system_id, s.location_id)
-    where (not s.admin_sensitive or $2::boolean)
-)
+    where `+sealed.Pred("s")+`
+)`) + `
 select r.id, r.name, r.label, r.secret_type, r.secret_type_id, r.owner_kind, r.owner_id, r.band, r.depth, r.rnk,
        coalesce(c.name, sy.name, l.name, '') as owner_name,
        r.value
@@ -714,6 +730,7 @@ left join component c on r.owner_kind = 'component' and c.id = r.owner_id
 left join system    sy on r.owner_kind = 'system'   and sy.id = r.owner_id
 left join location  l on r.owner_kind = 'location'  and l.id = r.owner_id
 order by r.name, r.band desc, r.depth asc`
+}
 
 // --- helpers -----------------------------------------------------------------
 
@@ -861,8 +878,8 @@ type secretRow struct {
 
 // secretForAction fetches a secret by id and enforces the read-then-action scope
 // split on its owner, returning the masked Secret for the audit before-image.
-func (p *PG) secretForAction(ctx context.Context, q querier, ref string, read, action scope.Set, canAdmin, canPlatform bool) (*Secret, error) {
-	row, shape, err := p.secretRowForAction(ctx, q, ref, read, action, canAdmin, canPlatform)
+func (p *PG) secretForAction(ctx context.Context, q querier, ref string, read, action, admin scope.Set, canPlatform bool) (*Secret, error) {
+	row, shape, err := p.secretRowForAction(ctx, q, ref, read, action, admin, canPlatform)
 	if err != nil {
 		return nil, err
 	}
@@ -885,17 +902,22 @@ func (p *PG) secretForAction(ctx context.Context, q querier, ref string, read, a
 //
 // ref is the secret's uuid or its name (#1133): `<name>`, or `<owner>/<name>`.
 // A name resolves to the uuid first, among the secrets this caller may read
-// (owner in read scope, and admin-sensitive only with the tier), so the split
-// below then runs on the resolved row exactly as it does for a uuid, and a
+// (owner in read scope, and admin-sensitive only where the tier is held), so the
+// split below then runs on the resolved row exactly as it does for a uuid, and a
 // secret the caller cannot see is indistinguishable from one that is absent.
-func (p *PG) secretRowForAction(ctx context.Context, q querier, ref string, read, action scope.Set, canAdmin, canPlatform bool) (secretRow, secret.Shape, error) {
+//
+// admin is where the caller holds the action at the admin tier. An
+// admin-sensitive secret outside the places it applies to (WithRoots) is not
+// found; one the caller's admin grant leaves out as its own root is seen and
+// forbidden, as the action's scope answers for any other secret there.
+func (p *PG) secretRowForAction(ctx context.Context, q querier, ref string, read, action, admin scope.Set, canPlatform bool) (secretRow, secret.Shape, error) {
 	var (
 		row            secretRow
 		secType        string
 		comp, sys, loc *string
 		value          []byte
 	)
-	id, err := ownedIDByRef(ctx, q, secretOwned, ref, read, canAdmin)
+	id, err := ownedIDByRef(ctx, q, secretOwned, ref, read, admin.WithRoots())
 	if err != nil {
 		return secretRow{}, secret.Shape{}, err
 	}
@@ -920,11 +942,15 @@ func (p *PG) secretRowForAction(ctx context.Context, q querier, ref string, read
 	} else if !ok {
 		return secretRow{}, secret.Shape{}, ErrSecretNotFound
 	}
-	// An admin-sensitive secret is invisible to a caller without the admin tier:
-	// non-disclosing not-found, so its existence does not leak, exactly like an
-	// out-of-read-scope row.
-	if row.adminSensitive && !canAdmin {
-		return secretRow{}, secret.Shape{}, ErrSecretNotFound
+	// An admin-sensitive secret is invisible where the caller does not hold the
+	// admin tier: non-disclosing not-found, so its existence does not leak, exactly
+	// like an out-of-read-scope row.
+	if row.adminSensitive {
+		if ok, err := p.secretOwnerInScope(ctx, q, row.ownerKind, row.ownerID, admin.WithRoots()); err != nil {
+			return secretRow{}, secret.Shape{}, err
+		} else if !ok {
+			return secretRow{}, secret.Shape{}, ErrSecretNotFound
+		}
 	}
 	if row.ownerKind == "platform" && !canPlatform {
 		return secretRow{}, secret.Shape{}, fmt.Errorf("%w: %w", ErrSecretForbidden, ErrPlatformForbidden)
@@ -936,6 +962,13 @@ func (p *PG) secretRowForAction(ctx context.Context, q querier, ref string, read
 		return secretRow{}, secret.Shape{}, err
 	} else if !ok {
 		return secretRow{}, secret.Shape{}, ErrSecretForbidden
+	}
+	if row.adminSensitive && len(admin.ExcludeRootIDs) > 0 {
+		if ok, err := p.secretOwnerInScope(ctx, q, row.ownerKind, row.ownerID, admin); err != nil {
+			return secretRow{}, secret.Shape{}, err
+		} else if !ok {
+			return secretRow{}, secret.Shape{}, ErrSecretForbidden
+		}
 	}
 	st, err := p.GetSecretType(ctx, secType)
 	if err != nil {

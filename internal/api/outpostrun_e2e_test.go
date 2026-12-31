@@ -101,7 +101,7 @@ func newOutpostRunStack(t *testing.T, opts ...api.Option) *outpostRunStack {
 		t.Fatal(err)
 	}
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{Name: "display-login", SecretType: "basic-auth", OwnerKind: "platform",
-		Fields: map[string]string{"username": "admin", "password": outpostRunSecret}}, all, true); err != nil {
+		Fields: map[string]string{"username": "admin", "password": outpostRunSecret}}, all, scope.Set{All: true}); err != nil {
 		t.Fatal(err)
 	}
 	runner := &recordingRunner{}

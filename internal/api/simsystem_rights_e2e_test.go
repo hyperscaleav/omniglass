@@ -18,6 +18,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+	"github.com/hyperscaleav/omniglass/sim/simfleet"
 	"github.com/hyperscaleav/omniglass/sim/simhub"
 )
 
@@ -237,5 +238,63 @@ func TestSimulatedSystemRefusalNamesThePermission(t *testing.T) {
 		if status, detail := f.add(f.who(tc.as...), "hq"); status != http.StatusCreated {
 			t.Errorf("%s: %d %q, want it to land", tc.name, status, detail)
 		}
+	}
+}
+
+// TestSimulatedSystemKeepsTheSecretAdminTier (#4138 over ADR-4501): the add
+// asks no secret permission up front. It binds a plain secret with no admin
+// tier held, and an admin-only one only where the admin tier reaches it.
+func TestSimulatedSystemKeepsTheSecretAdminTier(t *testing.T) {
+	t.Parallel()
+	f := newSimRights(t)
+	roles := map[string][]string{
+		"sm-base":      {"simulation:update", "outpost:read", "location:read", "system:create,read,update", "component:create,read,update", "endpoint:create"},
+		"sm-secret":    {"secret:read,bind"},
+		"sm-bindadmin": {"secret:bind:admin"},
+	}
+	for name, perms := range roles {
+		if _, err := f.conn.Exec(f.ctx, `insert into role (name, official, permissions, inherits) values ($1, false, $2, '{}')`, name, perms); err != nil {
+			t.Fatalf("role %s: %v", name, err)
+		}
+	}
+	at := func(role, location string) grant {
+		return grant{role: role, scopeKind: "location", scopeID: f.locationID(location)}
+	}
+	base, secrets := everywhere("sm-base"), everywhere("sm-secret")
+	community := func(location string, adminOnly bool) {
+		t.Helper()
+		all := scope.Set{All: true}
+		if _, err := f.gw.CreateSecret(f.ctx, "", storage.SecretSpec{Name: simfleet.CommunitySecret, SecretType: "snmp-community",
+			OwnerKind: "location", OwnerName: &location, AdminSensitive: &adminOnly, Fields: map[string]string{"community": "public"}},
+			all, all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bound := func() int {
+		return f.count(`select count(*) from endpoint e join secret s on position(s.id::text in e.inputs::text) > 0 where s.name = $1`, simfleet.CommunitySecret)
+	}
+
+	// A plain secret at annex, so an snmp attach is offered anywhere, and no
+	// secret at all that applies at hq yet.
+	community("annex", false)
+	if status, detail := f.add(f.who(base, secrets), "annex"); status != http.StatusCreated {
+		t.Fatalf("a plain secret, no admin tier: %d %q, want it to land", status, detail)
+	}
+	if bound() == 0 {
+		t.Fatal("the add at annex bound no community secret, so this test proves nothing about binding one")
+	}
+
+	// Now hq has an admin-only one.
+	community("hq", true)
+	before := bound()
+	status, detail := f.add(f.who(base, secrets, at("sm-bindadmin", "annex")), "hq")
+	if status != http.StatusUnprocessableEntity || !strings.Contains(detail, "not yours to use here") {
+		t.Errorf("admin tier at another location: %d %q, want the admin-only secret refused here", status, detail)
+	}
+	if n := bound(); n != before {
+		t.Errorf("a refused add bound %d endpoints", n-before)
+	}
+	if status, detail := f.add(f.who(base, secrets, at("sm-bindadmin", "hq")), "hq"); status != http.StatusCreated || bound() == before {
+		t.Errorf("admin tier here: %d %q, %d bound, want it to land with the secret bound", status, detail, bound()-before)
 	}
 }

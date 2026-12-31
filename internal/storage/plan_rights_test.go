@@ -24,7 +24,7 @@ func TestPlanReachAgreesWithTheWrite(t *testing.T) {
 
 // checkPlanReachAgrees walks every landing under the scopes newScopes builds,
 // whose plan needs count permissions.
-func checkPlanReachAgrees(t *testing.T, newScopes func(func(string, string) scope.Set, bool) storage.PlanScopes, count int) {
+func checkPlanReachAgrees(t *testing.T, newScopes func(func(string, string, ...string) scope.Set) storage.PlanScopes, count int) {
 	t.Helper()
 	gw, _ := planFixture(t)
 	ctx := context.Background()
@@ -116,7 +116,7 @@ func checkPlanReachAgrees(t *testing.T, newScopes func(func(string, string) scop
 		}
 		return "left to the write: " + err.Error()
 	}
-	rights := newScopes(func(string, string) scope.Set { return all }, true).Needs(true)
+	rights := newScopes(func(string, string, ...string) scope.Set { return all }).Needs(true)
 	if len(rights) != count {
 		t.Fatalf("the create needs %v, want %d permissions", rights, count)
 	}
@@ -130,12 +130,12 @@ func checkPlanReachAgrees(t *testing.T, newScopes func(func(string, string) scop
 				if held.Action == "create" && len(set.SelfIDs) > 0 {
 					continue // a self grant never resolves to a create scope
 				}
-				sc := newScopes(func(resource, action string) scope.Set {
+				sc := newScopes(func(resource, action string, _ ...string) scope.Set {
 					if resource == held.Resource && action == held.Action {
 						return set
 					}
 					return all
-				}, true)
+				})
 				name := fmt.Sprintf("%s, %s over %s", landing, held, shape)
 				check := gw.CheckPlanReach(ctx, systems, sc)
 				_, write := gw.BatchCreatePlannedSystems(ctx, "", systems, sc, true)
@@ -195,12 +195,12 @@ func TestPlanReachLeavesARepeatedNameToTheWrite(t *testing.T) {
 	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "floor", LocationName: ptr("annex")}, all, all, all); err != nil {
 		t.Fatal(err)
 	}
-	sc := storage.NewPlanScopes(func(resource, action string) scope.Set {
+	sc := storage.NewPlanScopes(func(resource, action string, _ ...string) scope.Set {
 		if resource == "system" && action == "create" {
 			return scope.Set{LocationIDs: []string{hq.ID}}
 		}
 		return all
-	}, true)
+	})
 	batch := []storage.PlannedSystem{
 		{System: storage.SystemSpec{Name: "floor", LocationName: ptr("hq")}},
 		{System: storage.SystemSpec{Name: "room", ParentName: ptr("floor")}},
@@ -238,7 +238,7 @@ func TestAPlanCoversItsOwnRowsAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	here := scope.Set{LocationIDs: []string{hq.ID}}
-	noUpdate := storage.NewPlanScopes(func(resource, action string) scope.Set {
+	noUpdate := storage.NewPlanScopes(func(resource, action string, _ ...string) scope.Set {
 		switch {
 		case action == "update":
 			return scope.Set{}
@@ -246,7 +246,7 @@ func TestAPlanCoversItsOwnRowsAlone(t *testing.T) {
 			return here
 		}
 		return all
-	}, true)
+	})
 	values := []storage.PlannedValue{{Name: "serial-number", Value: []byte(`"SN-1"`)}}
 	plan := func(join *string) storage.Plan {
 		return storage.Plan{Systems: []storage.PlannedSystem{{

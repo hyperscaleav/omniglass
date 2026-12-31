@@ -86,7 +86,7 @@ func simAttachable(ctx context.Context, a *authenticator, gw storage.Gateway) fu
 		if !needs {
 			return true
 		}
-		secrets, err := gw.ListSecrets(ctx, a.scopeFor(ctx, "secret", "read"), a.canSecretAdmin(ctx, "read"))
+		secrets, err := gw.ListSecrets(ctx, a.scopeFor(ctx, "secret", "read"), a.secretAdmin(ctx, "read"))
 		if err != nil {
 			return false
 		}
@@ -232,11 +232,13 @@ func registerSimSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 		Path:          "/outposts/{outpost}/simulation/systems",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Add a simulated system",
-		Description:   "Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope. Each of those it also needs must reach what it covers, checked before anything is written: the system and its components at the location named (with none, the whole fleet), and outpost:read a grant over the whole install. One that does not reach is a 403 naming it. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, as is an address that is no longer available when the system is written, and a standard nothing simulated can staff a 422. Admission, as POST /systems: capacity_warnings names the queues the new system and its components' driver attaches take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and a configured capacity.plan_limit it would exceed refuses it with a 409 (plan-limit-exceeded).",
+		Description:   "Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope. The system, component and endpoint permissions must reach the system and its components at the location named (with none, the whole fleet), and outpost:read takes a grant over the whole install, checked before anything is written: one that falls short is a 403 naming it. A location the caller cannot read is not named that way: it answers as one that does not exist (422). A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, as is an address that is no longer available when the system is written, and a standard nothing simulated can staff a 422. Admission, as POST /systems: capacity_warnings names the queues the new system and its components' driver attaches take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and a configured capacity.plan_limit it would exceed refuses it with a 409 (plan-limit-exceeded).",
 	}), "simulation", "update"), "secret", "bind"), func(ctx context.Context, in *addSimSystemInput) (*addSimSystemOutput, error) {
 		// The permissions held at all, from the list the write runs under, then
 		// the outpost it names and any location.
-		scopes := storage.NewSimPlanScopes(func(resource, action string) scope.Set { return a.scopeFor(ctx, resource, action) }, a.canSecretAdmin(ctx, "bind"))
+		scopes := storage.NewSimPlanScopes(func(resource, action string, tier ...string) scope.Set {
+			return a.scopeFor(ctx, resource, action, tier...)
+		})
 		needs := append(scopes.Needs(true), storage.PlanRight{Resource: "outpost", Action: "read"})
 		if in.Body.Location != nil && *in.Body.Location != "" {
 			needs = append(needs, storage.PlanRight{Resource: "location", Action: "read"})

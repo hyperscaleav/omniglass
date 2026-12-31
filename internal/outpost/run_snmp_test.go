@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -18,7 +19,7 @@ import (
 func (s *gateStack) community(name, value string) *storage.Secret {
 	s.t.Helper()
 	sec, err := s.gw.CreateSecret(s.ctx, "", storage.SecretSpec{Name: name, SecretType: "snmp-community", OwnerKind: "platform",
-		Fields: map[string]string{"community": value}}, s.all, true)
+		Fields: map[string]string{"community": value}}, s.all, scope.Set{All: true})
 	if err != nil {
 		s.t.Fatalf("community %s: %v", name, err)
 	}
@@ -29,7 +30,7 @@ func (s *gateStack) attachSNMP(comp, outpostName, ip string, port int, community
 	s.t.Helper()
 	drv := "snmp-generic"
 	ep, err := s.gw.CreateEndpoint(s.ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpostName, Choice: storage.AnyOutpost,
-		Inputs: map[string]string{"host": ip, "port": fmt.Sprint(port), "community": community}, SecretRead: s.all, SecretBind: s.all, CanAdmin: true}, s.all)
+		Inputs: map[string]string{"host": ip, "port": fmt.Sprint(port), "community": community}, SecretRead: s.all, SecretBind: s.all, SecretAdmin: scope.Set{All: true}}, s.all)
 	if err != nil {
 		s.t.Fatalf("attach snmp-generic to %s: %v", comp, err)
 	}
@@ -129,7 +130,7 @@ func TestOutpostSNMPRungIsAStandardGetAnswered(t *testing.T) {
 	}
 
 	// The community rotated in the secret store: up within a tick.
-	if _, err := s.gw.UpdateSecret(s.ctx, "", revoked.ID, storage.SecretPatch{Fields: map[string]string{"community": "public"}}, s.all, s.all, true, true); err != nil {
+	if _, err := s.gw.UpdateSecret(s.ctx, "", revoked.ID, storage.SecretPatch{Fields: map[string]string{"community": "public"}}, s.all, s.all, scope.Set{All: true}, true); err != nil {
 		t.Fatal(err)
 	}
 	s.waitFor("panel-refused", refused.Name, "endpoint-authenticated", is("yes"), "yes after the rotation")
