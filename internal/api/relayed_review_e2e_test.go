@@ -20,18 +20,21 @@ import (
 func TestNoCountOfHiddenLinesWhateverTheFilterOverHTTP(t *testing.T) {
 	t.Parallel()
 	r := newRelayedRig(t)
+	// A word, not a number: the response also carries the server's random port
+	// (in $schema), so a number can show up there with nothing leaked (#4466).
+	const secret = "swordfish"
 	if err := r.gw.InsertLogLines(r.ctx, []storage.LogLineWrite{{OwnerKind: "component", OwnerID: r.codec, UpstreamID: r.manager,
-		Severity: "error", Message: "pin 4711 entered", TS: time.Now().UTC()}}); err != nil {
+		Severity: "error", Message: "pin " + secret + " entered", TS: time.Now().UTC()}}); err != nil {
 		t.Fatal(err)
 	}
 	tok := userWithGrants(t, r.ctx, r.dsn, "mgr-only", []grant{{role: "viewer", scopeKind: "component", scopeID: r.manager}})
-	for _, q := range []string{"", "?q=" + url.QueryEscape("pin 4711"), "?q=" + url.QueryEscape("pin 4712"), "?severity=debug", "?severity=emergency"} {
+	for _, q := range []string{"", "?q=" + url.QueryEscape("pin "+secret), "?q=" + url.QueryEscape("pin marlin"), "?severity=debug", "?severity=emergency"} {
 		raw := r.c.do(tok, http.MethodGet, "/components/meetings-cloud/reported/logs"+q, nil, http.StatusOK)
 		var w reportedWire
 		if err := json.Unmarshal(raw, &w); err != nil {
 			t.Fatal(err)
 		}
-		if len(w.Logs) != 0 || strings.Contains(string(raw), `"hidden`) || strings.Contains(string(raw), "4711") {
+		if len(w.Logs) != 0 || strings.Contains(string(raw), `"hidden`) || strings.Contains(string(raw), secret) {
 			t.Errorf("logs%s = %s, want no rows and no count", q, raw)
 		}
 	}
