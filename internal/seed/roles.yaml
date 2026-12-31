@@ -141,8 +141,8 @@ roles:
       credentials, grants, and roles. On a location, it manages everything there
       and below, the admin-only secrets included. On a system, the system and
       the components in it. Deleting or moving a component that is in more than
-      one system takes this role on every one of them. Users, roles and the
-      shared lists take a grant over everything. Deliberately NOT the superuser:
+      one system takes this role on every one of them. Users, roles, the
+      shared lists and sensitive files take a grant over everything. Deliberately NOT the superuser:
       it cannot grant a role above its own tier, so it cannot make itself owner.
       Inherits Operator.
     inherits: ["operator"]
@@ -166,7 +166,8 @@ roles:
       # on the non-sensitive ones.
       - "secret:>"
       # file:> (not file:*) so admin reaches the sensitive tier (file:read:admin
-      # etc.) a two-token wildcard cannot; a sensitive file is thus admin/owner-only.
+      # etc.) a two-token wildcard cannot; a sensitive file is thus admin/owner-only,
+      # and only from a grant over everything (ADR-4501).
       - "file:>"
       - "variable:*"
       # platform:<action> is install-wide authority: the right to change the value

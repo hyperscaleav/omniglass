@@ -4513,7 +4513,7 @@ export type CreateFileInputBody = {
      * @minLength 1
      */
   name: string;
-  /** Admin-only visibility; defaults false. Setting true requires the admin tier */
+  /** Admin-only visibility; defaults false. Setting true requires the admin tier from a grant over the whole install */
   sensitive?: boolean;
 };
 
@@ -7337,7 +7337,7 @@ export type FileBody = {
   created_at: string;
   id: string;
   name: string;
-  /** When true, only the admin tier may see or download this file */
+  /** When true, seeing or downloading this file needs the admin tier from a grant over the whole install */
   sensitive: boolean;
   /** The content hash of the blob this handle points at */
   sha256: string;
@@ -24930,7 +24930,7 @@ export const getListFilesUrl = () => {
 }
 
 /**
- * Lists the file handles the caller may see (searchable metadata, no bytes). Sensitive files appear only to the admin tier. Gated by file:read.
+ * Lists the file handles the caller may see (searchable metadata, no bytes). Sensitive files appear only to the admin tier from a grant over the whole install. Gated by file:read.
  * @summary List files
  */
 export const listFiles = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listFilesResponse> => {
@@ -24974,7 +24974,7 @@ export const getCreateFileUrl = () => {
 }
 
 /**
- * Stores the uploaded bytes as a content-addressed blob (identical bytes dedup to one blob) and writes the file handle pointing at it. Gated by file:create; a sensitive file additionally needs the admin tier (file:create:admin).
+ * Stores the uploaded bytes as a content-addressed blob (identical bytes dedup to one blob) and writes the file handle pointing at it. Gated by file:create; a sensitive file additionally needs file:create:admin from a grant over the whole install.
  * @summary Create a file from an upload
  */
 export const createFile = async (createFileInputBody: NonReadonly<CreateFileInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createFileResponse> => {
@@ -25016,7 +25016,7 @@ export const getDeleteFileUrl = (file: string,) => {
 }
 
 /**
- * Removes a file handle. The underlying blob is left in place (garbage collection is a later slice). A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:delete. Hard delete: the row is removed.
+ * Removes a file handle. The underlying blob is left in place (garbage collection is a later slice). A sensitive file is a non-disclosing 404 without the admin tier from a grant over the whole install. Gated by file:delete. Hard delete: the row is removed.
  * @summary Delete a file
  */
 export const deleteFile = async (file: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteFileResponse> => {
@@ -25060,7 +25060,7 @@ export const getGetFileUrl = (file: string,) => {
 }
 
 /**
- * Returns one file handle's searchable metadata (no bytes). A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:read.
+ * Returns one file handle's searchable metadata (no bytes). A sensitive file is a non-disclosing 404 without the admin tier from a grant over the whole install. Gated by file:read.
  * @summary Get a file's metadata
  */
 export const getFile = async (file: string, options?: Parameters<typeof ogFetch>[1]): Promise<getFileResponse> => {
@@ -25104,7 +25104,7 @@ export const getDownloadFileUrl = (file: string,) => {
 }
 
 /**
- * Returns a file's bytes (base64-encoded) read from the blob it points at, the hash verified on read. A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:read.
+ * Returns a file's bytes (base64-encoded) read from the blob it points at, the hash verified on read. A sensitive file is a non-disclosing 404 without the admin tier from a grant over the whole install. Gated by file:read.
  * @summary Download a file's bytes
  */
 export const downloadFile = async (file: string, options?: Parameters<typeof ogFetch>[1]): Promise<downloadFileResponse> => {

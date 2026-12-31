@@ -261,6 +261,9 @@ elsewhere. One owned by the
 platform, or declared in the environment, needs a grant over everything. Anywhere else the secret is left out
 of lists, and opening it by name or id is a 404.
 
+A [sensitive file](/concepts/values/files/) has no place, so the admin right on it counts only from a grant over
+everything.
+
 ### Scopes and scope operators
 
 `scope_kind` is `all`, `location`, `system` or `component`. One rule says what a role reaches

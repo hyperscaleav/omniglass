@@ -6413,7 +6413,7 @@
             "type": "string"
           },
           "sensitive": {
-            "description": "Admin-only visibility; defaults false. Setting true requires the admin tier",
+            "description": "Admin-only visibility; defaults false. Setting true requires the admin tier from a grant over the whole install",
             "type": "boolean"
           }
         },
@@ -11201,7 +11201,7 @@
             "type": "string"
           },
           "sensitive": {
-            "description": "When true, only the admin tier may see or download this file",
+            "description": "When true, seeing or downloading this file needs the admin tier from a grant over the whole install",
             "type": "boolean"
           },
           "sha256": {
@@ -41025,7 +41025,7 @@
     },
     "/files": {
       "get": {
-        "description": "Lists the file handles the caller may see (searchable metadata, no bytes). Sensitive files appear only to the admin tier. Gated by file:read.",
+        "description": "Lists the file handles the caller may see (searchable metadata, no bytes). Sensitive files appear only to the admin tier from a grant over the whole install. Gated by file:read.",
         "operationId": "list-files",
         "responses": {
           "200": {
@@ -41053,7 +41053,7 @@
         "x-omniglass-permission": "file:read"
       },
       "post": {
-        "description": "Stores the uploaded bytes as a content-addressed blob (identical bytes dedup to one blob) and writes the file handle pointing at it. Gated by file:create; a sensitive file additionally needs the admin tier (file:create:admin).",
+        "description": "Stores the uploaded bytes as a content-addressed blob (identical bytes dedup to one blob) and writes the file handle pointing at it. Gated by file:create; a sensitive file additionally needs file:create:admin from a grant over the whole install.",
         "operationId": "create-file",
         "requestBody": {
           "content": {
@@ -41093,7 +41093,7 @@
     },
     "/files/{file}": {
       "delete": {
-        "description": "Removes a file handle. The underlying blob is left in place (garbage collection is a later slice). A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:delete. Hard delete: the row is removed.",
+        "description": "Removes a file handle. The underlying blob is left in place (garbage collection is a later slice). A sensitive file is a non-disclosing 404 without the admin tier from a grant over the whole install. Gated by file:delete. Hard delete: the row is removed.",
         "operationId": "delete-file",
         "parameters": [
           {
@@ -41130,7 +41130,7 @@
         "x-removal": "hard"
       },
       "get": {
-        "description": "Returns one file handle's searchable metadata (no bytes). A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:read.",
+        "description": "Returns one file handle's searchable metadata (no bytes). A sensitive file is a non-disclosing 404 without the admin tier from a grant over the whole install. Gated by file:read.",
         "operationId": "get-file",
         "parameters": [
           {
@@ -41175,7 +41175,7 @@
     },
     "/files/{file}:download": {
       "get": {
-        "description": "Returns a file's bytes (base64-encoded) read from the blob it points at, the hash verified on read. A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:read.",
+        "description": "Returns a file's bytes (base64-encoded) read from the blob it points at, the hash verified on read. A sensitive file is a non-disclosing 404 without the admin tier from a grant over the whole install. Gated by file:read.",
         "operationId": "download-file",
         "parameters": [
           {
