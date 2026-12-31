@@ -685,3 +685,29 @@ func TestAPullHandsOutAFewPowerCyclesOverHTTP(t *testing.T) {
 		}
 	}
 }
+
+// A command keeps the name of the PDU it went through once that PDU is gone.
+func TestAPowerCycleKeepsADeletedPDUsNameOverHTTP(t *testing.T) {
+	t.Parallel()
+	p := newPowerFixture(t)
+	if st, raw := p.cycle(p.owner, "codec-1", "power-cycle"); st != http.StatusOK {
+		t.Fatalf("cycle = %d %s", st, raw)
+	}
+	p.exec(`delete from component where name = 'rack-pdu'`)
+	conn, err := pgx.Connect(p.ctx, p.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(p.ctx)
+	var via string
+	if err := conn.QueryRow(p.ctx, `select coalesce(via_name, '') from command where via_component_id is null`).Scan(&via); err != nil {
+		t.Fatal(err)
+	}
+	if via != "rack-pdu" {
+		t.Errorf("the command names %q as its sender, want rack-pdu", via)
+	}
+	raw := p.c.do(p.owner, http.MethodGet, "/components/codec-1/commands", nil, http.StatusOK)
+	if !strings.Contains(string(raw), `"rack-pdu"`) {
+		t.Errorf("the history lost the PDU's name: %s", raw)
+	}
+}

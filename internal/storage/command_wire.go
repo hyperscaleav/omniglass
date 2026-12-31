@@ -2,7 +2,6 @@ package storage
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -283,9 +282,13 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 			k.disruptive, k.quiet_seconds, k.hold_seconds, k.target_id, coalesce(k.outpost_id::text, ''), k.power_outlet_param, k.disruptive_when,
 			k.managed, coalesce(k.managed_instance, ''), k.managed_key, k.target, k.value_param, `+settleLeftSQL("k.ts", "k.settle_window_seconds")+`,
 			k.supplied, k.via_id, k.instance
-		from candidate k
-		where `+collectedBySQL("k.outpost_id", "k.transport", "$1")+`
-		  and (k.dispatched_at is null or k.dispatched_at < now() - interval '`+redeliverAfter+`')`, outpost)
+		from (select c.*, row_number() over (partition by c.supplied order by c.dispatched_at is not null, c.ts, c.id) as turn
+			from candidate c
+			where `+collectedBySQL("c.outpost_id", "c.transport", "$1")+`
+			  and (c.dispatched_at is null or c.dispatched_at < now() - interval '`+redeliverAfter+`')) k
+		-- A few power cycles a pull, those never handed out first; the rest
+		-- are not read or rendered until their turn.
+		where not k.supplied or k.turn <= $2`, outpost, suppliesPerPull)
 	if err != nil {
 		return nil, fmt.Errorf("storage: pending commands for %q: %w", outpost, err)
 	}
@@ -685,15 +688,6 @@ func (p *PG) recheckSupplies(ctx context.Context, tx pgx.Tx, delivered []dispatc
 		return nil, nil, fmt.Errorf("storage: read delivered power cycles: %w", err)
 	}
 	supplied = slices.DeleteFunc(supplied, func(d dispatch) bool { _, open := counts[d.id]; return !open })
-	// Those never handed out go first; the rest wait for the next pull.
-	slices.SortStableFunc(supplied, func(a, b dispatch) int { return cmp.Compare(min(counts[a.id], 1), min(counts[b.id], 1)) })
-	later := map[int64]bool{}
-	if len(supplied) > suppliesPerPull {
-		for _, d := range supplied[suppliesPerPull:] {
-			later[d.id] = true
-		}
-		supplied = supplied[:suppliesPerPull]
-	}
 	refused := map[int64]settlementOutcome{}
 	for _, d := range supplied {
 		count := counts[d.id]
@@ -710,7 +704,7 @@ func (p *PG) recheckSupplies(ctx context.Context, tx pgx.Tx, delivered []dispatc
 			refused[d.id] = settlementOutcome{status: "failed", by: SettledByCheck, reason: "not sent: " + why}
 		}
 	}
-	if len(refused) == 0 && len(later) == 0 {
+	if len(refused) == 0 {
 		return ids, endpoints, nil
 	}
 	now, err := dbNow(ctx, tx)
@@ -720,9 +714,6 @@ func (p *PG) recheckSupplies(ctx context.Context, tx pgx.Tx, delivered []dispatc
 	var keptIDs []int64
 	var keptEndpoints []string
 	for i, id := range ids {
-		if later[id] {
-			continue
-		}
 		o, ok := refused[id]
 		if !ok {
 			keptIDs, keptEndpoints = append(keptIDs, id), append(keptEndpoints, endpoints[i])
