@@ -73,8 +73,9 @@ A security hole found while working on Omniglass follows one rule, for people an
 rule covers a hole in `main` or in a released version. A hole that exists only in a pull request that
 has not merged is a review finding: the review explains it in full, so its author can fix it.
 
-1. **Report:** file it in the project's private security tracker, or, if you cannot reach that,
-   through the [private report form](https://github.com/hyperscaleav/omniglass/security/advisories/new).
+1. **Report:** file it in the project's private security tracker if a maintainer gave you its address.
+   Otherwise use the
+   [private report form](https://github.com/hyperscaleav/omniglass/security/advisories/new).
    Never put its details in a public issue, pull request, commit or chat. Elsewhere, say at most that
    a finding exists.
 2. **Fix:** use a small pull request of its own, with wording that does not reveal the hole.

@@ -124,7 +124,8 @@ It comes before every step elsewhere that says to file, report or write up what 
 covers a hole in `main` or in a released version. A hole that exists only in a PR that has not
 merged is a review finding: explain it there in full, so its author can fix it.
 
-1. **Report:** file it in the project's private security tracker. If you cannot reach that, use the
+1. **Report:** file it in the project's private security tracker, which only maintainers and the
+   sessions they give it to can reach. If nobody gave you its address, don't look for it: use the
    private report form ([SECURITY.md](SECURITY.md) has the link). Never put its details in a public
    issue, PR, commit or chat: an issue, a review comment, a PR body, a CI log and a run summary are
    all public. Elsewhere, say at most that a finding exists. If you can reach neither, say only
