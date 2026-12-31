@@ -13,6 +13,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/redact"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/jackc/pgx/v5"
 )
@@ -55,8 +56,11 @@ const (
 // is historical: before #1630 a fire-and-forget command read settled at its
 // issue, and the column still admits the rows that did.
 const (
-	SettledByIssue       = "issue"
-	SettledByReply       = "reply"
+	SettledByIssue = "issue"
+	SettledByReply = "reply"
+	// SettledByCheck is a power cycle the server did not send, since what
+	// feeds its component had changed (#3753).
+	SettledByCheck       = "check"
 	SettledByObservation = "observation"
 	SettledByWindow      = "window"
 )
@@ -232,7 +236,7 @@ var commandRideSQL = `left join lateral (
 var commandReadCols = `c.id, c.ts, c.component_id::text, comp.name, ct.name, c.instance, c.params, c.status,
 	c.dispatched_at, c.first_dispatched_at, c.delivery_count, c.executed_at, c.settled_at, case when sender.open or coalesce(c.exec_error, '') = '' then coalesce(c.exec_error, '') else '` + hiddenViaError + `' end,
 	case when sender.open then c.reply end,
-	case when sender.open or coalesce(c.reason, '') = '' or c.settled_by = '` + SettledByObservation + `' then coalesce(c.reason, '') else '` + hiddenViaReason + `' end,
+	case when sender.open or coalesce(c.reason, '') = '' or c.settled_by in ('` + SettledByObservation + `', '` + SettledByCheck + `') then coalesce(c.reason, '') else '` + hiddenViaReason + `' end,
 	coalesce(c.settled_by, ''), c.observed_value, c.observed_at, c.caused_event_id, c.settled_event_id,
 	coalesce(c.actor::text, ''), ` + userIdentCols("c.actor") + `,
 	ct.settle_window_seconds, coalesce(pt.name, ''), coalesce(mt.name, ''),
@@ -242,7 +246,7 @@ var commandReadCols = `c.id, c.ts, c.component_id::text, comp.name, ct.name, c.i
 	case when sender.open then coalesce(` + collectorNameSQL("ride.outpost_id", "ride.transport") + `, '') else '' end,
 	case when sender.open then coalesce(drv.name, '') else '' end, coalesce(drv.id::text, ''), drv.spec,
 	coalesce(c.relationship_type, ''), case when sender.open then coalesce(c.relationship_id::text, '') else '' end,
-	case when sender.open then coalesce(via.id::text, '') else '' end, coalesce(via.name, ''), coalesce(via.label, ''), not sender.open,
+	case when sender.open then coalesce(via.id::text, '') else '' end, coalesce(via.name, c.via_name, ''), coalesce(via.label, case when via.id is null then c.via_label end, ''), not sender.open,
 	coalesce(route_key.name, '')`
 
 // commandReadFrom joins what the read shape needs. sender.open is whether the
@@ -335,7 +339,9 @@ func scanCommandRecord(row pgx.Row, specs specCache) (*CommandRecord, error) {
 	}
 	var binding *driver.CommandBinding
 	if sp := specs.spec(driverID, spec); sp != nil {
-		if binding = ownBinding(sp, r.CommandType); r.RelationshipType != "" {
+		if binding = ownBinding(sp, r.CommandType); r.RelationshipType == relationship.TypeConnection {
+			binding = supplyBinding(sp, r.CommandType)
+		} else if r.RelationshipType != "" {
 			_, binding = sp.Managed(routeKey, r.CommandType, r.Target)
 		}
 	}

@@ -187,7 +187,8 @@ func commandCandidates(lower, components string, issuedOnly bool) string {
 			ct.disruptive, ct.quiet_seconds, ct.hold_seconds, ct.disruptive_when, ct.settle_window_seconds,
 			c.component_id::text as target_id, coalesce(ct.power_outlet_param, '') as power_outlet_param,
 			coalesce(ct.value_param, '') as value_param, r.id is not null as managed, r.upstream_instance as managed_instance,
-			coalesce(rk.name, '') as managed_key, coalesce(` + commandTargetSQL + `, '') as target
+			coalesce(rk.name, '') as managed_key, coalesce(` + commandTargetSQL + `, '') as target,
+			coalesce(c.relationship_type = 'connection', false) as supplied, coalesce(c.via_component_id::text, '') as via_id, c.instance
 		from ` + from + `
 		join command_type ct on ct.id = c.command_type_id
 		` + commandRouteJoins + `
@@ -217,9 +218,12 @@ const carrierSQL = `(case when c.relationship_id is null then c.component_id els
 
 // carriesSQL is whether a driver spec (an SQL expression) has what carries
 // the command c of type ct: a command of its own for the type, or, for one
-// sent through a managing component, that driver's way to send it.
+// sent through a managing component, that driver's way to send it. A power
+// cycle is carried whether or not its connection is still live: the pull
+// judges that, and fails it when it is not (recheckSupplies).
 func carriesSQL(spec string) string {
 	return `(case when c.relationship_id is null then ` + ownBindingSQL(spec, "ct.name") + `
+			when c.relationship_type = 'connection' then ` + ownBindingSQL(spec, carrierCommandSQL("ct.name")) + `
 			else r.id is not null and ` + managesBindingSQL(spec, "rk.name", "ct.name", commandTargetSQL) + ` end)`
 }
 
@@ -276,7 +280,8 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 			(select pr.value from property pr where pr.command_id = k.id and pr.provenance = 'intended' order by pr.id desc limit 1),
 			(select m.value from metric_declared m where m.command_id = k.id order by m.id desc limit 1),
 			k.disruptive, k.quiet_seconds, k.hold_seconds, k.target_id, coalesce(k.outpost_id::text, ''), k.power_outlet_param, k.disruptive_when,
-			k.managed, coalesce(k.managed_instance, ''), k.managed_key, k.target, k.value_param, `+settleLeftSQL("k.ts", "k.settle_window_seconds")+`
+			k.managed, coalesce(k.managed_instance, ''), k.managed_key, k.target, k.value_param, `+settleLeftSQL("k.ts", "k.settle_window_seconds")+`,
+			k.supplied, k.via_id, k.instance
 		from candidate k
 		where `+collectedBySQL("k.outpost_id", "k.transport", "$1")+`
 		  and (k.dispatched_at is null or k.dispatched_at < now() - interval '`+redeliverAfter+`')`, outpost)
@@ -306,13 +311,17 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		managed                                         bool
 		managedInstance, managedKey, target, valueParam string
 		settleMs                                        int64
+		// supplied is a power cycle, sent by viaID on its outlet or port.
+		supplied        bool
+		viaID, instance string
 	}
 	var pending []pendingRow
 	for rows.Next() {
 		var r pendingRow
 		if err := rows.Scan(&r.id, &r.commandType, &r.params, &r.endpointID, &r.transport, &r.endpointParams, &r.spec, &r.intendedProp, &r.intendedMetric,
 			&r.disruptive, &r.quiet, &r.hold, &r.targetID, &r.outpostID, &r.outletParam, &r.when,
-			&r.managed, &r.managedInstance, &r.managedKey, &r.target, &r.valueParam, &r.settleMs); err != nil {
+			&r.managed, &r.managedInstance, &r.managedKey, &r.target, &r.valueParam, &r.settleMs,
+			&r.supplied, &r.viaID, &r.instance); err != nil {
 			return nil, fmt.Errorf("storage: scan pending command: %w", err)
 		}
 		pending = append(pending, r)
@@ -357,7 +366,12 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		}
 		params := json.RawMessage(r.params)
 		binding := ownBinding(sp, r.commandType)
-		if r.managed {
+		if r.supplied {
+			// The feeder's own command for the outlet or port, not the
+			// component's.
+			params = supplyParams(supplyCarriers[r.commandType], r.instance)
+			binding = supplyBinding(sp, r.commandType)
+		} else if r.managed {
 			var how *driver.ManagedCommand
 			if how, binding = sp.Managed(r.managedKey, r.commandType, r.target); binding != nil {
 				if params, err = managedParams(*how, r.managedInstance, params, r.valueParam, sentValueParams[how.Command], intendedJSON(r.intendedProp, r.intendedMetric)); err != nil {
@@ -394,11 +408,17 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		// whose param meets it (#2891); one with none holds on every issue.
 		if r.disruptive && disruptsWith(r.when, r.params) {
 			d.Disruptive, d.QuietSeconds, d.HoldSeconds, d.HoldReason = true, r.quiet, r.hold, connection.Reboot
-			if r.outletParam != "" {
+			if r.outletParam != "" || r.supplied {
 				d.HoldReason = connection.Power
 			}
-			asks = append(asks, holdAsk{at: len(out), HoldInput: HoldInput{Target: r.targetID, Outpost: r.outpostID, Power: r.outletParam != "",
-				Outlet: OutletParam(r.params, r.outletParam)}})
+			ask := HoldInput{Target: r.targetID, Outpost: r.outpostID, Power: r.outletParam != "",
+				Outlet: OutletParam(r.params, r.outletParam)}
+			if r.supplied {
+				// It takes down the component it cycles, which the power
+				// cords alone may not show (a strip, a switch port).
+				ask.Target, ask.Power, ask.Fed = r.viaID, true, []string{r.targetID}
+			}
+			asks = append(asks, holdAsk{at: len(out), HoldInput: ask})
 		}
 		if driver.IsHTTP(r.transport) {
 			// An http command is its own request (#902): no session to ride,
@@ -425,7 +445,11 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		out = append(out, d)
 		// A command sent for another component is held by the server's own
 		// record too, since that component is often read by another outpost.
-		delivered = append(delivered, dispatch{id: r.id, endpointID: r.endpointID, holds: r.managed && d.Disruptive})
+		taken := dispatch{id: r.id, endpointID: r.endpointID, holds: (r.managed || r.supplied) && d.Disruptive}
+		if r.supplied {
+			taken.supply = &supplyDispatch{componentID: r.targetID, commandType: r.commandType, viaID: r.viaID, port: r.instance}
+		}
+		delivered = append(delivered, taken)
 	}
 	if err := holdSets(ctx, p.pool, asks); err != nil {
 		return nil, err
@@ -519,6 +543,8 @@ type dispatch struct {
 	id         int64
 	endpointID string
 	holds      bool
+	// supply is what a power cycle is rechecked against, nil for any other.
+	supply *supplyDispatch
 }
 
 // markDispatched stamps one pull's deliveries (#1626, #1631): dispatched_at
@@ -552,6 +578,13 @@ func (p *PG) markDispatched(ctx context.Context, delivered []dispatch) (map[int6
 	}
 	err := p.sampleWrite(ctx, "mark commands dispatched", func(ctx context.Context, tx pgx.Tx) error {
 		clear(claimed) // the write may run again
+		// A power cycle goes only while what feeds the component is still what
+		// it was issued for: judged here, under the connection writers' locks,
+		// in the transaction that hands it out (#3753).
+		ids, endpoints, err := p.recheckSupplies(ctx, tx, delivered, ids, endpoints)
+		if err != nil {
+			return err
+		}
 		rows, err := tx.Query(ctx, `
 			update command c set dispatched_at = now(), first_dispatched_at = coalesce(c.first_dispatched_at, now()),
 				delivery_count = c.delivery_count + 1, dispatched_endpoint_id = u.endpoint_id
@@ -611,6 +644,59 @@ func (p *PG) markDispatched(ctx context.Context, delivered []dispatch) (map[int6
 		return nil, err
 	}
 	return claimed, nil
+}
+
+// recheckSupplies fails each power cycle of a delivery that may no longer be
+// sent, and returns what is left to claim.
+func (p *PG) recheckSupplies(ctx context.Context, tx pgx.Tx, delivered []dispatch, ids []int64, endpoints []string) ([]int64, []string, error) {
+	refused := map[int64]string{}
+	locked := false
+	for _, d := range delivered {
+		if d.supply == nil {
+			continue
+		}
+		if !locked {
+			if err := lockSupply(ctx, tx); err != nil {
+				return nil, nil, err
+			}
+			locked = true
+		}
+		var count int
+		var open bool
+		if err := tx.QueryRow(ctx, `select delivery_count, status = 'issued' from command where id = $1`, d.id).Scan(&count, &open); err != nil {
+			return nil, nil, fmt.Errorf("storage: read command %d: %w", d.id, err)
+		}
+		if !open {
+			continue
+		}
+		why, err := p.stillFeeds(ctx, tx, *d.supply, count > 0)
+		if err != nil {
+			return nil, nil, err
+		}
+		if why != "" {
+			refused[d.id] = why
+		}
+	}
+	if len(refused) == 0 {
+		return ids, endpoints, nil
+	}
+	now, err := dbNow(ctx, tx)
+	if err != nil {
+		return nil, nil, err
+	}
+	var keptIDs []int64
+	var keptEndpoints []string
+	for i, id := range ids {
+		why, ok := refused[id]
+		if !ok {
+			keptIDs, keptEndpoints = append(keptIDs, id), append(keptEndpoints, endpoints[i])
+			continue
+		}
+		if err := recordOutcome(ctx, tx, id, settlementOutcome{status: "failed", by: SettledByCheck, reason: "not sent: " + why}, now); err != nil {
+			return nil, nil, err
+		}
+	}
+	return keptIDs, keptEndpoints, nil
 }
 
 // recordCommandLatency writes one per-command latency sample under a
@@ -821,7 +907,7 @@ func (p *PG) settleOnReport(ctx context.Context, q txQuerier, commandID int64, o
 		}
 		return recordOutcome(ctx, q, commandID, confirmedOutcome(intended.Value, *confirmed), now)
 	}
-	pending, err := p.pendingCommands(ctx, q, `select c.id, `+commandSeriesSQL+` from command c where c.id = $1 and c.status = 'issued'`, commandID)
+	pending, err := p.pendingCommands(ctx, q, `select c.id, `+commandSeriesSQL+`, `+supplyArcSQL+` from command c where c.id = $1 and c.status = 'issued'`, commandID)
 	if err != nil {
 		return fmt.Errorf("storage: series of command %d: %w", commandID, err)
 	}
@@ -830,12 +916,13 @@ func (p *PG) settleOnReport(ctx context.Context, q txQuerier, commandID int64, o
 		if err != nil || intended == nil {
 			return err
 		}
-		observed, err := p.judgedObservation(ctx, q, ct, ownerKind, arc, pending[0].instance, intended, newObservationReads())
+		on := pending[0].observedArc(arc)
+		observed, err := p.judgedObservation(ctx, q, ct, ownerKind, on, pending[0].instance, intended, newObservationReads())
 		if err != nil {
 			return err
 		}
 		if observed != nil && sameValue(observed.Value, intended.Value) {
-			if observed, err = observedAsOf(ctx, q, ct, ownerKind, arc, commandID, intended.TS, now, observed); err != nil {
+			if observed, err = observedAsOf(ctx, q, ct, ownerKind, on, commandID, intended.TS, now, observed); err != nil {
 				return err
 			}
 			return recordOutcome(ctx, q, commandID, confirmedOutcome(intended.Value, observed.TS), now)
@@ -1235,6 +1322,16 @@ func holdSets(ctx context.Context, q querier, asks []holdAsk) error {
 	for i, a := range asks {
 		targets[i], outposts[i], power[i] = a.Target, a.Outpost, a.Power
 		reached(a.Target, i)
+		for _, fed := range a.Fed {
+			reached(fed, i)
+		}
+	}
+	var fedOrds []int64
+	var fedIDs []string
+	for i, a := range asks {
+		for _, fed := range a.Fed {
+			fedOrds, fedIDs = append(fedOrds, int64(i+1)), append(fedIDs, fed)
+		}
 	}
 	// What goes down with a reboot of the component above it, and what goes
 	// down with the port that feeds it.
@@ -1246,6 +1343,8 @@ func holdSets(ctx context.Context, q querier, asks []holdAsk) error {
 		reach(ord, power, target, id) as (
 			select ord, power, target, target from ask
 			union
+			select ord, false, fed, fed from unnest($3::bigint[], $4::uuid[]) as f(ord, fed)
+			union
 			select r.ord, r.power, r.target, d.dependent_component_id from connection_edge d join reach r on d.provider_component_id = r.id
 			where d.protocol = any(`+rebooted+`) or (d.protocol = any(`+switchedOff+`) and r.power and d.provider_component_id = r.target)
 		)
@@ -1253,7 +1352,7 @@ func holdSets(ctx context.Context, q querier, asks []holdAsk) error {
 			case when d.protocol = any(`+rebooted+`) then '`+connection.Reboot+`' else '`+connection.Power+`' end, coalesce(d.provider_port, '')
 		from connection_edge d join reach r on d.provider_component_id = r.id
 		where d.protocol = any(`+rebooted+`) or d.protocol = any(`+switchedOff+`)
-		order by 1, 3, 2, 4, 5`, targets, power)
+		order by 1, 3, 2, 4, 5`, targets, power, fedOrds, fedIDs)
 	if err != nil {
 		return fmt.Errorf("storage: hold-set edges: %w", err)
 	}

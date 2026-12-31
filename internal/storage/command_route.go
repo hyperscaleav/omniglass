@@ -67,6 +67,11 @@ func (p *PG) IssueComponentCommand(ctx context.Context, actorID, componentID, co
 	if err != nil {
 		return nil, err
 	}
+	// A power cycle goes through what feeds the component, whatever else
+	// could carry a command to it.
+	if _, ok := supplyCarriers[ct.Name]; ok {
+		return p.issuePowerCycle(ctx, actorID, componentID, ct, instance, value, params)
+	}
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin issue component command: %w", err)

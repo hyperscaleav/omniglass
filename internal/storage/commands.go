@@ -140,6 +140,10 @@ type commandIssue struct {
 	// route is the relationship it is sent through, nil for the component's
 	// own command.
 	route *commandRoute
+	// observedOn is the component whose reading settles it, empty for the
+	// owner's own. A power cycle settles on the feeder's outlet or port
+	// (#3753), so its intended value is that component's.
+	observedOn string
 }
 
 // newCommandIssue reads an invocation's instance and intended value off its
@@ -256,6 +260,13 @@ func (p *PG) recordIssue(ctx context.Context, tx pgx.Tx, actorID, ownerKind, own
 		return nil, fmt.Errorf("storage: insert command %q: %w", commandType, err)
 	}
 
+	// The intended value is on the owner, or on the component whose reading
+	// settles it.
+	intendedArc := arc
+	if in.observedOn != "" {
+		intendedArc = in.observedOn
+	}
+
 	// A settleable command opens the intended value as a series row (#591): the
 	// want the device is told to be, which the observed value settles against.
 	// Appended, never upserted, so every command's want is history; the row names
@@ -280,7 +291,7 @@ func (p *PG) recordIssue(ctx context.Context, tx pgx.Tx, actorID, ownerKind, own
 			propSQL := fmt.Sprintf(`insert into property (owner_kind, %s, property_type_id, instance, provenance, value, source, event_id, command_id)
 				values ($1, $2, (select id from property_type_in_effect() property_type where name = $3), $4, 'intended',
 				        $5::jsonb, 'command', $6, $7)`, col)
-			if _, err := tx.Exec(ctx, propSQL, ownerKind, arc, ct.TargetPropertyType, instance, []byte(in.value), causedID, cmd.ID); err != nil {
+			if _, err := tx.Exec(ctx, propSQL, ownerKind, intendedArc, ct.TargetPropertyType, instance, []byte(in.value), causedID, cmd.ID); err != nil {
 				return nil, fmt.Errorf("storage: open intended value for %q: %w", commandType, err)
 			}
 		}
@@ -300,6 +311,13 @@ func (p *PG) recordIssue(ctx context.Context, tx pgx.Tx, actorID, ownerKind, own
 	}
 	if err := tx.QueryRow(ctx, `select status, settled_at from command where id = $1`, cmd.ID).Scan(&cmd.Status, &cmd.SettledAt); err != nil {
 		return nil, fmt.Errorf("storage: reload command %d status: %w", cmd.ID, err)
+	}
+
+	// The sender's name stays on the command once that component is deleted.
+	if r := in.route; r != nil {
+		if _, err := tx.Exec(ctx, `update command c set via_name = v.name, via_label = v.label from component v where c.id = $1 and v.id = $2::uuid`, cmd.ID, r.viaID); err != nil {
+			return nil, fmt.Errorf("storage: name the sender of command %d: %w", cmd.ID, err)
+		}
 	}
 
 	audit := map[string]any{"command_type": commandType, "owner_kind": ownerKind, "owner": ownerID, "instance": instance}
@@ -382,7 +400,13 @@ func (p *PG) CommandSettlement(ctx context.Context, ownerKind, ownerID, commandT
 		return "", err
 	}
 	verdict := SettlementNone
-	if ct.TargetPropertyType != "" || ct.TargetMetricType != "" {
+	// A power cycle's intended value is on the feeder (#3753), so its
+	// verdict is the one recorded on it.
+	if _, ok := supplyCarriers[ct.Name]; ok {
+		if verdict, _, err = latestCommandVerdict(ctx, tx, ct, ownerKind, arc, instance); err != nil {
+			return "", err
+		}
+	} else if ct.TargetPropertyType != "" || ct.TargetMetricType != "" {
 		intended, err := p.latestTargetValue(ctx, tx, ct, ownerKind, arc, instance, "intended")
 		if err != nil {
 			return "", err

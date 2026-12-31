@@ -790,6 +790,10 @@ type Gateway interface {
 	// nothing of the caller's grants: the route's check on the component is
 	// the whole check, whichever way it goes (#3889).
 	IssueComponentCommand(ctx context.Context, actorID, componentID, commandType, instance string, value, params json.RawMessage) (*Command, error)
+	// ComponentPower is what feeds a component by power cord or PoE, and why it
+	// cannot be power cycled, to a reader whose component:read set is read
+	// (#3753).
+	ComponentPower(ctx context.Context, ref string, read scope.Set) (*ComponentPower, error)
 	CommandSettlement(ctx context.Context, ownerKind, ownerID, commandType, instance string) (Settlement, error)
 	// GetComponentCommand and ListComponentCommands read a component's
 	// commands back whole (#1155): the state machine with a time per

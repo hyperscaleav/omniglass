@@ -136,7 +136,7 @@ func (p *PG) settleCheck(ctx context.Context, q txQuerier, ct *CommandType, owne
 	// Each command is judged on its series (commandSeriesSQL): its own
 	// instance, else the endpoint it was dispatched over, else none, an
 	// owner-level intent judged on every instance (ADR-0456).
-	sql := fmt.Sprintf(`select c.id, `+commandSeriesSQL+`
+	sql := fmt.Sprintf(`select c.id, `+commandSeriesSQL+`, `+supplyArcSQL+`
 		from command c
 		where c.status = 'issued' and c.owner_kind = $1 and c.%s = $2
 		  and c.command_type_id = $3 and c.instance = $4
@@ -159,7 +159,8 @@ func (p *PG) settleCheck(ctx context.Context, q txQuerier, ct *CommandType, owne
 // owner-level intent no endpoint can carry, judged on every observed instance
 // of its target (agreeingValue). A command sent through a managing component
 // has a series of its own (routedSeriesSQL).
-const commandSeriesSQL = `case when c.relationship_id is not null then ` + routedSeriesSQL + ` else coalesce(nullif(c.instance, ''),
+const commandSeriesSQL = `case when c.relationship_type = 'connection' then c.instance
+	when c.relationship_id is not null then ` + routedSeriesSQL + ` else coalesce(nullif(c.instance, ''),
 	(select '@' || e.name from endpoint e where e.id = c.dispatched_endpoint_id),
 	(select '@' || e.name from endpoint e join driver dr on dr.id = e.driver_id
 		where c.dispatched_endpoint_id is null and c.owner_kind = 'component' and e.component = c.component_id
@@ -168,11 +169,24 @@ const commandSeriesSQL = `case when c.relationship_id is not null then ` + route
 		order by e.name limit 1),
 	'') end`
 
+// supplyArcSQL is pendingCommand.arc: a power cycle's feeder, else empty.
+const supplyArcSQL = `(case when c.relationship_type = 'connection' then coalesce(c.via_component_id, c.component_id)::text else '' end)`
+
 // pendingCommand is an issued command and the series instance its target is
 // observed on (empty for every instance, commandSeriesSQL).
 type pendingCommand struct {
 	id       int64
 	instance string
+	// arc is the component whose readings settle it, empty for the owner.
+	arc string
+}
+
+// observedArc is whose readings settle pc, a command owned by arc. Pure.
+func (pc pendingCommand) observedArc(arc string) string {
+	if pc.arc != "" {
+		return pc.arc
+	}
+	return arc
 }
 
 func (p *PG) pendingCommands(ctx context.Context, q querier, sql string, args ...any) ([]pendingCommand, error) {
@@ -184,7 +198,7 @@ func (p *PG) pendingCommands(ctx context.Context, q querier, sql string, args ..
 	var out []pendingCommand
 	for rows.Next() {
 		var pc pendingCommand
-		if err := rows.Scan(&pc.id, &pc.instance); err != nil {
+		if err := rows.Scan(&pc.id, &pc.instance, &pc.arc); err != nil {
 			return nil, err
 		}
 		out = append(out, pc)
@@ -200,8 +214,14 @@ func (p *PG) pendingCommands(ctx context.Context, q querier, sql string, args ..
 // only timed out, by the window, once its delivery window has passed with no
 // report (#1630).
 func (p *PG) judgeCommands(ctx context.Context, q txQuerier, ct *CommandType, ownerKind, arc string, pending []pendingCommand, now time.Time) error {
-	reads := &observationReads{on: map[string]*CurrentValue{}}
+	shared := &observationReads{on: map[string]*CurrentValue{}}
+	owner := arc
 	for _, pc := range pending {
+		// A power cycle reads another component, so it shares no reads.
+		arc, reads := pc.observedArc(owner), shared
+		if pc.arc != "" {
+			reads = &observationReads{on: map[string]*CurrentValue{}}
+		}
 		intended, err := p.commandIntendedValue(ctx, q, ct, pc.id)
 		if err != nil {
 			return err
