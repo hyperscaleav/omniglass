@@ -100,6 +100,8 @@ export default function RelationshipsPanel(props: {
   canUpdate: boolean;
   // Whether the caller may update some component, which reading what is pending takes.
   canDecide: boolean;
+  // Something above already lists what this is joined to, so an empty list says nothing.
+  saysNone?: boolean;
   // A page keeps the open side panel in its address, a blade to itself.
   host: DetailHost;
   range?: TimeRange;
@@ -454,7 +456,7 @@ export default function RelationshipsPanel(props: {
   const NOTE = "px-4 pt-2 text-xs";
   return (
     <Show when={!reading()}>
-      <Show when={shown()} fallback={<div class="flex flex-col items-start gap-3 p-4"><p class="text-sm text-muted">{none()}</p><Show when={canAdd()}><AddButton /></Show></div>}>
+      <Show when={shown()} fallback={<div class="flex flex-col items-start gap-3 p-4"><Show when={props.saysNone ?? true}><p class="text-sm text-muted">{none()}</p></Show><Show when={canAdd()}><AddButton /></Show></div>}>
         <section data-testid="relationships" class="text-sm">
           <Show when={any()} fallback={<Show when={canAdd() && !adding()}><div class="px-4 pt-3"><AddButton /></div></Show>}>
             <RelationshipTree

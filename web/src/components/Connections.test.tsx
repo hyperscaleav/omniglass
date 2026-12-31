@@ -9,6 +9,7 @@ import { type Me } from "../lib/auth";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { serve, type Req, type Table } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
+import { idleWatch } from "../testing/idle_watch";
 
 // The connections a standard declares, and the ones a system has (#3809).
 
@@ -97,6 +98,7 @@ const waiting: SystemConnection = { kind: "power-cord", source: "from_standard",
 async function mountSystem(rows: SystemConnection[], opts: { me?: Me; canUpdate?: boolean; routes?: Table } = {}) {
   const server = serve({
     "/systems/{name}/connections": { connections: rows },
+    "/views:watch": idleWatch,
     "/auth/me": opts.me ?? owner,
     ...opts.routes,
   });

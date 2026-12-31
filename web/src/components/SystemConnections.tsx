@@ -42,7 +42,7 @@ function EndCell(p: { kind: string; end: End }): JSX.Element {
 // What the standard names, on a row that is not as it says.
 const expected = (c: SystemConnection): string =>
   [
-    c.expected_kind ? kindOf(c.expected_kind)?.label ?? c.expected_kind : "",
+    c.expected_kind && c.expected_kind !== c.kind ? kindOf(c.expected_kind)?.label ?? c.expected_kind : "",
     portText(c.expected_kind || c.kind, c.expected_from_port),
     c.expected_to_port ? `into ${portText(c.expected_kind || c.kind, c.expected_to_port)}` : "",
   ]
