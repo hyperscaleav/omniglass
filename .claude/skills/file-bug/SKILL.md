@@ -28,11 +28,12 @@ to the slice. It costs two minutes; losing the finding costs the rediscovery.
   for a person (`fix: a lost database freezes outpost check-ins`), not how the code fails
   (`fix: NATS callbacks do not bound their database calls`). No code names, no wordplay.
 
-**The carve-out:** a security finding (an authz bypass, a secret leak, an injection
-path) never gets a public issue, not even a vague placeholder. File it in the private
-security tracker ([SECURITY.md](../../../SECURITY.md) has the link) and follow the
-rule in `CLAUDE.md`, Security findings: elsewhere (a day report, a PR body) say only
-that a finding exists.
+**The carve-out:** the details of a security finding (an authz bypass, a secret leak, an
+injection path) in `main` or a release never go in a public issue. File it in the
+project's private security tracker, or through the private report form if you cannot
+reach that ([SECURITY.md](../../../SECURITY.md) has the link), and follow the rule in
+`CLAUDE.md`, Security findings: elsewhere (a day report, a PR body) say at most that a
+finding exists.
 
 ## Procedure
 
