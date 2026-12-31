@@ -61,14 +61,23 @@ type wiredCable struct {
 
 // wire is one declared connection in one system whose two positions are filled.
 type wire struct {
-	Line         StandardConnection
+	// Line is what the system expects: the declared connection with the ports
+	// the system chose in place of the standard's.
+	Line StandardConnection
+	// Declared is the line as the standard has it.
+	Declared     StandardConnection
+	Choice       connectionChoice
 	FromID, ToID string
 	// Claimed is the connection this system holds for the line, nil for none.
 	Claimed *wiredCable
 }
 
-// settled is whether the system already holds the connection the line asks for.
+// settled is whether there is nothing to make for the system: it holds the
+// connection the line asks for, or says the line is not wired here.
 func (w wire) settled() bool {
+	if w.Choice.NotWired {
+		return true
+	}
 	c := w.Claimed
 	return c != nil && c.FromID == w.FromID && c.ToID == w.ToID && c.Kind == w.Line.Kind &&
 		portsHeld(c.FromPort, c.ToPort, w.Line.From.Port, w.Line.To.Port)
@@ -163,13 +172,18 @@ func readWires(ctx context.Context, q querier, systemID string, in *filling, loc
 	}); err != nil {
 		return nil, fmt.Errorf("storage: read the system's claims: %w", err)
 	}
+	choices, err := readChoices(ctx, q, systemID)
+	if err != nil {
+		return nil, err
+	}
 	var out []wire
 	for _, l := range declared {
 		from, to := at{l.From.Slot, l.From.Position}, at{l.To.Slot, l.To.Position}
 		if in != nil && from != (at{in.slot, in.position}) && to != (at{in.slot, in.position}) {
 			continue
 		}
-		w := wire{Line: l, FromID: occupants[from], ToID: occupants[to]}
+		choice := choices[l.ID]
+		w := wire{Line: choice.on(l), Declared: l, Choice: choice, FromID: occupants[from], ToID: occupants[to]}
 		if w.FromID == "" || w.ToID == "" || w.FromID == w.ToID {
 			continue
 		}
@@ -483,7 +497,10 @@ func portOf(s *string) string {
 const (
 	ConnectionFromStandard = "from_standard"
 	ConnectionChangedHere  = "changed_here"
+	ConnectionNotWiredHere = "not_wired_here"
 	ConnectionAddedHere    = "added_here"
+
+	ConnectionNotWired = "not_wired"
 
 	ConnectionConnected = "connected"
 	ConnectionToApply   = "to_apply"
@@ -514,9 +531,15 @@ type SystemConnectionEnd struct {
 type SystemConnection struct {
 	// RelationshipID is the connection, empty while none is made.
 	RelationshipID string
-	Kind           string
-	Source         string
-	State          string
+	// LineID is the line of the standard the row is for, empty on a row for
+	// none. A system's choice is made against it.
+	LineID string
+	// Chosen is whether the system stored a choice for the line, which it can
+	// go back on.
+	Chosen bool
+	Kind   string
+	Source string
+	State  string
 	// Change is what applying a to_apply row does, empty on any other.
 	Change   string
 	From, To SystemConnectionEnd
@@ -644,8 +667,13 @@ func systemConnections(ctx context.Context, q querier, systemID string, compRead
 	shown := map[string]bool{}
 	var out []SystemConnection
 	for _, w := range wires {
-		row := SystemConnection{Kind: w.Line.Kind, Source: ConnectionFromStandard, State: ConnectionToApply,
+		row := SystemConnection{LineID: w.Line.ID, Chosen: w.Choice != (connectionChoice{}), Kind: w.Line.Kind, Source: ConnectionFromStandard, State: ConnectionToApply,
 			From: wireEnd(w.FromID, w.Line.From), To: wireEnd(w.ToID, w.Line.To)}
+		if w.Choice.NotWired {
+			row.Source, row.State = ConnectionNotWiredHere, ConnectionNotWired
+			out = append(out, row)
+			continue
+		}
 		from := func(c wiredCable) {
 			row.RelationshipID, row.Kind = c.ID, c.Kind
 			row.From.Component.ID, row.From.Port = c.FromID, c.FromPort
@@ -689,6 +717,11 @@ func systemConnections(ctx context.Context, q querier, systemID string, compRead
 					row.BlockedBy = &ConnectionComponent{ID: other.ToID}
 				}
 			}
+		}
+		if w.changed() && row.Source == ConnectionFromStandard {
+			// What the standard says, beside what this system chose.
+			row.Source, row.ExpectedKind = ConnectionChangedHere, w.Declared.Kind
+			row.ExpectedFromPort, row.ExpectedToPort = w.Declared.From.Port, w.Declared.To.Port
 		}
 		if row.State == ConnectionToApply {
 			row.Change = ConnectionAdd

@@ -148,4 +148,57 @@ describe("a system's connections", () => {
     const { queryByText } = await mountSystem([]);
     expect(queryByText("Connections")).toBeNull();
   });
+
+  const line: SystemConnection = { ...made, standard_connection_id: "line-1" };
+
+  it("changes only the edited port, and closing the form writes nothing", async () => {
+    let patched: Req | undefined;
+    const { getByLabelText, queryByLabelText } = await mountSystem([line], {
+      routes: { "PATCH /systems/{name}/connection-choices/{line}": (req: Req) => { patched = req; return { connections: [line] }; } },
+    });
+    expect(queryByLabelText("Use the standard into codec-1")).toBeNull();
+    fireEvent.click(getByLabelText("Change ports into codec-1"));
+    fireEvent.input(getByLabelText("From port"), { target: { value: "9" } });
+    fireEvent.click(getByLabelText("Cancel port edit"));
+    expect(patched).toBeUndefined();
+    fireEvent.click(getByLabelText("Change ports into codec-1"));
+    fireEvent.input(getByLabelText("From port"), { target: { value: " 5 " } });
+    fireEvent.click(getByLabelText("Save ports"));
+    await waitFor(() => expect(patched).toBeTruthy());
+    expect(patched!.body).toEqual({ from_port: "5" });
+  });
+
+  it("says not wired here only once confirmed", async () => {
+    let patched: Req | undefined;
+    const { getByLabelText } = await mountSystem([line], {
+      routes: { "PATCH /systems/{name}/connection-choices/{line}": (req: Req) => { patched = req; return { connections: [] }; } },
+    });
+    answerConfirms(false);
+    fireEvent.click(getByLabelText("Not wired here: into codec-1"));
+    await Promise.resolve();
+    expect(patched).toBeUndefined();
+    answerConfirms(true);
+    fireEvent.click(getByLabelText("Not wired here: into codec-1"));
+    await waitFor(() => expect(patched).toBeTruthy());
+    expect(patched!.body).toEqual({ not_wired: true });
+  });
+
+  it("labels a line not wired here, and goes back to the standard", async () => {
+    let dropped: Req | undefined;
+    const unwired: SystemConnection = { ...line, relationship_id: undefined, source: "not_wired_here", state: "not_wired", chosen: true };
+    const { container, getByLabelText, queryByLabelText } = await mountSystem([unwired], {
+      routes: { "DELETE /systems/{name}/connection-choices/{line}": (req: Req) => { dropped = req; return { connections: [line] }; } },
+    });
+    expect(container.textContent).toContain("Not wired here");
+    expect(queryByLabelText("Change ports into codec-1")).toBeNull();
+    fireEvent.click(getByLabelText("Use the standard into codec-1"));
+    await waitFor(() => expect(dropped).toBeTruthy());
+  });
+
+  it("offers no choice on a row of no line, or to someone who may not change it", async () => {
+    const { queryByLabelText } = await mountSystem([{ ...made, source: "added_here" }]);
+    expect(queryByLabelText("Change ports into codec-1")).toBeNull();
+    const { queryByLabelText: second } = await mountSystem([line], { me: reader, canUpdate: false });
+    expect(second("Change ports into codec-1")).toBeNull();
+  });
 });

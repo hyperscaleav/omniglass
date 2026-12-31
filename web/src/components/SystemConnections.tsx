@@ -1,18 +1,22 @@
-import { For, Show, createSignal } from "solid-js";
+import { For, Show, createSignal, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
 import Button from "./Button";
 import ConnectionIcon, { pointsSomewhere } from "./ConnectionIcon";
 import LoadFailed from "./LoadFailed";
 import Tooltip from "./ui/Tooltip";
+import { Ban, Check, Pencil, RotateCcw, X } from "./icons";
 import { can, useMe } from "../lib/auth";
 import { withBase } from "../lib/base";
+import { confirmAction } from "../lib/confirm";
 import { entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
 import { revalidated, useRead } from "../lib/read";
 import {
   SOURCE_WORDS,
   applyConnections,
+  chooseConnection,
+  followStandard,
   kindLabel,
   portText,
   systemConnectionsLive,
@@ -21,7 +25,9 @@ import {
 
 // SystemConnections lists the connections between this system's components and
 // where each comes from (#3809). A row the standard expects and nobody has made
-// reads To apply; Apply makes it, or removes one the standard no longer names. Nothing shows for a system with none.
+// reads To apply; Apply makes it, or removes one the standard no longer names.
+// A row of the standard can differ here: another port, or not wired here, and
+// back to the standard. Nothing shows for a system with none.
 
 type End = SystemConnection["from"];
 
@@ -62,18 +68,30 @@ export default function SystemConnections(props: { name: string; canUpdate: bool
     (waiting().every((r) => r.change === "remove") || can(me.data, "command", "issue"));
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
+  // The line whose ports are open for editing.
+  const [open, setOpen] = createSignal<string | null>(null);
+  const canChoose = () => props.canUpdate && can(me.data, "component", "update");
 
-  async function apply() {
+  async function run(act: () => Promise<void>): Promise<boolean> {
     setErr(null);
     setBusy(true);
     try {
-      await applyConnections(props.name);
+      await act();
       await revalidated();
+      return true;
     } catch (e) {
       setErr(describeError(e));
+      return false;
     } finally {
       setBusy(false);
     }
+  }
+
+  async function unwire(line: string, c: SystemConnection) {
+    const title = `Say the ${kindLabel(c.kind)} into ${entityLabel(c.to.component)} is not wired here?`;
+    const body = c.relationship_id ? "The connection ends unless something else uses it." : "This system stops expecting it.";
+    if (!(await confirmAction({ title, body, confirmLabel: "Not wired here", tone: "danger" }))) return;
+    await run(() => chooseConnection(props.name, line, { not_wired: true }));
   }
 
   return (
@@ -86,7 +104,7 @@ export default function SystemConnections(props: { name: string; canUpdate: bool
           <div class="flex items-center justify-between gap-2">
             <span class="eyebrow">Connections</span>
             <Show when={waiting().length && canApply()}>
-              <Button size="xs" intent="action" loading={busy()} onClick={() => void apply()}>Apply</Button>
+              <Button size="xs" intent="action" loading={busy()} onClick={() => void run(() => applyConnections(props.name))}>Apply</Button>
             </Show>
           </div>
           <Show when={err()}>
@@ -124,6 +142,33 @@ export default function SystemConnections(props: { name: string; canUpdate: bool
                   <Show when={SOURCE_WORDS[c.source]}>
                     <span class="badge badge-ghost badge-sm">{SOURCE_WORDS[c.source]}</span>
                   </Show>
+                  <Show when={canChoose() ? c.standard_connection_id : undefined}>
+                    {(line) => {
+                      const into = () => entityLabel(c.to.component);
+                      return (
+                        <span class="flex gap-1">
+                          <Show when={c.state !== "not_wired"}>
+                            <Button square size="xs" icon={Pencil} label={`Change ports into ${into()}`} title="Change ports" disabled={busy()} onClick={() => setOpen(line())} />
+                            <Button square size="xs" icon={Ban} label={`Not wired here: into ${into()}`} title="Not wired here" disabled={busy()} onClick={() => void unwire(line(), c)} />
+                          </Show>
+                          <Show when={c.chosen}>
+                            <Button square size="xs" icon={RotateCcw} label={`Use the standard into ${into()}`} title="Use the standard" disabled={busy()} onClick={() => void run(() => followStandard(props.name, line()))} />
+                          </Show>
+                        </span>
+                      );
+                    }}
+                  </Show>
+                  <Show when={canChoose() && c.state !== "not_wired" && open() === c.standard_connection_id && c.standard_connection_id}>
+                    {(line) => (
+                      <PortsForm
+                        row={c}
+                        onSave={async (body) => {
+                          if (await run(() => chooseConnection(props.name, line(), body))) setOpen(null);
+                        }}
+                        onClose={() => setOpen(null)}
+                      />
+                    )}
+                  </Show>
                 </li>
               )}
             </For>
@@ -131,5 +176,33 @@ export default function SystemConnections(props: { name: string; canUpdate: bool
         </section>
       </Show>
     </>
+  );
+}
+
+// PortsForm edits the two ports of one row. Only a port that was edited is sent,
+// and closing it writes nothing.
+function PortsForm(p: {
+  row: SystemConnection;
+  onSave: (body: { from_port?: string; to_port?: string }) => void;
+  onClose: () => void;
+}): JSX.Element {
+  // What the form opened with: a later read does not rewrite what is typed.
+  const opened = untrack(() => ({ from: p.row.from.port ?? "", to: p.row.to.port ?? "" }));
+  const [from, setFrom] = createSignal(opened.from);
+  const [to, setTo] = createSignal(opened.to);
+  const save = () => {
+    const body: { from_port?: string; to_port?: string } = {};
+    if (from().trim() !== opened.from) body.from_port = from().trim();
+    if (to().trim() !== opened.to) body.to_port = to().trim();
+    if (Object.keys(body).length) p.onSave(body);
+    else p.onClose();
+  };
+  return (
+    <div class="flex w-full items-center gap-1.5">
+      <input class="input input-bordered input-sm min-w-0 flex-1 font-data" aria-label="From port" placeholder="From port" value={from()} onInput={(e) => setFrom(e.currentTarget.value)} />
+      <input class="input input-bordered input-sm min-w-0 flex-1 font-data" aria-label="To port" placeholder="To port" value={to()} onInput={(e) => setTo(e.currentTarget.value)} />
+      <Button square size="xs" intent="action" icon={Check} label="Save ports" title="Save" onClick={save} />
+      <Button reads square size="xs" icon={X} label="Cancel port edit" title="Cancel" onClick={p.onClose} />
+    </div>
   );
 }

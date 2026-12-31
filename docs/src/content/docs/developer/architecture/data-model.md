@@ -84,6 +84,11 @@ identity: {
     standard_id: uuid {constraint: foreign_key}
     to_slot_id: uuid {constraint: foreign_key}
   }
+  system_connection_choice: {
+    shape: sql_table
+    standard_connection_id: uuid {constraint: primary_key}
+    system_id: uuid {constraint: primary_key}
+  }
   system_slot: {
     shape: sql_table
     id: uuid {constraint: primary_key}
@@ -1254,6 +1259,8 @@ identity.standard_connection.from_slot_id -> identity.system_slot.id
 identity.standard_connection.kind -> collection.connection_kind.name
 identity.standard_connection.standard_id -> catalog.standard.id
 identity.standard_connection.to_slot_id -> identity.system_slot.id
+identity.system_connection_choice.standard_connection_id -> identity.standard_connection.id
+identity.system_connection_choice.system_id -> fleet.system.id
 identity.system_slot.alternate_id -> identity.choice_alternate.id
 identity.system_slot.owner_kind -> identity.choice_alternate.owner_kind
 identity.system_slot.owner_ref -> identity.choice_alternate.owner_ref

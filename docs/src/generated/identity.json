@@ -855,6 +855,12 @@
       "labelled": false
     },
     {
+      "table": "system_connection_choice",
+      "shape": "id only",
+      "reason": "what one system decided about a connection its standard declares (#3809), keyed by the two; read through the system",
+      "labelled": false
+    },
+    {
       "table": "system_event_rule",
       "shape": "key-bearing",
       "labelled": true

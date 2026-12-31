@@ -11630,6 +11630,63 @@ func generatedCommands() []*cobra.Command {
 			return parent
 		}())
 		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "connection-choice",
+				Short: "Commands for the connection-choice resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "delete <name> <line>",
+						Short:   "Go back to what the standard says",
+						Long:    "Removes what this system chose for one line of its standard, and connects it as the standard says. Gated by system:update. A connection this moves also takes component:update and command:issue on both ends of one it makes, and component:update on either end of one it gives up, or a 403 that says which right on which component. One that cannot be made beside what is there is a 409. Either way nothing is written. Hard delete: the row is removed.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass system connection-choice delete <name> <line>",
+						Args:    pathArgs(2),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/systems/%s/connection-choices/%s", pathSegment(args[0]), pathSegment(args[1]))
+							return runAPICommand(cmd, "DELETE", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fFromPort string
+					var fNotWired bool
+					var fToPort string
+					cmd := &cobra.Command{
+						Use:     "update <name> <line>",
+						Short:   "Change one of the standard's connections on a system",
+						Long:    "Says how this system differs from one line of its standard: another port, or not wired here. The connection moves at once, by this system's claim alone, so one another system also claims stays. The choice holds through a refill of the slot and through later changes to the standard. Gated by system:update. A connection this moves also takes component:update and command:issue on both ends of one it makes, and component:update on either end of one it gives up, or a 403 that says which right on which component. One that cannot be made beside what is there is a 409. Either way nothing is written.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass system connection-choice update <name> <line>",
+						Args:    pathArgs(2),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/systems/%s/connection-choices/%s", pathSegment(args[0]), pathSegment(args[1]))
+							body := map[string]any{}
+							if cmd.Flags().Changed("from-port") {
+								body["from_port"] = fFromPort
+							}
+							if cmd.Flags().Changed("not-wired") {
+								body["not_wired"] = fNotWired
+							}
+							if cmd.Flags().Changed("to-port") {
+								body["to_port"] = fToPort
+							}
+							return runAPICommand(cmd, "PATCH", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fFromPort, "from-port", "", "The port it comes from here; an empty string is the standard's again")
+					cmd.Flags().BoolVar(&fNotWired, "not-wired", false, "true: this system has no such connection. false: it is wired here again")
+					cmd.Flags().StringVar(&fToPort, "to-port", "", "The port it goes into here; an empty string is the standard's again")
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
 				var fExpectedName string
 				var fLabel string

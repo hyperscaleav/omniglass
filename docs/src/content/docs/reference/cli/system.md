@@ -185,6 +185,54 @@ Example:
 omniglass system connection list <name>
 ```
 
+### `omniglass system connection-choice`
+
+Commands for the connection-choice resource
+
+#### `omniglass system connection-choice delete`
+
+Go back to what the standard says
+
+```
+omniglass system connection-choice delete <name> <line>
+```
+
+Removes what this system chose for one line of its standard, and connects it as the standard says. Gated by system:update. A connection this moves also takes component:update and command:issue on both ends of one it makes, and component:update on either end of one it gives up, or a 403 that says which right on which component. One that cannot be made beside what is there is a 409. Either way nothing is written. Hard delete: the row is removed.
+
+Arguments:
+  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass system connection-choice delete <name> <line>
+```
+
+#### `omniglass system connection-choice update`
+
+Change one of the standard's connections on a system
+
+```
+omniglass system connection-choice update <name> <line> [flags]
+```
+
+Says how this system differs from one line of its standard: another port, or not wired here. The connection moves at once, by this system's claim alone, so one another system also claims stays. The choice holds through a refill of the slot and through later changes to the standard. Gated by system:update. A connection this moves also takes component:update and command:issue on both ends of one it makes, and component:update on either end of one it gives up, or a 403 that says which right on which component. One that cannot be made beside what is there is a 409. Either way nothing is written.
+
+Arguments:
+  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--from-port` | string | (none) | The port it comes from here; an empty string is the standard's again |
+| `--not-wired` | bool | `false` | true: this system has no such connection. false: it is wired here again |
+| `--to-port` | string | (none) | The port it goes into here; an empty string is the standard's again |
+
+Example:
+
+```sh
+omniglass system connection-choice update <name> <line>
+```
+
 ### `omniglass system create`
 
 Create a system
