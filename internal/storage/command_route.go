@@ -70,7 +70,7 @@ func (p *PG) IssueComponentCommand(ctx context.Context, actorID, componentID, co
 	}
 	// A power cycle goes through what feeds the component, whatever else
 	// could carry a command to it.
-	if _, ok := supplyCarriers[ct.Name]; ok {
+	if isPowerCycle(ct) {
 		return p.issuePowerCycle(ctx, actorID, componentID, ct, instance, value, params, read)
 	}
 	tx, err := p.pool.Begin(ctx)

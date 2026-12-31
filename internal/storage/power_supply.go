@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 
 	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/driver"
@@ -52,6 +53,13 @@ var supplyCarriers = map[string]supplyCarrier{
 		portWord: "port", protocol: connection.ProtocolNetwork, gearWord: "switch", otherType: CommandPowerCycle},
 }
 
+// isPowerCycle is whether a command type is a shipped power cycle. An
+// operator's own type of the same name is theirs, sent as any other command.
+func isPowerCycle(ct *CommandType) bool {
+	_, ok := supplyCarriers[ct.Name]
+	return ok && ct.Official
+}
+
 // carrierCommandSQL is the feeder's command for a power-cycle command type (an
 // SQL expression), null for any other.
 func carrierCommandSQL(commandType string) string {
@@ -84,6 +92,9 @@ type PowerSupply struct {
 	shared bool
 	// idle: the port is on and nothing is drawing power from it.
 	idle bool
+	// down and gone: the PDU or switch is down, or its last read no longer
+	// finds the outlet or port, so what was last read of it is not current.
+	down, gone bool
 	// chain is the component and the carriers between it and the feeder.
 	chain []string
 	// connections are the connections walked from the component to the feeder.
@@ -135,6 +146,8 @@ func supplyRefusal(s supplyState) string {
 		return at + " is off, so a cycle would only turn it on"
 	case sup.State != "on":
 		return fmt.Sprintf("%s has not reported %s as on", sup.Feeder, which)
+	case c.param == "outlet" && !isOutletNumber(sup.Port):
+		return fmt.Sprintf("%s has no outlet number %s can name, so it cannot switch %s", sup.Feeder, c.command, which)
 	case sup.idle:
 		return at + " gives no power, so a cycle would do nothing"
 	case sup.shared:
@@ -396,6 +409,20 @@ func (p *PG) supplyOf(ctx context.Context, q querier, componentID, asked string,
 			s.FeederHidden = !open
 		}
 	}
+	for i := range supplies {
+		s := &supplies[i]
+		if err := q.QueryRow(ctx, `select exists (select 1 from alarm a join severity_level l on l.name = a.severity
+				where a.component_id = $1::uuid and a.cleared_at is null and l.health_effect = 'outage')
+			or exists (select 1 from endpoint e where e.component = $1::uuid and not e.out_of_band and `+latestReachSQL("e.component", "e.name")+` = 'down')`,
+			s.FeederID).Scan(&s.down); err != nil {
+			return nil, "", fmt.Errorf("storage: is %s down: %w", s.Feeder, err)
+		}
+		absent, _, err := instanceAbsence(ctx, q, "component", s.FeederID, s.Port, supplyCarriers[s.CommandType].stateKey)
+		if err != nil {
+			return nil, "", err
+		}
+		s.gone = absent != ""
+	}
 	state := supplyState{supplies: supplies, asked: asked}
 	if len(supplies) != 1 {
 		return supplies, supplyRefusal(state), nil
@@ -405,21 +432,11 @@ func (p *PG) supplyOf(ctx context.Context, q querier, componentID, asked string,
 	if asked == "" {
 		state.asked = s.CommandType
 	}
-	if err := q.QueryRow(ctx, `select exists (select 1 from alarm a join severity_level l on l.name = a.severity
-			where a.component_id = $1::uuid and a.cleared_at is null and l.health_effect = 'outage')
-		or exists (select 1 from endpoint e where e.component = $1::uuid and not e.out_of_band and `+latestReachSQL("e.component", "e.name")+` = 'down')`,
-		s.FeederID).Scan(&state.feederDown); err != nil {
-		return nil, "", fmt.Errorf("storage: is %s down: %w", s.Feeder, err)
-	}
+	state.feederDown, state.gone = s.down, s.gone
 	if err := q.QueryRow(ctx, `select exists (select 1 from endpoint e join driver dr on dr.id = e.driver_id
 		where e.component = $1::uuid and `+ownBindingSQL("dr.spec", "$2::text")+`)`, s.FeederID, c.command).Scan(&state.canSwitch); err != nil {
 		return nil, "", fmt.Errorf("storage: can %s switch: %w", s.Feeder, err)
 	}
-	absent, _, err := instanceAbsence(ctx, q, "component", s.FeederID, s.Port, c.stateKey)
-	if err != nil {
-		return nil, "", err
-	}
-	state.gone = absent != ""
 	if s.State == "" && !state.gone {
 		var ever bool
 		if err := q.QueryRow(ctx, `select exists (select 1 from property v where v.owner_kind = 'component' and v.component_id = $1::uuid
@@ -467,11 +484,26 @@ func (p *PG) ComponentPower(ctx context.Context, ref string, read scope.Set) (*C
 	if len(supplies) == 1 {
 		out.CommandType = supplies[0].CommandType
 	}
+	// The card sends the bare name, which is the operator's own type on an
+	// install that had one.
+	if out.Refusal == "" && out.CommandType != "" {
+		var shipped bool
+		if err := tx.QueryRow(ctx, `select official from command_type_in_effect() command_type where name = $1`, out.CommandType).Scan(&shipped); err != nil {
+			return nil, fmt.Errorf("storage: the %s command type: %w", out.CommandType, err)
+		}
+		if !shipped {
+			out.Refusal = "this install has its own " + out.CommandType + " command type, so rename it to power cycle from here"
+		}
+	}
 	for i := range out.Supplies {
 		s := &out.Supplies[i]
 		if s.FeederHidden {
 			// A name and a label, and nothing else of it (ADR-4472).
 			s.FeederID, s.Port, s.State = "", "", ""
+			continue
+		}
+		if s.down || s.gone {
+			s.State = ""
 			continue
 		}
 		if s.CommandType == CommandPowerCycle {
@@ -533,6 +565,15 @@ func (p *PG) issuePowerCycle(ctx context.Context, actorID, componentID string, c
 	if err != nil {
 		return nil, err
 	}
+	// A delete of the component or the PDU takes the same rows in the other
+	// order, so an issue Postgres aborts for it runs again.
+	return retryDeadlock(ctx, func() (*Command, error) {
+		return p.recordPowerCycle(ctx, actorID, componentID, ct, c, carrier, read)
+	})
+}
+
+// recordPowerCycle is issuePowerCycle's transaction.
+func (p *PG) recordPowerCycle(ctx context.Context, actorID, componentID string, ct *CommandType, c supplyCarrier, carrier *CommandType, read scope.Set) (*Command, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin issue power cycle: %w", err)
@@ -556,11 +597,15 @@ func (p *PG) issuePowerCycle(ctx context.Context, actorID, componentID string, c
 	}
 	// The value it intends and the way it must be seen to get there are the
 	// feeder's own cycle: on, through off.
-	_, gate, err := intendedFor(carrier, nil, supplyParams(c, s.Port))
+	sent, err := supplyParams(c, s.Port)
 	if err != nil {
 		return nil, err
 	}
-	own, err := json.Marshal(map[string]any{c.param: paramsMap(supplyParams(c, s.Port))[c.param]})
+	_, gate, err := intendedFor(carrier, nil, sent)
+	if err != nil {
+		return nil, err
+	}
+	own, err := json.Marshal(map[string]any{c.param: paramsMap(sent)[c.param]})
 	if err != nil {
 		return nil, err
 	}
@@ -580,13 +625,23 @@ func (p *PG) issuePowerCycle(ctx context.Context, actorID, componentID string, c
 
 // supplyParams is the feeder's command's params for a cycle of one outlet or
 // port: outlet 4 rides as a number, as set-outlet types it. Pure.
-func supplyParams(c supplyCarrier, port string) json.RawMessage {
+func supplyParams(c supplyCarrier, port string) (json.RawMessage, error) {
 	var at any = port
-	if c.param == "outlet" && isIntegerDigits(port) {
+	if c.param == "outlet" && isOutletNumber(port) {
 		at = json.Number(port)
 	}
-	raw, _ := json.Marshal(map[string]any{c.param: at, "state": c.cycle})
-	return raw
+	raw, err := json.Marshal(map[string]any{c.param: at, "state": c.cycle})
+	if err != nil {
+		return nil, fmt.Errorf("storage: params to cycle %s %s: %w", c.portWord, port, err)
+	}
+	return raw, nil
+}
+
+// isOutletNumber is a whole number from 1 written the one way set-outlet names
+// it: "7", never "07" or "+7". Pure.
+func isOutletNumber(port string) bool {
+	n, err := strconv.Atoi(port)
+	return err == nil && n > 0 && strconv.Itoa(n) == port
 }
 
 // supplyDispatch is a power cycle about to be handed to an outpost.

@@ -320,13 +320,6 @@ func (p *PG) recordIssue(ctx context.Context, tx pgx.Tx, actorID, ownerKind, own
 		return nil, fmt.Errorf("storage: reload command %d status: %w", cmd.ID, err)
 	}
 
-	// The sender's name stays on the command once that component is deleted.
-	if r := in.route; r != nil {
-		if _, err := tx.Exec(ctx, `update command c set via_name = v.name, via_label = v.label from component v where c.id = $1 and v.id = $2::uuid`, cmd.ID, r.viaID); err != nil {
-			return nil, fmt.Errorf("storage: name the sender of command %d: %w", cmd.ID, err)
-		}
-	}
-
 	audit := map[string]any{"command_type": commandType, "owner_kind": ownerKind, "owner": ownerID, "instance": instance}
 	if r := in.route; r != nil {
 		audit["relationship"], audit["relationship_type"], audit["via"] = r.relationshipID, r.relationshipType, r.viaID
@@ -409,7 +402,7 @@ func (p *PG) CommandSettlement(ctx context.Context, ownerKind, ownerID, commandT
 	verdict := SettlementNone
 	// A power cycle's intended value is on the feeder (#3753), so its
 	// verdict is the one recorded on it.
-	if _, ok := supplyCarriers[ct.Name]; ok {
+	if isPowerCycle(ct) {
 		if verdict, _, err = latestCommandVerdict(ctx, tx, ct, ownerKind, arc, instance); err != nil {
 			return "", err
 		}

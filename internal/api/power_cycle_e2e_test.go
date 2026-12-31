@@ -16,6 +16,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/secret"
+	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
@@ -388,6 +389,13 @@ func TestPowerCycleRefusalsOverHTTP(t *testing.T) {
 					t.Errorf("GET power refusal = %q, want %q", got.Refusal, c.says)
 				}
 			}
+			// Nothing read of a PDU that is down, or of an outlet that is
+			// gone, is shown as current.
+			if name == "the PDU is down" || name == "the outlet is gone" {
+				if got := p.power(p.owner, target); len(got.Supplies) != 1 || got.Supplies[0].State != "" || got.Supplies[0].Current != nil {
+					t.Errorf("what was last read is served as current: %+v", got.Supplies)
+				}
+			}
 			// Someone who reads the PDU is told which outlet.
 			if strings.Contains(c.says, "the outlet") && c.send == "power-cycle" {
 				if got := p.power(p.owner, target); !strings.Contains(got.Refusal, "outlet 4") {
@@ -618,4 +626,62 @@ func TestAPowerReadNeedsOneConnection(t *testing.T) {
 		t.Errorf("supplies = %+v", got.Supplies)
 	}
 	gw.Close()
+}
+
+// An install that had its own power-cycle type before one shipped keeps it:
+// its name is the operator's command, not a cycle of what feeds the component.
+func TestAnOperatorsOwnPowerCycleTypeIsTheirsOverHTTP(t *testing.T) {
+	t.Parallel()
+	p := newPowerFixture(t)
+	p.exec(`delete from command_type where name = 'power-cycle'`)
+	p.c.do(p.owner, http.MethodPost, "/command-types", map[string]any{"name": "power-cycle", "label": "Ours"}, http.StatusCreated)
+	if err := seed.Run(p.ctx, p.pg); err != nil {
+		t.Fatal(err)
+	}
+	st, raw := p.cycle(p.owner, "codec-1", "power-cycle")
+	if st != http.StatusOK {
+		t.Fatalf("issue = %d %s", st, raw)
+	}
+	var sent routedWire
+	mustJSON(t, raw, &sent)
+	if sent.Via != nil {
+		t.Errorf("the operator's own type went through %s: %s", sent.Via.Component, raw)
+	}
+	if got := p.power(p.owner, "codec-1"); got.Refusal == "" {
+		t.Errorf("the card offers a cycle that would send the operator's type: %+v", got)
+	}
+}
+
+// One pull hands out a few power cycles, since each is checked again under the
+// connection lock; the rest go with the next.
+func TestAPullHandsOutAFewPowerCyclesOverHTTP(t *testing.T) {
+	t.Parallel()
+	p := newPowerFixture(t)
+	for i := 5; i < 16; i++ {
+		name, outlet := fmt.Sprintf("panel-%d", i), fmt.Sprint(i)
+		p.device(name)
+		p.connect(p.owner, "power-cord", "rack-pdu", outlet, name)
+		p.outlet(outlet, "on")
+		if st, raw := p.cycle(p.owner, name, "power-cycle"); st != http.StatusOK {
+			t.Fatalf("cycle %s = %d %s", name, st, raw)
+		}
+	}
+	// One walk saw every outlet.
+	p.exec(`update table_read set read_at = now() - interval '1 minute'`)
+	seen := map[int64]bool{}
+	for pull, want := range []int{8, 3} {
+		got, err := p.pg.PendingOutpostCommands(p.ctx, "edge-power")
+		if err != nil {
+			t.Fatal(err)
+		}
+		fresh := 0
+		for _, d := range got {
+			if !seen[d.ID] {
+				seen[d.ID], fresh = true, fresh+1
+			}
+		}
+		if len(got) > 8 || fresh != want {
+			t.Errorf("pull %d handed out %d, %d of them new, want %d new and at most 8", pull, len(got), fresh, want)
+		}
+	}
 }

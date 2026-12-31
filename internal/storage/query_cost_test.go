@@ -4158,3 +4158,41 @@ func TestQueryCostOfReadingOneComponentsPower(t *testing.T) {
 		}
 	}
 }
+
+// Every walk of a PDU's outlets asks for its open power cycles. It does not
+// read the ones it has already sent (#3753).
+func TestQueryCostOfAPDUsReadingAfterManyPowerCycles(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name:  "find a PDU's open power cycles, after many settled ones",
+		Items: 2000, // fewer, and Postgres scans the few pages there are
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select n, (select id from product limit 1) from unnest(array['pdu', 'load']) n`)
+			db.Exec(t, `insert into command (command_type_id, owner_kind, component_id, via_component_id, relationship_type, relationship_id, target_kind, target_id, target_instance, instance, status, settled_by, settled_at)
+				select (select id from command_type where name = 'power-cycle'), 'component', l.id, p.id, 'connection', uuidv7(), 'component', l.id, '4', '4', 'settled', 'observation', now()
+				from component l, component p, generate_series(1, 5 * $1::int) where l.name = 'load' and p.name = 'pdu'`, items)
+			db.Exec(t, `analyze`)
+			var pdu string
+			if err := db.Conn.QueryRow(ctx, `select id::text from component where name = 'pdu'`).Scan(&pdu); err != nil {
+				t.Fatal(err)
+			}
+			return func() error {
+				n, err := gw.ExportOpenCommandsOn(ctx, pdu, "outlet-state")
+				if err == nil && n != 0 {
+					err = fmt.Errorf("%d open commands, want none", n)
+				}
+				return err
+			}
+		},
+	})
+	for sql, large := range r.Large.Costs {
+		if small := r.Small.Costs[sql]; large.Pages > 2*small.Pages+20 {
+			t.Errorf("it read %d pages after %d power cycles and %d after %d, want no growth: %s", small.Pages, 5*r.Small.Items, large.Pages, 5*r.Large.Items, sql)
+		}
+	}
+}

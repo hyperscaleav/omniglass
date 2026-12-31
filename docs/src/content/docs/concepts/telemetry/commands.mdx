@@ -227,13 +227,20 @@ is the component's own, on its history. The PDU or switch sends it as its own `s
 - the outlet or port also feeds something else, so a cycle would cut that too;
 - the outlet or port is off, was never reported or is gone;
 - the switch port is on and gives no power;
-- the PDU or switch is down, or no driver on it has the command.
+- the PDU or switch is down, or no driver on it has the command;
+- the outlet is not a plain whole number, which `set-outlet` needs.
+
+While the PDU or switch is down, or the outlet or port is gone, its last state and current are not
+shown. An install with its own command type named `power-cycle` or `poe-cycle` keeps it: that name
+sends the operator's command, and the card says to rename it.
 
 A refusal names the PDU or switch. Of what else it feeds, it says only that there is something.
 
 **What was checked is what is sent.** The connections are locked while the command is issued, and
-checked again when an outpost takes it. If the cord has moved or been removed, nothing is sent and
-the command fails with `not sent:` and the reason.
+checked again when an outpost takes it. If the cord has moved or been removed, nothing is sent. A
+command never handed out fails with `not sent:` and the reason. One handed out before ends sent, not
+confirmed, with `not sent again:`, since that copy may have run. One pull by an outpost takes at most
+8 power cycles, and the rest go with the next.
 
 It settles when the outlet or port is read off and then on again. The PDU's or switch's answer to
 the request never settles it. While it runs, the component's

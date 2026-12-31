@@ -2,6 +2,7 @@ package storage
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -369,7 +370,9 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		if r.supplied {
 			// The feeder's own command for the outlet or port, not the
 			// component's.
-			params = supplyParams(supplyCarriers[r.commandType], r.instance)
+			if params, err = supplyParams(supplyCarriers[r.commandType], r.instance); err != nil {
+				return nil, err
+			}
 			binding = supplyBinding(sp, r.commandType)
 		} else if r.managed {
 			var how *driver.ManagedCommand
@@ -646,29 +649,54 @@ func (p *PG) markDispatched(ctx context.Context, delivered []dispatch) (map[int6
 	return claimed, nil
 }
 
+// suppliesPerPull is the most power cycles one pull hands out. Each is checked
+// again under the fleet's connection lock, so a backlog goes out in turns.
+const suppliesPerPull = 8
+
 // recheckSupplies fails each power cycle of a delivery that may no longer be
 // sent, and returns what is left to claim.
 func (p *PG) recheckSupplies(ctx context.Context, tx pgx.Tx, delivered []dispatch, ids []int64, endpoints []string) ([]int64, []string, error) {
-	refused := map[int64]settlementOutcome{}
-	locked := false
+	var supplied []dispatch
 	for _, d := range delivered {
-		if d.supply == nil {
-			continue
+		if d.supply != nil {
+			supplied = append(supplied, d)
 		}
-		if !locked {
-			if err := lockSupply(ctx, tx); err != nil {
-				return nil, nil, err
-			}
-			locked = true
+	}
+	if len(supplied) == 0 {
+		return ids, endpoints, nil
+	}
+	if err := lockSupply(ctx, tx); err != nil {
+		return nil, nil, err
+	}
+	// The deliveries of each command still open. One deleted since the pull
+	// read it has none, and costs the others nothing.
+	wanted := make([]int64, len(supplied))
+	for i, d := range supplied {
+		wanted[i] = d.id
+	}
+	rows, err := tx.Query(ctx, `select id, delivery_count from command where id = any($1) and status = 'issued'`, wanted)
+	if err != nil {
+		return nil, nil, fmt.Errorf("storage: read delivered power cycles: %w", err)
+	}
+	counts := map[int64]int{}
+	var id int64
+	var n int
+	if _, err := pgx.ForEachRow(rows, []any{&id, &n}, func() error { counts[id] = n; return nil }); err != nil {
+		return nil, nil, fmt.Errorf("storage: read delivered power cycles: %w", err)
+	}
+	supplied = slices.DeleteFunc(supplied, func(d dispatch) bool { _, open := counts[d.id]; return !open })
+	// Those never handed out go first; the rest wait for the next pull.
+	slices.SortStableFunc(supplied, func(a, b dispatch) int { return cmp.Compare(min(counts[a.id], 1), min(counts[b.id], 1)) })
+	later := map[int64]bool{}
+	if len(supplied) > suppliesPerPull {
+		for _, d := range supplied[suppliesPerPull:] {
+			later[d.id] = true
 		}
-		var count int
-		var open bool
-		if err := tx.QueryRow(ctx, `select delivery_count, status = 'issued' from command where id = $1`, d.id).Scan(&count, &open); err != nil {
-			return nil, nil, fmt.Errorf("storage: read command %d: %w", d.id, err)
-		}
-		if !open {
-			continue
-		}
+		supplied = supplied[:suppliesPerPull]
+	}
+	refused := map[int64]settlementOutcome{}
+	for _, d := range supplied {
+		count := counts[d.id]
 		why, err := p.stillFeeds(ctx, tx, *d.supply, count > 0)
 		if err != nil {
 			return nil, nil, err
@@ -682,7 +710,7 @@ func (p *PG) recheckSupplies(ctx context.Context, tx pgx.Tx, delivered []dispatc
 			refused[d.id] = settlementOutcome{status: "failed", by: SettledByCheck, reason: "not sent: " + why}
 		}
 	}
-	if len(refused) == 0 {
+	if len(refused) == 0 && len(later) == 0 {
 		return ids, endpoints, nil
 	}
 	now, err := dbNow(ctx, tx)
@@ -692,6 +720,9 @@ func (p *PG) recheckSupplies(ctx context.Context, tx pgx.Tx, delivered []dispatc
 	var keptIDs []int64
 	var keptEndpoints []string
 	for i, id := range ids {
+		if later[id] {
+			continue
+		}
 		o, ok := refused[id]
 		if !ok {
 			keptIDs, keptEndpoints = append(keptIDs, id), append(keptEndpoints, endpoints[i])

@@ -39,6 +39,8 @@ func TestSupplyRefusal(t *testing.T) {
 			"rack-pdu has not reported outlet 4 as on"},
 		{"idle port", supplyState{supplies: []PowerSupply{{CommandType: CommandPoECycle, Feeder: "rack-switch", Port: "ge5", State: "on", idle: true}}, asked: CommandPoECycle, canSwitch: true},
 			"port ge5 on rack-switch gives no power, so a cycle would do nothing"},
+		{"an outlet set-outlet cannot name", supplyState{supplies: with(func(s *PowerSupply) { s.Port = "07" }), asked: CommandPowerCycle, canSwitch: true},
+			"rack-pdu has no outlet number set-outlet can name, so it cannot switch outlet 07"},
 		{"shared", supplyState{supplies: with(func(s *PowerSupply) { s.shared = true }), asked: CommandPowerCycle, canSwitch: true},
 			"outlet 4 on rack-pdu also feeds something else, so a cycle would cut that too"},
 		{"no driver", supplyState{supplies: []PowerSupply{outlet}, asked: CommandPowerCycle},
@@ -58,9 +60,13 @@ func TestSupplyParams(t *testing.T) {
 		{CommandPowerCycle, "4", `{"outlet":4,"state":"reboot"}`},
 		{CommandPowerCycle, "A1", `{"outlet":"A1","state":"reboot"}`},
 		{CommandPoECycle, "ge3", `{"port":"ge3","state":"cycle"}`},
+		// Not written as a whole number is written, so not sent as one.
+		{CommandPowerCycle, "07", `{"outlet":"07","state":"reboot"}`},
+		{CommandPowerCycle, "+4", `{"outlet":"+4","state":"reboot"}`},
 	} {
-		if got := string(supplyParams(supplyCarriers[c.command], c.port)); got != c.want {
-			t.Errorf("supplyParams(%s, %s) = %s, want %s", c.command, c.port, got, c.want)
+		got, err := supplyParams(supplyCarriers[c.command], c.port)
+		if err != nil || string(got) != c.want {
+			t.Errorf("supplyParams(%s, %s) = %s, %v, want %s", c.command, c.port, got, err, c.want)
 		}
 	}
 }
