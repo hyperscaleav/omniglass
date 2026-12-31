@@ -92,7 +92,7 @@ func (r *causeRig) preview(t *testing.T, change storage.CorrelationRuleChange, r
 	return p
 }
 
-func switched(rule string, on bool) storage.CorrelationRuleChange {
+func turned(rule string, on bool) storage.CorrelationRuleChange {
 	return storage.CorrelationRuleChange{Ref: rule, Patch: storage.CorrelationRulePatch{Enabled: &on}}
 }
 
@@ -274,7 +274,7 @@ func TestOpenAlarmsAreTakenInOnlyAfterAPreview(t *testing.T) {
 		return s
 	}
 	was := state()
-	p := r.preview(t, switched(name, true), r.all)
+	p := r.preview(t, turned(name, true), r.all)
 	if now := state(); now != was {
 		t.Error("the preview changed something")
 	}
@@ -305,7 +305,7 @@ func TestOpenAlarmsAreTakenInOnlyAfterAPreview(t *testing.T) {
 	if got := r.root(t, c1); got != "" {
 		t.Fatalf("after the refusals the camera is under %q, want it alone", got)
 	}
-	p = r.preview(t, switched(name, true), r.all)
+	p = r.preview(t, turned(name, true), r.all)
 	if err := apply(true, storage.CorrelationInclude{OpenAlarms: true, Preview: p.Mark, Read: r.all}); err != nil {
 		t.Fatal(err)
 	}
@@ -448,7 +448,7 @@ func TestAPreviewTellsNothingOfWhatItsReaderMayNotSee(t *testing.T) {
 		t.Errorf("they are told %+v, want their one alarm asked, nothing moved and no mark", before)
 	}
 	// Grouped under a root they may not open, it reads as alone.
-	if p := r.preview(t, switched("camera-lost-power", true), r.all); p.Mark == "" {
+	if p := r.preview(t, turned("camera-lost-power", true), r.all); p.Mark == "" {
 		t.Fatal("no mark for a reader of the whole fleet")
 	}
 	if _, err := r.conn.Exec(r.ctx, `update alarm set root_alarm_id = $1::uuid where component_id = $2::uuid`, strip.ID, r.comps["mine"]); err != nil {
@@ -561,7 +561,7 @@ func TestSoManyRulesOfYourOwnMayBeOn(t *testing.T) {
 	if err := on(); !errors.Is(err, storage.ErrCorrelationRuleLimit) {
 		t.Errorf("one more = %v, want it refused", err)
 	}
-	if _, err := r.gw.PreviewCorrelationRule(r.ctx, switched(rule(storage.MaxOwnCorrelationRules), true), r.all, nil); !errors.Is(err, storage.ErrCorrelationRuleLimit) {
+	if _, err := r.gw.PreviewCorrelationRule(r.ctx, turned(rule(storage.MaxOwnCorrelationRules), true), r.all, nil); !errors.Is(err, storage.ErrCorrelationRuleLimit) {
 		t.Errorf("a preview of one more = %v, want it refused as the change is", err)
 	}
 	r.enable(t, rule(0), false)
@@ -598,7 +598,7 @@ func TestSoManyEarlierFormsAreKept(t *testing.T) {
 		Relationship: storage.CorrelationRelationship{Side: "upstream", Protocols: []string{"network"}}, TimeLimit: time.Hour, Type: storage.CorrelationCausedBy, Enabled: true}}); err != nil {
 		t.Errorf("a release that changes a shipped rule = %v, want the server to start", err)
 	}
-	mark := r.preview(t, switched("camera-lost-power", true), r.all).Mark
+	mark := r.preview(t, turned("camera-lost-power", true), r.all).Mark
 	if err := turn(true, storage.CorrelationInclude{OpenAlarms: true, Preview: mark, Read: r.all}); err != nil {
 		t.Errorf("with the open alarms taken in = %v", err)
 	}

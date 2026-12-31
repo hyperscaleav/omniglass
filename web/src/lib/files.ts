@@ -44,7 +44,7 @@ export async function getFile(id: string): Promise<FileRow> {
 }
 
 // createFile stores an uploaded blob and its handle. Identical bytes dedup to one
-// blob server-side; a sensitive file additionally requires the admin tier.
+// blob server-side; a sensitive file additionally requires the admin tier over everything.
 export async function createFile(input: CreateFile): Promise<FileRow> {
   const { data, error } = await api.POST("/files", {
     body: {

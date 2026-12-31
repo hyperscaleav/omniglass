@@ -45,7 +45,9 @@ refs: [3869, 3633, 3040, 3803]
   what feeds the component through a connection, [ADR-4165](/developer/architecture/decisions/adr-4165/). A location's own parent is named only
   where the reader can open it, since the rule is about components and systems. **Amended (#3888):**
   Explore names every location above whatever the reader can open, a location included
-  ([ADR-3888](/developer/architecture/decisions/adr-3888/)).
+  ([ADR-3888](/developer/architecture/decisions/adr-3888/)). **Amended (#4472):** member lists, slots and relationship
+  lists name what the reader cannot open ([ADR-4472](/developer/architecture/decisions/adr-4472/)); search still
+  leaves it out.
 - **Cost accepted:** the name and label of a system or a location now show to anyone who can read a
   component in it, so a sensitive name would show too.
 - **Not chosen:** a nested object under a new key for each field (`location_ref`). It would say the same

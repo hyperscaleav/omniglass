@@ -58,7 +58,7 @@ type correlationRuleBody struct {
 	Relationship correlationRelationshipBody `json:"relationship" doc:"What joins the two events' components"`
 	TimeLimit    string                      `json:"time_limit" doc:"The longest time allowed between the two events, such as 10m0s"`
 	When         string                      `json:"when,omitempty" doc:"An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key] or value[key][instance], and has[key], whether it reported one) and relationship (protocol, event_port and related_event_port), for example event.value[\"battery-charge\"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits"`
-	Type         string                      `json:"type" doc:"What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and people are told about the root alone"`
+	Type         string                      `json:"type" doc:"What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone"`
 	Enabled      bool                        `json:"enabled" doc:"Whether the rule is on. A change to it is for the alarms that open after it, unless its writer chose to include the open ones"`
 	Namespace    string                      `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
 	Official     bool                        `json:"official" doc:"Shipped with Omniglass by the boot seed: only its enabled switch is the operator's, and it cannot be deleted"`
@@ -97,7 +97,7 @@ type createCorrelationRuleInput struct {
 		RelatedEvent correlationRelatedBody      `json:"related_event" doc:"The event that explains it"`
 		Relationship correlationRelationshipBody `json:"relationship" doc:"What joins the two events' components"`
 		TimeLimit    string                      `json:"time_limit" minLength:"1" doc:"The longest time allowed between the two events, from 1m to 168h, such as 10m. An event may also be noticed up to five minutes before its cause, and never more than this"`
-		Type         string                      `json:"type" minLength:"1" doc:"What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and people are told about the root alone. The one type there is"`
+		Type         string                      `json:"type" minLength:"1" doc:"What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is"`
 		Enabled      bool                        `json:"enabled,omitempty" required:"false" doc:"Leave it out: a new rule starts off, and true is a 422. Preview it, then switch it on with an update"`
 		When         string                      `json:"when,omitempty" required:"false" doc:"An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key] or value[key][instance], and has[key], whether it reported one) and relationship (protocol, event_port and related_event_port), for example event.value[\"battery-charge\"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits"`
 	}
@@ -112,7 +112,7 @@ type CorrelationRuleChanges struct {
 	RelatedEvent *correlationRelatedBody      `json:"related_event,omitempty" required:"false" doc:"The event that explains it (replaces it)"`
 	Relationship *correlationRelationshipBody `json:"relationship,omitempty" required:"false" doc:"What joins the two events' components (replaces it)"`
 	TimeLimit    *string                      `json:"time_limit,omitempty" required:"false" doc:"The longest time allowed between the two events, from 1m to 168h, such as 10m"`
-	Type         *string                      `json:"type,omitempty" required:"false" doc:"What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and people are told about the root alone. The one type there is"`
+	Type         *string                      `json:"type,omitempty" required:"false" doc:"What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is"`
 	Enabled      *bool                        `json:"enabled,omitempty" required:"false" doc:"Whether the rule is on"`
 	When         *string                      `json:"when,omitempty" required:"false" doc:"The expression that narrows what the other fields picked (empty clears it)"`
 }
@@ -210,7 +210,7 @@ func registerCorrelationRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		Path:          "/correlation-rules",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create a correlation rule",
-		Description:   "Adds a rule that says one event caused another, on a component joined to its own by a connection. When both events opened alarms the two are grouped, and people are told about the root alone. It starts off: preview it, then switch it on. An unknown value or protocol, a when that does not compile or that reads a value reported by several parts without naming one, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform.",
+		Description:   "Adds a rule that says one event caused another, on a component joined to its own by a connection. When both events opened alarms the two are grouped, and whoever can open the root is told about it alone. It starts off: preview it, then switch it on. An unknown value or protocol, a when that does not compile or that reads a value reported by several parts without naming one, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform.",
 	}, "rule", "create"), func(ctx context.Context, in *createCorrelationRuleInput) (*correlationRuleOutput, error) {
 		limit, err := parseSustain("time_limit", in.Body.TimeLimit)
 		if err != nil {

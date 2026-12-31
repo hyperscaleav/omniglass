@@ -133,12 +133,15 @@ export const ENTITIES: Record<PointKind, EntityConfig> = {
 export const an = (noun: string) => (/^[aeiou]/.test(noun) ? `an ${noun}` : `a ${noun}`);
 
 // boundNowhereWords is what a rule bound nowhere says, in its kind's points:
-// each broad point and what it covers, then the one narrow point.
-export function boundNowhereWords(kind: RuleKind): string {
+// each broad point and what it covers, then the one narrow point. The list holds
+// only what the reader may read, so only one who may read it all is told the
+// rule is bound nowhere (#4137); the advice is for one who may bind.
+export function boundNowhereWords(kind: RuleKind, all = true, mayBind = true): string {
   const pts = KINDS[kind].points;
   const broad = pts.filter((pt) => ENTITIES[pt].broad).map((pt) => `to ${an(pt)} to cover every ${ENTITIES[pt].owner} ${ENTITIES[pt].reaches}`);
   const narrow = pts.find((pt) => !ENTITIES[pt].broad);
-  return `Bound nowhere, so it evaluates nothing. Bind it ${broad.join(", ")}, or to one ${narrow}.`;
+  const claim = all ? "Bound nowhere, so it evaluates nothing." : "No binding you can see.";
+  return mayBind ? `${claim} Bind it ${broad.join(", ")}, or to one ${narrow}.` : claim;
 }
 
 // ---- the normalized shapes -----------------------------------------------------

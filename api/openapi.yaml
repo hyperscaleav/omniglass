@@ -544,7 +544,7 @@ components:
           $ref: "#/components/schemas/AlarmCauseBody"
           description: "What a component's alarm was put down to directly: the alarm that caused it, the correlation rule that linked the two and the relationship it went through. root_alarm names the start of the chain, which may be further up. Kept once the alarm stands on its own (promoted_at), as root_alarm is. Absent for an alarm nothing caused and for a system's own"
         caused:
-          description: Whether another alarm caused this one. A component's alarm is caused only where a correlation rule that is on links it to an alarm on something it depends on (cause names the two). A system's is caused by the alarms of its members, or by a rule that explains it. A caused alarm is grouped under root_alarm, and its notifications are written suppressed as caused by an upstream outage while it is one (its clear too, unless its raise was told). False for a root
+          description: Whether another alarm caused this one. A component's alarm is caused only where a correlation rule that is on links it to an alarm on something it depends on (cause names the two). A system's is caused by the alarms of its members, or by a rule that explains it. A caused alarm is grouped under root_alarm, and while it is one its notifications are written suppressed as caused by an upstream outage, except to a person who cannot open the root, who is told with the root's name (its clear follows whoever was told). False for a root
           type: boolean
         cleared_at:
           description: Null while the alarm is active
@@ -3364,6 +3364,7 @@ components:
             - settled
             - failed
             - timed-out
+            - sent-not-confirmed
           type: string
         reason:
           description: "Why it reached its terminal status, in words: the reply that confirmed it, the value observed instead, where it stopped when it timed out"
@@ -3395,24 +3396,26 @@ components:
             - window
           type: string
         settled_event_id:
-          description: "The event its terminal status put there: command-settled, command-failed or command-timed-out"
+          description: "The event its terminal status put there: command-settled, command-failed, command-timed-out or command-sent-not-confirmed"
           format: int64
           type: integer
         settlement:
-          description: "On an issue's answer only: the computed settlement at that moment (none/pending/settled/failed)"
+          description: "On an issue's answer only: the computed settlement at that moment (none/pending/settled/failed/sent-not-confirmed)"
           enum:
             - none
             - pending
             - settled
             - failed
+            - sent-not-confirmed
           type: string
         status:
-          description: "The recorded status: issued until a terminal settled, failed, or timed-out"
+          description: "The recorded status: issued until a terminal settled, failed, timed-out, or sent-not-confirmed (sent, or maybe sent, and nothing proves whether it worked: not a failure)"
           enum:
             - issued
             - settled
             - failed
             - timed-out
+            - sent-not-confirmed
           type: string
         target:
           description: The property or metric it sets, by name
@@ -3715,7 +3718,10 @@ components:
           description: Name of the component that runs on the other, and goes down with it
           type: string
         component_id:
-          description: Its uuid
+          description: Its uuid. Absent where the caller cannot open it, which is its name and label alone
+          type: string
+        component_label:
+          description: Its label; absent when it has none
           type: string
         created_at:
           description: When the link was recorded
@@ -3730,13 +3736,14 @@ components:
           description: Name of the component it runs on
           type: string
         upstream_id:
-          description: The upstream component's uuid
+          description: The upstream component's uuid. Absent where the caller cannot open it, which is its name and label alone
+          type: string
+        upstream_label:
+          description: Its label; absent when it has none
           type: string
       required:
         - component
-        - component_id
         - upstream
-        - upstream_id
         - kind
         - created_at
       type: object
@@ -4145,7 +4152,7 @@ components:
           $ref: "#/components/schemas/CorrelationEndBody"
           description: The root it goes under; absent when it comes to stand alone
         told:
-          description: "Of an open alarm that is grouped or comes apart, who its raise goes to while it stands alone, by the notification rules there are now: grouped, they are not told, and apart, they are"
+          description: "Of an open alarm that is grouped or comes apart, who its raise goes to while it stands alone, by the notification rules there are now: grouped, whoever of them can open the root is not told, and apart, they are, less the people told of it before"
           items:
             $ref: "#/components/schemas/CorrelationToldBody"
           type:
@@ -4282,7 +4289,7 @@ components:
           description: The longest time allowed between the two events, such as 10m0s
           type: string
         type:
-          description: "What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and people are told about the root alone"
+          description: "What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone"
           type: string
         updated_at:
           format: date-time
@@ -4759,7 +4766,7 @@ components:
           minLength: 1
           type: string
         type:
-          description: "What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and people are told about the root alone. The one type there is"
+          description: "What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is"
           minLength: 1
           type: string
         when:
@@ -5011,7 +5018,7 @@ components:
           minLength: 1
           type: string
         sensitive:
-          description: Admin-only visibility; defaults false. Setting true requires the admin tier
+          description: Admin-only visibility; defaults false. Setting true requires the admin tier from a grant over the whole install
           type: boolean
       required:
         - name
@@ -7562,6 +7569,13 @@ components:
           description: How many more assignment rows the slot wants before quorum, health-blind; zero when enough are assigned regardless of their own health. See the health read's short for the occupancy-aware figure
           format: int64
           type: integer
+        unopened_occupants:
+          description: The components or child systems in the slot that the caller cannot open, by name and label alone (ADR-4472), in position order; absent when there are none. A service is in services instead
+          items:
+            $ref: "#/components/schemas/NameRef"
+          type:
+            - array
+            - "null"
       required:
         - name
         - label
@@ -8613,7 +8627,7 @@ components:
         name:
           type: string
         sensitive:
-          description: When true, only the admin tier may see or download this file
+          description: When true, seeing or downloading this file needs the admin tier from a grant over the whole install
           type: boolean
         sha256:
           description: The content hash of the blob this handle points at
@@ -8815,6 +8829,13 @@ components:
           description: "The recorded transitions over the window, oldest first: one entry per change, never a sample"
           items:
             $ref: "#/components/schemas/HealthTransitionBody"
+          type:
+            - array
+            - "null"
+        unopened_members:
+          description: The members of a system that the caller cannot open and that fill no slot, by name and label alone (ADR-4472); one in a slot is named in the slot's unopened_occupants. Absent when there are none
+          items:
+            $ref: "#/components/schemas/NameRef"
           type:
             - array
             - "null"
@@ -9306,7 +9327,7 @@ components:
           format: int64
           type: integer
         hidden:
-          description: "How many of those assigned the caller may not read (component:read, or system:read for a child system): counted, never named, so a reader sees that an occupant is outside its scope without learning which. A service is named in services instead, and not counted here. Zero for a caller who may read every occupant"
+          description: "How many of those assigned the caller may not read (component:read, or system:read for a child system): unopened_occupants names them. A service is in services instead, and not counted here. Zero for a caller who may read every occupant"
           format: int64
           type: integer
         impaired:
@@ -9338,6 +9359,13 @@ components:
           description: How many occupants the slot has beyond quorum; zero at or below quorum
           format: int64
           type: integer
+        unopened_occupants:
+          description: Those assigned that the caller cannot open, by name and label alone (ADR-4472); absent when there are none
+          items:
+            $ref: "#/components/schemas/NameRef"
+          type:
+            - array
+            - "null"
       required:
         - name
         - label
@@ -10272,7 +10300,7 @@ components:
           description: The component, as addressed
           type: string
         relationships:
-          description: The component's live relationships, at either end, whose other end the caller can read, and the connections that feed it; the rest are left out, and not counted
+          description: The component's live relationships, at either end. An end the caller cannot open is its name and label alone
           items:
             $ref: "#/components/schemas/RelationshipBody"
           type:
@@ -11070,7 +11098,7 @@ components:
           readOnly: true
           type: string
         relationships:
-          description: The live relationships whose both ends the caller can read, and the connections that feed a downstream it can read; the rest are left out, and not counted
+          description: The live relationships with an end the caller can read. The other end, where the caller cannot open it, is its name and label alone
           items:
             $ref: "#/components/schemas/RelationshipBody"
           type:
@@ -11302,7 +11330,7 @@ components:
           readOnly: true
           type: string
         relationships:
-          description: The system's live relationships whose other end the caller can read; the rest are left out, and not counted
+          description: The system's live relationships. An end the caller cannot open is its name and label alone
           items:
             $ref: "#/components/schemas/RelationshipBody"
           type:
@@ -12335,6 +12363,18 @@ components:
         parent:
           description: Re-parents the system within the system tree to this system name; cycle-guarded and scope-injected. An empty string makes it a root system (requires an all-scoped move grant).
           type: string
+      type: object
+    NameRef:
+      additionalProperties: false
+      properties:
+        label:
+          description: What an operator reads for it; absent when it has no label, and the name stands in
+          type: string
+        name:
+          description: Its current name
+          type: string
+      required:
+        - name
       type: object
     NameRuleBody:
       additionalProperties: false
@@ -14175,6 +14215,13 @@ components:
         type_label:
           description: How the console names its port type (RJ45, IEC outlet)
           type: string
+        unopened:
+          description: The components plugged into the port that the reader cannot open, by name and label alone (ADR-4472); absent when there are none
+          items:
+            $ref: "#/components/schemas/NameRef"
+          type:
+            - array
+            - "null"
         values:
           description: Every value reported under the port's instance, in the order its reads lay them out
           items:
@@ -14337,7 +14384,7 @@ components:
           description: The longest time allowed between the two events, from 1m to 168h, such as 10m
           type: string
         type:
-          description: "What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and people are told about the root alone. The one type there is"
+          description: "What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is"
           type: string
         when:
           description: The expression that narrows what the other fields picked (empty clears it)
@@ -15960,7 +16007,7 @@ components:
           description: "Name of the downstream end, the thing the relationship points to: the system or component managed, or the system scheduled"
           type: string
         downstream_id:
-          description: The downstream's uuid, the address to navigate by
+          description: The downstream's uuid, the address to navigate by. Absent where the caller cannot open the downstream, which is its name and label alone
           type: string
         downstream_instance:
           description: The row of the downstream the relationship is on, when its type names one
@@ -15975,7 +16022,7 @@ components:
           description: What an operator reads for the downstream; absent when it has no label, and the name stands in
           type: string
         downstream_port:
-          description: For a connection, the downstream's port it goes to. Absent when none is named
+          description: For a connection, the downstream's port it goes to. Absent when none is named, or the caller cannot open the downstream
           type: string
         downstream_verb:
           description: How it reads from the downstream end, such as managed by, or powered by for a power cord
@@ -16018,7 +16065,7 @@ components:
             - unknown
           type: string
         presence:
-          description: "What the upstream says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the upstream has reported it, unknown while the upstream is not heard. A schedules relationship keeps no presence: unknown while it is live"
+          description: "Absent where the caller cannot open the upstream. What the upstream says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the upstream has reported it, unknown while the upstream is not heard. A schedules relationship keeps no presence: unknown while it is live"
           enum:
             - live
             - missing
@@ -16033,10 +16080,10 @@ components:
           description: "Name of the upstream end, the thing the relationship starts from: the component that manages, or the booking service that schedules"
           type: string
         upstream_id:
-          description: "The upstream's uuid, the address to navigate by. Absent on a connection whose upstream the caller cannot open: it is named, with its port, because it feeds a component the caller can"
+          description: The upstream's uuid, the address to navigate by. Absent where the caller cannot open the upstream, which is its name and label alone
           type: string
         upstream_instance:
-          description: "The row of the upstream the relationship is on: a record, named by its value. Empty for a connection, which says upstream_port"
+          description: "The row of the upstream the relationship is on: a record, named by its value. Absent for a connection, which says upstream_port, and where the caller cannot open the upstream"
           type: string
         upstream_kind:
           description: What kind of thing the upstream is
@@ -16048,7 +16095,7 @@ components:
           description: What an operator reads for the upstream; absent when it has no label, and the name stands in
           type: string
         upstream_port:
-          description: "For a connection, the upstream's port it comes from: a PDU's outlet (3), a switch's port (ge2). Absent when none is named"
+          description: "For a connection, the upstream's port it comes from: a PDU's outlet (3), a switch's port (ge2). Absent when none is named, or the caller cannot open the upstream"
           type: string
         upstream_verb:
           description: How it reads from the upstream end, such as manages. A connection reads as its kind does, such as powers
@@ -16063,13 +16110,10 @@ components:
         - downstream_verb
         - upstream
         - upstream_kind
-        - upstream_instance
         - downstream
         - downstream_kind
-        - downstream_id
         - by
         - created_at
-        - presence
         - comes_through
       type: object
     RelationshipOnDeleteBody:
@@ -20274,19 +20318,22 @@ components:
           description: Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
           type: string
         component_health:
-          description: The component's own recorded health (healthy, degraded, or outage), the one its active alarms make; never the system's
+          description: Absent where the caller cannot open the component. The component's own recorded health (healthy, degraded, or outage), the one its active alarms make; never the system's
           type: string
         component_id:
-          description: The component's uuid
+          description: The component's uuid. Absent where the caller cannot open the component, which is its name and label alone
+          type: string
+        component_label:
+          description: The component's label; absent when it has none
           type: string
         primary:
-          description: Whether this membership is the component's default when no system is given
+          description: Whether this membership is the component's default when no system is given. Absent where the caller cannot open the component
           type: boolean
         system:
           description: Name of the system, or a dotted address (e.g. boi.17c.$sys.av)
           type: string
         system_count:
-          description: How many systems this component belongs to in total, including any the caller may not read; more than one means it is shared
+          description: How many systems this component belongs to in total, including any the caller may not read; more than one means it is shared. Absent where the caller cannot open the component
           format: int64
           type: integer
         system_id:
@@ -20298,10 +20345,6 @@ components:
       required:
         - system
         - component
-        - component_id
-        - primary
-        - system_count
-        - component_health
       type: object
     SystemMetricsOutputBody:
       additionalProperties: false
@@ -21604,7 +21647,7 @@ components:
           description: The longest time allowed between the two events, from 1m to 168h, such as 10m
           type: string
         type:
-          description: "What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and people are told about the root alone. The one type there is"
+          description: "What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is"
           type: string
         when:
           description: The expression that narrows what the other fields picked (empty clears it)
@@ -26472,6 +26515,7 @@ paths:
               - settled
               - failed
               - timed-out
+              - sent-not-confirmed
             type: string
         - description: Only the commands issued at or after this RFC3339 time
           explode: false
@@ -26610,7 +26654,7 @@ paths:
       x-omniglass-permission: command:issue
   /components/{name}/dependencies:
     get:
-      description: "This component's host links both ways: its upstreams (what it runs on) and its dependents (what runs on it). A command that restarts a component also holds the endpoints of everything that runs on it. How a component is powered, cabled and connected is in GET /components/{name}/relationships. Containment (a component's parent) is a different fact and never appears here. A link whose other end is outside the caller's component:read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404."
+      description: "This component's host links both ways: its upstreams (what it runs on) and its dependents (what runs on it). A command that restarts a component also holds the endpoints of everything that runs on it. How a component is powered, cabled and connected is in GET /components/{name}/relationships. Containment (a component's parent) is a different fact and never appears here. Every link is listed: an end outside the caller's component:read is its name and label alone, with no id. Gated by component:read; a component outside it is a non-disclosing 404."
       operationId: list-component-dependencies
       parameters:
         - description: Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
@@ -26675,7 +26719,7 @@ paths:
       x-omniglass-permission: component:update
   /components/{name}/dependencies/{kind}/{upstream}:
     delete:
-      description: "Removes this component's host link to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as a link that does not exist is: the list does not name it either. Hard delete: the row is removed."
+      description: "Removes this component's host link to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as a link that does not exist is: the list names it, and nothing opens it. Hard delete: the row is removed."
       operationId: delete-component-dependency
       parameters:
         - description: Name of the dependent component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
@@ -27451,7 +27495,7 @@ paths:
       x-omniglass-permission: component:update
   /components/{name}/ports:
     get:
-      description: "Every port of the component: each row of a table one of its endpoints' drivers declares as ports (`port:` on the poll), named by the instance its data is reported under (ge2, 3), with its port type, the protocols it carries, every value reported under it, the rows of other tables the driver maps to it (`port_of:`, an LLDP neighbor), and the components plugged into it. Nothing is stored for a port: it is read from what the device reports. Gated by component:read; an out-of-scope component is a non-disclosing 404, and a plugged-in component the reader cannot read is left out."
+      description: "Every port of the component: each row of a table one of its endpoints' drivers declares as ports (`port:` on the poll), named by the instance its data is reported under (ge2, 3), with its port type, the protocols it carries, every value reported under it, the rows of other tables the driver maps to it (`port_of:`, an LLDP neighbor), and the components plugged into it. Nothing is stored for a port: it is read from what the device reports. Gated by component:read; an out-of-scope component is a non-disclosing 404, and a plugged-in component the reader cannot read is its name and label alone, under unopened."
       operationId: list-component-ports
       parameters:
         - description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
@@ -27678,7 +27722,7 @@ paths:
       x-omniglass-permission: component:read
   /components/{name}/relationships:
     get:
-      description: "This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, the components that manage it, the systems it is a member of, and its connections: what powers it, the network switch it is on, what feeds it a picture or sound, and what it feeds. Each reads as its type's verb, its other end and the row it is on. A connection also says its kind, its ports and what it carries. A relationship whose other end the caller cannot read is left out, and not counted, but for a connection that feeds this component: that names the upstream and its port, with no upstream_id. Gated by component:read; a component outside it is a non-disclosing 404."
+      description: "This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, the components that manage it, the systems it is a member of, and its connections: what powers it, the network switch it is on, what feeds it a picture or sound, and what it feeds. Each reads as its type's verb, its other end and the row it is on. A connection also says its kind, its ports and what it carries. Every one is listed: an end the caller cannot open is its name and label alone, with no id, port, record or presence. Gated by component:read; a component outside it is a non-disclosing 404."
       operationId: list-component-relationships
       parameters:
         - description: Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
@@ -28516,7 +28560,7 @@ paths:
       summary: List correlation rules
       x-omniglass-permission: rule:read
     post:
-      description: "Adds a rule that says one event caused another, on a component joined to its own by a connection. When both events opened alarms the two are grouped, and people are told about the root alone. It starts off: preview it, then switch it on. An unknown value or protocol, a when that does not compile or that reads a value reported by several parts without naming one, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform. rule:create counts only from a grant over the whole install."
+      description: "Adds a rule that says one event caused another, on a component joined to its own by a connection. When both events opened alarms the two are grouped, and whoever can open the root is told about it alone. It starts off: preview it, then switch it on. An unknown value or protocol, a when that does not compile or that reads a value reported by several parts without naming one, or a key nothing reads yet, is a 422; a taken name a 409. Audited. Gated by rule:create on an all-scope grant: one list serves the whole platform. rule:create counts only from a grant over the whole install."
       operationId: create-correlation-rule
       requestBody:
         content:
@@ -30002,7 +30046,7 @@ paths:
       x-omniglass-permission: rule:read
   /files:
     get:
-      description: Lists the file handles the caller may see (searchable metadata, no bytes). Sensitive files appear only to the admin tier. Gated by file:read.
+      description: Lists the file handles the caller may see (searchable metadata, no bytes). Sensitive files appear only to the admin tier from a grant over the whole install. Gated by file:read.
       operationId: list-files
       responses:
         "200":
@@ -30020,7 +30064,7 @@ paths:
       summary: List files
       x-omniglass-permission: file:read
     post:
-      description: Stores the uploaded bytes as a content-addressed blob (identical bytes dedup to one blob) and writes the file handle pointing at it. Gated by file:create; a sensitive file additionally needs the admin tier (file:create:admin).
+      description: Stores the uploaded bytes as a content-addressed blob (identical bytes dedup to one blob) and writes the file handle pointing at it. Gated by file:create; a sensitive file additionally needs file:create:admin from a grant over the whole install.
       operationId: create-file
       requestBody:
         content:
@@ -30045,7 +30089,7 @@ paths:
       x-omniglass-permission: file:create
   /files/{file}:
     delete:
-      description: "Removes a file handle. The underlying blob is left in place (garbage collection is a later slice). A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:delete. Hard delete: the row is removed."
+      description: "Removes a file handle. The underlying blob is left in place (garbage collection is a later slice). A sensitive file is a non-disclosing 404 without the admin tier from a grant over the whole install. Gated by file:delete. Hard delete: the row is removed."
       operationId: delete-file
       parameters:
         - description: "The file: its filename, where exactly one file you can see carries it, or its uuid"
@@ -30070,7 +30114,7 @@ paths:
       x-omniglass-permission: file:delete
       x-removal: hard
     get:
-      description: Returns one file handle's searchable metadata (no bytes). A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:read.
+      description: Returns one file handle's searchable metadata (no bytes). A sensitive file is a non-disclosing 404 without the admin tier from a grant over the whole install. Gated by file:read.
       operationId: get-file
       parameters:
         - description: "The file: its filename, where exactly one file you can see carries it, or its uuid"
@@ -30099,7 +30143,7 @@ paths:
       x-omniglass-permission: file:read
   /files/{file}:download:
     get:
-      description: Returns a file's bytes (base64-encoded) read from the blob it points at, the hash verified on read. A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:read.
+      description: Returns a file's bytes (base64-encoded) read from the blob it points at, the hash verified on read. A sensitive file is a non-disclosing 404 without the admin tier from a grant over the whole install. Gated by file:read.
       operationId: download-file
       parameters:
         - description: "The file: its filename, where exactly one file you can see carries it, or its uuid"
@@ -33871,7 +33915,7 @@ paths:
       x-omniglass-permission: relationship_type:read
   /relationships:
     get:
-      description: "The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). Memberships are listed only when an end is named, since every component is a member of some system: type=membership with no end is refused (422), so name a system or a component. Connections are the same: most components have several. A row is listed only when the caller can read both its ends, but for a connection that feeds a component it can read: that names the upstream and its port, with no upstream_id. The rest are left out, and not counted. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read."
+      description: "The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). Memberships are listed only when an end is named, since every component is a member of some system: type=membership with no end is refused (422), so name a system or a component. Connections are the same: most components have several. A row is listed when the caller can read at least one of its ends. The other, where they cannot open it, is its name and label alone: no id, port, record or presence (ADR-4472). A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read."
       operationId: list-relationships
       parameters:
         - description: "Only relationships of this type, such as manages. The membership and connection types need an end named too (upstream or downstream): there is at least one of them for most components"
@@ -36945,7 +36989,7 @@ paths:
       x-omniglass-permission: system:read
   /systems/{name}/health:
     get:
-      description: "The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, and healthy when none affects health. Each is raised by a system event rule bound to the system, its standard or the platform; GET /system-event-rules lists the shipped ones, which pass the faults of its components and services up to it. Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its quorum (0 for an optional slot), who fills it, how many are working and healthy, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot counts too, since nothing covers for it. Cause and root_alarm say whether the trouble started outside the system. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits, but for a service in a slot, which is named in its services with no id; the health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404."
+      description: "The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, and healthy when none affects health. Each is raised by a system event rule bound to the system, its standard or the platform; GET /system-event-rules lists the shipped ones, which pass the faults of its components and services up to it. Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its quorum (0 for an optional slot), who fills it, how many are working and healthy, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot counts too, since nothing covers for it. Cause and root_alarm say whether the trouble started outside the system. Ids, health and alarms cover only the components the caller's component:read admits (child systems: system:read). One the caller cannot open is named by name and label alone, in a slot's unopened_occupants, or in unopened_members for a member in no slot; a service in a slot is named in its services with no id. The health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404."
       operationId: get-system-health
       parameters:
         - description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)
@@ -37073,7 +37117,7 @@ paths:
       x-omniglass-permission: system:read
   /systems/{name}/members:
     get:
-      description: "The components bound into this system, ordered by name. Membership is what a slot attaches to: every component staffing a slot here is a member, and a member may also carry no slot at all (a power conditioner is in the system without filling a declared slot). A service that fills a slot through its link is no member and is not listed here: the system's slots name it. Each member carries its own health, so a system's view can poll its members' health here rather than reading the whole fleet. Lists only the members the caller's component:read admits. Gated by system:read; an out-of-scope system is a non-disclosing 404."
+      description: "The components bound into this system, ordered by name. Membership is what a slot attaches to: every component staffing a slot here is a member, and a member may also carry no slot at all (a power conditioner is in the system without filling a declared slot). A service that fills a slot through its link is no member and is not listed here: the system's slots name it. Each member carries its own health, so a system's view can poll its members' health here rather than reading the whole fleet. Every member is listed: one outside the caller's component:read is its name and label alone, with no component_id, health or count. Gated by system:read; an out-of-scope system is a non-disclosing 404."
       operationId: list-system-members
       parameters:
         - description: Name of the system, or a dotted address (e.g. boi.17c.$sys.av)
@@ -37488,7 +37532,7 @@ paths:
       x-omniglass-permission: system:read
   /systems/{name}/relationships:
     get:
-      description: This system's live relationships at either end, such as the components that manage it, the booking service that schedules it, the system it is a member of and its own members, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by system:read; a system outside it is a non-disclosing 404.
+      description: "This system's live relationships at either end, such as the components that manage it, the booking service that schedules it, the system it is a member of and its own members, each read as its type's verb, its other end and the row it is on. Every one is listed: an end the caller cannot open is its name and label alone, with no id, port, record or presence. Gated by system:read; a system outside it is a non-disclosing 404."
       operationId: list-system-relationships
       parameters:
         - description: Name of the system, or a dotted address (e.g. hq.west.level-2.boardroom-a.$sys.av)
@@ -37574,7 +37618,7 @@ paths:
       x-omniglass-permission: system:update
   /systems/{name}/slots:
     get:
-      description: "Every slot this system needs filled: those its standard declares (from_standard true) plus those declared directly on it, each with the types it accepts (and products it pins, if any), the components filling it, and how many more it wants before quorum (understaffed). A one-off system shows only its own. assigned_to and positions name only the components the caller's component:read admits; assigned and understaffed count every component filling the slot, the same for everyone who may read the system. Gated by system:read; an out-of-scope system is a non-disclosing 404."
+      description: "Every slot this system needs filled: those its standard declares (from_standard true) plus those declared directly on it, each with the types it accepts (and products it pins, if any), the components filling it, and how many more it wants before quorum (understaffed). A one-off system shows only its own. assigned_to and positions cover only the occupants the caller can open (component:read, or system:read for a child system), and unopened_occupants gives the name and label of the rest; assigned and understaffed count every component filling the slot, the same for everyone who may read the system. Gated by system:read; an out-of-scope system is a non-disclosing 404."
       operationId: list-system-slots
       parameters:
         - description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)

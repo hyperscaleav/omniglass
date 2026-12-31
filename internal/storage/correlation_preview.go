@@ -68,7 +68,8 @@ const (
 )
 
 // CorrelationMove is what a change does to one alarm. Told is who its raise goes
-// to when it stands alone, and AlreadyTold whether it has gone out to anyone.
+// to when it stands alone, less the people told before of one that comes apart
+// (queuePromotedTx), and AlreadyTold whether it has gone out to anyone.
 type CorrelationMove struct {
 	AlarmID, ComponentID, ComponentName, ComponentLabel string
 	Severity, Message                                   string
@@ -513,7 +514,7 @@ func (p *PG) describeMoves(ctx context.Context, tx pgx.Tx, out *CorrelationOutco
 		if people == nil {
 			x.AlreadyTold = false
 		} else if x.Change == CorrelationGrouped || x.Change == CorrelationApart {
-			asks = append(asks, notifyAsk{owner: x.ComponentID, alarm: x.AlarmID})
+			asks = append(asks, notifyAsk{owner: x.ComponentID, alarm: x.AlarmID, promoted: x.Change == CorrelationApart})
 		}
 	}
 	if len(asks) == 0 {

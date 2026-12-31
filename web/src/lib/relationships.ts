@@ -29,10 +29,9 @@ const PANEL_TYPES = new Set(["manages", "schedules", "connection"]);
 const DATA_TYPES = new Set(["manages", "schedules"]);
 export const carriesData = (r: Relationship) => DATA_TYPES.has(r.type);
 
-// A relationship whose other end the caller cannot read is not in the list at
-// all: the server leaves it out and says nothing of it, not even a count. One
-// is: what feeds a component through a connection comes with its name and port,
-// and no id, so there is nothing to link to (#4165).
+// Every relationship is listed. An end the caller cannot open comes with its
+// name and label and no id, port, record or presence, so it is drawn as plain
+// text with nothing to link to (ADR-4472).
 export type SubjectRelationships = {
   relationships: Relationship[];
 };
@@ -130,7 +129,7 @@ export function panelRow(r: Relationship, kind: SubjectKind, subjectId: string):
         rel: r,
         side: "upstream",
         verb: r.upstream_verb,
-        other: { kind: r.downstream_kind, id: r.downstream_id, name: r.downstream, label: r.downstream_label },
+        other: { kind: r.downstream_kind, id: r.downstream_id ?? "", name: r.downstream, label: r.downstream_label },
         instance: instanceOf(r),
       };
 }
@@ -222,7 +221,9 @@ export function dataEnd(end: PanelEnd): PanelEnd | undefined {
   return rows.length === 0 ? undefined : rows.length === end.rows.length ? end : { ...end, rows };
 }
 
-export const endKey = (row: PanelRow) => `${row.side}:${row.other.kind}:${row.other.id}`;
+// An end with no id is keyed by its relationship: a name is not unique, so two
+// of them are never folded into one row.
+export const endKey = (row: PanelRow) => `${row.side}:${row.other.kind}:${row.other.id || row.rel.id}`;
 
 // groupByEnd folds the rows into one per thing, keeping the order they come in
 // (the first row of a thing places it).

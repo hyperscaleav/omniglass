@@ -21,7 +21,7 @@ import (
 // include makes change to rule with the open alarms taken in, after a preview.
 func (r *causeRig) include(t *testing.T, rule string, on bool) *storage.CorrelationRulePreview {
 	t.Helper()
-	p := r.preview(t, switched(rule, on), r.all)
+	p := r.preview(t, turned(rule, on), r.all)
 	if _, err := r.gw.UpdateCorrelationRule(r.ctx, "", rule, storage.CorrelationRulePatch{Enabled: &on},
 		storage.CorrelationInclude{OpenAlarms: true, Preview: p.Mark, Read: r.all}, r.all); err != nil {
 		t.Fatalf("switched to %t with the open alarms taken in: %v", on, err)
@@ -196,7 +196,7 @@ func TestAPreviewTakesNoLockOnASnooze(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
 	defer cancel()
-	p, err := r.gw.PreviewCorrelationRule(ctx, switched("camera-lost-power", true), r.all, &storage.RecipientView{All: true})
+	p, err := r.gw.PreviewCorrelationRule(ctx, turned("camera-lost-power", true), r.all, &storage.RecipientView{All: true})
 	if err != nil || p.Open.Total != 1 {
 		t.Errorf("the preview = %+v, %v, want c1 listed", p, err)
 	}

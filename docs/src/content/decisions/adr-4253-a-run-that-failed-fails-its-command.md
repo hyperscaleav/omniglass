@@ -22,10 +22,22 @@ refs: [4253, 2877, 1630]
   that could arrive would change the answer. A command on an outlet the reads no longer find, which
   the component refuses, now fails where it used to time out
   ([ADR-2877](/developer/architecture/decisions/adr-2877/) point 9).
+- **Amended 2026-12-31 (#4494):** "what is observed decides it" left a command with no proof reading
+  `failed`, or `settled` for a plain reboot. Such a command now ends in a status of its own,
+  `sent-not-confirmed`: a lost answer with no reading, a lost reply where the reply decides, any clean
+  or lost report on a command with nothing to read, a reply the server cannot process, and a render
+  fault after an earlier delivery may have gone out. A refusal, and a command never sent, still fail. A
+  lost answer with a reading that shows the value settles; one that only ever reads another value is
+  `sent-not-confirmed` too, so a lost answer never reads `failed`. A good report with no reading still times out. So does a command an outpost took and never reported
+  on, even when a reading shows another value: nobody knows that it was sent (ruled by the architect on
+  #4494, replacing the `failed` of #4348's test). A status was chosen over a
+  reason on `timed-out` or `failed` because rules, events and people read the status, and either one
+  says something that is not known. This is a breaking change: a reboot the device accepted no longer
+  reads `settled`. To have it read `settled`, the driver declares that its reply decides.
 - **Limits:** a redelivery whose first copy never reached the outpost is treated the same way, so
   its real refusal is left to the reading. A 307 or 308 counts as a redirect, though such an answer
   says the request was not carried out. An older outpost's real refusal is left to the reading until
-  it is updated.
+  it is updated; on a command with nothing to read it reads `sent-not-confirmed`.
 - **Late answers:** before this decision a late error line was only noted. Now it decides an outcome,
   so a line connection (tcp, telnet, udp, websocket) remembers that an answer is owed, for twice the
   timeout, after any request that ends with none. A refusal that arrives meanwhile is still a refusal,

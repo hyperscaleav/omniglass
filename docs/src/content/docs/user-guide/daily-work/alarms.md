@@ -193,8 +193,11 @@ alarm it caused. When one of them is more severe than the cause, its severity sh
 fold never hides something worse. Nothing is lost: each caused alarm keeps its own timeline,
 acknowledgement and snooze. Acknowledging or snoozing the cause does not touch the others.
 
-What changes is who is told. A caused alarm is not sent on its own, so the switch pages once, and the
-caused alarm's timeline shows its notification as **held back**: written down, never sent. Its side panel
+What changes is who is told. If you can open the cause, you are not told about what it caused: the switch
+pages once, and the caused alarm's timeline shows your notification as **held back**: written down, never
+sent. If you cannot open the cause, you still hear about your own component or system, and the message ends
+with **Caused by** and the cause's name
+([who is told](/concepts/health-and-alarms/alarms-actions/#who-is-told-about-a-caused-alarm)). Its side panel
 says what **caused** it, with a link to the component. If you may not open that component, it names it
 as plain text, by its label (its name when it has none), with no link: you see what is hurting your system without seeing
 the rest of that component. An alarm whose cause is not on the page (filtered out, or past
@@ -352,7 +355,7 @@ Once, in order, on a real system:
    That is the whole point: come back in three weeks and the answer is still exact.
 
 An alarm storm behind one dead switch already pages once: the alarms of everything that stopped answering
-with the switch are alarms it caused, grouped under it and written suppressed
+with the switch are alarms it caused, grouped under it and held back from anyone who can open the switch
 ([a parent's outage explains its dependents' alarms](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
 
 ## Limits today

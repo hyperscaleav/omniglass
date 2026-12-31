@@ -609,8 +609,8 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
   const bound = useRead(bindingsQuery, () => !!row() && (["component-event", stateRef().namespace, stateRef().name] as const));
   const canUpdate = () => canFleet(me.data, "rule", "update");
   const canDelete = () => canFleet(me.data, "rule", "delete");
-  // The lists hold only what the reader may read, so a number heads one only
-  // for who may read it all (#4100).
+  // The lists hold only what the reader may read, so only for who may read it
+  // all does a number head one (#4100) or an empty one say there are none (#4137).
   const counted = () => canFleet(me.data, "component", "read") && canFleet(me.data, "system", "read");
 
   async function toggleEnabled(r: EventRule) {
@@ -802,7 +802,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
             <Show when={state.data} fallback={<Show when={!state.error}><span class="text-[12px] text-faint">Loading…</span></Show>}>
               <StateList
                 items={state.data!.firings}
-                empty="Not firing anywhere."
+                empty={counted() ? "Not firing anywhere." : "Nothing you can see is firing."}
                 trailing={(k) => (
                   <Tooltip as="span" tabIndex={0} class="w-20 text-right text-[11px] text-faint" content={fmtTime(k.since)}>since {rel(k.since)}</Tooltip>
                 )}
@@ -819,7 +819,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
             <Show when={state.data} fallback={<Show when={!state.error}><span class="text-[12px] text-faint">Loading…</span></Show>}>
               <StateList
                 items={state.data!.open}
-                empty="No open alarms."
+                empty={counted() ? "No open alarms." : "No open alarms you can see."}
                 trailing={(a) => (
                   <>
                     <SeverityBadge name={a.severity} size="xs" />
@@ -844,7 +844,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
             <Show when={state.data}>
               <StateList
                 items={state.data!.pending}
-                empty="No streak pending."
+                empty={counted() ? "No streak pending." : "No streak pending you can see."}
                 trailing={(s) => (
                   <>
                     <span class={`badge badge-sm ${s.pending === "fire" ? "badge-soft badge-warning" : "badge-soft badge-success"}`}>
@@ -867,7 +867,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
             placeholder="Where it is bound, or pick a product or component…"
             run={async (at) => {
               const answer = fromEventPreview(await previewEventRule({ name: r().name, ...pointBody(at) }), {
-              reads: r().sample_key, fireSustain: r().fire_sustain, clearSustain: r().clear_sustain,
+              reads: r().sample_key, fireSustain: r().fire_sustain, clearSustain: r().clear_sustain, all: counted(),
             });
               // It is the server's rule that was asked, so the page must be
               // showing that one (#4459).
@@ -908,6 +908,9 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   const metrics = useRead(metricTypesQuery);
   const components = useRead(componentsQuery);
   const eventTypes = useRead(eventTypesQuery);
+  // What a preview reaches is only what the reader may read (#4137).
+  const me = useMe();
+  const counted = () => canFleet(me.data, "component", "read") && canFleet(me.data, "system", "read");
   const products = useRead(productsQuery);
   // Where a rule started from a component ("Alarm on this") applies once
   // saved (#3257): on that component, on every component of its product, or
@@ -1433,7 +1436,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
           const now = id ? (await listEventRules()).find((r) => r.id === id) : undefined;
           if (id && !now) throw { detail: "This rule was deleted." };
           const answer = fromEventPreview(await previewEventRule(previewBody(d, dataType(), now, form.base)), {
-            reads: readsLabel(), fireSustain: d.fireSustain, clearSustain: d.clearSustain,
+            reads: readsLabel(), fireSustain: d.fireSustain, clearSustain: d.clearSustain, all: counted(),
             where: (id) => { const c = componentById().get(id); return c ? placeOf(c) : ""; },
           });
           // The answer is about the rule as it was just read; the page must be

@@ -149,8 +149,8 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
   const bound = useRead(bindingsQuery, () => !!row() && (["system-event", stateRef().namespace, stateRef().name] as const));
   const canUpdate = () => canFleet(me.data, "rule", "update");
   const canDelete = () => canFleet(me.data, "rule", "delete");
-  // The lists hold only what the reader may read, so a number heads one only
-  // for who may read it all (#4100).
+  // The lists hold only what the reader may read, so only for who may read it
+  // all does a number head one (#4100) or an empty one say there are none (#4137).
   const counted = () => canFleet(me.data, "component", "read") && canFleet(me.data, "system", "read");
 
   async function toggleEnabled(r: SystemEventRule) {
@@ -282,7 +282,7 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
             <Show when={state.data} fallback={<Show when={!state.error}><span class="text-[12px] text-faint">Loading…</span></Show>}>
               <SystemStateList
                 items={state.data!.firings}
-                empty="Not firing anywhere."
+                empty={counted() ? "Not firing anywhere." : "Nothing you can see is firing."}
                 trailing={(k) => <Tooltip as="span" tabIndex={0} class="w-20 text-right text-[11px] text-faint" content={fmtTime(k.since)}>since {rel(k.since)}</Tooltip>}
               />
             </Show>
@@ -297,7 +297,7 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
             <Show when={state.data} fallback={<Show when={!state.error}><span class="text-[12px] text-faint">Loading…</span></Show>}>
               <SystemStateList
                 items={state.data!.open}
-                empty="No open alarms."
+                empty={counted() ? "No open alarms." : "No open alarms you can see."}
                 trailing={(a) => (
                   <>
                     <SeverityBadge name={a.severity} size="xs" />
@@ -313,7 +313,7 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
             <Show when={state.data}>
               <SystemStateList
                 items={state.data!.pending}
-                empty="No streak pending."
+                empty={counted() ? "No streak pending." : "No streak pending you can see."}
                 trailing={(x) => (
                   <>
                     <span class={`badge badge-sm ${x.pending === "fire" ? "badge-soft badge-warning" : "badge-soft badge-success"}`}>
@@ -334,7 +334,7 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
             stands={() => [catalogAddress(r()), [evaluatedAs(r()), bound.data?.bindings]]}
             placeholder="Where it is bound, or pick a standard or system…"
             run={async (at) => {
-              const answer = fromSystemEventPreview(await previewSystemEventRule(r(), asSystemPoint(at)), { atPoint: !!at });
+              const answer = fromSystemEventPreview(await previewSystemEventRule(r(), asSystemPoint(at)), { atPoint: !!at, all: counted() });
               // It is the server's rule that was asked, so the page must be
               // showing that one (#4459).
               const now = (await listSystemEventRules()).find((x) => x.id === r().id);
@@ -427,6 +427,9 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
   const refresh = useRefresh();
   const eventTypes = useRead(eventTypesQuery);
   const others = useRead(systemEventRulesQuery);
+  // What a preview reaches is only what the reader may read (#4137).
+  const me = useMe();
+  const counted = () => canFleet(me.data, "component", "read") && canFleet(me.data, "system", "read");
   const fieldsOf = (r?: SystemEventRule) => ({
     name: r?.name ?? "",
     ...draftOf(r),
@@ -627,7 +630,7 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
           if (id && !now) throw { detail: "This rule was deleted." };
           const answer = fromSystemEventPreview(
             await previewSystemEventRule(now, asSystemPoint(at), { fire: draft().fire, clear: draft().clear }, form.base),
-            { atPoint: !!at },
+            { atPoint: !!at, all: counted() },
           );
           // The answer is about the rule as it was just read; the page must be
           // showing that one (#4459).

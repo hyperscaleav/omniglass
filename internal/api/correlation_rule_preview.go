@@ -49,7 +49,7 @@ type correlationMoveBody struct {
 	Change      string                `json:"change" enum:"grouped,apart,moved,relinked" doc:"What happens to it. grouped: it stands alone and goes under a root. apart: it is under a root and stands alone. moved: it goes under another root. relinked: it stays under its root, by another cause"`
 	From        *correlationEndBody   `json:"from,omitempty" doc:"The root it is under now; absent when it stands alone"`
 	To          *correlationEndBody   `json:"to,omitempty" doc:"The root it goes under; absent when it comes to stand alone"`
-	Told        []correlationToldBody `json:"told,omitempty" doc:"Of an open alarm that is grouped or comes apart, who its raise goes to while it stands alone, by the notification rules there are now: grouped, they are not told, and apart, they are"`
+	Told        []correlationToldBody `json:"told,omitempty" doc:"Of an open alarm that is grouped or comes apart, who its raise goes to while it stands alone, by the notification rules there are now: grouped, whoever of them can open the root is not told, and apart, they are, less the people told of it before"`
 	AlreadyTold bool                  `json:"already_told" doc:"Whether somebody has been told of it already"`
 }
 

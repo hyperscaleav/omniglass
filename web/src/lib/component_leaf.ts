@@ -99,9 +99,9 @@ export function membershipRows(members: Member[], view: FleetView): MembershipRo
     // same name for one the reader may not open.
     const direct = m.system_id ? byId.get(m.system_id) : undefined;
     if (direct) {
-      return { system: m.system, label: entityLabel(direct), where: whereOf(direct), primary: m.primary, systemId: direct.id };
+      return { system: m.system, label: entityLabel(direct), where: whereOf(direct), primary: !!m.primary, systemId: direct.id };
     }
-    return { system: m.system, label: entityLabel({ name: m.system, label: m.system_label }), primary: m.primary, systemId: m.system_id ?? null };
+    return { system: m.system, label: entityLabel({ name: m.system, label: m.system_label }), primary: !!m.primary, systemId: m.system_id ?? null };
   });
 }
 
