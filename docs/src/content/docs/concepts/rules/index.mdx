@@ -10,3 +10,32 @@ import GroupPages from '../../../../components/GroupPages.astro';
 A rule reads the fleet's values and decides something from them, written in one sandboxed expression language.
 
 <GroupPages />
+
+## What makes a rule run again
+
+A rule runs again when something it reads changes. It is evaluated on what is there now. If it still trips, its
+alarm stays open. If it does not, the alarm lets go, by the rule's own criteria.
+
+Only the rules that read what changed run, on the components and systems the change is about.
+
+| What changes | What runs again |
+| --- | --- |
+| A new value is reported | The rules that read that value |
+| A system gains or loses a member, or what fills one of its slots | That system's event rules and calc rules |
+| A service's record is linked or ended | The rules that read the record's values, on each component and system it reaches |
+| A network link is connected or ended, or the component at its far end is deleted | The component event rules that read the ports with a link (`connection_ports`), on the component the link leaves from |
+
+A link matters even when no new value arrives. A port that still says it is down, with something newly plugged
+in, is evaluated again the moment the link is made.
+
+### Limits today
+
+- **A calculated value or a system alarm can stay when its last input is gone**, such as a port or an outlet
+  that is removed ([#4548](https://github.com/hyperscaleav/omniglass/issues/4548)) or the only component behind a
+  system alarm ([#4546](https://github.com/hyperscaleav/omniglass/issues/4546)).
+- **Deleting an endpoint, or a driver that stops reading a value, can leave alarms open**
+  ([#4547](https://github.com/hyperscaleav/omniglass/issues/4547)).
+- **Only some rules notice a property that a person sets by hand**
+  ([#4549](https://github.com/hyperscaleav/omniglass/issues/4549)).
+- **Deleting a metric type cuts off its stored history and leaves its alarms open**
+  ([#4550](https://github.com/hyperscaleav/omniglass/issues/4550)).

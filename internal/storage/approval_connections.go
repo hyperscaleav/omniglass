@@ -386,17 +386,11 @@ func (connectionApprovals) Decide(ctx context.Context, p *PG, tx pgx.Tx, actorID
 		if err := check.validConnection(); err != nil {
 			return none, err
 		}
-		ended, made, err := writeConnection(ctx, tx, actorID, spec)
+		_, made, err := p.writeConnection(ctx, tx, actorID, spec)
 		if err != nil {
 			return none, err
 		}
 		done.RelationshipID, done.Start = made.ID, &made.CreatedAt
-		done.after = func(ctx context.Context) {
-			for i := range ended {
-				p.rejudgePortRules(ctx, &ended[i])
-			}
-			p.rejudgePortRules(ctx, made)
-		}
 	}
 	if _, err := tx.Exec(ctx, `update connection_proposal set state = $2, decided_at = now(), decided_by = nullif($3, '')::uuid where id = $1`,
 		c.id, state, actorID); err != nil {

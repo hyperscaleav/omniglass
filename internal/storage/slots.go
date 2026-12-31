@@ -967,16 +967,13 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 	}
 	// The system's members moved: its calc rules recompute on the next tick.
 	// Its standard rules read its members and slots (#3207).
-	if err := p.markSystemsChanged(ctx, tx, sys.ID); err != nil {
+	if err := p.rerunRules(ctx, tx, dataChange{kind: changedMembers, systems: []string{sys.ID}}); err != nil {
 		return err
 	}
 	if service {
-		// No calc rule reads a service that only serves the system, and its own
+		// A service that only serves the system: its own
 		// health is not this system's to move.
 		return p.recomputeOrDefer(ctx, tx, deferred, nil, []ownerRef{{ID: sys.ID, Name: sys.Name}})
-	}
-	if err := markSystemCalcRules(ctx, tx, sys.ID); err != nil {
-		return err
 	}
 	// Staffing changes health: the slot may have just reached quorum. The system is
 	// named explicitly rather than left to the component's assignments, so assign
@@ -1078,10 +1075,7 @@ func (p *PG) UnassignSlot(ctx context.Context, actorID, systemName, slotName, co
 	}
 	// The system's members moved: its calc rules recompute on the next tick.
 	// Its standard rules read its members and slots (#3207).
-	if err := p.markSystemsChanged(ctx, tx, sys.ID); err != nil {
-		return err
-	}
-	if err := markSystemCalcRules(ctx, tx, sys.ID); err != nil {
+	if err := p.rerunRules(ctx, tx, dataChange{kind: changedMembers, systems: []string{sys.ID}}); err != nil {
 		return err
 	}
 	// The assignment row is already gone, so walking the component's assignments

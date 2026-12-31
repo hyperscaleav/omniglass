@@ -206,7 +206,7 @@ func (p *PG) insertPlatformComponent(ctx context.Context, tx pgx.Tx, actorID, na
 		return "", fmt.Errorf("storage: join component %q to the platform system: %w", name, err)
 	}
 	// The platform system's rules read every component in it (#3696).
-	if err := p.markStandardRulesDue(ctx, tx, systemID); err != nil {
+	if err := p.rerunRules(ctx, tx, dataChange{kind: changedMembers, systems: []string{systemID}}); err != nil {
 		return "", err
 	}
 	if c, err = scanComponent(tx.QueryRow(ctx, `select `+componentCols+` from component where id = $1`, c.ID)); err != nil {

@@ -470,7 +470,6 @@ func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec Relati
 		return nil, err
 	}
 	if r.Type == relationship.TypeConnection {
-		p.rejudgePortRules(ctx, r)
 		return r, nil
 	}
 	p.linked(ctx, r.ID)
@@ -518,7 +517,7 @@ func (p *PG) createRelationship(ctx context.Context, actorID string, spec Relati
 		return nil, err
 	}
 	if t.Name == relationship.TypeConnection {
-		made, err := createConnection(ctx, tx, actorID, upID, downID, spec)
+		made, err := p.createConnection(ctx, tx, actorID, upID, downID, spec)
 		if err != nil {
 			return nil, err
 		}
@@ -753,7 +752,6 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 		return err
 	}
 	if ended.Type == relationship.TypeConnection {
-		p.rejudgePortRules(ctx, ended)
 		return nil
 	}
 	// An end moves no value, so what stood on the record's goes before it
@@ -781,7 +779,7 @@ func (p *PG) endRelationship(ctx context.Context, actorID, id string, sc Relatio
 		return nil, err
 	}
 	if before.Type == relationship.TypeConnection {
-		err = endConnectionRow(ctx, tx, actorID, before)
+		err = p.endConnectionRow(ctx, tx, actorID, before)
 	} else {
 		err = p.endLockedRelationship(ctx, tx, actorID, before, time.Time{}, false)
 	}

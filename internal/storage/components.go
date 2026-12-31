@@ -333,7 +333,15 @@ func (p *PG) beforeComponentDelete(ctx context.Context, tx pgx.Tx, actorID strin
 	if err := p.noteServiceGone(ctx, tx, before.ID); err != nil {
 		return err
 	}
-	return p.markSystemsChanged(ctx, tx, systems...)
+	if err := p.rerunRules(ctx, tx, dataChange{kind: changedMembers, systems: systems}); err != nil {
+		return err
+	}
+	// Its connections go with its row, and with them what was on those ports.
+	var peers, ports []string
+	if err := tx.QueryRow(ctx, portsOfPeersSQL, before.ID).Scan(&peers, &ports); err != nil {
+		return fmt.Errorf("storage: read what component %s is connected to: %w", before.ID, err)
+	}
+	return p.rerunRules(ctx, tx, dataChange{kind: changedPorts, components: peers, ports: ports})
 }
 
 // refuseOwnedEndpoints is a *ComponentHasEndpointsError when any endpoint still
@@ -767,7 +775,7 @@ func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, s
 	}
 	if spec.SystemName != nil {
 		// The system's rules read every component in it (#3696).
-		if err := p.markSystemsChanged(ctx, tx, sysID); err != nil {
+		if err := p.rerunRules(ctx, tx, dataChange{kind: changedMembers, systems: []string{sysID}}); err != nil {
 			return nil, err
 		}
 	}

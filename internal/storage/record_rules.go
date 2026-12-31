@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -102,21 +103,12 @@ func (p *PG) wakeOwners(ctx context.Context, tx pgx.Tx, comps, systems []string)
 		return fmt.Errorf("storage: read the systems of components whose values changed hands: %w", err)
 	}
 	reading := slices.Compact(slices.Sorted(slices.Values(slices.Concat(systems, in))))
-	if err := settleCalcOwnersOf(ctx, tx, componentCalc, comps, ""); err != nil {
-		return err
-	}
-	if err := settleCalcOwnersOf(ctx, tx, systemCalc, reading, ""); err != nil {
-		return err
-	}
-	if err := p.markStandardRulesDue(ctx, tx, reading...); err != nil {
-		return err
-	}
-	return p.wakeComponents(ctx, tx, comps)
+	return p.rerunRules(ctx, tx, dataChange{kind: changedValues, components: comps, systems: reading})
 }
 
-// wakeComponents marks due, and wakes, every series of the components an event
-// rule reads, at its newest value.
-func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps []string) error {
+// wakeComponents marks due, and wakes, every series of the components that an
+// event rule matching only (SQL over the rule r) reads, at its newest value.
+func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps []string, only string, args ...any) error {
 	if len(comps) == 0 {
 		return nil
 	}
@@ -124,12 +116,16 @@ func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps []string) erro
 	if err != nil {
 		return err
 	}
-	const read = `exists (select 1 from component_event_rule r where r.enabled and r.sample_key = t.name and r.sample_lane = `
+	// read is whether a rule of the lane reads the series at alias.
+	read := func(alias, lane string) string {
+		return `exists (select 1 from component_event_rule r where r.enabled and ` + strings.ReplaceAll(only, "{instance}", alias+".instance") +
+			` and r.sample_key = t.name and r.sample_lane = '` + lane + `')`
+	}
 	rows, err := tx.Query(ctx, `
 		select s.owner_id::text, 'metric', t.name, s.instance, s.source, n.ts, n.value, ''
 		from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 		cross join lateral (`+metricNewestSQL("s.id", days)+`) n
-		where s.owner_id = any($1::uuid[]) and s.owner_kind = 'component' and s.provenance in ('observed', 'calculated') and `+read+`'metric')
+		where s.owner_id = any($1::uuid[]) and s.owner_kind = 'component' and s.provenance in ('observed', 'calculated') and `+read("s", "metric")+`
 			and `+seriesStandsSQL("s", "n.ts")+`
 		union all
 		select o.owner_id::text, 'property', t.name, o.instance, n.source, n.ts, 0, coalesce(n.value #>> '{}', '')
@@ -139,7 +135,7 @@ func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps []string) erro
 				and p.provenance = o.provenance and `+observerStampSQL("p.source", "p.upstream_component_id")+` = o.observer
 				and `+rowStandsSQL("p", rules.OwnerComponent)+`
 			order by p.ts desc, p.id desc limit 1) n
-		where o.owner_id = any($1::uuid[]) and o.provenance in ('observed', 'calculated') and `+read+`'property')`, comps)
+		where o.owner_id = any($1::uuid[]) and o.provenance in ('observed', 'calculated') and `+read("o", "property"), append([]any{comps}, args...)...)
 	if err != nil {
 		return fmt.Errorf("storage: read what components say now: %w", err)
 	}

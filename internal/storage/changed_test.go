@@ -1,0 +1,207 @@
+package storage_test
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/connection"
+	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+)
+
+// busyRig is a switch with a rule that trips on a port only while something is
+// connected to it, and the port already saying 90.
+type busyRig struct {
+	*connRig
+	sc storage.RelationshipScopes
+}
+
+func newBusyRig(t *testing.T, fire string, bind func(*busyRig)) *busyRig {
+	t.Helper()
+	r := &busyRig{connRig: newConnRig(t, "sw", "tv")}
+	r.sc = storagetest.LinkScopes(r.all)
+	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "busy-port", SampleKey: "participant-count",
+		Fire: exprCriteria(fire), Severity: "high", FireEventType: "rule-fired"}, all); err != nil {
+		t.Fatal(err)
+	}
+	bind(r)
+	r.report(t, 90)
+	return r
+}
+
+func bindSwitch(t *testing.T) func(*busyRig) {
+	return func(r *busyRig) { bindComponents(t, r.gw, "busy-port", "sw") }
+}
+
+const busyConnected = `value > 50 && instance in component.connection_ports.network.source`
+
+func (r *busyRig) report(t *testing.T, v float64) {
+	t.Helper()
+	if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.ids["sw"],
+		Key: "participant-count", Instance: "ge1", Value: v, Source: "feed", TS: time.Now().UTC()}}); err != nil {
+		t.Fatal(err)
+	}
+	r.tick(t)
+}
+
+func (r *busyRig) tick(t *testing.T) {
+	t.Helper()
+	if err := r.gw.EventTick(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (r *busyRig) connect(t *testing.T) string {
+	t.Helper()
+	made, err := r.gw.CreateRelationship(r.ctx, r.actor, cable(connection.KindNetworkLink, "sw", "ge1", "tv"), r.sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.tick(t)
+	return made.ID
+}
+
+func (r *busyRig) open(t *testing.T, when string, want int) {
+	t.Helper()
+	var n int
+	if err := r.conn.QueryRow(r.ctx, `select count(*) from alarm a join component_event_rule e on e.id = a.raised_by_rule_id
+		where e.name = 'busy-port' and a.cleared_at is null`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != want {
+		t.Errorf("%s: %d open, want %d", when, n, want)
+	}
+}
+
+// The table of what makes a rule run again for a port (#4411): the port says
+// the same thing throughout, and only what is connected to it changes. The
+// event tick is what evaluates, so each is done within a second of the write.
+func TestAPortRuleRunsAgainWhenItsConnectionsChange(t *testing.T) {
+	t.Parallel()
+
+	t.Run("connected", func(t *testing.T) {
+		t.Parallel()
+		r := newBusyRig(t, busyConnected, bindSwitch(t))
+		r.open(t, "nothing connected", 0)
+		r.connect(t)
+		r.open(t, "connected", 1)
+	})
+
+	t.Run("ended", func(t *testing.T) {
+		t.Parallel()
+		r := newBusyRig(t, busyConnected, bindSwitch(t))
+		id := r.connect(t)
+		r.report(t, 91)
+		r.open(t, "connected", 1)
+		if err := r.gw.EndRelationship(r.ctx, r.actor, id, r.sc); err != nil {
+			t.Fatal(err)
+		}
+		r.tick(t)
+		r.open(t, "ended", 0)
+	})
+
+	t.Run("the far end is deleted", func(t *testing.T) {
+		t.Parallel()
+		r := newBusyRig(t, busyConnected, bindSwitch(t))
+		r.connect(t)
+		r.report(t, 91)
+		r.open(t, "connected", 1)
+		if err := r.gw.DeleteComponent(r.ctx, "", "tv", r.all, r.all, storage.Edits{Components: r.all, Systems: r.all}); err != nil {
+			t.Fatal(err)
+		}
+		r.tick(t)
+		r.open(t, "deleted", 0)
+	})
+
+	t.Run("still trips without it", func(t *testing.T) {
+		t.Parallel()
+		r := newBusyRig(t, `value > 50 && (instance == "ge1" || instance in component.connection_ports.network.source)`, bindSwitch(t))
+		id := r.connect(t)
+		if err := r.gw.EndRelationship(r.ctx, r.actor, id, r.sc); err != nil {
+			t.Fatal(err)
+		}
+		r.tick(t)
+		r.open(t, "ended", 1)
+	})
+
+	t.Run("an override of one component reads the ports", func(t *testing.T) {
+		t.Parallel()
+		r := newBusyRig(t, `value > 500`, func(r *busyRig) {
+			fire := exprCriteria(busyConnected)
+			if err := storage.ExportBindRule(r.ctx, r.gw, "busy-port", storage.EventRuleBindingSpec{Component: "sw",
+				Overrides: storage.EventRuleOverrides{Fire: &fire}}); err != nil {
+				t.Fatal(err)
+			}
+		})
+		r.connect(t)
+		r.open(t, "connected", 1)
+	})
+}
+
+// A connection runs only the series of its own port, unless a rule reads the
+// list another way.
+func TestAConnectionRunsOnlyWhatReadsItsPort(t *testing.T) {
+	t.Parallel()
+	const due = `select instance from component_event_due order by 1`
+	for name, tc := range map[string]struct {
+		fire string
+		want []string
+	}{
+		"its own port is asked": {busyConnected, []string{"ge1"}},
+		"the list is read":      {`value > 50 && len(component.connection_ports.network.source) > 0`, []string{"ge1", "ge2"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newBusyRig(t, tc.fire, bindSwitch(t))
+			if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.ids["sw"],
+				Key: "participant-count", Instance: "ge2", Value: 90, Source: "feed", TS: time.Now().UTC()}}); err != nil {
+				t.Fatal(err)
+			}
+			r.tick(t)
+			// No tick after the connection, so what it marked is still there.
+			if _, err := r.gw.CreateRelationship(r.ctx, r.actor, cable(connection.KindNetworkLink, "sw", "ge1", "tv"), r.sc); err != nil {
+				t.Fatal(err)
+			}
+			same(t, "marked due", textRows(t, r.conn, due), tc.want...)
+		})
+	}
+}
+
+// Many connections decided in one go each run the rules, and one that is
+// refused does not stop the others.
+func TestAPortRuleRunsAgainForEachOfManyConnections(t *testing.T) {
+	t.Parallel()
+	r := newSwitchRig(t)
+	all := scope.Set{All: true}
+	if _, err := r.gw.CreateEventRule(t.Context(), "", storage.EventRuleSpec{Name: "busy-port", SampleKey: "participant-count",
+		Fire: exprCriteria(busyConnected), Severity: "high", FireEventType: "rule-fired"}, all); err != nil {
+		t.Fatal(err)
+	}
+	bindComponents(t, r.gw, "busy-port", "sw-r")
+	if _, err := storagetest.Connect(t.Context(), r.gw, r.actor, "sw-r", storagetest.Link{Upstream: "cam-r", Kind: connection.KindNetworkLink, Port: "1"}, all); err != nil {
+		t.Fatal(err)
+	}
+	for _, port := range []string{"ge1", "ge2", "ge3"} {
+		if err := r.gw.InsertMetricSamples(t.Context(), storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.ids["sw-r"],
+			Key: "participant-count", Instance: port, Value: 90, Source: "feed", TS: time.Now().UTC()}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.gw.EventTick(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// cam-r already feeds the switch, so the switch feeding it is a loop.
+	r.neighbors(t, map[string]string{"1": "bar-r", "2": "cam-r", "3": "tp-r"})
+	r.discover(t)
+	res := r.decide(t, true, allApprovalScopes(), r.itemOf(t, "bar-r"), r.itemOf(t, "cam-r"), r.itemOf(t, "tp-r"))
+	if res[0].Err != nil || !errors.Is(res[1].Err, storage.ErrConnectionLoop) || res[2].Err != nil {
+		t.Fatalf("approved = %v, %v, %v; want only the loop refused", res[0].Err, res[1].Err, res[2].Err)
+	}
+	if err := r.gw.EventTick(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	same(t, "the ports with an alarm open", textRows(t, connectDSN(t, r.dsn), `select right(a.dedup_key, 3) from alarm a
+		join component_event_rule e on e.id = a.raised_by_rule_id where e.name = 'busy-port' and a.cleared_at is null order by 1`), "ge1", "ge3")
+}
