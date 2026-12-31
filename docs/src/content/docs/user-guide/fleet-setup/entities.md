@@ -569,7 +569,7 @@ guard: assign a component of the wrong type and you get both parties named
 sign you picked the wrong component or that the slot needs widening.
 
 **A slot can hold systems instead of components.** A meeting system with a codec system can have a slot
-for that codec system. Any system you may change can fill it, not only one that sits inside this system, and
+for that codec system. Any system you may change can fill it, not only a child of this system, and
 the slot can name the standards a system must be built to. The system counts the way a component does: the
 slot is working unless it has an open alarm that means outage. Its picker lists the systems that are not in
 one of this system's slots yet, and **Assign** puts the one you pick in. The systems you can pick come

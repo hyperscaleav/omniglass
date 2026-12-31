@@ -826,8 +826,8 @@ A `schedules` entry names only its record key and the values it carries.
 What a system relies on decides whether its trouble started inside it or outside. A system alarm
 names the faults behind it in `alarm_slot`, one row for each failing member (a component or a child
 system), with its slot when it has one. Each failing member's open alarms that mean outage or degraded,
-and the roots they sit under, are the alarm's roots. For an alarm's cause, **inside** a system are the systems that are its
-members (in a slot or not), the systems it is the parent of, and theirs, at any depth. A root is **outside**
+and the roots they sit under, are the alarm's roots. For an alarm's cause, **inside** a system are the systems that fill its
+slots, the systems it is the parent of, and theirs, at any depth. A root is **outside**
 the system when it is not on the system, not on a member of it (in a slot or not), not on a system
 inside it, and not on a member of one of those. A system whose holding alarms are all
 rooted outside reads `impacted`; any root inside makes it `own`
