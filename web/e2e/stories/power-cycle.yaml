@@ -1,0 +1,24 @@
+title: Power cycle a component from its own page
+steps:
+  - goto: /components/hq-divisible-conference-1-amplifier-1
+    caption: This amplifier gets its power from outlet 3 of a PDU
+  - wait: { selector: '[data-testid="leaf-power"] >> text=Outlet 3', timeout: 60000 }
+    caption: Its page shows the outlet, whether it is on, and its current
+  - click: '[data-testid="leaf-power"] button:has-text("Power cycle")'
+    caption: Ask for a power cycle here, not on the PDU
+  - click: '[role="alertdialog"] footer button >> nth=1'
+    caption: Confirm it
+  - click: { role: tab, name: Timeline }
+    caption: Open the amplifier's timeline
+  - click: '[data-testid="timeline-lane-properties"]'
+    caption: Fold away the properties
+  - click: '[data-testid="timeline-lane-metrics"]'
+    caption: And the metrics
+  - click: '[data-testid="timeline-commands-row"] [role="button"] >> nth=-1'
+    caption: Open its commands
+  - wait: { selector: 'main >> text=observed on, the intended value', timeout: 60000 }
+    caption: The outlet went off and came back on, so it settled
+  - goto: /components/hq-divisible-conference-1-codec-1
+    caption: This codec shares outlet 1 with other components
+  - wait: { text: also feeds something else, timeout: 60000 }
+    caption: So it is refused, and the page says why

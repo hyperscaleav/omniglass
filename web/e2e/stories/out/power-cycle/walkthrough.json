@@ -1,0 +1,80 @@
+{
+  "id": "power-cycle",
+  "title": "Power cycle a component from its own page",
+  "description": "",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "This amplifier gets its power from outlet 3 of a PDU",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "wait",
+      "caption": "Its page shows the outlet, whether it is on, and its current",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "click",
+      "caption": "Ask for a power cycle here, not on the PDU",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "click",
+      "caption": "Confirm it",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "click",
+      "caption": "Open the amplifier's timeline",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "click",
+      "caption": "Fold away the properties",
+      "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "click",
+      "caption": "And the metrics",
+      "still": "step-07.png"
+    },
+    {
+      "n": 8,
+      "kind": "click",
+      "caption": "Open its commands",
+      "still": "step-08.png"
+    },
+    {
+      "n": 9,
+      "kind": "wait",
+      "caption": "The outlet went off and came back on, so it settled",
+      "still": "step-09.png"
+    },
+    {
+      "n": 10,
+      "kind": "goto",
+      "caption": "This codec shares outlet 1 with other components",
+      "still": "step-10.png"
+    },
+    {
+      "n": 11,
+      "kind": "wait",
+      "caption": "So it is refused, and the page says why",
+      "still": "step-11.png"
+    }
+  ],
+  "poster": "step-11.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 47.5,
+    "bytes": 780633,
+    "previewBytes": 705810
+  }
+}
