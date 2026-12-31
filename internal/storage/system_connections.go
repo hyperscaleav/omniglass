@@ -678,8 +678,9 @@ func memberSlots(ctx context.Context, q querier, systemID string) (map[string]Sy
 	return out, nil
 }
 
-// nameConnectionEnds names every component on the list, and drops the id of one
-// the reader cannot open (ADR-3869).
+// nameConnectionEnds names every component on the list. One the reader cannot
+// open is its name and label alone: no id and no port (ADR-4472). The ports are
+// read first all the same, since where a connection comes from is judged on them.
 func nameConnectionEnds(ctx context.Context, q querier, list []SystemConnection, compRead scope.Set) error {
 	var all []*ConnectionComponent
 	for i := range list {
@@ -713,11 +714,24 @@ func nameConnectionEnds(ctx context.Context, q querier, list []SystemConnection,
 	}); err != nil {
 		return fmt.Errorf("storage: name the connected components: %w", err)
 	}
-	for _, c := range all {
+	name := func(c *ConnectionComponent) (open bool) {
 		id := c.ID
 		*c = names[id]
 		if !readable[id] {
 			c.ID = ""
+		}
+		return readable[id]
+	}
+	for i := range list {
+		row := &list[i]
+		if !name(&row.From.Component) {
+			row.From.Port, row.ExpectedFromPort = "", ""
+		}
+		if !name(&row.To.Component) {
+			row.To.Port, row.ExpectedToPort = "", ""
+		}
+		if row.BlockedBy != nil && !name(row.BlockedBy) {
+			row.BlockedByPort = ""
 		}
 	}
 	return nil

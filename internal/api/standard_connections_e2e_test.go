@@ -361,6 +361,10 @@ func TestASystemsConnectionsNameAHiddenEndOverHTTP(t *testing.T) {
 			t.Errorf("the answer carries the id of %s, which the reader cannot open: %s", c, raw)
 		}
 	}
+	// A port is a fact about the end it is on (ADR-4472).
+	if strings.Contains(string(raw), `_port`) || strings.Contains(string(raw), `"port"`) {
+		t.Errorf("the answer carries a port of an end the reader cannot open: %s", raw)
+	}
 }
 
 // Both ends filled at the same moment still make the connection, once.
