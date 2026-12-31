@@ -1,0 +1,33 @@
+title: A rule claims only what you can see
+description: A rule fires at a regional site, and a person who sees only the headquarters opens it.
+setup:
+  - post: /event-rules
+    body: { name: regional-video-bar-down, sample_key: endpoint-reachable, fire_criteria: { op: eq, value: down }, severity: warning, fire_event_type: rule-fired, component: regional-01-mr65-1-video-bar-1 }
+  - put: /components/regional-01-mr65-1-video-bar-1/impairment
+    body: { unplugged: true }
+  - until: { get: /event-rules/local/regional-video-bar-down/state, contains: '"component":"regional-01', timeout: 120000 }
+steps:
+  - goto: /event-rules?open=local/regional-video-bar-down
+    caption: The owner sees this rule firing at a regional site.
+    hold: 1500
+  - press: Escape
+    caption: Close the rule.
+  - click: { role: button, name: Sign out }
+    caption: Sign out.
+  - type: { target: '#login-username', text: viewer-hq }
+    caption: Sign in as someone who sees only HQ.
+  - type: { target: '#login-password', text: dev }
+    caption: Enter the password.
+  - press: Enter
+    caption: Sign in.
+  - wait: { role: button, name: Sign out }
+    caption: Signed in.
+  - goto: /event-rules?open=local/regional-video-bar-down
+    caption: Open the same rule.
+  - wait: { text: No binding you can see. }
+    caption: It no longer says the rule is bound nowhere.
+    hold: 1000
+  - wait: { text: Nothing you can see is firing. }
+    caption: It claims only what this person can see.
+    hold: 3000
+    poster: true
