@@ -8,6 +8,7 @@ import { onHold, pageHeld, pagePerson, signInNeeded } from "../lib/session_gate"
 // (#4194), so what they typed stays where it is. One box, however many requests
 // were refused: it follows the session gate, which holds the page's requests
 // until the same person is back. There is no way to close it but to sign in.
+// It does not open on the sign-in page.
 //
 // It is drawn in a host of its own, first in the body, and while it is open
 // everything else in the body is inert: the page, its drawers and its toasts take
@@ -20,10 +21,13 @@ export default function SignInBox() {
   // looked for inside what is added to the body, so it cannot be on host itself.
   const layer = host.appendChild(document.createElement("div"));
   layer.dataset.kbTopLayer = "";
+  // The sign-in page is a sign-in form itself: a second one over it would only
+  // hide it (#4436). Its form lets the page's requests go on, as the box would.
+  const onSignInPage = () => window.location.pathname.endsWith("/login");
   let unseal: (() => void) | undefined;
   const cover = (held: boolean) => {
     unseal?.();
-    unseal = held ? sealBehind(host) : undefined;
+    unseal = held && !onSignInPage() ? sealBehind(host) : undefined;
   };
   onCleanup(onHold(cover));
   onCleanup(() => {
@@ -33,7 +37,7 @@ export default function SignInBox() {
   if (pageHeld()) cover(true);
 
   return (
-    <Show when={signInNeeded()}>
+    <Show when={signInNeeded() && !onSignInPage()}>
       <ModalDialog
         open
         onClose={() => {}}

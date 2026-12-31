@@ -8,6 +8,7 @@ import {
   parseInput,
   valueError,
 } from "./variables";
+import { describeError } from "./format";
 import { uuidFor } from "./testids";
 import { marked } from "../testing/server";
 
@@ -109,5 +110,19 @@ describe("valueError (#3903)", () => {
     expect(valueError("float", "x")).toMatch(/a number/);
     expect(valueError("json", "{bad")).toMatch(/not valid JSON/);
     expect(valueError("json", "")).toMatch(/not valid JSON/);
+  });
+});
+
+// The console's words for a throw with no detail are "The operation failed."
+// (#4436), so a value that will not parse says what to type.
+describe("a lifecycle date that will not parse", () => {
+  it("says what a date looks like", () => {
+    let said = "";
+    try {
+      parseInput("string", "next spring", "end-of-life");
+    } catch (e) {
+      said = describeError(e);
+    }
+    expect(said).toBe('"next spring" is not a date (YYYY-MM-DD).');
   });
 });
