@@ -522,6 +522,69 @@ Example:
 omniglass system member update <name> <component>
 ```
 
+### `omniglass system member-system`
+
+Commands for the member-system resource
+
+#### `omniglass system member-system delete`
+
+Take a system out of a system
+
+```
+omniglass system member-system delete <name> <member>
+```
+
+Takes the system member out of this one. Refused with a 409 while it fills a slot here: unassign the slot first. One that is not in this system is a 404. Gated by system:update on both systems. Hard delete: the row is removed.
+
+Arguments:
+  <name>  Name of the outer system, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+  <member>  Name of the system in it, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass system member-system delete <name> <member>
+```
+
+#### `omniglass system member-system list`
+
+List the systems in a system
+
+```
+omniglass system member-system list <name>
+```
+
+The systems that are in this one, ordered by name, each with the slot it fills. One that fills no slot has no slot field and never affects this system's health. One outside the caller's system:read is its name and label alone. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+
+Arguments:
+  <name>  Name of the system, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass system member-system list <name>
+```
+
+#### `omniglass system member-system update`
+
+Put a system in a system, with no slot
+
+```
+omniglass system member-system update <name> <member>
+```
+
+Puts the system member in this one without filling a slot, so it is listed here and never affects this system's health. It keeps its own location, tags, variables and service hours. Idempotent. Gated by system:update on both systems, as filling a slot with a system is: one outside the read scope is a non-disclosing 404, one readable but not writable a 403 that names it. Refused with a 409 when this system is already inside the member.
+
+Arguments:
+  <name>  Name of the outer system, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+  <member>  Name of the system in it, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass system member-system update <name> <member>
+```
+
 ### `omniglass system metric`
 
 Commands for the metric resource

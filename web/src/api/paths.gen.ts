@@ -3776,6 +3776,34 @@ export interface paths {
       error: og.listSystemLogsResponseError["data"];
     };
   };
+  "/systems/{name}/member-systems": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listMemberSystemsResponseSuccess["data"];
+      error: og.listMemberSystemsResponseError["data"];
+    };
+  };
+  "/systems/{name}/member-systems/{member}": {
+    put: {
+      path: { "name": string; "member": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.addMemberSystemResponseSuccess["data"];
+      error: og.addMemberSystemResponseError["data"];
+    };
+    delete: {
+      path: { "name": string; "member": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.removeMemberSystemResponseSuccess["data"];
+      error: og.removeMemberSystemResponseError["data"];
+    };
+  };
   "/systems/{name}/members": {
     get: {
       path: { "name": string };

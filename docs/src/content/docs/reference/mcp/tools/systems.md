@@ -9,7 +9,7 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-21 tools.
+23 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
@@ -24,6 +24,8 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`list-system-events`](#list-system-events) | List a system's recent events, members included | `system:read` | read-only, idempotent |
 | [`get-system-health`](#get-system-health) | Read a system's health | `system:read` | read-only, idempotent |
 | [`list-system-logs`](#list-system-logs) | List a system's recent log lines, members included | `system:read` | read-only, idempotent |
+| [`list-member-systems`](#list-member-systems) | List the systems in a system | `system:read` | read-only, idempotent |
+| [`add-member-system`](#add-member-system) | Put a system in a system, with no slot | `system:update` | destructive, idempotent |
 | [`list-system-members`](#list-system-members) | List the components in a system | `system:read` | read-only, idempotent |
 | [`add-system-member`](#add-system-member) | Put a component in a system | `system:update` | destructive, idempotent |
 | [`list-system-metrics`](#list-system-metrics) | List a system's effective metrics | `system:read` | read-only, idempotent |
@@ -229,6 +231,37 @@ Returns the system's own log lines, those a service reported about it, and the r
 | `since` | string | no | Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent |
 | `source` | string | no | Only lines that arrived on this channel |
 | `until` | string | no | Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since |
+
+## `list-member-systems`
+
+List the systems in a system
+
+The systems that are in this one, ordered by name, each with the slot it fills. One that fills no slot has no slot field and never affects this system's health. One outside the caller's system:read is its name and label alone. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+
+- Route: `GET /api/v1/systems/{name}/member-systems`
+- Gate: `system:read`
+- Assume: read-only, idempotent
+- Agent class: read
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | Name of the system, or a dotted address (e.g. boi.17c.$sys.av) |
+
+## `add-member-system`
+
+Put a system in a system, with no slot
+
+Puts the system member in this one without filling a slot, so it is listed here and never affects this system's health. It keeps its own location, tags, variables and service hours. Idempotent. Gated by system:update on both systems, as filling a slot with a system is: one outside the read scope is a non-disclosing 404, one readable but not writable a 403 that names it. Refused with a 409 when this system is already inside the member.
+
+- Route: `PUT /api/v1/systems/{name}/member-systems/{member}`
+- Gate: `system:update`
+- Assume: destructive, idempotent
+- Agent class: destructive
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `member` | string | yes | Name of the system in it, or a dotted address |
+| `name` | string | yes | Name of the outer system, or a dotted address (e.g. boi.17c.$sys.av) |
 
 ## `list-system-members`
 

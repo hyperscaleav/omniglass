@@ -7766,10 +7766,8 @@ export type FleetSystemBody = {
   /** The system's uuid, the address a renderer navigates by */
   id: string;
   label: string;
-  /** The uuid of the location this system is at: its own or, when it has none, that of the nearest system above it that has one (location_inherited says so). Absent when neither has one, or when the caller may not read the location (above then says where it is) */
+  /** The uuid of the location this system is at, its own. Absent when it has none, or when the caller may not read the location (above then says where it is) */
   location?: string;
-  /** True when the system has no location of its own, and location or above is where the system it belongs to is. Absent otherwise */
-  location_inherited?: boolean;
   name: string;
 };
 
@@ -8787,6 +8785,25 @@ export type ListMeSessionsOutputBody = {
   readonly $schema?: string;
   /** @nullable */
   sessions: SessionBody[] | null;
+};
+
+export type MemberSystemBody = {
+  /** The system's uuid. Absent where the caller may not read it (system:read), who sees its name and label alone */
+  id?: string;
+  /** The system's label; absent when it has none */
+  label?: string;
+  /** Name of the system */
+  name: string;
+  /** The slot it fills in the outer system; absent when it fills none */
+  slot?: string;
+};
+
+export type ListMemberSystemsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** @nullable */
+  members: MemberSystemBody[] | null;
+  system: string;
 };
 
 /**
@@ -34959,6 +34976,142 @@ export const listSystemLogs = async (name: string,
   {
     ...options,
     method: 'GET'
+
+
+  }
+);}
+
+
+
+export type listMemberSystemsResponse200 = {
+  data: ListMemberSystemsOutputBody
+  status: 200
+}
+
+export type listMemberSystemsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listMemberSystemsResponseSuccess = (listMemberSystemsResponse200) & {
+  headers: Headers;
+};
+export type listMemberSystemsResponseError = (listMemberSystemsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listMemberSystemsResponse = (listMemberSystemsResponseSuccess | listMemberSystemsResponseError)
+
+export const getListMemberSystemsUrl = (name: string,) => {
+
+
+
+
+  return `/systems/${name}/member-systems`
+}
+
+/**
+ * The systems that are in this one, ordered by name, each with the slot it fills. One that fills no slot has no slot field and never affects this system's health. One outside the caller's system:read is its name and label alone. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * @summary List the systems in a system
+ */
+export const listMemberSystems = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listMemberSystemsResponse> => {
+
+  return ogFetch<listMemberSystemsResponse>(getListMemberSystemsUrl(name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type removeMemberSystemResponse204 = {
+  data: void
+  status: 204
+}
+
+export type removeMemberSystemResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type removeMemberSystemResponseSuccess = (removeMemberSystemResponse204) & {
+  headers: Headers;
+};
+export type removeMemberSystemResponseError = (removeMemberSystemResponseDefault) & {
+  headers: Headers;
+};
+
+export type removeMemberSystemResponse = (removeMemberSystemResponseSuccess | removeMemberSystemResponseError)
+
+export const getRemoveMemberSystemUrl = (name: string,
+    member: string,) => {
+
+
+
+
+  return `/systems/${name}/member-systems/${member}`
+}
+
+/**
+ * Takes the system member out of this one. Refused with a 409 while it fills a slot here: unassign the slot first. One that is not in this system is a 404. Gated by system:update on both systems. Hard delete: the row is removed.
+ * @summary Take a system out of a system
+ */
+export const removeMemberSystem = async (name: string,
+    member: string, options?: Parameters<typeof ogFetch>[1]): Promise<removeMemberSystemResponse> => {
+
+  return ogFetch<removeMemberSystemResponse>(getRemoveMemberSystemUrl(name,member),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type addMemberSystemResponse204 = {
+  data: void
+  status: 204
+}
+
+export type addMemberSystemResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type addMemberSystemResponseSuccess = (addMemberSystemResponse204) & {
+  headers: Headers;
+};
+export type addMemberSystemResponseError = (addMemberSystemResponseDefault) & {
+  headers: Headers;
+};
+
+export type addMemberSystemResponse = (addMemberSystemResponseSuccess | addMemberSystemResponseError)
+
+export const getAddMemberSystemUrl = (name: string,
+    member: string,) => {
+
+
+
+
+  return `/systems/${name}/member-systems/${member}`
+}
+
+/**
+ * Puts the system member in this one without filling a slot, so it is listed here and never affects this system's health. It keeps its own location, tags, variables and service hours. Idempotent. Gated by system:update on both systems, as filling a slot with a system is: one outside the read scope is a non-disclosing 404, one readable but not writable a 403 that names it. Refused with a 409 when this system is already inside the member.
+ * @summary Put a system in a system, with no slot
+ */
+export const addMemberSystem = async (name: string,
+    member: string, options?: Parameters<typeof ogFetch>[1]): Promise<addMemberSystemResponse> => {
+
+  return ogFetch<addMemberSystemResponse>(getAddMemberSystemUrl(name,member),
+  {
+    ...options,
+    method: 'PUT'
 
 
   }
