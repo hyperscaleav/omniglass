@@ -48,7 +48,6 @@ export default function UnmatchedRecordPanel(props: {
   const systemById = createMemo(() => byId(systems.data));
   const componentById = createMemo(() => byId(components.data));
   const locationById = createMemo(() => byId(locations.data));
-  const lists = (): Listed[] => [["systems", systems], ["components", components]];
   const placeOf = (s: System) => (s.location_id ? locationById().get(s.location_id) : undefined);
 
   // Whether the caller may link a record to a candidate, by its own row's
@@ -106,6 +105,7 @@ export default function UnmatchedRecordPanel(props: {
   // is about a system, never a component.
   const relateForm = (u: () => UnmatchedRecord): JSX.Element => {
     const systemsOnly = () => u().relationship_type === "schedules";
+    const lists = (): Listed[] => (systemsOnly() ? [["systems", systems]] : [["systems", systems], ["components", components]]);
     return (
       <div class="flex flex-col gap-1.5">
         <div class="flex flex-wrap items-center gap-1.5">
@@ -140,7 +140,7 @@ export default function UnmatchedRecordPanel(props: {
           </Button>
           <Button reads square size="sm" icon={X} label="Cancel" title="Cancel" disabled={busy()} onClick={() => setPicking(false)} />
         </div>
-        <ListProblems reads={systemsOnly() ? lists().slice(0, 1) : lists()} />
+        <ListProblems reads={lists()} />
         <Show when={refusal()}>
           {(r) => <div role="alert" class="rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">{r()}</div>}
         </Show>

@@ -374,3 +374,15 @@ describe("move", () => {
     expect(failure("Could not load systems"), says()).toBeDefined();
   });
 });
+
+// A booking calendar is about a system, so its picker never waits on components.
+describe("an unmatched systems-only record", () => {
+  it.each([["a failed", down], ["a refused", refused]] as const)("keeps its placeholder over %s components read", async (_, lost) => {
+    await page(
+      () => <UnmatchedRecordPanel component="c1" record={{ ...record, relationship_type: "schedules" } as never} title="room-4" now={Date.now()} closing={false} onClose={() => {}} onLinked={async () => {}} />,
+      { "/systems": { systems: [] }, "/components": lost, "/locations": { locations: [] } },
+    );
+    click(/room-4/);
+    expect(screen.getByRole("option", { name: "Pick a system…", hidden: true })).toBeInTheDocument();
+  });
+});

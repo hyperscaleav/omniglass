@@ -617,11 +617,16 @@ describe("the standard panel's Save over a rule row (#4404)", () => {
 // #4490: systems that did not load are not "no system is built to this".
 describe("the preview's picker when the systems fail", () => {
   it.each([
-  ["Could not load", () => reply({ status: 502, title: "Bad Gateway", detail: "the database is down" }, 502)],
-  ["You may not see", () => reply({ status: 403, title: "Forbidden", detail: "forbidden" }, 403)],
-] as const)("%s", async (start, lost) => {
+  ["Could not load", "Could not load", () => reply({ status: 502, title: "Bad Gateway", detail: "the database is down" }, 502)],
+  ["You may not see", "Not permitted", () => reply({ status: 403, title: "Forbidden", detail: "forbidden" }, 403)],
+] as const)("%s", async (start, inList, lost) => {
     await mount({ systems: lost });
     expect(screen.queryAllByRole("alert").some((a) => a.textContent?.startsWith(`${start} systems`))).toBe(true);
+    const picker = screen.getByRole("combobox", { name: "Preview against system" });
+    picker.focus();
+    fireEvent.keyDown(picker, { key: "ArrowDown" });
+    // The open list says why it is empty, so the check below reads a drawn list.
+    expect(await screen.findByText(inList, { exact: true })).toBeInTheDocument();
     expect(document.body.textContent).not.toContain("No system is built to this standard.");
   });
 });
