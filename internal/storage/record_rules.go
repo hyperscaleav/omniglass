@@ -121,6 +121,25 @@ func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps []string, only
 		return `exists (select 1 from component_event_rule r where r.enabled and ` + strings.ReplaceAll(only, "{instance}", alias+".instance") +
 			` and r.sample_key = t.name and r.sample_lane = '` + lane + `')`
 	}
+	// The property series a record's values are on are the ones stamped
+	// observed. A port's rules also read a calculated property, which no batch
+	// stamps, so for them the series are the rows' own.
+	properties := `select o.owner_id::text, 'property', t.name, o.instance, n.source, n.ts, 0, coalesce(n.value #>> '{}', '')
+		from property_observed o join property_type_in_effect() t on t.id = o.property_type_id
+		cross join lateral (select p.source, p.ts, p.value from property p
+			where p.component_id = o.owner_id and p.property_type_id = o.property_type_id and p.instance = o.instance
+				and p.provenance = o.provenance and ` + observerStampSQL("p.source", "p.upstream_component_id") + ` = o.observer
+				and ` + rowStandsSQL("p", rules.OwnerComponent) + `
+			order by p.ts desc, p.id desc limit 1) n
+		where o.owner_id = any($1::uuid[]) and o.provenance in ('observed', 'calculated') and ` + read("o", "property")
+	if len(args) > 0 {
+		properties = `(select distinct on (p.component_id, p.property_type_id, p.instance, p.source)
+				p.component_id::text, 'property', t.name, p.instance, p.source, p.ts, 0, coalesce(p.value #>> '{}', '')
+			from property p join property_type_in_effect() t on t.id = p.property_type_id
+			where p.component_id = any($1::uuid[]) and p.provenance in ('observed', 'calculated') and ` + read("p", "property") + `
+				and ` + rowStandsSQL("p", rules.OwnerComponent) + `
+			order by p.component_id, p.property_type_id, p.instance, p.source, p.ts desc, p.id desc)`
+	}
 	rows, err := tx.Query(ctx, `
 		select s.owner_id::text, 'metric', t.name, s.instance, s.source, n.ts, n.value, ''
 		from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
@@ -128,14 +147,7 @@ func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps []string, only
 		where s.owner_id = any($1::uuid[]) and s.owner_kind = 'component' and s.provenance in ('observed', 'calculated') and `+read("s", "metric")+`
 			and `+seriesStandsSQL("s", "n.ts")+`
 		union all
-		select o.owner_id::text, 'property', t.name, o.instance, n.source, n.ts, 0, coalesce(n.value #>> '{}', '')
-		from property_observed o join property_type_in_effect() t on t.id = o.property_type_id
-		cross join lateral (select p.source, p.ts, p.value from property p
-			where p.component_id = o.owner_id and p.property_type_id = o.property_type_id and p.instance = o.instance
-				and p.provenance = o.provenance and `+observerStampSQL("p.source", "p.upstream_component_id")+` = o.observer
-				and `+rowStandsSQL("p", rules.OwnerComponent)+`
-			order by p.ts desc, p.id desc limit 1) n
-		where o.owner_id = any($1::uuid[]) and o.provenance in ('observed', 'calculated') and `+read("o", "property"), append([]any{comps}, args...)...)
+		`+properties, append([]any{comps}, args...)...)
 	if err != nil {
 		return fmt.Errorf("storage: read what components say now: %w", err)
 	}

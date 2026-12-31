@@ -472,6 +472,8 @@ func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec Relati
 		return nil, err
 	}
 	if r.Type == relationship.TypeConnection {
+		// Where nothing else drives the rules, the write does.
+		p.settleEvents(ctx)
 		return r, nil
 	}
 	p.linked(ctx, r.ID)
@@ -755,6 +757,7 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 		return err
 	}
 	if ended.Type == relationship.TypeConnection {
+		p.settleEvents(ctx)
 		return nil
 	}
 	// An end moves no value, so what stood on the record's goes before it

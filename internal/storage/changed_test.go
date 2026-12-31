@@ -173,7 +173,8 @@ func TestAConnectionRunsOnlyWhatReadsItsPort(t *testing.T) {
 				t.Fatal(err)
 			}
 			r.tick(t)
-			// No tick after the connection, so what it marked is still there.
+			// The wake is dropped, so what the connection marked is still there.
+			r.gw.SetWaker(&dropWaker{})
 			if _, err := r.gw.CreateRelationship(r.ctx, r.actor, cable(connection.KindNetworkLink, "sw", "ge1", "tv"), r.sc); err != nil {
 				t.Fatal(err)
 			}

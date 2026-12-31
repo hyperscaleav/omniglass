@@ -557,7 +557,7 @@ func (p *PG) releaseFills(ctx context.Context, tx pgx.Tx, actorID, column, fille
 	}
 	slices.Sort(parents)
 	parents = slices.Compact(parents)
-	return p.rerunRules(ctx, tx, dataChange{kind: changedMembers, systems: parents})
+	return p.rerunRules(ctx, tx, dataChange{kind: changedSlots, systems: parents})
 }
 
 // markParentsOfFaults marks due each parent whose slot holds one of systems

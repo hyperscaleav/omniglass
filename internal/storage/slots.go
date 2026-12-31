@@ -976,7 +976,7 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 	}
 	// The system's members moved: its calc rules recompute on the next tick.
 	// Its standard rules read its members and slots (#3207).
-	if err := p.rerunRules(ctx, tx, dataChange{kind: changedMembers, systems: []string{sys.ID}}); err != nil {
+	if err := p.rerunRules(ctx, tx, dataChange{kind: changedSlots, systems: []string{sys.ID}}); err != nil {
 		return err
 	}
 	if service {
@@ -1084,7 +1084,7 @@ func (p *PG) UnassignSlot(ctx context.Context, actorID, systemName, slotName, co
 	}
 	// The system's members moved: its calc rules recompute on the next tick.
 	// Its standard rules read its members and slots (#3207).
-	if err := p.rerunRules(ctx, tx, dataChange{kind: changedMembers, systems: []string{sys.ID}}); err != nil {
+	if err := p.rerunRules(ctx, tx, dataChange{kind: changedSlots, systems: []string{sys.ID}}); err != nil {
 		return err
 	}
 	// The assignment row is already gone, so walking the component's assignments

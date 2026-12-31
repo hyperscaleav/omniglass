@@ -21,7 +21,8 @@ Only the rules that read what changed run, on the components and systems the cha
 | What changes | What runs again |
 | --- | --- |
 | A new value is reported | The rules that read that value |
-| A system gains or loses a member, or what fills one of its slots | That system's event rules and calc rules |
+| A system gains or loses a member, or a service that fills a slot | That system's event rules |
+| A component is put in or taken out of a system's slot, or the slots change | That system's event rules and calc rules |
 | A service's record is linked or ended | The rules that read the record's values, on each component and system it reaches |
 | A network link is connected or ended, or the component at its far end is deleted | The component event rules that read the ports with a link (`connection_ports`), on the component the link leaves from |
 

@@ -104,10 +104,13 @@ func TestQueryCostOfApprovingASwitchesConnections(t *testing.T) {
 			"begin":                                             own,
 			"commit":                                            own,
 			"from metric_series s join metric_type_in_effect()": ports,
+			"select namespace, doc, locks from setting_binding": ports,
 		},
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw := proposingSwitch(t, db, items)
+			// A server drives the rules on its own tick, not on each write.
+			gw.EventKicks()
 			sc := storagetest.EveryApprovalRight()
 			listed, err := gw.ListApprovals(ctx, storage.ApprovalFilter{Kind: storage.ApprovalProposedConnection}, sc)
 			if err != nil {

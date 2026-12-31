@@ -391,6 +391,7 @@ func (connectionApprovals) Decide(ctx context.Context, p *PG, tx pgx.Tx, actorID
 			return none, err
 		}
 		done.RelationshipID, done.Start = made.ID, &made.CreatedAt
+		done.after = p.settleEvents
 	}
 	if _, err := tx.Exec(ctx, `update connection_proposal set state = $2, decided_at = now(), decided_by = nullif($3, '')::uuid where id = $1`,
 		c.id, state, actorID); err != nil {
