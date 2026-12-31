@@ -258,8 +258,8 @@ endpoints are held, out-of-band ones included, since it loses power too.
 
 `GET /components/{name}/power` says what feeds a component, the outlet's or port's state, the
 outlet's measured current, the command that cycles it and why it is refused now. Its
-`network_dependents` is the count of components that get their network through this one, absent when
-there are none. A reader who may
+`network_dependents` is the count of components that get their network through this one. It is
+absent when there are none, or when the component is not fed by exactly one thing. A reader who may
 not open the PDU gets its name and label only: no outlet or port, state or current, here or on the
 command, and not the reading that settled it. A refusal still says why, without the outlet's number.
 
