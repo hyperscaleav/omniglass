@@ -4,6 +4,7 @@ import { clicked, resettle, type Mark } from "../lib/staged";
 import type { JSX } from "@solidjs/web";
 import { revalidate } from "@solidjs/router";
 import { revalidated, useRead } from "../lib/read";
+import { awaiting, readPast, unconfirmed } from "../lib/unconfirmed";
 import Button from "./Button";
 import BladeField from "./BladeField";
 import LabelPenField, { seedLabelPen } from "./LabelPenField";
@@ -180,6 +181,17 @@ export default function EntityForm(props: {
   });
   const raw = () => row() as { id: string; name: string; label?: string; label_generated?: boolean } | undefined;
 
+  // What this row's reads answer for, after a write with no answer (#4439).
+  const reads = () => (props.kind === "component" ? [list(), memberships] : [list()]);
+  createEffect(
+    () => (unconfirmed(props.id), reads().map((r) => r.sentAt)),
+    () => readPast(props.id, reads()),
+  );
+  // A Move this form is still waiting on says so on its own button.
+  const [moveOut, setMoveOut] = createSignal(false, { ownedWrite: true });
+  const checking = () => unconfirmed(props.id) && !slot.saving() && !moveOut();
+  const checkFailed = () => reads().some((r) => r.error !== undefined);
+
   // Two answers, and both have to be yes. The permission says the caller may
   // do this to the kind SOMEWHERE; the row's own `actions` are the server's
   // answer for THIS row, computed from the same per-action scope the gateway
@@ -280,6 +292,16 @@ export default function EntityForm(props: {
     const name = hit ? entityLabel(hit) : d.system;
     return `Dropped by the move: ${d.change === "removal" ? `removing ${name}` : `making ${name} primary`}.`;
   };
+  const systemName = (system: string) => {
+    const hit = (systems.data ?? []).find((s) => s.id === system);
+    return hit ? entityLabel(hit) : system;
+  };
+  // The primary's system, when the person may see it but not change it: a Move
+  // would take the component out of it (#4485).
+  const keptSystem = () => {
+    const id = serverPrimary();
+    return id && !bindableSystemNodes(systems.data ?? []).some((n) => n.id === id) ? systemName(id) : undefined;
+  };
   // A later move adds to what an earlier one dropped; it does not replace it.
   const addDropped = (more: Dropped[]) =>
     setDropped((had) => [...had.filter((d) => !more.some((m) => m.change === d.change && m.system === d.system)), ...more]);
@@ -367,7 +389,9 @@ export default function EntityForm(props: {
     dirty: () => draftState() !== seeded,
     // Editing begins on the update verb alone; a rename-only grant reads. The
     // rename call inside save keeps its own gate.
-    editable: () => canUpdate() && !!raw(),
+    // Nor on a row that may not be what is stored. A face already editing
+    // keeps its Save, which reads before it writes.
+    editable: () => canUpdate() && !!raw() && (slot.editing() || !unconfirmed(props.id)),
     seed: () => {
       const r = raw();
       if (!r) return;
@@ -394,7 +418,8 @@ export default function EntityForm(props: {
       flush();
       seeded = draftState();
     },
-    save: async (step) => {
+    save: async (counted) => {
+      const step: typeof counted = (write, part) => counted(awaiting(props.id, write), part);
       setErr(null);
       const r = raw();
       if (!r) return;
@@ -508,7 +533,7 @@ export default function EntityForm(props: {
               return primary === s.system ? [item, main] : [item];
             };
             for (const s of planMembershipChanges(held, primary, removed, added)) {
-              await applyMembershipSteps(r.id, [s], (write) => step(unsure.sent(markOf(s), write), "the systems"));
+              await applyMembershipSteps(r.id, [s], (write) => step(unsure.sent(markOf(s), write), "the systems"), systemName);
               done.push(() => forget(s));
             }
           }
@@ -601,6 +626,14 @@ export default function EntityForm(props: {
       <Show when={err()}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
       </Show>
+      <Show when={raw() && checking()}>
+        <div role="status" data-testid="unconfirmed" class="flex items-center gap-2 text-sm text-warning">
+          <Show when={checkFailed()} fallback={<span>Checking what was saved…</span>}>
+            <span>Could not check what was saved.</span>
+            <Button reads size="xs" icon={RefreshCw} onClick={() => reads().forEach((r) => r.refetch())}>Retry</Button>
+          </Show>
+        </div>
+      </Show>
       <Show
         when={raw()}
         fallback={
@@ -689,6 +722,8 @@ export default function EntityForm(props: {
                   parents={parentOptions()}
                   systems={props.kind === "component" ? moveSystemOptions() : undefined}
                   members={props.kind === "component" ? memberList() : undefined}
+                  kept={props.kind === "component" ? keptSystem() : undefined}
+                  onWaiting={setMoveOut}
                   onMoved={async (moved) => {
                     setMoving(true);
                     // A move to another system takes over what it did: those

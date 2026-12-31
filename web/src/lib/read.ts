@@ -61,6 +61,9 @@ export type Read<T> = {
   readonly isSuccess: boolean;
   // isFetching: a read is in flight, first or again.
   readonly isFetching: boolean;
+  // sentAt orders the read the data came from against readMark; 0 for data the
+  // page already held.
+  readonly sentAt: number;
   // refetch reads it again, as every reader of the same key does.
   refetch: () => void;
 };
@@ -179,7 +182,7 @@ function answers<T>(key: string, sent: number, r: Promise<T> | AsyncIterable<T>)
 // a live read yields.
 export type ValueOf<S> = S extends (...args: never) => infer R ? (R extends Promise<infer T> ? T : R extends AsyncIterable<infer T> ? T : never) : never;
 
-type State<T> = { data: T | undefined; error: unknown; settled: boolean };
+type State<T> = { data: T | undefined; error: unknown; settled: boolean; sentAt: number };
 
 // The reads on screen that are in flight, by key, so revalidated can wait on them.
 const inflight = new Map<string, Set<Promise<unknown>>>();
@@ -201,6 +204,10 @@ function track(k: string, p: Promise<unknown>): () => void {
   void done.then(drop);
   return drop;
 }
+
+// readMark is a point in the order reads go out: an answer whose sentAt is past
+// it was asked for after it (lib/unconfirmed).
+export const readMark = () => ++sends;
 
 // revalidated reads again every read whose key starts with one of keys (or every
 // read, with none), and resolves once the ones on screen have answered: a
@@ -246,7 +253,7 @@ export function useRead<S extends ReadSource, const P extends Readonly<ArgsOf<S>
     const a = args ? untrack(args) : ([] as unknown as A);
     return a ? held<T>(call.keyFor(...(a as A))) : undefined;
   })();
-  const [s, set] = createStore<State<T>>({ data: first, error: undefined, settled: first !== undefined });
+  const [s, set] = createStore<State<T>>({ data: first, error: undefined, settled: first !== undefined, sentAt: 0 });
   // fetching is set by the compute that sends a read out and cleared by the
   // effect that applies its answer, so it may be written from the compute.
   const [fetching, setFetching] = createSignal(false, { ownedWrite: true });
@@ -272,9 +279,11 @@ export function useRead<S extends ReadSource, const P extends Readonly<ArgsOf<S>
       if (h !== undefined) {
         d.data = h;
         d.settled = true;
+        d.sentAt = 0;
       } else if (!o.keepPrevious || k === undefined) {
         d.data = undefined;
         d.settled = false;
+        d.sentAt = 0;
       }
       d.error = undefined;
     });
@@ -321,6 +330,7 @@ export function useRead<S extends ReadSource, const P extends Readonly<ArgsOf<S>
           d.data = a.value;
           d.error = undefined;
           d.settled = true;
+          d.sentAt = a.sent;
         });
         setFetching(false);
         return;
@@ -423,6 +433,9 @@ export function useRead<S extends ReadSource, const P extends Readonly<ArgsOf<S>
     },
     get isFetching() {
       return fetching();
+    },
+    get sentAt() {
+      return s.sentAt;
     },
     refetch: () => {
       const k = key();

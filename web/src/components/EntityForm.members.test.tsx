@@ -22,7 +22,9 @@ const sysOf = (uuid: string) => (Object.keys(names) as Sys[]).find((s) => id(s) 
 
 // The component serves `stored`, the first of them primary. Writes change what
 // the server holds, as the API does.
-async function mount(stored: Sys[]) {
+// `locked` are systems the person may see but not change (#4485).
+async function mount(stored: Sys[], locked: Sys[] = []) {
+  const shut = new Set<Sys>(locked);
   let held: Sys[] = [...stored];
   let primary: Sys | undefined = stored[0];
   const writes: string[] = [];
@@ -32,6 +34,7 @@ async function mount(stored: Sys[]) {
   const refuse = new Set<string>();
   // "lost ..." never arrives, so no answer comes back.
   const refused = (what: string) => {
+    if (shut.has(what.split(" ")[1] as Sys)) return reply({ detail: "forbidden" }, 403);
     if (refuse.delete(`lost ${what}`)) throw new TypeError("network error");
     return refuse.delete(what) ? reply({ detail: "Not now." }, 409) : undefined;
   };
@@ -39,7 +42,7 @@ async function mount(stored: Sys[]) {
   const member = (s: Sys) => ({ component: "mic", component_id: comp, component_health: "healthy", primary: s === primary, system: names[s], system_id: id(s), system_count: held.length });
   const server = serve({
     "/auth/me": owner,
-    "/systems": { systems: (Object.keys(names) as Sys[]).map((s) => ({ id: id(s), name: names[s], label: names[s], actions: ["update"] })) },
+    "/systems": () => ({ systems: (Object.keys(names) as Sys[]).map((s) => ({ id: id(s), name: names[s], label: names[s], actions: shut.has(s) ? [] : ["update"] })) }),
     "/components": () => ({ components: [{ id: comp, name: "mic", label: "Mic", product: "generic-device", system_id: primary && id(primary), actions: ["update"] }] }),
     "/components/{name}/memberships": () => {
       meanwhile?.();
@@ -130,7 +133,9 @@ async function mount(stored: Sys[]) {
     return writes;
   };
   const note = () => within(form).queryByTestId("move-dropped")?.textContent ?? "";
-  return { slot, chips, press, also, main, move, save, note, gone, takenOut, madePrimary, noPrimary, beforeNextRead, refuse, settle: () => server.settle(), held: () => [...held].sort(), primary: () => primary };
+  const lock = (s: Sys) => void shut.add(s);
+  const x = (s: Sys) => within(form).getByRole("button", { name: `Remove ${names[s]}` });
+  return { slot, form, lock, x, chips, press, also, main, move, save, note, gone, takenOut, madePrimary, noPrimary, beforeNextRead, refuse, settle: () => server.settle(), held: () => [...held].sort(), primary: () => primary };
 }
 
 describe("a system taken off and put back (#4397)", () => {
@@ -457,4 +462,43 @@ describe("a stored add is unstaged (#4397)", () => {
       expect(await f.save()).not.toContain("add beta");
     });
   }
+});
+
+describe("a system the person may see but not change (#4485)", () => {
+  it("cannot be taken off, and the form says why in a hint", async () => {
+    const f = await mount(["alpha", "beta"], ["beta"]);
+    const x = f.x("beta");
+    expect(x.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.focus(x);
+    expect(await screen.findByText("Taking it off needs system:update on this system.")).toBeTruthy();
+    f.press("beta");
+    expect(f.chips()).toEqual(["Alphaprimary", "Beta"]);
+    expect(f.x("alpha").getAttribute("aria-disabled")).toBeNull();
+    expect(await f.save()).toEqual([]);
+  });
+
+  it("names the system a removal is refused for, and lets it be put back without Cancel", async () => {
+    const f = await mount(["alpha", "beta"]);
+    f.press("beta");
+    // The right is taken away while the form is open.
+    f.lock("beta");
+    await expect(f.save()).rejects.toBeTruthy();
+    await f.settle();
+    expect(f.slot.saveError()).toContain("Beta: forbidden");
+    await f.also("beta");
+    expect(f.chips()).toEqual(["Alphaprimary", "Beta"]);
+    expect(await f.save()).toEqual([]);
+    expect(f.slot.editing()).toBe(false);
+  });
+
+  it("is not left by Move to, and the box says why", async () => {
+    const f = await mount(["alpha"], ["alpha"]);
+    fireEvent.click(within(f.form).getByRole("button", { name: "Move to..." }));
+    fireEvent.click(within(f.form).getByRole("radio", { name: "Another system" }));
+    await pickInPicker(within(f.form).getByRole("combobox", { name: "Destination" }), "Beta");
+    const move = within(f.form).getByRole("button", { name: "Move" });
+    expect(move.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.focus(move);
+    expect(await screen.findByText("Moving takes it out of Alpha, which needs system:update there.")).toBeTruthy();
+  });
 });
