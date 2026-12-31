@@ -805,8 +805,8 @@ func (p *PG) rootNow(ctx context.Context, tx pgx.Tx, alarmID string) (correlate.
 // CausedSuppressed is the reason a caused alarm's notification is
 // written suppressed with (#3100). It is neutral on purpose: a notification
 // row is read under its own alarm's component scope, and the root may be on
-// a component its reader cannot open, so the root is never denormalized into
-// it. A read names the root through the alarm, under the reader's scope.
+// a component its reader cannot open, so this reason never names it. A read
+// names the root through the alarm, under the reader's scope.
 const CausedSuppressed = "caused by an upstream outage: its root alarm notifies for it"
 
 // causedRootSQL, over an alarm row in an UPDATE ... RETURNING, is its

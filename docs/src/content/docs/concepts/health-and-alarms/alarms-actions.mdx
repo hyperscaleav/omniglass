@@ -914,10 +914,12 @@ rule says what it is about.
   nothing explains it, it is promoted and told once, with no wait for a clear, so long as its rule is
   still firing and not holding a clear. An alarm that is closing when it loses its root tells nobody,
   and an alarm that never had a root is never promoted by this.
-- **The root is named at read time, never stored on the row.** A notification row is read under its
+- **The root is named at read time.** A notification row is read under its
   own alarm's component scope, so its reason is neutral ("caused by an upstream outage") and
   its `root_alarm` is resolved through the alarm when it is read, named in full only to a reader who may
-  open the root's component.
+  open the root's component. The one thing a row stores is the root's name, in the message to a
+  person who can't open the root: it is in the message text and its facts, and a later rename does not
+  change it.
 - **An alarm says how it was linked.** Every alarm read carries `cause`: the alarm that caused it
   directly, the rule that linked the two, and the relationship from its own component (what the
   connection carries and the port it comes from). A reader who may not open the cause's component sees its name
