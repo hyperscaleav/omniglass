@@ -20,11 +20,15 @@ refs: [3809, 3752, 3889, 3869, 3756]
      takes `component:update` on either end of the old connection.
      This narrows [ADR-4147](/developer/architecture/decisions/adr-4147/): a create that makes
      connections needs these rights, not only the create permissions.
-  5. **Nothing a standard does reaches a built system by itself.** A new or changed line shows as
-     expected, and a person applies it. A withdrawn line leaves its connections and their claims,
-     and the same line declared again takes them back.
+  5. **Nothing a standard does reaches a built system by itself.** A new, changed or removed line shows
+     on each system to apply (the architect, 2026-12-31). Applying a removal gives up the claim, and the
+     same holds for what an old standard declared after a system moves to another. The same line declared
+     again before then takes the connection back.
   6. **Where it comes from is worked out on read**, by comparing the system's connections with its
      standard's lines. Nothing about it is stored to go stale.
+  7. **Connections belong to their components** (the architect, 2026-12-31). Deleting a system drops its
+     claims and ends nothing. A connection left with no claim gets a claim of its own when a system takes
+     it up, so that system letting go never ends it.
 - **Context:** every system built from a standard is cabled the same way, and drawing that by hand on each
   one is the work the standard exists to remove.
 - **Not chosen:** showing the standard's lines on a system without making connections, which alarms could

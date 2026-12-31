@@ -13606,6 +13606,18 @@ export type SystemCalcPreviewInputBody = {
 };
 
 /**
+ * What applying a to_apply row does: add (make or take up the connection), change (move it to what the standard now names), or remove (the standard no longer declares it)
+ */
+export type SystemConnectionBodyChange = typeof SystemConnectionBodyChange[keyof typeof SystemConnectionBodyChange];
+
+
+export const SystemConnectionBodyChange = {
+  add: 'add',
+  change: 'change',
+  remove: 'remove',
+} as const;
+
+/**
  * Where it comes from: from_standard (the system's standard declares it), changed_here (the two are connected for this, not as the standard says), added_here (this system's standard does not declare it)
  */
 export type SystemConnectionBodySource = typeof SystemConnectionBodySource[keyof typeof SystemConnectionBodySource];
@@ -13618,7 +13630,7 @@ export const SystemConnectionBodySource = {
 } as const;
 
 /**
- * connected, to_apply (the standard expects it and applying makes or takes it up), or blocked (another cable holds its input)
+ * connected, to_apply (applying changes it: see change), or blocked (another cable holds its input)
  */
 export type SystemConnectionBodyState = typeof SystemConnectionBodyState[keyof typeof SystemConnectionBodyState];
 
@@ -13643,6 +13655,8 @@ export type SystemConnectionBody = {
   /** What holds the input, for a blocked one */
   blocked_by?: ConnectionComponentBody;
   blocked_by_port?: string;
+  /** What applying a to_apply row does: add (make or take up the connection), change (move it to what the standard now names), or remove (the standard no longer declares it) */
+  change?: SystemConnectionBodyChange;
   /** The port the standard names, when this is not as it says */
   expected_from_port?: string;
   /** The kind the standard names, when this is not as it says */
@@ -13655,7 +13669,7 @@ export type SystemConnectionBody = {
   relationship_id?: string;
   /** Where it comes from: from_standard (the system's standard declares it), changed_here (the two are connected for this, not as the standard says), added_here (this system's standard does not declare it) */
   source: SystemConnectionBodySource;
-  /** connected, to_apply (the standard expects it and applying makes or takes it up), or blocked (another cable holds its input) */
+  /** connected, to_apply (applying changes it: see change), or blocked (another cable holds its input) */
   state: SystemConnectionBodyState;
   to: SystemConnectionEndBody;
 };
@@ -34407,7 +34421,7 @@ export const getDeleteSystemUrl = (name: string,) => {
 }
 
 /**
- * Deletes a system, refused (409) while it still has child systems or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by system:delete; read and delete scopes drive the 404 versus 403 split. A component with no location of its own sits where its primary system does. A delete that leaves a member in one other system moves it, and is refused (403) if that would give you a right over it that you do not hold now. Hard delete: the row is removed.
+ * Deletes a system, refused (409) while it still has child systems or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by system:delete; read and delete scopes drive the 404 versus 403 split. A component with no location of its own sits where its primary system does. A delete that leaves a member in one other system moves it, and is refused (403) if that would give you a right over it that you do not hold now. Connections belong to their components, so they stay when a system is deleted. Hard delete: the row is removed.
  * @summary Delete a system
  */
 export const deleteSystem = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteSystemResponse> => {
@@ -36134,7 +36148,7 @@ export const getApplySystemConnectionsUrl = (name: string,) => {
 }
 
 /**
- * Makes what the system's standard declares and the system does not have yet, in one transaction. A connection whose input another cable holds is left as it is and listed as blocked. Gated by system:update, and also needs component:update and command:issue on both ends of each connection it makes, or a 403 that says which right on which component, with nothing written.
+ * Applies what the system's standard now declares, in one transaction: makes what the system does not have yet, and gives up what the standard no longer declares, which ends a connection nothing else claims. A connection whose input another cable holds is left as it is and listed as blocked. Gated by system:update. Making a connection also needs component:update and command:issue on both ends, and giving one up component:update on either end, or a 403 that says which right on which component, with nothing written.
  * @summary Apply the standard's connections to a system
  */
 export const applySystemConnections = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<applySystemConnectionsResponse> => {

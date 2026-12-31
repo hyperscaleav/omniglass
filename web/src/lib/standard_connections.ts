@@ -60,8 +60,8 @@ export const kindLabel = (name: string): string => entityLabel(kindOf(name) ?? {
 // portText is a port as a row says it: "outlet 4", "port ge1", or nothing.
 export const portText = (kind: string, port?: string): string => (port ? `${kindOf(kind)?.portWord ?? "port"} ${port}` : "");
 
-export const SOURCE_WORDS: Record<SystemConnection["source"], string> = {
+// A connection added on this system has no label: a row without one was.
+export const SOURCE_WORDS: Partial<Record<SystemConnection["source"], string>> = {
   from_standard: "From the standard",
   changed_here: "Changed here",
-  added_here: "Added here",
 };

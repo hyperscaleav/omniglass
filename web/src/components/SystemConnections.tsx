@@ -21,7 +21,7 @@ import {
 
 // SystemConnections lists the connections between this system's components and
 // where each comes from (#3809). A row the standard expects and nobody has made
-// reads To apply; Apply makes them. Nothing shows for a system with none.
+// reads To apply; Apply makes it, or removes one the standard no longer names. Nothing shows for a system with none.
 
 type End = SystemConnection["from"];
 
@@ -54,8 +54,12 @@ export default function SystemConnections(props: { name: string; canUpdate: bool
   const me = useMe();
   const q = useRead(systemConnectionsLive, () => [props.name] as const);
   const rows = () => q.data ?? [];
-  const toApply = () => rows().some((r) => r.state === "to_apply");
-  const canApply = () => props.canUpdate && can(me.data, "component", "update") && can(me.data, "command", "issue");
+  const waiting = () => rows().filter((r) => r.state === "to_apply");
+  // Only making a connection takes command:issue; giving one up does not.
+  const canApply = () =>
+    props.canUpdate &&
+    can(me.data, "component", "update") &&
+    (waiting().every((r) => r.change === "remove") || can(me.data, "command", "issue"));
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
 
@@ -81,7 +85,7 @@ export default function SystemConnections(props: { name: string; canUpdate: bool
         <section class="flex flex-col gap-2" data-testid="system-connections" aria-label="Connections">
           <div class="flex items-center justify-between gap-2">
             <span class="eyebrow">Connections</span>
-            <Show when={toApply() && canApply()}>
+            <Show when={waiting().length && canApply()}>
               <Button size="xs" intent="action" loading={busy()} onClick={() => void apply()}>Apply</Button>
             </Show>
           </div>
@@ -112,12 +116,14 @@ export default function SystemConnections(props: { name: string; canUpdate: bool
                     </Show>
                   </span>
                   <Show when={c.state === "to_apply"}>
-                    <span class="badge badge-warning badge-soft badge-sm">To apply</span>
+                    <span class="badge badge-warning badge-soft badge-sm">{c.change === "remove" ? "To apply: remove" : "To apply"}</span>
                   </Show>
                   <Show when={c.state === "blocked"}>
                     <span class="badge badge-error badge-soft badge-sm">Blocked</span>
                   </Show>
-                  <span class="badge badge-ghost badge-sm">{SOURCE_WORDS[c.source]}</span>
+                  <Show when={SOURCE_WORDS[c.source]}>
+                    <span class="badge badge-ghost badge-sm">{SOURCE_WORDS[c.source]}</span>
+                  </Show>
                 </li>
               )}
             </For>

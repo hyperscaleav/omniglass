@@ -108,7 +108,7 @@ Apply the standard's connections to a system
 omniglass system applyConnections <name>
 ```
 
-Makes what the system's standard declares and the system does not have yet, in one transaction. A connection whose input another cable holds is left as it is and listed as blocked. Gated by system:update, and also needs component:update and command:issue on both ends of each connection it makes, or a 403 that says which right on which component, with nothing written.
+Applies what the system's standard now declares, in one transaction: makes what the system does not have yet, and gives up what the standard no longer declares, which ends a connection nothing else claims. A connection whose input another cable holds is left as it is and listed as blocked. Gated by system:update. Making a connection also needs component:update and command:issue on both ends, and giving one up component:update on either end, or a 403 that says which right on which component, with nothing written.
 
 Arguments:
   <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -221,7 +221,7 @@ Delete a system
 omniglass system delete <name>
 ```
 
-Deletes a system, refused (409) while it still has child systems or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by system:delete; read and delete scopes drive the 404 versus 403 split. A component with no location of its own sits where its primary system does. A delete that leaves a member in one other system moves it, and is refused (403) if that would give you a right over it that you do not hold now. Hard delete: the row is removed.
+Deletes a system, refused (409) while it still has child systems or is still referenced elsewhere. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by system:delete; read and delete scopes drive the 404 versus 403 split. A component with no location of its own sits where its primary system does. A delete that leaves a member in one other system moves it, and is refused (403) if that would give you a right over it that you do not hold now. Connections belong to their components, so they stay when a system is deleted. Hard delete: the row is removed.
 
 Arguments:
   <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.

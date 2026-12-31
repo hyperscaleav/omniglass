@@ -200,9 +200,9 @@ func TestAnApprovedMoveJudgesTheOldPortAgain(t *testing.T) {
 }
 
 // A refill that moves a standard's cable off a dark port leaves that port empty,
-// so the port rule is judged again on it (#3809): no further link reading comes
+// so the port rule is checked again on it (#3809): no further link reading comes
 // while the port stays down.
-func TestARefillThatMovesAStandardsCableJudgesTheOldPortAgain(t *testing.T) {
+func TestARefillThatMovesAStandardsCableChecksTheOldPortAgain(t *testing.T) {
 	t.Parallel()
 	f := newCorrFixture(t)
 	conn, err := pgx.Connect(f.ctx, f.dsn)

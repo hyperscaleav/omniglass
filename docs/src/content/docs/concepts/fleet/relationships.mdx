@@ -360,7 +360,12 @@ standard it came from.
 - **Taking a component out of a slot ends nothing.** The claim moves at the next fill of that position.
 - **A cable already in the way is left alone.** If the input is taken, or the connection would close a
   loop, the fill still happens and the system's row reads **To apply** or **Blocked**.
-- **Editing the standard changes no built system.** Each shows the new expected connection, to apply.
+- **Editing the standard changes no built system.** Each shows what changes, to apply: a new or changed
+  connection, or a removal. Applying a removal gives up this system's claim, which takes
+  `component:update` on either end. A connection another system or a person also claims stays. The same
+  happens to what an old standard declared when a system moves to another one.
+- **Deleting a system ends nothing.** Connections belong to their components, so they stay. A system that
+  takes one up later never ends it by letting go.
 - **Either end can still end it**, as with any connection.
 
 ## A service that sends its own records

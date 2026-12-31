@@ -20,6 +20,7 @@ type sysConnWire struct {
 	Kind           string `json:"kind"`
 	Source         string `json:"source"`
 	State          string `json:"state"`
+	Change         string `json:"change"`
 	From, To       struct {
 		Component struct {
 			Name string `json:"name"`
@@ -36,6 +37,9 @@ type sysConnWire struct {
 
 func (w sysConnWire) String() string {
 	s := fmt.Sprintf("%s:%s>%s %s %s", w.From.Component.Name, w.From.Port, w.To.Component.Name, w.Source, w.State)
+	if w.Change != "" {
+		s += " " + w.Change
+	}
 	if w.ExpectedFromPort != "" {
 		s += " wants " + w.ExpectedFromPort
 	}
@@ -292,7 +296,7 @@ func TestEditingAStandardChangesNoSystemUntilAppliedOverHTTP(t *testing.T) {
 	toCodec := list.Connections[0].ID
 	f.c.do(f.owner, http.MethodPatch, wiredStandard+"/connections/"+toCodec, map[string]any{"from_port": "7"}, http.StatusOK)
 	wantList(t, "cables after the edit", f.cables(), "pdu-1:1>codec-1 standard@huddle-a")
-	wantList(t, "the system after the edit", f.on("huddle-a"), "pdu-1:1>codec-1 from_standard to_apply wants 7")
+	wantList(t, "the system after the edit", f.on("huddle-a"), "pdu-1:1>codec-1 from_standard to_apply change wants 7")
 
 	viewer := userWithGrants(t, f.ctx, f.dsn, "huddle-only", []grant{{role: "system-editor", scopeKind: "system", scopeID: f.ids["huddle-a"]},
 		{role: "component-editor", scopeKind: "component", scopeID: f.ids["codec-1"]}})
@@ -307,7 +311,7 @@ func TestEditingAStandardChangesNoSystemUntilAppliedOverHTTP(t *testing.T) {
 	f.fill(f.owner, "huddle-a", "display", "display-1")
 	f.declare("network-link", "codec", "ge1", "display")
 	wantList(t, "a new declaration", f.on("huddle-a"),
-		"codec-1:ge1>display-1 from_standard to_apply", "pdu-1:2>display-1 from_standard connected", "pdu-1:7>codec-1 from_standard connected")
+		"codec-1:ge1>display-1 from_standard to_apply add", "pdu-1:2>display-1 from_standard connected", "pdu-1:7>codec-1 from_standard connected")
 	f.c.do(f.owner, http.MethodDelete, wiredStandard+"/connections/"+toCodec, nil, http.StatusNoContent)
 	if n := f.count(`select count(*) from connection_relationship where ended_at is null`); n != 2 {
 		t.Errorf("cables after a declaration is withdrawn = %d, want 2", n)
@@ -481,4 +485,130 @@ func TestADeclarationMadeAgainTakesItsCableBackOverHTTP(t *testing.T) {
 	f.c.do(f.owner, http.MethodDelete, assignPath("huddle-a", "codec", "codec-1"), nil, http.StatusNoContent)
 	f.fill(f.owner, "huddle-a", "codec", "codec-2")
 	wantList(t, "cables after a refill", f.cables(), "pdu-1:1>codec-2 standard@huddle-a")
+}
+
+// lineIDs are the standard's declared connections, in the order declared.
+func (f *wiringE2E) lineIDs() []string {
+	f.t.Helper()
+	var list struct {
+		Connections []struct {
+			ID string `json:"id"`
+		} `json:"connections"`
+	}
+	mustJSON(f.t, f.c.do(f.owner, http.MethodGet, wiredStandard+"/connections", nil, http.StatusOK), &list)
+	var out []string
+	for _, c := range list.Connections {
+		out = append(out, c.ID)
+	}
+	return out
+}
+
+func (f *wiringE2E) removeLine(id string) {
+	f.t.Helper()
+	f.c.do(f.owner, http.MethodDelete, wiredStandard+"/connections/"+id, nil, http.StatusNoContent)
+}
+
+func (f *wiringE2E) apply(system string) {
+	f.t.Helper()
+	f.c.do(f.owner, http.MethodPost, "/systems/"+system+":applyConnections", nil, http.StatusOK)
+}
+
+// A line removed from a standard changes no built system. Each shows the removal
+// to apply, and applying it ends the connection, audited.
+func TestRemovingALineIsOfferedAndAppliedOverHTTP(t *testing.T) {
+	t.Parallel()
+	f := newWiringE2E(t)
+	f.fill(f.owner, "huddle-a", "pdu", "pdu-1")
+	f.fill(f.owner, "huddle-a", "codec", "codec-1")
+	f.removeLine(f.lineIDs()[0])
+	wantList(t, "cables after the removal", f.cables(), "pdu-1:1>codec-1 standard@huddle-a")
+	wantList(t, "the system after the removal", f.on("huddle-a"), "pdu-1:1>codec-1 from_standard to_apply remove")
+
+	bystander := userWithGrants(t, f.ctx, f.dsn, "system-only", []grant{{role: "system-editor", scopeKind: "system", scopeID: f.ids["huddle-a"]},
+		{role: "component-editor", scopeKind: "component", scopeID: f.ids["display-1"]}})
+	if st, raw := f.c.send(bystander, http.MethodPost, "/systems/huddle-a:applyConnections", nil); st != http.StatusForbidden || !strings.Contains(string(raw), "codec-1") {
+		t.Errorf("apply without rights = %d %s, want a 403 naming codec-1", st, raw)
+	}
+	wantList(t, "cables after the refusal", f.cables(), "pdu-1:1>codec-1 standard@huddle-a")
+
+	// Update on one end is enough to let go of it, with no command:issue.
+	holder := userWithGrants(t, f.ctx, f.dsn, "one-end", []grant{{role: "system-editor", scopeKind: "system", scopeID: f.ids["huddle-a"]},
+		{role: "component-editor", scopeKind: "component", scopeID: f.ids["codec-1"]}})
+	f.c.do(holder, http.MethodPost, "/systems/huddle-a:applyConnections", nil, http.StatusOK)
+	wantList(t, "cables once applied", f.cables())
+	wantList(t, "the system once applied", f.on("huddle-a"))
+	if n := f.count(`select count(*) from audit_log where verb = 'end' and resource = 'relationship' and actor_username = 'one-end'`); n != 1 {
+		t.Errorf("ends audited under who applied = %d, want 1", n)
+	}
+}
+
+// Applying a removal gives up one claim: a connection another system or a person
+// also claims stays.
+func TestApplyingARemovalKeepsASharedOrHandMadeConnectionOverHTTP(t *testing.T) {
+	t.Parallel()
+	f := newWiringE2E(t)
+	f.c.do(f.owner, http.MethodPost, "/relationships", connectBody("power-cord", "pdu-1", "2", "display-1"), http.StatusCreated)
+	f.system("huddle-b")
+	f.fill(f.owner, "huddle-a", "pdu", "pdu-1")
+	f.fill(f.owner, "huddle-a", "codec", "codec-1")
+	f.fill(f.owner, "huddle-a", "display", "display-1")
+	f.fill(f.owner, "huddle-b", "pdu", "pdu-1")
+	f.fill(f.owner, "huddle-b", "codec", "codec-1")
+	for _, id := range f.lineIDs() {
+		f.removeLine(id)
+	}
+	f.apply("huddle-a")
+	wantList(t, "cables once one system applies", f.cables(),
+		"pdu-1:1>codec-1 standard@huddle-b", "pdu-1:2>display-1 hand")
+	f.apply("huddle-b")
+	wantList(t, "cables once both apply", f.cables(), "pdu-1:2>display-1 hand")
+}
+
+// A system moved to another standard is offered the removal of what its old one
+// declared.
+func TestChangingASystemsStandardOffersRemovalsOverHTTP(t *testing.T) {
+	t.Parallel()
+	f := newWiringE2E(t)
+	f.fill(f.owner, "huddle-a", "pdu", "pdu-1")
+	f.fill(f.owner, "huddle-a", "codec", "codec-1")
+	f.c.do(f.owner, http.MethodPatch, "/systems/huddle-a", map[string]any{"standard_id": ""}, http.StatusOK)
+	wantList(t, "the system with no standard", f.on("huddle-a"), "pdu-1:1>codec-1 from_standard to_apply remove")
+	f.apply("huddle-a")
+	wantList(t, "cables once applied", f.cables())
+}
+
+// Connections belong to their components: deleting a system drops its claims and
+// leaves every connection, which can still be ended by hand.
+func TestDeletingASystemKeepsItsConnectionsOverHTTP(t *testing.T) {
+	t.Parallel()
+	f := newWiringE2E(t)
+	f.c.do(f.owner, http.MethodPost, "/relationships", connectBody("power-cord", "pdu-1", "2", "display-1"), http.StatusCreated)
+	f.fill(f.owner, "huddle-a", "pdu", "pdu-1")
+	f.fill(f.owner, "huddle-a", "codec", "codec-1")
+	f.fill(f.owner, "huddle-a", "display", "display-1")
+	f.c.do(f.owner, http.MethodDelete, "/systems/huddle-a", nil, http.StatusNoContent)
+	wantList(t, "cables once the system is deleted", f.cables(), "pdu-1:1>codec-1 ", "pdu-1:2>display-1 hand")
+
+	// Another system takes the unclaimed cable up and then lets go of it, by a
+	// removal and by a refill. It was there before, so it stays.
+	f.system("huddle-b")
+	f.fill(f.owner, "huddle-b", "pdu", "pdu-1")
+	f.fill(f.owner, "huddle-b", "codec", "codec-1")
+	f.add("codec-2")
+	f.c.do(f.owner, http.MethodDelete, assignPath("huddle-b", "codec", "codec-1"), nil, http.StatusNoContent)
+	f.fill(f.owner, "huddle-b", "codec", "codec-2")
+	wantList(t, "cables after a refill", f.cables(),
+		"pdu-1:1>codec-1 hand", "pdu-1:1>codec-2 standard@huddle-b", "pdu-1:2>display-1 hand")
+
+	var id string
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer conn.Close(f.ctx)
+	if err := conn.QueryRow(f.ctx, `select c.id::text from connection_relationship c join component t on t.id = c.to_component_id where t.name = 'codec-1' and c.ended_at is null`).Scan(&id); err != nil {
+		t.Fatalf("find the cable: %v", err)
+	}
+	f.c.do(f.owner, http.MethodDelete, "/relationships/"+id, nil, http.StatusNoContent)
+	wantList(t, "cables once ended by hand", f.cables(), "pdu-1:1>codec-2 standard@huddle-b", "pdu-1:2>display-1 hand")
 }

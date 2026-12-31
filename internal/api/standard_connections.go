@@ -81,7 +81,8 @@ type systemConnectionBody struct {
 	RelationshipID   string                   `json:"relationship_id,omitempty" doc:"The connection, absent while none is made"`
 	Kind             string                   `json:"kind"`
 	Source           string                   `json:"source" enum:"from_standard,changed_here,added_here" doc:"Where it comes from: from_standard (the system's standard declares it), changed_here (the two are connected for this, not as the standard says), added_here (this system's standard does not declare it)"`
-	State            string                   `json:"state" enum:"connected,to_apply,blocked" doc:"connected, to_apply (the standard expects it and applying makes or takes it up), or blocked (another cable holds its input)"`
+	State            string                   `json:"state" enum:"connected,to_apply,blocked" doc:"connected, to_apply (applying changes it: see change), or blocked (another cable holds its input)"`
+	Change           string                   `json:"change,omitempty" enum:"add,change,remove" doc:"What applying a to_apply row does: add (make or take up the connection), change (move it to what the standard now names), or remove (the standard no longer declares it)"`
 	From             systemConnectionEndBody  `json:"from"`
 	To               systemConnectionEndBody  `json:"to"`
 	ExpectedKind     string                   `json:"expected_kind,omitempty" doc:"The kind the standard names, when this is not as it says"`
@@ -109,7 +110,7 @@ func systemConnectionsOut(list []storage.SystemConnection) *systemConnectionsOut
 	out := &systemConnectionsOutput{}
 	out.Body.Connections = make([]systemConnectionBody, len(list))
 	for i, c := range list {
-		b := systemConnectionBody{RelationshipID: c.RelationshipID, Kind: c.Kind, Source: c.Source, State: c.State,
+		b := systemConnectionBody{RelationshipID: c.RelationshipID, Kind: c.Kind, Source: c.Source, State: c.State, Change: c.Change,
 			From: toSystemConnectionEnd(c.From), To: toSystemConnectionEnd(c.To),
 			ExpectedKind: c.ExpectedKind, ExpectedFromPort: c.ExpectedFromPort, ExpectedToPort: c.ExpectedToPort, BlockedByPort: c.BlockedByPort}
 		if c.BlockedBy != nil {
@@ -233,7 +234,7 @@ func registerStandardConnectionRoutes(api huma.API, a *authenticator, gw storage
 		Method:      http.MethodPost,
 		Path:        "/systems/{name}:applyConnections",
 		Summary:     "Apply the standard's connections to a system",
-		Description: "Makes what the system's standard declares and the system does not have yet, in one transaction. A connection whose input another cable holds is left as it is and listed as blocked. Gated by system:update, and also needs component:update and command:issue on both ends of each connection it makes, or a 403 that says which right on which component, with nothing written.",
+		Description: "Applies what the system's standard now declares, in one transaction: makes what the system does not have yet, and gives up what the standard no longer declares, which ends a connection nothing else claims. A connection whose input another cable holds is left as it is and listed as blocked. Gated by system:update. Making a connection also needs component:update and command:issue on both ends, and giving one up component:update on either end, or a 403 that says which right on which component, with nothing written.",
 	}, "system", "update"), "component", "update"), func(ctx context.Context, in *systemPathInput) (*systemConnectionsOutput, error) {
 		if err := requireComponentEndPermission(ctx, a); err != nil {
 			return nil, err

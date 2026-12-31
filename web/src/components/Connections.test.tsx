@@ -124,6 +124,14 @@ describe("a system's connections", () => {
     await waitFor(() => expect(applied).toBe(true));
   });
 
+  it("says a row is a removal, and labels no row added on this system", async () => {
+    const going: SystemConnection = { ...made, state: "to_apply", change: "remove" };
+    const added: SystemConnection = { ...made, relationship_id: "r2", source: "added_here" };
+    const { container, getByText } = await mountSystem([going, added]);
+    expect(getByText("To apply: remove")).toBeTruthy();
+    expect(container.textContent).not.toContain("Added here");
+  });
+
   it("offers no Apply to someone who may not connect", async () => {
     const { queryByText } = await mountSystem([waiting], { me: reader, canUpdate: false });
     expect(queryByText("Apply")).toBeNull();

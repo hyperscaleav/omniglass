@@ -926,7 +926,7 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 		if wires, err = readWires(ctx, tx, sys.ID, &filling{slot: slotName, position: position, component: component.ID}); err != nil {
 			return nil, err
 		}
-		if err := holdToWires(ctx, tx, wires, opts.Connections); err != nil {
+		if err := holdToWires(ctx, tx, wires, nil, opts.Connections); err != nil {
 			return nil, err
 		}
 	}
@@ -1022,7 +1022,7 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 	if err := markSystemCalcRules(ctx, tx, sys.ID); err != nil {
 		return nil, err
 	}
-	made, err := p.applyWires(ctx, tx, actorID, sys.ID, wires)
+	made, err := p.applyWires(ctx, tx, actorID, sys.ID, wires, nil)
 	if err != nil {
 		return nil, err
 	}

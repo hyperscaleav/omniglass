@@ -286,9 +286,9 @@ On the standard's **Connections** panel, in edit mode, pick a kind (such as **Po
 the port. Write the port the way the driver reports it, such as `4` for an outlet or `ge1` for a
 switch port. A power cord needs its outlet. One input takes one connection.
 
-Editing this list changes no system that is already built. Each system shows what the standard now
-expects, and [Apply](/user-guide/fleet-setup/entities/#connections-on-a-system) makes it. Withdrawing a
-line leaves the cables that were made from it in place.
+Editing this list changes no system that is already built. Each system shows what changes, a removed
+line included, and [Apply](/user-guide/fleet-setup/entities/#connections-on-a-system) makes it so.
+Deleting a system leaves its connections, since they belong to the components.
 
 Declaring and changing a line take `standard:update`; withdrawing one takes `standard:delete`. From the
 CLI, the commands are under `omniglass standard connection`.

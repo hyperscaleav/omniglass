@@ -32,8 +32,9 @@ CREATE INDEX IF NOT EXISTS standard_connection_to_slot_idx ON public.standard_co
 
 -- A system's claim on a connection names the system and the standard's line it
 -- came from. A claim by hand, proposal or backfill names neither, as before.
--- A line that is withdrawn leaves the claim, with no line. A system that is
--- deleted takes its claims and leaves the cables.
+-- A line that is withdrawn leaves the claim, with no line, until a person
+-- applies the removal on that system. A system that is deleted takes its claims
+-- and leaves the cables: they belong to their components.
 ALTER TABLE public.connection_claim
     ADD COLUMN IF NOT EXISTS system_id uuid REFERENCES public.system(id) ON DELETE CASCADE,
     ADD COLUMN IF NOT EXISTS standard_connection_id uuid REFERENCES public.standard_connection(id) ON DELETE SET NULL;
