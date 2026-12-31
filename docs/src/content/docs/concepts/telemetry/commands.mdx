@@ -261,7 +261,8 @@ The issue records; the wire actuates
 - **At-least-once, idempotent.** Each take stamps `dispatched_at`, the first `first_dispatched_at`,
   and counts `delivery_count`. A take whose report never lands is redelivered after 30 s of silence,
   and after ten minutes is no longer delivered. The outpost remembers each command's outcome by id,
-  so a redelivery repeats the **report**, never the actuation.
+  so a redelivery repeats the **report**, never the actuation. It keeps that memory only while it
+  runs: after a restart, a command it never reported can run a second time.
 - **The report is confined.** The outpost reports on `og.v1.commandstatus.<outpost>` with the
   device's reply; `executed_at` stamps once, and only from the outpost serving the dispatched
   endpoint. A report from any other outpost is rejected and logged.
@@ -326,18 +327,27 @@ asked for, so a match alone proves nothing. Two things must be true
   change can arrive before the component's answer does.
 
 An outpost that did not run the command cannot list it. Its reading counts when it reaches the server
-after the report. The server never compares the outpost's clock with its own.
+after the report, and so does a value pushed to the server, such as by a webhook. The server never
+compares the outpost's clock with its own.
+
+**A restarted outpost gets its list back.** An outpost keeps the ids in memory. After a restart it asks
+the server for the commands it reported running whose settle window is still open, before it connects
+to a component or polls one. When the server cannot read them, the outpost asks again the next time it
+asks for commands.
 
 **A new value can beat the report.** A component may send its new value once, by a webhook or
 through another outpost, before the outpost that ran the command has reported. Today the server
 keeps that change, and the report settles the command on it, when all of these are true:
 
 - the server had already handed the command to its outpost;
-- the value was something else before, so the reading changed it to the one asked for;
+- the server did not already hold the asked-for value, so this is a change to it;
 - it did not come from the outpost that ran the command, which would have listed it;
 - the value still holds when the report arrives.
 
 A value that matched already is no proof, however often it is sent again.
+
+A command with a settle delay (below), even one of 0 seconds as the shipped `set-outlet` has, is
+confirmed only by a complete table read, so a value pushed to the server never settles it.
 
 An outpost from an older patch release sends no ids. For a command it ran, the report also settles on
 a matching value the server already has, if the value changed to it after the command was issued. So

@@ -76,6 +76,10 @@ the worst bugs first and leave the rest filed.
 Say in each brief which sibling pages and routes are in scope. A builder told only about one page
 fixes one page, and the finder then finds the next. When a fix comes back for a third shape of the
 same fault, stop adding shapes: change the rule behind them, or add a test that walks every place.
+Write that rule as a small table, with one test for each cell.
+
+Group the bugs by the files they touch, not by theme. Several small console pull requests in the same
+files conflict with each other, and each conflict costs another push and another review.
 
 ### 4. Prove
 
@@ -108,7 +112,17 @@ What the tests had missed in the first wave, so look here first when you write o
 - **a later step that fails**: part of a save is stored, and the next try fails on that part;
 - **the page reads again while someone types** or has changes not saved yet;
 - **a role between the two ends**: tests used the owner and a viewer, never an admin of one place;
-- **the answer that is lost**: the server did the work, and the person never hears.
+- **the answer that is lost**: the server did the work, and the person never hears. "It did not run"
+  and "nobody knows" are two answers, and the next save must not guess which one it was;
+- **a form that saves**: test typing while the save runs, a second Save after a partial one, an old
+  value put back, a row deleted and declared again, and text compared the way the server stores it;
+- **a list that did not load**: loading, failed, refused and truly empty are four states. Only failed
+  offers Retry;
+- **a count or a "none" someone with a narrow role reads**: it may only claim what that person can see.
+  When one line on a page is wrong this way, read the rest of the page for the same mistake;
+- **two machines' clocks**: never decide which came first by comparing them;
+- **one bad value in a batch**: refusing it must not throw the rest away;
+- **an alarm that should end**: list everything its rule can read, and test losing each one.
 
 ## What each wave counts
 

@@ -63,6 +63,17 @@ Most of these are two new tests added at the end of the same file. Put a new tes
 ones it is closest to, not at the end, and the two merge cleanly. When you resolve such a
 conflict, move the block there too, so it does not collide with the next sibling.
 
+## A merge can outdate a test that was right
+
+After you merge `main` in, a test can fail because its fake server lacks a route the page now reads,
+or because an access change took away the right the test relied on. Fix what the test sets up. Do not
+loosen what it checks.
+
+## One run does not measure a CI split
+
+Runners differ in speed. When you split a slow job into parts, time the parts on several runs before
+you call them even.
+
 ## Only one rerun
 
 A failed job gets at most one rerun. A second failure is a finding: read the log, fix it or

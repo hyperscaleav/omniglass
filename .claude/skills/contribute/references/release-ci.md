@@ -245,6 +245,11 @@ minor or a patch, is cut from `main` by [release-please](https://github.com/goog
   CI and the merge queue on. How a `1.0` candidate is cut for [the soak](#the-soak-gate) is
   decided before `1.0`.
 
+**What is planned into a release** is tracked by milestone: a ticket in `Todo` carries the
+milestone of its release, never a release label
+([Todo, Backlog and releases](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/labels.md#todo-backlog-and-releases)).
+release-please does not read milestones, so they plan a release and do not number it.
+
 **The version is not a judgment call.** release-please reads the PR titles squash-merged on
 `main` since the last release (`release-please-config.json`):
 
@@ -279,10 +284,10 @@ release-please's, counted from `v0.1.0`.
 issue that PR closed, once per release. A release that ships more than 100 PRs, as the first
 does, skips the comments and says so in the run's summary.
 
-**Releasing is switched off** until the repository variable `RELEASES_ENABLED` is `true`
-(Settings, Secrets and variables, Actions, Variables). While it is unset, `release-please.yml`
-does nothing on a push to `main`, and `release.yml` refuses to run, so nothing reaches a tag, a
-Release, or GHCR until it is flipped (#1940).
+**Releasing is on**, and releases have shipped since `v0.1.0`. The switch is the repository
+variable `RELEASES_ENABLED` (Settings, Secrets and variables, Actions, Variables), which is
+`true`. With any other value, or none, `release-please.yml` does nothing on a push to `main` and
+`release.yml` refuses to run, so nothing reaches a tag, a Release, or GHCR.
 
 **It runs with the release App's token.** `release-please.yml` mints a token from the release
 GitHub App (the variable `RELEASE_APP_CLIENT_ID` and the secret `RELEASE_APP_PRIVATE_KEY`), with

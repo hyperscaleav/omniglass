@@ -168,7 +168,9 @@ the component's own value.
 
 The issue response returns the computed **settlement** (`none` for fire-and-forget,
 else `pending`, `settled`, `failed` or `sent-not-confirmed`). A command settles once its outpost reports running it and a
-reading taken after the run matches. Until then it is pending, and once its window closes it is not
+reading taken after the run matches (or, in
+[one case](/concepts/telemetry/commands/#settlement-the-settlement-is-computed-the-outcome-is-recorded),
+a new value that arrived just before the report). Until then it is pending, and once its window closes it is not
 proven to have taken effect
 ([when nothing proves it](/concepts/telemetry/commands/#when-nothing-proves-it)). A command on a named
 instance is judged on that instance, whichever endpoint observes it, so one switched over one
@@ -236,7 +238,7 @@ evidence stay on the command, which takes `command:read`). A reply the server ca
 it could not read the endpoint's credentials, is withheld rather than stored.
 
 **Waiting on an issue.** Add `wait=true` to the issue (`--wait` on the CLI) and it answers once the
-command settles, fails or times out, or once `wait_timeout` passes (1 to 120 seconds, 30 by default),
+command settles, fails, times out or ends sent, not confirmed, or once `wait_timeout` passes (1 to 120 seconds, 30 by default),
 with the command as it stands then. A waiting issue judges the command itself when its window closes,
 so a timeout comes back at the window. Waits are bounded: a server holds 64 at once and a user 4,
 and a wait past either is refused with a 429 before anything is issued, so issue without `wait` and
