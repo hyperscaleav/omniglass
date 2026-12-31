@@ -36,6 +36,7 @@ export default function SecretPicker(props: {
       <Picker
         id={props.id}
         options={options()}
+        read={[["secrets", secrets]]}
         value={secretChoice(secrets.data ?? [], props.value)}
         onChange={(v) => props.onChange(v ?? "")}
         placeholder={`Choose a ${props.secretType ?? ""} secret`.replace("  ", " ")}

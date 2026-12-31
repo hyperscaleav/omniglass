@@ -6,6 +6,7 @@ import Eyebrow from "../components/Eyebrow";
 import InfoTip from "../components/InfoTip";
 import KVStacked from "../components/KVStacked";
 import FieldRow from "../components/FieldRow";
+import LoadFailed from "../components/LoadFailed";
 import Drawer from "../components/Drawer";
 import Button from "../components/Button";
 import Collapsible from "../components/ui/Collapsible";
@@ -85,10 +86,14 @@ export default function PlatformCapacity() {
       route="/platform/capacity"
       kind={{ key: "platform", label: PLATFORM_HEALTH_NAME, href: "/platform" }}
     >
+      {/* A refusal keeps its own words, which name the permission. */}
       <Show when={view.error}>
-        <div role="alert" class={["alert alert-soft text-sm", { "alert-warning": status() === 403, "alert-error": status() !== 403 }]}>
-          {capacityRefusal(view.error)}
-        </div>
+        <Show
+          when={status() === 403}
+          fallback={<LoadFailed what="capacity" error={view.error} retrying={view.isFetching} onRetry={() => void view.refetch()} />}
+        >
+          <div role="alert" class="alert alert-warning alert-soft text-sm">{capacityRefusal(view.error)}</div>
+        </Show>
       </Show>
       <Show when={view.data} fallback={<Show when={!view.error}><div class="text-sm text-faint">Loading capacity…</div></Show>}>
         {(c) => <CapacityView body={c()} onWhatIf={() => setWhatIf(true)} />}

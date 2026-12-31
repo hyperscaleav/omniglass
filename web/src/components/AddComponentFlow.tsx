@@ -6,6 +6,7 @@ import { revalidated, useRead } from "../lib/read";
 import Button from "./Button";
 import ConfirmDialog from "./ui/ConfirmDialog";
 import FieldRow from "./FieldRow";
+import { noneWords } from "./ListProblems";
 import Eyebrow from "./Eyebrow";
 import InfoTip from "./InfoTip";
 import TreeSelect from "./TreeSelect";
@@ -500,6 +501,7 @@ export default function AddComponentFlow(): JSX.Element {
               <FieldRow label="Product" hint="What it is. The product decides its type, the driver it suggests and the name the platform gives it.">
                 <Picker
                   options={productOptions()}
+                  read={[["products", products]]}
                   value={d.product || null}
                   onChange={(v) => setD((s) => { s.product = v ?? ""; s.driver = ""; s.inputs = {}; s.slot = ""; })}
                   placeholder="Type a product, its type or its vendor"
@@ -523,7 +525,17 @@ export default function AddComponentFlow(): JSX.Element {
             <div class="flex flex-col gap-4" data-step="where">
               <Show
                 when={mayBind()}
-                fallback={<p class="text-xs text-muted">Putting a component in a system writes that system's membership, which needs <code>system:update</code> on a system you can see. Add it without one; it can join a system later.</p>}
+                fallback={
+                  // Systems not read are not systems out of scope (#4490).
+                  <Show
+                    when={systems.data === undefined && can(me.data, "system", "update")}
+                    fallback={<p class="text-xs text-muted">Putting a component in a system writes that system's membership, which needs <code>system:update</code> on a system you can see. Add it without one; it can join a system later.</p>}
+                  >
+                    <FieldRow label="System" read={[["systems", systems]]}>
+                      <input class="input input-bordered w-full" disabled placeholder={noneWords([["systems", systems]], "None")} />
+                    </FieldRow>
+                  </Show>
+                }
               >
                 <FieldRow label="System" hint="The system it serves. Its location comes with it.">
                   <TreeSelect items={bindable()} value={d.system} onChange={chooseSystem} rootLabel="None" />
@@ -532,7 +544,8 @@ export default function AddComponentFlow(): JSX.Element {
                   <FieldRow
                     label="Slot"
                     info="The role it fills in the system, such as its display or its codec. Only the slots this product's type may fill are offered."
-                    hint={slots.isLoading ? "Reading the system's slots" : fitting().length === 0 ? "No slot of this system takes this product; it joins the system without one." : undefined}
+                    read={[["slots", slots], ["component types", types]]}
+                    hint={slots.isLoading ? "Reading the system's slots" : slots.data && types.data && fitting().length === 0 ? "No slot of this system takes this product; it joins the system without one." : undefined}
                   >
                     <select class="select select-bordered w-full" value={d.slot} onChange={(e) => { const v = e.currentTarget.value; setD((s) => { s.slot = v; }); }} disabled={fitting().length === 0}>
                       <option value="">No slot</option>
@@ -601,6 +614,7 @@ export default function AddComponentFlow(): JSX.Element {
                 hint={created()?.endpoint ? "Saved with this driver. Its address, collector and credentials can still change here." : undefined}
               >
                 <Picker
+                  read={[["drivers", drivers]]}
                   options={choices().map((c) => ({
                     value: c.driver.name,
                     label: entityLabel(c.driver),
