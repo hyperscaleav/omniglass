@@ -290,6 +290,15 @@ func (p *PG) UpdateOutpost(ctx context.Context, actorID, name string, patch Outp
 // the deleter (unaffected by the cascade) and audit_log.resource_id is plain
 // text, not a foreign key, so the deleted outpost's user id survives there.
 func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, action scope.Set, edits Edits, use SecretUse) error {
+	// Its platform component's ports mark what they were connected to, so it
+	// can cross a sample landing, and runs again as a component's delete does.
+	_, err := retryDeadlock(ctx, func() (struct{}, error) {
+		return struct{}{}, p.deleteOutpostOnce(ctx, actorID, name, read, action, edits, use)
+	})
+	return err
+}
+
+func (p *PG) deleteOutpostOnce(ctx context.Context, actorID, name string, read, action scope.Set, edits Edits, use SecretUse) error {
 	if err := RejectAddressForm("outpost", name); err != nil {
 		return err
 	}

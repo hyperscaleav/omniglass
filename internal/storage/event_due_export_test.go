@@ -81,3 +81,17 @@ func ExportLockDue(ctx context.Context, tx pgx.Tx, marks []ExportDueMark) error 
 func ExportLockRuleSeries(ctx context.Context, tx pgx.Tx, ruleID, componentID, instance string) error {
 	return lockAdvisory(ctx, tx, ruleSeriesLockKey(ruleID, componentID, instance))
 }
+
+// ExportWakeChangedValues wakes a component's rules as a change of its values
+// through a record does.
+func ExportWakeChangedValues(ctx context.Context, p *PG, componentID string) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := p.rerunRules(ctx, tx, dataChange{kind: changedValues, components: []string{componentID}}); err != nil {
+		return err
+	}
+	return commitWrite(ctx, tx)
+}

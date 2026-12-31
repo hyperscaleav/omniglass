@@ -454,3 +454,126 @@ func TestALostPortMarkIsKeptByAPassThatDidNotReadIt(t *testing.T) {
 		}
 	}
 }
+
+// A reading nothing reports any more, its endpoint deleted, is not evaluated
+// again by a later write: what was closed with it stays closed (#4411).
+func TestAReadingNothingReportsOpensNoAlarmWhenRulesRunAgain(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		key, fire string
+		report    func(t *testing.T, r *busyRig)
+	}{
+		"metric": {"participant-count", `value > 50 && len(component.connection_ports.network.source) >= 0`, func(t *testing.T, r *busyRig) {
+			if err := r.gw.InsertMetricSamples(r.ctx, storage.OutpostWriter(r.ids["sw"], "http"), []storage.MetricSampleWrite{{OwnerKind: "component",
+				OwnerID: r.ids["sw"], Key: "participant-count", Instance: "ge1", Value: 90, Source: "http", TS: time.Now().UTC()}}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"property": {storage.PortLinkKey, `value == "down" && len(component.connection_ports.network.source) >= 0`, func(t *testing.T, r *busyRig) {
+			if err := r.gw.InsertPropertySamples(r.ctx, storage.OutpostWriter(r.ids["sw"], "http"), []storage.PropertySampleWrite{{OwnerKind: "component",
+				OwnerID: r.ids["sw"], Key: storage.PortLinkKey, Instance: "ge1", Value: "down", Source: "http", TS: time.Now().UTC()}}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := &busyRig{connRig: newConnRig(t, "sw", "tv")}
+			r.sc = storagetest.LinkScopes(r.all)
+			if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "busy-port", SampleKey: c.key,
+				Fire: exprCriteria(c.fire), Severity: "high", FireEventType: "rule-fired"}, all); err != nil {
+				t.Fatal(err)
+			}
+			bindComponents(t, r.gw, "busy-port", "sw")
+			if _, err := r.gw.CreateOutpost(r.ctx, "", storage.OutpostSpec{Name: "edge"}, r.all, r.all); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.conn.Exec(r.ctx, `insert into endpoint (name, transport, component, outpost_id, params)
+				values ('http', 'http', $1::uuid, (select user_id from outpost where name = 'edge'), '{"target":"10.0.0.1:80"}'::jsonb)`, r.ids["sw"]); err != nil {
+				t.Fatal(err)
+			}
+			c.report(t, r)
+			r.tick(t)
+			r.open(t, "reported", 1)
+			if err := r.gw.DeleteEndpoint(r.ctx, "", r.ids["sw"]+"/http", r.all, r.all); err != nil {
+				t.Fatal(err)
+			}
+			r.tick(t)
+			r.open(t, "endpoint deleted", 0)
+			id := r.connect(t)
+			r.open(t, "connected", 0)
+			if err := r.gw.EndRelationship(r.ctx, r.actor, id, r.sc); err != nil {
+				t.Fatal(err)
+			}
+			r.tick(t)
+			r.open(t, "ended", 0)
+			if err := storage.ExportWakeChangedValues(r.ctx, r.gw, r.ids["sw"]); err != nil {
+				t.Fatal(err)
+			}
+			r.tick(t)
+			r.open(t, "values changed", 0)
+		})
+	}
+}
+
+// Deleting an outpost marks what was connected to its platform component, so it
+// can cross a write that holds one of those marks and wants a row the delete
+// holds. The delete runs again, as a component's does (#4411).
+func TestAnOutpostDeleteThatDeadlocksOnAPortMarkRunsAgain(t *testing.T) {
+	t.Parallel()
+	r := &busyRig{connRig: newConnRig(t, "sw")}
+	r.sc = storagetest.LinkScopes(r.all)
+	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "busy-port", SampleKey: "participant-count",
+		Fire: exprCriteria(busyConnected), Severity: "high", FireEventType: "rule-fired"}, all); err != nil {
+		t.Fatal(err)
+	}
+	bindComponents(t, r.gw, "busy-port", "sw")
+	if _, err := r.gw.CreateOutpost(r.ctx, "", storage.OutpostSpec{Name: "edge"}, r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	var far, id string
+	if err := r.conn.QueryRow(r.ctx, `select c.name, c.id::text from outpost o join component c on c.id = o.platform_component_id
+		where o.name = 'edge'`).Scan(&far, &id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.gw.CreateRelationship(r.ctx, r.actor, cable(connection.KindNetworkLink, "sw", "ge1", far), r.sc); err != nil {
+		t.Fatal(err)
+	}
+	r.gw.SetWaker(&dropWaker{})
+	if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.ids["sw"],
+		Key: "participant-count", Instance: "ge1", Value: 90, Source: "feed", TS: time.Now().UTC()}}); err != nil {
+		t.Fatal(err)
+	}
+
+	blocker, watch := connectDSN(t, r.dsn), connectDSN(t, r.dsn)
+	tx, err := blocker.Begin(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(r.ctx) }()
+	// The delete is the one Postgres ends: the blocker never looks for a deadlock.
+	for _, q := range []string{`set local deadlock_timeout = '1h'`, `select 1 from component_event_due for update`} {
+		if _, err := tx.Exec(r.ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- r.gw.DeleteOutpost(r.ctx, "", "edge", r.all, r.all, storage.Edits{Components: r.all, Systems: r.all}, storage.SecretUse{})
+	}()
+	waitersReach(t, r.ctx, watch, 1)
+	if _, err := tx.Exec(r.ctx, `select 1 from component where id = $1::uuid for update`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Rollback(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("delete the outpost: %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the delete never finished")
+	}
+}

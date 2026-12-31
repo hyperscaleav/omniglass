@@ -130,14 +130,20 @@ func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps, ports, lost [
 	// The property series a record's values are on are the ones stamped
 	// observed. A port's rules also read a calculated property, which no batch
 	// stamps, so for them the series are the rows' own.
+	// Only a value something still reports is evaluated again, as a rule's other
+	// reads count it (liveSampleSQL): one whose endpoint is gone is stored still,
+	// and evaluating it would open an alarm from a reading nobody makes.
+	transports, native := textArrayLiteral(transportNames()), textArrayLiteral(nativeKeys())
 	properties := `select o.owner_id::text, 'property', t.name, o.instance, n.source, n.ts, 0, coalesce(n.value #>> '{}', '')
 		from property_observed o join property_type_in_effect() t on t.id = o.property_type_id
-		cross join lateral (select p.source, p.ts, p.value from property p
+		cross join lateral (select p.source, p.ts, p.value, p.upstream_component_id, p.record_id from property p
 			where p.component_id = o.owner_id and p.property_type_id = o.property_type_id and p.instance = o.instance
 				and p.provenance = o.provenance and ` + observerStampSQL("p.source", "p.upstream_component_id") + ` = o.observer
 				and ` + rowStandsSQL("p", rules.OwnerComponent) + `
 			order by p.ts desc, p.id desc limit 1) n
-		where o.owner_id = any($1::uuid[]) and o.provenance in ('observed', 'calculated') and ` + read("o", "property")
+		where o.owner_id = any($1::uuid[]) and o.provenance in ('observed', 'calculated') and ` + read("o", "property") + `
+			and (o.provenance <> 'observed' or ` + liveInstanceSQL("o.instance", "n.source", "n.upstream_component_id", "n.record_id", "n.ts",
+		"'component'", "o.owner_id", transports, "t.name", native) + `)`
 	if portChange {
 		// Inside a write's transaction the cost must not grow with what a series
 		// has ever said, so each step is one index probe: the instances of the
@@ -161,6 +167,7 @@ func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps, ports, lost [
 						` + newestObservedSQL("component_id", "s.component_id", "s.type_id", "s.instance", "src.source", "value") + `) q
 					where ` + linkStandsSQL("q.upstream_component_id", "q.record_id", "q.ts", "'component'", "s.component_id") + `
 						and ` + notOverSQL("q.upstream_component_id", "s.component_id", "s.type_id", "q.ts") + `
+						and ` + liveInstanceSQL("s.instance", "q.source", "q.upstream_component_id", "q.record_id", "q.ts", "'component'", "s.component_id", transports, "s.name", native) + `
 					order by q.ts desc, q.id desc limit 1) o
 				union all
 				-- A calculated value, under whatever was declared since. A calc
@@ -191,7 +198,7 @@ func (p *PG) wakeComponents(ctx context.Context, tx pgx.Tx, comps, ports, lost [
 		from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 		cross join lateral (`+metricNewestSQL("s.id", days)+`) n
 		where s.owner_id = any($1::uuid[]) and s.owner_kind = 'component' and s.provenance in ('observed', 'calculated') and `+read("s", "metric")+`
-			and `+seriesStandsSQL("s", "n.ts"))
+			and `+seriesStandsSQL("s", "n.ts")+` and `+liveSampleSQL(transports, native))
 	}
 	if slices.Contains(lanes, string(rules.LaneProperty)) {
 		reads = append(reads, properties)
