@@ -22,3 +22,4 @@ refs: [4076, 4089, 10, 142, 1498, 1647, 2461, 3633, 3873]
   - **Taking the reach from `component:update`.** A location grant does not carry an edit to the components placed in it (#10), so an operator of one location would still be refused. Breaking a simulation edits nothing about the component. Running an endpoint's poll follows the same line ([ADR-3873](/developer/architecture/decisions/adr-3873/)).
   - **Reaching through a system.** A system grant reaches none of the components in its slots, for any resource. Its operator cannot open them, so they cannot break them. This follows when that reach is built (#10).
   - **Adding or removing a simulated component or system.** Those keep the checks they had: they create and delete real rows, and the ruling covers breaking and driving only.
+- **Amended ([ADR-4464](/developer/architecture/decisions/adr-4464/)):** a role on a system now reaches the components in it, and their simulations. The rest stands.

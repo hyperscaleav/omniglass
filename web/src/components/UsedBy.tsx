@@ -4,6 +4,7 @@ import { useInRouter } from "@solidjs/router";
 
 import { USED_BY_PAGE } from "../lib/fleet_usage";
 import { withBase } from "../lib/base";
+import LoadFailed from "./LoadFailed";
 
 // UsedBy is the one "what uses this" section a catalog drawer carries (#2430): a
 // titled list of groups, each a label, a count and the first few rows as links.
@@ -22,7 +23,7 @@ export type UsedByGroup = {
   // The group's read has not answered yet.
   loading?: boolean;
   // The group's read failed with nothing to show: no count, and not "None".
-  failed?: boolean;
+  failed?: { error: unknown; retry: () => void; retrying: boolean };
   // The count may leave out what the reader may not see, so no number is shown
   // for it; the rows and the link to them stay (#4100).
   uncounted?: boolean;
@@ -63,7 +64,9 @@ function Group(props: { group: UsedByGroup; limit: number }): JSX.Element {
         when={!props.group.loading && !props.group.failed && props.group.rows.length > 0}
         fallback={
           <Show when={!props.group.loading}>
-            <p class="text-xs text-faint">{props.group.failed ? "Could not be read." : (props.group.empty ?? "None")}</p>
+            <Show when={props.group.failed} fallback={<p class="text-xs text-faint">{props.group.empty ?? "None"}</p>}>
+              {(f) => <LoadFailed what={props.group.label.toLowerCase()} error={f().error} retrying={f().retrying} onRetry={f().retry} />}
+            </Show>
           </Show>
         }
       >

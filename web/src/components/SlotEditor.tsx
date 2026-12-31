@@ -28,6 +28,7 @@ import { describeError } from "../lib/format";
 import { changedFields } from "../lib/changes";
 import { confirmAction } from "../lib/confirm";
 import { TOO_LARGE, isWhole, tooLarge } from "../lib/whole_number";
+import LoadFailed from "./LoadFailed";
 
 // SlotEditor is the standard detail-blade panel for curating the SLOTS a standard
 // declares: the slots every conforming system needs filled (a table microphone, a
@@ -706,7 +707,7 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
         <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs"><span>{gone.notice()}</span></div>
       </Show>
       <Show when={q.error}>
-        <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs"><span>{describeError(q.error)}</span></div>
+        <LoadFailed what="slots" error={q.error} retrying={q.isFetching} onRetry={() => q.refetch()} />
       </Show>
 
       <Show when={!q.isLoading && !q.error && !rows().length}>

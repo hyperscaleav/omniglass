@@ -87,3 +87,6 @@ summary: "An alarm's raised state belongs to its **condition** (ADR-0075) and an
   seeded on `operator` only, for this entry's reason
   ([ADR-1318](/developer/architecture/decisions/adr-1318/)).
   Resolve, un-acknowledge and bulk acknowledge stay refused.
+- **Amended ([ADR-4464](/developer/architecture/decisions/adr-4464/)):** a role on a location or a system now
+  reaches the alarms of the components there, to acknowledge and to snooze. What each role carries is unchanged,
+  so `deploy` still does neither.

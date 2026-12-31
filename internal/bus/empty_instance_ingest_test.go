@@ -2,6 +2,7 @@ package bus_test
 
 import (
 	"context"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"testing"
 	"time"
 
@@ -68,7 +69,7 @@ func TestADriverValueLandsAtTheEmptyInstance(t *testing.T) {
 		t.Fatalf("start bus: %v", err)
 	}
 	defer srv.Shutdown()
-	nc, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), nats.UserInfo("outpost-a", token),
+	nc, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), identitytest.Login(t, srv.ClientURL(), srv.CACert(), "outpost-a", token),
 		nats.CustomInboxPrefix(collection.InboxPrefix("outpost-a")))
 	if err != nil {
 		t.Fatalf("connect outpost: %v", err)

@@ -187,14 +187,14 @@ type claimOutpostInput struct {
 type claimOutput struct {
 	Body struct {
 		NatsURL       string `json:"nats_url" doc:"The NATS URL the outpost dials"`
-		Username      string `json:"username" doc:"The outpost's NATS username (its outpost name). Its password is the secret in its enrollment token, which this reply never repeats"`
+		Username      string `json:"username" doc:"The outpost's NATS username (its outpost name). It signs in with the certificate it trades its enrollment token for on the bus"`
 		CACertificate string `json:"ca_certificate" doc:"The certificate, in PEM, of the certificate authority the outpost checks the bus by. The outpost trusts it only if it matches the fingerprint in its enrollment token"`
 	}
 }
 
 // registerOutpostRoutes wires the outpost surface: AIP CRUD-ish create/list/get plus
 // the :enroll custom method (mint a token) and the public :claim exchange (an outpost
-// presents its token, gets its NATS credential). natsURL is the address the claim
+// presents its token, learns where the bus is and which CA to check it by). natsURL is the address the claim
 // reply hands back so the outpost needs only the server URL.
 func registerOutpostRoutes(api huma.API, a *authenticator, gw storage.Gateway, natsURL string, busCA []byte, version string, hub SimHub) {
 	huma.Register(api, a.gated(huma.Operation{
@@ -387,8 +387,8 @@ func registerOutpostRoutes(api huma.API, a *authenticator, gw storage.Gateway, n
 		OperationID: "claim-outpost",
 		Method:      http.MethodPost,
 		Path:        "/outposts:claim",
-		Summary:     "Claim an outpost identity in exchange for its NATS credential",
-		Description: "The outpost-facing exchange: an outpost presents the hash of its enrollment token's secret and receives the bus's address and the certificate authority to check it by. Neither side sends a secret. Public (the hash is the authentication); one that matches no outpost is a 401.",
+		Summary:     "Tell an outpost where the bus is and which certificate authority to check it by",
+		Description: "The outpost-facing exchange: an outpost presents the hash of its enrollment token's secret and receives the bus's address and the certificate authority to check it by. Neither side sends a secret, and the reply holds no credential: the outpost gets its certificate over the encrypted bus. A token whose certificate was already issued is still answered here, since the outpost it belongs to asks again when it restarts. Public (the hash is the authentication); one that matches no outpost is a 401.",
 		Errors:      []int{http.StatusUnauthorized},
 	}, func(ctx context.Context, in *claimOutpostInput) (*claimOutput, error) {
 		n, err := gw.ClaimOutpost(ctx, in.Body.Name, strings.ToLower(in.Body.TokenHash))

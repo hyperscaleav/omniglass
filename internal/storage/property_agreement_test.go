@@ -90,7 +90,7 @@ func TestReconciliationAgreesOnTheSameTypedValue(t *testing.T) {
 }
 
 // A settleable command whose target is a bool property settles on the
-// observation of the same value, and not on the other one.
+// observation of the same value once it ran, and not on the other one.
 func TestABoolCommandSettlesOnTheObservedBool(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -115,6 +115,7 @@ func TestABoolCommandSettlesOnTheObservedBool(t *testing.T) {
 			if err != nil {
 				t.Fatalf("issue: %v", err)
 			}
+			mustExec(t, r.conn, `update command set executed_at = now() where id = $1`, cmd.ID) // its run is reported
 			r.land(t, "panel-lit", tc.observed)
 			if got := r.status(t, cmd.ID); got != tc.status {
 				t.Fatalf("status = %q, want %q", got, tc.status)

@@ -916,7 +916,7 @@ func TestSpoolShipsPushedSamplesAtOnce(t *testing.T) {
 	if err := s.add(tagged("polled")); err != nil {
 		t.Fatalf("add: %v", err)
 	}
-	if err := publishPushed(s, "pushed", []collection.Sample{{Name: "pushed", Value: 1, TS: time.Now()}}); err != nil {
+	if err := publishPushed(s, "pushed", []collection.Sample{{Name: "pushed", Value: 1, TS: time.Now()}}, nil); err != nil {
 		t.Fatalf("publish pushed: %v", err)
 	}
 	waitIdle(t, s)

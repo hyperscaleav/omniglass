@@ -10,6 +10,7 @@ import { uuidFor } from "../lib/testids";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { pageHeader } from "../lib/handover";
 import { comeBack } from "../testing/tab";
+import { tipOf } from "../testing/tip";
 import { serve, reply, type Server, type Req } from "../testing/server";
 import { held, PARTLY, shortSaveWait, toastTitles } from "../testing/slow_save";
 
@@ -26,9 +27,10 @@ type State = { rows: Group[]; deleted: boolean };
 // What the API answers: the directory, one group's detail, members, grants and
 // mappings, the users and roles its pickers read, and the caller. A group the
 // directory no longer holds is a 404, as the real server says.
-function api(state: State, opts: { members?: GroupMember[]; mappings?: GroupMapping[] }) {
+function api(state: State, opts: { members?: GroupMember[]; mappings?: GroupMapping[]; sso?: string[] }) {
   return serve({
     "/auth/me": me,
+    "/auth/status": { bootstrapped: true, lab: false, guest_enabled: false, sso_providers: opts.sso ?? ["default"] },
     "/user-groups": () => ({ groups: state.rows }),
     "/user-groups/{group}": (req: Req) => state.rows.find((g) => g.id === req.params.group) ?? reply({ title: "not found" }, 404),
     "/user-groups/{group}/members": { members: opts.members ?? members },
@@ -55,7 +57,7 @@ function Known() {
 
 let current: Server;
 
-async function mount(opts: { members?: GroupMember[]; mappings?: GroupMapping[]; rows?: Group[] } = {}) {
+async function mount(opts: { members?: GroupMember[]; mappings?: GroupMapping[]; rows?: Group[]; sso?: string[] } = {}) {
   const state: State = { rows: opts.rows ?? [group], deleted: false };
   const server = (current = api(state, opts));
   const r = render(() => <Known />);
@@ -323,6 +325,32 @@ describe("Groups identity provider mappings", () => {
     expect(posted()).toHaveLength(0); // staged, not sent
     fireEvent.click(within(blade).getByText("Save"));
     await waitFor(() => expect(posted()).toEqual([{ claim_value: "night-ops" }]));
+  });
+
+  // The server refuses a mapping it cannot name a provider for (#4477).
+  it("offers no provider group to add when single sign-on is not set up, and says why", async () => {
+    const { server } = await mount({ sso: [], mappings: [{ id: uuidFor("m-av"), group_id: group.id, issuer, claim_value: "av-support" }] });
+    server.set("DELETE /user-groups/{group}/idp-mappings/{mappingId}", reply(null, 204));
+    const blade = await openBlade();
+    expect(within(blade).queryByLabelText("More about Identity provider groups")).toBeNull(); // edit-only
+    fireEvent.click(within(blade).getByLabelText("Edit"));
+    await server.settle();
+    expect(within(blade).queryByPlaceholderText(/groups claim value/)).toBeNull();
+    expect(await tipOf(within(blade).getByLabelText("More about Identity provider groups"))).toContain("Single sign-on is not set up");
+    // What is already mapped still shows, and can still be removed.
+    const list = within(blade).getByText("av-support").closest("div") as HTMLElement;
+    fireEvent.click(within(list).getByLabelText("Remove"));
+    fireEvent.click(within(blade).getByText("Save"));
+    await waitFor(() => expect(server.callsTo("DELETE", `/user-groups/${group.id}/idp-mappings/${uuidFor("m-av")}`)).toHaveLength(1));
+  });
+
+  // Sign-on can be set up while the console is open (#4477).
+  it("offers the add once single sign-on has been set up, without a reload", async () => {
+    const { server } = await mount({ sso: [] });
+    const blade = await openBlade();
+    server.set("/auth/status", { bootstrapped: true, lab: false, guest_enabled: false, sso_providers: ["default"] });
+    fireEvent.click(within(blade).getByLabelText("Edit"));
+    await waitFor(() => expect(within(blade).getByPlaceholderText(/groups claim value/)).toBeTruthy());
   });
 });
 

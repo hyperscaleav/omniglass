@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/api"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -97,7 +98,7 @@ func TestASystemHealthNamesOnlyTheComponentsItsReaderCanOpen(t *testing.T) {
 		t.Fatalf("owner reads %+v, want an outage with both displays down and alarmed (the fixture, not the fix, is wrong)", full)
 	}
 
-	system := grant{role: "viewer", scopeKind: "system", scopeID: sysID}
+	system := grant{role: "viewer", scopeKind: "system", scopeID: sysID, scopeOp: scope.OpSelf}
 	readers := []struct {
 		name   string
 		grants []grant

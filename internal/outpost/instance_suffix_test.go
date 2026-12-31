@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"net"
 	"net/http/httptest"
 	"sort"
@@ -107,7 +108,7 @@ func TestASuffixedEmitLandsAtItsInstance(t *testing.T) {
 	defer srv.Shutdown()
 	apiSrv := httptest.NewServer(api.NewHandler(gw, api.WithNatsURL(srv.ClientURL()), api.WithBusCA(srv.CACert())))
 	defer apiSrv.Close()
-	if _, err := outpost.Run(ctx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-i", Token: enrollment(t, token, srv), Once: true}); err != nil {
+	if _, err := outpost.Run(ctx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-i", Token: enrollment(t, token, srv), IdentityDir: identitytest.Dir(t, token), Once: true}); err != nil {
 		t.Fatalf("outpost run: %v", err)
 	}
 

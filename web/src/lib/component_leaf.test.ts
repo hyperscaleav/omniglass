@@ -98,6 +98,13 @@ describe("collectionState", () => {
     expect(collectionState(iface(null), undefined, now).kind).toBe("no-outpost");
     expect(collectionState({ ...iface(null), last_seen: iso(600) } as ReachEndpoint, undefined, now).kind).toBe("no-outpost");
   });
+  // #4376: a reader who may not read outposts holds no row for the one the
+  // endpoint names. That is not "no outpost", and its health is not known.
+  it("a named outpost that was not read is never no-outpost", () => {
+    expect(collectionState(iface(null, "edge-1"), undefined, now).kind).toBe("unknown");
+    expect(collectionState({ ...iface(null, "edge-1"), last_seen: iso(600) } as ReachEndpoint, undefined, now).kind).toBe("stale");
+    expect(collectionState({ ...iface(null, "edge-1"), last_seen: iso(5) } as ReachEndpoint, undefined, now).kind).toBe("collecting");
+  });
   // #3513: an endpoint the server collects has no outpost row to read, and is not "no outpost".
   it("a server-collected endpoint is not no-outpost", () => {
     const e = { ...iface(null), collected_by: "server" } as ReachEndpoint;

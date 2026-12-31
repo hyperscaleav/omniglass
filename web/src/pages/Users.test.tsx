@@ -49,6 +49,7 @@ async function mount(opts: { list?: User[]; archived?: User[]; me?: Me; over?: T
   const state: State = { list, archived, known: [...list, ...archived], purged: false };
   const server = (current = serve({
     "/auth/me": opts.me ?? me,
+    "/auth/status": { bootstrapped: true, lab: false, guest_enabled: false, sso_providers: ["default"] },
     "/users": (req: Req) => ({ users: req.query.get("include_archived") === "true" ? state.archived : state.list }),
     "/users/{id}": (req: Req) => state.known.find((u) => u.id === req.params.id) ?? reply({ title: "not found" }, 404),
     "/users/{id}/identity-links": (req: Req) => ({ links: req.params.id === uuidFor("u-alice") ? aliceLinks : [] }),
@@ -817,5 +818,26 @@ describe("a person's blade, while its reads are out or lost", () => {
     expect(blade()).toContain("No active sessions.");
     expect(blade()).toContain("Not linked");
     expect(blade()).not.toContain("Could not load");
+  });
+});
+
+// The server refuses to reset an owner's password, whoever asks (#4436).
+describe("Reset password on an owner", () => {
+  it.each([
+    ["an owner over everything", "all", false],
+    ["a person who owns nothing fleet-wide", "location", true],
+  ])("for %s", async (_, scope_kind, offered) => {
+    const target: User = { id: uuidFor("u-own"), kind: "person", active: true, person: { username: "founder", label: "Fay Ounder" }, grants: [{ id: "g0", role: "owner", scope_kind }], groups: [] };
+    await mount({ list: [...seed, target] });
+    fireEvent.click(screen.getByText("Fay Ounder"));
+    const blade = await waitFor(() => {
+      const el = document.querySelector("aside[data-blade]");
+      if (!el) throw new Error("no blade yet");
+      return el as HTMLElement;
+    });
+    await current.settle();
+    fireEvent.click(within(blade).getByLabelText("More actions"));
+    expect(within(blade).queryByText("Archive")).not.toBeNull();
+    expect(!!within(blade).queryByText("Reset password")).toBe(offered);
   });
 });

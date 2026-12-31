@@ -24,6 +24,8 @@ export default function ListShell<T>(props: {
   initialChips?: Chip[];
   error?: unknown;
   errorLabel?: string;
+  // Asks again, for a list that reads for itself; absent, every read is.
+  onRetry?: () => void;
   trailing?: JSX.Element;
   // Controlled chip state (optional): a body that filters tree-aware (TreeList)
   // owns its own chips and passes them in, so the shell drives the same FilterBar
@@ -73,7 +75,7 @@ export default function ListShell<T>(props: {
         <div role="alert" class="alert alert-error alert-soft text-sm">
           <span class="flex-1">{props.errorLabel ? `${props.errorLabel}: ` : ""}{describeError(props.error)}</span>
           {/* Every read again: the shell is not told which one this was. */}
-          <Button reads size="xs" onClick={() => void revalidated()}>Retry</Button>
+          <Button reads size="xs" onClick={() => (props.onRetry ? props.onRetry() : void revalidated())}>Retry</Button>
         </div>
       </Show>
       <Show when={props.missing}>

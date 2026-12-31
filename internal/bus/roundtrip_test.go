@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"strings"
 	"testing"
 	"time"
@@ -86,7 +87,7 @@ func TestOutpostRoundTrip(t *testing.T) {
 	// Outpost A connects with its own credential.
 	permErrs := make(chan error, 16)
 	ncA, err := nats.Connect(url, busca.Trust(srv.CACert()),
-		nats.UserInfo("outpost-a", tokenA),
+		identitytest.Login(t, url, srv.CACert(), "outpost-a", tokenA),
 		nats.CustomInboxPrefix(collection.InboxPrefix("outpost-a")),
 		nats.ErrorHandler(func(_ *nats.Conn, _ *nats.Subscription, e error) { permErrs <- e }),
 	)
@@ -193,7 +194,7 @@ func TestWorklistReplyConfusedDeputy(t *testing.T) {
 	url := srv.ClientURL()
 
 	ncA, err := nats.Connect(url, busca.Trust(srv.CACert()),
-		nats.UserInfo("outpost-a", tokenA),
+		identitytest.Login(t, url, srv.CACert(), "outpost-a", tokenA),
 		nats.CustomInboxPrefix(collection.InboxPrefix("outpost-a")),
 	)
 	if err != nil {

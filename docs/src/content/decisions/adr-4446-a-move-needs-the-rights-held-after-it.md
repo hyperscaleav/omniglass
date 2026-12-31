@@ -24,3 +24,4 @@ refs: [4446]
   A check in each handler: a new route could forget it.
 - **Breaking:** a move that would add to what the mover may do is refused. Someone who holds the same rights at both
   ends can make it.
+- **Amended ([ADR-4464](/developer/architecture/decisions/adr-4464/)):** every membership counts, so every component in a system that moves counts too, with a location of its own or without. Joining, or creating a component in, any system is held to the check in the same way.

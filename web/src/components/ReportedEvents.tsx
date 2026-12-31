@@ -7,6 +7,7 @@ import type { TimeRange } from "../lib/time_range";
 import Eyebrow from "./Eyebrow";
 import { OwnerLink } from "./ReportedValues";
 import { useOwnerAddress } from "../lib/owner_address";
+import LoadFailed from "./LoadFailed";
 
 // ReportedEvents (#3739) is the events and log lines a service reported on
 // others, newest first, on its Timeline under the range the page holds. Each
@@ -28,28 +29,36 @@ export default function ReportedEvents(props: { component: string; range: TimeRa
   });
   const addressOf = useOwnerAddress(() => rows().length > 0 && !props.owner);
   const more = () => (ev.data?.more ? (lg.data?.more ? "events and log lines" : "events") : lg.data?.more ? "log lines" : "");
+  // A panel over one thing (owner given) says it itself, once for all it reads.
+  const failed = () => (props.owner ? undefined : (ev.error ?? lg.error));
+  const retry = () => [ev, lg].forEach((r) => r.error && r.refetch());
   return (
-    <Show when={rows().length > 0}>
-      <section data-testid="reported-events" class="flex min-w-0 flex-col gap-1 text-sm">
-        <Show when={props.owner} fallback={<Eyebrow label="Reported on others" hint="Events and log lines this component sent in about the components and systems it manages or schedules. Each one also shows on the page it landed on, managed by or scheduled by this component." />}>
-          <Eyebrow label="Events and logs" />
-        </Show>
-        <Show when={rows().length > 0}>
-          <ul class="flex flex-col divide-y divide-base-300">
-            <For each={rows()}>
-              {(r) => (
-                <li data-testid="reported-event-row" class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-1.5">
-                  <span class="w-28 flex-none whitespace-nowrap text-xs text-muted">{fmtTime(r.ts)}</span>
-                  <span class="w-10 flex-none text-[11px] uppercase tracking-wide text-faint">{r.what}</span>
-                  <Show when={!props.owner}><OwnerLink kind={r.owner_kind} id={r.owner_id} name={r.owner} label={r.owner_label} address={addressOf(r.owner_kind, r.owner_id)} /></Show>
-                  <span class="min-w-0 flex-1 break-words text-xs">{r.text}</span>
-                </li>
-              )}
-            </For>
-          </ul>
-        </Show>
-        <Show when={more()}>{(what) => <p data-testid="reported-more" class="text-xs text-muted">{moreWords(what())}</p>}</Show>
-      </section>
-    </Show>
+    <>
+      <Show when={failed()}>
+        <LoadFailed what="what it reported on others" error={failed()} retrying={ev.isFetching || lg.isFetching} onRetry={retry} />
+      </Show>
+      <Show when={rows().length > 0}>
+        <section data-testid="reported-events" class="flex min-w-0 flex-col gap-1 text-sm">
+          <Show when={props.owner} fallback={<Eyebrow label="Reported on others" hint="Events and log lines this component sent in about the components and systems it manages or schedules. Each one also shows on the page it landed on, managed by or scheduled by this component." />}>
+            <Eyebrow label="Events and logs" />
+          </Show>
+          <Show when={rows().length > 0}>
+            <ul class="flex flex-col divide-y divide-base-300">
+              <For each={rows()}>
+                {(r) => (
+                  <li data-testid="reported-event-row" class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-1.5">
+                    <span class="w-28 flex-none whitespace-nowrap text-xs text-muted">{fmtTime(r.ts)}</span>
+                    <span class="w-10 flex-none text-[11px] uppercase tracking-wide text-faint">{r.what}</span>
+                    <Show when={!props.owner}><OwnerLink kind={r.owner_kind} id={r.owner_id} name={r.owner} label={r.owner_label} address={addressOf(r.owner_kind, r.owner_id)} /></Show>
+                    <span class="min-w-0 flex-1 break-words text-xs">{r.text}</span>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </Show>
+          <Show when={more()}>{(what) => <p data-testid="reported-more" class="text-xs text-muted">{moreWords(what())}</p>}</Show>
+        </section>
+      </Show>
+    </>
   );
 }

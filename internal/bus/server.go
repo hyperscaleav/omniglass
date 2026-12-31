@@ -111,10 +111,12 @@ type Server struct {
 	// serverSecret is the password the server's own collection engine logs in
 	// with (#3513), made at boot and held only here: nothing stores it and
 	// nothing logs it.
-	serverSecret    string
-	sims            *simhub.Registry          // the simulators beside this server's outposts
-	stopSweep       chan struct{}             // ends the settlement sweep
-	stopReconcile   context.CancelFunc        // ends the rule reconcile loop
+	serverSecret  string
+	sims          *simhub.Registry   // the simulators beside this server's outposts
+	stopSweep     chan struct{}      // ends the settlement sweep
+	stopReconcile context.CancelFunc // ends the rule reconcile loop
+	// stopEndedLogins ends the check of open connections (certificates.go).
+	stopEndedLogins func()
 	stopInstanceEnd context.CancelFunc        // ends the table row expiry sweep (#2887)
 	calcLastPass    atomic.Int64              // unix nanoseconds of the calc tick's last finished pass, zero before the first
 	stopCalc        context.CancelFunc        // ends the calc tick
@@ -248,7 +250,7 @@ func New(cfg Config, store Store) (*Server, error) {
 		TLSConfig:                  cfg.CA.ServerTLS(time.Now),
 		TLSHandshakeFirst:          true,
 		TLSTimeout:                 tlsTimeout.Seconds(),
-		CustomClientAuthentication: &outpostAuth{store: store, internalToken: s.internalToken, serverSecret: s.serverSecret},
+		CustomClientAuthentication: &outpostAuth{store: store, ca: cfg.CA, internalToken: s.internalToken, serverSecret: s.serverSecret},
 	}
 	if cfg.Cluster.Clustered() {
 		cluster, routes, err := cfg.Cluster.options()
@@ -364,7 +366,7 @@ func (s *Server) subscribe() error {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), callbackDeadline)
 		defer cancel()
-		s.answerCommands(ctx, outpost, msg.Header.Get(collection.ReleaseHeader), msg.Respond)
+		s.answerCommands(ctx, outpost, msg.Header.Get(collection.ReleaseHeader), msg.Data, msg.Respond)
 	})
 	if err != nil {
 		return fmt.Errorf("bus: subscribe command queue: %w", err)
@@ -394,7 +396,14 @@ func (s *Server) subscribe() error {
 		return fmt.Errorf("bus: subscribe command status: %w", err)
 	}
 	s.subs = append(s.subs, wl, hb, cq, cs)
+	if err := s.subscribeCertificates(); err != nil {
+		return fmt.Errorf("bus: subscribe certificates: %w", err)
+	}
+	s.startEndedLogins()
 
+	if err := s.subscribeObserved(); err != nil {
+		return err
+	}
 	if err := s.subscribeSim(); err != nil {
 		return err
 	}
@@ -535,6 +544,9 @@ func (s *Server) Shutdown() {
 	// what it reads through.
 	if s.stopInstanceEnd != nil {
 		s.stopInstanceEnd()
+	}
+	if s.stopEndedLogins != nil {
+		s.stopEndedLogins()
 	}
 	if s.stopCalc != nil {
 		s.stopCalc()
@@ -1236,7 +1248,7 @@ func (s *Server) calcPass(ctx context.Context) {
 // fails to reach the outpost is logged at WARN with the outpost and the error
 // (#1630): the outpost re-pulls next tick, but a pull that keeps failing is a
 // fleet whose commands time out, and the operator needs to see why.
-func (s *Server) answerCommands(ctx context.Context, outpost, release string, respond func([]byte) error) {
+func (s *Server) answerCommands(ctx context.Context, outpost, release string, asked []byte, respond func([]byte) error) {
 	if reason := collection.ReleaseRefusal(s.release, release); reason != "" {
 		// Refused before the queue is read: the read marks commands dispatched.
 		s.warnRelease(outpost, reason)
@@ -1256,13 +1268,26 @@ func (s *Server) answerCommands(ctx context.Context, outpost, release string, re
 		return
 	}
 	reply := collection.CommandPullReply{}
+	var pull collection.CommandPull
+	if len(asked) > 0 && json.Unmarshal(asked, &pull) == nil && pull.Started {
+		ran, err := s.store.OpenCommandRuns(ctx, outpost)
+		if err != nil {
+			// The commands still go out: they are marked dispatched. The
+			// outpost asks again on its next pull.
+			reply.RanUnread = true
+			slog.Warn("command pull could not read what the outpost ran before it started", "facility", "command", "outpost", outpost, "error", err.Error())
+		}
+		for _, r := range ran {
+			reply.Ran = append(reply.Ran, collection.CommandRun{ID: r.ID, SettleMs: r.SettleMs})
+		}
+	}
 	for _, d := range pending {
 		reply.Commands = append(reply.Commands, collection.CommandDelivery{
 			ID: d.ID, CommandType: d.CommandType, Transport: d.Transport, Target: d.Target, Line: d.Line,
 			EndpointID: d.EndpointID, Reply: d.Reply, SessionOnly: d.SessionOnly, Retries: d.Retries, Request: d.Request,
 			Redelivery: d.Redelivery,
 			Disruptive: d.Disruptive, QuietSeconds: d.QuietSeconds, HoldSeconds: d.HoldSeconds, HoldReason: d.HoldReason, HoldEndpoints: d.HoldEndpoints,
-			Watch: settleWatches(d.Watch),
+			Watch: settleWatches(d.Watch), SettleMs: d.SettleMs,
 		})
 	}
 	b, err := json.Marshal(reply)
@@ -1300,12 +1325,16 @@ func (s *Server) recordCommandStatus(ctx context.Context, outpost string, data [
 	if st.Unanswered != nil {
 		unanswered = *st.Unanswered
 	}
-	var err error
-	if unanswered {
-		err = s.store.RecordUnansweredExecution(ctx, outpost, st.ID, st.Error, st.Reply)
-	} else {
-		err = s.store.RecordCommandExecution(ctx, outpost, st.ID, st.Error, st.Reply)
+	store := func(execErr, reply string, unanswered bool) error {
+		switch {
+		case st.ListsRuns:
+			return s.store.RecordListedExecution(ctx, outpost, st.ID, execErr, reply, unanswered)
+		case unanswered:
+			return s.store.RecordUnansweredExecution(ctx, outpost, st.ID, execErr, reply)
+		}
+		return s.store.RecordCommandExecution(ctx, outpost, st.ID, execErr, reply)
 	}
+	err := store(st.Error, st.Reply, unanswered)
 	s.request(requestCommandReport, err)
 	if err != nil {
 		slog.Warn("command execution report rejected", "facility", "command", "outpost", outpost, "command", st.ID, "error", err.Error())
@@ -1321,15 +1350,7 @@ func (s *Server) recordCommandStatus(ctx context.Context, outpost string, data [
 			// A run the outpost reported clean, or unanswered, did not
 			// fail because its report could not be stored: what is
 			// observed still decides it (#4253).
-			record := func(ctx context.Context, name string, id int64, execErr string) error {
-				return s.store.RecordUnansweredExecution(ctx, name, id, execErr, "")
-			}
-			if st.Error != "" && !unanswered {
-				record = func(ctx context.Context, name string, id int64, execErr string) error {
-					return s.store.RecordCommandExecution(ctx, name, id, execErr, "")
-				}
-			}
-			if rerr := record(ctx, outpost, st.ID, failure); rerr != nil && !errors.Is(rerr, storage.ErrCommandNotDispatchedHere) {
+			if rerr := store(failure, "", st.Error == "" || unanswered); rerr != nil && !errors.Is(rerr, storage.ErrCommandNotDispatchedHere) {
 				slog.Warn("command execution failure could not be recorded", "facility", "command", "outpost", outpost, "command", st.ID, "error", rerr.Error())
 				return collection.AckRefused
 			}

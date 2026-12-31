@@ -19,13 +19,8 @@ import (
 // `tech-east`: one deploy grant at a location root, with
 // the under-only operator, and nothing else.
 //
-// Until #1498 that grant reached no system and no component at all, not even
-// to read one, because every tree tier was contained by its own scope kind
-// alone (#714). The cross-tier expansion's create-and-read half has landed: a
-// location grant now reads the systems and components placed under its
-// location, and creates root ones placed there, while every modify action
-// (update, rename, move, delete) keeps its own tier until the rest of #10. This
-// file is where each half of that line shows up as a deliberate decision.
+// A role on a location does there what it says, on every tier (ADR-4464); #714
+// and #1498 are the history.
 
 type locationGrantFixture struct {
 	c *apiClient
@@ -175,58 +170,53 @@ func TestALocationGrantReadsTheSystemsAndComponentsPlacedInIt(t *testing.T) {
 	}
 }
 
-// TestALocationGrantModifiesNoSystemOrComponent is the half that has not moved
-// (#10): every modify action keeps its own tier. The rows are readable now, so
-// each refusal is the 403 side of the read-then-action split rather than a 404.
-func TestALocationGrantModifiesNoSystemOrComponent(t *testing.T) {
+// TestALocationGrantChangesWhatIsPlacedInIt is the other half (ADR-4464): the
+// role does in its location everything it does anywhere, and no more. Deploy
+// deletes nothing, so neither does this tech, and what is placed in west is not
+// there for them.
+func TestALocationGrantChangesWhatIsPlacedInIt(t *testing.T) {
 	t.Parallel()
 	f := newLocationGrantFixture(t)
+	do := func(tok, method, path string, body any, want int) {
+		t.Helper()
+		f.c.do(tok, method, path, body, want)
+	}
+	do(f.techEast, http.MethodPatch, "/systems/av", map[string]any{"label": "Renamed"}, http.StatusOK)
+	do(f.techEast, http.MethodPut, "/systems/av/members/"+f.rackID, nil, http.StatusNoContent)
+	do(f.techEast, http.MethodPost, "/systems/av:move", map[string]any{"location": "east"}, http.StatusOK)
+	do(f.techEast, http.MethodPost, "/systems/av:rename", map[string]any{"name": "av-renamed"}, http.StatusOK)
+	do(f.techEast, http.MethodPatch, "/components/rack", map[string]any{"label": "Renamed"}, http.StatusOK)
+	do(f.techEast, http.MethodPost, "/components/rack:move", map[string]any{"location": "east"}, http.StatusOK)
+	do(f.techEast, http.MethodPost, "/components/rack:rename", map[string]any{"name": "rack-renamed"}, http.StatusOK)
 
-	f.c.do(f.techEast, http.MethodPatch, "/systems/av", map[string]any{"label": "Renamed"}, http.StatusForbidden)
-	f.c.do(f.techEast, http.MethodPost, "/systems/av:rename", map[string]any{"name": "av-renamed"}, http.StatusForbidden)
-	f.c.do(f.techEast, http.MethodPost, "/systems/av:move", map[string]any{"location": "annex"}, http.StatusForbidden)
-	f.c.do(f.techEast, http.MethodDelete, "/systems/av", nil, http.StatusForbidden)
-	f.c.do(f.techEast, http.MethodPut, "/systems/av/members/"+f.rackID, nil, http.StatusForbidden)
-	// A child system is a write under av, which the create scope admits now
-	// that av is placed in east, so it is served; editing av itself is not.
-	f.c.do(f.techEast, http.MethodPost, "/systems", map[string]any{"name": "sub", "parent": "av"}, http.StatusCreated)
+	do(f.techEast, http.MethodDelete, "/systems/av-renamed", nil, http.StatusForbidden)
+	do(f.techEast, http.MethodDelete, "/components/rack-renamed", nil, http.StatusForbidden)
 
-	f.c.do(f.techEast, http.MethodPatch, "/components/rack", map[string]any{"label": "Renamed"}, http.StatusForbidden)
-	f.c.do(f.techEast, http.MethodPost, "/components/rack:rename", map[string]any{"name": "rack-renamed"}, http.StatusForbidden)
-	f.c.do(f.techEast, http.MethodPost, "/components/rack:move", map[string]any{"location": "annex"}, http.StatusForbidden)
-	f.c.do(f.techEast, http.MethodDelete, "/components/rack", nil, http.StatusForbidden)
+	for _, tier := range []string{"/systems/av-west", "/components/rack-west"} {
+		do(f.techEast, http.MethodPatch, tier, map[string]any{"label": "Renamed"}, http.StatusNotFound)
+		// Read everywhere, still changed only in east.
+		do(f.floored, http.MethodPatch, tier, map[string]any{"label": "Renamed"}, http.StatusForbidden)
+		do(f.floored, http.MethodPost, tier+":move", map[string]any{"location": "annex"}, http.StatusForbidden)
+	}
 
-	// A row the tech created itself is no different: it is placed in east, so
-	// it reads, and modifying it still takes a grant on its own tier.
-	f.c.do(f.techEast, http.MethodPost, "/systems", map[string]any{"name": "lab-av", "location": "annex"}, http.StatusCreated)
-	f.c.do(f.techEast, http.MethodPatch, "/systems/lab-av", map[string]any{"label": "Renamed"}, http.StatusForbidden)
-
-	// The location tier of the same grant, minus the scope root, which is what
-	// "under only" means.
-	f.c.do(f.techEast, http.MethodPost, "/locations", map[string]any{
-		"name": "closet", "location_type": "room", "parent": "annex",
-	}, http.StatusCreated)
-	f.c.do(f.techEast, http.MethodPatch, "/locations/east", map[string]any{"label": "Renamed root"}, http.StatusForbidden)
-
-	// The owner runs the identical bodies and is served on each.
-	f.c.do(f.owner, http.MethodPatch, "/systems/av", map[string]any{"label": "Renamed"}, http.StatusOK)
-	f.c.do(f.owner, http.MethodPost, "/systems/av:move", map[string]any{"location": "annex"}, http.StatusOK)
-	f.c.do(f.owner, http.MethodPut, "/systems/av/members/"+f.rackID, nil, http.StatusNoContent)
-	f.c.do(f.owner, http.MethodPatch, "/components/rack", map[string]any{"label": "Renamed"}, http.StatusOK)
-	f.c.do(f.owner, http.MethodPost, "/components/rack:move", map[string]any{"location": "annex"}, http.StatusOK)
+	// "Under only" leaves out the location's own row, and nothing placed in it.
+	do(f.techEast, http.MethodPost, "/locations", map[string]any{"name": "closet", "location_type": "room", "parent": "annex"}, http.StatusCreated)
+	do(f.techEast, http.MethodPatch, "/locations/east", map[string]any{"label": "Renamed root"}, http.StatusForbidden)
+	do(f.techEast, http.MethodPost, "/systems", map[string]any{"name": "gate", "location": "east"}, http.StatusCreated)
+	do(f.techEast, http.MethodPatch, "/systems/gate", map[string]any{"label": "Renamed"}, http.StatusOK)
 }
 
-// TestAComponentCreateNamingASystemStillNeedsTheSystemWrite pins #707 under
-// the new reach: the tech reads av and may create a component, but naming av
-// inserts a membership, a system write a location grant does not carry. The
+// TestAComponentCreateNamingASystemStillNeedsTheSystemWrite pins #707: the tech
+// reads av-west and may create a component in annex, but naming av-west inserts
+// a membership, a write on a system their role does not reach. The
 // refusal names that authority rather than denying a system the caller reads.
 func TestAComponentCreateNamingASystemStillNeedsTheSystemWrite(t *testing.T) {
 	t.Parallel()
 	f := newLocationGrantFixture(t)
 
-	f.c.do(f.techEast, http.MethodGet, "/systems/av", nil, http.StatusOK)
-	status, body := f.c.send(f.techEast, http.MethodPost, "/components", map[string]any{
-		"name": "panel", "product": "generic-device", "location": "annex", "system": "av",
+	f.c.do(f.floored, http.MethodGet, "/systems/av-west", nil, http.StatusOK)
+	status, body := f.c.send(f.floored, http.MethodPost, "/components", map[string]any{
+		"name": "panel", "product": "generic-device", "location": "annex", "system": "av-west",
 	})
 	if status != http.StatusForbidden {
 		t.Fatalf("create naming a readable system out of the update scope = %d, want 403\nbody: %s", status, body)
@@ -238,14 +228,14 @@ func TestAComponentCreateNamingASystemStillNeedsTheSystemWrite(t *testing.T) {
 		t.Errorf("refusal = %s, want it not to deny the existence of a system the caller just read", body)
 	}
 	// Nothing was written.
-	f.c.do(f.techEast, http.MethodGet, "/components/panel", nil, http.StatusNotFound)
+	f.c.do(f.floored, http.MethodGet, "/components/panel", nil, http.StatusNotFound)
 }
 
-// TestTheCrossTierReachIsOnlyASubtreeLocationGrants holds the two negatives:
+// TestASelfGrantReachesNothingPlacedThere holds the two negatives:
 // a self location grant is a leaf-lock that grows nothing under its node on
 // any tier, and a system-kind grant confers no location access, so neither
 // gains a root create the subtree location grant now has.
-func TestTheCrossTierReachIsOnlyASubtreeLocationGrants(t *testing.T) {
+func TestASelfGrantReachesNothingPlacedThere(t *testing.T) {
 	t.Parallel()
 	f := newLocationGrantFixture(t)
 	ctx := context.Background()

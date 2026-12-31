@@ -6,10 +6,11 @@ import Eyebrow from "./Eyebrow";
 import NotificationStatusPill from "./NotificationStatusPill";
 import { RECENT_SHOWN, ofRule, recentNotificationsQuery, type Notification } from "../lib/action_rules";
 import { PILL_NEUTRAL, TRANSITION_PILL } from "../lib/subscriptions";
-import { describeError, fmtTime, rel } from "../lib/format";
+import { fmtTime, rel } from "../lib/format";
 import { endHref } from "../lib/relationships";
 import Tooltip from "./ui/Tooltip";
 import { withBase } from "../lib/base";
+import LoadFailed from "./LoadFailed";
 
 // RecentNotifications is a blade's view of what an action rule or a target
 // has sent lately (#1346): each message's component or system, the transition
@@ -48,7 +49,7 @@ export default function RecentNotifications(p: { rule?: string; target?: string;
     <section class="flex flex-col gap-2" aria-label="Recent notifications" data-testid="recent-notifications">
       <Eyebrow label="Recent notifications" hint={p.hint} />
       <Show when={!q.isPending} fallback={<span class="text-[12px] text-faint">Loading…</span>}>
-        <Show when={!q.error} fallback={<span role="alert" class="text-[12px] text-error">Could not read notifications: {describeError(q.error)}</span>}>
+        <Show when={!q.error} fallback={<LoadFailed what="notifications" error={q.error} retrying={q.isFetching} onRetry={() => q.refetch()} />}>
           <Show when={rows().length > 0} fallback={<span class="text-[12px] text-faint">Nothing sent yet.</span>}>
             <ul class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300">
               <For each={rows()}>

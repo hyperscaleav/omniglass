@@ -3524,7 +3524,7 @@
     "checks": [
      {
       "name": "credential_kind_check",
-      "expr": "CHECK ((kind = ANY (ARRAY['bearer'::text, 'password'::text, 'oidc'::text])))"
+      "expr": "CHECK ((kind = ANY (ARRAY['bearer'::text, 'password'::text, 'oidc'::text, 'certificate'::text])))"
      },
      {
       "name": "credential_secret_shape_check",
@@ -3535,6 +3535,10 @@
      {
       "name": "credential_kind_identifier_key",
       "definition": "CREATE UNIQUE INDEX credential_kind_identifier_key ON public.credential USING btree (kind, identifier) WHERE (identifier IS NOT NULL)"
+     },
+     {
+      "name": "credential_one_certificate_key",
+      "definition": "CREATE UNIQUE INDEX credential_one_certificate_key ON public.credential USING btree (user_id) WHERE (kind = 'certificate'::text)"
      },
      {
       "name": "credential_one_password",
@@ -7232,6 +7236,21 @@
       "nullable": true,
       "fk": true,
       "fk_target": "component.id"
+     },
+     {
+      "name": "run_listed_by",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "confirmed_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "changed_by",
+      "type": "text",
+      "nullable": true
      }
     ],
     "checks": [

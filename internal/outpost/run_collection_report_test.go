@@ -8,6 +8,7 @@ package outpost_test
 import (
 	"context"
 	"fmt"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"net"
 	"net/http"
 	"testing"
@@ -33,7 +34,7 @@ func (s *gateStack) runOutpostProbing(name string, every, probeEvery time.Durati
 	runCtx, cancel := context.WithCancel(s.ctx)
 	ran := make(chan error, 1)
 	go func() {
-		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: s.apiURL, Name: name, Token: s.token,
+		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: s.apiURL, Name: name, Token: s.token, IdentityDir: identitytest.Dir(s.t, s.token),
 			HeartbeatEvery: 100 * time.Millisecond, ProbeEvery: probeEvery, ReportEvery: every})
 		ran <- err
 	}()

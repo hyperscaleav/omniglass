@@ -66,7 +66,7 @@ export function UserDetail(props: { id: string }) {
   // Detect it from the target's grants so the console hides the revoke affordances rather
   // than offering an action that would 403: an admin can see an owner's sessions, not end
   // them. The capability-escalation half of the guard is rarer and still errors gracefully.
-  const isOwnerTarget = () => (p()?.grants ?? []).some((g) => g.role === "owner");
+  const isOwnerTarget = () => (p()?.grants ?? []).some((g) => g.role === "owner" && g.scope_kind === "all");
   // The admin reset-password panel (toggled from the kebab): its own new-password
   // field, a server-policy error routed inline, and a "set" confirmation.
   const [resetting, setResetting] = createSignal(false);
@@ -170,7 +170,7 @@ export function UserDetail(props: { id: string }) {
       } else if (canArchive()) {
         items.push({ label: "Archive", icon: <Ban size={15} />, tone: "danger", onClick: doArchive });
       }
-      if (pr.person && canResetPassword() && pr.id !== me.data?.user?.id) {
+      if (pr.person && canResetPassword() && pr.id !== me.data?.user?.id && !isOwnerTarget()) {
         items.push({ label: "Reset password", icon: <Key size={15} />, onClick: startReset });
       }
       if (canImpersonate() && pr.id !== me.data?.user?.id) {

@@ -864,8 +864,8 @@ func (p *PG) lockOwnerVariables(ctx context.Context, tx pgx.Tx, table, id string
 	return g, nil
 }
 
-func queryIDs(ctx context.Context, tx pgx.Tx, sql string, args ...any) ([]string, error) {
-	rows, err := tx.Query(ctx, sql, args...)
+func queryIDs(ctx context.Context, q querier, sql string, args ...any) ([]string, error) {
+	rows, err := q.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read ids: %w", err)
 	}

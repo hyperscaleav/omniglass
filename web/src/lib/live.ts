@@ -14,7 +14,7 @@
 import { liveQuery } from "@solidjs/router";
 import { sendRaw } from "../api/client";
 import { onHold } from "./session_gate";
-import type { ViewBindingBody, ViewChangedEvent, ViewGoneEvent, ViewMarkEvent, ViewResetEvent, ViewRowsEvent, ViewTailBindingBody } from "../api/api.gen";
+import type { ViewBindingBody, ViewChangedEvent, ViewGoneEvent, ViewMarkEvent, ViewObservedEvent, ViewResetEvent, ViewRowsEvent, ViewTailBindingBody } from "../api/api.gen";
 
 type ViewBinding = ViewBindingBody;
 type ViewTail = ViewTailBindingBody;
@@ -98,6 +98,9 @@ export type ViewListener = {
 export type TopicListener = {
   // changed says a write moved the topic's entity: refetch what shows it.
   changed: (topic: string) => void;
+  // observed asks the stream to say when the topic's values are read again
+  // (#4433), changed or not: read again what shows their age.
+  observed?: (topic: string) => void;
   // gone says the stream dropped the topic because it no longer resolves (the
   // entity is deleted, its name ambiguous, or out of scope): refetch what
   // shows it once, its route answers why, and the hub stops following it
@@ -204,6 +207,7 @@ export class ViewHub {
   // watch follows topics (kind:ref), and returns the unwatch. The stream
   // reconnects only when the set of topics followed changes.
   watch(topics: string[], l: TopicListener): () => void {
+    const before = this.observedTopics().join();
     let added = false;
     for (const t of new Set(topics)) {
       let set = this.topics.get(t);
@@ -214,8 +218,9 @@ export class ViewHub {
       }
       set.add(l);
     }
-    if (added) this.reconnect(this.o.settleMs);
+    if (added || this.observedTopics().join() !== before) this.reconnect(this.o.settleMs);
     return () => {
+      const before = this.observedTopics().join();
       let removed = false;
       for (const t of new Set(topics)) {
         const set = this.topics.get(t);
@@ -226,8 +231,13 @@ export class ViewHub {
           removed = true;
         }
       }
-      if (removed) this.reconnect(this.o.settleMs);
+      if (removed || this.observedTopics().join() !== before) this.reconnect(this.o.settleMs);
     };
+  }
+
+  // observedTopics are the topics some listener follows the check times of.
+  private observedTopics(): string[] {
+    return [...this.topics].filter(([, set]) => [...set].some((l) => l.observed)).map(([t]) => t).sort();
   }
 
   // degraded reports whether the hub is refreshing on a timer because no
@@ -336,6 +346,8 @@ export class ViewHub {
     }
     if (topics.length > 0) {
       q.push(`topics=${encodeURIComponent(topics.join(","))}`);
+      const observed = this.observedTopics();
+      if (observed.length > 0) q.push(`observed=${encodeURIComponent(observed.join(","))}`);
       if (this.topicsCursor) q.push(`topics_cursor=${encodeURIComponent(this.topicsCursor)}`);
     }
     return `/views:watch?${q.join("&")}`;
@@ -370,6 +382,9 @@ export class ViewHub {
       } else if (ev.event === "changed") {
         const body = JSON.parse(ev.data) as ViewChangedEvent;
         for (const l of this.topics.get(body.topic) ?? []) l.changed(body.topic);
+      } else if (ev.event === "observed") {
+        const body = JSON.parse(ev.data) as ViewObservedEvent;
+        for (const l of this.topics.get(body.topic) ?? []) l.observed?.(body.topic);
       } else if (ev.event === "gone") {
         // The other topics stay on this stream; the dropped ones leave the
         // set, so no reconnect names them again.
@@ -445,6 +460,9 @@ export const LIVE_DEBOUNCE_MS = 250;
 // arguments) across every reader, keeps the latest value, and ends the
 // producer when the last reader leaves. The hub still owns the connection.
 //
+// With observed, the read is also taken again when the server says the topics'
+// values were read again (#4433): a read that shows their age.
+//
 // The producer is a plain async iterator, not an async generator: the router
 // ends it with return(), and a generator parked at an await (waiting for the
 // next notice, which is where it always is) only runs its finally once that
@@ -455,6 +473,7 @@ export function liveRead<A extends unknown[], T>(
   read: (...args: A) => Promise<T>,
   topicsOf: (...args: A) => string[],
   hub?: () => ViewHub,
+  opts: { observed?: boolean } = {},
 ) {
   return liveQuery((...args: A): AsyncIterable<T> => {
     let first = true;
@@ -484,6 +503,7 @@ export function liveRead<A extends unknown[], T>(
         ? () => {}
         : (hub ?? viewHub)().watch(topics, {
             changed: debounced,
+            observed: opts.observed ? debounced : undefined,
             gone: debounced,
             refresh: (since) => {
               if (since === undefined || readAt < since) fire();

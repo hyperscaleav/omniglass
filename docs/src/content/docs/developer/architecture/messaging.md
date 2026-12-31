@@ -26,6 +26,8 @@ credential be an explicit allow-list of its own subjects (`outpostPermissions` i
 | `telemetry` | outpost asks, server answers after the commit | each tick's `TelemetryBatch`, [acked after it lands](#ingest-a-batch-is-a-request) |
 | `command`, `commandstatus` | outpost asks, server answers | the outpost's command queue pull, and its execution reports, each answered after it is recorded ([commands](/concepts/telemetry/commands/)) |
 | `run` | server asks, outpost answers | an on-demand run of one task |
+| `enroll` | outpost asks, server answers | a certificate request, and the certificate. A connection made with an enrollment token may use this and nothing else |
+| `renew` | outpost asks, server answers | the same, for a new certificate over the same key |
 | `simlist`, `simhit`, `simop` | both ways | the [simulator](/concepts/collection/simulation/) beside the outpost, which holds its credential |
 | `simobs`, `tally` | server asks | what the simulated endpoints observed and what the outpost tallied sending ([simulation](/concepts/collection/simulation/#what-an-endpoint-observed)) |
 
@@ -185,6 +187,8 @@ its spool's batches land once each, the one in flight sent again to a member tha
 The bus takes no plaintext client, and TLS starts before the first NATS message
 ([ADR-1250](/developer/architecture/decisions/adr-1250/)). All members sign their certificates with the one
 certificate authority kept in Postgres, so an outpost that reconnects through another member trusts it too.
+An outpost shows a certificate from the same authority, and any member can check it: the hash of its key is in Postgres.
+Every 15 seconds each member cuts its own connections whose certificate has been ended.
 The server's own clients connect the same way. The routes between members are not encrypted yet
 ([#3293](https://github.com/hyperscaleav/omniglass/issues/3293)).
 

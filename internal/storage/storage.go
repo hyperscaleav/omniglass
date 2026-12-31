@@ -295,6 +295,10 @@ type Gateway interface {
 	// subtree/exclude-root logic the enforcement uses. It backs per-row UI action
 	// gating (one query per action scope answers a whole page).
 	InScopeIDs(ctx context.Context, resource string, ids []string, set scope.Set) (map[string]bool, error)
+	// SharedBeyondReach reports which of the components are in more than one
+	// system, with one of those outside set, the scope of the right to delete or
+	// move them: the delete and the move refuse these (ErrSharedComponent).
+	SharedBeyondReach(ctx context.Context, components []string, set scope.Set) (map[string]bool, error)
 	// ComponentNames answers each component id's current name, for a read that
 	// names the component a row came through by id (a log line's managed_by,
 	// #3739). It does no scope check: the caller scrubs the id it hands on, as
@@ -1002,6 +1006,11 @@ type Gateway interface {
 	SetEnrollmentToken(ctx context.Context, actorID, name, tokenHashHex string, action scope.Set) (*Outpost, error)
 	ClaimOutpost(ctx context.Context, name, tokenHashHex string) (*Outpost, error)
 	AuthenticateOutpost(ctx context.Context, name, tokenHashHex string) (bool, error)
+	// UseEnrollmentToken, OutpostKeyHolds and OutpostKeys are an outpost's
+	// certificate (#1250): the token traded for it, and whether it still holds.
+	UseEnrollmentToken(ctx context.Context, name, tokenHashHex, keyHashHex string) error
+	OutpostKeyHolds(ctx context.Context, name, keyHashHex string) (bool, error)
+	OutpostKeys(ctx context.Context) (map[string]string, error)
 	RecordHeartbeat(ctx context.Context, name, release string) error
 	// RecordOrphanedBatches counts an outpost's batches the confinement fence
 	// orphaned (#1200), once per flush rather than per batch.
@@ -1012,6 +1021,10 @@ type Gateway interface {
 	PendingOutpostCommands(ctx context.Context, name string) ([]CommandDelivery, error)
 	RecordCommandExecution(ctx context.Context, name string, commandID int64, execErr, reply string) error
 	RecordUnansweredExecution(ctx context.Context, name string, commandID int64, execErr, reply string) error
+	RecordListedExecution(ctx context.Context, name string, commandID int64, execErr, reply string, unanswered bool) error
+	// OpenCommandRuns is the commands an outpost ran whose settle window is
+	// still open, which it asks for once after it starts (#4335).
+	OpenCommandRuns(ctx context.Context, name string) ([]CommandRun, error)
 	// SweepCommandSettlements judges issued commands whose settle window has passed.
 	SweepCommandSettlements(ctx context.Context) error
 	// EnsureMachine and SetMachineToken are the trusted lane's
@@ -1769,6 +1782,9 @@ type Gateway interface {
 
 // PG is the Postgres-backed Gateway implementation over a pgx connection pool.
 type PG struct {
+	// observedRelay carries read-again owners across a server cluster (#4433);
+	// nil is this server's tail alone.
+	observedRelay atomic.Pointer[func([]ObservedOwner)]
 	// systemCountMu queues this process's system-adding writes ahead of the
 	// advisory lock (WithSystemCountLock, #3434).
 	systemCountMu sync.Mutex

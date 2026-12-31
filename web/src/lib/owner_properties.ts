@@ -48,7 +48,7 @@ export async function ownerProperties(kind: PropertyOwnerKind, name: string): Pr
 export const ownerPropertiesQuery = query(ownerProperties, "owner-properties");
 // A system's page follows its topic on the tab's stream. A component's reads
 // are kept fresh by the page around them, so only systems have a live read.
-export const systemPropertiesLive = liveRead("owner-properties/live", (name: string) => ownerProperties("system", name), (name) => [`system:${name}`]);
+export const systemPropertiesLive = liveRead("owner-properties/live", (name: string) => ownerProperties("system", name), (name) => [`system:${name}`], undefined, { observed: true });
 
 // setOwnerProperty declares a value for one property on an owner, overriding the
 // contract default (or adding an off-contract value when the contract does not

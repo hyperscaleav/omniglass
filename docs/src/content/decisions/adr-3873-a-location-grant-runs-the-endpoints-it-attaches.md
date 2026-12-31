@@ -1,7 +1,7 @@
 ---
 title: "A location grant runs the endpoints it attaches"
 date: 2026-12-22
-status: Accepted
+status: "Superseded by [ADR-4464](/developer/architecture/decisions/adr-4464/)"
 summary: "The seeded deploy role carries endpoint:run, and a subtree location grant reaches endpoint run on the components placed under it, the same reach ADR-2687 gave endpoint read and create. A field tech can test the device they just added. Update, retry and delete on an endpoint stay on the component tier (#10)."
 refs: [3873, 2687, 1498, 3881, 10]
 ---
@@ -14,3 +14,4 @@ refs: [3873, 2687, 1498, 3881, 10]
 - **Not chosen:**
   - **Deploy only.** Admitting run for the deploy role alone would need a role-specific rule in scope resolution, which nothing else has. The architect kept the operator's widened reach (2026-12-22).
   - **Retry with run.** Retrying an endpoint's rejected session operates a running endpoint and stays the operator's, on the component tier.
+- **Superseded by [ADR-4464](/developer/architecture/decisions/adr-4464/):** an endpoint follows the one rule, for every action.

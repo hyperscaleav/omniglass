@@ -43,7 +43,7 @@ func TestAFailedCommandPullIsLogged(t *testing.T) {
 	logged := capture(t, slog.LevelDebug)
 	s := &Server{store: commandsOf{err: errors.New("pool exhausted")}}
 	calls := 0
-	s.answerCommands(context.Background(), "edge-1", "v1", func([]byte) error { calls++; return nil })
+	s.answerCommands(context.Background(), "edge-1", "v1", nil, func([]byte) error { calls++; return nil })
 
 	if calls != 0 {
 		t.Errorf("answered %d times, want no reply", calls)
@@ -59,7 +59,7 @@ func TestAFailedCommandPullIsLogged(t *testing.T) {
 func TestAnUnsentCommandPullReplyIsLogged(t *testing.T) {
 	logged := capture(t, slog.LevelDebug)
 	s := &Server{store: commandsOf{}}
-	s.answerCommands(context.Background(), "edge-1", "v1", func([]byte) error { return errors.New("nats: connection closed") })
+	s.answerCommands(context.Background(), "edge-1", "v1", nil, func([]byte) error { return errors.New("nats: connection closed") })
 
 	lines := warnLines(t, logged.String())
 	if len(lines) != 1 || !strings.Contains(lines[0], "outpost=edge-1") || !strings.Contains(lines[0], "connection closed") {
@@ -85,7 +85,7 @@ func TestAnUnparseableCommandStatusIsLogged(t *testing.T) {
 func TestACommandPullFromAnotherReleaseIsRefused(t *testing.T) {
 	s := &Server{store: commandsOf{err: errors.New("the queue was read")}, release: "v0.2.0"}
 	var got collection.CommandPullReply
-	s.answerCommands(context.Background(), "edge-1", "v0.1.0", func(b []byte) error { return json.Unmarshal(b, &got) })
+	s.answerCommands(context.Background(), "edge-1", "v0.1.0", nil, func(b []byte) error { return json.Unmarshal(b, &got) })
 	if !strings.Contains(got.Refused, "v0.1.0") || len(got.Commands) != 0 {
 		t.Fatalf("reply = %+v, want a refusal naming v0.1.0 and no command", got)
 	}

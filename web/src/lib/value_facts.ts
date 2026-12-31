@@ -31,7 +31,9 @@ export async function valueFacts(kind: "component" | "system", id: string): Prom
   return { items: telemetryItems({ properties, metrics: [], instances, probes: probeRows(endpoints), intervals: new Map() }), endpoints };
 }
 
-export const valueFactsLive = liveRead("value-facts", valueFacts, (kind, id) => [`${kind}:${id}`]);
+// An unchanged value moves no topic, only its age (#4433), so this read also
+// follows the checks.
+export const valueFactsLive = liveRead("value-facts", valueFacts, (kind, id) => [`${kind}:${id}`], undefined, { observed: true });
 // The same read taken once, with no topic: for a device past the bound below.
 export const valueFactsOnce = query(valueFacts, "value-facts-once");
 

@@ -516,7 +516,7 @@ func TestSystemCalcRuleBindingAPI(t *testing.T) {
 	}
 	viewer := setupAllViewer(t, f.ctx, f.dsn, "cs-viewer")
 	// Over one room alone: system:update there, and no read of its sensor.
-	deployer := userWithGrants(t, f.ctx, f.dsn, "cs-deployer", []grant{{role: "deploy", scopeKind: "system", scopeID: roomA}})
+	deployer := userWithGrants(t, f.ctx, f.dsn, "cs-deployer", []grant{{role: "deploy", scopeKind: "system", scopeID: roomA, scopeOp: scope.OpSelf}})
 	scopedAdmin := userWithGrants(t, f.ctx, f.dsn, "cs-admin", []grant{{role: "admin", scopeKind: "system", scopeID: roomA}})
 
 	rule := map[string]any{"name": "room-max", "inputs": []map[string]any{{"alias": "t", "key": "room-temperature"}},

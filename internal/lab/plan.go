@@ -118,7 +118,11 @@ const (
 
 // In-container paths and ports.
 const (
-	dataDir     = "/var/lib/omniglass"
+	dataDir = "/var/lib/omniglass"
+	// identityDir is where a lab's outpost keeps its certificate: not under
+	// dataDir, which a scale lab mounts read-only there. A container made
+	// again gets a new token with it.
+	identityDir = "/var/spool/omniglass/identity"
 	pgDataDir   = "/var/lib/postgresql"
 	consolePort = 8080
 	busPort     = 4222
@@ -976,6 +980,7 @@ func Plan(o Options) (Spec, error) {
 				"OMNIGLASS_SERVER=http://server:" + strconv.Itoa(consolePort),
 				"OMNIGLASS_OUTPOST_NAME=" + name,
 				"OMNIGLASS_OUTPOST_TOKEN=" + token,
+				"OMNIGLASS_OUTPOST_IDENTITY_DIR=" + identityDir,
 				simoutpost.PushersEnv + "=" + simoutpost.FormatPushers(outpostPushers(o.Pushers, name)),
 				GoMemLimitEnv(memory),
 			}, worldEnv...),

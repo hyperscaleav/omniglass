@@ -27,11 +27,12 @@ import { outpostsQuery, SERVER_PIN, outpostPlacement } from "../lib/outposts";
 import { effectivePlacementQuery, inheritedLabel, type Placement } from "../lib/placement";
 import { bindSelectValue } from "../lib/selectvalue";
 import { entityLabel } from "../lib/entities";
-import { useMe, can } from "../lib/auth";
+import { useMe, can, canFleet } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { confirmDelete } from "../lib/confirm";
 import { whenGone } from "../lib/leave_guard";
+import Unopened from "./Unopened";
 
 // The endpoint blades, salvaged from the retired standalone page and folded
 // onto the component detail's shared blade stack (an endpoint belongs to its
@@ -67,7 +68,9 @@ export function useInherited(component: () => string | undefined): () => Placeme
 }
 
 export function OutpostSelect(props: { value: string; onChange: (v: string) => void; disabled?: boolean; id?: string; allowNone?: boolean; inherits?: Placement }) {
-  const outposts = useRead(outpostsQuery);
+  // The list takes a fleet-wide outpost:read (#4376).
+  const me = useMe();
+  const outposts = useRead(outpostsQuery, () => canFleet(me.data, "outpost", "read") && ([] as const));
   // The enrolled-outpost list answers on its own schedule, and the edit face is
   // routinely on screen first, so the control takes its value through the shared
   // binder rather than a value= prop (lib/selectvalue.ts, #772).
@@ -111,6 +114,8 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
   const blades = useBlades();
   const edit = useBladeEdit();
   const i = useEndpointById(props.id);
+  // The same read, for why there is no endpoint to show.
+  const endpoints = useRead(endpointsQuery);
   const [outpost, setOutpost] = createSignal("");
   const [target, setTarget] = createSignal("");
   const [label, setLabel] = createSignal("");
@@ -230,7 +235,10 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
   });
 
   return (
-    <Show when={i()} fallback={<p class="text-sm text-faint">This endpoint is no longer available.</p>}>
+    <Show
+      when={i()}
+      fallback={<Unopened noun="endpoint" pending={endpoints.isPending} error={endpoints.error} retrying={endpoints.isFetching} onRetry={() => endpoints.refetch()} />}
+    >
       {(iface) => (
         <div class="flex flex-col gap-4">
           <div class="flex items-center gap-3">

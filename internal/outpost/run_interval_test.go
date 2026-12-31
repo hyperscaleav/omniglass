@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"io"
 	"net"
 	"sort"
@@ -55,7 +56,7 @@ func TestAPollRunsOnItsOwnIntervalBesideADeadDevice(t *testing.T) {
 	runCtx, cancel := context.WithCancel(s.ctx)
 	ran := make(chan error, 1)
 	go func() {
-		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: s.apiURL, Name: "edge-interval", Token: s.token,
+		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: s.apiURL, Name: "edge-interval", Token: s.token, IdentityDir: identitytest.Dir(s.t, s.token),
 			HeartbeatEvery: 30 * time.Second})
 		ran <- err
 	}()

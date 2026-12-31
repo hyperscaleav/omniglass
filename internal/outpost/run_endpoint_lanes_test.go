@@ -5,6 +5,7 @@ package outpost_test
 import (
 	"context"
 	"fmt"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -119,7 +120,7 @@ func TestFiftyComponentsBesideASlowDeviceRunInTheirOwnLanes(t *testing.T) {
 	ran := make(chan error, 1)
 	start := time.Now()
 	go func() {
-		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: s.apiURL, Name: "edge-lanes", Token: s.token,
+		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: s.apiURL, Name: "edge-lanes", Token: s.token, IdentityDir: identitytest.Dir(s.t, s.token),
 			HeartbeatEvery: 500 * time.Millisecond})
 		ran <- err
 	}()

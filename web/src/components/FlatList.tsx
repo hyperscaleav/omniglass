@@ -41,6 +41,8 @@ export type FlatConfig<T> = {
   // masked in a screenshot (the audit trail); columns with no width split the rest.
   fixedLayout?: boolean;
   error?: Accessor<unknown>;
+  // What Retry does for a list that reads for itself (the audit log).
+  onRetry?: () => void;
   filterKeys: FilterKeys<T>;
   filterPlaceholder?: string;
   initialChips?: Chip[];
@@ -146,7 +148,9 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
   );
   const exists = (id: string): boolean | undefined => {
     if (rowOf(id) || handed()?.id === id) return true;
-    return cfg.loading?.() || failed() ? undefined : false;
+    // Nor after any failed read: a list made of two may hold only the half that
+    // answered, so only the server's word says a row is not there (#4444).
+    return cfg.loading?.() || cfg.error?.() ? undefined : false;
   };
   const addressed = !!cfg.rowId && (!!cfg.detail || !!cfg.blades);
   const addr = useDrawerAddress({
@@ -229,6 +233,7 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
         fill={cfg.fill}
         counted
         error={cfg.error?.()}
+        onRetry={cfg.onRetry}
         errorLabel={`Could not load ${cfg.entity.plural.toLowerCase()}`}
         trailing={trailing}
         missing={addressed && addr.miss() ? { noun: cfg.entity.name, address: addr.miss()!, onDismiss: addr.close } : undefined}

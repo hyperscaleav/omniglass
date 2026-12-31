@@ -114,6 +114,7 @@ async function face(cell: Cell, first: Held[]) {
   const has = (id: string) => state.held.some((h) => h.id === id);
   const server = serve({
     "/auth/me": me,
+    "/auth/status": { bootstrapped: true, lab: false, guest_enabled: false, sso_providers: ["default"] },
     "/components": n.read(() => ({ components: [row()] })),
     "PATCH /components/{name}": n.write((req) => {
       state.label = (req.body as { label: string }).label;
@@ -211,6 +212,7 @@ async function group(cell: Cell, list: "grants" | "members" | "mappings", first:
   const summary = { id: G, name: "help-desk", label: "Help Desk", member_count: 0, grant_count: 0 };
   const server = serve({
     "/auth/me": me,
+    "/auth/status": { bootstrapped: true, lab: false, guest_enabled: false, sso_providers: ["default"] },
     "/user-groups": n.read(() => ({ groups: [summary] })),
     "/user-groups/{group}": n.read(() => summary),
     "/user-groups/{group}/members": n.read(() => ({ members: of("members").map((r) => ({ user_id: people.find((p) => p.person.username === r.name)!.id, name: r.name, kind: "person", source: "manual" })) })),
@@ -523,10 +525,11 @@ it("keeps the chip of a system added and made main when the retry is refused (#4
   expect(screen.getByRole("button", { name: "Remove Beta Room" })).toBeTruthy();
 });
 
-// A move drops what was staged for the systems (#4184).
+// A move keeps what was staged for the other systems (#4397): an add that never
+// arrived is still waiting, and the next Save sends it.
 describe("after a lost Save and then a move (#4184)", () => {
   for (const arrived of [true, false]) {
-    it(arrived ? "keeps the system that was stored" : "does not add the system that was dropped", async () => {
+    it(arrived ? "keeps the system that was stored" : "still adds the system that never arrived", async () => {
       const f = await face({ arrived, reread: true, action: "nothing", other: false }, [{ id: alpha, primary: true }]);
       await f.also(beta);
       f.run.net.armed = true;
@@ -537,7 +540,7 @@ describe("after a lost Save and then a move (#4184)", () => {
       fireEvent.click(screen.getByRole("button", { name: "Move" }));
       await f.run.server.settle();
       await f.run.save();
-      expect({ stored: f.ids(), closed: f.run.closed() }).toEqual({ stored: (arrived ? [beta, gamma] : [gamma]).sort(), closed: true });
+      expect({ stored: f.ids(), closed: f.run.closed() }).toEqual({ stored: [beta, gamma].sort(), closed: true });
     });
   }
 });

@@ -249,7 +249,7 @@ The components bound into this system, ordered by name. Membership is what a slo
 
 Put a component in a system
 
-Binds this component into the system. Idempotent. A component's first membership becomes its primary with nobody asking, so a component in exactly one system never has to think about the concept; a later membership does not take that default away. Gated by system:update, and also needs component:update, because the binding writes onto the component (its primary, its label, the system band of its cascade): each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403. A component with no location of its own sits where its primary system does. The first membership moves it, and is refused (403) if that would give you a right over it that you do not hold now.
+Binds this component into the system. Idempotent. A component's first membership becomes its primary with nobody asking, so a component in exactly one system never has to think about the concept; a later membership does not take that default away. Gated by system:update, and also needs component:update, because the binding writes onto the component (its primary, its label, the system band of its cascade): each end resolves in its own tier's read scope and must be inside its update scope, so an end outside the read scope is a non-disclosing 404 and one readable but not writable a 403. A role on a system reaches the components in it, so a bind that would give you a right over the component that you do not hold now is refused (403).
 
 - Route: `PUT /api/v1/systems/{name}/members/{component}`
 - Gate: `system:update`

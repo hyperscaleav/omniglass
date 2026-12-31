@@ -106,7 +106,8 @@ stored now, and the next **Save** sends only what is left. **Cancel** does not u
 
 A blade and the **Configure** tab ask too, with **Discard your unsaved changes?**: a blade before
 you close it, and Configure before you follow a link, go back, reload or switch tab. A change you picked
-and did not type counts too: a role grant, a member, a tag value, a checkbox or a menu choice. While a save
+and did not type counts too: a role grant, a member, a tag value, a checkbox or a menu choice. Only
+what you changed counts, so a page opened from an edit link and left as it was asks nothing. While a save
 is still going, **Cancel**, Escape, close and a click outside do nothing. After 10 seconds with no
 answer the form says it is still saving, and they work again. If you leave before the answer, a
 message tells you how a slow save ended, and always tells you when a create lands or a save was
@@ -196,7 +197,10 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   with a remove control, and three controls change them, one act each. **Also serves...** adds a
   system and keeps the others (a shared component is in several), without touching the primary.
   **Primary system** chooses which of the component's systems is its default, and lists only systems it
-  is in. Moving the component from one system to another is not here: it is **Move to...** under
+  is in. A system you remove and add back before **Save** is left as it was, and if it was the
+  primary it still is. The chip marked primary is the one that will hold that role after **Save**, so the
+  first system added to a component in none is marked at once. If someone else takes the component out
+  of a system you had chosen as primary, the choice is dropped and the page says so. Moving the component from one system to another is not here: it is **Move to...** under
   Placement, below. **Save** applies the memberships with the rest of the edit; if the server refuses
   one (a system outside your `system:update` scope, or a slot the component still fills there), the
   reason shows at the top of the Configure body, under the tab rail, and the form stays in edit. Without `system:update` the
@@ -328,10 +332,12 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   mismatch, or a taken name at the destination, naming both parties) leaves them saved. With a new
   name too, it sends the type and the move, then the name, then the label, so a refused move saves
   neither the name nor the label.
-- **Moving something needs the rights you would have over it after the move.** If the move would give
-  you a right you don't hold now, over it or anything that comes along, it is refused. Ask someone who
-  holds the same rights at both ends to make it
+- **Moving something needs the right to move it at both ends, and the rights you would have over it after the
+  move.** If the move would give you a right you don't hold now, over it or anything that comes along, it is
+  refused. Ask someone who holds the same rights at both ends to make it
   ([what a move needs](/concepts/access/identity-access/#what-a-move-needs)).
+- **A component in more than one system is shared.** You can edit it, send it commands and take it out of your own
+  system. To delete or move it, you need that right on every system it is in.
 - A **location**'s edit mode makes its **Parent** editable, the console's one live placement picker
   (with the move permission): the Placement section swaps its read-only fact for a picker
   narrowed to the location type's allowed parents (or, when unconstrained, every location), excluding
@@ -352,6 +358,11 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   - **Under a component** or **Under a system**: re-parents it in its own tree. **No parent (top
     level)** lifts it to a root and needs the all-scoped grant the API requires. A cycle (under itself
     or one of its own children) is refused.
+  System changes you have not saved yet are still waiting after a move. A move to another system can
+  contradict one: you were removing that system, or had chosen another as primary. That change is
+  dropped, and a line under **Move to...** names it (**Dropped by the move: removing Lab AV.**). The
+  line stays only while the form differs from it. Once the change is true again, whoever made it, the
+  line goes for good.
   The server's refusal (a cycle, a destination outside your scope, rights you don't hold, a full slot, a taken name at the
   destination) shows under the picker and leaves the panel open to try another destination. A move
   can rename an entity the platform named, since its name is unique within its placement; the page
