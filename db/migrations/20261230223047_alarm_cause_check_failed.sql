@@ -9,6 +9,10 @@
 ALTER TABLE public.alarm_root_recheck_due ADD COLUMN IF NOT EXISTS failed_alarm_id uuid;
 ALTER TABLE public.alarm_root_recheck_due ADD COLUMN IF NOT EXISTS tries integer NOT NULL DEFAULT 0;
 ALTER TABLE public.alarm_root_recheck_due ADD COLUMN IF NOT EXISTS next_try_at timestamp with time zone;
+-- One failed check per alarm is looked up by name, and a fleet-wide outage can
+-- leave thousands. Only failed marks are in it, so an ordinary mark costs
+-- nothing more.
+CREATE INDEX IF NOT EXISTS alarm_root_recheck_due_failed_alarm_idx ON public.alarm_root_recheck_due (failed_alarm_id) WHERE failed_alarm_id IS NOT NULL;
 
 -- migrate:down
 
