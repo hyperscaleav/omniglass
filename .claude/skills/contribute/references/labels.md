@@ -1,6 +1,6 @@
 # Labels and the board
 
-Labels are a small, fixed set. Two whole categories that would otherwise be labels
+Labels are a small, fixed set. Three whole categories that would otherwise be labels
 are not labels here: they live in first-class GitHub fields instead, and labels are
 reserved for the axes those fields do not cover.
 
@@ -14,15 +14,20 @@ reserved for the axes those fields do not cover.
 - **Priority** is a single-select **field on the Omniglass Project board**
   (`High`/`Medium`/`Low`), never a `prio:*` label. It sorts and groups on
   [the board](#the-board), where planning actually happens, and the architect alone sets it.
+- **The release** a ticket is on is its GitHub **milestone**, one per version (`v0.5.0`), never
+  a `release:*` label. Releases are tracked by milestone only
+  ([Todo, Backlog and releases](#todo-backlog-and-releases)).
 
-Using a label for either would duplicate a field GitHub already models, and two systems
+Using a label for any of these would duplicate a field GitHub already models, and two systems
 for one fact drift apart.
 
 ## What is a label
 
-Everything left is one of three prefixed families. The prefix encodes the one distinction
-that matters: does the label **describe** the issue (`area:*`, and `tier:*` and `risk:*` for
-the dispatcher), or does it **trigger** automation (`run:*`)?
+Everything left is one of three prefixed families, or the one course label,
+[`applied-monitoring`](#applied-monitoring-describes-the-courses-work). The prefix encodes the
+one distinction that matters: does the label **describe** the issue (`area:*`, and `tier:*` and
+`risk:*` for the dispatcher), or does it **trigger** automation (`run:*`)? The course label
+describes.
 
 ### `area:<subsystem>` describes
 
@@ -35,6 +40,15 @@ subsystems land; today:
 
 Purely descriptive: it filters the issue list by subsystem. An issue can carry more than
 one.
+
+### `applied-monitoring` describes the course's work
+
+The Applied Monitoring course needs or teaches this. Put it on a ticket when a class lesson or
+demo depends on the work, or when a lesson teaches what the ticket changes. It does not say which
+release: the milestone does. Anything the class needs is on a release, so such a ticket belongs in
+`Todo` with a milestone ([Todo, Backlog and releases](#todo-backlog-and-releases)). A filer adds
+the label and, unless the architect has already named the release, says in its report that the
+ticket needs one.
 
 ### `tier:<seniority>` and `risk:<level>` describe, for the dispatcher
 
@@ -117,8 +131,8 @@ breaks the promise above.
 
 ## The fixed set
 
-That is the whole taxonomy: a native Issue Type, the Project priority field, `area:*`,
-`tier:*` and `risk:*` for the dispatcher, and `run:*`. The only kind-of-work labels left are `bug` and `flaky-test`, which the
+That is the whole taxonomy: a native Issue Type, the Project priority field, the milestone,
+`area:*`, `tier:*` and `risk:*` for the dispatcher, `run:*`, and `applied-monitoring`. The only kind-of-work labels left are `bug` and `flaky-test`, which the
 `regression-test` gate reads alongside the `Bug` type; the other stock GitHub labels (`enhancement`,
 `good first issue` and the rest) were removed, and there are no bare `type:*` or `prio:*`
 labels. Adding a label means a new subsystem (`area:*`) or a new automation task (`run:*`); the
@@ -134,19 +148,46 @@ them by hand.
 
 The [Omniglass project](https://github.com/orgs/hyperscaleav/projects/1) (org project #1) is
 the live status of the work. An issue holds the work itself; the board holds where it
-stands: filed, planned, being built, waiting on review, done. Before it was moved by a
+stands: filed, decided, being built, waiting on review, done. Before it was moved by a
 script, it held 27 stale items against 249 open issues, and status lived only in chat and
 in whether an issue was open. Now it moves at fixed points in the lifecycle, by one
 script the skills call and by GitHub's own workflows, so reading the board is reading the
 state of the work.
 
+Work and rulings end up as issues on the board, not only in notes. A ruling made in a chat or a
+planning note is written into the ticket it changes, or filed as a new one.
+
 ### The fields
 
-- **Status** is where the work stands: `Backlog` (filed, not yet planned), `Todo` (planned
-  next), `In Progress` (being built), `In Review` (its PR is open), `Done` (closed).
+- **Status** is where the work stands: `Backlog` (not decided yet, with no release), `Todo`
+  (decided, and on a release), `In Progress` (being built), `In Review` (its PR is open),
+  `Done` (closed).
 - **Priority** is `High`, `Medium`, `Low`, or blank. Blank means nobody has weighed it yet,
   which is what the Needs you view collects.
 - **Iteration** is a two-week window of planned work, defined in the field's settings.
+
+### Todo, Backlog and releases
+
+- **Todo means decided, and on a release.** Moving a ticket to `Todo` sets its milestone.
+- **Backlog means not decided yet, with no release.** A ticket is filed there with no
+  milestone, and one moved back from `Todo` loses its milestone.
+- **A release is a milestone**, tracked there only, never by a label.
+- **Anything the Applied Monitoring class needs is on a release**
+  ([the course label](#applied-monitoring-describes-the-courses-work)).
+
+The script moves Status and does not set a milestone, so a move to `Todo` is two calls:
+
+```bash
+scripts/board.sh set <n> Todo
+gh issue edit <n> --repo hyperscaleav/omniglass --milestone v0.<m>.0
+```
+
+Each milestone's description says what its release is for and when it is done. Read the open
+ones before picking, and pick one that has not shipped yet:
+
+```bash
+gh api repos/hyperscaleav/omniglass/milestones --jq '.[] | "\(.title): \(.description)"'
+```
 
 ### Who moves what
 
@@ -157,8 +198,9 @@ owns the moment:
 | --- | --- | --- |
 | a definition is posted | `/define-work` | `scripts/board.sh add <n>`: Backlog |
 | a finding is filed | `/file-bug` | `scripts/board.sh add <n>`: Backlog |
-| a loop starts | `/run-feature-loop` | `scripts/board.sh add <n>` for each sub-issue, then `set <definition> "In Progress"` |
+| a loop starts | `/run-feature-loop` | the definition's milestone, if it has none; for each sub-issue, `scripts/board.sh set <n> Todo` and that milestone; then `set <definition> "In Progress"` |
 | a slice starts | `/run-feature-loop` | `scripts/board.sh set <n> "In Progress"` |
+| the architect picks the bugs to build | `/sweep-bugs` | `scripts/board.sh set <n> Todo` and a milestone |
 | the PR opens | `/ship-slice` | `scripts/board.sh set <n> "In Review"`; a dispatcher session leaves it to the dispatcher (below) |
 | the day's slice starts, then its PR opens | `/autopilot` | the same two moves, listed in the day report |
 | an Actions build starts | `agent-build.yml` | `scripts/board.sh set <n> "In Progress"`; the PR's link moves it to In Review |
@@ -178,7 +220,9 @@ moment, so each is pointed at the same status (the setup below):
 The architect alone sets **Priority** and picks the **Iteration**. No skill writes either,
 and the script cannot write Priority at all: a Priority name given as a status is refused,
 and its tests fail on any call that touches the field. The architect may move any Status by
-hand as well, most often Backlog to Todo when planning.
+hand as well, most often Backlog to Todo when planning, which sets the milestone too. What is
+decided is the architect's call: an agent moves a ticket to Todo only when the architect has
+already decided it, as with the sub-issues of an approved definition.
 
 ### The script
 

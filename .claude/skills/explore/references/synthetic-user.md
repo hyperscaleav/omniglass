@@ -121,7 +121,10 @@ records (`explorer-key: <key>`). A digest finding's key comes from the digest it
   (`explorer-run: <date> mission=<id> lenses=<a,b>`). The run log is those lines, which is how
   `pick` knows what ran when without any state on disk.
 
-Weekly triage is the architect's: promote what is worth doing, ignore the rest.
+Weekly triage is the architect's: promote what is worth doing, ignore the rest. What the run
+files is not decided yet, so it waits in Backlog with no release; a promoted one that is decided
+moves to `Todo` and takes a milestone
+([Todo, Backlog and releases](../../contribute/references/labels.md#todo-backlog-and-releases)).
 
 ## The ceiling
 

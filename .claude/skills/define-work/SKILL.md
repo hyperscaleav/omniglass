@@ -71,7 +71,11 @@ same rule as a PR body ([ship-slice](../ship-slice/SKILL.md#the-pr-title-and-bod
 - Prose-first, portfolio-quality, no em dashes, head-noun-last naming
   that matches the glossary (`internal/vocab/terms.yaml`).
 - `area:*` labels for every subsystem touched; kind of work is the Issue Type, never a
-  label.
+  label. A Feature also takes exactly one `tier:*` and one `risk:*`
+  ([the ticket contract](../contribute/references/labels.md#the-ticket-contract)); an Epic is
+  never dispatched.
+- Add `applied-monitoring` when the Applied Monitoring course needs or teaches the work. A
+  release is a milestone, never a label.
 - Cite pages of the architecture of record by link; treat unverified prose claims about
   built behavior with suspicion and prefer code or generated artifacts as sources.
 - Generate-first: if the work would hand-write a fact the code can generate, the
@@ -85,8 +89,13 @@ Put the definition on the project board in Backlog, Priority left for the archit
 scripts/board.sh add <n>
 ```
 
-Then state plainly that the issue awaits the architect's approval comment, and stop. When the
-approval lands, `/run-feature-loop` takes over.
+It goes in with no milestone: it is not decided until the architect approves it. Once approved it
+is decided, so it moves to `Todo` and takes its release's milestone, which `/run-feature-loop`
+sets before it builds if nobody has
+([Todo, Backlog and releases](../contribute/references/labels.md#todo-backlog-and-releases)).
+
+Then state plainly that the issue awaits the architect's approval comment and the release it
+goes on, and stop. When the approval lands, `/run-feature-loop` takes over.
 
 The board moves only through `scripts/board.sh`, never through a hand-typed field or option
 id ([the board](../contribute/references/labels.md#the-board)). Where the

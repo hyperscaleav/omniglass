@@ -20,9 +20,13 @@ to the slice. It costs two minutes; losing the finding costs the rediscovery.
 - Kind of work is the **Issue Type, never a label**; priority is the Project board
   field (the architect's to set), never a `prio:*` label. Labels are `area:<subsystem>` (one
   or more, from the fixed set), exactly one `tier:{jr,mid,sr}` and one `risk:{low,high}` for
-  the dispatcher, and `run:<task>`. Tier is where the work starts (`jr` mechanical, one or two
+  the dispatcher, `run:<task>`, and `applied-monitoring` when
+  [the course needs or teaches it](../contribute/references/labels.md#applied-monitoring-describes-the-courses-work).
+  Tier is where the work starts (`jr` mechanical, one or two
   files; `mid` a slice with tests and docs; `sr` cross-cutting, a migration, an invariant);
   risk is `high` for authz, scope, secrets, the edge, a migration or a delete.
+- A release is the ticket's **milestone**, never a label. A new finding is not decided yet, so
+  it is filed with no milestone ([Todo, Backlog and releases](../contribute/references/labels.md#todo-backlog-and-releases)).
 - Titles are conventional-commit phrased with a lowercase subject, matching the PR that
   will eventually close them, and in plain words a newcomer reads at a glance: what goes wrong
   for a person (`fix: a lost database freezes outpost check-ins`), not how the code fails
@@ -49,7 +53,10 @@ issue ("harden input handling on X") if tracking is needed.
    headings and the checkbox list, by eye.
 3. **Put it on the board** in Backlog: `scripts/board.sh add <n>`. Where the script cannot
    run (no `gh`, or a token without the `project` scope; it says which), name the missed
-   move in your report ([the board](../contribute/references/labels.md#the-board)).
+   move in your report ([the board](../contribute/references/labels.md#the-board)). Leave it
+   in Backlog unless the architect has already decided it and named its release, in which case
+   move it to `Todo` and set the milestone. If the Applied Monitoring class needs it and no
+   release is named, say in your report that it needs one.
 4. **Return to the slice.** The finding is captured; fixing it is a different day's
    scope decision.
 
@@ -128,6 +135,8 @@ questions (surfaces, permission and scope, the thin cut and what it defers) fold
 - **The silent downgrade.** Deciding mid-slice that a planned behavior is "later" is a
   deferral, and a deferral is a filed issue named in the ship-review, never a quiet
   omission.
+- **The ruling left in a note.** A decision that lives only in a chat or a planning note is one
+  nobody builds from: write it into the ticket it changes, or file one.
 - **The trust-me report.** An issue whose body is one sentence makes the next session
   re-derive the finding. The evidence in Spec is the point of the shape.
 
