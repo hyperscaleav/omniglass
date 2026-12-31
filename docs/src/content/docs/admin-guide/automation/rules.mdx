@@ -37,7 +37,8 @@ Rules **read like a catalog**: any grant carrying `rule:read`, wherever it is sc
 rule. The live counts and a rule's open alarms and streaks name components, so they cover only the
 components you may read, and a number is shown only if you may read every component and system:
 otherwise the badges read **firing**, **open** or **pending** alone, **clear** is left out, and the
-headings in a rule's panel have no number. **Writing** a rule is fleet-wide, since its bindings may reach every component:
+headings in a rule's panel have no number. An empty list then says **Nothing you can see is
+firing**, **No open alarms you can see** or **No streak pending you can see**. **Writing** a rule is fleet-wide, since its bindings may reach every component:
 a caller who holds `rule:create` only on a grant bounded to a location or system is not offered **New
 rule** (nor Edit, Disable or Delete without the matching permission on an all-scope grant), since the
 server would refuse the write.
