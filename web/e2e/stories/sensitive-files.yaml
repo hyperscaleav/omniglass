@@ -1,0 +1,42 @@
+title: Who opens a sensitive file
+description: An admin of the whole platform does. An admin of one location works with ordinary files.
+setup:
+  - post: /locations
+    body: { name: story-wing, location_type: building }
+  - post: /users
+    body: { username: wing-admin, password: orange-boat-42x }
+  - post: /users/wing-admin/grants
+    body: { role: admin, scope_kind: location, scope_id: story-wing }
+  - post: /files
+    body: { name: vendor-quote.txt, content_type: text/plain, content: cXVvdGU=, sensitive: true }
+steps:
+  - goto: /files
+    caption: An admin of the whole platform sees sensitive files
+  - wait: { text: vendor-quote.txt }
+    caption: This quote is marked Sensitive
+    hold: 1500
+  - click: { role: button, name: New file }
+    caption: Start a new file
+  - wait: { text: "Sensitive (only admins of the whole platform" }
+    caption: They can mark it Sensitive
+    hold: 1500
+    poster: true
+  - press: Escape
+    caption: Close the form
+  - click: { role: button, name: Sign out }
+    caption: Now sign in as an admin of one location
+  - type: { target: '#login-username', text: wing-admin }
+    caption: This person is admin of one building
+  - type: { target: '#login-password', text: orange-boat-42x }
+    caption: Enter the password
+  - press: Enter
+    caption: Sign in
+  - wait: { role: button, name: Sign out }
+    caption: Signed in
+  - goto: /files
+    caption: Sensitive files are not in their list
+  - click: { role: button, name: New file }
+    caption: Ordinary files work as before
+  - wait: { text: The bytes to store, exact: false }
+    caption: The form has no Sensitive switch
+    hold: 2500

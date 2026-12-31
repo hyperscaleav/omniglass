@@ -1,0 +1,92 @@
+{
+  "id": "sensitive-files",
+  "title": "Who opens a sensitive file",
+  "description": "An admin of the whole platform does. An admin of one location works with ordinary files.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "An admin of the whole platform sees sensitive files",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "wait",
+      "caption": "This quote is marked Sensitive",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "click",
+      "caption": "Start a new file",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "wait",
+      "caption": "They can mark it Sensitive",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "press",
+      "caption": "Close the form",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "click",
+      "caption": "Now sign in as an admin of one location",
+      "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "type",
+      "caption": "This person is admin of one building",
+      "still": "step-07.png"
+    },
+    {
+      "n": 8,
+      "kind": "type",
+      "caption": "Enter the password",
+      "still": "step-08.png"
+    },
+    {
+      "n": 9,
+      "kind": "press",
+      "caption": "Sign in",
+      "still": "step-09.png"
+    },
+    {
+      "n": 10,
+      "kind": "wait",
+      "caption": "Signed in",
+      "still": "step-10.png"
+    },
+    {
+      "n": 11,
+      "kind": "goto",
+      "caption": "Sensitive files are not in their list",
+      "still": "step-11.png"
+    },
+    {
+      "n": 12,
+      "kind": "click",
+      "caption": "Ordinary files work as before",
+      "still": "step-12.png"
+    },
+    {
+      "n": 13,
+      "kind": "wait",
+      "caption": "The form has no Sensitive switch",
+      "still": "step-13.png"
+    }
+  ],
+  "poster": "step-04.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 62.5,
+    "bytes": 627208,
+    "previewBytes": 610152
+  }
+}
