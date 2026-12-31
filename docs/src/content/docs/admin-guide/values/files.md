@@ -31,18 +31,20 @@ reclaims space rather than leaking it.
 
 ## Sensitive files
 
-A file can be marked **Sensitive** (shown by a badge in the list). A sensitive file, a competitive
-quote, or a config with internal detail, is visible only to the **admin tier**: it is hidden from an
-ordinary lister and cannot be opened or downloaded without that tier, the same rule a sensitive
-[secret](/admin-guide/values/secrets/) follows. Ordinary files are shared with anyone who can read files.
-Marking a file sensitive, and seeing one, both need the admin tier; you cannot create a sensitive file
-without it.
+A file can be marked **Sensitive** (shown by a badge in the list). Use it for a competitive quote, or a
+config with internal detail. A sensitive file is open only to an **admin of the whole platform**: a person
+whose Admin or Owner role covers everything. Everyone else does not see it in the list, and cannot open,
+download or delete it, the admin of one location included. Only those same people can mark a file sensitive
+when they upload it.
+
+Ordinary files are shared with anyone who can read files.
 
 ## Who can do what
 
 Reading and downloading ordinary files rides the viewer floor (`file:read`). Uploading is `file:create`
 and deleting is `file:delete`, the writes an operator holds. The sensitive tier (`file:read:admin` and
-friends), which admin and owner carry, is what gates the confidential ones.
+friends), which admin and owner carry, gates the confidential ones, and counts only from a grant over
+everything.
 
 From the CLI the same surface is `omniglass file list` / `create` / `get` / `download` / `delete`,
 each taking the file by its filename where exactly one file you can see carries it

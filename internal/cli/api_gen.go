@@ -6165,7 +6165,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create a file from an upload",
-					Long:    "Stores the uploaded bytes as a content-addressed blob (identical bytes dedup to one blob) and writes the file handle pointing at it. Gated by file:create; a sensitive file additionally needs the admin tier (file:create:admin).",
+					Long:    "Stores the uploaded bytes as a content-addressed blob (identical bytes dedup to one blob) and writes the file handle pointing at it. Gated by file:create; a sensitive file additionally needs file:create:admin from a grant over the whole install.",
 					Example: "  omniglass file create --content content --content-type content_type --name name",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -6192,7 +6192,7 @@ func generatedCommands() []*cobra.Command {
 				_ = cmd.MarkFlagRequired("content-type")
 				cmd.Flags().StringVar(&fName, "name", "", "The file's filename, which is already the label an operator reads (no path separators)")
 				_ = cmd.MarkFlagRequired("name")
-				cmd.Flags().BoolVar(&fSensitive, "sensitive", false, "Admin-only visibility; defaults false. Setting true requires the admin tier")
+				cmd.Flags().BoolVar(&fSensitive, "sensitive", false, "Admin-only visibility; defaults false. Setting true requires the admin tier from a grant over the whole install")
 				return cmd
 			}()
 			return cmd
@@ -6202,7 +6202,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <file>",
 					Short:   "Delete a file",
-					Long:    "Removes a file handle. The underlying blob is left in place (garbage collection is a later slice). A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:delete. Hard delete: the row is removed.",
+					Long:    "Removes a file handle. The underlying blob is left in place (garbage collection is a later slice). A sensitive file is a non-disclosing 404 without the admin tier from a grant over the whole install. Gated by file:delete. Hard delete: the row is removed.",
 					Example: "  omniglass file delete codec-firmware-2.1.4.txt",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -6219,7 +6219,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "download <file>",
 					Short:   "Download a file's bytes",
-					Long:    "Returns a file's bytes (base64-encoded) read from the blob it points at, the hash verified on read. A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:read.",
+					Long:    "Returns a file's bytes (base64-encoded) read from the blob it points at, the hash verified on read. A sensitive file is a non-disclosing 404 without the admin tier from a grant over the whole install. Gated by file:read.",
 					Example: "  omniglass file download codec-firmware-2.1.4.txt",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -6236,7 +6236,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "get <file>",
 					Short:   "Get a file's metadata",
-					Long:    "Returns one file handle's searchable metadata (no bytes). A sensitive file is a non-disclosing 404 without the admin tier. Gated by file:read.",
+					Long:    "Returns one file handle's searchable metadata (no bytes). A sensitive file is a non-disclosing 404 without the admin tier from a grant over the whole install. Gated by file:read.",
 					Example: "  omniglass file get codec-firmware-2.1.4.txt",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -6253,7 +6253,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "list",
 					Short:   "List files",
-					Long:    "Lists the file handles the caller may see (searchable metadata, no bytes). Sensitive files appear only to the admin tier. Gated by file:read.",
+					Long:    "Lists the file handles the caller may see (searchable metadata, no bytes). Sensitive files appear only to the admin tier from a grant over the whole install. Gated by file:read.",
 					Example: "  omniglass file list",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {

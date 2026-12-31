@@ -32,8 +32,10 @@ types) or to none, so it is install-wide, gated by two layers:
 - the `file:<action>` permission on every route (download rides `file:read`);
 - a per-file `sensitive` flag reusing the secret sensitivity tier
   ([ADR-0025](/developer/architecture/decisions/adr-0025/)):
-  a flagged file needs `file:read:admin`, is hidden from a lister, and is a non-disclosing 404 to a
-  reader without it.
+  a flagged file needs the action at the admin tier (`file:read:admin`, `file:create:admin`,
+  `file:delete:admin`) from a grant over everything, is hidden from a lister, and is a non-disclosing 404 to
+  a reader without it. A file sits at no location, so a role held at one location does not give the tier
+  ([ADR-4501](/developer/architecture/decisions/adr-4501/)).
 
 Unlike a secret the flag defaults false, so the viewer floor reads ordinary files.
 
@@ -52,7 +54,7 @@ references it.
   table="file"
   notes={{
     sha256: 'The content address of the bytes this handle names',
-    sensitive: 'Lifts the row to the :admin tier',
+    sensitive: 'Lifts the row to the :admin tier, held over everything',
   }}
 />
 
