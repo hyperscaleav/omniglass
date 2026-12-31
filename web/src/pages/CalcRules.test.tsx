@@ -14,6 +14,8 @@ import { reply, serve, type Req, type Server, type Table } from "../testing/serv
 import { SignedIn } from "../testing/signed_in";
 import { freezeClock } from "../testing/clock";
 import { held, PARTLY, shortSaveWait, toastTitles } from "../testing/slow_save";
+import { madeBeforeTyping, SAVED_REST } from "../lib/late_typing";
+import { clearToasts } from "../lib/toast";
 
 // The Calc rules page (#999, #1018): a FlatList over /calc-rules, each row
 // reading its owner kind, inputs, reduce (an expression, as code), output and
@@ -765,4 +767,135 @@ describe("a calc rule closed while its save is out", () => {
       await waitFor(() => expect(toastTitles()).toEqual([said]));
     });
   }
+});
+
+// The edit drawer over a system rule whose list answers what is stored.
+async function editing() {
+  let stored: Record<string, unknown> = { ...mean, owner_kind: undefined };
+  let down = false;
+  const patch = held();
+  const reqs = routes();
+  const t = {
+    reqs,
+    hold: false,
+    lose: false,
+    offline: false,
+    stored: () => stored,
+    answer: () => patch.answer(reply(stored)),
+  };
+  const lost = () => {
+    if (!t.lose) return;
+    down = true;
+    throw new TypeError("Failed to fetch");
+  };
+  extra["/system-calc-rules"] = () => {
+    if (down) throw new TypeError("Failed to fetch");
+    return { calc_rules: [stored] };
+  };
+  const write = (req: Req) => {
+    reqs.push({ method: req.method, url: req.path, body: req.body });
+    stored = { ...stored, ...(req.body as object) };
+    lost();
+    return t.hold ? patch.route() : stored;
+  };
+  extra["PATCH /system-calc-rules/{namespace}/{name}"] = write;
+  extra["POST /system-calc-rules/{namespace}/{name}:rename"] = write;
+  await mount();
+  fireEvent.click(screen.getByText("Room mean"));
+  await blade();
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  await current.settle();
+  const field = (name: string) => screen.getByLabelText(name) as HTMLInputElement;
+  const type = (name: string, value: string) => fireEvent.input(field(name), { target: { value } });
+  const submit = () => screen.queryByText("Save rule")?.closest("button") as HTMLButtonElement | undefined;
+  const press = async () => {
+    await waitFor(() => expect(submit()!.disabled).toBe(false));
+    fireEvent.click(submit()!);
+  };
+  const save = async () => {
+    await press();
+    await current.settle();
+  };
+  const back = () => {
+    down = false;
+    t.lose = false;
+  };
+  const writes = () => reqs.filter((r) => r.method === "PATCH" || r.url.endsWith(":rename")).map((r) => r.body);
+  return { t, type, field, submit, press, save, back, writes };
+}
+
+describe("putting a calc rule value back after a save with no answer (#4419)", () => {
+  it.each([
+    ["Label", "label", "Room mean"],
+    ["Name", "name", "room-mean"],
+  ])("stores the old %s", async (field, key, old) => {
+    const e = await editing();
+    e.t.lose = true;
+    e.type(field, "other");
+    await e.save();
+    expect(e.t.stored()[key]).toBe("other");
+    e.back();
+    e.type(field, old);
+    await e.save();
+    expect(e.t.stored()[key]).toBe(old);
+    await waitFor(() => expect(e.submit()).toBeUndefined());
+  });
+
+  it("stays open and says so when it cannot read what is stored", async () => {
+    const e = await editing();
+    e.t.lose = true;
+    e.type("Label", "other");
+    await e.save();
+    e.type("Label", "Room mean");
+    await e.save();
+    expect(e.submit()).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain("The server could not be reached.");
+    expect(e.writes()).toHaveLength(1);
+    e.back();
+    await e.save();
+    expect(e.t.stored().label).toBe("Room mean");
+  });
+});
+
+describe("typing while a calc rule save is out (#4483)", () => {
+  it.each(["Label", "Name"])("keeps an edit open with the late %s, and says it is not saved", async (changed) => {
+    const e = await editing();
+    e.t.hold = changed === "Label";
+    const h = held();
+    if (changed === "Name") current.set("POST /system-calc-rules/{namespace}/{name}:rename", h.route);
+    e.type(changed, "other");
+    await e.press();
+    await waitFor(() => expect(e.writes().length + (changed === "Name" ? 1 : 0)).toBe(1));
+    e.type("Description", "typed late");
+    e.t.hold = false;
+    if (changed === "Name") h.answer(reply({ ...mean, name: "other" }));
+    else e.t.answer();
+    await current.settle();
+    expect(await screen.findByText(SAVED_REST)).toBeTruthy();
+    expect(e.field("Description").value).toBe("typed late");
+    await e.save();
+    expect(e.writes().at(-1)).toEqual({ description: "typed late" });
+    await waitFor(() => expect(e.submit()).toBeUndefined());
+  });
+
+  it("closes a create and says what was typed late was not saved", async () => {
+    clearToasts();
+    const h = held();
+    routes();
+    extra["POST /calc-rules"] = h.route;
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: "New rule" }));
+    await current.settle();
+    fireEvent.input(screen.getByLabelText("Name"), { target: { value: "late-one" } });
+    await pickInPicker(screen.getByLabelText("Input 1 key"), "Room temperature");
+    await pickInPicker(screen.getByLabelText("Writes"), "Average temperature");
+    typeExpression(await screen.findByRole("textbox", { name: "Reduce" }), "max(room_temperature)");
+    const submit = () => screen.getByText("Create rule").closest("button") as HTMLButtonElement;
+    await waitFor(() => expect(submit().disabled).toBe(false));
+    fireEvent.click(submit());
+    await current.settle();
+    fireEvent.input(screen.getByLabelText("Description"), { target: { value: "typed late" } });
+    h.answer(reply({ ...busy, id: uuidFor("calc-late"), name: "late-one", label: "" }, 201));
+    await waitFor(() => expect(toastTitles()).toEqual([madeBeforeTyping("late-one", "was created", "Create")]));
+  });
 });
