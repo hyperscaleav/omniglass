@@ -103,10 +103,49 @@ func TestAnEarlierFormWaitsForTheTransactionsOfItsTime(t *testing.T) {
 	if _, err := beside.Exec(r.ctx, `update past_correlation_rule set replaced_at = now() - interval '1 hour'`); err != nil {
 		t.Fatal(err)
 	}
-	r.gw.ExportLookAtPastRulesAgain()
-	r.sweep(t)
+	for range 3 {
+		r.gw.ExportLookAtPastRulesAgain()
+		r.sweep(t)
+	}
 	if n := kept(); n != 1 {
 		t.Errorf("%d earlier forms are kept while an alarm is still opening, want 1", n)
+	}
+	if err := late.Rollback(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.cleanedUp(t, beside)
+}
+
+// The same for a transaction that began after the change did, and before it was
+// committed: it still reads the rule as it was.
+func TestAnEarlierFormWaitsForATransactionThatBeganBesideTheChange(t *testing.T) {
+	t.Parallel()
+	r := newCauseRig(t)
+	r.cameras(t, map[string]float64{"c1": -1})
+	r.own(t, powerRule(""))
+	strip := r.down(t, "strip-1")
+	r.sweep(t)
+	change, err := r.second(t).Begin(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = change.Rollback(r.ctx) }()
+	if _, err := change.Exec(r.ctx, `insert into past_correlation_rule (rule_id, rule_name, event_sample_key, related_sample_key, related_alarm_effect, side, protocols, same_port, time_limit, "when", rule_official, since, until, replaced_at)
+		select id, 'beside', event_sample_key, related_sample_key, related_alarm_effect, side, protocols, same_port, time_limit, "when", official, 0, 1, now() - interval '1 hour' from correlation_rule where name = 'camera-lost-power'`); err != nil {
+		t.Fatal(err)
+	}
+	late, _ := r.lateBelow(t, "c1", strip)
+	if err := change.Commit(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	beside := r.second(t)
+	for range 3 {
+		r.gw.ExportLookAtPastRulesAgain()
+		r.sweep(t)
+	}
+	var kept int
+	if err := beside.QueryRow(r.ctx, `select count(*) from past_correlation_rule where rule_name = 'beside'`).Scan(&kept); err != nil || kept != 1 {
+		t.Errorf("%d forms are kept (%v) while an alarm is still opening, want 1", kept, err)
 	}
 	if err := late.Rollback(r.ctx); err != nil {
 		t.Fatal(err)

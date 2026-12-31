@@ -535,30 +535,37 @@ func checkOwnRuleLimit(ctx context.Context, q querier, before, after *Correlatio
 
 // tendPastCorrelationRules asks again what a change that took in the open alarms may
 // have missed, and removes the earlier forms of rules that no open alarm opened under.
-// One replaced a moment ago stays, and so does one replaced while a transaction that is
-// still open ran: an alarm may have opened under it and not have committed. It goes by
-// the database: this server may not have read the rules since.
+// One replaced a moment ago stays, and so does one that a transaction still open may
+// have read as a rule in force: an alarm may have opened under it and not have
+// committed. So a form goes only when the look before this one saw it, and every
+// transaction from before that look has ended (pastRulesSeen). It goes by the
+// database: this server may not have read the rules since.
 // The sweep calls it. It asks at every sweep, and looks for what may go only once in
 // pastRulesEvery, since that reads every open alarm.
 func (p *PG) tendPastCorrelationRules(ctx context.Context) error {
 	// The versions open alarms opened at are read once, however many forms are kept.
 	const (
 		held = `with held as materialized (select distinct coalesce(a.correlation_version, 0) as version from alarm a where a.cleared_at is null and a.component_id is not null) `
-		done = `p.replaced_at < now() - interval '10 minutes' and age(p.xmin) > age(pg_snapshot_xmin(pg_current_snapshot())::xid) and (p.included or not exists (select 1 from held where held.version >= p.since and held.version < p.until))`
+		done = `p.replaced_at < now() - interval '10 minutes' and p.id = any($1::uuid[]) and ` + oldestRunningSQL + ` >= $2 and (p.included or not exists (select 1 from held where held.version >= p.since and held.version < p.until))`
 	)
 	now := time.Now()
 	look := now.Sub(time.Unix(0, p.pastRulesLooked.Load())) >= pastRulesEvery
-	due := `select exists (select 1 from past_correlation_rule p where ` + askIncludedDue + `)`
+	due, seen := `select exists (select 1 from past_correlation_rule p where `+askIncludedDue+`)`, []any(nil)
 	if look {
+		last := p.pastRulesSeen.Load()
+		if last == nil {
+			last = &pastRulesSeen{}
+		}
+		seen = []any{last.ids, last.before}
 		due = held + `select exists (select 1 from past_correlation_rule p where ` + askIncludedDue + ` or ` + done + `)`
 	}
 	var some bool
-	if err := p.pool.QueryRow(ctx, due).Scan(&some); err != nil {
+	if err := p.pool.QueryRow(ctx, due, seen...).Scan(&some); err != nil {
 		return err
 	}
 	if !some {
 		if look {
-			p.pastRulesLooked.Store(now.UnixNano())
+			return p.sawPastRules(ctx, now)
 		}
 		return nil
 	}
@@ -573,13 +580,43 @@ func (p *PG) tendPastCorrelationRules(ctx context.Context) error {
 		if !look {
 			return nil, nil
 		}
-		_, err := tx.Exec(ctx, held+`delete from past_correlation_rule p where `+done)
+		_, err := tx.Exec(ctx, held+`delete from past_correlation_rule p where `+done, seen...)
 		return nil, err
 	})
 	if err == nil && look {
-		p.pastRulesLooked.Store(now.UnixNano())
+		return p.sawPastRules(ctx, now)
 	}
 	return err
+}
+
+// pastRulesSeen is the earlier forms of rules a look saw, and a transaction id taken
+// after it saw them. A transaction that read one of them as a rule in force had read
+// the rules by then, and one that writes an alarm has its id at that write, so it is
+// below before. Once the oldest transaction still running is at or past before, all of
+// those have ended.
+type pastRulesSeen struct {
+	ids    []string
+	before int64
+}
+
+// sawPastRules records a look at now, for the next one to go by. It takes no
+// transaction id while no form is kept.
+func (p *PG) sawPastRules(ctx context.Context, now time.Time) error {
+	seen := &pastRulesSeen{}
+	var err error
+	if seen.ids, err = collectStrings(ctx, p.pool, `select id::text from past_correlation_rule`); err != nil {
+		return fmt.Errorf("storage: read the earlier forms of the correlation rules: %w", err)
+	}
+	if len(seen.ids) > 0 {
+		own, err := p.passTransaction(ctx)
+		if err != nil {
+			return err
+		}
+		seen.before = int64(own)
+	}
+	p.pastRulesSeen.Store(seen)
+	p.pastRulesLooked.Store(now.UnixNano())
+	return nil
 }
 
 // brokenWhens is the correlation rules whose when does not compile against the catalog

@@ -146,7 +146,8 @@ func TestTheCleanUpOfEarlierFormsWaitsForAWriteToTheRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(r.ctx) }()
-	if _, err := beside.Exec(r.ctx, `update past_correlation_rule set replaced_at = now() - interval '1 hour'`); err != nil {
+	// One to ask again gives the sweep work at once, where one to remove waits for the next look.
+	if _, err := beside.Exec(r.ctx, `update past_correlation_rule set replaced_at = now() - interval '1 hour', included = true, asked = 0`); err != nil {
 		t.Fatal(err)
 	}
 	r.down(t, "display-1")
@@ -155,7 +156,11 @@ func TestTheCleanUpOfEarlierFormsWaitsForAWriteToTheRules(t *testing.T) {
 	}
 	swept := make(chan error, 1)
 	go func() { swept <- r.gw.SweepEventRules(r.ctx, time.Now()) }()
+	end := time.Now().Add(time.Minute)
 	for waiting := false; !waiting; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the clean-up never waited for the write to the rules")
+		}
 		if err := beside.QueryRow(r.ctx, `select exists (select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock')`).Scan(&waiting); err != nil {
 			t.Fatal(err)
 		}

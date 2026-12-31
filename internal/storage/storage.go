@@ -1812,6 +1812,8 @@ type PG struct {
 	// pastRulesLooked is when this server last looked for earlier forms of
 	// correlation rules that no open alarm needs, in unix nanoseconds.
 	pastRulesLooked atomic.Int64
+	// pastRulesSeen is what that look saw (tendPastCorrelationRules).
+	pastRulesSeen atomic.Pointer[pastRulesSeen]
 
 	// evaluationWait, set only by a test, takes the place of the
 	// evaluationWait default while it is not zero. It is atomic since the
