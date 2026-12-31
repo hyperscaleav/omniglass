@@ -83,14 +83,14 @@ func TestOutpostSSHSessionPinsTheHostKeyAndRefusesAChange(t *testing.T) {
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 		Name: "panel-login", SecretType: "basic-auth", OwnerKind: "platform",
 		Fields: map[string]string{"username": "admin", "password": "newtron"},
-	}, all, true); err != nil {
+	}, all, scope.Set{All: true}); err != nil {
 		t.Fatal(err)
 	}
 	comp, drv, outpostName := "panel-1", "newtron-nvp-ssh", "edge-h"
 	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
 		Driver: &drv, Component: &comp, Outpost: &outpostName, Choice: storage.AnyOutpost,
 		Inputs:     map[string]string{"host": panelIP, "port": fmt.Sprint(sshPort), "login": "panel-login"},
-		SecretRead: all, SecretBind: all, CanAdmin: true,
+		SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true},
 	}, all)
 	if err != nil {
 		t.Fatalf("attach newtron-nvp-ssh: %v", err)
@@ -173,7 +173,7 @@ func TestOutpostSSHSessionPinsTheHostKeyAndRefusesAChange(t *testing.T) {
 	}
 	newPort := panel.SSHAddr().(*net.TCPAddr).Port
 	if _, err := gw.UpdateEndpoint(ctx, "", ep.ID, storage.EndpointPatch{
-		Inputs: map[string]string{"port": fmt.Sprint(newPort)}, SecretRead: all, SecretBind: all, CanAdmin: true,
+		Inputs: map[string]string{"port": fmt.Sprint(newPort)}, SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true},
 	}, all, all); err != nil {
 		t.Fatalf("re-point the endpoint at the replacement panel: %v", err)
 	}

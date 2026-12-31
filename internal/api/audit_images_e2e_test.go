@@ -167,7 +167,7 @@ func auditImagesStack(t *testing.T) (*apiClient, string) {
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 		Name: "lab-community", SecretType: "snmp-community", OwnerKind: "platform",
 		Fields: map[string]string{"community": auditedSecretValue},
-	}, all, true); err != nil {
+	}, all, scope.Set{All: true}); err != nil {
 		t.Fatalf("create secret: %v", err)
 	}
 	srv := httptest.NewServer(api.NewHandler(gw))

@@ -179,7 +179,7 @@ func TestTrainingSceneLandsTheInventory(t *testing.T) {
 			t.Errorf("%s is not impaired: %+v %v", c, imp, err)
 		}
 	}
-	secrets, err := gw.ListSecrets(ctx, all, true)
+	secrets, err := gw.ListSecrets(ctx, all, scope.Set{All: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -393,7 +393,7 @@ func TestTrainingSceneSecretCascadeResolvesWinnerFirst(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		rs, err := gw.ResolveSecrets(ctx, c.ID, all, true)
+		rs, err := gw.ResolveSecrets(ctx, c.ID, all, scope.Set{All: true})
 		if err != nil {
 			t.Fatalf("resolve secrets: %v", err)
 		}

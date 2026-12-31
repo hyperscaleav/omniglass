@@ -146,7 +146,7 @@ func TestAttachDriverAuthorsTheEndpointAndDerivesTasks(t *testing.T) {
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 		Name: "lab-community", SecretType: "snmp-community", OwnerKind: "platform",
 		Fields: map[string]string{"community": "public"},
-	}, all, true); err != nil {
+	}, all, scope.Set{All: true}); err != nil {
 		t.Fatalf("create secret: %v", err)
 	}
 	if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: "snmp-scalar", Label: "SNMP Scalar", Version: "1.0.0", Spec: []byte(snmpSpec)}); err != nil {
@@ -163,7 +163,7 @@ func TestAttachDriverAuthorsTheEndpointAndDerivesTasks(t *testing.T) {
 		Component:  &comp,
 		Inputs:     map[string]string{"host": "10.20.4.40", "community": "lab-community"},
 		SecretRead: all, SecretBind: all,
-		CanAdmin: true,
+		SecretAdmin: scope.Set{All: true},
 	}, all)
 	if err != nil {
 		t.Fatalf("attach: %v", err)
@@ -235,7 +235,7 @@ func TestAttachDriverAuthorsTheEndpointAndDerivesTasks(t *testing.T) {
 	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
 		Driver: &drv, Component: &comp,
 		Inputs:     map[string]string{"host": "10.20.4.40", "community": "lab-community"},
-		SecretRead: all, SecretBind: all, CanAdmin: true,
+		SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true},
 	}, all); !errors.Is(err, storage.ErrEndpointExists) {
 		t.Fatalf("second attach: err = %v, want ErrEndpointExists", err)
 	}
@@ -318,7 +318,7 @@ func TestAttachDriverRefusals(t *testing.T) {
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 		Name: "wrong-shape", SecretType: "basic-auth", OwnerKind: "platform",
 		Fields: map[string]string{"username": "u", "password": "p"},
-	}, all, true); err != nil {
+	}, all, scope.Set{All: true}); err != nil {
 		t.Fatalf("create secret: %v", err)
 	}
 	if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: "snmp-scalar", Label: "SNMP Scalar", Version: "1.0.0", Spec: []byte(snmpSpec)}); err != nil {
@@ -329,7 +329,7 @@ func TestAttachDriverRefusals(t *testing.T) {
 	attach := func(inputs map[string]string) error {
 		_, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
 			Driver: &drv, Component: &comp, Inputs: inputs,
-			SecretRead: all, SecretBind: all, CanAdmin: true,
+			SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true},
 		}, all)
 		return err
 	}
@@ -377,7 +377,7 @@ func TestAttachDriverRefusals(t *testing.T) {
 	_ = tr
 	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
 		Driver: &drv, Transport: "tcp", Component: &comp, Inputs: map[string]string{"host": "h", "community": "lab-community"},
-		SecretRead: all, SecretBind: all, CanAdmin: true,
+		SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true},
 	}, all); !errors.Is(err, storage.ErrAttachInvalid) {
 		t.Fatalf("driver+transport: err = %v, want ErrAttachInvalid", err)
 	}
@@ -414,7 +414,7 @@ func TestOutpostWorklistDeliversSecretInputs(t *testing.T) {
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 		Name: "lab-community", SecretType: "snmp-community", OwnerKind: "platform",
 		Fields: map[string]string{"community": "very-secret"},
-	}, all, true); err != nil {
+	}, all, scope.Set{All: true}); err != nil {
 		t.Fatalf("create secret: %v", err)
 	}
 	if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: "snmp-scalar", Label: "SNMP Scalar", Version: "1.0.0", Spec: []byte(snmpSpec)}); err != nil {
@@ -424,7 +424,7 @@ func TestOutpostWorklistDeliversSecretInputs(t *testing.T) {
 	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
 		Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Inputs:     map[string]string{"host": "10.20.4.40", "community": "lab-community"},
-		SecretRead: all, SecretBind: all, CanAdmin: true,
+		SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true},
 	}, all); err != nil {
 		t.Fatalf("attach: %v", err)
 	}
@@ -490,7 +490,7 @@ func TestOutpostWorklistPropagatesUnsealFailure(t *testing.T) {
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 		Name: "lab-community", SecretType: "snmp-community", OwnerKind: "platform",
 		Fields: map[string]string{"community": "very-secret"},
-	}, all, true); err != nil {
+	}, all, scope.Set{All: true}); err != nil {
 		t.Fatalf("create secret: %v", err)
 	}
 	if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: "snmp-scalar", Label: "SNMP Scalar", Version: "1.0.0", Spec: []byte(snmpSpec)}); err != nil {
@@ -500,7 +500,7 @@ func TestOutpostWorklistPropagatesUnsealFailure(t *testing.T) {
 	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
 		Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Inputs:     map[string]string{"host": "10.20.4.40", "community": "lab-community"},
-		SecretRead: all, SecretBind: all, CanAdmin: true,
+		SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true},
 	}, all); err != nil {
 		t.Fatalf("attach: %v", err)
 	}
@@ -843,7 +843,7 @@ func TestAttachScopesSecretReference(t *testing.T) {
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 		Name: "east-community", SecretType: "snmp-community", OwnerKind: "platform",
 		Fields: map[string]string{"community": "east-secret"},
-	}, all, true); err != nil {
+	}, all, scope.Set{All: true}); err != nil {
 		t.Fatalf("create platform secret: %v", err)
 	}
 	adminSensitive := true
@@ -851,7 +851,7 @@ func TestAttachScopesSecretReference(t *testing.T) {
 		Name: "priv-community", SecretType: "snmp-community", OwnerKind: "platform",
 		AdminSensitive: &adminSensitive,
 		Fields:         map[string]string{"community": "privileged"},
-	}, all, true); err != nil {
+	}, all, scope.Set{All: true}); err != nil {
 		t.Fatalf("create admin-sensitive secret: %v", err)
 	}
 	if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: "snmp-scalar", Label: "SNMP Scalar", Version: "1.0.0", Spec: []byte(snmpSpec)}); err != nil {
@@ -862,19 +862,19 @@ func TestAttachScopesSecretReference(t *testing.T) {
 	// whose secret reach does not cover this credential.
 	noReach := scope.Set{}
 	comp, drv := "west-amp", "snmp-scalar"
-	attachAs := func(ref string, secretRead scope.Set, canAdmin bool) error {
+	attachAs := func(ref string, secretRead, admin scope.Set) error {
 		_, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
 			Driver: &drv, Component: &comp,
 			Inputs:     map[string]string{"host": "h", "community": ref},
-			SecretRead: secretRead, SecretBind: secretRead, CanAdmin: canAdmin,
+			SecretRead: secretRead, SecretBind: secretRead, SecretAdmin: admin,
 		}, all)
 		return err
 	}
 
 	// An out-of-scope secret refuses with the SAME message as an absent one:
 	// no existence oracle for the west operator over east's secrets.
-	errOut := attachAs("east-community", noReach, false)
-	errAbsent := attachAs("no-such", noReach, false)
+	errOut := attachAs("east-community", noReach, scope.Set{})
+	errAbsent := attachAs("no-such", noReach, scope.Set{})
 	if !errors.Is(errOut, storage.ErrAttachInvalid) || !strings.Contains(errOut.Error(), "does not exist or is not yours") {
 		t.Fatalf("out-of-scope secret: err = %v, want the non-disclosing refusal", errOut)
 	}
@@ -884,11 +884,11 @@ func TestAttachScopesSecretReference(t *testing.T) {
 
 	// An admin-sensitive secret is invisible without the admin tier, and the
 	// refusal never names its type either.
-	if err := attachAs("priv-community", all, false); !errors.Is(err, storage.ErrAttachInvalid) || strings.Contains(err.Error(), "snmp-community") {
+	if err := attachAs("priv-community", all, scope.Set{}); !errors.Is(err, storage.ErrAttachInvalid) || strings.Contains(err.Error(), "snmp-community") {
 		t.Fatalf("admin-sensitive without tier: err = %v, want the non-disclosing refusal", err)
 	}
 	// With the admin tier it resolves.
-	if err := attachAs("priv-community", all, true); err != nil {
+	if err := attachAs("priv-community", all, scope.Set{All: true}); err != nil {
 		t.Fatalf("admin-sensitive with tier: %v", err)
 	}
 }
@@ -919,7 +919,7 @@ func TestUpdateEndpointRefusesDriverParams(t *testing.T) {
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 		Name: "lab-community", SecretType: "snmp-community", OwnerKind: "platform",
 		Fields: map[string]string{"community": "public"},
-	}, all, true); err != nil {
+	}, all, scope.Set{All: true}); err != nil {
 		t.Fatalf("create secret: %v", err)
 	}
 	if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: "snmp-scalar", Label: "SNMP Scalar", Version: "1.0.0", Spec: []byte(snmpSpec)}); err != nil {
@@ -929,7 +929,7 @@ func TestUpdateEndpointRefusesDriverParams(t *testing.T) {
 	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
 		Driver: &drv, Component: &comp,
 		Inputs:     map[string]string{"host": "10.20.4.40", "community": "lab-community"},
-		SecretRead: all, SecretBind: all, CanAdmin: true,
+		SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true},
 	}, all)
 	if err != nil {
 		t.Fatalf("attach: %v", err)

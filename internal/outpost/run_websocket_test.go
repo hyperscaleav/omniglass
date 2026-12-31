@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -107,7 +108,7 @@ func TestOutpostWebSocketArmsPushesAnswersByIDAndRecovers(t *testing.T) {
 	// under the fingerprint, across an outpost restart.
 	refusals := bar.WebSocketRefusals
 	before := refusals()
-	if _, err := s.gw.UpdateSecret(s.ctx, "", login.ID, storage.SecretPatch{Fields: map[string]string{"password": "wrong-password"}}, s.all, s.all, true, true); err != nil {
+	if _, err := s.gw.UpdateSecret(s.ctx, "", login.ID, storage.SecretPatch{Fields: map[string]string{"password": "wrong-password"}}, s.all, s.all, scope.Set{All: true}, true); err != nil {
 		t.Fatal(err)
 	}
 	s.waitFor("bar-ws", ep.Name, "session-state", is("rejected"), "rejected: the upgrade's credential refused")
@@ -118,7 +119,7 @@ func TestOutpostWebSocketArmsPushesAnswersByIDAndRecovers(t *testing.T) {
 	s.settles("upgrades refused after an outpost restart", refusals, before+1)
 
 	// Fixed in place: the gate lifts and the socket comes back up.
-	if _, err := s.gw.UpdateSecret(s.ctx, "", login.ID, storage.SecretPatch{Fields: map[string]string{"password": "kestrel"}}, s.all, s.all, true, true); err != nil {
+	if _, err := s.gw.UpdateSecret(s.ctx, "", login.ID, storage.SecretPatch{Fields: map[string]string{"password": "kestrel"}}, s.all, s.all, scope.Set{All: true}, true); err != nil {
 		t.Fatal(err)
 	}
 	s.waitFor("bar-ws", ep.Name, "session-state", is("up"), "up after the fix")

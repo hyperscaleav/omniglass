@@ -42,7 +42,7 @@ Seals a secret at an owner scope. Fields are validated and encrypted against the
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--admin-sensitive` | bool | `false` | Admin-only visibility; omit to use the type default. Setting true requires the admin tier |
+| `--admin-sensitive` | bool | `false` | Admin-only visibility; omit to use the type default. Setting true requires the admin tier over the owner |
 | `--fields` | string | (none) | The operator field map, validated against the type shape (a JSON object) |
 | `--label` | string | (none) | What an operator reads in lists and pickers (Polling community); omit to fall back to the name |
 | `--name` | string | (none) | The cascade name (lowercase letters, digits, and hyphens); unique per owner |
@@ -83,7 +83,7 @@ List secrets
 omniglass secret list
 ```
 
-Lists the secrets the caller may see, with masked fields, filtered to the read scope; admin-sensitive secrets appear only to the admin tier. Gated by secret:read, which the viewer floor does not carry (secret is a sensitive resource).
+Lists the secrets the caller may see, with masked fields, filtered to the read scope; admin-sensitive secrets appear only where the caller holds the admin tier over their owner. Gated by secret:read, which the viewer floor does not carry (secret is a sensitive resource).
 
 Example:
 
@@ -99,7 +99,7 @@ Reveal a secret's plaintext
 omniglass secret reveal <secret>
 ```
 
-Decrypts and returns a secret's field values, auditing the decrypt. Gated by secret:reveal at the caller's scope; an admin-sensitive secret additionally needs the admin tier (secret:reveal:admin), so a scoped operator reveals device secrets but never a platform credential.
+Decrypts and returns a secret's field values, auditing the decrypt. Gated by secret:reveal at the caller's scope; an admin-sensitive secret additionally needs the admin tier (secret:reveal:admin) over its owner, so a scoped operator reveals device secrets but never a platform credential.
 
 Arguments:
   <secret>  The secret: its name, or <owner>/<name> where more than one you can see shares it (the owner by name, dotted address or uuid, or $platform), or its uuid. The slash is percent-encoded in a URL, as the CLI does; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.

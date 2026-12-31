@@ -83,12 +83,12 @@ var sensitivePermissionResources = map[string]bool{"secret": true, "settings": t
 
 // handlerTierPermissions are real capabilities enforced inside a handler on a
 // per-row basis (the admin tier on sensitive rows), so they never appear as a
-// route stamp. Each entry cites the file whose handler runs the check;
+// route stamp. Each entry cites the file whose handler runs the check, and the check;
 // TestHandlerTierRegisterIsLive fails when a citation stops matching, so this
 // register cannot outlive the code it describes.
-var handlerTierPermissions = []struct{ Resource, File string }{
-	{"secret", filepath.Join("..", "..", "internal", "api", "secrets.go")},
-	{"file", filepath.Join("..", "..", "internal", "api", "files.go")},
+var handlerTierPermissions = []struct{ Resource, File, Check string }{
+	{"secret", filepath.Join("..", "..", "internal", "api", "secrets.go"), `a.scopeFor(ctx, "secret", action, "admin")`},
+	{"file", filepath.Join("..", "..", "internal", "api", "files.go"), `Allows("file", action, "admin")`},
 }
 
 // handlerTier reports whether a three-token :admin pattern is one of the

@@ -140,15 +140,14 @@ type PeopleUse struct {
 }
 
 // SecretUse is the caller's right over a secret it binds, to a target, an
-// endpoint, a relay or a preview: its secret read and bind scopes and whether
-// it holds the admin tier. Binding hands the credential to whatever the
+// endpoint, a relay or a preview: its secret read and bind scopes and where
+// it holds the bind at the admin tier, which an admin-sensitive secret takes. Binding hands the credential to whatever the
 // binding names (a target's URL, an endpoint's host) without showing it to
 // the caller, so it takes secret:bind, its own action beside reveal (#2047):
 // a reference the caller cannot read is the non-disclosing not-found, and one
 // it can read but not bind is forbidden.
 type SecretUse struct {
-	Read, Bind scope.Set
-	CanAdmin   bool
+	Read, Bind, Admin scope.Set
 }
 
 // NotificationTargetPatch carries the mutable fields; nil is unchanged, and
@@ -317,7 +316,7 @@ func (p *PG) resolveTargetSecret(ctx context.Context, q querier, ref string, use
 	if !isUUID(ref) && strings.Contains(ref, "/") {
 		return nil, fmt.Errorf("%w: secret %q: a target binds a platform secret by its bare name or uuid", ErrNotificationTargetInvalid, ref)
 	}
-	row, _, err := p.secretRowForAction(ctx, q, ref, use.Read, use.Bind, use.CanAdmin, true)
+	row, _, err := p.secretRowForAction(ctx, q, ref, use.Read, use.Bind, use.Admin, true)
 	if err != nil {
 		return nil, err
 	}

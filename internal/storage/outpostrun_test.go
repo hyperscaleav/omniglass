@@ -43,7 +43,7 @@ func runStack(t *testing.T) (*storage.PG, context.Context) {
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 		Name: "display-login", SecretType: "basic-auth", OwnerKind: "platform",
 		Fields: map[string]string{"username": "admin", "password": previewPassword},
-	}, all, true); err != nil {
+	}, all, scope.Set{All: true}); err != nil {
 		t.Fatal(err)
 	}
 	return gw, ctx
@@ -51,7 +51,7 @@ func runStack(t *testing.T) (*storage.PG, context.Context) {
 
 func previewOf(driverRef string, inputs map[string]string) storage.PreviewInput {
 	all := scope.Set{All: true}
-	return storage.PreviewInput{Outpost: "edge-p", Driver: driverRef, Inputs: inputs, OutpostRead: all, Secrets: storage.SecretUse{Read: all, Bind: all, CanAdmin: true}}
+	return storage.PreviewInput{Outpost: "edge-p", Driver: driverRef, Inputs: inputs, OutpostRead: all, Secrets: storage.SecretUse{Read: all, Bind: all, Admin: scope.Set{All: true}}}
 }
 
 func TestDriverSpecFindings(t *testing.T) {
@@ -173,7 +173,7 @@ func TestPlanEndpointRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
-		Inputs: map[string]string{"host": "10.20.4.31", "login": "display-login"}, SecretRead: all, SecretBind: all, CanAdmin: true}, all)
+		Inputs: map[string]string{"host": "10.20.4.31", "login": "display-login"}, SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true}}, all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +221,7 @@ func TestPlanEndpointRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	ep2, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &unplaced,
-		Inputs: map[string]string{"host": "10.20.4.32", "login": "display-login"}, SecretRead: all, SecretBind: all, CanAdmin: true}, all)
+		Inputs: map[string]string{"host": "10.20.4.32", "login": "display-login"}, SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true}}, all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestPlanEndpointRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	ep3, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &pinned, Server: true,
-		Inputs: map[string]string{"host": "10.20.4.33", "login": "display-login"}, SecretRead: all, SecretBind: all, CanAdmin: true}, all)
+		Inputs: map[string]string{"host": "10.20.4.33", "login": "display-login"}, SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true}}, all)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -38,7 +38,7 @@ func TestEnvSecretListsWithoutFieldsAndIsNeverStored(t *testing.T) {
 	ctx := context.Background()
 	gw, dsn := envSecretGateway(t, envBedrock)
 
-	list, err := gw.ListSecrets(ctx, all, false)
+	list, err := gw.ListSecrets(ctx, all, scope.Set{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestEnvSecretListsWithoutFieldsAndIsNeverStored(t *testing.T) {
 		t.Fatalf("env secret = %+v", got)
 	}
 	scoped := scope.Set{IDs: []string{"00000000-0000-0000-0000-000000000001"}}
-	if list, _ := gw.ListSecrets(ctx, scoped, true); len(list) != 0 {
+	if list, _ := gw.ListSecrets(ctx, scoped, scope.Set{All: true}); len(list) != 0 {
 		t.Fatalf("a scoped reader sees %+v", list)
 	}
 	conn, err := pgx.Connect(ctx, dsn)
@@ -85,20 +85,20 @@ func TestEnvSecretWritesAreRefusedNamingTheVariable(t *testing.T) {
 			t.Fatalf("%s quotes the value: %v", what, err)
 		}
 	}
-	_, err := gw.UpdateSecret(ctx, "", "bedrock-key", storage.SecretPatch{Fields: map[string]string{"key": "x"}}, all, all, true, true)
+	_, err := gw.UpdateSecret(ctx, "", "bedrock-key", storage.SecretPatch{Fields: map[string]string{"key": "x"}}, all, all, scope.Set{All: true}, true)
 	check("update", err)
-	check("delete", gw.DeleteSecret(ctx, "", "$platform/bedrock-key", all, all, true, true))
-	check("delete by id", gw.DeleteSecret(ctx, "", "env:bedrock-key", all, all, true, true))
-	_, err = gw.RevealSecret(ctx, "", "bedrock-key", all, all, true)
+	check("delete", gw.DeleteSecret(ctx, "", "$platform/bedrock-key", all, all, scope.Set{All: true}, true))
+	check("delete by id", gw.DeleteSecret(ctx, "", "env:bedrock-key", all, all, scope.Set{All: true}, true))
+	_, err = gw.RevealSecret(ctx, "", "bedrock-key", all, all, scope.Set{All: true})
 	check("reveal", err)
-	_, err = gw.CopySecret(ctx, "", "bedrock-key", all, all, true)
+	_, err = gw.CopySecret(ctx, "", "bedrock-key", all, all, scope.Set{All: true})
 	check("copy", err)
-	_, err = gw.CreateSecret(ctx, "", storage.SecretSpec{Name: "bedrock-key", SecretType: "api-key", OwnerKind: "platform", Fields: map[string]string{"key": "x"}}, all, true)
+	_, err = gw.CreateSecret(ctx, "", storage.SecretSpec{Name: "bedrock-key", SecretType: "api-key", OwnerKind: "platform", Fields: map[string]string{"key": "x"}}, all, scope.Set{All: true})
 	check("create", err)
 
 	// A scoped caller cannot see it, so it reads as absent, not as env.
 	scoped := scope.Set{IDs: []string{"00000000-0000-0000-0000-000000000001"}}
-	if err := gw.DeleteSecret(ctx, "", "bedrock-key", scoped, scoped, true, true); !errors.Is(err, storage.ErrSecretNotFound) {
+	if err := gw.DeleteSecret(ctx, "", "bedrock-key", scoped, scoped, scope.Set{All: true}, true); !errors.Is(err, storage.ErrSecretNotFound) {
 		t.Fatalf("scoped delete = %v, want not found", err)
 	}
 }
@@ -110,7 +110,7 @@ func TestInstallEnvSecretsRefusesABadDeclaration(t *testing.T) {
 	ctx := context.Background()
 	gw, _ := secretGateway(t)
 	pg := gw.(*storage.PG)
-	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{Name: "stored-key", SecretType: "api-key", OwnerKind: "platform", Fields: map[string]string{"key": "x"}}, all, true); err != nil {
+	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{Name: "stored-key", SecretType: "api-key", OwnerKind: "platform", Fields: map[string]string{"key": "x"}}, all, scope.Set{All: true}); err != nil {
 		t.Fatal(err)
 	}
 	for name, c := range map[string]struct{ entry, want string }{
@@ -139,7 +139,7 @@ func TestEnvSecretFeedsTheServersCredentialsBehindBind(t *testing.T) {
 	ctx := context.Background()
 	gw, _ := envSecretGateway(t, envBedrock, envRelay)
 	noBind := storage.SecretUse{Read: all}
-	bind := storage.SecretUse{Read: all, Bind: all, CanAdmin: true}
+	bind := storage.SecretUse{Read: all, Bind: all, Admin: scope.Set{All: true}}
 
 	if _, err := gw.MergePatchAssistantSettings(ctx, "", map[string]any{"provider": "openai", "key_secret": "bedrock-key"}, noBind); !errors.Is(err, storage.ErrSecretForbidden) {
 		t.Fatalf("key_secret without secret:bind = %v, want forbidden", err)
@@ -189,7 +189,7 @@ func TestEnvSecretFeedsAnEndpointsSecretInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec := storage.EndpointSpec{Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
-		Inputs: map[string]string{"host": "10.20.4.40", "community": "fleet-community"}, SecretRead: all, CanAdmin: true}
+		Inputs: map[string]string{"host": "10.20.4.40", "community": "fleet-community"}, SecretRead: all, SecretAdmin: scope.Set{All: true}}
 	if _, err := gw.CreateEndpoint(ctx, "", spec, all); !errors.Is(err, storage.ErrSecretForbidden) {
 		t.Fatalf("attach without secret:bind = %v, want forbidden", err)
 	}
@@ -199,7 +199,7 @@ func TestEnvSecretFeedsAnEndpointsSecretInput(t *testing.T) {
 		t.Fatalf("attach with secret:bind: %v", err)
 	}
 
-	resolved, err := gw.ResolveSecrets(ctx, c.ID, all, true)
+	resolved, err := gw.ResolveSecrets(ctx, c.ID, all, scope.Set{All: true})
 	if err != nil {
 		t.Fatal(err)
 	}

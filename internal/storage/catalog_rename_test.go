@@ -226,13 +226,13 @@ func TestCatalogHandleRenameKeepsReferences(t *testing.T) {
 	// secret_type: a secret's type arc follows the rename.
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 		Name: "snmp", SecretType: "snmp-community", OwnerKind: "component", OwnerName: strptr("bar-1"),
-		Fields: map[string]string{"community": "public"}}, all, true); err != nil {
+		Fields: map[string]string{"community": "public"}}, all, scope.Set{All: true}); err != nil {
 		t.Fatalf("secret: %v", err)
 	}
 	if _, err := conn.Exec(ctx, `update secret_type set name = 'snmp-comm' where name = 'snmp-community'`); err != nil {
 		t.Fatalf("rename secret type: %v", err)
 	}
-	secrets, err := gw.ListSecrets(ctx, all, true)
+	secrets, err := gw.ListSecrets(ctx, all, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("list secrets after type rename: %v", err)
 	}
