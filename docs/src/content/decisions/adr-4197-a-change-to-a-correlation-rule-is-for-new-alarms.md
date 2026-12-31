@@ -32,6 +32,8 @@ refs: [4197, 4174, 4229, 3638, 3759]
   6. **The values a `when` reads are saved as the alarm opens,** and only those that a rule in force can ask that alarm for.
      Nothing reads them live later. An alarm that opened before any such rule existed has none. For it a rule knows the
      type and the product, as they are now, and no value: a rule that reads a value does not fit it.
+     An alarm whose first check failed (#4413) has none either. The check run again asks it by the rules it opened under,
+     and does not read the values late.
   7. **Any doubt means no link.** That is a value that is missing, not saved or reported by several parts, an expression that
      fails, or a round that has spent a second on expressions. The alarm stands alone and people are told.
   8. **A value reported by several parts must name one.** A rule is refused as it is saved when a component or a

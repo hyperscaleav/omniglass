@@ -1,3 +1,4 @@
+import { bindingsQuery } from "../lib/rule_bindings";
 import { For, Show, createContext, createMemo, createSignal, createUniqueId, useContext } from "solid-js";
 import { hasChanges } from "../lib/changes";
 import type { JSX } from "@solidjs/web";
@@ -421,6 +422,8 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
     () => { const r = row(); return r ? ([r.owner_kind, stateRef().namespace, stateRef().name, stateLimit()] as const) : false; },
     { refetchInterval: DETAIL_POLL_MS, keepPrevious: true },
   );
+  // The preview's answer is about where the rule is bound, too (#4459).
+  const bound = useRead(bindingsQuery, () => { const r = row(); return r ? ([r.owner_kind === "system" ? "system-calc" : "component-calc", stateRef().namespace, stateRef().name] as const) : false; });
   const canUpdate = () => canFleet(me.data, "rule", "update");
   const canDelete = () => canFleet(me.data, "rule", "delete");
   const counted = () => canFleet(me.data, "component", "read") && canFleet(me.data, "system", "read");
@@ -576,7 +579,9 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
           <RulePreview
             tier={r().owner_kind}
             hint={CALC_HINTS.previewSaved}
-            resetOn={() => calcRowId(r())}
+            ready={!bound.isPending}
+            resetOn={() => [calcRowId(r()), r().version, bound.data?.bindings]}
+            stands={() => [calcRowId(r()), [r().version, bound.data?.bindings]]}
             placeholder={`Where it is bound, or pick ${r().owner_kind === "system" ? "a standard or system" : "a product or component"}…`}
             run={async (at) => fromCalcPreview(await previewCalcRule({ name: r().name, ...pointBody(at) }, r().owner_kind), r().owner_kind, !at)}
           />
@@ -970,7 +975,8 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
         tier={d.ownerKind}
         hint={CALC_HINTS.preview}
         ready={valid()}
-        resetOn={() => JSON.stringify(previewCalcBody(d, p.rule))}
+        resetOn={() => [p.rule?.version, previewCalcBody(d, p.rule)]}
+        stands={() => (p.rule ? [calcRowId(p.rule), p.rule.version] : undefined)}
         placeholder={p.rule ? `Where it is bound, or pick ${d.ownerKind === "system" ? "a standard or system" : "a product or component"}…` : `Every ${d.ownerKind} you can read, or pick one…`}
         run={async (at) => fromCalcPreview(await previewCalcRule({ ...previewCalcBody(d, p.rule), ...pointBody(at) }, d.ownerKind), d.ownerKind)}
       />

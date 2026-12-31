@@ -1,10 +1,12 @@
+import { ENDS, heldEnd } from "../testing/slow_save";
+import { clearToasts } from "../lib/toast";
 import { invalidateRuleReads } from "./RuleBindings";
 import { revalidated } from "../lib/read";
 import { catalogRuleQuery } from "../lib/standard_rules";
 import { revalidate as refetch } from "@solidjs/router";
 import "@testing-library/jest-dom/vitest";
-import { describe, it, expect } from "vitest";
-import { render, fireEvent, screen, waitFor, within } from "../testing/render";
+import { describe, it, expect, afterEach } from "vitest";
+import { render, fireEvent, flush, screen, waitFor, within } from "../testing/render";
 import StandardRulesPanel from "./StandardRulesPanel";
 import { type StandardRule } from "../lib/standard_rules";
 import { type Me } from "../lib/auth";
@@ -44,6 +46,7 @@ function previewOf(preview: Record<string, unknown>, name: string) {
   return { owners_judged: 1, owners_total: 1, owner_cap: 200, truncated: false, owners: [{ owner: "hq.boardroom", owner_id: "s1", fills: [], ...((preview[name] as object) ?? {}) }] };
 }
 
+let slot: ReturnType<typeof createEditSlot>;
 async function mount(opts: { me?: Me; editing?: boolean; official?: boolean; actions?: string[]; rules?: StandardRule[]; preview?: Record<string, unknown>; standardId?: string } = {}) {
   // The read's actions are the server's answer to what the caller may do here.
   const actions = opts.actions ?? ["bind"];
@@ -78,7 +81,7 @@ async function mount(opts: { me?: Me; editing?: boolean; official?: boolean; act
     "PATCH /system-event-rules/{namespace}/{name}/bindings/{binding}": {},
     "DELETE /system-event-rules/{namespace}/{name}/bindings/{binding}": () => reply(null, 204),
   });
-  const edit = createEditSlot();
+  const edit = (slot = createEditSlot());
   if (opts.editing) edit.begin();
   render(() => (
     <BladeEditContext value={edit}>
@@ -188,6 +191,15 @@ describe("a standard's rules (#3211)", () => {
     expect(bindings[0]).toHaveTextContent("would fire");
     expect(bindings[1]).toHaveTextContent("not applicable: slot source has no member");
     expect(within(out).getByText(/slot switcher is not declared/)).toBeInTheDocument();
+  });
+
+  it("answers when a rule changed on the server after the page read it", async () => {
+    const server = await mount({ preview: {} });
+    server.set("/system-event-rules", { system_event_rules: rules.map((r) => ({ ...r, version: 99 })) });
+    await pickInPicker(screen.getByLabelText("Preview against system"), "Boardroom");
+    expect(await screen.findByTestId("rule-preview")).toBeInTheDocument();
+    await server.settle();
+    expect(screen.getByTestId("rule-preview")).toBeInTheDocument();
   });
 
   it("names the child system a slot holds in the preview, as it names a component", async () => {
@@ -465,5 +477,139 @@ describe("a standard's rule being edited while the rules are read again (#4239)"
     await server.settle();
     expect(sustain().value).toBe("2m");
     expect(name().value).toBe("quiet");
+  });
+});
+
+describe("typing around a standard rule's save (#4404)", () => {
+  afterEach(() => clearToasts());
+  const label = () => screen.getByLabelText("Label for no-picture") as HTMLInputElement;
+  const type = (value: string) => fireEvent.input(label(), { target: { value } });
+  const save = () => fireEvent.click(screen.getByRole("button", { name: "Save no-picture" }));
+  const SAVED_REST = "Saved. What you typed after pressing Save is not saved yet.";
+
+  async function openSaving() {
+    const h = heldEnd(() => ({}));
+    const server = await mount({ editing: true });
+    fireEvent.click(within(row("no-picture")).getByRole("button", { name: "Edit no-picture" }));
+    await screen.findByLabelText("Label for no-picture");
+    server.set("PATCH /system-event-rules/{namespace}/{name}", h.route);
+    type("Sent");
+    save();
+    await waitFor(() => expect(h.asked()).toBe(true));
+    return { h, server };
+  }
+
+  for (const end of ENDS) {
+    for (const when of ["before", "during"] as const) {
+      it(`${when} the save, ${end}`, async () => {
+        const { h, server } = await openSaving();
+        if (when === "during") type("Sent and more");
+        h.end(end);
+        await server.settle();
+        if (end === "accepted" && when === "before") {
+          await waitFor(() => expect(screen.queryByLabelText("Label for no-picture")).toBeNull());
+          return;
+        }
+        expect(label().value).toBe(when === "during" ? "Sent and more" : "Sent");
+        expect(!!screen.queryByText(SAVED_REST)).toBe(end === "accepted");
+      });
+    }
+  }
+
+  for (const end of ["refused", "lost"] as const) {
+    it(`after the save, ${end}: the text stays, and Save sends it`, async () => {
+      const { h, server } = await openSaving();
+      h.end(end);
+      await server.settle();
+      type("Sent and more");
+      server.set("PATCH /system-event-rules/{namespace}/{name}", {});
+      save();
+      await waitFor(() => expect(screen.queryByLabelText("Label for no-picture")).toBeNull());
+      expect(server.callsTo("PATCH", "/system-event-rules/local/no-picture").at(-1)!.body).toEqual({ label: "Sent and more" });
+    });
+  }
+
+  for (const end of ENDS) {
+    it(`keeps a new rule's text typed while the add ran, ${end}`, async () => {
+      const h = heldEnd(() => ({ name: "quiet", namespace: "local" }));
+      const server = await mount({ editing: true });
+      server.set("POST /system-event-rules", h.route);
+      fireEvent.input(screen.getByLabelText("New rule name"), { target: { value: "quiet" } });
+      const criteria = () => screen.getByLabelText("Fire criteria for the new rule") as HTMLTextAreaElement;
+      fireEvent.input(await screen.findByLabelText("Fire criteria for the new rule"), { target: { value: "a == 1" } });
+      fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
+      await waitFor(() => expect(h.asked()).toBe(true));
+      fireEvent.input(criteria(), { target: { value: "a == 2" } });
+      h.end(end);
+      await server.settle();
+      expect(criteria().value).toBe("a == 2");
+      expect(!!screen.queryByText("quiet was added. What you typed after pressing Add was not saved.")).toBe(end === "accepted");
+    });
+  }
+
+  it("says nothing was lost when Cancel emptied the add row while it saved", async () => {
+    const h = heldEnd(() => ({ name: "quiet", namespace: "local" }));
+    const server = await mount({ editing: true });
+    server.set("POST /system-event-rules", h.route);
+    fireEvent.input(screen.getByLabelText("New rule name"), { target: { value: "quiet" } });
+    fireEvent.input(await screen.findByLabelText("Fire criteria for the new rule"), { target: { value: "a == 1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
+    await waitFor(() => expect(h.asked()).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+    h.end("accepted");
+    await server.settle();
+    expect(screen.queryByText(/was added\. What you typed/)).toBeNull();
+  });
+});
+
+// The panel's own Save closes its rows, so it asks the same question (#4404).
+describe("the standard panel's Save over a rule row (#4404)", () => {
+  const type = (value: string) => fireEvent.input(screen.getByLabelText("Label for no-picture"), { target: { value } });
+  const openRow = async () => {
+    fireEvent.click(within(row("no-picture")).getByRole("button", { name: "Edit no-picture" }));
+    await screen.findByLabelText("Label for no-picture");
+  };
+  const ROWS = {
+    "an edited row": async () => {
+      await openRow();
+      type("Typed");
+      return () => (screen.getByLabelText("Label for no-picture") as HTMLInputElement).value === "Typed";
+    },
+    "a row typed into after its own save": async () => {
+      await openRow();
+      const h = heldEnd(() => ({}));
+      current.set("PATCH /system-event-rules/{namespace}/{name}", h.route);
+      type("Sent");
+      fireEvent.click(screen.getByRole("button", { name: "Save no-picture" }));
+      await waitFor(() => expect(h.asked()).toBe(true));
+      type("Sent and more");
+      h.end("accepted");
+      await current.settle();
+      return () => (screen.getByLabelText("Label for no-picture") as HTMLInputElement).value === "Sent and more";
+    },
+    "a new rule not added": async () => {
+      fireEvent.input(screen.getByLabelText("New rule name"), { target: { value: "no-sound" } });
+      return () => (screen.getByLabelText("New rule name") as HTMLInputElement).value === "no-sound";
+    },
+  };
+  let current: Awaited<ReturnType<typeof mount>>;
+  for (const [what, make] of Object.entries(ROWS)) {
+    it(`is refused over ${what}, which stays`, async () => {
+      current = await mount({ editing: true });
+      const stays = await make();
+      flush();
+      expect(slot.dirty()).toBe(true);
+      await expect(slot.save()).rejects.toMatchObject({ detail: "A rule row here is not saved. Save or cancel it, then press Save again." });
+      await current.settle();
+      expect(slot.editing()).toBe(true);
+      expect(stays()).toBe(true);
+    });
+  }
+
+  it("goes through with a row open and nothing changed in it", async () => {
+    current = await mount({ editing: true });
+    await openRow();
+    await slot.save();
+    expect(slot.editing()).toBe(false);
   });
 });

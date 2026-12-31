@@ -99,6 +99,9 @@ export default function Drawer(props: {
           <div class="border-t border-base-300 p-3">{props.footer}</div>
         </Show>
         <StillSaving when={slow()} note={actions.binding()?.slowNote} class="border-t border-base-300 px-4 py-2" />
+        <Show when={actions.binding()?.note?.()}>
+          {(n) => <p role="status" class="border-t border-base-300 px-4 py-2 text-sm text-warning">{n()}</p>}
+        </Show>
         <FormActionBar actions={actions} onLeaveSlow={slow() ? close : undefined} />
       </FormActionsContext>
       </DrawerDraftContext>

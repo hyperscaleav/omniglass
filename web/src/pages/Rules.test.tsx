@@ -1,8 +1,10 @@
+import { previewWait } from "../components/RulePreview";
+import { invalidateRuleReads } from "../components/RuleBindings";
 import { EVENT_RULES_KEY } from "../lib/event_rules";
 import { revalidated } from "../lib/read";
 import { describe, it, expect, afterEach, beforeAll } from "vitest";
 import { readFileSync } from "node:fs";
-import { render, fireEvent, screen, waitFor, within } from "../testing/render";
+import { render, fireEvent, screen, waitFor, within, flush } from "../testing/render";
 import Rules from "./Rules";
 import { type EventRule } from "../lib/event_rules";
 import { type SeverityLevel } from "../lib/severity";
@@ -19,7 +21,8 @@ import { tipOf } from "../test-tip";
 import { ago, freezeClock } from "../testing/clock";
 import { reply, serve, type Req, type Server, type Table } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
-import { held, PARTLY, shortSaveWait, toastTitles } from "../testing/slow_save";
+import { ENDS, held, heldEnd, PARTLY, shortSaveWait, toastTitles } from "../testing/slow_save";
+import { clearToasts } from "../lib/toast";
 
 // The Rules page (#921): a FlatList over /event-rules, each row reading its
 // criteria in words and its live state (open alarms, pending streaks); a row
@@ -1673,5 +1676,328 @@ describe("an event rule's edit drawer while the rules are read again (#4239)", (
     fireEvent.click(screen.getByText("Save rule").closest("button")!);
     await waitFor(() => expect(writes.filter((w) => w.method === "POST")).toHaveLength(2));
     expect(writes.filter((w) => w.method === "PATCH")).toHaveLength(1);
+  });
+});
+
+// A save must not close its form over text it never sent (#4404): each moment of
+// typing against each way the save can end.
+describe("typing around a rule's save (#4404)", () => {
+  afterEach(() => {
+    extra = {};
+    clearToasts();
+  });
+  const label = () => screen.getByLabelText("Label") as HTMLInputElement;
+  const save = () => fireEvent.click(screen.getByText("Save rule").closest("button")!);
+  const type = (value: string) => fireEvent.input(label(), { target: { value } });
+  const SAVED_REST = "Saved. What you typed after pressing Save is not saved yet.";
+
+  async function openSaving() {
+    const writes: Write[] = [];
+    const h = heldEnd(() => ({ ...hot, label: "Sent" }));
+    extra = { "PATCH /event-rules/{namespace}/{name}": record(writes, () => h.route()) };
+    await mount();
+    fireEvent.click(screen.getByText("Too hot"));
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByText("Save rule"));
+    type("Sent");
+    save();
+    await waitFor(() => expect(h.asked()).toBe(true));
+    return { writes, h };
+  }
+
+  for (const end of ENDS) {
+    for (const when of ["before", "during"] as const) {
+      it(`${when} the save, ${end}`, async () => {
+        const { writes, h } = await openSaving();
+        if (when === "during") type("Sent and more");
+        h.end(end);
+        await current.settle();
+        expect(writes[0].body).toEqual({ label: "Sent" });
+        if (end === "accepted" && when === "before") {
+          await waitFor(() => expect(screen.queryByText("Save rule")).toBeNull());
+          return;
+        }
+        expect(label().value).toBe(when === "during" ? "Sent and more" : "Sent");
+        expect(!!screen.queryByText(SAVED_REST)).toBe(end === "accepted");
+      });
+    }
+  }
+
+  for (const end of ["refused", "lost"] as const) {
+    it(`after the save, ${end}: the text stays, and Save sends it`, async () => {
+      const { writes, h } = await openSaving();
+      h.end(end);
+      await current.settle();
+      type("Sent and more");
+      current.set("PATCH /event-rules/{namespace}/{name}", record(writes, echo));
+      save();
+      await waitFor(() => expect(screen.queryByText("Save rule")).toBeNull());
+      expect(writes.map((w) => w.body)).toEqual([{ label: "Sent" }, { label: "Sent and more" }]);
+    });
+  }
+
+  it("pressing Save again sends what was typed during the save, then closes", async () => {
+    const { writes, h } = await openSaving();
+    type("Sent and more");
+    extra = {};
+    current.set("PATCH /event-rules/{namespace}/{name}", record(writes, echo));
+    h.end("accepted");
+    await current.settle();
+    save();
+    await waitFor(() => expect(screen.queryByText("Save rule")).toBeNull());
+    expect(writes.map((w) => w.body)).toEqual([{ label: "Sent" }, { label: "Sent and more" }]);
+  });
+
+  // What a drawer closing now would lose, asked about by the same rule.
+  // Nothing typed, or typing put back to what the form opened on: the DOM
+  // reads both as untouched, and the drawer must still ask.
+  const flip = () => fireEvent.click(screen.getByText("Save rule").closest("[role=dialog]")!.querySelector<HTMLInputElement>("input.toggle-sm")!);
+  const LATE = {
+    "a field typed back to what it opened on": { before: () => { fireEvent.focusIn(label()); type("Sent"); }, during: () => type("Too hot") },
+    "a switch put back, with nothing typed": { before: () => flip(), during: () => flip() },
+  };
+
+  for (const [what, x] of Object.entries(LATE)) {
+    it(`asks before closing over ${what} after the notice`, async () => {
+      const writes: Write[] = [];
+      const h = heldEnd(() => ({ ...hot }));
+      extra = { "PATCH /event-rules/{namespace}/{name}": record(writes, () => h.route()) };
+      await mount();
+      fireEvent.click(screen.getByText("Too hot"));
+      fireEvent.click(within(await blade()).getByText("Edit"));
+      await waitFor(() => screen.getByText("Save rule"));
+      x.before();
+      fireEvent.click(screen.getByText("Save rule").closest("button")!);
+      await waitFor(() => expect(h.asked()).toBe(true));
+      x.during();
+      h.end("accepted");
+      await screen.findByText(SAVED_REST);
+      fireEvent.click(within(screen.getByText("Save rule").closest("[role=dialog]") as HTMLElement).getByRole("button", { name: "Close" }));
+      expect(await screen.findByRole("alertdialog", { name: "Discard what you typed?" })).toBeTruthy();
+    });
+  }
+
+  it("drops the notice once nothing is left unsaved", async () => {
+    const { h } = await openSaving();
+    type("Sent and more");
+    h.end("accepted");
+    await screen.findByText(SAVED_REST);
+    type("Sent");
+    await waitFor(() => expect(screen.queryByText(SAVED_REST)).toBeNull());
+  });
+
+  it("closes when what was typed during the save was taken back", async () => {
+    const { h } = await openSaving();
+    type("Sent and more");
+    type("Sent");
+    h.end("accepted");
+    await waitFor(() => expect(screen.queryByText("Save rule")).toBeNull());
+  });
+
+  it("says what was typed during a create was not saved", async () => {
+    const h = heldEnd(() => ({ ...hot, name: "new-one" }));
+    extra = { "POST /event-rules": h.route };
+    await mount();
+    fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
+    await waitFor(() => screen.getByLabelText("Name"));
+    fireEvent.input(screen.getByLabelText("Name"), { target: { value: "new-one" } });
+    await pickInPicker(screen.getByLabelText("Reads"), "Endpoint reachable");
+    fireEvent.input(screen.getByLabelText("Fire value"), { target: { value: "down" } });
+    fireEvent.click(screen.getByText("Create rule").closest("button")!);
+    await waitFor(() => expect(h.asked()).toBe(true));
+    type("Typed late");
+    h.end("accepted");
+    await waitFor(() => expect(toastTitles()).toContain("new-one was created. What you typed after pressing Create was not saved."));
+  });
+});
+
+// A preview's answer is only for what it was asked about (#4459).
+describe("a rule's preview and what was typed (#4459)", () => {
+  afterEach(() => {
+    extra = {};
+  });
+  const answered = () => ({ owners: [], owners_judged: 0, owners_total: 0, owner_cap: 200, truncated: false });
+
+  async function asking() {
+    const h = heldEnd(answered);
+    exprRoutes();
+    extra["POST /event-rules:preview"] = h.route;
+    await mount();
+    fireEvent.click(screen.getByText("Too hot"));
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByText("Save rule"));
+    const section = within(screen.getByText("Save rule").closest("[role=dialog]") as HTMLElement).getByRole("region", { name: "Preview" });
+    const button = () => within(section).getByRole("button", { name: "Preview" }) as HTMLButtonElement;
+    fireEvent.click(button());
+    await waitFor(() => expect(h.asked()).toBe(true));
+    return { h, section, button };
+  }
+
+  const changes = {
+    "the fire value": () => fireEvent.input(screen.getByDisplayValue("40"), { target: { value: "41" } }),
+    "the fire sustain": () => fireEvent.input(screen.getByPlaceholderText("15s"), { target: { value: "45s" } }),
+  };
+
+  for (const [what, change] of Object.entries(changes)) {
+    for (const end of ENDS) {
+      it(`shows nothing when ${what} changed before the answer, ${end}`, async () => {
+        const { h, section, button } = await asking();
+        change();
+        flush();
+        expect(button().disabled).toBe(false);
+        h.end(end);
+        await current.settle();
+        expect(within(section).queryByTestId("preview-result")).toBeNull();
+        expect(within(section).queryByRole("alert")).toBeNull();
+        expect(button().disabled).toBe(false);
+      });
+    }
+    it(`drops the answer on screen when ${what} changes`, async () => {
+      const { h, section } = await asking();
+      h.end("accepted");
+      await within(section).findByTestId("preview-result");
+      change();
+      await waitFor(() => expect(within(section).queryByTestId("preview-result")).toBeNull());
+    });
+  }
+
+  const newer = () => ({ event_rules: [reach, { ...hot, version: (hot.version ?? 0) + 1, fire_criteria: { expr: "value > 1000.0" } }] });
+  const relabelled = () => ({ event_rules: [reach, { ...hot, version: (hot.version ?? 0) + 1, label: "Hotter" }] });
+  for (const where of ["editor", "blade"] as const) {
+    async function opened() {
+      const h = held();
+      exprRoutes();
+      extra["POST /event-rules:preview"] = h.route;
+      const { server } = await mount();
+      fireEvent.click(screen.getByText("Too hot"));
+      let box: HTMLElement = await blade();
+      if (where === "editor") {
+        fireEvent.click(within(box).getByText("Edit"));
+        await waitFor(() => screen.getByText("Save rule"));
+        box = screen.getByText("Save rule").closest("[role=dialog]") as HTMLElement;
+      }
+      await server.settle();
+      const section = within(box).getByRole("region", { name: "Preview" });
+      const press = () => fireEvent.click(within(section).getByRole("button", { name: "Preview" }));
+      const answer = () => h.answer(reply(answered()));
+      return { server, section, press, answer };
+    }
+
+    it(`shows no answer in the ${where} about a rule the page is not showing`, async () => {
+      const { server, section, press, answer } = await opened();
+      server.set("/event-rules", newer());
+      press();
+      answer();
+      await within(section).findByText("The rule changed while the preview ran. Press Preview again.");
+      expect(within(section).queryByTestId("preview-result")).toBeNull();
+    });
+
+    it(`keeps the ${where}'s answer when only the rule's label changed`, async () => {
+      const { server, section, press, answer } = await opened();
+      server.set("/event-rules", relabelled());
+      press();
+      answer();
+      await within(section).findByTestId("preview-result");
+      await revalidated(EVENT_RULES_KEY);
+      await server.settle();
+      expect(within(section).queryByTestId("preview-result")).toBeTruthy();
+    });
+
+    it(`gives up in the ${where} on an answer that never comes`, async () => {
+      previewWait.ms = 40;
+      try {
+        const { section, press } = await opened();
+        press();
+        await within(section).findByText("The preview got no answer. Press Preview again.");
+        expect((within(section).getByRole("button", { name: "Preview" }) as HTMLButtonElement).disabled).toBe(false);
+      } finally {
+        previewWait.ms = 30_000;
+      }
+    });
+
+    it(`says why in the ${where} when the page reads a changed rule while the preview is out`, async () => {
+      const { server, section, press, answer } = await opened();
+      press();
+      await server.settle();
+      server.set("/event-rules", newer());
+      await revalidated(EVENT_RULES_KEY);
+      await server.settle();
+      answer();
+      await server.settle();
+      expect(within(section).queryByTestId("preview-result")).toBeNull();
+      expect(within(section).getByText("The rule changed while the preview ran. Press Preview again.")).toBeTruthy();
+      server.set("POST /event-rules:preview", answered());
+      press();
+      await within(section).findByTestId("preview-result");
+      expect(within(section).queryByText("The rule changed while the preview ran. Press Preview again.")).toBeNull();
+    });
+  }
+
+  it("shows nothing for text typed while the rule was being read again for a preview", async () => {
+    const read = held();
+    exprRoutes();
+    extra["POST /event-rules:preview"] = () => answered();
+    const { server } = await mount();
+    fireEvent.click(screen.getByText("Too hot"));
+    fireEvent.click(within(await blade()).getByText("Edit"));
+    await waitFor(() => screen.getByText("Save rule"));
+    const section = within(screen.getByText("Save rule").closest("[role=dialog]") as HTMLElement).getByRole("region", { name: "Preview" });
+    await server.settle();
+    server.set("/event-rules", read.route);
+    fireEvent.click(within(section).getByRole("button", { name: "Preview" }));
+    fireEvent.input(screen.getByDisplayValue("40"), { target: { value: "41" } });
+    flush();
+    read.answer(reply({ event_rules: [reach, hot] }));
+    await server.settle();
+    expect(within(section).queryByTestId("preview-result")).toBeNull();
+    expect(within(section).queryByText("The rule changed while the preview ran. Press Preview again.")).toBeNull();
+  });
+
+  it("keeps the blade's answer while the rules are read again, and drops it when the rule changes", async () => {
+    exprRoutes();
+    const { server } = await mount();
+    fireEvent.click(screen.getByText("Too hot"));
+    const section = within(await blade()).getByRole("region", { name: "Preview" });
+    fireEvent.click(within(section).getByRole("button", { name: "Preview" }));
+    await within(section).findByTestId("preview-result");
+    const reread = async (next: EventRule) => {
+      server.set("/event-rules", { event_rules: [reach, next] });
+      await revalidated(EVENT_RULES_KEY);
+      await server.settle();
+    };
+    await reread({ ...hot, firing: 3 });
+    expect(within(section).queryByTestId("preview-result")).toBeTruthy();
+    await reread({ ...hot, version: (hot.version ?? 0) + 1, fire_criteria: { expr: "value > 1000.0" } });
+    expect(within(section).queryByTestId("preview-result")).toBeNull();
+  });
+
+  it("holds the blade's Preview until the bindings have answered, so their first answer drops nothing", async () => {
+    exprRoutes();
+    const { server } = await mount();
+    const h = held();
+    server.set("/views/event-rules/{namespace}/{name}/bindings", h.route);
+    fireEvent.click(screen.getByText("Too hot"));
+    const section = within(await blade()).getByRole("region", { name: "Preview" });
+    const button = () => within(section).getByRole("button", { name: "Preview" }) as HTMLButtonElement;
+    expect(button().disabled).toBe(true);
+    h.answer(reply({ bind_points: [], bindings: [] }));
+    await waitFor(() => expect(button().disabled).toBe(false));
+    fireEvent.click(button());
+    await within(section).findByTestId("preview-result");
+  });
+
+  it("drops the blade's answer when what the rule is bound to changes", async () => {
+    exprRoutes();
+    const { server } = await mount();
+    fireEvent.click(screen.getByText("Too hot"));
+    const section = within(await blade()).getByRole("region", { name: "Preview" });
+    await server.settle();
+    fireEvent.click(within(section).getByRole("button", { name: "Preview" }));
+    await within(section).findByTestId("preview-result");
+    server.set("/views/event-rules/{namespace}/{name}/bindings", { bind_points: [], bindings: [{ binding: { id: uuidFor("bind-hot"), address: "product:kestrel", point: "product", point_id: uuidFor("kestrel"), point_name: "kestrel", official: false, overrides: {} }, actions: [] }] });
+    await invalidateRuleReads();
+    await server.settle();
+    expect(within(section).queryByTestId("preview-result")).toBeNull();
   });
 });

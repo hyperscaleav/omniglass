@@ -29,7 +29,7 @@ import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
 import { useMe, canFleet } from "../lib/auth";
 import { productsQuery } from "../lib/products";
-import { bindBody, effectiveQuery } from "../lib/rule_bindings";
+import { bindBody, bindingsQuery, effectiveQuery } from "../lib/rule_bindings";
 import { invalidateRuleReads } from "../components/RuleBindings";
 import SegmentedControl from "../components/ui/SegmentedControl";
 import { catalogLock } from "../lib/catalog";
@@ -47,12 +47,12 @@ import { nounWords, rowNoun } from "../lib/instance_groups";
 import { humanizeName, placeOf, readsKeyFromParam, readsValue, ruleFormPrefill, type RuleFormPrefill } from "../lib/rule_form";
 import { createFieldFocus, formProblems } from "../lib/form_problems";
 import { fromEventPreview } from "../lib/rule_preview";
-import RulePreview, { pointBody } from "../components/RulePreview";
+import { evaluatedAs } from "../lib/rule_preview";
+import RulePreview, { pointBody, RULE_MOVED } from "../components/RulePreview";
 import { RulesUiContext } from "../lib/rules_ui";
 import { SystemEventRuleForm, systemEventRuleBlade } from "../components/SystemEventRule";
 import RuleSeverity from "../components/RuleSeverity";
 import {
-  SYSTEM_EVENT_RULES_KEY,
   isSystemAddress,
   systemEventRulesQuery,
   readsSummary,
@@ -105,7 +105,9 @@ import TierFilter from "../components/TierFilter";
 import type { Chip } from "../lib/predicate";
 import { withBase } from "../lib/base";
 import { createFormSave, whenGone } from "../lib/leave_guard";
-import { changedKeys, followServer } from "../lib/follow_server";
+import { SAVED_REST, tellCreatedBeforeTyping } from "../lib/late_typing";
+import { changedKeys, followServer, typedSince, unsavedIn } from "../lib/follow_server";
+import { useDrawerDraft } from "../lib/drawerdraft";
 import { toast } from "../components/ui/Toast";
 import LoadFailed from "../components/LoadFailed";
 
@@ -455,20 +457,14 @@ export default function Rules(): JSX.Element {
                   <RuleForm
                     mode="edit"
                     rule={r() as EventRule}
-                    onSaved={async (saved) => {
-                      await revalidated(EVENT_RULES_KEY);
-                      if (!gone()) backToBlade({ ...saved, tier: "component" });
-                    }}
+                    onSaved={(saved) => { if (!gone()) backToBlade({ ...saved, tier: "component" }); }}
                   />
                 }
               >
                 <SystemEventRuleForm
                   mode="edit"
                   rule={r() as SystemEventRule}
-                  onSaved={async (saved) => {
-                    await revalidated(SYSTEM_EVENT_RULES_KEY);
-                    if (!gone()) backToBlade({ ...saved, tier: "system" });
-                  }}
+                  onSaved={(saved) => { if (!gone()) backToBlade({ ...saved, tier: "system" }); }}
                 />
               </Show>
             </Drawer>
@@ -609,6 +605,8 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
   const ruleName = () => row()?.name ?? p.name;
   const stateRef = () => ({ namespace: row()?.namespace ?? "local", name: ruleName() });
   const state = useRead(ruleStateQuery, () => row() && ([stateRef().namespace, stateRef().name] as const), { refetchInterval: DETAIL_POLL_MS });
+  // The preview's answer is about where the rule is bound, too (#4459).
+  const bound = useRead(bindingsQuery, () => !!row() && (["component-event", stateRef().namespace, stateRef().name] as const));
   const canUpdate = () => canFleet(me.data, "rule", "update");
   const canDelete = () => canFleet(me.data, "rule", "delete");
   // The lists hold only what the reader may read, so a number heads one only
@@ -863,11 +861,23 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
             tier="component"
             hint={RULE_HINTS.previewSaved}
             pointHint={RULE_HINTS.previewAt}
-            resetOn={() => catalogAddress(r())}
+            ready={!bound.isPending}
+            resetOn={() => [catalogAddress(r()), evaluatedAs(r()), bound.data?.bindings]}
+            stands={() => [catalogAddress(r()), [evaluatedAs(r()), bound.data?.bindings]]}
             placeholder="Where it is bound, or pick a product or component…"
-            run={async (at) => fromEventPreview(await previewEventRule({ name: r().name, ...pointBody(at) }), {
+            run={async (at) => {
+              const answer = fromEventPreview(await previewEventRule({ name: r().name, ...pointBody(at) }), {
               reads: r().sample_key, fireSustain: r().fire_sustain, clearSustain: r().clear_sustain,
-            })}
+            });
+              // It is the server's rule that was asked, so the page must be
+              // showing that one (#4459).
+              const now = (await listEventRules()).find((x) => x.id === r().id);
+              if (now && evaluatedAs(now) !== evaluatedAs(r())) {
+                await revalidated(EVENT_RULES_KEY);
+                throw RULE_MOVED;
+              }
+              return answer;
+            }}
           />
         </div>
       )}
@@ -940,6 +950,10 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
     draft: () => ({ ...d, previewAt: null }),
     load,
   });
+  const notStored = () => !!form.base && unsavedIn(form.base, { ...d, previewAt: null }, ruleUnits(dataType()));
+  // The drawer asks before it closes over that, a menu choice or a value typed
+  // back to what it opened on included (#4404).
+  useDrawerDraft().holds(notStored);
   const focus = createFieldFocus();
   let formEl: HTMLFormElement | undefined;
   // The expression editors render a fragment, so no ref reaches them: each is found
@@ -1033,9 +1047,9 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   // A property's data type types its value (a bool property compares true or
   // false), which is how the builder's comparison lowers.
   const dataType = () => (d.lane === "property" ? properties.data?.find((x) => x.name === d.sampleKey)?.data_type : undefined);
-  // What a preview asks, and the rule it asks about: a memo, so a read that
-  // changes neither keeps the answer.
-  const previewAsked = createMemo(() => `${p.rule?.version}:${JSON.stringify(previewBody({ ...d, previewAt: null }, dataType(), p.rule))}`);
+  // What a preview asks, the rule it asks about, and the sustains its answer
+  // is worded with: a memo, so a read that changes none of them keeps the answer.
+  const previewAsked = createMemo(() => JSON.stringify([p.rule && evaluatedAs(p.rule), previewBody({ ...d, previewAt: null }, dataType(), p.rule), d.fireSustain, d.clearSustain]));
   const lowered = (side: "fire" | "clear") => writtenAs(d, side, dataType());
   const setMode = (side: "fire" | "clear", expression: boolean) => {
     setExprOk((s) => { s[side] = undefined; });
@@ -1095,8 +1109,12 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
 
   const actions = useFormActions();
   const saves = createFormSave();
+  const gone = whenGone();
+  // The last save went through, but more was typed while it ran (#4404).
+  const [late, setLate] = createSignal(false);
   actions.bind({
     tell: saves.tell,
+    note: () => (late() && notStored() ? SAVED_REST : undefined),
     submitLabel: p.mode === "create" ? "Create rule" : "Save rule",
     submitIcon: p.mode === "create" ? Plus : Save,
     submit: () => void submit(),
@@ -1116,8 +1134,12 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
     if (!valid()) return;
     setBusy(true);
     setFormErr(null);
+    setLate(false);
     try {
+      // The fields as this save took them; what is typed from here on is not in it.
+      const sent: RuleDraft = { ...d, previewAt: null };
       if (p.mode === "create") {
+        const picked = applyTo();
         // The create names where it applies, so the rule and its binding are
         // one write (#3333): a point the server refuses leaves no rule.
         const where = applied();
@@ -1125,12 +1147,11 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         const saved = await createEventRule({ ...createBody(d, dataType()), ...(where !== "none" && target ? bindBody(where, target) : {}) });
         if (where !== "none" && target) await invalidateRuleReads();
         await revalidated(EVENT_RULES_KEY);
+        if (typedSince(sent, sent, { ...d, previewAt: null }, ruleUnits(dataType())) || applyTo() !== picked) tellCreatedBeforeTyping(saved.name);
         p.onSaved(saved);
         return;
       }
       const base = form.base!;
-      // The fields as this save took them; what is typed from here on is not in it.
-      const sent: RuleDraft = { ...d, previewAt: null };
       const to = sent.name.trim();
       const body = changedBody(sent, base, dataType(), "save");
       const inPatch = changedKeys(base, sent, ruleUnits(dataType())).filter((k) => k !== "name");
@@ -1149,6 +1170,8 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         }
       });
       await revalidated(EVENT_RULES_KEY);
+      // More was typed: the drawer stays, with it unsaved (#4404).
+      if (!gone() && notStored()) return setLate(true);
       p.onSaved(saved);
     } catch (e) {
       setFormErr(describeError(e));
@@ -1399,6 +1422,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         pointHint={RULE_HINTS.previewAt}
         ready={!!d.sampleKey && !errors().fireValue && !errors().fireExpr && !errors().clearValue && !errors().clearExpr && !exprBad()}
         resetOn={previewAsked}
+        stands={() => (p.rule ? [p.rule.id, evaluatedAs(p.rule)] : undefined)}
         point={pointValue()}
         onPoint={setPoint}
         placeholder={p.rule ? "Where it is bound, or pick a product or component…" : "Every component, or pick a product or component…"}
@@ -1408,10 +1432,17 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
           const id = p.rule?.id;
           const now = id ? (await listEventRules()).find((r) => r.id === id) : undefined;
           if (id && !now) throw { detail: "This rule was deleted." };
-          return fromEventPreview(await previewEventRule(previewBody(d, dataType(), now, form.base)), {
+          const answer = fromEventPreview(await previewEventRule(previewBody(d, dataType(), now, form.base)), {
             reads: readsLabel(), fireSustain: d.fireSustain, clearSustain: d.clearSustain,
             where: (id) => { const c = componentById().get(id); return c ? placeOf(c) : ""; },
           });
+          // The answer is about the rule as it was just read; the page must be
+          // showing that one (#4459).
+          if (now && p.rule && evaluatedAs(now) !== evaluatedAs(p.rule)) {
+            await revalidated(EVENT_RULES_KEY);
+            throw RULE_MOVED;
+          }
+          return answer;
         }}
       />
     </form>

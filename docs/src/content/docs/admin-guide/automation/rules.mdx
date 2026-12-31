@@ -272,6 +272,10 @@ takes you to its field, with the reason beside it. A rule created is bound nowhe
 yet; when it is [bound](#bind-a-rule), it evaluates the newest sample of every series the binding reaches at
 once, so criteria that already hold start their sustain then rather than waiting for the next change.
 
+A save can take a moment. If you type more while it runs, the form stays open after **Save rule** with
+that text in it, and a notice says it is not saved yet. Press **Save rule** again to keep it. On **Create
+rule** the form closes as usual, and the notice says that what you typed late was not saved.
+
 **Preview**, at the foot of the drawer (and on a saved rule's blade), runs the draft against the last
 day of its key's samples on the components it reaches that you can read, without saving or writing
 anything. It answers as every rule kind's preview does, in one panel: a line saying how many components
@@ -279,6 +283,12 @@ it evaluated, then a row per component, linked, with where it sits and what the 
 there (*would have fired twice, cleared once, in force now*, or *would not have fired*), and under it
 the series it would hold **in force** and the **transitions** it would have written, fire and clear, each with
 when.
+
+An answer is only for what you asked about. Change the rule, where it is bound, or the preview point and it goes, even if
+it is still on its way: press **Preview** again. The same happens when the page reads that
+someone else changed what the rule checks. If your preview is still on its way then, the page says
+the rule changed. A new label leaves an event rule's answer as it is. On a calc rule, any saved change drops it. After
+30 seconds with no answer, the page says so.
 
 The preview evaluates each sample alone and cannot wait out a sustain. When you typed one (**For at
 least** or **Clears after at least**) it says so above the rows, in your words (*You asked for it to
