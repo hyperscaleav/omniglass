@@ -456,3 +456,29 @@ func TestADeclaredConnectionIsRefusedInPlainWordsOverHTTP(t *testing.T) {
 	f.c.do(viewer, http.MethodGet, wiredStandard+"/connections", nil, http.StatusOK)
 	f.c.do(viewer, http.MethodPost, wiredStandard+"/connections", decl(), http.StatusForbidden)
 }
+
+// A declaration withdrawn and then made again takes the cable it left back up,
+// so applying settles it and a later refill still moves it.
+func TestADeclarationMadeAgainTakesItsCableBackOverHTTP(t *testing.T) {
+	t.Parallel()
+	f := newWiringE2E(t)
+	f.fill(f.owner, "huddle-a", "pdu", "pdu-1")
+	f.fill(f.owner, "huddle-a", "codec", "codec-1")
+	var list struct {
+		Connections []struct {
+			ID string `json:"id"`
+		} `json:"connections"`
+	}
+	mustJSON(t, f.c.do(f.owner, http.MethodGet, wiredStandard+"/connections", nil, http.StatusOK), &list)
+	f.c.do(f.owner, http.MethodDelete, wiredStandard+"/connections/"+list.Connections[0].ID, nil, http.StatusNoContent)
+	f.declare("power-cord", "pdu", "1", "codec")
+
+	f.c.do(f.owner, http.MethodPost, "/systems/huddle-a:applyConnections", nil, http.StatusOK)
+	wantList(t, "the system once applied", f.on("huddle-a"), "pdu-1:1>codec-1 from_standard connected")
+	wantList(t, "cables once applied", f.cables(), "pdu-1:1>codec-1 standard@huddle-a")
+
+	f.add("codec-2")
+	f.c.do(f.owner, http.MethodDelete, assignPath("huddle-a", "codec", "codec-1"), nil, http.StatusNoContent)
+	f.fill(f.owner, "huddle-a", "codec", "codec-2")
+	wantList(t, "cables after a refill", f.cables(), "pdu-1:1>codec-2 standard@huddle-a")
+}

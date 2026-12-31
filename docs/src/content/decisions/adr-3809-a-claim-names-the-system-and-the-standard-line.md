@@ -18,8 +18,11 @@ refs: [3809, 3752, 3889, 3869, 3756]
   4. **Both ends are checked, before any write.** `component:update` and `command:issue` on each, as for a
      connection made by hand ([ADR-3889](/developer/architecture/decisions/adr-3889/)). Releasing a claim
      takes `component:update` on either end of the old connection.
+     This narrows [ADR-4147](/developer/architecture/decisions/adr-4147/): a create that makes
+     connections needs these rights, not only the create permissions.
   5. **Nothing a standard does reaches a built system by itself.** A new or changed line shows as
-     expected, and a person applies it. A withdrawn line leaves its connections and their claims.
+     expected, and a person applies it. A withdrawn line leaves its connections and their claims,
+     and the same line declared again takes them back.
   6. **Where it comes from is worked out on read**, by comparing the system's connections with its
      standard's lines. Nothing about it is stored to go stale.
 - **Context:** every system built from a standard is cabled the same way, and drawing that by hand on each

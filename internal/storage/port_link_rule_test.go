@@ -198,3 +198,76 @@ func TestAnApprovedMoveJudgesTheOldPortAgain(t *testing.T) {
 		t.Errorf("speaker-1 moved off ge2, yet %d port alarms stay open on it", n)
 	}
 }
+
+// A refill that moves a standard's cable off a dark port leaves that port empty,
+// so the port rule is judged again on it (#3809): no further link reading comes
+// while the port stays down.
+func TestARefillThatMovesAStandardsCableJudgesTheOldPortAgain(t *testing.T) {
+	t.Parallel()
+	f := newCorrFixture(t)
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close(f.ctx) })
+	std, err := f.gw.CreateStandard(f.ctx, "", storage.Standard{Name: "cabled"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"switch", "speaker"} {
+		if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "cabled", storage.SystemSlotSpec{Name: s}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.gw.CreateStandardConnection(f.ctx, "", "cabled", storage.StandardConnectionSpec{
+		Kind: connection.KindNetworkLink, FromSlot: "switch", FromPort: "ge2", ToSlot: "speaker"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "cabled-1", StandardID: &std.ID}, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if err := insertProperties(f.ctx, f.gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "switch-1",
+		Key: storage.PortLinkKey, Instance: "ge2", Value: "down", TS: time.Now().UTC()}}); err != nil {
+		t.Fatal(err)
+	}
+	opts := storage.AssignOptions{Connections: storage.ConnectionScopes{ComponentUpdate: f.all, ComponentCommand: f.all}}
+	fill := func(slot, component string) {
+		t.Helper()
+		if err := f.gw.AssignSlotWith(f.ctx, "", "cabled-1", slot, component, opts, f.all, f.all, f.all, f.all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open := func() int {
+		t.Helper()
+		as, err := f.gw.ListAlarms(f.ctx, "switch-1", storage.AlarmFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, a := range as {
+			if a.RaisedByRule != nil && *a.RaisedByRule == storage.PortLinkRule {
+				n++
+			}
+		}
+		return n
+	}
+	fill("switch", "switch-1")
+	fill("speaker", "speaker-1")
+	if _, err := conn.Exec(f.ctx, `update component_event_rule_state set since = since - interval '20 seconds'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.SweepEventRules(f.ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if n := open(); n != 1 {
+		t.Fatalf("ge2 down with speaker-1 cabled to it holds %d port alarms, want 1", n)
+	}
+	// Another component takes the switch's place, and the cable moves to it.
+	if err := f.gw.UnassignSlot(f.ctx, "", "cabled-1", "switch", "switch-1", f.all, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	fill("switch", "server-1")
+	if n := open(); n != 0 {
+		t.Errorf("the cable left switch-1 ge2, yet %d port alarms stay open on it", n)
+	}
+}

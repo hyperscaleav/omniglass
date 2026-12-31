@@ -47,6 +47,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS connection_claim_key
 CREATE UNIQUE INDEX IF NOT EXISTS connection_claim_line_key
     ON public.connection_claim (system_id, standard_connection_id) WHERE standard_connection_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS connection_claim_line_idx ON public.connection_claim (standard_connection_id);
+-- A system's own claims, which its list reads and its delete takes with it.
+CREATE INDEX IF NOT EXISTS connection_claim_system_idx ON public.connection_claim (system_id);
 
 ALTER TABLE public.connection_claim DROP CONSTRAINT IF EXISTS connection_claim_source_check;
 ALTER TABLE public.connection_claim ADD CONSTRAINT connection_claim_source_check
@@ -65,6 +67,7 @@ ALTER TABLE public.connection_claim ADD CONSTRAINT connection_claim_source_check
 DROP INDEX IF EXISTS public.connection_claim_key;
 DROP INDEX IF EXISTS public.connection_claim_line_key;
 DROP INDEX IF EXISTS public.connection_claim_line_idx;
+DROP INDEX IF EXISTS public.connection_claim_system_idx;
 ALTER TABLE public.connection_claim DROP COLUMN IF EXISTS system_id, DROP COLUMN IF EXISTS standard_connection_id;
 ALTER TABLE public.connection_claim ADD CONSTRAINT connection_claim_pkey PRIMARY KEY (connection_id, source);
 DROP TABLE IF EXISTS public.standard_connection;

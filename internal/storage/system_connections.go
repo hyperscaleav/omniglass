@@ -256,7 +256,8 @@ func lockWires(ctx context.Context, tx pgx.Tx, wires []wire) error {
 // applyWires gives the system each wire's connection, inside tx, with its audit
 // rows: what it held that no longer fits is given up, and ends when no other
 // claim holds it. A wire whose input is taken by another cable, or that would
-// close a loop, is left as it is, for the system's page to show.
+// close a loop, is left as it is, for the system's page to show. It returns every
+// connection it made, changed or ended, for their ports to be judged again.
 func (p *PG) applyWires(ctx context.Context, tx pgx.Tx, actorID, systemID string, wires []wire) ([]Relationship, error) {
 	wires = slices.DeleteFunc(slices.Clone(wires), wire.settled)
 	if len(wires) == 0 {
@@ -267,14 +268,18 @@ func (p *PG) applyWires(ctx context.Context, tx pgx.Tx, actorID, systemID string
 	}
 	// Every release first, so a cable that moves frees its input before the
 	// new one asks for it.
+	var changed []Relationship
 	for _, w := range wires {
 		if w.Claimed != nil {
-			if err := releaseClaim(ctx, tx, actorID, systemID, w.Line.ID, w.Claimed.ID); err != nil {
+			ended, err := releaseClaim(ctx, tx, actorID, systemID, w.Line.ID, w.Claimed.ID)
+			if err != nil {
 				return nil, err
+			}
+			if ended != nil {
+				changed = append(changed, *ended)
 			}
 		}
 	}
-	var made []Relationship
 	for _, w := range wires {
 		r, err := connectWire(ctx, tx, actorID, systemID, w)
 		if errors.Is(err, ErrConnectionExists) || errors.Is(err, ErrConnectionLoop) {
@@ -284,10 +289,10 @@ func (p *PG) applyWires(ctx context.Context, tx pgx.Tx, actorID, systemID string
 			return nil, err
 		}
 		if r != nil {
-			made = append(made, *r)
+			changed = append(changed, *r)
 		}
 	}
-	return made, nil
+	return changed, nil
 }
 
 // claimedRelationship is a connection's audit image with the system that took
@@ -310,32 +315,32 @@ func claimImages(ctx context.Context, q querier, systemID, connectionID string) 
 }
 
 // releaseClaim gives up the system's claim for one line. A connection with no
-// claim left ends.
-func releaseClaim(ctx context.Context, tx pgx.Tx, actorID, systemID, lineID, connectionID string) error {
+// claim left ends, and is returned.
+func releaseClaim(ctx context.Context, tx pgx.Tx, actorID, systemID, lineID, connectionID string) (*Relationship, error) {
 	before, system, err := claimImages(ctx, tx, systemID, connectionID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	tag, err := tx.Exec(ctx, `delete from connection_claim where connection_id = $1::uuid and system_id = $2::uuid and standard_connection_id = $3::uuid`,
 		connectionID, systemID, lineID)
 	if err != nil {
-		return fmt.Errorf("storage: give up a claim: %w", err)
+		return nil, fmt.Errorf("storage: give up a claim: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
-		return nil
+		return nil, nil
 	}
 	var held bool
 	if err := tx.QueryRow(ctx, `select exists (select 1 from connection_claim where connection_id = $1::uuid)`, connectionID).Scan(&held); err != nil {
-		return fmt.Errorf("storage: read the claims left: %w", err)
+		return nil, fmt.Errorf("storage: read the claims left: %w", err)
 	}
 	if held {
-		return writeAuditRes(ctx, tx, actorID, "update", "relationship", connectionID,
+		return nil, writeAuditRes(ctx, tx, actorID, "update", "relationship", connectionID,
 			claimedRelationship{before.audit(), system}, claimedRelationship{before.audit(), ""})
 	}
 	if err := endConnection(ctx, tx, connectionID); err != nil {
-		return err
+		return nil, err
 	}
-	return recordConnectionEnd(ctx, tx, actorID, before)
+	return before, recordConnectionEnd(ctx, tx, actorID, before)
 }
 
 // connectWire claims the connection already there when it serves the line, or
@@ -365,15 +370,17 @@ func connectWire(ctx context.Context, tx pgx.Tx, actorID, systemID string, w wir
 		return nil, ErrConnectionExists
 	}
 	// The system may hold it for another line already, which is not this one.
+	// A claim left from a withdrawn line is for none, and takes this one.
 	var taken bool
-	if err := tx.QueryRow(ctx, `select exists (select 1 from connection_claim where connection_id = $1::uuid and system_id = $2::uuid)`,
+	if err := tx.QueryRow(ctx, `select exists (select 1 from connection_claim where connection_id = $1::uuid and system_id = $2::uuid and standard_connection_id is not null)`,
 		old.ID, systemID).Scan(&taken); err != nil {
 		return nil, fmt.Errorf("storage: read the system's claim: %w", err)
 	}
 	if taken {
 		return nil, ErrConnectionExists
 	}
-	if _, err := tx.Exec(ctx, `insert into connection_claim (connection_id, source, system_id, standard_connection_id) values ($1::uuid, $2, $3::uuid, $4::uuid)`,
+	if _, err := tx.Exec(ctx, `insert into connection_claim (connection_id, source, system_id, standard_connection_id) values ($1::uuid, $2, $3::uuid, $4::uuid)
+			on conflict (connection_id, source, system_id) do update set standard_connection_id = excluded.standard_connection_id`,
 		old.ID, claimStandard, systemID, w.Line.ID); err != nil {
 		return nil, connectionWriteErr(err)
 	}
@@ -529,13 +536,16 @@ func systemConnections(ctx context.Context, q querier, systemID string, compRead
 	for _, w := range wires {
 		targets = append(targets, w.ToID)
 	}
-	rows, err := q.Query(ctx, `select c.id::text, c.kind, c.from_component_id::text, coalesce(c.from_port, ''), c.to_component_id::text, coalesce(c.to_port, ''),
+	// A union, so each way in reads its own index rather than every cable.
+	rows, err := q.Query(ctx, `with mine as (
+			select id from connection_relationship where ended_at is null
+				and to_component_id in (select upstream_component_id from membership_relationship where downstream_system_id = $1::uuid and upstream_component_id is not null)
+			union select id from connection_relationship where ended_at is null and to_component_id = any($2::uuid[])
+			union select connection_id from connection_claim where system_id = $1::uuid)
+		select c.id::text, c.kind, c.from_component_id::text, coalesce(c.from_port, ''), c.to_component_id::text, coalesce(c.to_port, ''),
 			exists (select 1 from connection_claim m where m.connection_id = c.id and m.system_id = $1::uuid)
 		from connection_relationship c
-		where c.ended_at is null and (
-			c.to_component_id in (select upstream_component_id from membership_relationship where downstream_system_id = $1::uuid and upstream_component_id is not null)
-			or c.to_component_id = any($2::uuid[])
-			or c.id in (select connection_id from connection_claim where system_id = $1::uuid))
+		where c.ended_at is null and c.id in (select id from mine)
 		order by c.created_at, c.id`, systemID, targets)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the system's connections: %w", err)
