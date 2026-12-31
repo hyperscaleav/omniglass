@@ -232,7 +232,7 @@ func registerCorrelationRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		Method:      http.MethodPatch,
 		Path:        "/correlation-rules/{namespace}/{name}",
 		Summary:     "Update a correlation rule",
-		Description: "Patches a rule (an absent field is unchanged; event, related_event and relationship are replaced whole). Every change is for the alarms that open after it: those already open stay as they are, also when they are evaluated again. With include_open_alarms and the preview field of a preview of the same change, it is applied to them too, exactly as previewed or not at all (a 409 when they have changed since); that needs component:read on every component (a 403). Past the number of rules of your own that may be on at once, switching one on is a 409. A shipped (official) rule takes only enabled; anything else is a 409. Audited. Gated by rule:update on an all-scope grant.",
+		Description: "Patches a rule (an absent field is unchanged; event, related_event and relationship are replaced whole). Every change is for the alarms that open after it: those already open stay as they are, also when they are evaluated again. With include_open_alarms and the preview field of a preview of the same change, it is applied to them too, exactly as previewed or not at all (a 409 when they have changed since); that needs component:read on every component (a 403). A shipped (official) rule takes only enabled; anything else is a 409. Audited. Gated by rule:update on an all-scope grant.",
 	}, "rule", "update"), func(ctx context.Context, in *updateCorrelationRuleInput) (*correlationRuleOutput, error) {
 		include, err := in.Body.include(ctx, a)
 		if err != nil {

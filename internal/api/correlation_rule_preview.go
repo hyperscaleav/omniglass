@@ -49,13 +49,13 @@ type correlationMoveBody struct {
 	Change      string                `json:"change" enum:"grouped,apart,moved,relinked" doc:"What happens to it. grouped: it stands alone and goes under a root. apart: it is under a root and stands alone. moved: it goes under another root. relinked: it stays under its root, by another cause"`
 	From        *correlationEndBody   `json:"from,omitempty" doc:"The root it is under now; absent when it stands alone"`
 	To          *correlationEndBody   `json:"to,omitempty" doc:"The root it goes under; absent when it comes to stand alone"`
-	Told        []correlationToldBody `json:"told,omitempty" doc:"Of an open alarm that is grouped or comes apart, who its raise goes to while it stands alone, by the notification rules there are now: grouped, whoever of them can open the root is not told, and apart, they are, less the people told of it before"`
+	Told        []correlationToldBody `json:"told,omitempty" doc:"For an open alarm that is grouped or comes apart: who the notification rules tell of it while it stands alone. Once grouped, those of them who can open the root are not told. Once apart, they are told, except the people who were told before"`
 	AlreadyTold bool                  `json:"already_told" doc:"Whether somebody has been told of it already"`
 }
 
 type CorrelationOutcomeBody struct {
 	Evaluated int                   `json:"evaluated" doc:"How many alarms were asked"`
-	NotSaved  int                   `json:"not_saved" doc:"How many of them the rule could not be asked about, since they opened before any rule read a value it reads. Each is taken not to fit"`
+	NotSaved  int                   `json:"not_saved" doc:"How many opened before any rule read a value that this rule reads. The rule can't be asked about them, so none of them fits"`
 	Grouped   int                   `json:"grouped" doc:"How many stand alone and go under a root"`
 	Apart     int                   `json:"apart" doc:"How many are under a root and come to stand alone"`
 	Moved     int                   `json:"moved" doc:"How many go under another root"`

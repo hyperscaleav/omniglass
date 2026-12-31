@@ -2913,7 +2913,7 @@ export type CorrelationMoveBody = {
   /** The root it goes under; absent when it comes to stand alone */
   to?: CorrelationEndBody;
   /**
-     * Of an open alarm that is grouped or comes apart, who its raise goes to while it stands alone, by the notification rules there are now: grouped, whoever of them can open the root is not told, and apart, they are, less the people told of it before
+     * For an open alarm that is grouped or comes apart: who the notification rules tell of it while it stands alone. Once grouped, those of them who can open the root are not told. Once apart, they are told, except the people who were told before
      * @nullable
      */
   told?: CorrelationToldBody[] | null;
@@ -2937,7 +2937,7 @@ export type ClosedAlarmsStruct = {
   host_links_partial: boolean;
   /** How many go under another root */
   moved: number;
-  /** How many of them the rule could not be asked about, since they opened before any rule read a value it reads. Each is taken not to fit */
+  /** How many opened before any rule read a value that this rule reads. The rule can't be asked about them, so none of them fits */
   not_saved: number;
   /** How many stay under their root, by another cause */
   relinked: number;
@@ -4079,7 +4079,7 @@ export type CorrelationOutcomeBody = {
   grouped: number;
   /** How many go under another root */
   moved: number;
-  /** How many of them the rule could not be asked about, since they opened before any rule read a value it reads. Each is taken not to fit */
+  /** How many opened before any rule read a value that this rule reads. The rule can't be asked about them, so none of them fits */
   not_saved: number;
   /** How many stay under their root, by another cause */
   relinked: number;
@@ -23480,7 +23480,7 @@ export const getUpdateCorrelationRuleUrl = (namespace: string,
 }
 
 /**
- * Patches a rule (an absent field is unchanged; event, related_event and relationship are replaced whole). Every change is for the alarms that open after it: those already open stay as they are, also when they are evaluated again. With include_open_alarms and the preview field of a preview of the same change, it is applied to them too, exactly as previewed or not at all (a 409 when they have changed since); that needs component:read on every component (a 403). Past the number of rules of your own that may be on at once, switching one on is a 409. A shipped (official) rule takes only enabled; anything else is a 409. Audited. Gated by rule:update on an all-scope grant. rule:update counts only from a grant over the whole install.
+ * Patches a rule (an absent field is unchanged; event, related_event and relationship are replaced whole). Every change is for the alarms that open after it: those already open stay as they are, also when they are evaluated again. With include_open_alarms and the preview field of a preview of the same change, it is applied to them too, exactly as previewed or not at all (a 409 when they have changed since); that needs component:read on every component (a 403). A shipped (official) rule takes only enabled; anything else is a 409. Audited. Gated by rule:update on an all-scope grant. rule:update counts only from a grant over the whole install.
  * @summary Update a correlation rule
  */
 export const updateCorrelationRule = async (namespace: string,
