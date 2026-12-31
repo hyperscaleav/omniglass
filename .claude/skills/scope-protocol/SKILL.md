@@ -67,10 +67,15 @@ filing a sibling.
 
 ## File it
 
-Native Issue Type `Feature`, labels `area:collection` and `area:outpost`, linked as a
-sub-issue of #603. Title: `feat: the <name> transport` / `feat: the <transport> gains
-<capability>, proven by a <driver> driver` / `feat: specs for the <name> driver`. The body
-carries, in prose:
+Native Issue Type `Feature`, labels `area:collection` and `area:outpost` plus one `tier:*` and
+one `risk:*` (and `applied-monitoring` when the course needs or teaches it), linked as a
+sub-issue of #603. Put it on the board in Backlog (`scripts/board.sh add <n>`) with no
+milestone: it is not decided yet
+([Todo, Backlog and releases](../contribute/references/labels.md#todo-backlog-and-releases)).
+Title: `feat: the <name> transport` / `feat: the <transport> gains <capability>, proven by a
+<driver> driver` / `feat: specs for the <name> driver`. The body takes the
+[ticket contract](../contribute/references/labels.md#the-ticket-contract)'s five headings, and
+carries, in prose under them:
 
 - **Why:** which components speak it and what operators get.
 - **Scope**, naming each seam it touches:

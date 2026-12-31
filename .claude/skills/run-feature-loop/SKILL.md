@@ -28,11 +28,15 @@ skill is the run-book. The loop never merges to `main`; merge is the architect's
 
 1. **Create the sub-issues** under the definition, one per slice: conventional-commit
    prefix in the title (`feat:`/`fix:`/`docs:`/`chore:`/...), the matching native Issue
-   Type (`Task`/`Bug`/`Feature`), the `area:*` labels, a short body with scope and
-   acceptance, linked as GitHub sub-issues of the parent. The breakdown must add up to the
-   approved definition and no more. Each goes on the project board in Backlog
-   (`scripts/board.sh add <n>`), and the definition moves to In Progress
-   (`scripts/board.sh set <definition> "In Progress"`).
+   Type (`Task`/`Bug`/`Feature`), the `area:*` labels, one `tier:*` and one `risk:*`, a short
+   body with scope and acceptance, linked as GitHub sub-issues of the parent. The breakdown must
+   add up to the approved definition and no more. Each is decided already, so each goes on the
+   project board in Todo (`scripts/board.sh set <n> Todo`) on the definition's release
+   (`gh issue edit <n> --repo hyperscaleav/omniglass --milestone <its milestone>`;
+   [Todo, Backlog and releases](../contribute/references/labels.md#todo-backlog-and-releases)).
+   If the definition has no milestone, ask the architect which release it is on; with nobody to
+   ask, leave the sub-issues in Backlog and say so in the ship-review. Then the definition moves
+   to In Progress (`scripts/board.sh set <definition> "In Progress"`).
 2. **Open the integration branch** from `origin/main`, named `<type>/<short-name>` for the
    eventual rollup PR title, in a worktree under `.claude/worktrees/` when working locally.
 3. Order the queue by dependency, then by risk (the slice most likely to invalidate the

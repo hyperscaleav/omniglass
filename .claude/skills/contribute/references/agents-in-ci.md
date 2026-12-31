@@ -22,10 +22,13 @@ call, as described in [the reviewer on its threads](#the-reviewer-on-its-threads
 Work moves through five stages, and the architect has three gates in them: starting the work,
 merging it, and releasing it. Everything between the gates runs without a person.
 
-1. **Backlog.** Ideas land as issues from anywhere: exploration, scoping, bug reports, the
-   agents' own follow-ups.
-2. **Todo.** The architect and the assistant groom the backlog about daily into tickets in the
-   standard format (`/define-work`), with a `tier:*` and `risk:*` label. A ticket that needs
+1. **Backlog.** Not decided yet, with no release. Ideas land as issues from anywhere:
+   exploration, scoping, bug reports, the agents' own follow-ups. Work and rulings end up here as
+   issues, not only in notes.
+2. **Todo.** Decided, and on a release: moving a ticket to Todo sets its milestone
+   ([Todo, Backlog and releases](labels.md#todo-backlog-and-releases)). The architect and the
+   assistant groom the backlog about daily into tickets in the standard format (`/define-work`),
+   with a `tier:*` and `risk:*` label. A ticket that needs
    another one first says so with GitHub's **blocked by** link, and a build refuses to start
    while any blocker is open. **Gate 1:** applying `run:dev-gha` is the
    approval to start.
