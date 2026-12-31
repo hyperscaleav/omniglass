@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"log/slog"
 	"strings"
 	"sync"
@@ -107,7 +108,7 @@ func TestAnOrphanedBatchIsWarnedOnceAndCounted(t *testing.T) {
 		t.Fatalf("start bus: %v", err)
 	}
 	defer srv.Shutdown()
-	ncA, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), nats.UserInfo("outpost-a", tokenA),
+	ncA, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), identitytest.Login(t, srv.ClientURL(), srv.CACert(), "outpost-a", tokenA),
 		nats.CustomInboxPrefix(collection.InboxPrefix("outpost-a")))
 	if err != nil {
 		t.Fatalf("outpost-a connect: %v", err)

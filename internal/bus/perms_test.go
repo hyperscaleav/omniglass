@@ -18,6 +18,7 @@ func TestOutpostPermissionsScoped(t *testing.T) {
 		collection.TelemetrySubject("outpost-a"),
 		collection.CommandSubject("outpost-a"),
 		collection.CommandStatusSubject("outpost-a"),
+		collection.RenewSubject("outpost-a"),
 		collection.SimlistSubject("outpost-a"),
 		collection.SimHitSubject("outpost-a"),
 	}

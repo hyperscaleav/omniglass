@@ -2,6 +2,7 @@ package outpost
 
 import (
 	"bytes"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"log/slog"
 	"strings"
 	"sync"
@@ -46,7 +47,8 @@ func TestARunningOutpostSaysWhenTheCAWasReplaced(t *testing.T) {
 	defer slog.SetDefault(prior)
 
 	relay := newBusRelay(t, f.srv.ClientURL())
-	nc, err := connectBus(Credentials{NatsURL: relay.url(), Username: "edge-1", Password: "token-1", CACert: f.srv.CACert()}, "edge-1")
+	nc, err := connectBus(Credentials{NatsURL: relay.url(), Username: "edge-1", CACert: f.srv.CACert(),
+		Identity: identitytest.Identity(t, f.srv.ClientURL(), f.srv.CACert(), "edge-1", "token-1")}, "edge-1")
 	if err != nil {
 		t.Fatal(err)
 	}

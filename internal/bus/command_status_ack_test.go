@@ -3,6 +3,7 @@ package bus_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"sync"
 	"testing"
 	"time"
@@ -103,7 +104,7 @@ func newStatusRig(t *testing.T) statusRig {
 // connect is the outpost's own connection to srv.
 func (r statusRig) connect(t *testing.T, srv *bus.Server) *nats.Conn {
 	t.Helper()
-	nc, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), nats.UserInfo(statusOutpost, statusToken),
+	nc, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), identitytest.Login(t, srv.ClientURL(), srv.CACert(), statusOutpost, statusToken),
 		nats.CustomInboxPrefix(collection.InboxPrefix(statusOutpost)),
 		nats.MaxReconnects(-1), nats.ReconnectWait(100*time.Millisecond))
 	if err != nil {

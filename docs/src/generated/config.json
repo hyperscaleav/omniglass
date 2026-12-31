@@ -172,7 +172,13 @@
   {
    "key": "OMNIGLASS_OUTPOST_TOKEN",
    "scope": "outpost",
-   "doc": "the outpost's enrollment token, used by omniglass outpost run and sim run when --token is omitted, read when the command runs and never printed by help"
+   "doc": "the outpost's enrollment token, used by omniglass outpost run and sim run when --token is omitted, read when the command runs and never printed by help; it works once, and an outpost that has its certificate starts without it"
+  },
+  {
+   "key": "OMNIGLASS_OUTPOST_IDENTITY_DIR",
+   "default": "identity/\u003cname\u003e under OMNIGLASS_DATA_DIR",
+   "scope": "outpost",
+   "doc": "the folder that keeps the outpost's key and certificate, used by omniglass outpost run and sim run when --identity-dir is omitted; keep it private and on a volume that outlives the container, since an outpost that loses it is enrolled again"
   },
   {
    "key": "OMNIGLASS_OUTPOST_SESSION_DIALS",

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"sync"
 	"testing"
 	"time"
@@ -54,7 +55,7 @@ func TestAFleetOfOutpostsPullingAtOnceIsServedByTheBoundedResponder(t *testing.T
 	defer srv.Shutdown()
 	conns := map[string]*nats.Conn{}
 	for name, token := range tokens {
-		nc, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), nats.UserInfo(name, token), nats.CustomInboxPrefix(collection.InboxPrefix(name)))
+		nc, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), identitytest.Login(t, srv.ClientURL(), srv.CACert(), name, token), nats.CustomInboxPrefix(collection.InboxPrefix(name)))
 		if err != nil {
 			t.Fatal(err)
 		}

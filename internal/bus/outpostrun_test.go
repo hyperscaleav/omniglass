@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"testing"
 	"time"
 
@@ -47,7 +48,7 @@ func TestRunOnOutpost(t *testing.T) {
 	}
 
 	permErrs := make(chan error, 16)
-	nc, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), nats.UserInfo("outpost-a", "secret-a"),
+	nc, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), identitytest.Login(t, srv.ClientURL(), srv.CACert(), "outpost-a", "secret-a"),
 		nats.CustomInboxPrefix(collection.InboxPrefix("outpost-a")),
 		nats.ErrorHandler(func(_ *nats.Conn, _ *nats.Subscription, e error) { permErrs <- e }))
 	if err != nil {

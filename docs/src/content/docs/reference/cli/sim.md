@@ -39,10 +39,11 @@ Serves each component placed on the outpost whose product has a simulator profil
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--identity-dir` | string | (none) | the outpost's own identity folder, shared with it: the token works once, so the two sign in with one certificate (env OMNIGLASS_OUTPOST_IDENTITY_DIR; default identity/<name> under OMNIGLASS_DATA_DIR) |
 | `--impairments` | bool | `false` | apply impairments (unplug, latency, loss) and truthful ping by rewriting the firewall and traffic shaping of this network namespace; needs NET_ADMIN, and is meant for a namespace of the simulator's own (a pod or container) |
 | `--name` | string | (none) | the outpost this simulator runs beside (env OMNIGLASS_OUTPOST_NAME) |
 | `--poll` | duration | `10s` | how often to re-pull the device list |
 | `--port-offset` | int | `0` | lift the simulated ports below 1024 by this much, to serve without the privilege to bind them |
 | `--server` | string | (none) | Omniglass server base URL (env OMNIGLASS_SERVER) |
-| `--token` | string | (none) | that outpost's enrollment token (env OMNIGLASS_OUTPOST_TOKEN) |
+| `--token` | string | (none) | that outpost's enrollment token, needed the first time (env OMNIGLASS_OUTPOST_TOKEN) |
 

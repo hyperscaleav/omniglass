@@ -2,6 +2,7 @@ package bus_test
 
 import (
 	"fmt"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"net"
 	"strings"
 	"sync"
@@ -173,7 +174,7 @@ func TestTwoServersShareOneBusAndSurviveLosingOne(t *testing.T) {
 	})
 
 	first := srvs[0].ClientURL()
-	nc, err := nats.Connect(first, busca.Trust(srvs[0].CACert()), nats.UserInfo(ledgerOutpost, r.token),
+	nc, err := nats.Connect(first, busca.Trust(srvs[0].CACert()), identitytest.Login(t, first, srvs[0].CACert(), ledgerOutpost, r.token),
 		nats.CustomInboxPrefix(collection.InboxPrefix(ledgerOutpost)),
 		nats.MaxReconnects(-1), nats.ReconnectWait(100*time.Millisecond), nats.ReconnectBufSize(-1))
 	if err != nil {
@@ -288,7 +289,7 @@ func TestANodeAdvertisingNoneGossipsNoAddresses(t *testing.T) {
 			s.Shutdown()
 		}
 	})
-	nc, err := nats.Connect(srvs[0].ClientURL(), busca.Trust(srvs[0].CACert()), nats.UserInfo(ledgerOutpost, r.token),
+	nc, err := nats.Connect(srvs[0].ClientURL(), busca.Trust(srvs[0].CACert()), identitytest.Login(t, srvs[0].ClientURL(), srvs[0].CACert(), ledgerOutpost, r.token),
 		nats.CustomInboxPrefix(collection.InboxPrefix(ledgerOutpost)))
 	if err != nil {
 		t.Fatal(err)

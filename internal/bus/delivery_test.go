@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -326,6 +327,8 @@ type ledgerRig struct {
 	deliveryFixture
 	token string
 	base  time.Time
+	// ca is the install's, for a test that starts its bus more than once.
+	ca *busca.CA
 }
 
 const ledgerOutpost, ledgerBoot = "outpost-ledger", "boot-ledger-1"
@@ -349,13 +352,13 @@ func newLedgerRig(t *testing.T) ledgerRig {
 		('t-ledger', 'poll', (select id from endpoint where name = 'bar-1-tcp'), true)`); err != nil {
 		t.Fatalf("insert task: %v", err)
 	}
-	return ledgerRig{deliveryFixture: f, token: token, base: time.Now().UTC().Add(-10 * time.Minute).Truncate(time.Second)}
+	return ledgerRig{deliveryFixture: f, token: token, ca: newBusCA(t), base: time.Now().UTC().Add(-10 * time.Minute).Truncate(time.Second)}
 }
 
 // connect is the outpost's own connection to srv.
 func (r ledgerRig) connect(t *testing.T, srv *bus.Server) *nats.Conn {
 	t.Helper()
-	nc, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), nats.UserInfo(ledgerOutpost, r.token),
+	nc, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), identitytest.Login(t, srv.ClientURL(), srv.CACert(), ledgerOutpost, r.token),
 		nats.CustomInboxPrefix(collection.InboxPrefix(ledgerOutpost)))
 	if err != nil {
 		t.Fatalf("outpost connect: %v", err)

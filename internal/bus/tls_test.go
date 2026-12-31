@@ -3,6 +3,7 @@ package bus_test
 import (
 	"bytes"
 	"context"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"io"
 	"net"
 	"strings"
@@ -39,6 +40,10 @@ type secretStore struct{ *storage.PG }
 func (secretStore) AuthenticateOutpost(context.Context, string, string) (bool, error) {
 	return true, nil
 }
+
+func (secretStore) UseEnrollmentToken(context.Context, string, string, string) error { return nil }
+
+func (secretStore) OutpostKeyHolds(context.Context, string, string) (bool, error) { return true, nil }
 
 func (secretStore) OutpostWorklist(context.Context, string) (storage.Worklist, error) {
 	return storage.Worklist{Tasks: []storage.WorklistTask{{ID: "t-1", Transport: "ssh", EndpointParams: []byte(`{}`), Spec: []byte(`{}`), Secrets: map[string]map[string]string{"login": {"password": wireDevice}}}}}, nil
@@ -103,7 +108,7 @@ func TestTheBusSendsNothingInTheClear(t *testing.T) {
 	w := tap(t, srv.Addr().String())
 
 	// The URL's scheme does not decide it: one written nats:// is encrypted too.
-	nc, err := nats.Connect("nats://"+w.addr, busca.Trust(srv.CACert()), nats.UserInfo("edge-1", wireToken),
+	nc, err := nats.Connect("nats://"+w.addr, busca.Trust(srv.CACert()), identitytest.Login(t, "nats://"+w.addr, srv.CACert(), "edge-1", wireToken),
 		nats.CustomInboxPrefix(collection.InboxPrefix("edge-1")))
 	if err != nil {
 		t.Fatal(err)
@@ -138,8 +143,8 @@ func TestTheBusRefusesPlaintextAndIsRefusedUnderAnotherCA(t *testing.T) {
 	if !strings.HasPrefix(srv.LocalURL(), "tls://") {
 		t.Errorf("the bus advertises %s, want tls://", srv.LocalURL())
 	}
-	login := nats.UserInfo(ledgerOutpost, r.token)
-	if nc, err := nats.Connect("nats://"+srv.Addr().String(), login, nats.Timeout(time.Second)); err == nil {
+	login := identitytest.Login(t, srv.LocalURL(), srv.CACert(), ledgerOutpost, r.token)
+	if nc, err := nats.Connect("nats://"+srv.Addr().String(), nats.UserInfo(ledgerOutpost, r.token), nats.Timeout(time.Second)); err == nil {
 		nc.Close()
 		t.Error("a plaintext client connected")
 	}

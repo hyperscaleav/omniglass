@@ -3,6 +3,7 @@ package bus_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"testing"
 	"time"
 
@@ -71,7 +72,7 @@ func TestOutpostLaneLandsEveryNativeKey(t *testing.T) {
 	}
 	defer srv.Shutdown()
 	nc, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()),
-		nats.UserInfo("outpost-a", token),
+		identitytest.Login(t, srv.ClientURL(), srv.CACert(), "outpost-a", token),
 		nats.CustomInboxPrefix(collection.InboxPrefix("outpost-a")),
 	)
 	if err != nil {
