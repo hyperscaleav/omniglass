@@ -59,6 +59,7 @@ async function mount(me: Me = admin, path = "/standards", routes: Table = {}) {
     "/component-types": { component_types: componentTypes },
     "/products": { products },
     "/standards/{namespace}/{id}/slots": (req: Req) => ({ slots: req.params.id === uuidFor("std-huddle-space") ? slots : [] }),
+    "/standards/{namespace}/{id}/connections": { connections: [] },
     "/views/standards/{namespace}/{id}/system-event-rules": (req: Req) =>
       req.params.id === uuidFor("std-huddle-space") ? { actions: ["bind"], system_event_rules: [noPicture] } : { actions: [], system_event_rules: [] },
     "/views/standards/{namespace}/{id}/system-calc-rules": { actions: [], calc_rules: [] },

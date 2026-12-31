@@ -92,6 +92,7 @@ function world(over: { actions?: string[]; components?: unknown[]; health?: unkn
     "/systems/{name}/system-event-rules": { system_event_rules: over.rules ?? [] },
     "/approvals": { approvals: over.approvals ?? [] },
     "/systems/{name}/relationships": over.relationships ?? { system: "boardroom", relationships: [], hidden: 0 },
+    "/systems/{name}/connections": { connections: [] },
     "/systems": { systems: over.systems ?? [{ id: SID, name: "boardroom", label: "Boardroom", standard: "huddle-room", location_id: room, actions: over.actions ?? ["update", "delete", "rename"] }] },
     "/components": { components: over.components ?? [{ id: MIC, name: "mic-1", label: "", actions: [] }] },
     "/component-types": { component_types: [] },

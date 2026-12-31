@@ -22,6 +22,7 @@ import AtAGlance from "./AtAGlance";
 import { orderMembers, starredOf, systemGlanceLive } from "../lib/glance";
 import SystemEmpty from "./SystemEmpty";
 import RelationshipsPanel from "./RelationshipsPanel";
+import SystemConnections from "./SystemConnections";
 import { fleetViewQuery } from "../lib/fleet";
 import { systemHealthLive, healthOf, hiddenCount } from "../lib/health";
 import { systemSlotsLive } from "../lib/system_slots";
@@ -419,6 +420,9 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
         <Show when={tab() === RELATIONSHIPS_TAB && id()} keyed>
           {(sid) => (
             <div data-testid="relationships-tab">
+              <div class="flex flex-col gap-2 px-4 pt-4 empty:hidden">
+                <SystemConnections name={sid} canUpdate={can(me.data, "system", "update") && (listed()?.actions ?? ["update"]).includes("update")} />
+              </div>
               <RelationshipsPanel
                 kind="system"
                 id={sid}
