@@ -279,6 +279,7 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
           value={system()}
           onChange={setSystem}
           aria-label="Preview against system"
+          read={[["systems", systems]]}
           placeholder="Evaluate the rules against a conforming system…"
           emptyText={canFleet(me.data, "system", "read") ? "No system is built to this standard." : undefined}
         />

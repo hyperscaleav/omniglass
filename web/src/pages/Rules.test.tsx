@@ -2001,3 +2001,20 @@ describe("a rule's preview and what was typed (#4459)", () => {
     expect(within(section).queryByTestId("preview-result")).toBeNull();
   });
 });
+
+// #4490: the rule form's choices.
+describe.each([
+  ["/metric-types", "metrics"],
+  ["/property-types", "properties"],
+  ["/event-types", "event types"],
+] as const)("the rule form when %s fails", (path, what) => {
+  it.each([
+    ["Could not load", () => reply({ status: 502, title: "Bad Gateway", detail: "the database is down" }, 502)],
+    ["You may not see", () => reply({ status: 403, title: "Forbidden", detail: "forbidden" }, 403)],
+  ] as const)("%s", async (start, lost) => {
+    await mount(admin, [reach, hot], { routes: { [path]: lost } });
+    fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
+    await waitFor(() => expect(screen.queryAllByRole("alert", { hidden: true }).some((a) => a.textContent?.startsWith(`${start} ${what}`))).toBe(true));
+  });
+});

@@ -25,6 +25,12 @@ import RulePreview from "./components/RulePreview";
 import RuleBindings from "./components/RuleBindings";
 import { EntityCreateForm } from "./components/EntityForm";
 import PlatformCapacity from "./pages/PlatformCapacity";
+import PlatformSimulation from "./pages/PlatformSimulation";
+import PlatformServiceHours from "./components/PlatformServiceHours";
+import StartFromTemplateForm from "./components/StartFromTemplateForm";
+import SlotsPanel from "./components/SlotsPanel";
+import UnmatchedRecordPanel from "./components/UnmatchedRecordPanel";
+import EffectiveRules from "./components/EffectiveRules";
 
 // #4490: a choice list that could not load is named, with a Retry. A list the
 // person may not see says so, with no Retry. A truly empty list keeps its words.
@@ -215,6 +221,87 @@ const places: Place[] = [
 ];
 
 // hidden: an open list hides the rest of the page from a screen reader.
+const slot = {
+  name: "mic", label: "Microphone", quorum: 1, quorum_default: 1, accepted_types: [], pinned_products: [], holds: "components",
+  accepted_standards: [], accepted_standard_ids: [], accepted_type_ids: [], pinned_product_ids: [], position_labels: [],
+  route_instances: [], from_standard: false, assigned_to: [], positions: [], assigned: 0, understaffed: 1,
+};
+const record = { relationship_type: "monitors", value: "room-4", values: [], keys: [], first_seen: "2026-12-01T00:00:00Z", last_seen: "2026-12-01T00:00:00Z" };
+const slotsTable: Table = {
+  "/systems/{name}/slots": { system: "boardroom", slots: [slot] },
+  "/components": { components: [] }, "/systems": { systems: [] }, "/component-types": { component_types: [] }, "/products": { products: [] },
+  "/standards": { standards: [] }, "/systems/{name}/relationships": { system: "boardroom", relationships: [] },
+  "/systems/{name}/health": { owner_kind: "system", owner: "boardroom", health: "healthy", members: [], transitions: [], systems: [], slots: [] },
+};
+
+places.push(
+  {
+    name: "start from a template",
+    ui: inForm(() => <StartFromTemplateForm template={{ kind: "standard", name: "huddle", label: "Huddle", standard: { parent: "room" } } as never} all={[]} onDone={() => {}} />),
+    table: { "/standards": { standards: [] } },
+    path: "/standards",
+    what: "standards",
+  },
+  ...(
+    [
+      ["/components", "components", { components: [] }],
+      ["/products", "products", { products: [] }],
+      ["/component-types", "component types", { component_types: [] }],
+    ] as const
+  ).map(([path, what]): Place => ({
+    name: `the slot component picker, ${what}`,
+    ui: () => <SlotsPanel system="boardroom" canUpdate />,
+    table: slotsTable,
+    path,
+    what,
+  })),
+  ...(["/systems", "/components"] as const).map((path): Place => ({
+    name: `an unmatched record, ${path.slice(1)}`,
+    ui: () => <UnmatchedRecordPanel component="c1" record={record as never} title="room-4" now={Date.now()} closing={false} onClose={() => {}} onLinked={async () => {}} />,
+    table: { "/systems": { systems: [] }, "/components": { components: [] }, "/locations": { locations: [] } },
+    path,
+    what: path.slice(1),
+    open: () => { click(/room-4/); },
+  })),
+  {
+    name: "rules that apply here",
+    ui: () => <EffectiveRules kinds={["component-event"]} entity={{ kind: "component", id, namespace: "local" }} />,
+    table: { "/views/components/{name}/event-rules": { event_rules: [], actions: [] }, "/event-rules": { event_rules: [] }, "/products": { products: [] }, "/components": { components: [] } },
+    path: "/views/components/{name}/event-rules",
+    what: "the event rules here",
+  },
+  {
+    name: "the rules to bind here",
+    ui: () => <EffectiveRules kinds={["component-event"]} entity={{ kind: "component", id, namespace: "local" }} />,
+    table: { "/views/components/{name}/event-rules": { event_rules: [], actions: ["bind"] }, "/event-rules": { event_rules: [] } },
+    path: "/event-rules",
+    what: "event rules",
+    open: () => { fireEvent.click(screen.getAllByRole("button", { name: /Bind a rule/ })[0]); },
+  },
+  {
+    name: "the platform's service hours",
+    ui: () => <PlatformServiceHours editing />,
+    table: { "/platform/service-hours": hours, "/schedules": { schedules: [] } },
+    path: "/platform/service-hours",
+    what: "service hours",
+  },
+);
+
+places.push({
+  name: "the platform's simulation",
+  ui: () => <PlatformSimulation open onOpenChange={() => {}} />,
+  table: {
+    "/auth/status": { bootstrapped: true, lab: true, presentation: "lab", sso_providers: [] },
+    "/simulation": { connected: true, outposts: [] },
+    "/views/platform/simulation": { window_seconds: 300, outposts: [] },
+    "POST /views:run": { results: [], cursor: "" },
+    "/views:watch": () => new Promise<never>(() => {}),
+  },
+  path: "/views/platform/simulation",
+  what: "the simulation",
+  fail: () => reply({ status: 409, title: "Conflict", detail: "the database is down" }, 409),
+});
+
 const failure = (start: string) => screen.queryAllByRole("alert", { hidden: true }).find((a) => a.textContent?.startsWith(start));
 
 describe.each(places)("$name", (p) => {

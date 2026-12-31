@@ -8,11 +8,12 @@ import RuleFields, { RULE_FIELD_HINTS } from "./RuleFields";
 import RuleBindings, { invalidateRuleReads } from "./RuleBindings";
 import Picker from "./ui/Picker";
 import Tooltip from "./ui/Tooltip";
-import { ChevronDown, Plus, RefreshCw, Trash, X } from "./icons";
+import { ChevronDown, Plus, Trash, X } from "./icons";
 import { describeError } from "../lib/format";
 import { entityLabel } from "../lib/entities";
 import { confirmAction } from "../lib/confirm";
 import { useRead } from "../lib/read";
+import LoadFailed from "./LoadFailed";
 import { useSeverity } from "../lib/severity";
 import {
   ENTITIES,
@@ -168,10 +169,7 @@ function RuleGroup(
         <div class="h-9 rounded-box border border-base-300 px-3 py-2 text-[12px] text-faint">Loading…</div>
       </Show>
       <Show when={q.error}>
-        <div role="alert" class="alert alert-error alert-soft flex items-center py-1.5 text-xs">
-          <span>The {KINDS[p.kind].noun}s here did not load: {describeError(q.error)}</span>
-          <Button reads size="xs" intent="quiet" icon={RefreshCw} class="ml-auto" onClick={() => void q.refetch()}>Retry</Button>
-        </div>
+        <LoadFailed what={`the ${KINDS[p.kind].noun}s here`} error={q.error} retrying={q.isFetching} onRetry={() => void q.refetch()} />
       </Show>
       <Show when={q.isSuccess && rows().length === 0}>
         <div class="flex flex-wrap items-center gap-2 rounded-box border border-dashed border-base-300 px-3 py-2 text-[12px]" data-testid={`effective-${p.kind}-empty`}>
@@ -206,6 +204,7 @@ function RuleGroup(
         <div class="flex flex-col gap-2 rounded-box border border-base-300 p-2.5" data-testid={`bind-here-${p.kind}`}>
           <Picker
             options={options()}
+            read={[[`${KINDS[p.kind].noun}s`, catalog]]}
             value={pick()}
             onChange={setPick}
             aria-label={`${KINDS[p.kind].noun} to bind here`}

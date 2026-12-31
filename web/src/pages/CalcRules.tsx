@@ -865,6 +865,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
                     aria-label={`Input ${i + 1} key`}
                     metrics={metrics.data ?? []}
                     properties={plainProperties()}
+                    read={[["metrics", metrics], ["properties", properties]]}
                     sampleKey={x().key}
                     onChange={(v) => setD((s) => { s.inputs = withInputKey(d.inputs, i, v); })}
                     invalid={!!inputErr(i) && !x().key}
@@ -933,6 +934,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
           aria-label="Writes"
           metrics={metrics.data ?? []}
           properties={plainProperties()}
+          read={[["metrics", metrics], ["properties", properties]]}
           sampleKey={d.outputKey}
           onChange={(v) => setD((s) => { s.outputKey = v; })}
           invalid={!!shown(errors().outputKey)}

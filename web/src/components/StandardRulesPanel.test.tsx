@@ -47,7 +47,7 @@ function previewOf(preview: Record<string, unknown>, name: string) {
 }
 
 let slot: ReturnType<typeof createEditSlot>;
-async function mount(opts: { me?: Me; editing?: boolean; official?: boolean; actions?: string[]; rules?: StandardRule[]; preview?: Record<string, unknown>; standardId?: string } = {}) {
+async function mount(opts: { me?: Me; editing?: boolean; official?: boolean; actions?: string[]; rules?: StandardRule[]; preview?: Record<string, unknown>; standardId?: string; systems?: () => unknown } = {}) {
   // The read's actions are the server's answer to what the caller may do here.
   const actions = opts.actions ?? ["bind"];
   const server = serve({
@@ -58,7 +58,7 @@ async function mount(opts: { me?: Me; editing?: boolean; official?: boolean; act
     "/system-event-rules": { system_event_rules: rules },
     "/system-calc-rules": { calc_rules: [] },
     "/standards": { standards: [] },
-    "/systems": {
+    "/systems": opts.systems ?? {
       systems: [
         { id: uuidFor("boardroom"), name: "boardroom", label: "Boardroom", standard: "meeting-room", standard_id: uuidFor("std"), path: "hq.boardroom" },
         { id: uuidFor("huddle"), name: "huddle", label: "Huddle", standard: "huddle-space", standard_id: uuidFor("other"), path: "hq.huddle" },
@@ -611,5 +611,17 @@ describe("the standard panel's Save over a rule row (#4404)", () => {
     await openRow();
     await slot.save();
     expect(slot.editing()).toBe(false);
+  });
+});
+
+// #4490: systems that did not load are not "no system is built to this".
+describe("the preview's picker when the systems fail", () => {
+  it.each([
+  ["Could not load", () => reply({ status: 502, title: "Bad Gateway", detail: "the database is down" }, 502)],
+  ["You may not see", () => reply({ status: 403, title: "Forbidden", detail: "forbidden" }, 403)],
+] as const)("%s", async (start, lost) => {
+    await mount({ systems: lost });
+    expect(screen.queryAllByRole("alert").some((a) => a.textContent?.startsWith(`${start} systems`))).toBe(true);
+    expect(document.body.textContent).not.toContain("No system is built to this standard.");
   });
 });

@@ -919,6 +919,13 @@ describe("the Simulation page's writes and stale state", () => {
     return r;
   }
 
+  it("names the products when the profiles fail, instead of offering none", async () => {
+    stubFetch({ "GET /simulation/profiles": notFound() });
+    await mount(() => <Simulation />);
+    fireEvent.click(await screen.findByRole("button", { name: /Add simulated component/ }));
+    expect(await screen.findByText(/Could not load products/)).toBeTruthy();
+  });
+
   it("adds a simulated component with a POST to the outpost, then closes", async () => {
     stubFetch({ "POST /outposts/edge-hq/simulation/components": { component: "lab-display-1", address: "127.60.0.4" } });
     await openAdd();

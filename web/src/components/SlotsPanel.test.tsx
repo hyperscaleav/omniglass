@@ -1341,3 +1341,18 @@ describe("SlotsPanel: what the gone-row message may claim", () => {
     expect(r.queryByText(unsaved)).toBeNull();
   });
 });
+
+// #4490: the slot editor's catalogs.
+describe("the slot editor when a catalog fails", () => {
+  it.each([
+  ["Could not load", () => reply({ status: 502, title: "Bad Gateway", detail: "the database is down" }, 502)],
+  ["You may not see", () => reply({ status: 403, title: "Forbidden", detail: "forbidden" }, 403)],
+] as const)("%s", async (start, lost) => {
+    const { getByLabelText, queryAllByRole, server } = await mount({ routes: { "/products": lost, "/component-types": lost, "/standards": lost } });
+    fireEvent.input(getByLabelText("Slot name"), { target: { value: "lectern-mic" } });
+    await server.settle();
+    const said = (start: string, what: string) => queryAllByRole("alert").some((a) => a.textContent?.startsWith(`${start} ${what}`));
+    expect(said(start, "products")).toBe(true);
+    expect(said(start, "component types")).toBe(true);
+  });
+});
