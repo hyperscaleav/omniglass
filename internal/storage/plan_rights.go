@@ -275,8 +275,6 @@ func (p *PG) planPlaces(ctx context.Context, systems []PlannedSystem, sc PlanSco
 					at.known = false
 				}
 				at.parentID, at.location = up.parentID, up.location
-				// A system made inside an earlier one takes its location.
-				at.own = up.location
 			case earlier, minted && parent.refused != nil:
 				// The write will find the earlier system by this name too, and
 				// which it takes, or that it can take neither, is its answer.
@@ -286,7 +284,7 @@ func (p *PG) planPlaces(ctx context.Context, systems []PlannedSystem, sc PlanSco
 			case parent.id == "":
 				at.known = false // the write says why
 			default:
-				at.parentID, at.location, at.own = parent.id, parent.location, parent.location
+				at.parentID, at.location = parent.id, parent.location
 			}
 		} else if !rootPlaceable(sc.SystemCreate, spec.LocationName != nil) {
 			at = planPlace{refused: ErrSystemRootForbidden}

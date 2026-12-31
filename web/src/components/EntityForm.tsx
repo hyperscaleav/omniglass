@@ -10,6 +10,7 @@ import BladeField from "./BladeField";
 import LabelPenField, { seedLabelPen } from "./LabelPenField";
 import TagAdder from "./TagAdder";
 import SlotsPanel from "./SlotsPanel";
+import NoSlotSystems from "./NoSlotSystems";
 import PropertiesPanel, { ownerPropertyBladeId, propertyBladeId } from "./PropertiesPanel";
 import ReconciliationPanel from "./ReconciliationPanel";
 import ResolutionPanel from "./ResolutionPanel";
@@ -602,6 +603,7 @@ export default function EntityForm(props: {
       return (
         <>
           <SlotsPanel system={id} canUpdate={slot.editing() && canUpdate()} />
+          <NoSlotSystems system={id} canUpdate={slot.editing() && canUpdate()} />
           <ReconciliationPanel system={id} />
           <PropertiesPanel system={id} edit={slot} onOpen={(property) => blades.push({ kind: "property-resolution", id: ownerPropertyBladeId({ kind: "system", name: id }, property) })} />
         </>

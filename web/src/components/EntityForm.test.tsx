@@ -113,6 +113,7 @@ function formApi(me: Me, systemActions: string[], over: Table = {}): Table {
     "/system-types": { system_types: [{ id: uuidFor("st"), name: "huddle", label: "Huddle" }] },
     "/tags": { tags: [] },
     "/systems/{name}/slots": { slots: [] },
+    "/systems/{name}/member-systems": { members: [] },
     "/systems/{name}/properties": { properties: [] },
     "/locations/{name}/properties": { properties: [] },
     ...over,
@@ -628,6 +629,7 @@ describe("Move to... on a component's and a system's edit face (#1804)", () => {
       "/system-types": { system_types: [] },
       "/tags": { tags: [] },
       "/systems/{name}/slots": { slots: [] },
+      "/systems/{name}/member-systems": { members: [] },
       "/systems/{name}/properties": { properties: [] },
       ...routes,
     });

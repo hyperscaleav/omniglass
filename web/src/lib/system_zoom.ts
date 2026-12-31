@@ -99,7 +99,7 @@ export type SystemZoomVM = {
   choices: ChoiceVM[];
   // Members filling no slot: in the system and accounted for, which is a
   // legitimate state, never an error.
-  noSlot: { componentId: string; name: string; sharedWith: string[] }[];
+  noSlot: { componentId: string; systemId?: string; name: string; sharedWith: string[] }[];
   // What the members filling no slot that the reader may not open are called.
   unopened: string[];
 };
@@ -205,9 +205,15 @@ export function systemZoomVM(health: FleetHealth, declared: EffectiveSlot[], vie
 
   // Members filling no slot: the system's dots minus every occupant name.
   const occupied = new Set(slots.flatMap((s) => s.occupants.filter((o) => o.systemId === undefined && !o.service).map((o) => o.name)));
-  const noSlot = (self?.dots ?? [])
-    .filter((d) => !occupied.has(d.name))
-    .map((d) => ({ componentId: d.component, name: d.name, sharedWith: sharedWith(d.component) }));
+  const noSlot = [
+    ...(self?.dots ?? [])
+      .filter((d) => !occupied.has(d.name))
+      .map((d) => ({ componentId: d.component, name: d.name, sharedWith: sharedWith(d.component) })),
+    // A system in this one that fills no slot (#4569).
+    ...(health.members ?? [])
+      .filter((m) => m.kind === "system" && m.outside_slot)
+      .map((m) => ({ componentId: "", systemId: m.id, name: m.name, sharedWith: [] as string[] })),
+  ];
 
   return { unconditional, choices, noSlot, unopened: (health.unopened_members ?? []).map(entityLabel) };
 }

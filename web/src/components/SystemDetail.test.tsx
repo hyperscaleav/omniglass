@@ -80,6 +80,7 @@ function world(over: { actions?: string[]; components?: unknown[]; health?: unkn
     "/components:health": { components: [] },
     "/systems/{name}/health": over.health ?? health,
     "/systems/{name}/slots": { slots: over.slots ?? defaultSlots },
+    "/systems/{name}/member-systems": { members: [] },
     "/systems/{name}/metrics": {
       metrics: [
         { metric_type_name: "room-temperature", label: "Room Temperature", data_type: "float", unit: "C", value: 21.5, is_sampled: true, from_contract: true, required: false, instance: "", instance_count: 1, missing_count: 0, metric_type_id: "m-rt", source: "calc", observed_at: ago(0), instances: [] },
@@ -1065,25 +1066,6 @@ describe("a system's Relationships panel (#3632)", () => {
   it("says there are none on a system with none", async () => {
     await mountPage(`/web/systems/${SID}?tab=relationships`);
     expect(await screen.findByText("No relationships.")).toBeTruthy();
-  });
-});
-
-describe("where a system inside another is", () => {
-  // The outer system's location stands in for one the inner system does not have
-  // (#4030), and the card says which it is.
-  const cardOf = async (inherited: boolean) => {
-    await mountPage(undefined, world({ fleet: { ...view, systems: [{ ...view.systems![0], location_inherited: inherited || undefined }, { ...view.systems![0], id: uuidFor("sd-outer"), name: "hall", label: "Hall", dots: [] }] } }));
-    return screen.findByTestId("location-card");
-  };
-
-  it("marks the location as the outer system's", async () => {
-    const card = await cardOf(true);
-    expect(within(card).getByRole("link", { name: "Boardroom A" })).toBeTruthy();
-    expect(within(card).getByTestId("location-provenance")).toHaveTextContent(/^from the system it is in$/);
-  });
-
-  it("marks nothing on a location of its own", async () => {
-    expect(within(await cardOf(false)).queryByTestId("location-provenance")).toBeNull();
   });
 });
 
