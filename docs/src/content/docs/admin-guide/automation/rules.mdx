@@ -184,11 +184,19 @@ sits.
   component's own metrics and properties come first under **On** its name. Its **lane** decides how it
   compares: a property is text, compared only for equality; a metric is a number, compared any way.
   The comparison list beside the value offers exactly what the chosen key's lane allows, in words.
+  When you edit a rule, read another key and then come back to the one it had, the instance and both
+  sides come back as you left them, unless you changed a side on the way. If the other key cannot make your
+  comparison (a property has no **above**), the form shows another and says what it was.
 - **Fires when it reads**: the comparison and the value that open an alarm. The value is used exactly
   as typed: a property value with leading or trailing spaces is refused rather than trimmed (it would
   never match), and a metric value must be a plain decimal (`40`, `-2.5`). Beneath it the form shows
   the **expression the comparison is stored as** (`value == "down"`, `value > 40.0`), so the builder
   teaches the language.
+  A comparison spelled another way opens in the builder too, such as `value > 40` for
+  `value > 40.0`, spaces around the sign, or brackets around all of it. It is saved as you wrote it
+  until you change the number or the sign. A criterion the builder cannot say without changing its
+  meaning opens as its expression, such as empty text (`value == ""`), text with a space at an end,
+  or two comparisons joined.
 - **Write as an expression**: switches the criteria to an expression, starting from the one the
   comparison lowers to. Write any true-or-false expression over the sample: `value`, `key`,
   `instance`, and the `component` with its `name` and `type`, with comparisons, `&&`, `||`, `!` and a
@@ -243,6 +251,18 @@ sits.
   ones marked. **Every instance** evaluates each one on its own; naming one stores the criteria wrapped
   in it, `instance == "3" && (value == "off")`, the shape the outlet migration wrote for the rules
   that named `outlet-3-state`, and such a rule opens back into the instance and the comparison inside.
+  The clear criteria follow the instance when both sides were about the same outlet, or both about
+  every outlet, unless the clear names `instance` outside the outlet's brackets. One that does, such
+  as `instance == "3" && value < 60.0`, stays as written when you change **Instance**, so edit its
+  expression too. When the two sides differ (the rule fires on
+  outlet 3 and its clear names outlet 4, or names no outlet), the form says which one each side is
+  about, keeps the clear as its whole stored expression, and changing **Instance** changes only the
+  fire criteria. A clear that names no outlet stays that way when you change its number in the
+  boxes. A clear that names another outlet cannot be edited in the boxes: switching its expression
+  off shows empty boxes, and a number typed there is saved on the fire criteria's outlet. Edit its
+  expression to keep its own. A clear expression you write that names `instance` itself is saved as
+  you typed it, with no instance wrapped around it. A stored clear that already named `instance`
+  inside its outlet's brackets stays inside them, and follows **Instance**.
 - **Message**, **Description**, **Enabled**.
 
 Every field is checked as you type. **Create rule** is never greyed: pressed with the rule not
