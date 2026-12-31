@@ -37,8 +37,8 @@ func TestAReadAgainReachesAPageOnAnotherServer(t *testing.T) {
 }
 
 // #4517: the notice is not kept or sent again. A server the sender does not
-// know yet never gets it, and the next check is what brings the page up to date
-// (ADR-4433).
+// know yet never gets it, and the next check is what brings the page up to date,
+// the cost of a lost message observed.go accepts.
 func TestAReadAgainMissedByAServerStillJoiningIsSentByTheNextCheck(t *testing.T) {
 	r, other, comp := newObservedRig(t)
 	ca := newBusCA(t)
