@@ -27,7 +27,7 @@ import { entityLabel } from "../lib/entities";
 import { listSystems, systemsQuery, updateSystem, renameSystem, checkSystemRename, type NameCheck } from "../lib/systems";
 import { fleetViewQuery } from "../lib/fleet";
 import { SYSTEM_SLOTS_PREFIX } from "../lib/system_slots";
-import { MEMBERSHIP_KEYS, applyMembershipSteps, bindableSystemNodes, componentSystems, componentSystemsQuery, planMembershipChanges, type MembershipStep } from "../lib/members";
+import { MEMBERSHIP_KEYS, applyMembershipSteps, bindableSystemNodes, componentSystems, componentSystemsQuery, memberOutcome, stillDropped, planMembershipChanges, draftMember, draftAfterMove, type Dropped, type MemberClick, type MemberDraft, type MembershipStep } from "../lib/members";
 import { listLocations, locationsQuery, updateLocation, moveLocation, renameLocation, checkLocationRename } from "../lib/locations";
 import { listComponents, componentsQuery, updateComponent, renameComponent, resetComponentName, checkComponentRename } from "../lib/components";
 import { standardsQuery } from "../lib/standards";
@@ -216,6 +216,17 @@ export default function EntityForm(props: {
   const [removedMembers, setRemovedMembers] = createSignal<ReadonlySet<string>>(new Set());
   // "Also serves..." (#1804): systems staged to be added, apart from the primary.
   const [addedMembers, setAddedMembers] = createSignal<ReadonlySet<string>>(new Set());
+  // A chosen primary whose system was then taken out (lib/members MemberDraft).
+  let lifted: string | undefined;
+  // What the last move could not keep of those (#4397).
+  const [dropped, setDropped] = createSignal<Dropped[]>([]);
+  const memberDraft = (): MemberDraft => ({ primary: primaryDraft(), removed: removedMembers(), added: addedMembers(), lifted });
+  const putDraft = (d: MemberDraft) => {
+    setPrimaryDraft(d.primary);
+    setRemovedMembers(d.removed);
+    setAddedMembers(d.added);
+    lifted = d.lifted;
+  };
   const memberList = () => memberships.data ?? [];
   const serverPrimary = () => memberList().find((m) => m.primary)?.system_id ?? "";
   // Membership is its own verb (system:update on the system AND component:update
@@ -260,14 +271,52 @@ export default function EntityForm(props: {
   // A system whose write got no answer remembers what was last asked of it.
   const clickSystem = (id: string, wants: boolean) =>
     unsure.amend((m) => ("list" in m ? clicked<{ id: string }, { id: string }>({ id }, wants, (a, b) => a.id === b.id)(m) : m));
+  const clickMember = (c: MemberClick) => {
+    clickSystem(c.system, c.click === "add" || c.click === "primary");
+    putDraft(draftMember(memberDraft(), c, new Set(memberList().flatMap((m) => m.system_id ?? []))));
+  };
+  const droppedWords = (d: Dropped) => {
+    const hit = (systems.data ?? []).find((s) => s.id === d.system);
+    const name = hit ? entityLabel(hit) : d.system;
+    return `Dropped by the move: ${d.change === "removal" ? `removing ${name}` : `making ${name} primary`}.`;
+  };
+  // A later move adds to what an earlier one dropped; it does not replace it.
+  const addDropped = (more: Dropped[]) =>
+    setDropped((had) => [...had.filter((d) => !more.some((m) => m.change === d.change && m.system === d.system)), ...more]);
+  // A move's line lasts while the form differs from what was dropped (#4397).
+  // Only a list read since the move can say so: the one from before it, kept
+  // while the reread runs or after it fails, can agree with a choice the move
+  // did not keep.
+  const [moving, setMoving] = createSignal(false);
+  createEffect(
+    () => (memberships.data && !memberships.error && !moving() ? { had: dropped(), shown: memberOutcome(memberList(), memberDraft()) } : undefined),
+    (now) => {
+      if (!now) return;
+      const left = stillDropped(now.had, now.shown);
+      if (left.length !== now.had.length) setDropped(left);
+    },
+  );
+  // A choice about a system the component is no longer in (#4397).
+  const gone = createMemo(() => (memberships.data ? memberOutcome(memberList(), memberDraft()).gone : []));
+  const goneWords = (d: Dropped) => {
+    const hit = (systems.data ?? []).find((s) => s.id === d.system);
+    return `Dropped: making ${hit ? entityLabel(hit) : d.system} primary. The component is no longer in it.`;
+  };
   // What the server has taken of a staged membership change is unstaged.
   const forget = (s: MembershipStep) => {
     const without = (set: ReadonlySet<string>) => new Set([...set].filter((id) => id !== s.system));
-    if (s.op === "add") setAddedMembers(without);
+    // An add the chosen primary waits on stays until a read shows it stored.
+    if (s.op === "add") {
+      if (primaryDraft() !== s.system || memberList().some((m) => m.system_id === s.system)) setAddedMembers(without);
+    }
     else if (s.op === "remove") {
       setRemovedMembers(without);
       if (primaryDraft() === "") setPrimaryDraft(undefined);
-    } else if (s.op === "setPrimary") setPrimaryDraft(undefined);
+    } else if (s.op === "setPrimary") {
+      setPrimaryDraft(undefined);
+      // The system is stored too, even if the reread failed to show it.
+      setAddedMembers(without);
+    }
   };
 
   // Everything a write to this entity can have changed: the kind's list, the
@@ -313,6 +362,8 @@ export default function EntityForm(props: {
   );
 
   slot.bind({
+    // The selects these drafts fill are marked data-draft="kept": their value
+    // also changes when a list loads late, which is nobody's change (#4377).
     dirty: () => draftState() !== seeded,
     // Editing begins on the update verb alone; a rename-only grant reads. The
     // rename call inside save keeps its own gate.
@@ -331,9 +382,8 @@ export default function EntityForm(props: {
         setSystemType((rec.system_type as string) ?? "");
       }
       if (props.kind === "component") {
-        setPrimaryDraft(undefined);
-        setRemovedMembers(new Set<string>());
-        setAddedMembers(new Set<string>());
+        putDraft({ primary: undefined, removed: new Set<string>(), added: new Set<string>(), lifted: undefined });
+        setDropped([]);
       }
       if (props.kind === "location") {
         setLocationType((rec.location_type as string) ?? "");
@@ -357,7 +407,8 @@ export default function EntityForm(props: {
       let held = memberList();
       let added = addedMembers();
       let removed = removedMembers();
-      let primary = primaryDraft();
+      // A choice the form has already dropped is not sent.
+      let primary: string | undefined = memberOutcome(memberList(), memberDraft()).draft.primary;
       // What got no answer is read again before anything is compared with it; a
       // read that fails stops the Save.
       const settle = async () => {
@@ -591,7 +642,7 @@ export default function EntityForm(props: {
                 // link, and a <select> keeps no value it has no option for, so
                 // the selects take their value through the shared binder
                 // (lib/selectvalue.ts, #772/#782).
-                <select ref={bindSelectValue(systemType, () => systemTypes.data)} class="select select-bordered w-full" onChange={(e) => setSystemType(e.currentTarget.value)}>
+                <select data-draft="kept" ref={bindSelectValue(systemType, () => systemTypes.data)} class="select select-bordered w-full" onChange={(e) => setSystemType(e.currentTarget.value)}>
                   <option value="">Unclassified</option>
                   <For each={systemTypes.data ?? []}>{(t) => <option value={t.name}>{entityLabel(t)}</option>}</For>
                 </select>
@@ -600,7 +651,7 @@ export default function EntityForm(props: {
             <BladeField label="Standard" edit={slot} value={() => (row()?.standard ? labelIn(standards.data, row()!.standard as string) : "None (a one-off system)")}
               info="The contract this system is built to. Clearing it makes the system a one-off."
               children={slot.editing() ? (
-                <select ref={bindSelectValue(standard, () => standards.data)} class="select select-bordered w-full" onChange={(e) => setStandard(e.currentTarget.value)}>
+                <select data-draft="kept" ref={bindSelectValue(standard, () => standards.data)} class="select select-bordered w-full" onChange={(e) => setStandard(e.currentTarget.value)}>
                   <option value="">None (a one-off system)</option>
                   <For each={standards.data ?? []}>{(st) => <option value={st.name}>{entityLabel(st)}</option>}</For>
                 </select>
@@ -610,7 +661,7 @@ export default function EntityForm(props: {
           <Show when={props.kind === "location"}>
             <BladeField label="Location type" edit={slot} value={() => labelIn(locationTypes.data, (row()?.location_type as string) ?? "")}
               children={slot.editing() ? (
-                <select ref={bindSelectValue(locationType, () => locationTypes.data)} class="select select-bordered w-full" onChange={(e) => setLocationType(e.currentTarget.value)}>
+                <select data-draft="kept" ref={bindSelectValue(locationType, () => locationTypes.data)} class="select select-bordered w-full" onChange={(e) => setLocationType(e.currentTarget.value)}>
                   <For each={locationTypes.data ?? []}>{(t) => <option value={t.name}>{entityLabel(t)}</option>}</For>
                 </select>
               ) : undefined}
@@ -638,25 +689,36 @@ export default function EntityForm(props: {
                   parents={parentOptions()}
                   systems={props.kind === "component" ? moveSystemOptions() : undefined}
                   members={props.kind === "component" ? memberList() : undefined}
-                  onMoved={async () => {
-                    // The move takes over from what was staged for the systems,
-                    // and from any of it still unanswered.
-                    unsure.amend((m) => ("list" in m || ("field" in m && m.field === "primary") ? undefined : m));
-                    // The move already wrote the membership change; a staged draft over the old one would undo it on Save.
-                    if (props.kind === "component") {
-                      setPrimaryDraft(undefined);
-                      setRemovedMembers(new Set<string>());
-                      setAddedMembers(new Set<string>());
+                  onMoved={async (moved) => {
+                    setMoving(true);
+                    // A move to another system takes over what it did: those
+                    // marks and drafts go, and the rest wait for Save (#4397).
+                    // A move elsewhere leaves the memberships alone.
+                    if (moved) {
+                      const done = new Set([moved.to, ...moved.left]);
+                      unsure.amend((m) => (("list" in m && done.has(m.item.id)) || ("field" in m && m.field === "primary") ? undefined : m));
+                      const next = draftAfterMove(memberDraft(), moved);
+                      putDraft(next.draft);
+                      addDropped(next.dropped);
                     }
                     await refresh();
+                    setMoving(false);
                   }}
                   onPartial={async (to) => {
+                    setMoving(true);
                     unsure.keep({ read: "move" });
+                    // A waiting removal this takes back is always named.
+                    const gone: Dropped[] = [];
+                    const takeBack = (system: string | undefined) => {
+                      if (!system || !removedMembers().has(system)) return;
+                      gone.push({ change: "removal", system });
+                      setRemovedMembers((prev) => new Set([...prev].filter((id) => id !== system)));
+                    };
                     // They chose it, so it is wanted, whether or not the read
                     // below works: a removal still unanswered gives way.
                     if (to) {
                       clickSystem(to, true);
-                      setRemovedMembers((prev) => new Set([...prev].filter((id) => id !== to)));
+                      takeBack(to);
                     }
                     // Keep the staged changes: Save skips the ones already stored.
                     // Only a primary the move itself changed outdates the draft.
@@ -665,11 +727,20 @@ export default function EntityForm(props: {
                     await refresh();
                     const now = primary();
                     if (props.kind === "component" && now !== was) {
+                      const chosen = primaryDraft();
+                      if (chosen !== undefined && chosen !== was && chosen !== now) gone.push({ change: "primary", system: chosen });
                       setPrimaryDraft(undefined);
-                      setRemovedMembers((prev) => new Set([...prev].filter((id) => id !== now)));
+                      takeBack(now);
                     }
+                    addDropped(gone);
+                    setMoving(false);
                   }}
                 />
+                <Show when={dropped().length > 0}>
+                  <div role="status" data-testid="move-dropped" class="text-xs text-warning">
+                    <For each={dropped()}>{(d) => <p>{droppedWords(d)}</p>}</For>
+                  </div>
+                </Show>
               </Show>
             </>
           }>
@@ -718,35 +789,20 @@ export default function EntityForm(props: {
               systems={() => systems.data ?? []}
               writable={mayWriteMembership}
               why={membershipWhy}
-              primary={() => primaryDraft() ?? serverPrimary()}
-              onPrimary={(id) => {
-                clickSystem(id, true);
-                setPrimaryDraft(id);
-                // A system promoted to primary is no longer a chip to remove.
-                setRemovedMembers((prev) => { const next = new Set(prev); next.delete(id); return next; });
-              }}
+              primary={primaryDraft}
+              onPrimary={(id) => clickMember({ click: "primary", system: id })}
               removed={removedMembers}
-              onRemove={(id) => {
-                clickSystem(id, false);
-                setRemovedMembers((prev) => new Set(prev).add(id));
-                // Taking out a stored system takes back any add of it.
-                setAddedMembers((prev) => { const next = new Set(prev); next.delete(id); return next; });
-                // A removed chip cannot stay the staged primary.
-                if (primaryDraft() === id) setPrimaryDraft(undefined);
-              }}
+              onRemove={(id) => clickMember({ click: "remove", system: id })}
               added={addedMembers}
-              onAdd={(id) => {
-                clickSystem(id, true);
-                setAddedMembers((prev) => new Set(prev).add(id));
-                setRemovedMembers((prev) => { const next = new Set(prev); next.delete(id); return next; });
-              }}
-              onUnadd={(id) => {
-                clickSystem(id, false);
-                setAddedMembers((prev) => { const next = new Set(prev); next.delete(id); return next; });
-                if (primaryDraft() === id) setPrimaryDraft(undefined);
-              }}
+              onAdd={(id) => clickMember({ click: "add", system: id })}
+              onUnadd={(id) => clickMember({ click: "unadd", system: id })}
               placeOf={(sy) => placeLabel(sy.location_id)}
             />
+            <Show when={slot.editing() && gone().length > 0}>
+              <div role="status" data-testid="systems-gone" class="text-xs text-warning">
+                <For each={gone()}>{(d) => <p>{goneWords(d)}</p>}</For>
+              </div>
+            </Show>
           </div>
         </Show>
 

@@ -347,7 +347,7 @@ An agent reaches the view binding through its generated tool, `run-views`, besid
 
 An outpost calls the API once, to claim its enrollment (`POST /outposts:claim`), and is answered with
 where to reach the bus and the certificate authority to check it by. Neither side sends a secret, since the
-call may be plain HTTP. Everything after that, telemetry up and commands down, rides NATS subjects (core
+call may be plain HTTP. Everything after that, its certificate, telemetry up and commands down, rides NATS subjects (core
 request and reply, no JetStream), typed and versioned like this document: see [messaging](/developer/architecture/messaging/) and
 [outposts](/concepts/collection/outposts/).
 

@@ -8,6 +8,7 @@ import { DEFAULT_RANGE, rangePhrase, type TimeRange } from "../lib/time_range";
 import Eyebrow from "./Eyebrow";
 import OccurrenceFilters from "./OccurrenceFilters";
 import OccurrenceRow from "./OccurrenceRow";
+import LoadFailed from "./LoadFailed";
 
 // OccurrenceList is the one list of events or log lines on the system and the
 // component pages (#2437): a section head (title, count, info tip), the one
@@ -100,15 +101,19 @@ export default function OccurrenceList(p: {
       <Show when={filterable()}>
         <OccurrenceFilters kind={p.kind} filter={filter()} sources={view().sources} onChange={setFilter} />
       </Show>
+      <Show when={q().isError}>
+        <LoadFailed what={what()} error={q().error} retrying={q().isFetching} onRetry={() => q().refetch()} />
+      </Show>
       <Show
         when={rows().length}
         fallback={
+          <Show when={!q().isError}>
           <div class="rounded-box border border-dashed border-base-300 px-3 py-4 text-center text-[12px] text-faint">
             <Switch fallback={isFiltered(filter()) ? `No ${noun()} matches the filter in ${phrase()}.` : `No ${what()} in ${phrase()}.`}>
               <Match when={q().isLoading}>Loading {what()}…</Match>
-              <Match when={q().isError}>Could not load {what()}.</Match>
             </Switch>
           </div>
+          </Show>
         }
       >
         <ul class="divide-y divide-base-300 overflow-hidden rounded-box border border-base-300">

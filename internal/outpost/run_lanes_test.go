@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"net"
 	"net/http/httptest"
 	"strings"
@@ -141,7 +142,7 @@ func TestOutpostLandsAnNVPPushOnEveryLane(t *testing.T) {
 	runCtx, stop := context.WithCancel(ctx)
 	ran := make(chan error, 1)
 	go func() {
-		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: outpostName, Token: enrollment(t, token, srv), HeartbeatEvery: time.Hour})
+		_, err := outpost.Run(runCtx, outpost.Config{ServerURL: apiSrv.URL, Name: outpostName, Token: enrollment(t, token, srv), IdentityDir: identitytest.Dir(t, token), HeartbeatEvery: time.Hour})
 		ran <- err
 	}()
 	defer func() { stop(); <-ran }()

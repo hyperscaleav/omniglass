@@ -2,6 +2,7 @@ package bus_test
 
 import (
 	"context"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"net"
 	"net/http/httptest"
 	"testing"
@@ -116,7 +117,7 @@ func TestTelemetryRoundTrip(t *testing.T) {
 	// HAPPY PATH: run outpost-a once with the REAL dialer. It pulls t-a, probes the
 	// live listener, and publishes the Event; the consumer binds owner disp-1 and
 	// writes tcp-open=open (a property since #1592).
-	if _, err := outpost.Run(ctx, outpost.Config{ServerURL: apiSrv.URL, Name: "outpost-a", Token: enrollment(t, tokenA, srv), Once: true}); err != nil {
+	if _, err := outpost.Run(ctx, outpost.Config{ServerURL: apiSrv.URL, Name: "outpost-a", Token: enrollment(t, tokenA, srv), IdentityDir: identitytest.Dir(t, tokenA), Once: true}); err != nil {
 		t.Fatalf("outpost run: %v", err)
 	}
 	dp := waitProperty(t, ctx, gw, "disp-1", "tcp-open", "disp-1-tcp", func(d *storage.PropertySample) bool { return d != nil && d.Value == "open" })
@@ -129,7 +130,7 @@ func TestTelemetryRoundTrip(t *testing.T) {
 	// An outpost client to publish crafted Events (only its OWN telemetry subject).
 	permErrs := make(chan error, 16)
 	ncA, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()),
-		nats.UserInfo("outpost-a", tokenA),
+		identitytest.Login(t, srv.ClientURL(), srv.CACert(), "outpost-a", tokenA),
 		nats.CustomInboxPrefix(collection.InboxPrefix("outpost-a")),
 		nats.ErrorHandler(func(_ *nats.Conn, _ *nats.Subscription, e error) { permErrs <- e }),
 	)
@@ -414,7 +415,7 @@ func TestOutpostTickLandsEveryGroupOverNATS(t *testing.T) {
 	}
 	defer srv.Shutdown()
 	ncA, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()),
-		nats.UserInfo("outpost-a", tokenA),
+		identitytest.Login(t, srv.ClientURL(), srv.CACert(), "outpost-a", tokenA),
 		nats.CustomInboxPrefix(collection.InboxPrefix("outpost-a")),
 	)
 	if err != nil {

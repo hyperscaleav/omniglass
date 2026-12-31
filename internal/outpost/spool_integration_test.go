@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"io"
 	"log/slog"
 	"net"
@@ -77,12 +78,14 @@ type spoolFixture struct {
 	gw   *storage.PG
 	conn *pgx.Conn
 	srv  *bus.Server
+	// ca is the install's: a bus started again is given the same one.
+	ca *busca.CA
 }
 
 func newSpoolFixture(t *testing.T) spoolFixture {
 	t.Helper()
 	f := newSpoolDB(t)
-	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, f.gw)
+	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, CA: f.ca}, f.gw)
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
 	}
@@ -133,7 +136,11 @@ func newSpoolDB(t *testing.T) spoolFixture {
 		('t-1', 'poll', (select id from endpoint where name = 'disp-1-tcp'), true)`); err != nil {
 		t.Fatalf("insert task: %v", err)
 	}
-	return spoolFixture{ctx: ctx, gw: gw, conn: conn}
+	ca, err := busca.New(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return spoolFixture{ctx: ctx, gw: gw, conn: conn, ca: ca}
 }
 
 // outpostLogs counts the outpost_log rows carrying message.
@@ -167,7 +174,7 @@ func TestOutpostPublishMissingItsAckIsRetriedOnce(t *testing.T) {
 	t.Parallel()
 	f := newSpoolFixture(t)
 	ctx, conn, srv := f.ctx, f.conn, f.srv
-	nc, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), nats.UserInfo("edge-1", "token-1"), nats.CustomInboxPrefix(collection.InboxPrefix("edge-1")))
+	nc, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), identitytest.Login(t, srv.ClientURL(), srv.CACert(), "edge-1", "token-1"), nats.CustomInboxPrefix(collection.InboxPrefix("edge-1")))
 	if err != nil {
 		t.Fatalf("connect as the outpost: %v", err)
 	}
@@ -334,7 +341,8 @@ func TestOutpostConnectionOutlivesALongOutage(t *testing.T) {
 	defer func() { reconnectWait, reconnectJitter, reconnectJitterTLS = prior[0], prior[1], prior[2] }()
 
 	relay := newBusRelay(t, f.srv.ClientURL())
-	nc, err := connectBus(Credentials{NatsURL: relay.url(), Username: "edge-1", Password: "token-1", CACert: f.srv.CACert()}, "edge-1")
+	nc, err := connectBus(Credentials{NatsURL: relay.url(), Username: "edge-1", CACert: f.srv.CACert(),
+		Identity: identitytest.Identity(t, f.srv.ClientURL(), f.srv.CACert(), "edge-1", "token-1")}, "edge-1")
 	if err != nil {
 		t.Fatalf("connect through the relay: %v", err)
 	}
@@ -366,7 +374,8 @@ func TestOutpostConnectionOutlivesALongOutage(t *testing.T) {
 func TestSpoolDropsABatchTheBusCanNeverTake(t *testing.T) {
 	// Serial: it captures the slog default through captureLogs, which swaps it.
 	f := newSpoolFixture(t)
-	nc, err := connectBus(Credentials{NatsURL: f.srv.ClientURL(), Username: "edge-1", Password: "token-1", CACert: f.srv.CACert()}, "edge-1")
+	nc, err := connectBus(Credentials{NatsURL: f.srv.ClientURL(), Username: "edge-1", CACert: f.srv.CACert(),
+		Identity: identitytest.Identity(t, f.srv.ClientURL(), f.srv.CACert(), "edge-1", "token-1")}, "edge-1")
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}

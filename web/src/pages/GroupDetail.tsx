@@ -325,6 +325,8 @@ export function GroupDetail(props: { id: string }) {
         items={memberItems()}
         empty="No members yet."
         failed={members.data ? undefined : members.error}
+        retrying={members.isFetching}
+        onRetry={() => members.refetch()}
         loading={members.isPending}
         onOpen={!editing() && canDrillMembers() ? (item) => blades.push({ kind: "user", id: item.id }) : undefined}
         onRemove={editing() ? (item) => removeMember(item.id) : undefined}
@@ -337,6 +339,8 @@ export function GroupDetail(props: { id: string }) {
           items={mappingItems()}
           empty="No identity provider group maps here."
           failed={mappings.data ? undefined : mappings.error}
+          retrying={mappings.isFetching}
+          onRetry={() => mappings.refetch()}
           loading={mappings.isPending}
           onRemove={editing() ? (item) => removeMapping(item) : undefined}
           add={editing() ? { placeholder: "A groups claim value, e.g. av-support", onAdd: addMapping, canAdd: !noSSO() } : undefined}

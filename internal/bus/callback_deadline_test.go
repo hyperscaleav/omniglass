@@ -2,6 +2,7 @@ package bus_test
 
 import (
 	"encoding/json"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"testing"
 	"time"
 
@@ -123,7 +124,7 @@ func TestAnOutpostAuthAgainstABlackHoledDatabaseIsRefusedInTheBoundAndAdmittedAf
 	r, relay, srv, _ := relayRig(t)
 	defer bus.SetCallbackDeadlines(500*time.Millisecond, 500*time.Millisecond)()
 	connect := func() (*nats.Conn, error) {
-		return nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), nats.UserInfo(ledgerOutpost, r.token), nats.Timeout(30*time.Second))
+		return nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), identitytest.Login(t, srv.ClientURL(), srv.CACert(), ledgerOutpost, r.token), nats.Timeout(30*time.Second))
 	}
 
 	relay.Blackhole(true)

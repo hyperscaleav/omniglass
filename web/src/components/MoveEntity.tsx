@@ -53,8 +53,9 @@ export default function MoveEntity(props: {
   // A component only: the systems it may be moved into, and what it is in now.
   systems?: PickerOption[];
   members?: Member[];
-  // Called after a move landed, to refresh what the page draws from.
-  onMoved: () => void | Promise<void>;
+  // Called after a move landed, to refresh what the page draws from. A move to
+  // another system says what it did to the memberships.
+  onMoved: (systems?: { to: string; from: string; left: string[] }) => void | Promise<void>;
   // Called after a move that may have stored only part (#4184): read again,
   // and keep what the person staged.
   // Given the system, when the move was to one: the person asked for it.
@@ -190,7 +191,7 @@ export default function MoveEntity(props: {
         setOpen(false);
         reset();
       }
-      await props.onMoved();
+      await props.onMoved(system ? { to, from: primary, left: leave } : undefined);
     } catch (e) {
       // In place: the panel stays open under the choice the server refused.
       const why = save.why(e);

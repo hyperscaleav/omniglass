@@ -108,8 +108,10 @@ export default function TagAdder(props: { kind: EntityKind; name: string; canUpd
         // none at all: the header can show one from above (#3906). Location
         // types are the customer's own words, so a location is a "place".
         fallback={
-          <Show when={!bindings.error} fallback={<LoadFailed what="tags" error={bindings.error} />}>
-            <span class="text-sm text-faint">No tags set on this {props.kind === "location" ? "place" : props.kind}.</span>
+          <Show when={!bindings.error} fallback={<LoadFailed what="tags" error={bindings.error} retrying={bindings.isFetching} onRetry={() => bindings.refetch()} />}>
+            <span class="text-sm text-faint">
+              {bindings.isPending ? "Loading…" : `No tags set on this ${props.kind === "location" ? "place" : props.kind}.`}
+            </span>
           </Show>
         }
       >

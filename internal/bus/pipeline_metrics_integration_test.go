@@ -3,6 +3,7 @@ package bus_test
 import (
 	"context"
 	"errors"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"log/slog"
 	"sync/atomic"
 	"testing"
@@ -88,7 +89,7 @@ func (r pipelineRig) enrollOutpost(t *testing.T, srv *bus.Server) *nats.Conn {
 	if _, err := r.gw.SetEnrollmentToken(r.ctx, "", "outpost-a", hashHex("secret-a"), all); err != nil {
 		t.Fatalf("mint outpost-a: %v", err)
 	}
-	nc, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), nats.UserInfo("outpost-a", "secret-a"), nats.CustomInboxPrefix(collection.InboxPrefix("outpost-a")))
+	nc, err := nats.Connect(srv.ClientURL(), busca.Trust(srv.CACert()), identitytest.Login(t, srv.ClientURL(), srv.CACert(), "outpost-a", "secret-a"), nats.CustomInboxPrefix(collection.InboxPrefix("outpost-a")))
 	if err != nil {
 		t.Fatalf("outpost-a connect: %v", err)
 	}

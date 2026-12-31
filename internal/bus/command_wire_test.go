@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"github.com/hyperscaleav/omniglass/internal/outpost/identity/identitytest"
 	"net"
 	"strings"
 	"testing"
@@ -160,7 +161,7 @@ func TestCommandWireActuates(t *testing.T) {
 	// Outpost A pulls its queue, actuates the device, reports the outcome:
 	// exactly what the run loop does, hand-rolled so each stage asserts.
 	ncA, err := nats.Connect(url, busca.Trust(srv.CACert()),
-		nats.UserInfo("outpost-a", tokenA),
+		identitytest.Login(t, url, srv.CACert(), "outpost-a", tokenA),
 		nats.CustomInboxPrefix(collection.InboxPrefix("outpost-a")),
 	)
 	if err != nil {
@@ -265,7 +266,7 @@ func TestCommandWireActuates(t *testing.T) {
 	// Isolation: outpost B cannot pull outpost A's queue; the request dies inside
 	// the denied publish, never reaching the responder.
 	ncB, err := nats.Connect(url, busca.Trust(srv.CACert()),
-		nats.UserInfo("outpost-b", tokenB),
+		identitytest.Login(t, url, srv.CACert(), "outpost-b", tokenB),
 		nats.CustomInboxPrefix(collection.InboxPrefix("outpost-b")),
 	)
 	if err != nil {
