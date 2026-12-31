@@ -210,7 +210,7 @@ Lists the secret_type shapes a secret can take, for the create form. Gated by se
 
 List secrets
 
-Lists the secrets the caller may see, with masked fields, filtered to the read scope; admin-sensitive secrets appear only to the admin tier. Gated by secret:read, which the viewer floor does not carry (secret is a sensitive resource).
+Lists the secrets the caller may see, with masked fields, filtered to the read scope; admin-sensitive secrets appear only where the caller holds the admin tier over their owner. Gated by secret:read, which the viewer floor does not carry (secret is a sensitive resource).
 
 - Route: `GET /api/v1/secrets`
 - Gate: `secret:read`

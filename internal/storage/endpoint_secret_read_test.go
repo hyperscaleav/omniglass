@@ -89,7 +89,7 @@ func TestAnEndpointReadNamesItsSecret(t *testing.T) {
 	}
 	want("moved away", "", storage.EndpointSecret{Input: "community", Name: "comm", State: storage.EndpointSecretNotApplying, ID: id}, ep)
 
-	if err := f.gw.DeleteSecret(f.ctx, "", id, all, all, true, true); err != nil {
+	if err := f.gw.DeleteSecret(f.ctx, "", id, all, all, all, true); err != nil {
 		t.Fatal(err)
 	}
 	want("deleted", "", storage.EndpointSecret{Input: "community", State: storage.EndpointSecretDeleted, ID: id}, ep)

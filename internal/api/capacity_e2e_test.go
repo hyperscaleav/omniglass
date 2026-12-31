@@ -305,7 +305,7 @@ func sizeFleetRig(t *testing.T) (*platformViewRig, string) {
 		r.c.do(r.owner, http.MethodPost, "/systems", map[string]any{"name": name}, http.StatusCreated)
 	}
 	if _, err := gw.CreateSecret(r.ctx, "", storage.SecretSpec{Name: "mix-community", SecretType: "snmp-community", OwnerKind: "platform",
-		Fields: map[string]string{"community": "public"}}, all, true); err != nil {
+		Fields: map[string]string{"community": "public"}}, all, scope.Set{All: true}); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"mix-a", "mix-b"} {

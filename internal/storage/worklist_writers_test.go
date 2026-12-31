@@ -73,7 +73,7 @@ func newWritersFixture(t *testing.T) *writersFixture {
 		if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 			Name: s, SecretType: "snmp-community", OwnerKind: "platform",
 			Fields: map[string]string{"community": "public"},
-		}, all, true); err != nil {
+		}, all, scope.Set{All: true}); err != nil {
 			t.Fatalf("create secret %s: %v", s, err)
 		}
 	}
@@ -94,7 +94,7 @@ func newWritersFixture(t *testing.T) *writersFixture {
 		if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
 			Driver: &drv, Component: &comp, Outpost: &outpost, Choice: storage.AnyOutpost,
 			Inputs:     map[string]string{"host": "10.20.4." + string(rune('1'+i)), "community": e.secret},
-			SecretRead: all, SecretBind: all, CanAdmin: true,
+			SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true},
 		}, all); err != nil {
 			t.Fatalf("attach %s: %v", e.comp, err)
 		}
@@ -133,13 +133,13 @@ func TestWorklistWritersSecrets(t *testing.T) {
 	fields := map[string]string{"community": "private"}
 
 	// A platform secret reaches every endpoint that holds it.
-	if _, err := gw.UpdateSecret(ctx, "", "shared-comm", storage.SecretPatch{Fields: fields}, all, all, true, true); err != nil {
+	if _, err := gw.UpdateSecret(ctx, "", "shared-comm", storage.SecretPatch{Fields: fields}, all, all, scope.Set{All: true}, true); err != nil {
 		t.Fatal(err)
 	}
 	expectChanges(t, f.changes, "a platform secret rotation", "edge-a", "edge-b", "edge-d")
 
 	// Only the endpoints holding the rotated secret hear it.
-	if _, err := gw.UpdateSecret(ctx, "", "other-comm", storage.SecretPatch{Fields: fields}, all, all, true, true); err != nil {
+	if _, err := gw.UpdateSecret(ctx, "", "other-comm", storage.SecretPatch{Fields: fields}, all, all, scope.Set{All: true}, true); err != nil {
 		t.Fatal(err)
 	}
 	expectChanges(t, f.changes, "another platform secret", "edge-c")
@@ -151,7 +151,7 @@ func TestWorklistWritersSecrets(t *testing.T) {
 		s, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 			Name: "shared-comm", SecretType: "snmp-community", OwnerKind: kind, OwnerName: &owner,
 			Fields: map[string]string{"community": "near"},
-		}, all, true)
+		}, all, scope.Set{All: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -159,13 +159,13 @@ func TestWorklistWritersSecrets(t *testing.T) {
 		return s
 	}
 	loc, comp := near("location", "hq-b1"), near("component", "amp-b")
-	if _, err := gw.UpdateSecret(ctx, "", comp.ID, storage.SecretPatch{Fields: fields}, all, all, true, true); err != nil {
+	if _, err := gw.UpdateSecret(ctx, "", comp.ID, storage.SecretPatch{Fields: fields}, all, all, scope.Set{All: true}, true); err != nil {
 		t.Fatal(err)
 	}
 	f.quiet(t, "a rotation of a secret no endpoint holds")
 
 	// An endpoint moved to one of them hears its rotation and its delete.
-	use := storage.EndpointPatch{SecretRead: all, SecretBind: all, CanAdmin: true}
+	use := storage.EndpointPatch{SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true}}
 	for _, m := range []struct{ endpoint, outpost, secret string }{{"amp-a/snmp", "edge-a", loc.ID}, {"amp-b/snmp", "edge-b", comp.ID}} {
 		use.Inputs = map[string]string{"community": m.secret}
 		if _, err := gw.UpdateEndpoint(ctx, "", m.endpoint, use, all, all); err != nil {
@@ -173,11 +173,11 @@ func TestWorklistWritersSecrets(t *testing.T) {
 		}
 		expectChanges(t, f.changes, "an endpoint given another secret", m.outpost)
 	}
-	if _, err := gw.UpdateSecret(ctx, "", comp.ID, storage.SecretPatch{Fields: fields}, all, all, true, true); err != nil {
+	if _, err := gw.UpdateSecret(ctx, "", comp.ID, storage.SecretPatch{Fields: fields}, all, all, scope.Set{All: true}, true); err != nil {
 		t.Fatal(err)
 	}
 	expectChanges(t, f.changes, "a component secret rotation", "edge-b")
-	if err := gw.DeleteSecret(ctx, "", loc.ID, all, all, true, true); err != nil {
+	if err := gw.DeleteSecret(ctx, "", loc.ID, all, all, scope.Set{All: true}, true); err != nil {
 		t.Fatal(err)
 	}
 	expectChanges(t, f.changes, "a location secret delete", "edge-a")
@@ -186,12 +186,12 @@ func TestWorklistWritersSecrets(t *testing.T) {
 	unused, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 		Name: "spare-comm", SecretType: "snmp-community", OwnerKind: "platform",
 		Fields: map[string]string{"community": "spare"},
-	}, all, true)
+	}, all, scope.Set{All: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.quiet(t, "an unused secret create")
-	if err := gw.DeleteSecret(ctx, "", unused.ID, all, all, true, true); err != nil {
+	if err := gw.DeleteSecret(ctx, "", unused.ID, all, all, scope.Set{All: true}, true); err != nil {
 		t.Fatal(err)
 	}
 	f.quiet(t, "an unused secret delete")
@@ -200,11 +200,11 @@ func TestWorklistWritersSecrets(t *testing.T) {
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 		Name: "shared-comm", SecretType: "snmp-community", OwnerKind: "platform",
 		Fields: map[string]string{"community": "dup"},
-	}, all, true); err == nil {
+	}, all, scope.Set{All: true}); err == nil {
 		t.Fatal("a duplicate platform secret was accepted")
 	}
 	f.quiet(t, "a refused secret create")
-	if _, err := gw.UpdateSecret(ctx, "", "shared-comm", storage.SecretPatch{Fields: map[string]string{"nope": "x"}}, all, all, true, true); err == nil {
+	if _, err := gw.UpdateSecret(ctx, "", "shared-comm", storage.SecretPatch{Fields: map[string]string{"nope": "x"}}, all, all, scope.Set{All: true}, true); err == nil {
 		t.Fatal("an undeclared secret field was accepted")
 	}
 	f.quiet(t, "a refused secret update")

@@ -60,14 +60,14 @@ func attachFerritePDUAPI(t *testing.T, f *depFixture, pdu string) {
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 		Name: login, SecretType: "basic-auth", OwnerKind: "platform",
 		Fields: map[string]string{"username": "ferrite", "password": "ferrite"},
-	}, all, true); err != nil {
+	}, all, scope.Set{All: true}); err != nil {
 		t.Fatalf("create secret: %v", err)
 	}
 	drv, outpost := "ferrite-pdu-api", f.outpost
 	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
 		Driver: &drv, Component: &pdu, Outpost: &outpost, Choice: storage.AnyOutpost,
 		Inputs:     map[string]string{"host": "10.20.9.20", "login": login},
-		SecretRead: all, SecretBind: all, CanAdmin: true,
+		SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true},
 	}, all); err != nil {
 		t.Fatalf("attach ferrite-pdu-api: %v", err)
 	}

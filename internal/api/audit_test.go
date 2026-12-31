@@ -191,7 +191,7 @@ func TestAuditDiffRoundTrip(t *testing.T) {
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 		Name: "comm", SecretType: "snmp-community", OwnerKind: "platform",
 		Fields: map[string]string{"community": "hunter2-sealed-material"},
-	}, scope.Set{All: true}, true); err != nil {
+	}, scope.Set{All: true}, scope.Set{All: true}); err != nil {
 		t.Fatalf("create secret: %v", err)
 	}
 

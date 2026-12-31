@@ -26,7 +26,9 @@ import (
 // rights of storage's one list (storage.PlanNeeds reads the same), each over
 // where the caller holds it.
 func planScopes(ctx context.Context, a *authenticator) storage.PlanScopes {
-	return storage.NewPlanScopes(func(resource, action string) scope.Set { return a.scopeFor(ctx, resource, action) }, a.canSecretAdmin(ctx, "bind"))
+	return storage.NewPlanScopes(func(resource, action string, tier ...string) scope.Set {
+		return a.scopeFor(ctx, resource, action, tier...)
+	})
 }
 
 // slotsCreateIs names a create given slots where a refusal says what it takes.

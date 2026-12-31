@@ -107,7 +107,7 @@ func TestEveryWritePathStoresNullForAnUnsetLabel(t *testing.T) {
 			if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 				Name: "lbl-sec", Label: blank, SecretType: "snmp-community", OwnerKind: "platform",
 				Fields: map[string]string{"community": "public"},
-			}, all, true); err != nil {
+			}, all, scope.Set{All: true}); err != nil {
 				t.Fatalf("create secret: %v", err)
 			}
 			return "name", "lbl-sec"
@@ -401,14 +401,14 @@ func TestClearingALabelStoresNullRatherThanEmpty(t *testing.T) {
 			s, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 				Name: "clr-sec", Label: "Labelled", SecretType: "snmp-community", OwnerKind: "platform",
 				Fields: map[string]string{"community": "public"},
-			}, all, true)
+			}, all, scope.Set{All: true})
 			if err != nil {
 				t.Fatalf("create: %v", err)
 			}
 			clearSecretID = s.ID
 			return s.Name
 		}, func(t *testing.T, key string) {
-			if _, err := gw.UpdateSecret(ctx, "", clearSecretID, storage.SecretPatch{Label: &empty}, all, all, true, true); err != nil {
+			if _, err := gw.UpdateSecret(ctx, "", clearSecretID, storage.SecretPatch{Label: &empty}, all, all, scope.Set{All: true}, true); err != nil {
 				t.Fatalf("clear: %v", err)
 			}
 		}},

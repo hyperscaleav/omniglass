@@ -331,11 +331,11 @@ func TestSecretAuditRowsCarryTheirImagesButNeverThePlaintext(t *testing.T) {
 	s, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 		Name: "snmp", Label: "SNMP", SecretType: "snmp-community", OwnerKind: "platform",
 		Fields: map[string]string{"community": "s3cr3t-ro"},
-	}, all, true)
+	}, all, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	if _, err := gw.UpdateSecret(ctx, "", s.ID, storage.SecretPatch{Fields: map[string]string{"community": "s3cr3t-rw"}}, all, all, true, true); err != nil {
+	if _, err := gw.UpdateSecret(ctx, "", s.ID, storage.SecretPatch{Fields: map[string]string{"community": "s3cr3t-rw"}}, all, all, scope.Set{All: true}, true); err != nil {
 		t.Fatalf("update value: %v", err)
 	}
 	row := latestAudit(t, dsn, "secret", s.ID, "update")
@@ -343,12 +343,12 @@ func TestSecretAuditRowsCarryTheirImagesButNeverThePlaintext(t *testing.T) {
 	row.wantNoPlaintext(t, "secret update", "s3cr3t-ro", "s3cr3t-rw")
 
 	relabel := "SNMP v2"
-	if _, err := gw.UpdateSecret(ctx, "", s.ID, storage.SecretPatch{Label: &relabel}, all, all, true, true); err != nil {
+	if _, err := gw.UpdateSecret(ctx, "", s.ID, storage.SecretPatch{Label: &relabel}, all, all, scope.Set{All: true}, true); err != nil {
 		t.Fatalf("update label: %v", err)
 	}
 	latestAudit(t, dsn, "secret", s.ID, "update").wantMoved(t, "secret relabel", "label")
 
-	if err := gw.DeleteSecret(ctx, "", s.ID, all, all, true, true); err != nil {
+	if err := gw.DeleteSecret(ctx, "", s.ID, all, all, scope.Set{All: true}, true); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
 	del := latestAudit(t, dsn, "secret", s.ID, "delete")
@@ -399,7 +399,7 @@ func TestWebhookTokenAuditRowsCarryTheirImages(t *testing.T) {
 
 	// Reveal the plaintext token before rotation so the check is against the
 	// actual secret, not the sealed envelope (ADR-1442: plaintext must not appear in audit).
-	fieldsBefore, err := gw.RevealSecret(ctx, "", secretID, all, all, true)
+	fieldsBefore, err := gw.RevealSecret(ctx, "", secretID, all, all, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("reveal token before rotation: %v", err)
 	}
@@ -414,7 +414,7 @@ func TestWebhookTokenAuditRowsCarryTheirImages(t *testing.T) {
 	row.wantNoPlaintext(t, "token rotation", plainBefore)
 
 	// Reveal the new plaintext after rotation.
-	fieldsAfter, err := gw.RevealSecret(ctx, "", secretID, all, all, true)
+	fieldsAfter, err := gw.RevealSecret(ctx, "", secretID, all, all, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("reveal token after rotation: %v", err)
 	}

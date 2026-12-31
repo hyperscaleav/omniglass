@@ -277,7 +277,7 @@ func (p *PG) checkMailSecret(ctx context.Context, q querier, ref string, use Sec
 		}
 		return nil
 	}
-	row, _, err := p.secretRowForAction(ctx, q, ref, use.Read, use.Bind, use.CanAdmin, true)
+	row, _, err := p.secretRowForAction(ctx, q, ref, use.Read, use.Bind, use.Admin, true)
 	if err != nil {
 		return err
 	}

@@ -1165,7 +1165,7 @@ var catalog = []tooldef.Def{
 	{
 		Name:        "list-secrets",
 		Title:       "List secrets",
-		Description: "Lists the secrets the caller may see, with masked fields, filtered to the read scope; admin-sensitive secrets appear only to the admin tier. Gated by secret:read, which the viewer floor does not carry (secret is a sensitive resource).",
+		Description: "Lists the secrets the caller may see, with masked fields, filtered to the read scope; admin-sensitive secrets appear only where the caller holds the admin tier over their owner. Gated by secret:read, which the viewer floor does not carry (secret is a sensitive resource).",
 		Method:      "GET",
 		Path:        "/secrets",
 		Permission:  "secret:read",

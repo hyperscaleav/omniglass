@@ -3222,12 +3222,12 @@ func TestQueryCostOfCheckingWhatABatchCreateReaches(t *testing.T) {
 				systems[i] = storage.PlannedSystem{System: storage.SystemSpec{Name: fmt.Sprintf("new-%d", i), LocationName: &hq.Name},
 					Components: []storage.PlannedComponent{{Slot: "screen"}}}
 			}
-			sc := storage.NewPlanScopes(func(resource, action string) scope.Set {
+			sc := storage.NewPlanScopes(func(resource, action string, _ ...string) scope.Set {
 				if action == "update" {
 					return all
 				}
 				return scope.Set{LocationIDs: []string{hq.ID}, IDs: []string{hq.ID}}
-			}, false)
+			})
 			return func() error { return gw.CheckPlanReach(ctx, systems, sc) }
 		},
 	})
@@ -3262,13 +3262,79 @@ func TestQueryCostOfCheckingWhatABatchCreateReachesInManyLocations(t *testing.T)
 					Components: []storage.PlannedComponent{{Slot: "screen", Endpoints: []storage.EndpointSpec{{Driver: &snmp,
 						Inputs: map[string]string{"host": fmt.Sprintf("10.9.%d.%d", i/250, i%250+1), "community": "hq-comm"}}}}}}
 			}
-			sc := storage.NewPlanScopes(func(resource, action string) scope.Set {
+			sc := storage.NewPlanScopes(func(resource, action string, _ ...string) scope.Set {
 				if action == "update" {
 					return all
 				}
 				return scope.Set{LocationIDs: []string{hq.ID}, IDs: []string{hq.ID}}
-			}, false)
+			})
 			return func() error { return gw.CheckPlanReach(ctx, systems, sc) }
+		},
+	})
+}
+
+// secretsInManyLocations fills a fleet with locations under hq, each owning one
+// admin-sensitive secret, and one component in hq with a secret of its own. It
+// returns the gateway, the scope of a grant at hq, and the component's id.
+func secretsInManyLocations(t testing.TB, db *querycost.DB, items int) (*storage.PG, scope.Set, string) {
+	t.Helper()
+	ctx, all := context.Background(), scope.Set{All: true}
+	gw := db.Gateway(t)
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	hq, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq", LocationType: "building"}, all, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Exec(t, `insert into location (name, location_type, parent_id)
+		select 'cost-' || n, l.location_type, l.id from location l, generate_series(1, $1::int) n where l.name = 'hq'`, items)
+	db.Exec(t, `insert into component (name, product_id, location_id) select 'display', (select id from product limit 1), id from location where name = 'hq'`)
+	db.Exec(t, `insert into secret (name, secret_type, owner_kind, location_id, value, admin_sensitive)
+		select 'comm', st.id, 'location', l.id, '{}'::jsonb, true from secret_type st, location l where st.name = 'snmp-community'`)
+	db.Exec(t, `insert into secret (name, secret_type, owner_kind, component_id, value, admin_sensitive)
+		select 'own', st.id, 'component', c.id, '{}'::jsonb, true from secret_type st, component c where st.name = 'snmp-community' and c.name = 'display'`)
+	db.Exec(t, `analyze`)
+	var component string
+	if err := db.Conn.QueryRow(ctx, `select id from component where name = 'display'`).Scan(&component); err != nil {
+		t.Fatal(err)
+	}
+	return gw, scope.Set{IDs: []string{hq.ID}}, component
+}
+
+// The secrets directory leaves out an admin-sensitive secret where the caller is
+// not an admin, in the list's own statement (ADR-4501).
+func TestQueryCostOfListingSecretsForAnAdminOfOneLocation(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "list the admin-sensitive secrets of many locations for an admin of the location above",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw, at, _ := secretsInManyLocations(t, db, items)
+			return func() error {
+				got, err := gw.ListSecrets(context.Background(), at, at)
+				if err == nil && len(got) != items+1 {
+					err = fmt.Errorf("listed %d secrets, want %d", len(got), items+1)
+				}
+				return err
+			}
+		},
+	})
+}
+
+// One component's effective secrets among the secrets of many other locations.
+func TestQueryCostOfResolvingAComponentsSecretsForAnAdminOfOneLocation(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "resolve one component's secrets among those of many locations, for an admin of the location above",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw, at, component := secretsInManyLocations(t, db, items)
+			return func() error {
+				got, err := gw.ResolveSecrets(context.Background(), component, scope.Set{All: true}, at)
+				if err == nil && len(got) != 1 {
+					err = fmt.Errorf("resolved %d secrets, want the location's alone", len(got))
+				}
+				return err
+			}
 		},
 	})
 }

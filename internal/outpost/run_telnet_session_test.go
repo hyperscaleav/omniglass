@@ -76,7 +76,7 @@ func TestOutpostTelnetSessionRejectsThenRecoversOnTheFix(t *testing.T) {
 	login, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 		Name: "panel-login", SecretType: "basic-auth", OwnerKind: "platform",
 		Fields: map[string]string{"username": "admin", "password": "wrong"},
-	}, all, true)
+	}, all, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("create secret: %v", err)
 	}
@@ -84,7 +84,7 @@ func TestOutpostTelnetSessionRejectsThenRecoversOnTheFix(t *testing.T) {
 	ep, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
 		Driver: &drv, Component: &comp, Outpost: &outpostName, Choice: storage.AnyOutpost,
 		Inputs:     map[string]string{"host": panelIP, "port": fmt.Sprint(telnetPort), "login": "panel-login"},
-		SecretRead: all, SecretBind: all, CanAdmin: true,
+		SecretRead: all, SecretBind: all, SecretAdmin: scope.Set{All: true},
 	}, all)
 	if err != nil {
 		t.Fatalf("attach newtron-nvp-telnet: %v", err)
@@ -169,7 +169,7 @@ func TestOutpostTelnetSessionRejectsThenRecoversOnTheFix(t *testing.T) {
 	waitLogs("session rejected", 2)
 
 	// The fix: the credential's edit recycles the session, which logs in.
-	if _, err := gw.UpdateSecret(ctx, "", login.ID, storage.SecretPatch{Fields: map[string]string{"username": "admin", "password": "newtron"}}, all, all, true, true); err != nil {
+	if _, err := gw.UpdateSecret(ctx, "", login.ID, storage.SecretPatch{Fields: map[string]string{"username": "admin", "password": "newtron"}}, all, all, scope.Set{All: true}, true); err != nil {
 		t.Fatalf("fix the credential: %v", err)
 	}
 	waitValue("session-state", "up")

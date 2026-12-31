@@ -44,7 +44,7 @@ func TestListSecretsScopeInjection(t *testing.T) {
 			v := true
 			spec.AdminSensitive = &v
 		}
-		if _, err := gw.CreateSecret(ctx, "", spec, all, true); err != nil {
+		if _, err := gw.CreateSecret(ctx, "", spec, all, scope.Set{All: true}); err != nil {
 			t.Fatalf("secret %s: %v", name, err)
 		}
 	}
@@ -55,14 +55,14 @@ func TestListSecretsScopeInjection(t *testing.T) {
 	if _, err := gw.CreateSecret(ctx, "", storage.SecretSpec{
 		Name: "install-wide", SecretType: "snmp-community", OwnerKind: "platform",
 		Fields: map[string]string{"community": "x"},
-	}, all, true); err != nil {
+	}, all, scope.Set{All: true}); err != nil {
 		t.Fatalf("platform secret: %v", err)
 	}
 
 	bldg := mustLocID(t, gw, "bldg")
-	names := func(set scope.Set, canAdmin bool) map[string]bool {
+	names := func(set, admin scope.Set) map[string]bool {
 		t.Helper()
-		got, err := gw.ListSecrets(ctx, set, canAdmin)
+		got, err := gw.ListSecrets(ctx, set, admin)
 		if err != nil {
 			t.Fatalf("list: %v", err)
 		}
@@ -75,19 +75,40 @@ func TestListSecretsScopeInjection(t *testing.T) {
 
 	// A bldg-rooted read: the room location secrets, nothing in annex, no
 	// component owner (own-tier), no platform row without all.
-	got := names(scope.Set{IDs: []string{bldg}}, true)
+	got := names(scope.Set{IDs: []string{bldg}}, scope.Set{All: true})
 	if !got["in-room"] || !got["room-admin"] || got["in-annex"] || got["on-codec"] || got["install-wide"] {
 		t.Errorf("bldg-rooted list = %v, want in-room+room-admin only", got)
 	}
 
 	// The same read without the admin tier drops the admin-sensitive row.
-	got = names(scope.Set{IDs: []string{bldg}}, false)
+	got = names(scope.Set{IDs: []string{bldg}}, scope.Set{})
 	if !got["in-room"] || got["room-admin"] {
 		t.Errorf("bldg-rooted non-admin list = %v, want in-room without room-admin", got)
 	}
 
+	// The two scopes are separate: an admin tier held over another place, or over
+	// a component, does not open the room's admin-sensitive row, and one held over
+	// the room or anything above it does (#4501).
+	for _, tc := range []struct {
+		name  string
+		admin scope.Set
+		want  bool
+	}{
+		{"the annex", scope.Set{IDs: []string{mustLocID(t, gw, "annex")}}, false},
+		{"the codec", scope.Set{IDs: []string{comp.ID}}, false},
+		{"the room", scope.Set{IDs: []string{mustLocID(t, gw, "room")}}, true},
+		{"the room alone", scope.Set{SelfIDs: []string{mustLocID(t, gw, "room")}}, true},
+		{"the campus", scope.Set{IDs: []string{mustLocID(t, gw, "campus")}}, true},
+	} {
+		for _, read := range []scope.Set{all, {IDs: []string{bldg}}} {
+			if got := names(read, tc.admin); !got["in-room"] || got["room-admin"] != tc.want {
+				t.Errorf("list with the admin tier over %s, read %+v = %v, want room-admin %v", tc.name, read, got, tc.want)
+			}
+		}
+	}
+
 	// A component-tier root reaches the component-owned secret and nothing else.
-	got = names(scope.Set{IDs: []string{comp.ID}}, true)
+	got = names(scope.Set{IDs: []string{comp.ID}}, scope.Set{All: true})
 	if !got["on-codec"] || len(got) != 1 {
 		t.Errorf("component-rooted list = %v, want on-codec only", got)
 	}
@@ -95,19 +116,19 @@ func TestListSecretsScopeInjection(t *testing.T) {
 	// A self root sees exactly its own row, not the subtree below it.
 	campus := mustLocID(t, gw, "campus")
 	roomID := mustLocID(t, gw, "room")
-	got = names(scope.Set{SelfIDs: []string{roomID}}, true)
+	got = names(scope.Set{SelfIDs: []string{roomID}}, scope.Set{All: true})
 	if !got["in-room"] || got["in-annex"] || got["install-wide"] {
 		t.Errorf("self(room) list = %v, want in-room only among locations", got)
 	}
 
 	// subtree_excl_root: campus excluded as a root still admits its descendants.
-	got = names(scope.Set{IDs: []string{campus}, ExcludeRootIDs: []string{campus}}, true)
+	got = names(scope.Set{IDs: []string{campus}, ExcludeRootIDs: []string{campus}}, scope.Set{All: true})
 	if !got["in-room"] || !got["in-annex"] || got["install-wide"] {
 		t.Errorf("excl-root(campus) list = %v, want both location rows, no platform", got)
 	}
 
 	// The all scope sees everything.
-	got = names(all, true)
+	got = names(all, scope.Set{All: true})
 	for _, want := range []string{"in-room", "in-annex", "on-codec", "room-admin", "install-wide"} {
 		if !got[want] {
 			t.Errorf("all list missing %s (got %v)", want, got)
