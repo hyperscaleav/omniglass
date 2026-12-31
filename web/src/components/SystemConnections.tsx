@@ -89,7 +89,7 @@ export default function SystemConnections(props: { name: string; canUpdate: bool
 
   async function unwire(line: string, c: SystemConnection) {
     const title = `Say the ${kindLabel(c.kind)} into ${entityLabel(c.to.component)} is not wired here?`;
-    const body = c.relationship_id ? "The connection ends unless another system also uses it." : "This system stops expecting it.";
+    const body = c.relationship_id ? "The connection ends unless another system or a person also uses it." : "This system stops expecting it.";
     if (!(await confirmAction({ title, body, confirmLabel: "Not wired here", tone: "danger" }))) return;
     await run(() => chooseConnection(props.name, line, { not_wired: true }));
   }
