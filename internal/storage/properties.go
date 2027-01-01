@@ -242,7 +242,8 @@ func (p *PG) UpdatePropertyType(ctx context.Context, actorID, name string, patch
 }
 
 // DeletePropertyType removes a custom property and audits it. Official properties are
-// read-only.
+// read-only, and one with stored values or an open alarm reading it is kept
+// (TypeHeldError).
 func (p *PG) DeletePropertyType(ctx context.Context, actorID, name string) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -251,6 +252,9 @@ func (p *PG) DeletePropertyType(ctx context.Context, actorID, name string) error
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	if err := guardPropertyMutable(ctx, tx, name); err != nil {
+		return err
+	}
+	if err := refuseHeldType(ctx, tx, rules.LaneProperty, "property_type", name, propertyTypeHeldSQL); err != nil {
 		return err
 	}
 	before, err := catalogAuditImage(ctx, tx, "property_type", name)
@@ -271,6 +275,11 @@ func (p *PG) DeletePropertyType(ctx context.Context, actorID, name string) error
 		return fmt.Errorf("storage: savepoint: %w", err)
 	}
 	if err := keepsWhens(ctx, tx, name, func() error {
+		// A record with nothing kept goes with its key.
+		if _, err := tx.Exec(ctx, `delete from service_record r where r.key_id = $1 and not r.has_values
+			and not exists (select 1 from service_record_field f where f.service_id = r.service_id and f.key_id = r.key_id and f.value = r.value)`, auditImageID(before)); err != nil {
+			return err
+		}
 		_, err := tx.Exec(ctx, `delete from property_type where id = (select id from `+refRows("property_type", name)+` property_type where `+catalogRefCol(name)+` = $1)`, name)
 		return err
 	}); err != nil {
@@ -282,6 +291,9 @@ func (p *PG) DeletePropertyType(ctx context.Context, actorID, name string) error
 				if inUse := recordKeyInUse(ctx, tx, name); inUse != nil {
 					return inUse
 				}
+			}
+			if typeValueFK(err) {
+				return &TypeHeldError{Key: name}
 			}
 		}
 		return fmt.Errorf("storage: delete property %q: %w", name, err)
