@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { createCorrelationBody, correlationDraftErrors, correlationDraftFrom, emptyCorrelationDraft, linePort, updateCorrelationBody, type CorrelationDraft, type CorrelationRule, type Line } from "./correlation_rules";
-import { addLine, boxWords, effectChoice, eventOptions, lineProblem, portWord, neverMatches, removeLine, sameAs, sentence, sentenceText, setRoot, setType } from "./correlation_form";
+import { createCorrelationBody, correlationDraftErrors, correlationDraftFrom, emptyCorrelationDraft, updateCorrelationBody, type CorrelationDraft, type CorrelationRule, type Line } from "./correlation_rules";
+import { addLine, effectChoice, eventOptions, lineProblem, neverMatches, removeLine, sameAs, setType } from "./correlation_form";
 import type { EventRule } from "./event_rules";
 import type { SeverityLevel } from "./severity";
 
-// The two-box form a correlation rule is written in (#3759): the events offered,
-// what each box and line says, what is saved, and what could never match.
+// What a correlation rule is written from (#3759): the events offered, what is
+// saved, and what could never match.
 const rule = (sample_key: string, label: string, severity?: string, description?: string): EventRule =>
   ({ id: label, name: label.toLowerCase().replaceAll(" ", "-"), label, sample_key, severity, description, official: true, namespace: "builtin" }) as EventRule;
 const levels = [{ name: "high", health_effect: "outage" }, { name: "average", health_effect: "degraded" }] as SeverityLevel[];
@@ -121,22 +121,9 @@ describe("changing the boxes", () => {
     const d = setType(draft({ type: "related_to", sameSystem: true }), "caused_by");
     expect([d.type, d.sameSystem]).toEqual(["caused_by", false]);
   });
-
-  it("moves the root alarm", () => {
-    expect(setRoot(power, "lower").root).toBe("lower");
-  });
 });
 
 describe("a line", () => {
-  it("offers the port only for an event about one, by the connection's word for it", () => {
-    const d = draft({ protocols: ["network"] });
-    expect(portWord(line("link-state"), d)).toBe("port");
-    expect(portWord(line("endpoint-reachable"), d)).toBe("");
-    expect(portWord(line("outlet-state"), draft({ protocols: ["ac_power"] }))).toBe("outlet");
-    expect(linePort(d, line("link-state"))).toBe(true);
-    expect(linePort(d, line("link-state", { samePort: false }))).toBe(false);
-  });
-
   it("offers Outage only where the event can also just degrade", () => {
     expect(effectChoice(line("tray-level"), known)).toBe(true);
     expect(effectChoice(line("endpoint-reachable"), known)).toBe(false);
@@ -153,7 +140,7 @@ describe("a line", () => {
   it("says an event type can't be Caused by, and offers Related to", () => {
     const d = { ...power, upper: [line("type:door-opened")] };
     const p = why(d, "upper")!;
-    expect(p.message).toContain("raises no alarm");
+    expect(p.message).toBe("It opens no alarm, so it can't roll up.");
     expect(p.fix!.apply(d).type).toBe("related_to");
   });
 
@@ -161,11 +148,9 @@ describe("a line", () => {
     expect(why({ ...power, upper: [line("outlet-state")] }, "upper")!.message).toContain("does nothing yet");
   });
 
-  it("says a downstream root needs an upstream event about a port", () => {
+  it("says a switch port rule needs an event about a port", () => {
     const d = { ...power, protocols: ["network"], root: "lower" as const, upper: [line("endpoint-reachable")] };
-    const p = why(d, "upper")!;
-    expect(p.message).toContain("never match");
-    expect(p.fix!.apply(d).root).toBe("upper");
+    expect(why(d, "upper")!.message).toBe("It isn't about a port.");
     expect(why(d, "lower")).toBeUndefined();
   });
 
@@ -184,34 +169,6 @@ describe("a line", () => {
     expect(neverMatches({ ...power, upper: [bad, ...power.upper] }, known)).toBe(false);
     // An event no rule raises yet may be raised tomorrow.
     expect(neverMatches({ ...power, upper: [line("outlet-state")] }, known)).toBe(false);
-  });
-});
-
-describe("what the picture says", () => {
-  const say = (d: CorrelationDraft) => sentenceText(sentence(d, events));
-
-  it("words each box from the connection catalog", () => {
-    expect(boxWords(power, "upper")).toEqual({ title: "Upstream", under: "a power source", role: "root alarm" });
-    expect(boxWords(power, "lower")).toEqual({ title: "Downstream", under: "a device it powers", role: "caused alarm" });
-    expect(boxWords(setRoot(power, "lower"), "upper").role).toBe("caused alarm");
-    expect(boxWords({ ...power, protocols: ["ac_power", "poe"] }, "upper").under).toBe("a power source or a PoE switch");
-    expect(boxWords(draft({ type: "related_to" }), "upper").role).toBe("");
-    expect(boxWords(draft({ type: "related_to", sameSystem: true }), "lower")).toEqual({ title: "Same system", under: "that component or another in it", role: "" });
-  });
-
-  it("says the whole rule once both boxes and the connection are in", () => {
-    expect(say(draft())).toBe("");
-    expect(say(power)).toBe("Reachability lost or Paper jam or Paper tray empty on a power source is the root alarm. Reachability lost on a device it powers is grouped under it, when they are within 10 minutes.");
-  });
-
-  it("turns the sentence round for a downstream root", () => {
-    const d = draft({ upper: [line("link-state")], lower: [line("endpoint-reachable")], protocols: ["network"], root: "lower" });
-    expect(say(d)).toBe("Port link down on a network device is grouped under the root alarm, Reachability lost on a device on its network, on the same port, when they are within 10 minutes and the downstream alarm has a root alarm of its own.");
-  });
-
-  it("says Related to shows both, and names the expression", () => {
-    const d = draft({ type: "related_to", sameSystem: true, upper: [line("type:door-opened")], lower: [line("link-state")], when: "event.product == related_event.product" });
-    expect(say(d)).toBe("Door opened and Port link down show each other, on one component or two in one system, when they are within 10 minutes and the expression is true.");
   });
 });
 

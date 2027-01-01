@@ -101,7 +101,7 @@ export const eventName = (choices: readonly EventChoice[], key: string): string 
 // What a rule says of its two events.
 export type CorrelationType = "caused_by" | "related_to";
 export const TYPES: { type: CorrelationType; label: string; means: string }[] = [
-  { type: "caused_by", label: "Caused by", means: "the alarm is grouped under its cause" },
+  { type: "caused_by", label: "Causes", means: "the alarms it causes roll up under it" },
   { type: "related_to", label: "Related to", means: "each is shown on the other" },
 ];
 export const typeOf = (t: string) => TYPES.find((x) => x.type === t) ?? TYPES[0]!;
@@ -251,7 +251,7 @@ export function correlationDraftErrors(d: CorrelationDraft, editing = false): Co
   }
   if (d.upper.length === 0) out.upper = "Add an event.";
   if (d.lower.length === 0) out.lower = "Add an event.";
-  if (!d.sameSystem && d.protocols.length === 0) out.protocols = "Pick a connection.";
+  if (!d.sameSystem && d.protocols.length === 0) out.protocols = "Pick a relationship.";
   if (readDuration(d.timeLimit) || !d.timeLimit.trim()) out.timeLimit = "A number, such as 10.";
   return out;
 }

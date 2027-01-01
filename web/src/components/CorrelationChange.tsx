@@ -25,14 +25,14 @@ export const PREVIEW_HINTS = {
 } as const;
 
 const CHANGE_WORDS: Record<CorrelationMoveBody["change"], string> = {
-  grouped: "would group",
+  grouped: "would roll up",
   apart: "would come apart",
   moved: "would move",
   relinked: "would get a new cause",
 };
 // The same, of the alarms that have cleared.
 const PAST_WORDS: Record<CorrelationMoveBody["change"], string> = {
-  grouped: "would have grouped",
+  grouped: "would have rolled up",
   apart: "would have come apart",
   moved: "would have moved",
   relinked: "would have got a new cause",
@@ -178,7 +178,7 @@ export function PreviewResult(p: { preview: CorrelationPreview; include?: JSX.El
 function LinksOnly(p: { on: boolean; stopping: boolean }): JSX.Element {
   return (
     <div class="flex flex-col gap-1 text-sm text-muted" data-testid="links-only">
-      <p>No alarm is grouped or held back.</p>
+      <p>No alarm rolls up or is held back.</p>
       <Show when={p.on}><p>Its links are not previewed.</p></Show>
       <Show when={p.stopping}><p>Links already made stay.</p></Show>
     </div>

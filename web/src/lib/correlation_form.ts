@@ -1,12 +1,9 @@
-import { PROTOCOL_ENDS } from "./connections.gen";
 import {
   aboutPort,
   correlationDraftFrom,
   eventTypeOf,
-  factKeyOf,
   linePort,
   portRoot,
-  protocolWord,
   secondsOf,
   typedValue,
   type Box,
@@ -82,16 +79,7 @@ export const setLine = (d: CorrelationDraft, box: Box, value: string, patch: Par
 // Only Related to may join two events with no connection.
 export const setType = (d: CorrelationDraft, type: CorrelationType): CorrelationDraft => ({ ...d, type, sameSystem: type === "related_to" && d.sameSystem });
 
-export const setRoot = (d: CorrelationDraft, root: Box): CorrelationDraft => ({ ...d, root });
-
 // ---- a line --------------------------------------------------------------
-
-// portWord is the connection's word for the port an event is about, "outlet" or
-// "port", and "" for an event about none.
-export function portWord(l: Line, d: CorrelationDraft): string {
-  if (!aboutPort(l.value, d.protocols)) return "";
-  return d.protocols.some((p) => factKeyOf(p) === l.value && factKeyOf(p) === "outlet-state") ? "outlet" : "port";
-}
 
 export type Known = { events: readonly EventOption[]; rules: readonly EventRule[]; levels: readonly SeverityLevel[] };
 
@@ -122,7 +110,7 @@ export function lineProblem(d: CorrelationDraft, box: Box, l: Line, k: Known): P
   const type = eventTypeOf(l.value);
   if (type) {
     if (d.type !== "caused_by") return undefined;
-    return { message: "It raises no alarm, and Caused by needs one.", never: true, fix: { label: "Use Related to", apply: (was) => setType(was, "related_to") } };
+    return { message: "It opens no alarm, so it can't roll up.", never: true, fix: { label: "Use Related to", apply: (was) => setType(was, "related_to") } };
   }
   if (k.rules.length > 0 && !k.rules.some((r) => r.sample_key === l.value && r.severity)) {
     return { message: "No event rule raises it yet, so this does nothing yet." };
@@ -134,8 +122,8 @@ export function lineProblem(d: CorrelationDraft, box: Box, l: Line, k: Known): P
   }
   if (box === "upper" && d.protocols.length > 0 && linePort(d, l) && !aboutPort(l.value, d.protocols)) {
     return portRoot(d)
-      ? { message: "It is not about a port, so with the root alarm downstream this would never match.", never: true, fix: { label: "Put the root alarm upstream", apply: (was) => setRoot(was, "upper") } }
-      : { message: "It is not about a port, so this would never match.", never: true, fix: { label: "Take any port", apply: (was) => setLine(was, box, l.value, { samePort: false }) } };
+      ? { message: "It isn't about a port.", never: true }
+      : { message: "It isn't about a port.", never: true, fix: { label: "Take any port", apply: (was) => setLine(was, box, l.value, { samePort: false }) } };
   }
   return undefined;
 }
@@ -144,59 +132,12 @@ export function lineProblem(d: CorrelationDraft, box: Box, l: Line, k: Known): P
 export const neverMatches = (d: CorrelationDraft, k: Known): boolean =>
   (["upper", "lower"] as const).some((box) => d[box].length > 0 && d[box].every((l) => lineProblem(d, box, l, k)?.never));
 
-// ---- what the picture says ------------------------------------------------
-
-const ends = (p: string) => PROTOCOL_ENDS[p] ?? { source: protocolWord(p), reaches: protocolWord(p) };
-const either = (words: string[]) => words.join(" or ");
-
-export type BoxWords = { title: string; under: string; role: "root alarm" | "caused alarm" | "" };
-
-export function boxWords(d: CorrelationDraft, box: Box): BoxWords {
-  const role = d.type !== "caused_by" ? "" : box === d.root ? "root alarm" : "caused alarm";
-  if (d.sameSystem) {
-    return box === "upper" ? { title: "One component", under: "any component", role } : { title: "Same system", under: "that component or another in it", role };
-  }
-  const words = d.protocols.map((p) => (box === "upper" ? ends(p).source : ends(p).reaches));
-  return { title: box === "upper" ? "Upstream" : "Downstream", under: either(words), role };
-}
-
 // spoken is a duration as a person says it: 1m is 1 minute.
 const UNITS: Record<string, string> = { h: "hour", m: "minute", s: "second" };
 export function spoken(limit: string): string {
   const m = /^(\d+)([hms])$/.exec(limit);
   return m ? `${m[1]} ${UNITS[m[2]!]}${m[1] === "1" ? "" : "s"}` : "…";
 }
-
-export type Part = { text: string; event?: boolean };
-
-// sentence says the whole rule, once both boxes and the connection are in.
-export function sentence(d: CorrelationDraft, events: readonly EventOption[]): Part[] {
-  if (!d.upper.length || !d.lower.length || (!d.sameSystem && !d.protocols.length)) return [];
-  const named = (box: Box): Part => ({ text: either(d[box].map((l) => eventLabel(events, l.value))), event: true });
-  const on = (box: Box): Part => ({ text: d.sameSystem ? "" : ` on ${boxWords(d, box).under}` });
-  const root = d.sameSystem ? "upper" : d.root;
-  const tail: string[] = [];
-  const port = d.upper.map((l) => (linePort(d, l) ? portWord(l, d) : "")).find(Boolean);
-  if (port) tail.push(`on the same ${port}`);
-  let when = `when they are within ${spoken(d.timeLimit)}`;
-  if (portRoot(d)) when += " and the downstream alarm has a root alarm of its own";
-  if (d.when.trim()) when += " and the expression is true";
-  tail.push(when);
-  const outage = d.type === "caused_by" && d[root].some((l) => l.effect === "outage") ? ", for an outage" : "";
-  const rest = { text: `, ${tail.join(", ")}.` };
-  if (d.type === "caused_by") {
-    // The upstream box is always said first: the downstream words say "it".
-    const said =
-      root === "upper"
-        ? [named("upper"), on("upper"), { text: outage && `${outage},` }, { text: " is the root alarm. " }, named("lower"), on("lower"), { text: " is grouped under it" }, rest]
-        : [named("upper"), on("upper"), { text: " is grouped under the root alarm, " }, named("lower"), on("lower"), { text: outage }, rest];
-    return said.filter((p) => p.text);
-  }
-  const where = d.sameSystem ? ", on one component or two in one system" : "";
-  return [named("upper"), on("upper"), { text: " and " }, named("lower"), on("lower"), { text: ` show each other${where}` }, rest].filter((p) => p.text);
-}
-
-export const sentenceText = (parts: readonly Part[]): string => parts.map((p) => p.text).join("");
 
 // ---- a rule that already says this ----------------------------------------
 

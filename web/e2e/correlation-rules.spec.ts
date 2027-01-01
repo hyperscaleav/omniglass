@@ -60,61 +60,59 @@ test.describe("correlation rules @simulator", () => {
       await off.getByRole("button", { name: "Turn off" }).click();
       await expect(off).toBeHidden();
 
-      // The two boxes: the events upstream, the connection, the events
-      // downstream. The sentence says the rule back before it is saved.
-      const add = async (box: "upstream" | "downstream", event = "Reachability lost") => {
-        await form.getByRole("combobox", { name: `Add an event to the ${box} box` }).fill(event);
-        await page.getByRole("option", { name: new RegExp(`^${event}`) }).click();
+      // Told from the event that sets things off: the trigger, the
+      // relationship, then what rolls up under it.
+      const pick = async (field: string, option: string) => {
+        await form.getByRole("combobox", { name: field }).fill(option);
+        await page.getByRole("option", { name: new RegExp(`^${option}`) }).first().click();
       };
+      const trigger = (event = "Reachability lost") => pick("Add an event that sets it off", event);
+      const follow = (event = "Reachability lost") => pick("Add an event that follows", event);
       const form = page.getByRole("dialog").filter({ hasText: "Related to" });
       await page.getByRole("button", { name: "New correlation rule" }).click();
       // The type comes first, and the expression field offers its words on a click.
-      await form.getByRole("radio", { name: "Caused by" }).check();
-      await form.getByRole("textbox", { name: "Expression" }).click();
+      await form.getByRole("radio", { name: "Causes" }).check();
+      const expression = form.getByRole("textbox", { name: /^Expression/ });
+      await expression.click();
       await expect(page.getByRole("option", { name: /^related_event\.product/ })).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(page.getByRole("listbox")).toBeHidden();
       await expect(form).toBeVisible();
       // The example the empty field shows passes both checks.
-      const expression = form.getByRole("textbox", { name: "Expression" });
       await expression.fill('event.value["battery-charge"] < 0.1');
       await expect(form.getByRole("list", { name: "Checks" })).toHaveText("It compilesIt returns true or false");
       await expression.fill("");
       await expression.blur();
-      await add("upstream");
-      await add("upstream", "Lamp out");
-      await add("downstream");
-      await add("downstream", "Lamp out");
-      await form.getByRole("checkbox", { name: "AC power", exact: true }).check();
-      await expect(form.getByTestId("correlation-sentence")).toHaveText(
-        "Reachability lost or Lamp out on a power source is the root alarm. Reachability lost or Lamp out on a device it powers is grouped under it, when they are within 10 minutes.",
-      );
+      await trigger();
+      await trigger("Lamp out");
+      await pick("Add a relationship", "AC power");
+      await follow();
+      await follow("Lamp out");
+      await expect(form.getByRole("region", { name: "If this happens" })).toContainText("on any power source");
+      await expect(form.getByRole("region", { name: "Then any of these roll up under it" })).toContainText("on any device it powers");
+      await expect(form.getByTestId("correlation-picture")).toContainText("Any device it powers");
+      await form.getByRole("button", { name: "Edit name" }).click();
       await form.getByLabel("Label", { exact: true }).fill(LABEL);
       await form.getByLabel("Name", { exact: true }).fill(NAME);
-      await form.getByRole("button", { name: "Preview on your alarms" }).click();
+      // The preview follows the form by itself.
       await expect(form.getByTestId("correlation-preview")).toBeVisible();
-      await form.getByRole("button", { name: "Create rule" }).click();
+      await form.getByRole("button", { name: "Create and turn on" }).click();
 
-      // A rule just made opens beside the list, off.
-      const on = page.locator("aside[data-blade]").getByRole("switch", { name: `${LABEL} on` });
-      await expect(on).not.toBeChecked();
-      await knob(on).click();
-      const turnOn = page.getByRole("alertdialog");
-      await expect(turnOn.getByTestId("correlation-preview")).toBeVisible();
-      await turnOn.getByRole("button", { name: "Turn on" }).click();
-      await expect(turnOn).toBeHidden();
+      // The rule just made opens beside the list, on.
+      await expect(page.locator("aside[data-blade]").getByRole("switch", { name: `${LABEL} on` })).toBeChecked();
 
       await plug(FEED, true);
       // A Related to rule for the same two alarms: it links them and groups nothing.
       await gotoSettled(page, "/web/correlation-rules");
       await page.getByRole("button", { name: "New correlation rule" }).click();
       await form.getByRole("radio", { name: "Related to" }).check();
-      await add("upstream");
-      await add("downstream");
-      await form.getByRole("checkbox", { name: "Same system" }).check();
+      await trigger();
+      await pick("Add a relationship", "Same system");
+      await follow();
+      await form.getByRole("button", { name: "Edit name" }).click();
       await form.getByLabel("Label", { exact: true }).fill(LINK_LABEL);
       await form.getByLabel("Name", { exact: true }).fill(LINK_NAME);
-      await form.getByRole("button", { name: "Create rule" }).click();
+      await form.getByRole("button", { name: "Create, keep off" }).click();
       const linkOn = page.locator("aside[data-blade]").getByRole("switch", { name: `${LINK_LABEL} on` });
       await knob(linkOn).click();
       const confirm = page.getByRole("alertdialog");

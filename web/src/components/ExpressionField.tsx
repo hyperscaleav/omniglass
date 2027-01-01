@@ -65,6 +65,9 @@ export default function ExpressionField(p: {
   // Offer what can be added in the field itself, as it is clicked into or
   // tabbed into empty, and list nothing under it (#3759, #4590).
   offer?: boolean;
+  // With offer, how much longer than a check a failed one waits to show, so
+  // nothing turns red while someone is still typing (ms).
+  settle?: number;
 }): JSX.Element {
   const [check, setCheck] = createSignal<ExpressionCheck | null>(null);
   const [failed, setFailed] = createSignal<string | null>(null);
@@ -81,6 +84,7 @@ export default function ExpressionField(p: {
   let vocabTimer: ReturnType<typeof setTimeout> | undefined;
   let seq = 0;
   let vocabSeq = 0;
+  let settling: ReturnType<typeof setTimeout> | undefined;
   // The source the current check answered, so its faults are placed in that
   // text and not in whatever has been typed since.
   let checked = "";
@@ -124,7 +128,10 @@ export default function ExpressionField(p: {
     () => [p.value, p.sampleKey, JSON.stringify(p.inputs ?? null), p.tier, p.site] as const,
     ([source, key]) => {
       clearTimeout(timer);
+      clearTimeout(settling);
       const n = ++seq;
+      // A fault on show is about text that has since changed.
+      if (p.offer && untrack(check)?.ok === false) setCheck(null);
       if ((!key && !p.keyless) || !source.trim()) {
         setCheck(null);
         setFailed(null);
@@ -136,10 +143,18 @@ export default function ExpressionField(p: {
         try {
           const r = await validateExpression(request(source, key));
           if (n !== seq) return;
-          setFailed(null);
-          checked = source;
-          setCheck(r);
-          verdict(r.ok);
+          const show = () => {
+            setFailed(null);
+            checked = source;
+            setCheck(r);
+            verdict(r.ok);
+          };
+          if (r.ok || !p.offer) {
+            show();
+            return;
+          }
+          setCheck(null);
+          settling = setTimeout(show, p.settle ?? 900);
         } catch (e) {
           if (n !== seq) return;
           setCheck(null);
@@ -159,6 +174,7 @@ export default function ExpressionField(p: {
     },
   );
   onCleanup(() => {
+    clearTimeout(settling);
     clearTimeout(timer);
     clearTimeout(vocabTimer);
     // An answer in flight when the field goes is no one's: bumping the

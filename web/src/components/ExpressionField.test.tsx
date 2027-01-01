@@ -413,9 +413,29 @@ describe("ExpressionField's verdict", () => {
     });
   });
 
+  describe("while someone is typing", () => {
+    it("holds a failed check back until a pause, and drops it at the next keystroke", async () => {
+      const { setV, checks } = mount("value > 40", "temperature-c", false, { offer: true, settle: 150 });
+      await screen.findByTestId("expression-ok");
+      setV("value <");
+      await new Promise((r) => setTimeout(r, 60));
+      expect(document.body.textContent).not.toContain("does not compile");
+      expect(checks[checks.length - 1]).toBeUndefined();
+      await waitFor(() => expect(document.body.textContent).toContain("It does not compile"));
+      expect(checks[checks.length - 1]).toBe(false);
+      setV("value < <");
+      await waitFor(() => expect(document.body.textContent).not.toContain("does not compile"));
+    });
+
+    it("shows a passing check at once", async () => {
+      mount("value > 40", "temperature-c", false, { offer: true, settle: 60_000 });
+      await screen.findByTestId("expression-ok");
+    });
+  });
+
   describe("the two checks of a condition", () => {
     const said = async () => (await screen.findByRole("list", { name: "Checks" })).textContent;
-    const checked = (source: string) => mount(source, "temperature-c", false, { offer: true });
+    const checked = (source: string) => mount(source, "temperature-c", false, { offer: true, settle: 20 });
 
     it("passes both", async () => {
       checked("value > 40");

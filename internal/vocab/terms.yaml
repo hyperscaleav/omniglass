@@ -139,7 +139,7 @@ terms:
     audience: operator
   - word: relationship
     plural: relationships
-    definition: How two things in the fleet are joined, such as a UCC platform that manages a system.
+    definition: How two things in the fleet are joined, such as a PDU that powers a display, or a platform that manages a codec.
     audience: operator
     collection: relationships
     schema: RelationshipBody

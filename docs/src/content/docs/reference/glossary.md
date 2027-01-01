@@ -41,7 +41,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **port** | What a cable plugs into on a component, such as port ge2 of a switch or outlet 3 of a power unit, found by its driver in what the device reports and holding every value reported under its name. |  |  |  |
 | **presence** | Whether a reported row, such as an outlet, a port or a record, is still reported (live, missing, ended, never reported or unknown). |  |  |  |
 | **proposed connection** | A connection a switch's own tables say is there, such as a component plugged into one of its ports, pending in Approvals until someone approves or rejects it. |  |  | dependency proposal |
-| **relationship** | How two things in the fleet are joined, such as a UCC platform that manages a system. | `/relationships` |  |  |
+| **relationship** | How two things in the fleet are joined, such as a PDU that powers a display, or a platform that manages a codec. | `/relationships` |  |  |
 | **root alarm** | An alarm that caused others; people are told about it alone. |  |  |  |
 | **schedules** | A relationship type where a booking service places one of its calendar records on a system, so the system's bookings land there. Not the schedule catalog, which holds hours. |  |  |  |
 | **secret** | An encrypted credential set at one level of the fleet and inherited below it. | `/secrets` | `secret` |  |

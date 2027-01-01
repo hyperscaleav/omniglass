@@ -1,23 +1,18 @@
-import { For, Show, createContext, createEffect, createMemo, createSignal, useContext } from "solid-js";
+import { Show, createContext, createEffect, createMemo, createSignal, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Drawer from "../components/Drawer";
 import BladeTitle from "../components/BladeTitle";
 import KVStacked from "../components/KVStacked";
-import Eyebrow from "../components/Eyebrow";
 import InfoTip from "../components/InfoTip";
 import CatalogKey from "../components/CatalogKey";
 import Switch from "../components/ui/Switch";
 import Truncate from "../components/ui/Truncate";
 import { identityColumn } from "../components/IdentityCell";
 import CorrelationChangeDialog, { type Applied } from "../components/CorrelationChange";
-import CorrelationForm, { CORRELATION_HINTS, TYPE_CARDS } from "../components/CorrelationForm";
-import CorrelationPicture from "../components/CorrelationPicture";
-import { eventOptions, sentence, withNames } from "../lib/correlation_form";
+import CorrelationForm, { CORRELATION_HINTS, CorrelationRead, TYPE_CARDS } from "../components/CorrelationForm";
 import { propertiesQuery } from "../lib/properties";
-import { eventTypesQuery } from "../lib/event_types";
-import { severityLevelsQuery } from "../lib/severity";
 import { Copy, Pencil, Trash } from "../components/icons";
 import { entityLabel } from "../lib/entities";
 import { can, canFleet, useMe } from "../lib/auth";
@@ -29,14 +24,12 @@ import { whenGone } from "../lib/leave_guard";
 import {
   TYPES,
   copyDraft,
-  correlationDraftFrom,
   correlationRulesQuery,
   deleteCorrelationRule,
   eventChoices,
   eventWords,
   originalOf,
   protocolWord,
-  sideOf,
   typeOf,
   updateCorrelationRule,
   type CorrelationChange,
@@ -92,13 +85,17 @@ function EventCell(p: { choices: EventChoice[]; events: CorrelationRule["event"]
 const sideName = (choices: EventChoice[], events: CorrelationRule["event"]): string => events.map((e) => eventWords(choices, e).name).join(" or ");
 const values = (r: CorrelationRule): string[] => [...r.event, ...r.related_event].map((e) => e.sample_key || e.event_type || "");
 
+const relationshipWords = (r: CorrelationRule): string =>
+  r.relationship.side === "same_system" ? "Same system" : (r.relationship.protocols ?? []).map(protocolWord).join(", ");
+
 function WhereCell(p: { rule: CorrelationRule }): JSX.Element {
-  const protocols = () => (p.rule.relationship.protocols ?? []).map(protocolWord).join(", ");
+  // A Causes rule that runs downstream is about the port a device is plugged into.
+  const port = () => p.rule.type === "caused_by" && p.rule.relationship.side === "downstream";
   return (
     <span class="flex min-w-0 flex-col leading-snug">
-      <span class="truncate text-[13px]">{sideOf(p.rule.relationship.side).label}</span>
-      <Show when={protocols()}>
-        <Truncate class="text-[11px] text-faint" text={[...p.rule.event, ...p.rule.related_event].some((e) => e.same_port) ? `${protocols()}, same port` : protocols()} />
+      <Truncate class="text-[13px]" text={relationshipWords(p.rule)} />
+      <Show when={port()}>
+        <span class="truncate text-[11px] text-faint">switch port</span>
       </Show>
     </span>
   );
@@ -178,10 +175,10 @@ export default function CorrelationRules(): JSX.Element {
 
   const columns: FlatColumn<CorrelationRule>[] = [
     identityColumn<CorrelationRule>(),
-    { key: "event", label: "Event", width: "128px", sortVal: (r) => sideName(choices(), r.event), cell: (r) => <EventCell choices={choices()} events={r.event} /> },
+    { key: "trigger", label: "If this happens", width: "128px", sortVal: (r) => sideName(choices(), r.related_event), cell: (r) => <EventCell choices={choices()} events={r.related_event} /> },
     { key: "type", label: "Type", width: "94px", sortVal: (r) => r.type, cell: (r) => <span class="whitespace-nowrap text-[13px]">{typeOf(r.type).label}</span> },
-    { key: "other", label: "Other event", width: "128px", sortVal: (r) => sideName(choices(), r.related_event), cell: (r) => <EventCell choices={choices()} events={r.related_event} /> },
-    { key: "where", label: "Where", width: "104px", sortVal: (r) => r.relationship.side, cell: (r) => <WhereCell rule={r} /> },
+    { key: "follow", label: "Then", width: "128px", sortVal: (r) => sideName(choices(), r.event), cell: (r) => <EventCell choices={choices()} events={r.event} /> },
+    { key: "relationship", label: "Relationship", width: "104px", sortVal: (r) => relationshipWords(r), cell: (r) => <WhereCell rule={r} /> },
     { key: "official", label: "Origin", width: "74px", sortVal: (r) => String(r.official), cell: (r) => (r.official ? <span class="badge badge-ghost badge-sm">official</span> : <span class="badge badge-outline badge-sm">custom</span>) },
     { key: "enabled", label: "On", width: "58px", sortVal: (r) => String(r.enabled), cell: (r) => <RuleSwitch rule={r} /> },
   ];
@@ -205,7 +202,7 @@ export default function CorrelationRules(): JSX.Element {
             ],
             filterPlaceholder: "filter by name, value…",
             columns,
-            empty: "No correlation rules. A correlation rule groups an alarm under its cause, or shows two events as related.",
+            empty: "No correlation rules. A correlation rule rolls alarms up under their cause, or shows two events as related.",
             rowId: (r) => catalogAddress(r),
             rowFind: findCatalogRow,
             blades: { registry: { correlation_rule: ruleBlade }, rootKind: "correlation_rule", controller: blades },
@@ -348,35 +345,9 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
           <Show when={r().description}>
             <KVStacked label="Description" value={<span class="text-base-content/80">{r().description}</span>} />
           </Show>
-          <RulePicture rule={r()} />
-          <Show when={r().when}>
-            <section class="flex flex-col gap-2" aria-label="Expression">
-              <Eyebrow label="Expression" hint={CORRELATION_HINTS.when} />
-              <code class="break-all font-data text-[12px] text-base-content/80" data-testid="correlation-when">{r().when}</code>
-            </section>
-          </Show>
+          <CorrelationRead rule={r()} />
         </div>
       )}
     </Show>
-  );
-}
-
-// RulePicture is a saved rule as the form draws it, with nothing to press.
-function RulePicture(p: { rule: CorrelationRule }): JSX.Element {
-  const eventRules = useRead(eventRulesQuery);
-  const eventTypes = useRead(eventTypesQuery, () => [] as const, { retry: false });
-  const levels = useRead(severityLevelsQuery);
-  const properties = useRead(propertiesQuery, () => [] as const, { retry: false });
-  const draft = createMemo(() => correlationDraftFrom(p.rule));
-  const events = createMemo(() => withNames(eventOptions(eventRules.data ?? [], eventTypes.data ?? []), [...draft().upper, ...draft().lower].map((l) => l.value), properties.data ?? []));
-  return (
-    <div class="flex flex-col gap-3">
-      <CorrelationPicture draft={draft()} known={{ events: events(), rules: eventRules.data ?? [], levels: levels.data ?? [] }} />
-      <p class="text-sm leading-relaxed" data-testid="correlation-sentence">
-        <For each={sentence(draft(), events())} keyed={false}>
-          {(part) => <span class={{ "font-semibold": !!part().event }}>{part().text}</span>}
-        </For>
-      </p>
-    </div>
   );
 }
