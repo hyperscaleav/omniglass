@@ -16,7 +16,7 @@ const viewer: Me = { user: { id: uuidFor("u-view"), kind: "person" }, person: { 
 
 const shipped: CorrelationRule = {
   id: uuidFor("c-1"), name: "upstream-power-lost", label: "Upstream power lost", namespace: "builtin", official: true, enabled: true,
-  event: { sample_key: "power-state" }, related_event: { sample_key: "ups-state", alarm_effect: "outage" },
+  event: [{ sample_key: "power-state" }], related_event: [{ sample_key: "ups-state", alarm_effect: "outage" }],
   relationship: { side: "upstream", protocols: ["power"] }, time_limit: "10m0s", type: "caused_by", created_at: at, updated_at: at,
 };
 const own: CorrelationRule = {
@@ -24,7 +24,7 @@ const own: CorrelationRule = {
 };
 const linked: CorrelationRule = {
   ...shipped, id: uuidFor("c-3"), name: "firmware", label: "Firmware beside power", namespace: "local", official: false, enabled: false,
-  event: { sample_key: "power-state" }, related_event: { event_type: "firmware-changed" }, relationship: { side: "same_system" }, type: "related_to",
+  event: [{ sample_key: "power-state" }], related_event: [{ event_type: "firmware-changed" }], relationship: { side: "same_system" }, type: "related_to",
 };
 const eventRule = (sample_key: string, label: string): EventRule =>
   ({ id: uuidFor(label), name: label.toLowerCase().replaceAll(" ", "-"), label, namespace: "builtin", official: true, sample_key, severity: "high" }) as EventRule;
@@ -45,6 +45,7 @@ async function mount(me: Me = admin, over: Table = {}) {
     "/severity-levels": { severity_levels: [] },
     "/metric-types": { metric_types: [] },
     "/property-types": { property_types: [] },
+    "/event-types": { event_types: [] },
     "/correlation-rules": { correlation_rules: [shipped, own] },
     "/event-rules": { event_rules: [eventRule("power-state", "Power off"), eventRule("ups-state", "UPS on battery")] },
     ...over,
@@ -243,6 +244,127 @@ describe("CorrelationRules", () => {
   });
 });
 
+// The two-box form, driven as a person would.
+describe("the new rule form", () => {
+  afterEach(() => {
+    window.history.pushState({}, "", "/");
+  });
+
+  const levels = { severity_levels: [{ name: "high", health_effect: "outage" }] };
+  const open = async (over: Table = {}) => {
+    const server = await mount(admin, {
+      "/severity-levels": levels,
+      "/event-types": { event_types: [{ name: "firmware-changed", label: "Firmware changed" }] },
+      "POST /expressions:validate": { ok: true, result_type: "bool", diagnostics: [], bindings: [], builtins: [] },
+      ...over,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "New correlation rule" }));
+    await server.settle();
+    const form = screen.getByRole("dialog");
+    const add = async (box: "upstream" | "downstream", event: string) => {
+      const field = within(form).getByRole("combobox", { name: `Add an event to the ${box} box` });
+      fireEvent.input(field, { target: { value: event } });
+      fireEvent.click(await screen.findByRole("option", { name: new RegExp(`^${event}`) }));
+      await server.settle();
+    };
+    return { server, form, add };
+  };
+
+  it("empties the picker after a pick, keeps the focus on it, and draws each line's remove button", async () => {
+    const { form, add } = await open();
+    await add("upstream", "Power off");
+    const field = within(form).getByRole("combobox", { name: "Add an event to the upstream box" });
+    expect((field as HTMLInputElement).value).toBe("");
+    await waitFor(() => expect(document.activeElement).toBe(within(form).getByRole("combobox", { name: "Add an event to the upstream box" })));
+    expect(within(form).getByRole("button", { name: "Remove Power off" }).querySelector("svg")).not.toBeNull();
+  });
+
+  it("writes two events a side, says it back, and saves the lists", async () => {
+    const { server, form, add } = await open({ "POST /correlation-rules": () => reply(own, 201) });
+    await add("upstream", "UPS on battery");
+    await add("upstream", "Power off");
+    await add("downstream", "Power off");
+    await add("downstream", "UPS on battery");
+    fireEvent.click(within(form).getByRole("checkbox", { name: "AC power" }));
+    expect(within(form).getByTestId("correlation-sentence").textContent).toBe(
+      "Power off or UPS on battery on a device it powers is grouped under UPS on battery or Power off on a power source, when they are within 10 minutes.",
+    );
+    fireEvent.input(within(form).getByLabelText("Name", { exact: true }), { target: { value: "feed" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Create rule" }));
+    await server.settle();
+    expect(server.callsTo("POST", "/correlation-rules")[0]!.body).toEqual({
+      name: "feed", type: "caused_by", time_limit: "10m",
+      related_event: [{ sample_key: "ups-state" }, { sample_key: "power-state" }],
+      event: [{ sample_key: "power-state" }, { sample_key: "ups-state" }],
+      relationship: { side: "upstream", protocols: ["ac_power"] },
+    });
+  });
+
+  it("names the two the other way round when the root alarm is downstream", async () => {
+    const { form, add } = await open();
+    await add("upstream", "UPS on battery");
+    await add("downstream", "Power off");
+    fireEvent.click(within(form).getByRole("checkbox", { name: "AC power" }));
+    expect(within(form).getByTestId("correlation-names").textContent).toBe("related_event is the upstream box, event the downstream box.");
+    fireEvent.click(within(form).getByRole("radio", { name: "Downstream" }));
+    expect(within(form).getByTestId("correlation-names").textContent).toBe("related_event is the downstream box, event the upstream box.");
+    // Neither is about a port, so with the root downstream it could never match,
+    // and the form does not say what such a rule would do.
+    expect(within(form).getByTestId("correlation-problem").textContent).toContain("never match");
+    expect(within(form).getByTestId("correlation-sentence").textContent).toBe("This rule would never match.");
+  });
+
+  it("calls out an event type in a Caused by rule, and offers Related to", async () => {
+    const { form, add } = await open();
+    await add("upstream", "Firmware changed");
+    const problem = within(form).getByTestId("correlation-problem");
+    expect(problem.textContent).toContain("raises no alarm");
+    fireEvent.click(within(problem).getByRole("button", { name: "Use Related to" }));
+    expect((within(form).getByRole("radio", { name: "Related to" }) as HTMLInputElement).checked).toBe(true);
+    expect(within(form).queryByTestId("correlation-problem")).toBeNull();
+  });
+
+  it("previews with and without the expression, and shows what it leaves out", async () => {
+    const server = await mount(admin, {
+      "/correlation-rules": { correlation_rules: [{ ...shipped, when: "event.product == related_event.product" }] },
+      "POST /expressions:validate": { ok: true, result_type: "bool", diagnostics: [], bindings: [], builtins: [] },
+      "POST /correlation-rules:preview": (req: { body: unknown }) => answer({ open_alarms: outcome({ grouped: (req.body as { when?: string }).when ? 1 : 3 }) }),
+    });
+    const blade = await openBlade("Upstream power lost");
+    fireEvent.click(within(blade).getByRole("button", { name: "Copy" }));
+    await server.settle();
+    const form = screen.getByRole("dialog");
+    await waitFor(() => expect(within(form).getByTestId("expression-ok")).toBeTruthy());
+    fireEvent.click(within(form).getByRole("button", { name: "Preview on your alarms" }));
+    await server.settle();
+    expect(server.callsTo("POST", "/correlation-rules:preview").length).toBe(2);
+    expect(within(form).getByTestId("correlation-preview").textContent).toContain("1 would group");
+    expect(within(form).getByTestId("correlation-without").textContent).toContain("3 would group");
+  });
+
+  it("previews a rule with no name yet, and does not ask for one", async () => {
+    const { server, form, add } = await open({ "POST /correlation-rules:preview": () => answer({}) });
+    await add("upstream", "Power off");
+    await add("downstream", "UPS on battery");
+    fireEvent.click(within(form).getByRole("checkbox", { name: "AC power" }));
+    fireEvent.click(within(form).getByRole("button", { name: "Preview on your alarms" }));
+    await server.settle();
+    expect(server.callsTo("POST", "/correlation-rules:preview").length).toBe(1);
+    expect(form.textContent).not.toContain("Name it");
+  });
+
+  it("draws a shipped rule as the same two boxes, with nothing to press", async () => {
+    await mount();
+    const blade = await openBlade("Upstream power lost");
+    const picture = within(blade).getByTestId("correlation-picture");
+    expect(within(picture).getByRole("region", { name: "Upstream box" }).textContent).toContain("UPS on battery");
+    expect(within(picture).getByRole("region", { name: "Downstream box" }).textContent).toContain("Power off");
+    expect(within(picture).queryByRole("combobox")).toBeNull();
+    expect(within(picture).queryByRole("checkbox")).toBeNull();
+    expect(within(picture).queryByRole("button", { name: /^Remove/ })).toBeNull();
+  });
+});
+
 describe("correlation rule drafts", () => {
   it("names a value by every event rule that raises an alarm on it", () => {
     const quiet = { ...eventRule("ups-state", "No severity"), severity: undefined } as unknown as EventRule;
@@ -264,8 +386,8 @@ describe("correlation rule drafts", () => {
 
   it("writes a Related to rule with an event type and no connection", () => {
     const body = createCorrelationBody(correlationDraftFrom(linked));
-    expect(body).toMatchObject({ type: "related_to", related_event: { event_type: "firmware-changed" }, relationship: { side: "same_system" } });
-    expect(body.related_event).toEqual({ event_type: "firmware-changed" });
+    expect(body).toMatchObject({ type: "related_to", relationship: { side: "same_system" } });
+    expect(body.related_event).toEqual([{ event_type: "firmware-changed" }]);
     expect(body.relationship).toEqual({ side: "same_system" });
   });
 
@@ -279,8 +401,8 @@ describe("correlation rule drafts", () => {
   });
 
   it("says caused and same port for a downstream rule", () => {
-    const body = createCorrelationBody({ ...correlationDraftFrom(own), side: "downstream" });
-    expect(body.related_event).toMatchObject({ caused: true });
-    expect(body.relationship).toMatchObject({ same_port: true });
+    const body = createCorrelationBody({ ...correlationDraftFrom(own), root: "lower" });
+    expect(body.related_event).toMatchObject([{ caused: true }]);
+    expect(body.event).toMatchObject([{ same_port: true }]);
   });
 });

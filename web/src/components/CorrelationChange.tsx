@@ -40,7 +40,7 @@ const total = (o: CorrelationOutcome) => o.grouped + o.apart + o.moved + o.relin
 
 // Counts is what one outcome does, as pills. apart is shown at zero when the
 // change stops a rule, which is the number a person asks about then.
-function Counts(p: { o: CorrelationOutcome; stopping: boolean; past?: boolean }): JSX.Element {
+export function Counts(p: { o: CorrelationOutcome; stopping: boolean; past?: boolean }): JSX.Element {
   const words = (k: CorrelationMoveBody["change"]) => (p.past ? PAST_WORDS : CHANGE_WORDS)[k];
   const shown = () =>
     (["grouped", "apart", "moved", "relinked"] as const).filter((k) => p.o[k] > 0 || (k === "apart" && p.stopping));

@@ -1,4 +1,4 @@
-import { Show, createContext, createEffect, createMemo, createSignal, useContext } from "solid-js";
+import { For, Show, createContext, createEffect, createMemo, createSignal, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
@@ -8,12 +8,15 @@ import KVStacked from "../components/KVStacked";
 import Eyebrow from "../components/Eyebrow";
 import InfoTip from "../components/InfoTip";
 import CatalogKey from "../components/CatalogKey";
-import { KeyRef } from "../components/CatalogRef";
 import Switch from "../components/ui/Switch";
 import Truncate from "../components/ui/Truncate";
 import { identityColumn } from "../components/IdentityCell";
 import CorrelationChangeDialog, { type Applied } from "../components/CorrelationChange";
-import CorrelationForm, { CORRELATION_HINTS } from "../components/CorrelationForm";
+import CorrelationForm, { CORRELATION_HINTS, TYPE_CARDS } from "../components/CorrelationForm";
+import CorrelationPicture from "../components/CorrelationPicture";
+import { eventOptions, sentence } from "../lib/correlation_form";
+import { eventTypesQuery } from "../lib/event_types";
+import { severityLevelsQuery } from "../lib/severity";
 import { Copy, Pencil, Trash } from "../components/icons";
 import { entityLabel } from "../lib/entities";
 import { can, canFleet, useMe } from "../lib/auth";
@@ -23,9 +26,9 @@ import { eventRulesQuery } from "../lib/event_rules";
 import { PILL_NEUTRAL } from "../lib/subscriptions";
 import { whenGone } from "../lib/leave_guard";
 import {
-  EFFECT_WORDS,
   TYPES,
   copyDraft,
+  correlationDraftFrom,
   correlationRulesQuery,
   deleteCorrelationRule,
   eventChoices,
@@ -35,7 +38,6 @@ import {
   sideOf,
   typeOf,
   updateCorrelationRule,
-  withinWords,
   type CorrelationChange,
   type CorrelationRule,
   type EventChoice,
@@ -71,20 +73,23 @@ type Ui = {
 };
 const UiContext = createContext<Ui | null>(null);
 
-// EventCell is an event as a person knows it: the event rule's name, with the
-// value it reads small under it.
-function EventCell(p: { choices: EventChoice[]; event: CorrelationRule["event"] }): JSX.Element {
-  const words = () => eventWords(p.choices, p.event);
+// EventCell is one side of a rule: each event as a person knows it, with the
+// value it reads small under it when there is one event.
+function EventCell(p: { choices: EventChoice[]; events: CorrelationRule["event"] }): JSX.Element {
+  const words = () => p.events.map((e) => eventWords(p.choices, e));
   return (
     <span class="flex min-w-0 flex-col leading-snug">
-      <Truncate class="text-[13px]" text={words().name} />
+      <Truncate class="text-[13px]" text={sideName(p.choices, p.events)} />
       {/* A value no event rule names shows once. */}
-      <Show when={words().under}>
-        <span class={["truncate text-[11px] text-faint", { "font-data": !p.event.event_type }]}>{words().under}</span>
+      <Show when={words().length === 1 && words()[0]!.under}>
+        {(under) => <span class={["truncate text-[11px] text-faint", { "font-data": !p.events[0]!.event_type }]}>{under()}</span>}
       </Show>
     </span>
   );
 }
+
+const sideName = (choices: EventChoice[], events: CorrelationRule["event"]): string => events.map((e) => eventWords(choices, e).name).join(" or ");
+const values = (r: CorrelationRule): string[] => [...r.event, ...r.related_event].map((e) => e.sample_key || e.event_type || "");
 
 function WhereCell(p: { rule: CorrelationRule }): JSX.Element {
   const protocols = () => (p.rule.relationship.protocols ?? []).map(protocolWord).join(", ");
@@ -92,7 +97,7 @@ function WhereCell(p: { rule: CorrelationRule }): JSX.Element {
     <span class="flex min-w-0 flex-col leading-snug">
       <span class="truncate text-[13px]">{sideOf(p.rule.relationship.side).label}</span>
       <Show when={protocols()}>
-        <Truncate class="text-[11px] text-faint" text={p.rule.relationship.same_port ? `${protocols()}, same port` : protocols()} />
+        <Truncate class="text-[11px] text-faint" text={[...p.rule.event, ...p.rule.related_event].some((e) => e.same_port) ? `${protocols()}, same port` : protocols()} />
       </Show>
     </span>
   );
@@ -171,9 +176,9 @@ export default function CorrelationRules(): JSX.Element {
 
   const columns: FlatColumn<CorrelationRule>[] = [
     identityColumn<CorrelationRule>(),
-    { key: "event", label: "Event", width: "128px", sortVal: (r) => eventWords(choices(), r.event).name, cell: (r) => <EventCell choices={choices()} event={r.event} /> },
+    { key: "event", label: "Event", width: "128px", sortVal: (r) => sideName(choices(), r.event), cell: (r) => <EventCell choices={choices()} events={r.event} /> },
     { key: "type", label: "Type", width: "94px", sortVal: (r) => r.type, cell: (r) => <span class="whitespace-nowrap text-[13px]">{typeOf(r.type).label}</span> },
-    { key: "other", label: "Other event", width: "128px", sortVal: (r) => eventWords(choices(), r.related_event).name, cell: (r) => <EventCell choices={choices()} event={r.related_event} /> },
+    { key: "other", label: "Other event", width: "128px", sortVal: (r) => sideName(choices(), r.related_event), cell: (r) => <EventCell choices={choices()} events={r.related_event} /> },
     { key: "where", label: "Where", width: "104px", sortVal: (r) => r.relationship.side, cell: (r) => <WhereCell rule={r} /> },
     { key: "official", label: "Origin", width: "74px", sortVal: (r) => String(r.official), cell: (r) => (r.official ? <span class="badge badge-ghost badge-sm">official</span> : <span class="badge badge-outline badge-sm">custom</span>) },
     { key: "enabled", label: "On", width: "58px", sortVal: (r) => String(r.enabled), cell: (r) => <RuleSwitch rule={r} /> },
@@ -191,7 +196,7 @@ export default function CorrelationRules(): JSX.Element {
             error: () => rules.error,
             filterKeys: [
               { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${catalogAddress(r)}`, values: () => [] },
-              { key: "reads", type: "string", hint: "exact", get: (r) => [r.event, r.related_event].map((e) => e.sample_key || e.event_type || "").join(" "), values: () => [...new Set(rows().flatMap((r) => [r.event, r.related_event].map((e) => e.sample_key || e.event_type || "")))] },
+              { key: "reads", type: "string", hint: "exact", get: (r) => values(r).join(" "), values: () => [...new Set(rows().flatMap(values))] },
               { key: "type", type: "string", hint: "exact", get: (r) => r.type, values: () => TYPES.map((t) => t.type) },
               { key: "enabled", type: "string", hint: "exact", get: (r) => (r.enabled ? "on" : "off"), values: () => ["on", "off"] },
               { key: "official", type: "string", hint: "exact", get: (r) => (r.official ? "official" : "custom"), values: () => ["official", "custom"] },
@@ -333,7 +338,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
             <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} />} />
             <KVStacked label="On" hint={CORRELATION_HINTS.enabled} value={<RuleSwitch rule={r()} />} />
             <KVStacked label="Origin" value={r().official ? <span class="badge badge-ghost badge-sm">official</span> : <span class="badge badge-outline badge-sm">custom</span>} />
-            <KVStacked label="Type" hint={CORRELATION_HINTS.type} value={typeOf(r().type).label} />
+            <KVStacked label="Type" hint={CORRELATION_HINTS.type} value={<span class="flex flex-col"><span>{typeOf(r().type).label}</span><span class="text-[12px] text-muted">{TYPE_CARDS.find((c) => c.type === r().type)?.means}</span></span>} />
             <Show when={r().copy_of}>
               {(name) => <div class="col-span-2"><KVStacked label="Copy of" hint={CORRELATION_HINTS.copyOf} value={<span class="font-data">{name()}</span>} /></div>}
             </Show>
@@ -341,24 +346,10 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
           <Show when={r().description}>
             <KVStacked label="Description" value={<span class="text-base-content/80">{r().description}</span>} />
           </Show>
-          <div class="grid grid-cols-2 gap-3 text-sm">
-            <KVStacked label="Event" hint={CORRELATION_HINTS.event} value={<BladeEvent choices={ui.choices()} event={r().event} />} />
-            <KVStacked label={typeOf(r().type).label} hint={CORRELATION_HINTS.cause} value={<BladeEvent choices={ui.choices()} event={r().related_event} />} />
-            <KVStacked label="Where" hint={CORRELATION_HINTS.side} value={`${sideOf(r().relationship.side).label}: ${sideOf(r().relationship.side).means}`} />
-            <Show when={r().relationship.protocols?.length}>
-              <KVStacked label="Joined by" hint={CORRELATION_HINTS.joined} value={(r().relationship.protocols ?? []).map(protocolWord).join(", ")} />
-            </Show>
-            <Show when={r().related_event.alarm_effect}>
-              {(e) => <KVStacked label={r().type === "related_to" ? "Other alarm's effect" : "Cause's effect"} hint={CORRELATION_HINTS.effect} value={EFFECT_WORDS[e()] || e()} />}
-            </Show>
-            <Show when={r().relationship.same_port}>
-              <KVStacked label="Port" hint={CORRELATION_HINTS.samePort} value="the same port" />
-            </Show>
-            <KVStacked label="Within" hint={CORRELATION_HINTS.within} value={<span class="font-data">{withinWords(r().time_limit)}</span>} />
-          </div>
+          <RulePicture rule={r()} />
           <Show when={r().when}>
-            <section class="flex flex-col gap-2" aria-label="When">
-              <Eyebrow label="When" hint={CORRELATION_HINTS.when} />
+            <section class="flex flex-col gap-2" aria-label="Expression">
+              <Eyebrow label="Expression" hint={CORRELATION_HINTS.when} />
               <code class="break-all font-data text-[12px] text-base-content/80" data-testid="correlation-when">{r().when}</code>
             </section>
           </Show>
@@ -368,13 +359,21 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
   );
 }
 
-function BladeEvent(p: { choices: EventChoice[]; event: CorrelationRule["event"] }): JSX.Element {
+// RulePicture is a saved rule as the form draws it, with nothing to press.
+function RulePicture(p: { rule: CorrelationRule }): JSX.Element {
+  const eventRules = useRead(eventRulesQuery);
+  const eventTypes = useRead(eventTypesQuery, () => [] as const, { retry: false });
+  const levels = useRead(severityLevelsQuery);
+  const events = createMemo(() => eventOptions(eventRules.data ?? [], eventTypes.data ?? []));
+  const draft = createMemo(() => correlationDraftFrom(p.rule));
   return (
-    <span class="flex min-w-0 flex-col leading-snug">
-      <span class="break-words">{eventWords(p.choices, p.event).name}</span>
-      <span class="text-[11px] text-faint">
-        <Show when={p.event.sample_key} fallback="event type">{(key) => <KeyRef name={key()} />}</Show>
-      </span>
-    </span>
+    <div class="flex flex-col gap-3">
+      <CorrelationPicture draft={draft()} known={{ events: events(), rules: eventRules.data ?? [], levels: levels.data ?? [] }} />
+      <p class="text-sm leading-relaxed" data-testid="correlation-sentence">
+        <For each={sentence(draft(), events())} keyed={false}>
+          {(part) => <span class={{ "font-semibold": !!part().event }}>{part().text}</span>}
+        </For>
+      </p>
+    </div>
   );
 }

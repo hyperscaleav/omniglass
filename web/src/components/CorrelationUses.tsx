@@ -16,9 +16,10 @@ const HINT = "Rules that match the value this rule reads. Caused by: they can gr
 
 export default function CorrelationUses(p: { sampleKey: string }): JSX.Element {
   const rules = useRead(correlationRulesQuery);
-  const named = () => (rules.data ?? []).filter((r) => r.event.sample_key === p.sampleKey || r.related_event.sample_key === p.sampleKey);
+  const reads = (side: CorrelationRule["event"]) => side.some((e) => e.sample_key === p.sampleKey);
+  const named = () => (rules.data ?? []).filter((r) => reads(r.event) || reads(r.related_event));
   const side = (r: CorrelationRule) =>
-    r.type === "related_to" ? "Related to" : r.event.sample_key !== p.sampleKey ? "Can cause" : r.related_event.sample_key !== p.sampleKey ? "Caused by" : "Both";
+    r.type === "related_to" ? "Related to" : !reads(r.event) ? "Can cause" : !reads(r.related_event) ? "Caused by" : "Both";
   const word = (r: CorrelationRule) => (r.enabled ? <span class="badge badge-soft badge-success badge-sm">on</span> : <span class={PILL_NEUTRAL}>off</span>);
   return (
     <Show when={named().length > 0}>

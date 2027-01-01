@@ -152,11 +152,11 @@ terms:
     permission: relationship_type
   - word: upstream
     plural: upstreams
-    definition: The thing a relationship starts from, such as the UCC platform that manages a system.
+    definition: The thing a relationship starts from, which the other end depends on, such as the PDU that feeds a display.
     audience: operator
   - word: downstream
     plural: downstreams
-    definition: The thing a relationship points to, such as the system a UCC platform manages.
+    definition: The thing a relationship points to, which depends on where it starts, such as the display a PDU feeds.
     audience: operator
   - word: manages
     plural: manages

@@ -8,7 +8,7 @@ import { serve } from "../testing/server";
 // (#3759), and says which side of each the alarm can be on.
 const rule = (label: string, event: string, related: string) => ({
   id: uuidFor(label), name: label.toLowerCase().replaceAll(" ", "-"), label, namespace: "local", official: false, enabled: false,
-  event: { sample_key: event }, related_event: { sample_key: related },
+  event: [{ sample_key: event }], related_event: [{ sample_key: related }],
 });
 
 describe("CorrelationUses", () => {

@@ -2,6 +2,8 @@ import { query } from "@solidjs/router";
 import { api } from "../api/client";
 import type {
   AlarmCorrelationOutputBody,
+  CorrelationEventBody,
+  CorrelationRelatedBody,
   CorrelationOutcomeBody,
   CorrelationRuleBody,
   CreateCorrelationRuleInputBody,
@@ -10,7 +12,7 @@ import type {
   UpdateCorrelationRuleInputBody,
 } from "../api/api.gen";
 import type { CatalogNameRef } from "./catalog_key";
-import { PROTOCOL_LABELS } from "./connections.gen";
+import { PROTOCOL_ENDS, PROTOCOL_LABELS } from "./connections.gen";
 import { entityLabel } from "./entities";
 import { readDuration, sustainWords, type EventRule } from "./event_rules";
 import { entityNameError } from "./names";
@@ -23,6 +25,9 @@ import { entityNameError } from "./names";
 // other.
 
 export type CorrelationRule = CorrelationRuleBody;
+export type EventEntry = CorrelationEventBody;
+export type RelatedEntry = CorrelationRelatedBody;
+type Sides = Pick<CorrelationRuleBody, "event" | "related_event" | "relationship">;
 export type CorrelationPreview = PreviewCorrelationRuleOutputBody;
 export type CorrelationOutcome = CorrelationOutcomeBody;
 export type CorrelationChange = Omit<UpdateCorrelationRuleInputBody, "include_open_alarms" | "preview">;
@@ -137,24 +142,37 @@ export const withinWords = (limit: string): string => sustainWords(limit) || lim
 
 // ---- the draft -----------------------------------------------------------
 
+// The draft is the picture: an upstream box and a downstream box, each holding
+// events, joined by a connection. Which of the two the API calls related_event
+// follows from where the root alarm is, so it is worked out only here.
+export type Box = "upper" | "lower";
+
+// A line of a box: an event, named by the value its event rule reads or as
+// "type:<name>" for an event type, and what is set about that one event.
+export type Line = {
+  value: string;
+  // "outage" or "degraded" narrows the root alarm to that effect, "" to none.
+  effect: string;
+  // Only on the outlet or port the connection comes from. Left out, it is on for
+  // an event about such a port.
+  samePort?: boolean;
+  // Kept as a Related to rule was written: the console offers no way to set it.
+  caused?: boolean;
+};
+
 export type CorrelationDraft = {
   name: string;
   label: string;
   description: string;
   type: CorrelationType;
-  // Each side is named by the value its event rule reads, or, for a Related to
-  // rule, by an event type: one of the two.
-  eventKey: string;
-  eventType: string;
-  relatedKey: string;
-  relatedType: string;
-  effect: string;
-  side: Side;
+  upper: Line[];
+  lower: Line[];
+  // The box that is related_event: the root alarm's, for Caused by.
+  root: Box;
+  // Related to only: no connection, one component or two in one system.
+  sameSystem: boolean;
   protocols: string[];
-  // Whether the cause must have a cause of its own. A caused_by rule's
-  // downstream needs it; otherwise it is kept as the rule was written.
-  caused?: boolean;
-  samePort: boolean;
+  // One number and its unit: 10m, 2h.
   timeLimit: string;
   when: string;
   // The shipped rule this is copied from, "" for none. Fixed at create.
@@ -162,25 +180,51 @@ export type CorrelationDraft = {
 };
 
 export function emptyCorrelationDraft(): CorrelationDraft {
-  return { name: "", label: "", description: "", type: "caused_by", eventKey: "", eventType: "", relatedKey: "", relatedType: "", effect: "outage", side: "upstream", protocols: [], samePort: false, timeLimit: "10m", when: "", copyOf: "" };
+  return { name: "", label: "", description: "", type: "caused_by", upper: [], lower: [], root: "upper", sameSystem: false, protocols: [], timeLimit: "10m", when: "", copyOf: "" };
+}
+
+const TYPED = "type:";
+export const typedValue = (type: string): string => TYPED + type;
+export const eventTypeOf = (value: string): string => (value.startsWith(TYPED) ? value.slice(TYPED.length) : "");
+const valueOf = (e: EventEntry): string => (e.event_type ? typedValue(e.event_type) : (e.sample_key ?? ""));
+
+export const factKeyOf = (p: string): string | undefined => PROTOCOL_ENDS[p]?.factKey;
+export const aboutPort = (key: string, protocols: readonly string[]): boolean => protocols.some((p) => factKeyOf(p) === key);
+
+// A Caused by rule whose root alarm is downstream explains a port's alarm by
+// what is plugged into it: it needs the port, and a cause of the root's own.
+export const portRoot = (d: CorrelationDraft): boolean => d.type === "caused_by" && !d.sameSystem && d.root === "lower";
+
+// linePort is whether an upstream line is about the port alone.
+export const linePort = (d: CorrelationDraft, l: Line): boolean => !d.sameSystem && (portRoot(d) || (l.samePort ?? aboutPort(l.value, d.protocols)));
+
+export const secondsOf = (limit: string): number =>
+  [...limit.matchAll(/(\d+)([hms])/g)].reduce((sum, [, n, u]) => sum + Number(n) * (u === "h" ? 3600 : u === "m" ? 60 : 1), 0);
+
+// A saved limit as one number and its unit, which the form's two fields hold.
+export function oneUnit(limit: string): string {
+  const s = secondsOf(limit);
+  if (s === 0) return limit;
+  if (s % 3600 === 0) return `${s / 3600}h`;
+  return s % 60 === 0 ? `${s / 60}m` : `${s}s`;
 }
 
 export function correlationDraftFrom(r: CorrelationRule): CorrelationDraft {
+  const side = sideOf(r.relationship.side).side;
+  const root: Box = side === "downstream" ? "lower" : "upper";
+  const related = r.related_event.map((e): Line => ({ value: valueOf(e), effect: e.alarm_effect ?? "", ...(e.caused ? { caused: true } : {}), ...(root === "upper" && side !== "same_system" ? { samePort: e.same_port ?? false } : {}) }));
+  const event = r.event.map((e): Line => ({ value: valueOf(e), effect: "", ...(root === "lower" ? { samePort: e.same_port ?? false } : {}) }));
   return {
     name: r.name,
     label: r.label ?? "",
     description: r.description ?? "",
     type: typeOf(r.type).type,
-    eventKey: r.event.sample_key ?? "",
-    eventType: r.event.event_type ?? "",
-    relatedKey: r.related_event.sample_key ?? "",
-    relatedType: r.related_event.event_type ?? "",
-    effect: r.related_event.alarm_effect ?? "",
-    side: sideOf(r.relationship.side).side,
+    upper: root === "upper" ? related : event,
+    lower: root === "upper" ? event : related,
+    root,
+    sameSystem: side === "same_system",
     protocols: [...(r.relationship.protocols ?? [])],
-    samePort: r.relationship.same_port ?? false,
-    ...(r.related_event.caused ? { caused: true } : {}),
-    timeLimit: withinWords(r.time_limit),
+    timeLimit: oneUnit(r.time_limit),
     when: r.when ?? "",
     copyOf: r.copy_of ?? "",
   };
@@ -193,7 +237,7 @@ export function copyDraft(r: CorrelationRule, taken: readonly string[]): Correla
   return { ...correlationDraftFrom(r), name, label: `${entityLabel(r)} (copy)`, copyOf: r.name };
 }
 
-export type CorrelationDraftErrors = Partial<Record<"name" | "eventKey" | "relatedKey" | "protocols" | "timeLimit", string>>;
+export type CorrelationDraftErrors = Partial<Record<"name" | "upper" | "lower" | "protocols" | "timeLimit", string>>;
 
 export function correlationDraftErrors(d: CorrelationDraft, editing = false): CorrelationDraftErrors {
   const out: CorrelationDraftErrors = {};
@@ -202,25 +246,31 @@ export function correlationDraftErrors(d: CorrelationDraft, editing = false): Co
     const bad = name ? entityNameError(name) : "Name it: the API and CLI address a rule by its name.";
     if (bad) out.name = bad;
   }
-  if (!d.eventKey && !d.eventType) out.eventKey = "Pick the event.";
-  if (!d.relatedKey && !d.relatedType) out.relatedKey = d.type === "related_to" ? "Pick the other event." : "Pick what causes it.";
-  if (d.side !== "same_system" && d.protocols.length === 0) out.protocols = "Pick at least one.";
-  if (!d.timeLimit.trim() || readDuration(d.timeLimit)) out.timeLimit = "A duration like 10m or 1h.";
+  if (d.upper.length === 0) out.upper = "Add an event.";
+  if (d.lower.length === 0) out.lower = "Add an event.";
+  if (!d.sameSystem && d.protocols.length === 0) out.protocols = "Pick a connection.";
+  if (readDuration(d.timeLimit) || !d.timeLimit.trim()) out.timeLimit = "A number, such as 10.";
   return out;
 }
 
-// The parts the server replaces whole. A downstream cause explains an alarm
-// about a port by what is plugged into it, which is only a cause when something
-// else caused its alarm, so it says both (the server refuses it without them).
-// Same system joins nothing, so it names no protocol.
-function parts(d: CorrelationDraft) {
-  const cause = d.type === "caused_by" && d.side === "downstream";
-  const caused = cause ? true : d.caused;
-  const side = (key: string, type: string) => (type ? { event_type: type } : { sample_key: key });
+// The parts the server replaces whole.
+function parts(d: CorrelationDraft): Sides {
+  const root: Box = d.sameSystem ? "upper" : d.root;
+  const entry = (l: Line, box: Box): RelatedEntry => {
+    const type = eventTypeOf(l.value);
+    const out: RelatedEntry = type ? { event_type: type } : { sample_key: l.value };
+    if (box === root) {
+      if (l.effect && !type) out.alarm_effect = l.effect;
+      if (portRoot(d) || (d.type === "related_to" && l.caused)) out.caused = true;
+    }
+    if (box === "upper" && linePort(d, l)) out.same_port = true;
+    return out;
+  };
+  const other: Box = root === "upper" ? "lower" : "upper";
   return {
-    event: side(d.eventKey, d.eventType),
-    related_event: { ...side(d.relatedKey, d.relatedType), ...(d.effect && !d.relatedType ? { alarm_effect: d.effect } : {}), ...(caused ? { caused: true } : {}) },
-    relationship: d.side === "same_system" ? { side: d.side } : { side: d.side, protocols: d.protocols, ...(cause || d.samePort ? { same_port: true } : {}) },
+    event: d[other].map((l) => entry(l, other)),
+    related_event: d[root].map((l) => entry(l, root)),
+    relationship: d.sameSystem ? { side: "same_system" } : { side: root === "upper" ? "upstream" : "downstream", protocols: d.protocols },
   };
 }
 
@@ -255,7 +305,7 @@ export function updateCorrelationBody(d: CorrelationDraft, was: CorrelationRule)
   for (const k of ["event", "related_event", "relationship"] as const) {
     if (retyped || JSON.stringify(now[k]) !== JSON.stringify(before[k])) Object.assign(body, { [k]: now[k] });
   }
-  if (d.timeLimit.trim() !== withinWords(was.time_limit)) body.time_limit = d.timeLimit.trim();
+  if (secondsOf(d.timeLimit) !== secondsOf(was.time_limit)) body.time_limit = d.timeLimit.trim();
   if (d.when.trim() !== (was.when ?? "")) body.when = d.when.trim();
   return body;
 }

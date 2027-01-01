@@ -60,22 +60,23 @@ test.describe("correlation rules @simulator", () => {
       await off.getByRole("button", { name: "Turn off" }).click();
       await expect(off).toBeHidden();
 
-      // The three questions: what happens first, then what happens and where,
-      // and what people should hear.
-      const ask = async (question: string) => {
-        await form.getByRole("combobox", { name: question }).fill("Reachability lost");
+      // The two boxes: the events upstream, the connection, the events
+      // downstream. The sentence says the rule back before it is saved.
+      const add = async (box: "upstream" | "downstream") => {
+        await form.getByRole("combobox", { name: `Add an event to the ${box} box` }).fill("Reachability lost");
         await page.getByRole("option", { name: /^Reachability lost/ }).click();
       };
-      const form = page.getByRole("dialog").filter({ hasText: "What happens first?" });
+      const form = page.getByRole("dialog").filter({ hasText: "Saved switched off" });
       await page.getByRole("button", { name: "New correlation rule" }).click();
-      await ask("What happens first?");
-      await ask("Then what happens?");
-      await form.getByRole("checkbox", { name: "a device it powers", exact: true }).check();
-      await form.getByRole("radio", { name: /^One message about the cause/ }).check();
-      await expect(form.getByTestId("correlation-sentence")).toContainText("on a device it powers, within 10 minutes. The first caused the second.");
+      await add("upstream");
+      await add("downstream");
+      await form.getByRole("checkbox", { name: "AC power", exact: true }).check();
+      await expect(form.getByTestId("correlation-sentence")).toHaveText(
+        "Reachability lost on a device it powers is grouped under Reachability lost on a power source, when they are within 10 minutes.",
+      );
       await form.getByLabel("Label", { exact: true }).fill(LABEL);
       await form.getByLabel("Name", { exact: true }).fill(NAME);
-      await form.getByRole("button", { name: "Preview", exact: true }).click();
+      await form.getByRole("button", { name: "Preview on your alarms" }).click();
       await expect(form.getByTestId("correlation-preview")).toBeVisible();
       await form.getByRole("button", { name: "Create rule" }).click();
 
@@ -92,10 +93,10 @@ test.describe("correlation rules @simulator", () => {
       // A Related to rule for the same two alarms: it links them and groups nothing.
       await gotoSettled(page, "/web/correlation-rules");
       await page.getByRole("button", { name: "New correlation rule" }).click();
-      await ask("What happens first?");
-      await ask("Then what happens?");
-      await form.getByRole("checkbox", { name: "one in the same system" }).check();
-      await form.getByRole("radio", { name: /^Both shown together/ }).check();
+      await form.getByRole("radio", { name: "Related to" }).check();
+      await add("upstream");
+      await add("downstream");
+      await form.getByRole("checkbox", { name: "Same system" }).check();
       await form.getByLabel("Label", { exact: true }).fill(LINK_LABEL);
       await form.getByLabel("Name", { exact: true }).fill(LINK_NAME);
       await form.getByRole("button", { name: "Create rule" }).click();

@@ -36,7 +36,7 @@ function Verdicts(p: { alarm: Alarm }): JSX.Element {
   const about = (ruleID: string) => {
     const k = key();
     const rule = rules.data?.find((r) => r.id === ruleID);
-    return !k || !rule || rule.event.sample_key === k;
+    return !k || !rule || rule.event.some((e) => e.sample_key === k);
   };
   const shown = () => (why.data?.rules ?? []).filter((v) => v.failed !== "event" && about(v.rule_id));
   return (
