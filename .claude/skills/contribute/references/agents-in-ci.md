@@ -302,9 +302,11 @@ catalog (#2250). The one-shot review does the same sweep in one model call. The 
   there is no code finding to fix). The next push reviews the whole PR, not the changes since, and so does the `review:deep`
   label. A re-run of the same head does not: it already has a review (#2277).
 - **Verify only when unsure.** A blocking finding the call could not trace to the end from the
-  code it was shown is marked `verify`. Only then does a short read-only agent session (15 turns)
-  read the code and run `go build`, `go vet` and `go test` to settle it. A finding it refutes is
-  dropped. One it gives no word on still counts.
+  code it was shown is marked `verify`. Only then does a short read-only agent session (40 turns,
+  20 minutes) read the code and run `go build`, `go vet` and `go test` to settle it. A finding it
+  refutes is dropped. One it gives no word on still counts. A session that fails, runs out of turns
+  or time, or answers in the wrong shape drops nothing: the review goes on, every unsure finding
+  still counts, and the job's summary says they were not verified.
 - **Same ruling.** Its findings go through the same review, carry-forward, ruling and
   five-round cap as the lenses'. A finding it raises on a thread it judged fixed in the same
   call is dropped, so it never blocks on what it just called fixed.
