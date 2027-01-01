@@ -242,7 +242,7 @@ func TestARuleEditedWhileItsComponentIsQuietStillEndsTheValue(t *testing.T) {
 // reads that hold a value of the input, quiet or not.
 func TestTheUpgradeRemembersWhichComponentGaveASystemValue(t *testing.T) {
 	t.Parallel()
-	raw, err := db.FS.ReadFile("migrations/20270101153300_system_calc_input_feeders.sql")
+	raw, err := db.FS.ReadFile("migrations/20270101184020_system_calc_input_feeders.sql")
 	if err != nil {
 		t.Fatalf("read the migration: %v", err)
 	}
