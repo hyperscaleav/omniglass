@@ -472,7 +472,8 @@ func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec Relati
 		return nil, err
 	}
 	if r.Type == relationship.TypeConnection {
-		p.rejudgePortRules(ctx, r)
+		// Where nothing else drives the rules, the write does.
+		p.settleEvents(ctx)
 		return r, nil
 	}
 	p.linked(ctx, r.ID)
@@ -520,7 +521,7 @@ func (p *PG) createRelationship(ctx context.Context, actorID string, spec Relati
 		return nil, err
 	}
 	if t.Name == relationship.TypeConnection {
-		made, err := createConnection(ctx, tx, actorID, upID, downID, spec)
+		made, err := p.createConnection(ctx, tx, actorID, upID, downID, spec)
 		if err != nil {
 			return nil, err
 		}
@@ -750,12 +751,13 @@ func linkStart(ctx context.Context, tx pgx.Tx, relType, upID, keyID, value, down
 // may end it (#3889): update on one end is enough, whether or not the caller
 // can read the other. A person's or a token's end writes one audit row.
 func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) error {
-	ended, err := p.endRelationship(ctx, actorID, id, sc)
+	// An end and a delete of the far component can each wait on the other.
+	ended, err := retryDeadlock(ctx, func() (*Relationship, error) { return p.endRelationship(ctx, actorID, id, sc) })
 	if err != nil {
 		return err
 	}
 	if ended.Type == relationship.TypeConnection {
-		p.rejudgePortRules(ctx, ended)
+		p.settleEvents(ctx)
 		return nil
 	}
 	// An end moves no value, so what stood on the record's goes before it
@@ -783,7 +785,7 @@ func (p *PG) endRelationship(ctx context.Context, actorID, id string, sc Relatio
 		return nil, err
 	}
 	if before.Type == relationship.TypeConnection {
-		err = endConnectionRow(ctx, tx, actorID, before)
+		err = p.endConnectionRow(ctx, tx, actorID, before)
 	} else {
 		err = p.endLockedRelationship(ctx, tx, actorID, before, time.Time{}, false)
 	}

@@ -203,7 +203,7 @@ func (p *PG) insertLinkFills(ctx context.Context, tx pgx.Tx, actorID string, aud
 	for _, id := range systems {
 		p.noteChange(tx, "system", id)
 	}
-	return p.markSystemsChanged(ctx, tx, systems...)
+	return p.rerunRules(ctx, tx, dataChange{kind: changedMembers, systems: systems})
 }
 
 // fillByLink puts a service in the slot its new link fills, held by holdSlotFor.
@@ -301,7 +301,7 @@ func (p *PG) endLinkFill(ctx context.Context, tx pgx.Tx, actorID string, link *R
 		if err := moveLinkFill(ctx, tx, link.ID, next); err != nil {
 			return err
 		}
-		return p.markSystemsChanged(ctx, tx, link.DownstreamID)
+		return p.rerunRules(ctx, tx, dataChange{kind: changedMembers, systems: []string{link.DownstreamID}})
 	}
 	var fillID, slot string
 	var position int
@@ -327,7 +327,7 @@ func (p *PG) serviceLeft(ctx context.Context, tx pgx.Tx, actorID, service string
 	if err := p.clearReplacedTx(hctx, tx, actorID, system.ID, service); err != nil {
 		return err
 	}
-	if err := p.markSystemsChanged(ctx, tx, system.ID); err != nil {
+	if err := p.rerunRules(ctx, tx, dataChange{kind: changedMembers, systems: []string{system.ID}}); err != nil {
 		return err
 	}
 	deferred.systems.add(system)

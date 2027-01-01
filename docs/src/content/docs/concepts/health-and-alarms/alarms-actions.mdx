@@ -831,8 +831,8 @@ rule says what it is about.
   of a cause against the severity of its impact is designed next: a root alarm ranks by the impact
   of its caused alarms and names what it took down (#3108). Its criteria read
   the component's `connection_ports.network.source` (its ports that a network link leaves from), so a port nothing is
-  plugged into raises nothing. The rule is judged again for the port when a connection naming it is
-  made or ended, since a port whose link holds sends no further reading: a dependent declared on
+  plugged into raises nothing. The rule is [evaluated again](/concepts/rules/#what-makes-a-rule-run-again) for the port when a connection
+  naming it is made or ended (an ended link also closes, as `link_ended`, an alarm whose cause it was), since a port whose link holds sends no further reading: a dependent declared on
   a port already dark raises the alarm after the sustain, and removing the last one clears it. The
   match is exact: a connection's port must be spelled as the switch names it (`ge2`, its `ifName`), the
   spelling a discovery proposal carries.

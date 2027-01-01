@@ -82,34 +82,35 @@ func TestQueryCostOfListingProposedConnections(t *testing.T) {
 func TestQueryCostOfApprovingASwitchesConnections(t *testing.T) {
 	t.Parallel()
 	own := "each item is decided in its own transaction, so one refused leaves the rest to go through, and each reads only its own proposal and the connections of its two ends"
-	ports := "after each commit, the rules that read which ports are in use run on the switch, as they do after a connection made by hand"
+	ports := "each connection has the rules that read which ports are in use look at its own port, as a connection made by hand does"
 	querycost.Check(t, querycost.Path{
 		Name:         "approve every connection a switch proposes",
 		LocksPerItem: "each item takes its source's lock, the lock of what the link carries and its own rows, in its own transaction",
 		PerItem: map[string]string{
-			"advisory_xact_lock(hashtextextended(":                   own,
-			"select source from connection_proposal":                 own,
-			"from connection_proposal p":                             own,
-			"update connection_proposal":                             own,
-			"with recursive up":                                      own,
-			"select c.id::text from connection_relationship":         own,
-			"select r.id::text as rel_id":                            own,
-			"delete from connection_claim":                           own,
-			"delete from connection_edge":                            own,
-			"insert into connection_claim":                           own,
-			"insert into connection_edge":                            own,
-			"insert into connection_relationship":                    own,
-			"update connection_relationship":                         own,
-			"insert into audit_log":                                  own,
-			"begin":                                                  own,
-			"commit":                                                 own,
-			"from component_event_rule where enabled and sample_key": ports,
-			"description, sample_key, sample_lane, fire_criteria":    ports,
-			"array(select distinct d.provider_port":                  ports,
+			"advisory_xact_lock(hashtextextended(":           own,
+			"select source from connection_proposal":         own,
+			"from connection_proposal p":                     own,
+			"update connection_proposal":                     own,
+			"with recursive up":                              own,
+			"select c.id::text from connection_relationship": own,
+			"select r.id::text as rel_id":                    own,
+			"delete from connection_claim":                   own,
+			"delete from connection_edge":                    own,
+			"insert into connection_claim":                   own,
+			"insert into connection_edge":                    own,
+			"insert into connection_relationship":            own,
+			"update connection_relationship":                 own,
+			"insert into audit_log":                          own,
+			"begin":                                          own,
+			"commit":                                         own,
+			"select distinct r.sample_lane":                  ports,
+			"with ruled as materialized":                     ports,
 		},
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw := proposingSwitch(t, db, items)
+			// A server drives the rules on its own tick, not on each write.
+			gw.EventKicks()
 			sc := storagetest.EveryApprovalRight()
 			listed, err := gw.ListApprovals(ctx, storage.ApprovalFilter{Kind: storage.ApprovalProposedConnection}, sc)
 			if err != nil {
