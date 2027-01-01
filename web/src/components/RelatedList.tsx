@@ -10,7 +10,7 @@ import { can, useMe } from "../lib/auth";
 
 // What a Related to rule linked an alarm or an event to (#4198): the other event,
 // where it is, and the rule. It is apart from a cause. An end the reader may not
-// open is the name of its component or system, as plain text, and no more.
+// open says only that it was an event on a component or system, as plain text.
 // Nothing is drawn where there are none.
 const HINT = "Linked by a Related to rule. Nothing is grouped or held back.";
 
@@ -37,7 +37,7 @@ export default function RelatedList(p: { related?: RelatedBody[] | null }): JSX.
         <ul class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300">
           <For each={p.related ?? []} keyed={(r) => (r.hidden ? `hidden:${r.component ?? r.system}` : `${r.rule_id}:${r.event_id}`)}>
             {(r) => (
-              <Show when={!r().hidden} fallback={<li class="px-3 py-1.5 text-[13px] break-words">{r().component_label || r().component || r().system_label || r().system}</li>}>
+              <Show when={!r().hidden} fallback={<li class="px-3 py-1.5 text-[13px] break-words">an event on {r().component_label || r().component || r().system_label || r().system}</li>}>
               <li class="flex flex-col gap-0.5 px-3 py-1.5 text-[13px]">
                 <span class="flex min-w-0 flex-wrap items-center gap-x-2">
                   <Show when={r().severity}>{(s) => <SeverityBadge name={s()} size="xs" />}</Show>

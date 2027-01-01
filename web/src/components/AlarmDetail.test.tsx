@@ -177,7 +177,7 @@ describe("an alarm in the side panel", () => {
     ];
     await mount(onComponent, { component: [{ ...onComponent, related }] });
     const box = await screen.findByTestId("related");
-    expect([...box.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Boardroom codec", "pdu-9", "Annex"]);
+    expect([...box.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["an event on Boardroom codec", "an event on pdu-9", "an event on Annex"]);
     expect(box.querySelectorAll("a")).toHaveLength(0);
   });
 });

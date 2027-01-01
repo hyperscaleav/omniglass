@@ -226,7 +226,7 @@ says the first thing that did not fit.
 
 Some events belong together without one causing the other. An alarm that a **Related to** rule linked lists
 them under **Related events**, apart from **Caused by**. Nothing is grouped or held back, and both alarms still notify. Where you cannot open the other
-end, you see the name of its component or system and nothing else.
+end, you see only "an event on" its component or system.
 
 Every other alarm keeps its own line and is sent as usual. A worn lamp on a display behind a dead switch is
 still a worn lamp, and you are told. So is an alarm that opened more than five minutes before the outage: it was
