@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -53,5 +54,53 @@ func TestAMemberSystemNameMeansWhatTheCallerCanSee(t *testing.T) {
 	}
 	if left, err := gw.ListMemberSystems(ctx, outer.ID, everything); err != nil || len(left) != 0 {
 		t.Errorf("left in av = %v (%v), want none; audio at b is %s", left, err, audioB.ID)
+	}
+}
+
+// A system deleted while another is being added to it, or while it is being
+// added to another, reads as not found. The foreign key is what sees it.
+func TestAMemberSystemWriteAgainstADeleteReadsNotFound(t *testing.T) {
+	t.Parallel()
+	for _, gone := range []string{"outer", "inner"} {
+		t.Run(gone, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			f := newHealthFixture(t)
+			ids := map[string]string{}
+			for _, name := range []string{"outer", "inner"} {
+				made, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: name}, f.all, f.all, f.all)
+				if err != nil {
+					t.Fatalf("create %s: %v", name, err)
+				}
+				ids[name] = made.ID
+			}
+			del, err := f.conn.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = del.Rollback(ctx) }()
+			if _, err := del.Exec(ctx, `delete from system where id = $1`, ids[gone]); err != nil {
+				t.Fatalf("delete %s: %v", gone, err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- f.gw.AddMemberSystem(ctx, "", ids["outer"], ids["inner"], f.all, f.all) }()
+			// Commit once the add waits on the deleted row.
+			for waiting := 0; waiting == 0; {
+				select {
+				case err := <-done:
+					t.Fatalf("the add did not wait for the delete: %v", err)
+				case <-time.After(10 * time.Millisecond):
+				}
+				if err := del.QueryRow(ctx, `select count(*) from pg_locks where not granted`).Scan(&waiting); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := del.Commit(ctx); err != nil {
+				t.Fatalf("commit the delete: %v", err)
+			}
+			if err := <-done; !errors.Is(err, storage.ErrSystemNotFound) {
+				t.Fatalf("add against a delete of the %s system = %v, want ErrSystemNotFound", gone, err)
+			}
+		})
 	}
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/hyperscaleav/omniglass/internal/health"
 	"github.com/hyperscaleav/omniglass/internal/relationship"
@@ -694,6 +695,10 @@ func addChildMemberTx(ctx context.Context, q txQuerier, systemID, childID string
 		select coalesce((select id from ins), (select id from membership_relationship
 			where downstream_system_id = $1::uuid and upstream_system_id = $2::uuid))::text`,
 		systemID, childID).Scan(&id); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+			return "", ErrSystemNotFound // one of the two was deleted under this write
+		}
 		return "", fmt.Errorf("storage: make %s a member of %s: %w", childID, systemID, err)
 	}
 	return id, nil
