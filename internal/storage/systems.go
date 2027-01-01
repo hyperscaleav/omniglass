@@ -1327,14 +1327,10 @@ func (p *PG) ResetSystemName(ctx context.Context, actorID, name string, read, ac
 // reparent branch: dropping them here, rather than moving them, would delete
 // the only entry point for a system reparent and make the guard unreachable.
 //
-// Health: a reparent (moving within the system tree) does not move health, as
-// before (the rollup runs system -> location, not through the system tree). A
-// relocate (a location change) DOES still recompute, both ends, exactly as
-// UpdateSystem's old combined patch did: TestHealthMovesOnRelocation is the
-// proof this is load-bearing, not incidental, so "a placement move never
-// recomputes health" (true for every component move, and for a system
-// reparent) does NOT generalize to a system's own location field, which the
-// health rollup depends on directly.
+// Health: a reparent and a relocate both recompute, at the place the system
+// left and the one it is at now. A location counts a system only when no system
+// around it is at that location too (#4061), so a new parent alone can change
+// what either place counts.
 //
 // A move changes what the system, its subtree and their primary members
 // resolve their variables to, so it evaluates them again as a variable write

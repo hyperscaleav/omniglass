@@ -45,10 +45,10 @@ export async function innerSystems(system: string, systems: Held[]): Promise<Inn
   const walk = [system];
   for (let i = 0; i < walk.length; i++) {
     const at = walk[i];
-    for (const s of systems.filter((x) => x.parent_id === at)) add(s.id, { id: s.id, name: s.name, label: s.label, movable: !!s.actions?.includes("update") });
+    for (const s of systems.filter((x) => x.parent_id === at)) add(s.id, { id: s.id, name: s.name, label: s.label, movable: !!s.actions?.includes("move") });
     for (const m of await memberSystems(at)) {
       const held = systems.find((x) => x.id === m.id);
-      add(m.id ?? "", { id: m.id || undefined, name: m.name, label: m.label, movable: !!held?.actions?.includes("update") });
+      add(m.id ?? "", { id: m.id || undefined, name: m.name, label: m.label, movable: !!held?.actions?.includes("move") });
     }
     for (const s of out) if (s.id && !walk.includes(s.id)) walk.push(s.id);
   }

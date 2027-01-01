@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/api"
@@ -106,5 +107,50 @@ func TestRowActionsAPI(t *testing.T) {
 	}
 	if !reflect.DeepEqual(da["child"], []string{"create", "update"}) {
 		t.Fatalf("deploy child actions = %v, want [create update] (no delete in the role)", da["child"])
+	}
+}
+
+// A system's row says move where the caller holds system:move, which the move
+// route asks for and update does not give (#4569).
+func TestASystemRowSaysWhereItMayBeMoved(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dsn := seededDSN(t)
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	defer gw.Close()
+	srv := httptest.NewServer(api.NewHandler(gw))
+	defer srv.Close()
+	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
+	ownerTok := userWithGrants(t, ctx, dsn, "owner-move", []grant{{role: "owner", scopeKind: "all"}})
+	c.do(ownerTok, "POST", "/systems", map[string]any{"name": "hall"}, http.StatusCreated)
+	actions := func(tok string) []string {
+		t.Helper()
+		_, b := c.send(tok, "GET", "/systems", nil)
+		var env struct {
+			Systems []struct {
+				Name    string   `json:"name"`
+				Actions []string `json:"actions"`
+			} `json:"systems"`
+		}
+		if err := json.Unmarshal(b, &env); err != nil {
+			t.Fatalf("list systems: %v (%s)", err, b)
+		}
+		for _, s := range env.Systems {
+			if s.Name == "hall" {
+				return s.Actions
+			}
+		}
+		t.Fatalf("no hall in %s", b)
+		return nil
+	}
+	if got := actions(ownerTok); !slices.Contains(got, "move") {
+		t.Errorf("owner actions = %v, want move among them", got)
+	}
+	viewerTok := userWithGrants(t, ctx, dsn, "viewer-move", []grant{{role: "viewer", scopeKind: "all"}})
+	if got := actions(viewerTok); slices.Contains(got, "move") {
+		t.Errorf("viewer actions = %v, want no move", got)
 	}
 }

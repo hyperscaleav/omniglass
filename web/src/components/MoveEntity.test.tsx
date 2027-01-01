@@ -154,9 +154,9 @@ describe("MoveEntity", () => {
   it("names the systems inside a system, and moves them too only when asked (#4569)", async () => {
     moveSystem.mockResolvedValue({});
     const systems = [
-      { id: uuidFor("hall"), name: "hall", label: "Hall", actions: ["update"] },
-      { id: uuidFor("booth"), name: "booth", label: "Booth", parent_id: uuidFor("hall"), actions: ["update"] },
-      { id: uuidFor("signage"), name: "signage", label: "Signage", actions: [] },
+      { id: uuidFor("hall"), name: "hall", label: "Hall", actions: ["update", "move"] },
+      { id: uuidFor("booth"), name: "booth", label: "Booth", parent_id: uuidFor("hall"), actions: ["update", "move"] },
+      { id: uuidFor("signage"), name: "signage", label: "Signage", actions: ["update"] },
     ];
     render(() => <MoveEntity kind="system" id={uuidFor("hall")} places={places} parents={[]} onMoved={vi.fn()} onPartial={vi.fn()} />);
     const server = serve({
@@ -175,8 +175,8 @@ describe("MoveEntity", () => {
   it("leaves the systems inside where they are when not asked (#4569)", async () => {
     moveSystem.mockResolvedValue({});
     const systems = [
-      { id: uuidFor("hall"), name: "hall", label: "Hall", actions: ["update"] },
-      { id: uuidFor("booth"), name: "booth", label: "Booth", parent_id: uuidFor("hall"), actions: ["update"] },
+      { id: uuidFor("hall"), name: "hall", label: "Hall", actions: ["update", "move"] },
+      { id: uuidFor("booth"), name: "booth", label: "Booth", parent_id: uuidFor("hall"), actions: ["update", "move"] },
     ];
     render(() => <MoveEntity kind="system" id={uuidFor("hall")} places={places} parents={[]} onMoved={vi.fn()} onPartial={vi.fn()} />);
     serve({ "/systems": { systems }, "/systems/{name}/member-systems": { members: [] } });
