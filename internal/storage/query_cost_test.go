@@ -2759,11 +2759,11 @@ func TestQueryCostOfNamingTheLocationsAboveComponents(t *testing.T) {
 }
 
 // The same person opens Alarms, every row at a location of its own: half are on
-// components, and half on systems that are where the system around them is.
+// components, and half on systems inside another.
 func TestQueryCostOfNamingTheLocationsAboveAlarms(t *testing.T) {
 	t.Parallel()
 	locationsAboveCost(t, "list alarms and the locations above them",
-		`insert into system (name, parent_id) select 'inner-' || name, id from system where name like 'sys-r-%';
+		`insert into system (name, parent_id, location_id) select 'inner-' || name, id, location_id from system where name like 'sys-r-%';
 		insert into alarm (component_id, severity, message, dedup_key) select id, 'high', 'down', 'k' from component where name like 'comp-r-%' and right(name, 1) in ('0', '2', '4', '6', '8');
 		insert into alarm (owner_kind, system_id, severity, message, dedup_key) select 'system', id, 'high', 'down', 'k' from system where name like 'inner-%' and right(name, 1) in ('1', '3', '5', '7', '9')`,
 		func(ctx context.Context, gw *storage.PG, items int) ([]string, error) {

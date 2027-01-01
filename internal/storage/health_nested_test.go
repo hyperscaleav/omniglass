@@ -30,6 +30,8 @@ func TestANestedSystemReachesALocationOnlyThroughTheOuterOne(t *testing.T) {
 		}
 		ids[spec.Name] = s.ID
 	}
+	// With no location of its own, as one cleared since it was made (#4569).
+	mustExec(t, f.conn, `update system set location_id = null where name = 'recording'`)
 	down := func(system string) {
 		t.Helper()
 		if _, _, err := f.gw.ExportRaiseSystemAlarm(ctx, ids[system], storage.SystemAlarmSpec{Severity: "high", Message: system + " is down", DedupKey: "down"}); err != nil {
@@ -57,8 +59,8 @@ func TestANestedSystemReachesALocationOnlyThroughTheOuterOne(t *testing.T) {
 	reads("the outer system went down", "outage")
 }
 
-// A system moved to another location, and into a system there, can fire a rule
-// on a member of it, which now reads the new outer one's variable, and it
+// A system moved to another location, and into a system there, reads its rules
+// again and can fire one on a member of it, and it
 // changes the health of both locations. It takes its health locks once, in the one order (components, then
 // systems, then locations, each by id). Two recomputes in the move would take
 // the new location's lock before the old one's, and a second server's raise can
@@ -80,10 +82,9 @@ func TestAMoveToAnotherLocationTakesItsHealthLocksInOrder(t *testing.T) {
 		where a.name in ('west', 'east') and b.name in ('west', 'east') and a.id::text < b.id::text`).Scan(&from, &to, &fromID, &toID))
 	outer, err := r.f.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: "outer", LocationName: &from}, all, all, all)
 	must(err)
-	// The rule fires on the way: the new outer system sets a lower limit.
+	// The rule fires on the way: a lower limit stored on the moved system with
+	// nothing read again since, which the move's own re-read finds.
 	wing, err := r.f.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: "wing", LocationName: &to}, all, all, all)
-	must(err)
-	_, err = r.variable("system", wing.Name, "max-rtt", "float", "50")
 	must(err)
 	_, err = r.f.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "m-1", ProductName: &r.p.Name}, all, all, all, all, all)
 	must(err)
@@ -93,6 +94,8 @@ func TestAMoveToAnotherLocationTakesItsHealthLocksInOrder(t *testing.T) {
 	must(r.f.gw.AssignSlot(r.ctx, "", "outer", "screen", "m-1", all, all, all, all))
 	r.rtt("m-1", 80)
 	r.expectOpen("m-1", 0)
+	mustExec(t, r.f.conn, `insert into variable (name, value_type, owner_kind, system_id, value)
+		select 'max-rtt', 'float', 'system', id, '50' from system where name = 'outer'`)
 
 	counter := querycount.New()
 	gw, err := storage.NewPG(r.ctx, r.f.dsn, storage.WithQueryTracer(counter))
