@@ -88,7 +88,7 @@ relationship_types:
   # in the system, and fills the system's slots through its membership.
   # Membership is for things that sit in a system; a service that only
   # describes one manages it instead. A component's primary membership is its
-  # default system. A child system is a member only while it fills a slot. A
+  # default system. A child system can be a member with no slot. A
   # member's alarm explains its system's alarm on the slot it fills, so the
   # engine refuses a loop through members and parents (a system inside a system
   # it already holds). Membership is made and removed through a system's members

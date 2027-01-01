@@ -25,7 +25,9 @@ refs: [4172, 3331]
   4. **The closest service hours win.** The order is the system, the systems around it (nearest first),
      the location chain of the system's location (its own, else the nearest outer system's), then the
      platform. A system with no location and no outer system with service hours follows the platform. A
-     system inside another with its own service hours uses its own. The platform always has service
+     system inside another with its own service hours uses its own. (**Amended (#4569):** nothing comes from the
+     systems around it. The order is the system, then its own location chain, then the platform,
+     [ADR-4569](/developer/architecture/decisions/adr-4569/).) The platform always has service
      hours, seeded on first boot and never replaced by a reseed, so every system resolves.
   5. **Its own walk.** The walk is one query for this value. The variable cascade could not serve it:
      it starts from a component and gives a nested system with no location of its own no location chain.
