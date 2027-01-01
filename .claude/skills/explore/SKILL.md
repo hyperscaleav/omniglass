@@ -104,6 +104,9 @@ Merge your own findings with the lenses' into `web/e2e/probe/out/findings.json`.
 - **A bug needs a repro that fails on main:** the full text of a replay script that fails, or a
   CLI or curl script and its failing output, in the finding itself (the issue outlives this
   session's scratch files). No repro, no bug: file it as a suggestion or drop it.
+- **A security finding never goes in this file:** `file` publishes it. File it in the
+  project's private security tracker (`CLAUDE.md`, Security findings) and write in the report
+  only that one exists.
 - **Area** is one of the repo's `area:` labels; `validate` names them when one is wrong.
 - **Severity** is the operator's cost, not your confidence: high means the goal cannot be
   reached or data is wrong; medium means it is reached with real friction; low is polish.
