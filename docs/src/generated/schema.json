@@ -8934,6 +8934,13 @@
       "type": "text",
       "nullable": false,
       "default": "'caused_by'::text"
+     },
+     {
+      "name": "copied_from",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "correlation_rule.id"
      }
     ],
     "checks": [

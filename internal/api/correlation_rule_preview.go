@@ -21,7 +21,8 @@ type previewCorrelationRuleInput struct {
 	Body struct {
 		Name string `json:"name,omitempty" required:"false" doc:"The saved rule to preview a change to, by name or uuid: its own fields stand in for any the body leaves out, enabled among them. Absent for a new rule, which is previewed as switched on"`
 		CorrelationRuleChanges
-		Delete bool `json:"delete,omitempty" required:"false" doc:"Preview deleting the saved rule"`
+		Delete bool   `json:"delete,omitempty" required:"false" doc:"Preview deleting the saved rule"`
+		CopyOf string `json:"copy_of,omitempty" required:"false" doc:"For a new rule, the shipped rule it is copied from, by name, so that turn_off_original can be previewed before it is saved"`
 	}
 }
 
@@ -124,7 +125,7 @@ func registerCorrelationRulePreviewRoute(api huma.API, a *authenticator, gw stor
 				return nil, huma.Error422UnprocessableEntity("delete needs name, the saved rule to delete", &huma.ErrorDetail{Location: "body.name", Message: "required with delete"})
 			}
 			change.New = &storage.CorrelationRuleSpec{Event: deref(patch.Event), Related: deref(patch.Related), Relationship: deref(patch.Relationship),
-				TimeLimit: deref(patch.TimeLimit), When: deref(patch.When), Type: deref(patch.Type)}
+				TimeLimit: deref(patch.TimeLimit), When: deref(patch.When), Type: deref(patch.Type), CopyOf: b.CopyOf}
 		}
 		var people *storage.RecipientView
 		if a.allows(ctx, "notification", "read") {

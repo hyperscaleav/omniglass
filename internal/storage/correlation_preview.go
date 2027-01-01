@@ -108,6 +108,22 @@ type CorrelationRulePreview struct {
 	Failed           string
 }
 
+// ruleChange is one rule as a write finds it and as it leaves it: before nil for a
+// new rule, after nil for a deleted one.
+type ruleChange struct{ before, after *CorrelationRule }
+
+// withAll is the set as it would be once every change is made.
+func (s *ruleSet) withAll(ctx context.Context, q querier, changes []ruleChange) (*ruleSet, error) {
+	next := s
+	for _, c := range changes {
+		var err error
+		if next, err = next.with(ctx, q, c.before, c.after); err != nil {
+			return nil, err
+		}
+	}
+	return next, nil
+}
+
 // newRuleID stands for a rule not saved yet.
 const newRuleID = "00000000-0000-0000-0000-000000000000"
 
@@ -223,9 +239,9 @@ type changeOutcome struct {
 	run   *whenRun
 }
 
-// openOutcome works out what replacing before with after does to the open alarms.
-func (p *PG) openOutcome(ctx context.Context, tx pgx.Tx, now *ruleSet, before, after *CorrelationRule, read scope.Set) (*changeOutcome, error) {
-	next, err := now.with(ctx, tx, before, after)
+// openOutcome works out what changes do to the open alarms.
+func (p *PG) openOutcome(ctx context.Context, tx pgx.Tx, now *ruleSet, changes []ruleChange, read scope.Set) (*changeOutcome, error) {
+	next, err := now.withAll(ctx, tx, changes)
 	if err != nil {
 		return nil, err
 	}
@@ -272,20 +288,22 @@ func rootsAdmitted(ctx context.Context, tx pgx.Tx, round correlate.Round, read s
 
 // mark names what a change does, so that an apply can tell it is still what the
 // person was shown: the rule as it would be, and every alarm it moves.
-func (o *changeOutcome) mark(after *CorrelationRule) (string, error) {
+func (o *changeOutcome) mark(changes []ruleChange) (string, error) {
 	type row struct{ Alarm, Root, Cause, Via, Protocol, Port string }
 	var rows []row
 	for _, id := range slices.Sorted(maps.Keys(o.move)) {
 		x := o.move[id]
 		rows = append(rows, row{id, x.Root, x.Alarm, x.Via, x.Protocol, x.Port})
 	}
-	var form any
-	if after != nil {
-		r := *after
-		r.ID, r.Label, r.Description, r.CreatedAt, r.UpdatedAt = "", "", "", time.Time{}, time.Time{}
-		form = r
+	forms := make([]any, len(changes))
+	for i, c := range changes {
+		if c.after != nil {
+			r := *c.after
+			r.ID, r.Label, r.Description, r.CreatedAt, r.UpdatedAt = "", "", "", time.Time{}, time.Time{}
+			forms[i] = r
+		}
 	}
-	text, err := json.Marshal([]any{form, rows})
+	text, err := json.Marshal([]any{forms, rows})
 	if err != nil {
 		return "", fmt.Errorf("storage: mark a preview: %w", err)
 	}
@@ -304,7 +322,7 @@ type openAlarmsIncluded struct {
 // moves, nil for none asked. It is all of what
 // the preview showed or nothing: when something moved since, or an alarm is held
 // by another transaction, the change is refused and the person previews again.
-func (p *PG) includeOpenAlarms(ctx context.Context, tx pgx.Tx, before, after *CorrelationRule, include CorrelationInclude) (func() (*openAlarmsIncluded, error), error) {
+func (p *PG) includeOpenAlarms(ctx context.Context, tx pgx.Tx, changes []ruleChange, include CorrelationInclude) (func() (*openAlarmsIncluded, error), error) {
 	if !include.OpenAlarms {
 		return func() (*openAlarmsIncluded, error) { return nil, nil }, nil
 	}
@@ -315,11 +333,11 @@ func (p *PG) includeOpenAlarms(ctx context.Context, tx pgx.Tx, before, after *Co
 	if err != nil {
 		return nil, err
 	}
-	o, err := p.openOutcome(ctx, tx, now, before, after, include.Read)
+	o, err := p.openOutcome(ctx, tx, now, changes, include.Read)
 	if err != nil {
 		return nil, err
 	}
-	mark, err := o.mark(after)
+	mark, err := o.mark(changes)
 	if err != nil {
 		return nil, err
 	}
@@ -386,11 +404,21 @@ func (p *PG) PreviewCorrelationRule(ctx context.Context, change CorrelationRuleC
 			}
 		}
 	}
+	changes := []ruleChange{{before, after}}
+	if change.Patch.TurnOffOriginal {
+		original, err := originalTurnedOff(ctx, tx, after, false)
+		if err != nil {
+			return nil, err
+		}
+		if original != nil {
+			changes = append(changes, *original)
+		}
+	}
 	now, err := readRuleSet(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
-	o, err := p.openOutcome(ctx, tx, now, before, after, read)
+	o, err := p.openOutcome(ctx, tx, now, changes, read)
 	if err != nil {
 		return nil, err
 	}
@@ -404,7 +432,7 @@ func (p *PG) PreviewCorrelationRule(ctx context.Context, change CorrelationRuleC
 		name = after.Name
 	}
 	if read.All && change.New == nil {
-		if out.Mark, err = o.mark(after); err != nil {
+		if out.Mark, err = o.mark(changes); err != nil {
 			return nil, err
 		}
 	}
@@ -417,7 +445,7 @@ func (p *PG) PreviewCorrelationRule(ctx context.Context, change CorrelationRuleC
 		return nil, err
 	}
 	closed := newWhenRun()
-	if err := p.closedOutcome(ctx, tx, out, now.now(), before, after, read, closed); err != nil {
+	if err := p.closedOutcome(ctx, tx, out, now.now(), changes, read, closed); err != nil {
 		return nil, err
 	}
 	if err := errors.Join(o.run.failed[name], closed.failed[name]); err != nil {
@@ -535,24 +563,29 @@ type closedAlarm struct {
 // closedOutcome is what the change would have done to the alarms that cleared
 // lately, each asked over the alarms that were open when it happened and the
 // connections there were then, by the rules as they stand and as they would be.
-func (p *PG) closedOutcome(ctx context.Context, tx pgx.Tx, out *CorrelationRulePreview, now *ruleSet, before, after *CorrelationRule, read scope.Set, run *whenRun) error {
-	next, err := now.with(ctx, tx, before, after)
+func (p *PG) closedOutcome(ctx context.Context, tx pgx.Tx, out *CorrelationRulePreview, now *ruleSet, changes []ruleChange, read scope.Set, run *whenRun) error {
+	next, err := now.withAll(ctx, tx, changes)
 	if err != nil {
 		return err
 	}
+	// The first change is the rule previewed; the rest turn an original off.
 	id := newRuleID
-	if before != nil {
+	if before := changes[0].before; before != nil {
 		id = before.ID
+	}
+	changed := []string{id}
+	for _, c := range changes[1:] {
+		changed = append(changed, c.before.ID)
 	}
 	both := append(slices.Clone(now.rules), next.rules...)
 	keys := map[string]bool{}
 	for key, at := range asked(both) {
-		if slices.ContainsFunc(at.event, func(f correlationForm) bool { return f.rule == id }) {
+		if slices.ContainsFunc(at.event, func(f correlationForm) bool { return slices.Contains(changed, f.rule) }) {
 			keys[key] = true
 		}
 	}
 	for _, r := range both {
-		if r.ID == id && slices.Contains(r.Protocols, connection.ProtocolHost) {
+		if slices.Contains(changed, r.ID) && slices.Contains(r.Protocols, connection.ProtocolHost) {
 			out.HostLinksUnknown = true
 		}
 	}

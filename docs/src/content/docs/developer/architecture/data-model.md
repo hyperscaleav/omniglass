@@ -491,6 +491,7 @@ telemetry: {
   correlation_rule: {
     shape: sql_table
     id: uuid {constraint: primary_key}
+    copied_from: uuid {constraint: foreign_key}
   }
   correlation_rule_version: {
     shape: sql_table
@@ -1352,6 +1353,7 @@ telemetry.component_event_rule_state.component_id -> fleet.component.id
 telemetry.component_event_rule_state.rule_id -> telemetry.component_event_rule.id
 telemetry.component_event_rule_variable_read.binding_id -> telemetry.component_event_rule_binding.id
 telemetry.component_event_rule_variable_read.rule_id -> telemetry.component_event_rule.id
+telemetry.correlation_rule.copied_from -> telemetry.correlation_rule.id
 telemetry.event.alarm_id -> telemetry.alarm.id
 telemetry.event.component_id -> fleet.component.id
 telemetry.event.derived_by_rule_id -> telemetry.component_event_rule.id

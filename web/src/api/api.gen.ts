@@ -4114,6 +4114,8 @@ export type CorrelationRelationshipBody = {
 export type CorrelationRuleBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /** The rule that ships with Omniglass that this one was copied from, by name; absent for a rule written from nothing */
+  copy_of?: string;
   created_at: string;
   description?: string;
   /** Whether the rule is on. A change to it is for the alarms that open after it, unless its writer chose to include the open ones */
@@ -4412,6 +4414,8 @@ export type CreateComponentTypeInputBody = {
 export type CreateCorrelationRuleInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /** The rule that ships with Omniglass that this one is copied from, by name. It is what turn_off_original switches off */
+  copy_of?: string;
   /** What it says happened, and why */
   description?: string;
   /** Leave it out: a new rule starts off, and true is a 422. Preview it, then switch it on with an update */
@@ -11578,6 +11582,8 @@ export type PowerOutputBody = {
 export type PreviewCorrelationRuleInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /** For a new rule, the shipped rule it is copied from, by name, so that turn_off_original can be previewed before it is saved */
+  copy_of?: string;
   /** Preview deleting the saved rule */
   delete?: boolean;
   /** What it says happened, and why */
@@ -11596,6 +11602,8 @@ export type PreviewCorrelationRuleInputBody = {
   relationship?: CorrelationRelationshipBody;
   /** The longest time allowed between the two events, from 1m to 168h, such as 10m */
   time_limit?: string;
+  /** Also switch off the shipped rule this one was copied from (copy_of), in the same write, so that both are never on or off by a failure between two. It goes with a change that leaves this rule on, on a rule that is a copy (a 422 otherwise) */
+  turn_off_original?: boolean;
   /** What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is */
   type?: string;
   /** The expression that narrows what the other fields picked (empty clears it) */
@@ -14504,6 +14512,8 @@ export type UpdateCorrelationRuleInputBody = {
   relationship?: CorrelationRelationshipBody;
   /** The longest time allowed between the two events, from 1m to 168h, such as 10m */
   time_limit?: string;
+  /** Also switch off the shipped rule this one was copied from (copy_of), in the same write, so that both are never on or off by a failure between two. It goes with a change that leaves this rule on, on a rule that is a copy (a 422 otherwise) */
+  turn_off_original?: boolean;
   /** What the rule says of the two events: caused_by, that the related event caused the event. The alarm is grouped under its cause, and whoever can open the root is told about it alone. The one type there is */
   type?: string;
   /** The expression that narrows what the other fields picked (empty clears it) */

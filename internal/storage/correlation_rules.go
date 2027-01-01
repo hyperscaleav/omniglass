@@ -64,8 +64,11 @@ type CorrelationRule struct {
 	Relationship CorrelationRelationship `json:"relationship"`
 	TimeLimit    time.Duration           `json:"time_limit"`
 	// When narrows what the fields picked, "" for nothing more to ask (#4197).
-	When      string    `json:"when,omitempty"`
-	Type      string    `json:"type"`
+	When string `json:"when,omitempty"`
+	Type string `json:"type"`
+	// CopyOf is the shipped rule this one was copied from, by name, "" for a rule
+	// written from nothing and for one whose original is gone (#3759).
+	CopyOf    string    `json:"copy_of,omitempty"`
 	Enabled   bool      `json:"enabled"`
 	Official  bool      `json:"official"`
 	CreatedAt time.Time `json:"created_at"`
@@ -87,6 +90,8 @@ type CorrelationRuleSpec struct {
 	When         string
 	Type         string
 	Enabled      bool
+	// CopyOf names the shipped rule this one is copied from, "" for none.
+	CopyOf string
 }
 
 // CorrelationRulePatch carries the mutable fields; nil is unchanged.
@@ -100,6 +105,9 @@ type CorrelationRulePatch struct {
 	When         *string
 	Type         *string
 	Enabled      *bool
+	// TurnOffOriginal switches off the shipped rule this one was copied from, in
+	// the same write. It is read with a change that leaves this one on.
+	TurnOffOriginal bool
 }
 
 // Correlation rule sentinels.
@@ -136,13 +144,14 @@ const (
 
 const correlationRuleCols = `r.id::text, r.name, coalesce(r.label, ''), r.description, r.event_sample_key, r.event_event_type,
 	r.related_sample_key, r.related_event_type, r.related_alarm_effect, r.related_caused, r.side, r.protocols, r.same_port,
-	r.time_limit, r."when", r.type, r.enabled, r.official, r.created_at, r.updated_at, r.since`
+	r.time_limit, r."when", r.type, r.enabled, r.official, r.created_at, r.updated_at, r.since,
+	coalesce((select o.name from correlation_rule o where o.id = r.copied_from), '')`
 
 func scanCorrelationRule(row pgx.Row) (*CorrelationRule, error) {
 	var r CorrelationRule
 	if err := row.Scan(&r.ID, &r.Name, &r.Label, &r.Description, &r.Event.SampleKey, &r.Event.EventType,
 		&r.Related.SampleKey, &r.Related.EventType, &r.Related.AlarmEffect, &r.Related.Caused, &r.Relationship.Side, &r.Relationship.Protocols, &r.Relationship.SamePort,
-		&r.TimeLimit, &r.When, &r.Type, &r.Enabled, &r.Official, &r.CreatedAt, &r.UpdatedAt, &r.since); err != nil {
+		&r.TimeLimit, &r.When, &r.Type, &r.Enabled, &r.Official, &r.CreatedAt, &r.UpdatedAt, &r.since, &r.CopyOf); err != nil {
 		return nil, err
 	}
 	return &r, nil
@@ -310,10 +319,18 @@ func (p *PG) CreateCorrelationRule(ctx context.Context, actorID string, spec Cor
 		if err := checkCorrelationRule(ctx, tx, r, "", read.All); err != nil {
 			return nil, err
 		}
+		var from *string
+		if spec.CopyOf != "" {
+			original, err := copyOriginal(ctx, tx, spec.CopyOf, false)
+			if err != nil {
+				return nil, err
+			}
+			from = &original.ID
+		}
 		var id string
 		err := tx.QueryRow(ctx, `insert into correlation_rule (name, label, description, event_sample_key, related_sample_key, related_alarm_effect,
-				related_caused, side, protocols, same_port, time_limit, type, "when")
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) returning id::text`, correlationRuleArgs(r)...).Scan(&id)
+				related_caused, side, protocols, same_port, time_limit, type, "when", copied_from)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) returning id::text`, append(correlationRuleArgs(r), from)...).Scan(&id)
 		if isUniqueViolation(err) {
 			return nil, ErrCorrelationRuleExists
 		}
@@ -330,7 +347,39 @@ func (p *PG) CreateCorrelationRule(ctx context.Context, actorID string, spec Cor
 
 func ruleOfSpec(s CorrelationRuleSpec) *CorrelationRule {
 	return &CorrelationRule{Name: s.Name, Label: s.Label, Description: s.Description, Event: s.Event, Related: s.Related,
-		Relationship: s.Relationship, TimeLimit: s.TimeLimit, When: s.When, Type: s.Type, Enabled: s.Enabled}
+		Relationship: s.Relationship, TimeLimit: s.TimeLimit, When: s.When, Type: s.Type, Enabled: s.Enabled, CopyOf: s.CopyOf}
+}
+
+// copyOriginal reads the shipped rule named as the one a rule is copied from.
+func copyOriginal(ctx context.Context, q querier, name string, forUpdate bool) (*CorrelationRule, error) {
+	var id string
+	err := q.QueryRow(ctx, `select id::text from correlation_rule where namespace = $1 and name = $2 and official`, NamespaceBuiltin, name).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, invalidCorrelation("copy_of: %q is not a rule that ships with Omniglass", name)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("storage: read the rule %q is a copy of: %w", name, err)
+	}
+	return getCorrelationRule(ctx, q, id, forUpdate)
+}
+
+// originalTurnedOff is the two forms of the original as a change that turns it off
+// leaves it, nil for one that is off already. now is the copy as the change leaves
+// it, nil for deleted.
+func originalTurnedOff(ctx context.Context, q querier, now *CorrelationRule, forUpdate bool) (*ruleChange, error) {
+	switch {
+	case now == nil || !now.Enabled:
+		return nil, invalidCorrelation("turn_off_original: it goes with a change that leaves this rule on")
+	case now.CopyOf == "":
+		return nil, invalidCorrelation("turn_off_original: this rule is not a copy of a rule that ships with Omniglass")
+	}
+	original, err := copyOriginal(ctx, q, now.CopyOf, forUpdate)
+	if err != nil || !original.Enabled {
+		return nil, err
+	}
+	off := *original
+	off.Enabled = false
+	return &ruleChange{original, &off}, nil
 }
 
 // inRuleTx runs one rule write in a transaction of its own.
@@ -789,12 +838,30 @@ func (p *PG) UpdateCorrelationRule(ctx context.Context, actorID, ref string, pat
 				return nil, err
 			}
 		}
-		finish, err := p.includeOpenAlarms(ctx, tx, before, now, include)
+		changes := []ruleChange{{before, now}}
+		var original *ruleChange
+		if patch.TurnOffOriginal {
+			if original, err = originalTurnedOff(ctx, tx, now, true); err != nil {
+				return nil, err
+			}
+			if original != nil {
+				changes = append(changes, *original)
+			}
+		}
+		finish, err := p.includeOpenAlarms(ctx, tx, changes, include)
 		if err != nil {
 			return nil, err
 		}
-		if err := keepPastRule(ctx, tx, before, now, version, include.OpenAlarms); err != nil {
-			return nil, err
+		for _, c := range changes {
+			if err := keepPastRule(ctx, tx, c.before, c.after, version, include.OpenAlarms); err != nil {
+				return nil, err
+			}
+		}
+		if original != nil {
+			if _, err := tx.Exec(ctx, `update correlation_rule set enabled = false, since = $1, updated_at = now() where id = $2::uuid`,
+				original.after.since, original.before.ID); err != nil {
+				return nil, fmt.Errorf("storage: turn off correlation rule %q: %w", original.before.Name, err)
+			}
 		}
 		if _, err := tx.Exec(ctx, `update correlation_rule set label = $1, description = $2, event_sample_key = $3, related_sample_key = $4,
 				related_alarm_effect = $5, related_caused = $6, side = $7, protocols = $8, same_port = $9, time_limit = $10, type = $11, "when" = $12,
@@ -809,6 +876,15 @@ func (p *PG) UpdateCorrelationRule(ctx context.Context, actorID, ref string, pat
 		after, err := getCorrelationRule(ctx, tx, before.ID, false)
 		if err != nil {
 			return nil, err
+		}
+		if original != nil {
+			off, err := getCorrelationRule(ctx, tx, original.before.ID, false)
+			if err != nil {
+				return nil, err
+			}
+			if err := writeAuditRes(ctx, tx, actorID, "update", "correlation_rule", off.ID, original.before, off); err != nil {
+				return nil, err
+			}
 		}
 		return after, writeAuditRes(ctx, tx, actorID, "update", "correlation_rule", before.ID, before, auditedChange(after, included))
 	})
@@ -858,7 +934,7 @@ func (p *PG) DeleteCorrelationRule(ctx context.Context, actorID, ref string, inc
 		if before.Official {
 			return nil, ErrCorrelationRuleOfficial
 		}
-		finish, err := p.includeOpenAlarms(ctx, tx, before, nil, include)
+		finish, err := p.includeOpenAlarms(ctx, tx, []ruleChange{{before, nil}}, include)
 		if err != nil {
 			return nil, err
 		}
