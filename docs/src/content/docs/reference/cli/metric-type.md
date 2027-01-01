@@ -45,7 +45,7 @@ Delete a metric type
 omniglass metric-type delete <name>
 ```
 
-Removes a custom metric type by name. Official metric types are read-only. A metric type a calc rule writes is a 409 naming the rule. A metric type that a correlation rule reads in its when is a 409 naming the rule. That holds while the rule is on. After the rule changes, it holds for about twenty minutes more, counted from the change or from when the last open alarm from before it cleared, whichever is later. The answer says which alarms those are. Gated by metric_type:delete. metric_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.
+Removes a custom metric type by name. Official metric types are read-only. A metric type with stored values is a 409: history is always kept, so only a type that holds none can be deleted. So is one whose open alarm comes from a rule that reads it. A metric type a calc rule writes is a 409 naming the rule. A metric type that a correlation rule reads in its when is a 409 naming the rule. That holds while the rule is on. After the rule changes, it holds for about twenty minutes more, counted from the change or from when the last open alarm from before it cleared, whichever is later. The answer says which alarms those are. Gated by metric_type:delete. metric_type:delete counts only from a grant over the whole install. Hard delete: the row is removed.
 
 Example:
 

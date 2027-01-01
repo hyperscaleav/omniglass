@@ -1433,10 +1433,12 @@ func recordCalcStates(ctx context.Context, tx pgx.Tx, t calcTier, r CalcRule, st
 	windowDue, start, end, from, through := make([]*time.Time, n), make([]*time.Time, n), make([]*time.Time, n), make([]*time.Time, n), make([]*time.Time, n)
 	captured, prints := make([]*time.Time, n), make([]string, n)
 	recheck, removed := make([]time.Duration, n), make([]*string, n)
+	fedBy := make([]*string, n)
 	for i, s := range states {
 		out := s.out
 		captured[i], prints[i] = zeroNil(out.capturedAt), out.inputsPrint
 		recheck[i] = out.recheck
+		fedBy[i] = fedByJSON(out.fedBy)
 		if out.removed != nil {
 			removed[i] = new(jsonList(out.removed, len(out.removed)))
 		}
@@ -1455,12 +1457,12 @@ func recordCalcStates(ctx context.Context, tx pgx.Tx, t calcTier, r CalcRule, st
 		}
 	}
 	rows, err := tx.Query(ctx, `insert into `+t.state+` (rule_id, `+t.ownerCol+`, computed_at, rule_version, value, missing, stale, skipped, error,
-			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through, inputs_captured_at, inputs_changed_at, inputs_print, removed)
+			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through, inputs_captured_at, inputs_changed_at, inputs_print, removed, fed_by)
 		select $1::uuid, k.o, now(), k.ver, k.v::jsonb, k.m::jsonb, k.st::jsonb, k.sk::jsonb, k.e, case when k.nm then now() end, least(k.wd, now() + nullif(k.rc, interval '0')),
-			k.ws, k.we, k.cf, k.ct, k.ic, k.ic, nullif(k.ip, ''), k.rm::jsonb
+			k.ws, k.we, k.cf, k.ct, k.ic, k.ic, nullif(k.ip, ''), k.rm::jsonb, k.fb::jsonb
 		from unnest($2::uuid[], $3::int[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::bool[],
-			$10::timestamptz[], $11::timestamptz[], $12::timestamptz[], $13::timestamptz[], $14::timestamptz[], $15::timestamptz[], $16::text[], $17::interval[], $18::text[])
-			as k(o, ver, v, m, st, sk, e, nm, wd, ws, we, cf, ct, ic, ip, rc, rm)
+			$10::timestamptz[], $11::timestamptz[], $12::timestamptz[], $13::timestamptz[], $14::timestamptz[], $15::timestamptz[], $16::text[], $17::interval[], $18::text[], $19::text[])
+			as k(o, ver, v, m, st, sk, e, nm, wd, ws, we, cf, ct, ic, ip, rc, rm, fb)
 		join `+string(t.ownerTable)+` o on o.id = k.o
 		where `+t.boundSQL("$1::uuid", "o")+calcMayLookBackSQL(r)+`
 		on conflict on constraint `+t.state+`_key do update set computed_at = excluded.computed_at, rule_version = excluded.rule_version,
@@ -1470,9 +1472,10 @@ func recordCalcStates(ctx context.Context, tx pgx.Tx, t calcTier, r CalcRule, st
 			covered_from = excluded.covered_from, covered_through = excluded.covered_through,
 			inputs_captured_at = excluded.inputs_captured_at,
 			inputs_changed_at = `+calcInputsChangedSQL(t.state)+`,
-			inputs_print = excluded.inputs_print, removed = excluded.removed
+			inputs_print = excluded.inputs_print, removed = excluded.removed,
+			fed_by = coalesce(excluded.fed_by, `+t.state+`.fed_by)
 		returning `+t.ownerCol+`::text`,
-		r.ID, owners, versions, values, missing, stale, skipped, errs, noMembers, windowDue, start, end, from, through, captured, prints, recheck, removed)
+		r.ID, owners, versions, values, missing, stale, skipped, errs, noMembers, windowDue, start, end, from, through, captured, prints, recheck, removed, fedBy)
 	if err != nil {
 		return nil, fmt.Errorf("storage: record calc states: %w", err)
 	}

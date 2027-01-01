@@ -8307,6 +8307,11 @@
       "name": "removed",
       "type": "jsonb",
       "nullable": true
+     },
+     {
+      "name": "fed_by",
+      "type": "jsonb",
+      "nullable": true
      }
     ],
     "checks": [
@@ -11740,6 +11745,11 @@
      },
      {
       "name": "removed",
+      "type": "jsonb",
+      "nullable": true
+     },
+     {
+      "name": "fed_by",
       "type": "jsonb",
       "nullable": true
      }
