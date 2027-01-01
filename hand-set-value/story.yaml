@@ -1,0 +1,29 @@
+title: A property set by hand now runs the rules that read it
+setup:
+  - post: /components
+    body: { name: story-lobby-display, label: Story lobby display, product: boreal-edge-55, location: hq-tower-12-01 }
+  - post: /event-rules
+    body: { name: story-screen-off, label: Story screen is off, sample_key: power-state, fire_criteria: { expr: 'value == "off"' }, severity: high, fire_event_type: rule-fired, component: story-lobby-display }
+steps:
+  - goto: /components/story-lobby-display?tab=configure
+    caption: A rule on this display raises an alarm when its power is off.
+  - cli:
+      run: omniglass component property update story-lobby-display power-state --value '"off"'
+      shows: power-state
+      lines: 6
+    caption: Set the power to off by hand.
+  - goto: /alarms
+    caption: Open the alarms.
+  - wait: { selector: '[data-alarm]:has-text("Story screen is off")', timeout: 30000 }
+    caption: The rule saw the value you set, and raised its alarm.
+    hold: 2000
+  - cli:
+      run: omniglass component property delete story-lobby-display power-state && echo cleared
+      shows: cleared
+    caption: Now clear the value you set.
+  - goto: /alarms?state=cleared
+    caption: The rule looked again.
+  - wait: { selector: '[data-alarm]:has-text("Story screen is off")', timeout: 30000 }
+    caption: Nothing says off any more, so the alarm cleared.
+    poster: true
+    hold: 2500
