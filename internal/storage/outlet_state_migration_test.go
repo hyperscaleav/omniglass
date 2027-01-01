@@ -75,7 +75,7 @@ func (d *outletStateDB) rollBack(t *testing.T) {
 		t.Fatalf("roll back below the backfill: %v", err)
 	}
 	// set-outlet (#2891) came with outlet-state and targets it, so it goes too.
-	mustExec(t, d.conn, `delete from command_type where namespace = 'og' and name = 'set-outlet'`)
+	mustExec(t, d.conn, `delete from command_type where namespace = 'og' and name in ('set-outlet', 'power-cycle')`)
 	mustExec(t, d.conn, `delete from property_type where namespace = 'og' and name = 'outlet-state'`)
 }
 

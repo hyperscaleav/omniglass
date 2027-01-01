@@ -2484,7 +2484,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "issue <name>",
 						Short:   "Issue a command to a component",
-						Long:    "Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails, times out or ends sent, not confirmed, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer). command:issue on this component is the whole check: the caller needs no grant on the managing component and gains none there. To a caller who may not read the managing component, via gives its name and label with no id (hidden is true), and a refusal gives its name. A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Long:    "Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails, times out or ends sent, not confirmed, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer). command:issue on this component is the whole check: the caller needs no grant on the managing component and gains none there. To a caller who may not read the managing component, via gives its name and label with no id (hidden is true), and a refusal gives its name. A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component. power-cycle and poe-cycle take no instance, value or params: the component's power connection says which outlet or port, its PDU or switch sends it (via in the answer), and a 409 says why it cannot (GET power says the same before you send).\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass component command issue <name> --command-type command_type",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -3574,6 +3574,30 @@ func generatedCommands() []*cobra.Command {
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
 							path := fmt.Sprintf("/api/v1/components/%s/ports", pathSegment(args[0]))
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "power",
+				Short: "Commands for the power resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "list <name>",
+						Short:   "Read what feeds a component",
+						Long:    "The PDU outlet or switch PoE port that feeds the component, as its power connections say, with the state and current that outlet or port reports, and why it cannot be power cycled now when it cannot. Issue the command it names (command:issue) to cycle it. Gated by component:read; an out-of-scope component is a non-disclosing 404. A PDU or switch the reader may not read is given by name and label alone: no id, outlet or port, state or current.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass component power list display-1",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/components/%s/power", pathSegment(args[0]))
 							return runAPICommand(cmd, "GET", path, nil)
 						},
 					}
@@ -11623,6 +11647,63 @@ func generatedCommands() []*cobra.Command {
 							return runAPICommand(cmd, "GET", path, nil)
 						},
 					}
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "connection-choice",
+				Short: "Commands for the connection-choice resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "delete <name> <line>",
+						Short:   "Go back to what the standard says",
+						Long:    "Removes what this system chose for one line of its standard, and connects it as the standard says. When this system gives nothing up and another cable is in the way, the connection is not made and the system's list shows what is there. When it would give one up for one it cannot make, that is a 409, with nothing written. Gated by system:update. A connection this moves also takes component:update and command:issue on both ends of one it makes, and component:update on either end of one it gives up, or a 403 that says which right on which component, with nothing written. Hard delete: the row is removed.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass system connection-choice delete <name> <line>",
+						Args:    pathArgs(2),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/systems/%s/connection-choices/%s", pathSegment(args[0]), pathSegment(args[1]))
+							return runAPICommand(cmd, "DELETE", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fFromPort string
+					var fNotWired bool
+					var fToPort string
+					cmd := &cobra.Command{
+						Use:     "update <name> <line>",
+						Short:   "Change one of the standard's connections on a system",
+						Long:    "Says how this system differs from one line of its standard: another port, or not wired here. The connection moves at once, by this system's claim alone, so one another system also claims stays. The choice holds through a refill of the slot and through later changes to the standard. A choice that cannot be made beside what is there is a 409, with nothing written. Gated by system:update. A connection this moves also takes component:update and command:issue on both ends of one it makes, and component:update on either end of one it gives up, or a 403 that says which right on which component, with nothing written.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass system connection-choice update <name> <line>",
+						Args:    pathArgs(2),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/systems/%s/connection-choices/%s", pathSegment(args[0]), pathSegment(args[1]))
+							body := map[string]any{}
+							if cmd.Flags().Changed("from-port") {
+								body["from_port"] = fFromPort
+							}
+							if cmd.Flags().Changed("not-wired") {
+								body["not_wired"] = fNotWired
+							}
+							if cmd.Flags().Changed("to-port") {
+								body["to_port"] = fToPort
+							}
+							return runAPICommand(cmd, "PATCH", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fFromPort, "from-port", "", "The port it comes from here; an empty string is the standard's again")
+					cmd.Flags().BoolVar(&fNotWired, "not-wired", false, "true: this system has no such connection. false: it is wired here again")
+					cmd.Flags().StringVar(&fToPort, "to-port", "", "The port it goes into here; an empty string is the standard's again")
 					return cmd
 				}()
 				return cmd

@@ -100,6 +100,29 @@ func TestAStandardsCableRunsAPortsRules(t *testing.T) {
 		r.open("the line withdrawn and applied", 0)
 	})
 
+	// A system says for itself which port a line uses, or that it is not wired
+	// (#3809): the port it leaves loses the cable, the one it takes gains it.
+	t.Run("the system chooses another port, then none", func(t *testing.T) {
+		t.Parallel()
+		r := build(t)
+		r.fill("switch", "switch-1")
+		r.fill("speaker", "speaker-1")
+		r.open("cabled by the standard", 1)
+		choose := func(change *storage.ConnectionChoice) {
+			t.Helper()
+			if _, err := r.gw.SetSystemConnectionChoice(r.ctx, "", "cabled-1", r.line, change, r.all, r.all, r.all, r.opts.Connections); err != nil {
+				t.Fatal(err)
+			}
+		}
+		other, unwired := "ge3", true
+		choose(&storage.ConnectionChoice{FromPort: &other})
+		r.open("moved to a quiet port", 0)
+		choose(nil)
+		r.open("back to the standard's port", 1)
+		choose(&storage.ConnectionChoice{NotWired: &unwired})
+		r.open("not wired here", 0)
+	})
+
 	t.Run("a cable already there gains its port", func(t *testing.T) {
 		t.Parallel()
 		r := build(t)

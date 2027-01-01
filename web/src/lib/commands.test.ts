@@ -298,3 +298,33 @@ describe("askedWait", () => {
     expect(phaseHint(c)).toMatch(/reads 42/);
   });
 });
+
+// A power cycle names the outlet or port the server chose (#3753).
+describe("a power cycle in words", () => {
+  const via = { component: "rack-pdu", relationship_type: "connection" as const };
+  const power = { command_type: "power-cycle", via, params: { outlet: 4 } as unknown as Record<string, unknown> };
+  const poe = { command_type: "poe-cycle", via, params: { port: "ge3" } as unknown as Record<string, unknown> };
+
+  it("leaves an install's own type of the same name in its own words", () => {
+    expect(askedText({ command_type: "power-cycle", params: {} }, undefined)).toBe("");
+  });
+
+  it("reads as its outlet or port", () => {
+    expect(askedText(power, undefined)).toBe("outlet 4");
+    expect(askedText(poe, undefined)).toBe("port ge3");
+  });
+
+  it("waits to see off, then on", () => {
+    expect(askedWait(power, undefined)).toBe("outlet 4 off, then on");
+    expect(askedWait(poe, undefined)).toBe("port ge3 off, then on");
+  });
+});
+
+// The server leaves the number out for a reader who may not open the PDU.
+describe("a power cycle through a closed end", () => {
+  it("reads as the outlet or the port, unnumbered", () => {
+    const via = { component: "rack-pdu", relationship_type: "connection" as const };
+    expect(askedText({ command_type: "power-cycle", via }, undefined)).toBe("the outlet");
+    expect(askedWait({ command_type: "poe-cycle", via }, undefined)).toBe("the port off, then on");
+  });
+});

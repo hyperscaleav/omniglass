@@ -177,3 +177,18 @@ func TestHoldSetRebootIgnoresSignal(t *testing.T) {
 	})
 	assertHold(t, got, "server-api")
 }
+
+// A power cycle takes down the component it cycles (#3753), though no power
+// cord from the feeder reaches it (a strip between them, or a switch port).
+func TestHoldSetHoldsWhatACycleFeeds(t *testing.T) {
+	t.Parallel()
+	got := storage.ResolveHoldSet(storage.HoldInput{
+		Target: "switch", Outpost: holdOutpost, Power: true, Fed: []string{"camera"},
+		Endpoints: []storage.HoldEndpoint{
+			ep("switch-api", "switch", false),
+			ep("camera-api", "camera", false),
+			ep("camera-bmc", "camera", true),
+		},
+	})
+	assertHold(t, got, "camera-api", "camera-bmc")
+}

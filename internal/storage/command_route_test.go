@@ -141,7 +141,7 @@ func (r *routeRig) issue(commandType, value, params string) (*storage.Command, e
 	if params != "" {
 		p = []byte(params)
 	}
-	return r.gw.IssueComponentCommand(r.ctx, r.actor, r.codec, commandType, "", v, p)
+	return r.gw.IssueComponentCommand(r.ctx, r.actor, r.codec, commandType, "", v, p, scope.Set{All: true})
 }
 
 func (r *routeRig) mustIssue(t *testing.T, commandType, value, params string) *storage.Command {
@@ -709,7 +709,8 @@ func TestADeletedManagerLeavesTheCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := r.command(t, cmd.ID)
-	if rec.Via != "" || rec.RelationshipID != r.rel || string(rec.Intended) != "0.4" {
+	// It still says what sent it, by name (#3753).
+	if rec.Via != "ucc-cloud" || rec.ViaID != "" || rec.RelationshipID != r.rel || string(rec.Intended) != "0.4" {
 		t.Errorf("the command after its platform went = %+v", rec)
 	}
 	if h := r.relHistory(t, r.rel); !slices.Contains(h, "manages:deleted:ucc-cloud:codec-a") {
@@ -762,7 +763,7 @@ func TestAMatchGivesNobodyACommand(t *testing.T) {
 	}
 	id, err := r.gw.ResolveActionTarget(r.ctx, "component", r.codec, all, scope.Set{IDs: []string{r.codec}})
 	must(err)
-	cmd, err := r.gw.IssueComponentCommand(r.ctx, r.actor, id, "reboot", "", nil, nil)
+	cmd, err := r.gw.IssueComponentCommand(r.ctx, r.actor, id, "reboot", "", nil, nil, scope.Set{All: true})
 	must(err)
 	if v := r.command(t, cmd.ID).Via; v != "ucc-cloud" {
 		t.Errorf("with the codec alone the reboot went through %q, want the platform", v)
