@@ -82,6 +82,10 @@ const metricSeriesDoubtFile = "20261229031935_metric_series_drops_a_doubtful_rec
 // metric_series.
 const endedLinksFile = "20261230143001_ended_links_look_again.sql"
 
+// systemFeedersFile fills which components gave a system's values (#4546), which
+// it reads from metric_series.
+const systemFeedersFile = "20270101184020_system_calc_input_feeders.sql"
+
 // typeDeleteFiles turn the keys from stored values to their type into ones that
 // refuse a delete (#4550), metric_series's among them.
 const typeDeleteFile, typeDeleteValidateFile = "20270101153656_type_delete_keeps_history.sql", "20270101153659_type_delete_keeps_history_validate.sql"
@@ -105,8 +109,8 @@ const typeDeleteFile, typeDeleteValidateFile = "20270101153656_type_delete_keeps
 // migrate: metricTrendFile, metricMillisFile, metricDayMigration,
 // metricBlockFile, metricBlockLineageFile, metricTrendDirtyRawOnlyFile,
 // rekeyEmptyInstanceMigration, metricTrendFirstLastFile,
-// metricSeriesRecordFile, metricSeriesDoubtFile, endedLinksFile and the two
-// typeDelete files.
+// metricSeriesRecordFile, metricSeriesDoubtFile, endedLinksFile, the two
+// typeDelete files and systemFeedersFile.
 func belowNarrowMetric(t *testing.T, dsn string) {
 	t.Helper()
 	if err := migrate.RollbackBelow(dsn, metricNarrowVersion); err != nil {
@@ -134,7 +138,8 @@ func belowNarrowMetric(t *testing.T, dsn string) {
 		if e.Name() == metricTrendFile || e.Name() == metricMillisFile || e.Name() == metricDayMigration || e.Name() == metricBlockFile ||
 			e.Name() == metricBlockLineageFile || e.Name() == metricTrendDirtyRawOnlyFile || e.Name() == rekeyEmptyInstanceMigration ||
 			e.Name() == metricTrendFirstLastFile || e.Name() == metricSeriesRecordFile || e.Name() == metricSeriesDoubtFile ||
-			e.Name() == endedLinksFile || e.Name() == typeDeleteFile || e.Name() == typeDeleteValidateFile {
+			e.Name() == endedLinksFile || e.Name() == typeDeleteFile || e.Name() == typeDeleteValidateFile ||
+			e.Name() == systemFeedersFile {
 			continue
 		}
 		// The migrate:up line goes with any options on it, such as transaction:false.

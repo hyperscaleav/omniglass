@@ -273,6 +273,9 @@ So does an alarm on a value worked out from it, and one a system rule raised on 
 that reads other things too is evaluated again on what is left. If it still fires, its alarm stays open, and
 closes as `resolved` once what is left recovers.
 On a component, an alarm whose time had already run out when the relationship ended opens first, and then clears.
+**Taking components out of a system** does the same to its calculated values: when the components that gave a
+value leave their slots or are deleted, and none left ever gave it, the alarms on that value clear with
+`link_ended` ([losing its components](/concepts/rules/calculations/)).
 
 **A hand clear leaves the firing.** Firing is the firing row, not the alarm, so the next alarm opens only
 on the next new transition, the same manual close a Zabbix trigger allows
