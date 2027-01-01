@@ -194,7 +194,7 @@ func (p *PG) writeMemberSystem(ctx context.Context, actorID, systemName, memberN
 	if err := writeMemberAudit(ctx, tx, actorID, verb, before, after); err != nil {
 		return err
 	}
-	if err := p.markSystemsChanged(ctx, tx, sys.ID); err != nil {
+	if err := p.rerunRules(ctx, tx, dataChange{kind: changedMembers, systems: []string{sys.ID}}); err != nil {
 		return err
 	}
 	if err := p.recomputeChain(ctx, tx, nil, []ownerRef{{ID: sys.ID, Name: sys.Name}}, nil); err != nil {
