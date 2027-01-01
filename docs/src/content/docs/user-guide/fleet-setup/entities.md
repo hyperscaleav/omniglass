@@ -608,7 +608,9 @@ A system built differently from its standard can say so, one row at a time:
 - **Not wired here** ends this system's part in the connection. A connection another system or a person
   also uses stays.
 - **Use the standard** drops what this system chose and connects it as the standard says. If another
-  cable is in the way, the connection is not made, and the row shows what is there.
+  cable is in the way and this system would give up none of its own, the connection is not made, and the
+  row shows what is there. If it would give one up for one it cannot make, the change is refused and your
+  choice stays.
 
 What you choose stays when a slot is filled again, and when you apply later changes from the standard. If
 the standard removes the line altogether, the row reads **To apply: remove**.
