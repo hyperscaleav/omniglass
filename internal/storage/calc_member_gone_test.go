@@ -5,8 +5,10 @@ package storage_test
 // (#4546). A component that only stopped reporting ends nothing.
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/db"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
@@ -217,4 +219,43 @@ func TestOneDeleteEndsOnlyItsOwnSystemsValue(t *testing.T) {
 	r.settled()
 	r.alarmOpen("its component was deleted", "room", false)
 	r.alarmOpen("another system's", "hall", true)
+}
+
+// A quiet component's value is worked out again by a state that has never seen a
+// value from it. It still gave the value, and it ends when that component leaves.
+func TestARuleEditedWhileItsComponentIsQuietStillEndsTheValue(t *testing.T) {
+	t.Parallel()
+	eachFeed(t, func(t *testing.T, r *endedRig, c feeds) {
+		r.inSeat("room", "codec-1") // never reports
+		r.quiet("codec-2")
+		reduce := rules.CalcReduce{Expr: "(" + c.reduce + ")"}
+		_, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerSystem, "trouble", storage.CalcRulePatch{Reduce: &reduce, ComponentRead: all, VariableRead: all}, all)
+		r.must(err)
+		r.settled()
+		r.alarmOpen("edited, and the quiet component is still there", "room", true)
+		r.outOfSeat("room", "codec-2")
+		r.alarmOpen("the quiet one left", "room", false)
+	})
+}
+
+// A row from before fed_by: the upgrade fills it from the components the system
+// reads that hold a value of the input, quiet or not.
+func TestTheUpgradeRemembersWhichComponentGaveASystemValue(t *testing.T) {
+	t.Parallel()
+	raw, err := db.FS.ReadFile("migrations/20270101153300_system_calc_input_feeders.sql")
+	if err != nil {
+		t.Fatalf("read the migration: %v", err)
+	}
+	up, _, _ := strings.Cut(string(raw), "-- migrate:down")
+	eachFeed(t, func(t *testing.T, r *endedRig, c feeds) {
+		r.inSeat("room", "codec-1") // never reports
+		r.quiet("codec-2")
+		_, err := r.conn.Exec(r.ctx, `update system_calc_rule_state set fed_by = null`)
+		r.must(err)
+		_, err = r.conn.Exec(r.ctx, up)
+		r.must(err)
+		r.alarmOpen("upgraded, and the quiet component is still there", "room", true)
+		r.outOfSeat("room", "codec-2")
+		r.alarmOpen("the quiet one left", "room", false)
+	})
 }

@@ -1145,7 +1145,7 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 			continue
 		}
 		stale := false
-		var from []string // the members that give it a value
+		var from []string // the members that give it a value, now or when they last said
 		for j, m := range members {
 			mode := calcReadAll
 			if len(removed.lost(m.id, in)) > 0 {
@@ -1169,7 +1169,7 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 				out.skipped = append(out.skipped, skippedMember{Key: in.Name(), Component: m.id})
 			}
 			values[i] = append(values[i], got.values...)
-			if len(got.values) > 0 {
+			if len(got.values) > 0 || len(got.stale) > 0 {
 				from = append(from, m.id)
 			}
 			read[j].Values[i], read[j].Record[i] = got.values, got.own
@@ -1193,7 +1193,10 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 				if err := stateBefore(); err != nil {
 					return calcOutcome{}, err
 				}
-				from = before.fedBy[in.Name()]
+				// With the quiet ones, which a reset state has not seen give it.
+				from = append(from, before.fedBy[in.Name()]...)
+				slices.Sort(from)
+				from = slices.Compact(from)
 				if !stale && len(from) > 0 {
 					if left, err = feederLeft(ctx, tx, from, members, in, removed); err != nil {
 						return calcOutcome{}, err
