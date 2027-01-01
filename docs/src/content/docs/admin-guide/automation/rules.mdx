@@ -696,7 +696,8 @@ To write, change or delete a rule, or to switch one on or off, you need `rule:cr
 ### Several events in one rule
 
 `--event` and `--related-event` each take a list. Any event of one list pairs with any event of the other,
-within the one time limit, connection and type of the rule. The order of a list means nothing. This one
+within the one time limit, connection and type of the rule. A list holds up to 16 events, and its order
+means nothing. This one
 groups a component that stopped answering, or lost its signal, under either on what gives it its network:
 
 ```bash

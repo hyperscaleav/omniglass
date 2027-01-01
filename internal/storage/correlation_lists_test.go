@@ -109,6 +109,12 @@ func TestARefusalNamesTheEntry(t *testing.T) {
 		change func(*storage.CorrelationRuleSpec)
 		want   string
 	}{
+		{"too many events", func(s *storage.CorrelationRuleSpec) {
+			s.Event = slices.Repeat(s.Event[:1], storage.MaxCorrelationEvents+1)
+		}, "event: name at most 16"},
+		{"too many related events", func(s *storage.CorrelationRuleSpec) {
+			s.Related = slices.Repeat(s.Related[:1], storage.MaxCorrelationEvents+1)
+		}, "related_event: name at most 16"},
 		{"no event", func(s *storage.CorrelationRuleSpec) { s.Event = nil }, "event: name at least one"},
 		{"no related event", func(s *storage.CorrelationRuleSpec) { s.Related = nil }, "related_event: name at least one"},
 		{"an entry with nothing", func(s *storage.CorrelationRuleSpec) { s.Related[1] = storage.CorrelationRelated{} }, "related_event 2"},
@@ -237,10 +243,23 @@ func TestTheUpgradeCarriesRulesIntoLists(t *testing.T) {
 	exec(`insert into past_correlation_rule (rule_id, rule_name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side, protocols, same_port, time_limit, "when", rule_official, since, until, replaced_at) values
 		('00000000-0000-0000-0000-000000000001', 'port-up', 'signal-state', 'link-state', '', null, 'upstream', '{network}', true, interval '1 minute', '', false, 0, 2, now())`)
 	exec(`insert into component (name, product_id) values ('c', (select id from product limit 1))`)
-	// One alarm grouped by the rule's earlier form, and one by the rule as it is.
-	exec(`insert into alarm (owner_kind, component_id, severity, message, dedup_key, correlation_rule_id, correlation_version)
-		select 'component', c.id, 'high', v.m, v.m, '00000000-0000-0000-0000-000000000001', v.n
-		from component c, (values ('earlier', 1), ('current', 5)) v(m, n)`)
+	// Alarms of each value, each opened by an event rule that reads it.
+	// earlier: grouped under the rule's earlier form. current: by the rule as it
+	// is. changed and moved: by a form nothing keeps any more, about another value
+	// than the rule now names, on their own side and on the cause's.
+	exec(`insert into alarm (id, owner_kind, component_id, severity, message, dedup_key, raised_by_rule_id)
+		select v.id::uuid, 'component', c.id, 'high', v.m, v.m, (select r.id from component_event_rule r where r.sample_key = v.key order by r.name limit 1)
+		from component c, (values
+			('00000000-0000-0000-0000-00000000000a', 'cause-link', 'link-state'),
+			('00000000-0000-0000-0000-00000000000b', 'cause-reach', 'endpoint-reachable')) v(id, m, key)`)
+	exec(`insert into alarm (owner_kind, component_id, severity, message, dedup_key, raised_by_rule_id, cause_alarm_id, cause_component_id, correlation_rule_id, correlation_version)
+		select 'component', c.id, 'high', v.m, v.m, (select r.id from component_event_rule r where r.sample_key = v.key order by r.name limit 1),
+			v.cause::uuid, c.id, '00000000-0000-0000-0000-000000000001', v.n
+		from component c, (values
+			('earlier', 'signal-state', '00000000-0000-0000-0000-00000000000a', 1),
+			('current', 'endpoint-reachable', '00000000-0000-0000-0000-00000000000a', 5),
+			('changed', 'signal-state', '00000000-0000-0000-0000-00000000000a', 5),
+			('moved', 'endpoint-reachable', '00000000-0000-0000-0000-00000000000b', 5)) v(m, key, cause, n)`)
 	exec(`insert into audit_log (verb, resource, resource_id, new) values ('create', 'correlation_rule', 'x',
 		'{"event": {"sample_key": "link-state"}, "related_event": {"sample_key": "endpoint-reachable", "caused": true}, "relationship": {"side": "downstream", "protocols": ["network"], "same_port": true}}')`)
 
@@ -254,7 +273,7 @@ func TestTheUpgradeCarriesRulesIntoLists(t *testing.T) {
 		`port-down [{"same_port": true, "sample_key": "link-state"}] [{"caused": true, "sample_key": "endpoint-reachable", "alarm_effect": "outage"}]`)
 	same(t, "earlier forms", textRows(t, conn, `select events::text || ' ' || related_events::text from past_correlation_rule`),
 		`[{"sample_key": "signal-state"}] [{"same_port": true, "sample_key": "link-state"}]`)
-	same(t, "alarms", textRows(t, conn, `select message || ' ' || cause_event_key || ' ' || cause_related_key from alarm order by message`),
-		"current endpoint-reachable link-state", "earlier signal-state link-state")
+	same(t, "alarms", textRows(t, conn, `select message || ' ' || coalesce(cause_event_key || ' ' || cause_related_key, 'no pair') from alarm where cause_alarm_id is not null order by message`),
+		"changed no pair", "current endpoint-reachable link-state", "earlier signal-state link-state", "moved no pair")
 	same(t, "audit history", textRows(t, conn, `select (new = '{"event": [{"sample_key": "link-state", "same_port": true}], "related_event": [{"sample_key": "endpoint-reachable", "caused": true}], "relationship": {"side": "downstream", "protocols": ["network"]}}')::text from audit_log where resource = 'correlation_rule'`), "true")
 }

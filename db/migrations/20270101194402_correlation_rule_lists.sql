@@ -20,7 +20,9 @@ ALTER TABLE public.alarm
 
 -- Saved rules, their earlier forms and the alarms they grouped are carried over.
 -- The alarms first: a rule names one event on each side until this ran. An alarm
--- whose rule has since been deleted and forgotten keeps no pair.
+-- keeps a pair only where the two values are the ones it and its cause are about:
+-- a rule changed since may name others, and no form of it may be kept. An alarm
+-- whose rule has since been deleted and forgotten keeps no pair either.
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.columns
@@ -32,7 +34,11 @@ BEGIN
                 AND coalesce(a.correlation_version, 0) >= p.since AND coalesce(a.correlation_version, 0) < p.until
             UNION ALL
             SELECT r.event_sample_key, r.related_sample_key, 1 FROM public.correlation_rule r WHERE r.id = a.correlation_rule_id
-        ) f ORDER BY f.place LIMIT 1)
+        ) f
+          JOIN public.component_event_rule own ON own.id = a.raised_by_rule_id AND own.sample_key = f.event_sample_key
+          JOIN public.alarm c ON c.id = a.cause_alarm_id
+          JOIN public.component_event_rule theirs ON theirs.id = c.raised_by_rule_id AND theirs.sample_key = f.related_sample_key
+          ORDER BY f.place LIMIT 1)
       WHERE a.correlation_rule_id IS NOT NULL;
 
     -- Only where there are rows: an update of none still counts as a change to

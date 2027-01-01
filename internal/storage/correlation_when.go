@@ -195,6 +195,18 @@ func asked(rs []correlate.Rule) map[string]*askedAt {
 		}
 		return keys
 	}
+	// passing is, for each key, the events whose way up passes it. Each event is
+	// walked once, however many pairs name it.
+	passing, walked := map[string][]string{}, map[string]bool{}
+	for _, x := range rs {
+		if walked[x.Event] {
+			continue
+		}
+		walked[x.Event] = true
+		for _, key := range above(x.Event) {
+			passing[key] = append(passing[key], x.Event)
+		}
+	}
 	for _, r := range rs {
 		if r.Downstream {
 			add(&at(r.Event).event, formOf(r))
@@ -204,10 +216,8 @@ func asked(rs []correlate.Rule) map[string]*askedAt {
 		for _, key := range above(r.Related) {
 			add(&at(key).related, formOf(r))
 		}
-		for _, x := range rs {
-			if slices.Contains(above(x.Event), r.Event) {
-				add(&at(x.Event).event, formOf(r))
-			}
+		for _, event := range passing[r.Event] {
+			add(&at(event).event, formOf(r))
 		}
 	}
 	return out

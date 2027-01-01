@@ -386,13 +386,18 @@ func linkRule(ctx context.Context, tx pgx.Tx, r *relatedRule, fresh []int64, run
 					and x.event_id <> e.event_id and (e.alarm_id is null or x.alarm_id is distinct from e.alarm_id)
 				order by x.received_at ` + direction + `, x.event_id limit ` + limit + `)`
 		}
-		// A read for each entry, so each stays one short read of an index.
-		var reads []string
+		// A read for each entry, so each stays one short read of an index. An event
+		// two entries name is one candidate, so it takes one of the tries.
+		var entries []string
 		for _, is := range related {
-			reads = append(reads, one(is, `x.received_at <= e.received_at and x.received_at >= e.received_at - $3::interval`, "desc"),
-				one(is, `x.received_at > e.received_at and x.received_at <= e.received_at + $4::interval`, "asc"))
+			entries = append(entries, one(is, `x.received_at <= e.received_at and x.received_at >= e.received_at - $3::interval`, "desc")+
+				` union all `+one(is, `x.received_at > e.received_at and x.received_at <= e.received_at + $4::interval`, "asc"))
 		}
-		return strings.Join(reads, ` union all `)
+		if len(entries) == 1 {
+			return entries[0]
+		}
+		// A set operation reads left to right, so each entry is bracketed.
+		return `select * from (` + strings.Join(entries, `) before_and_after union select * from (`) + `) before_and_after`
 	}
 	facts := func(alarm, component string) string {
 		if r.when == nil {

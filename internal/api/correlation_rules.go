@@ -97,8 +97,8 @@ type correlationRuleBody struct {
 	Name         string                      `json:"name"`
 	Label        string                      `json:"label,omitempty"`
 	Description  string                      `json:"description,omitempty"`
-	Event        []correlationEventBody      `json:"event" minItems:"1" nullable:"false" doc:"The events being explained: any one of them pairs with any one related_event. At least one; the order has no meaning"`
-	RelatedEvent []correlationRelatedBody    `json:"related_event" minItems:"1" nullable:"false" doc:"The events that explain them: any one of them pairs with any one event. At least one; the order has no meaning"`
+	Event        []correlationEventBody      `json:"event" minItems:"1" maxItems:"16" nullable:"false" doc:"The events being explained: any one of them pairs with any one related_event. From 1 to 16; the order has no meaning"`
+	RelatedEvent []correlationRelatedBody    `json:"related_event" minItems:"1" maxItems:"16" nullable:"false" doc:"The events that explain them: any one of them pairs with any one event. From 1 to 16; the order has no meaning"`
 	Relationship correlationRelationshipBody `json:"relationship" doc:"What joins the two events' components"`
 	TimeLimit    string                      `json:"time_limit" doc:"The longest time allowed between the two events, such as 10m0s"`
 	When         string                      `json:"when,omitempty" doc:"An expression that narrows what the other fields picked: the rule fits only where it is true. It reads event and related_event (type, product, value[key] or value[key][instance], and has[key], whether it reported one) and relationship (protocol, event_port and related_event_port), for example event.value[\"battery-charge\"] < 0.1. The values are those saved as each alarm opened. One that is missing, or an expression that fails, never fits"`
@@ -144,8 +144,8 @@ type createCorrelationRuleInput struct {
 		Name         string                      `json:"name" minLength:"1" doc:"The rule's name (lowercase kebab)"`
 		Label        string                      `json:"label,omitempty" required:"false" doc:"A human label"`
 		Description  string                      `json:"description,omitempty" required:"false" doc:"What it says happened, and why"`
-		Event        []correlationEventBody      `json:"event" minItems:"1" nullable:"false" doc:"The events being explained: any one of them pairs with any one related_event. At least one; the order has no meaning"`
-		RelatedEvent []correlationRelatedBody    `json:"related_event" minItems:"1" nullable:"false" doc:"The events that explain them: any one of them pairs with any one event. At least one; the order has no meaning"`
+		Event        []correlationEventBody      `json:"event" minItems:"1" maxItems:"16" nullable:"false" doc:"The events being explained: any one of them pairs with any one related_event. From 1 to 16; the order has no meaning"`
+		RelatedEvent []correlationRelatedBody    `json:"related_event" minItems:"1" maxItems:"16" nullable:"false" doc:"The events that explain them: any one of them pairs with any one event. From 1 to 16; the order has no meaning"`
 		Relationship correlationRelationshipBody `json:"relationship,omitempty" required:"false" doc:"What joins the two events' components. A related_to rule may leave it out, which is side same_system"`
 		TimeLimit    string                      `json:"time_limit" minLength:"1" doc:"The longest time allowed between the two events, from 1m to 168h, such as 10m. An event may also be noticed up to five minutes before its cause, and never more than this"`
 		Type         string                      `json:"type" minLength:"1" doc:"What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification"`
@@ -159,8 +159,8 @@ type createCorrelationRuleInput struct {
 type CorrelationRuleChanges struct {
 	Label        *string                      `json:"label,omitempty" required:"false" doc:"A human label (empty clears it)"`
 	Description  *string                      `json:"description,omitempty" required:"false" doc:"What it says happened, and why"`
-	Event        []correlationEventBody       `json:"event,omitempty" required:"false" minItems:"1" nullable:"false" doc:"The events being explained (replaces the whole list)"`
-	RelatedEvent []correlationRelatedBody     `json:"related_event,omitempty" required:"false" minItems:"1" nullable:"false" doc:"The events that explain them (replaces the whole list)"`
+	Event        []correlationEventBody       `json:"event,omitempty" required:"false" minItems:"1" maxItems:"16" nullable:"false" doc:"The events being explained (replaces the whole list)"`
+	RelatedEvent []correlationRelatedBody     `json:"related_event,omitempty" required:"false" minItems:"1" maxItems:"16" nullable:"false" doc:"The events that explain them (replaces the whole list)"`
 	Relationship *correlationRelationshipBody `json:"relationship,omitempty" required:"false" doc:"What joins the two events' components (replaces it)"`
 	TimeLimit    *string                      `json:"time_limit,omitempty" required:"false" doc:"The longest time allowed between the two events, from 1m to 168h, such as 10m"`
 	Type         *string                      `json:"type,omitempty" required:"false" doc:"What the rule says of the two events. caused_by: the related event caused the event, so the alarm is grouped under its cause, and whoever can open the root is told about it alone. related_to: the two are only linked and shown on each other; it groups nothing and holds back no notification"`
