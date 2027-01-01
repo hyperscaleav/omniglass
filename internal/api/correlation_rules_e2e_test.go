@@ -414,3 +414,34 @@ func TestAnUnsavedRulesPreviewMatchesTheSavedRules(t *testing.T) {
 		t.Errorf("the draft previewed %d alarms relinked and the saved rule %d", d, s)
 	}
 }
+
+// Two alarms of one event rule on one component read alike, so a preview says
+// what each is about, as the alarm list does.
+func TestAPreviewNamesWhatEachAlarmIsAbout(t *testing.T) {
+	t.Parallel()
+	f := newDependencyE2E(t)
+	f.c.do(f.owner, http.MethodPost, "/relationships", connectBody("power-cord", "pdu-1", "3", "codec-1"), http.StatusCreated)
+	f.stopAnswering("pdu-1", "pdu unreachable")
+	f.stopAnswering("codec-1", "codec unreachable")
+	var alarms struct {
+		Alarms []struct{ Instance string } `json:"alarms"`
+	}
+	if err := json.Unmarshal(f.c.do(f.owner, http.MethodGet, "/components/codec-1/alarms", nil, http.StatusOK), &alarms); err != nil {
+		t.Fatal(err)
+	}
+	if len(alarms.Alarms) != 1 || alarms.Alarms[0].Instance == "" {
+		t.Fatalf("the codec's alarms = %+v, want one with an instance", alarms.Alarms)
+	}
+	var w struct {
+		OpenAlarms struct {
+			Alarms []struct{ Instance string } `json:"alarms"`
+		} `json:"open_alarms"`
+	}
+	raw := f.c.do(f.owner, http.MethodPost, "/correlation-rules:preview", map[string]any{"name": "upstream-power-lost", "enabled": false}, http.StatusOK)
+	if err := json.Unmarshal(raw, &w); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.OpenAlarms.Alarms) != 1 || w.OpenAlarms.Alarms[0].Instance != alarms.Alarms[0].Instance {
+		t.Errorf("the preview = %s, want the codec's alarm with instance %q", raw, alarms.Alarms[0].Instance)
+	}
+}

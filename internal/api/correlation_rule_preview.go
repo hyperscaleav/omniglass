@@ -46,6 +46,7 @@ type correlationMoveBody struct {
 	ComponentID string                `json:"component_id"`
 	Severity    string                `json:"severity"`
 	Message     string                `json:"message"`
+	Instance    string                `json:"instance,omitempty" doc:"What the alarm is about within its component, such as the endpoint that stopped answering; absent when its rule names none"`
 	RaisedAt    time.Time             `json:"raised_at"`
 	Change      string                `json:"change" enum:"grouped,apart,moved,relinked" doc:"What happens to it. grouped: it stands alone and goes under a root. apart: it is under a root and stands alone. moved: it goes under another root. relinked: it stays under its root, by another cause"`
 	From        *correlationEndBody   `json:"from,omitempty" doc:"The root it is under now; absent when it stands alone"`
@@ -92,7 +93,7 @@ func toCorrelationOutcomeBody(o storage.CorrelationOutcome) CorrelationOutcomeBo
 	out := CorrelationOutcomeBody{Evaluated: o.Evaluated, NotSaved: o.NotSaved, Grouped: o.By[storage.CorrelationGrouped], Apart: o.By[storage.CorrelationApart],
 		Moved: o.By[storage.CorrelationMoved], Relinked: o.By[storage.CorrelationRelinked], Alarms: make([]correlationMoveBody, 0, len(o.Moves))}
 	for _, m := range o.Moves {
-		b := correlationMoveBody{AlarmID: m.AlarmID, Component: m.ComponentName, ComponentID: m.ComponentID, Severity: m.Severity, Message: m.Message,
+		b := correlationMoveBody{AlarmID: m.AlarmID, Component: m.ComponentName, ComponentID: m.ComponentID, Severity: m.Severity, Message: m.Message, Instance: m.Instance,
 			RaisedAt: m.RaisedAt, Change: m.Change, From: end(m.From), To: end(m.To), AlreadyTold: m.AlreadyTold}
 		for _, t := range m.Told {
 			b.Told = append(b.Told, correlationToldBody(t))

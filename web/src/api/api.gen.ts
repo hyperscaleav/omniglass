@@ -2943,6 +2943,8 @@ export type CorrelationMoveBody = {
   component_id: string;
   /** The root it is under now; absent when it stands alone */
   from?: CorrelationEndBody;
+  /** What the alarm is about within its component, such as the endpoint that stopped answering; absent when its rule names none */
+  instance?: string;
   message: string;
   raised_at: string;
   severity: string;

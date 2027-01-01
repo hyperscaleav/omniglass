@@ -72,7 +72,7 @@ const (
 // (queuePromotedTx), and AlreadyTold whether it has gone out to anyone.
 type CorrelationMove struct {
 	AlarmID, ComponentID, ComponentName, ComponentLabel string
-	Severity, Message                                   string
+	Severity, Message, Instance                         string
 	RaisedAt                                            time.Time
 	Change                                              string
 	From, To                                            *CorrelationEnd
@@ -480,7 +480,7 @@ func (p *PG) describeMoves(ctx context.Context, tx pgx.Tx, out *CorrelationOutco
 	if len(ids) == 0 {
 		return nil
 	}
-	rows, err := tx.Query(ctx, `select a.id::text, c.id::text, c.name, coalesce(c.label, ''), a.severity, a.message, a.raised_at,
+	rows, err := tx.Query(ctx, `select a.id::text, c.id::text, c.name, coalesce(c.label, ''), a.severity, a.message, `+ruleKeyInstanceSQL("a.dedup_key")+`, a.raised_at,
 			exists (select 1 from notification n where n.alarm_id = a.id and n.transition = 'raised' and n.status = 'sent')
 		from alarm a join component c on c.id = a.component_id where a.id = any($1::uuid[])
 		order by coalesce(a.event_at, a.raised_at) desc, a.id limit $2`, ids, maxPreviewMoves)
@@ -488,7 +488,7 @@ func (p *PG) describeMoves(ctx context.Context, tx pgx.Tx, out *CorrelationOutco
 		return fmt.Errorf("storage: read the alarms a change moves: %w", err)
 	}
 	var m CorrelationMove
-	if _, err := pgx.ForEachRow(rows, []any{&m.AlarmID, &m.ComponentID, &m.ComponentName, &m.ComponentLabel, &m.Severity, &m.Message, &m.RaisedAt, &m.AlreadyTold}, func() error {
+	if _, err := pgx.ForEachRow(rows, []any{&m.AlarmID, &m.ComponentID, &m.ComponentName, &m.ComponentLabel, &m.Severity, &m.Message, &m.Instance, &m.RaisedAt, &m.AlreadyTold}, func() error {
 		out.Moves = append(out.Moves, m)
 		return nil
 	}); err != nil {

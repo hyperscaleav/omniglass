@@ -4168,6 +4168,9 @@ components:
         from:
           $ref: "#/components/schemas/CorrelationEndBody"
           description: The root it is under now; absent when it stands alone
+        instance:
+          description: What the alarm is about within its component, such as the endpoint that stopped answering; absent when its rule names none
+          type: string
         message:
           type: string
         raised_at:
