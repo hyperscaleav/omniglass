@@ -1,43 +1,79 @@
-title: Write your own rule for what caused what
-description: Copy a shipped correlation rule, narrow it, preview it, switch it on, and watch the next outage follow it.
+title: Six alarms for one problem become one
+description: A power unit died, and the five devices it feeds went dark. Switch on a rule, include the open alarms, and the six are rolled up under the power unit.
+# The power unit fails first. The five devices run on battery, and go dark eleven
+# minutes later. The built-in rule, upstream-power-lost, looks back ten minutes, so it
+# leaves all six on their own, as it does on any install.
 setup:
-  # An outage that has already come and gone, for the preview to look back on.
-  - put: /components/hq-divisible-conference-1-power-1/impairment
-    body: { faults: [{ name: mains-lost }] }
-  - until: { get: /components/hq-divisible-conference-1-amplifier-1/alarms, contains: raised_at, timeout: 180000 }
-  - pause: 20
-  - put: /components/hq-divisible-conference-1-power-1/impairment
-    body: {}
-  - until: { get: '/components/hq-divisible-conference-1-amplifier-1/alarms?include_cleared=true', contains: '"cleared_at"', timeout: 240000 }
-  - pause: 20
+  - post: /components
+    body: { name: rack-power, label: Rack Power, product: ferrite-pdu-4c, location: hq-tower-2-01 }
+  - post: /relationships
+    body: { type: connection, kind: power-cord, upstream: rack-power, upstream_port: "1", downstream_kind: component, downstream: hq-training-room-1-dsp-1 }
+  - post: /relationships
+    body: { type: connection, kind: power-cord, upstream: rack-power, upstream_port: "2", downstream_kind: component, downstream: hq-training-room-1-amplifier-1 }
+  - post: /relationships
+    body: { type: connection, kind: power-cord, upstream: rack-power, upstream_port: "3", downstream_kind: component, downstream: hq-training-room-1-video-switcher-1 }
+  - post: /relationships
+    body: { type: connection, kind: power-cord, upstream: rack-power, upstream_port: "4", downstream_kind: component, downstream: hq-training-room-1-control-system-1 }
+  - post: /relationships
+    body: { type: connection, kind: power-cord, upstream: rack-power, upstream_port: "4", downstream_kind: component, downstream: hq-training-room-1-touch-control-1 }
+  - post: /correlation-rules
+    body:
+      name: lost-its-power
+      label: Lost its power
+      description: A device stopped answering because the unit that powers it stopped answering, up to an hour before.
+      event: { sample_key: endpoint-reachable }
+      related_event: { sample_key: endpoint-reachable, alarm_effect: outage }
+      relationship: { side: upstream, protocols: [ac_power] }
+      time_limit: 1h
+      type: caused_by
+  - post: /endpoints
+    body: { transport: icmp, component: rack-power, params: { target: 192.0.2.10 } }
+  - until: { get: /components/rack-power/alarms, contains: raised_at, timeout: 300000 }
+  - pause: 300
+  - pause: 300
+  - pause: 60
+  - put: /components/hq-training-room-1-dsp-1/impairment
+    body: { unplugged: true }
+  - put: /components/hq-training-room-1-amplifier-1/impairment
+    body: { unplugged: true }
+  - put: /components/hq-training-room-1-video-switcher-1/impairment
+    body: { unplugged: true }
+  - put: /components/hq-training-room-1-control-system-1/impairment
+    body: { unplugged: true }
+  - put: /components/hq-training-room-1-touch-control-1/impairment
+    body: { unplugged: true }
+  - until: { get: /components/hq-training-room-1-dsp-1/alarms, contains: raised_at, timeout: 180000 }
+  - until: { get: /components/hq-training-room-1-amplifier-1/alarms, contains: raised_at, timeout: 180000 }
+  - until: { get: /components/hq-training-room-1-video-switcher-1/alarms, contains: raised_at, timeout: 180000 }
+  - until: { get: /components/hq-training-room-1-control-system-1/alarms, contains: raised_at, timeout: 180000 }
+  - until: { get: /components/hq-training-room-1-touch-control-1/alarms, contains: raised_at, timeout: 180000 }
+  - pause: 30
 steps:
-  - goto: /alarms
-    caption: When a power unit dies, a shipped rule puts all it feeds under one alarm. This team wants to hear about amplifiers on their own.
-  - cli: { run: "omniglass correlation-rule update builtin/upstream-down --enabled=false | grep -E '\"(name|enabled)\"'", shows: 'false', lines: 3 }
-    caption: A shipped rule can only be switched off. So switch it off, and write a copy.
+  - goto: /
+    caption: Home counts the open alarms. Six of these are about one thing.
+  - goto: /alarms?location=hq-tower-2-01&severity=high
+    caption: A power unit died. The five devices it powers ran on battery, then died too. "Reachability lost" means a device no longer answers.
   - cli:
-      run: >-
-        omniglass correlation-rule create --name power-lost --event '{"sample_key":"endpoint-reachable"}'
-        --related-event '{"sample_key":"endpoint-reachable","alarm_effect":"outage"}'
-        --relationship '{"side":"upstream","protocols":["ac_power"]}' --time-limit 10m --type caused_by
-        --when 'event.type != "amplifier"' | grep -E '"(name|type|when|enabled)"'
-      shows: power-lost
-      lines: 7
-    caption: The copy covers power, for all but amplifiers. It starts off.
-  - cli:
-      run: >-
-        omniglass correlation-rule preview --name power-lost --enabled |
-        grep '^        "component":' | sort -u
-      shows: hq-divisible-conference-1-dsp-1
-      lines: 12
-    caption: A preview changes nothing. These are the alarms the rule would have grouped in the last outage. The amplifier is not one.
-  - cli:
-      run: >-
-        omniglass correlation-rule update power-lost --enabled | grep '"enabled"' &&
-        omniglass component impairment set hq-divisible-conference-1-power-1 --faults '[{"name":"mains-lost"}]' | grep name
-      shows: mains-lost
+      run: omniglass correlation-rule get lost-its-power | grep -E '"(description|enabled)"' | tr -d '",'
+      shows: 'enabled: false'
       lines: 4
-    caption: Switch it on, for new alarms. Then cut the power to that unit again.
-  - wait: { selector: '[data-testid="alarm-row"]:has-text("hq-divisible-conference-1-amplifier-1")', timeout: 60000 }
-    caption: The power unit's alarm holds the rest. The amplifier has a line of its own, so people hear about it.
+    caption: The built-in rule "Upstream power lost" would group them, but only within 10 minutes. These came later. So this team wrote a rule that waits an hour. It is off.
+  - cli:
+      run: omniglass correlation-rule preview --name lost-its-power --enabled | tee /tmp/preview | grep -m1 grouped | tr -d '",'
+      shows: 'grouped: 5'
+      lines: 2
+    caption: Look before you switch it on. All five devices would go under the power unit.
+  - cli:
+      run: >-
+        omniglass correlation-rule update lost-its-power --enabled --include-open-alarms
+        --preview "$(grep '"preview"' /tmp/preview | cut -d'"' -f4)" | grep enabled | tr -d '",'
+      shows: 'enabled: true'
+      lines: 2
+    caption: Switch it on. A rule is for new alarms only, unless you include the open ones. Here we do.
+  - goto: /alarms?location=hq-tower-2-01&severity=high
+    caption: The same alarms are now one, on the power unit that died.
+  - click: '[data-testid="alarm-row"]:has-text("rack-power") button:has-text("caused")'
+    caption: The others are rolled up under it.
+  - wait: { selector: '[data-testid="alarm-row"]:has-text("hq-training-room-1-amplifier-1")' }
+    caption: The five devices, and the alarm on the system they belong to. One thing to fix, one alarm to follow.
     poster: true

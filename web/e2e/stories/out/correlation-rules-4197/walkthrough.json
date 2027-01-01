@@ -1,50 +1,62 @@
 {
   "id": "correlation-rules-4197",
-  "title": "Write your own rule for what caused what",
-  "description": "Copy a shipped correlation rule, narrow it, preview it, switch it on, and watch the next outage follow it.",
+  "title": "Six alarms for one problem become one",
+  "description": "A power unit died, and the five devices it feeds went dark. Switch on a rule, include the open alarms, and the six are rolled up under the power unit.",
   "steps": [
     {
       "n": 1,
       "kind": "goto",
-      "caption": "When a power unit dies, a shipped rule puts all it feeds under one alarm. This team wants to hear about amplifiers on their own.",
+      "caption": "Home counts the open alarms. Six of these are about one thing.",
       "still": "step-01.png"
     },
     {
       "n": 2,
-      "kind": "cli",
-      "caption": "A shipped rule can only be switched off. So switch it off, and write a copy.",
+      "kind": "goto",
+      "caption": "A power unit died. The five devices it powers ran on battery, then died too. \"Reachability lost\" means a device no longer answers.",
       "still": "step-02.png"
     },
     {
       "n": 3,
       "kind": "cli",
-      "caption": "The copy covers power, for all but amplifiers. It starts off.",
+      "caption": "The built-in rule \"Upstream power lost\" would group them, but only within 10 minutes. These came later. So this team wrote a rule that waits an hour. It is off.",
       "still": "step-03.png"
     },
     {
       "n": 4,
       "kind": "cli",
-      "caption": "A preview changes nothing. These are the alarms the rule would have grouped in the last outage. The amplifier is not one.",
+      "caption": "Look before you switch it on. All five devices would go under the power unit.",
       "still": "step-04.png"
     },
     {
       "n": 5,
       "kind": "cli",
-      "caption": "Switch it on, for new alarms. Then cut the power to that unit again.",
+      "caption": "Switch it on. A rule is for new alarms only, unless you include the open ones. Here we do.",
       "still": "step-05.png"
     },
     {
       "n": 6,
-      "kind": "wait",
-      "caption": "The power unit's alarm holds the rest. The amplifier has a line of its own, so people hear about it.",
+      "kind": "goto",
+      "caption": "The same alarms are now one, on the power unit that died.",
       "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "click",
+      "caption": "The others are rolled up under it.",
+      "still": "step-07.png"
+    },
+    {
+      "n": 8,
+      "kind": "wait",
+      "caption": "The five devices, and the alarm on the system they belong to. One thing to fix, one alarm to follow.",
+      "still": "step-08.png"
     }
   ],
-  "poster": "step-06.png",
+  "poster": "step-08.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 81.7,
-    "bytes": 794570,
-    "previewBytes": 582734
+    "seconds": 73.7,
+    "bytes": 756112,
+    "previewBytes": 671082
   }
 }
