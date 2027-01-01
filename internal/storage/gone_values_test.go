@@ -331,6 +331,43 @@ func TestOneHeldComponentDoesNotStopTheOthers(t *testing.T) {
 	r.wantOpen("free again", 0)
 }
 
+// An event rule on a missing row keeps its alarm too, though the rules look
+// again at the component: after a driver edit that adds a value, and after
+// another endpoint of the component is deleted.
+func TestAnAlarmOnAMissingRowOutlivesOtherChanges(t *testing.T) {
+	t.Parallel()
+	r := newTableRig(t)
+	r.hot(t)
+	r.read(t, map[string]float64{"f1": 100, "f2": 1500}, "f1", "f2")
+	wantOpen := func(when string) {
+		t.Helper()
+		for range 3 {
+			if err := r.gw.SettleRecordValues(r.ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if a := r.alarm(t, "f2"); a.ClearedAt != nil {
+			t.Errorf("%s: the alarm on f2 cleared, want it open", when)
+		}
+	}
+	wantOpen("read")
+	r.read(t, map[string]float64{"f1": 100}, "f1")
+	wantOpen("the row is missing")
+	if _, err := r.gw.UpdateDriver(r.ctx, "", r.drv.ID, storage.DriverPatch{Spec: []byte(`{"version":1,"transport":"http","inputs":[{"name":"host","kind":"string","required":true}],
+		"polls":[{"name":"fans","schedule":{"every":"30s"},"request":{"path":"/fans"},"records":"fans","row":"fan","instance":{"jsonpath":"id"},"emits":[{"name":"fan-speed","extract":{"jsonpath":"rpm"}}]},
+		{"name":"other","schedule":{"every":"30s"},"request":{"path":"/o"},"emits":[{"name":"participant-count","extract":{"jsonpath":"n"}}]}]}`)}); err != nil {
+		t.Fatal(err)
+	}
+	wantOpen("the driver reads one more value")
+	if _, err := r.conn.Exec(r.ctx, `insert into endpoint (name, transport, component, params) values ('snmp', 'snmp', $1::uuid, '{}')`, r.comp); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.gw.DeleteEndpoint(r.ctx, "", "rack-t/snmp", all, all); err != nil {
+		t.Fatal(err)
+	}
+	wantOpen("another endpoint deleted")
+}
+
 // A table row the latest read did not list is missing, not gone: a driver edit
 // that takes something else away leaves its alarm as it is.
 func TestAMissingTableRowIsNotGone(t *testing.T) {

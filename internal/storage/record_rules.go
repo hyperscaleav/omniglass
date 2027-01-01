@@ -310,6 +310,7 @@ func (p *PG) lookAgain(ctx context.Context, actorID, only string) (bool, error) 
 		}
 	}
 	kept := map[string]bool{}
+	// A missing table row's alarm is kept: releaseSeries lets nothing go (instanceHeld).
 	for _, h := range held {
 		cause, ok := gone[h.component]
 		if !ok {
