@@ -269,7 +269,7 @@ member, a component or a system, and its downstream is the system.
   [cascade](/concepts/values/cascade/#structural-multi-membership-a-component-in-n-systems) for a caller
   with no system in hand.
 - **A system can be a member with no slot.** Add it on the outer system's **Configure** tab, or with
-  `omniglass system add-member-system`. It shows **no slot**, and it never affects the outer system's
+  `omniglass system member-system update <system> <member>`. It shows **no slot**, and it never affects the outer system's
   health. Taking a system out of its last slot there removes the membership.
 - **Membership is made through the system's members and slots**, not through `POST /relationships`,
   which refuses one (422), and so do ending and removing one there. Adding a component to a system
