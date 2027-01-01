@@ -316,6 +316,7 @@ property series:
 - **An edit appends**, so the edit history is the series.
 - **Unset is a tombstone**: a declared row whose value is JSON null, read as absence.
 - **An identical re-set writes nothing.**
+- **Rules read it.** Setting or clearing it runs the [rules that read the property](/concepts/rules/#what-makes-a-rule-run-again).
 
 The [effective read](/concepts/fleet/core-entities/#declared-properties-the-classifier-contracts-and-the-declared-rows)
 coalesces the classifier's contract default in when nothing is declared, calculated or observed.

@@ -32,6 +32,9 @@ const (
 	changedValues
 	// changedPorts: a component gained or lost something connected to a port.
 	changedPorts
+	// changedByHand: a person set or cleared a property on a component or
+	// system. Only the rules that read that key are evaluated.
+	changedByHand
 )
 
 // dataChange is one change: what kind, and the components and systems it is
@@ -44,6 +47,8 @@ type dataChange struct {
 	// lost is the ports that lost a network link, what an alarm's cause may have
 	// gone with.
 	lost []string
+	// property is the key set or cleared by hand.
+	property string
 }
 
 // rerunStep has one kind of rule evaluate again for a change, in the write's
@@ -58,6 +63,7 @@ var reruns = map[changeKind][]rerunStep{
 	changedStaffing: {rerunSystemCalcs},
 	changedValues:   {rerunComponentCalcs, rerunSystemCalcs, rerunSystemRulesOfValues, rerunEventRules},
 	changedPorts:    {rerunPortRules},
+	changedByHand:   {holdHandRules, rerunHandCalcs, rerunHandSystems, rerunHandEvents},
 }
 
 // rerunRules is the one path from a write of data or a link to the rules.

@@ -42,6 +42,9 @@ type ruleEvaluator struct {
 	// newestKnown is set by a batch that has checked each sample it evaluates
 	// against its series' newest already (the tick's, one statement a lane).
 	newestKnown bool
+	// hand is the values set by hand a batch read for its components, under its
+	// series locks: nil when it read none, and each evaluation asks.
+	hand map[string]map[string]handValue
 	// waited is set when judge passed over a rule that looks back, since the
 	// component's values are still changing hands (waitsSQL).
 	waited bool
@@ -481,10 +484,25 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 		return nil, err
 	}
 	var judged []string
+	lostOn := seriesMark{lane: lane, component: ownerID, key: key, instance: instance, source: source}
+	handRead := lane != rules.LaneProperty || instance != ""
 	for _, rule := range e.byKey[key] {
 		r, on := e.bound(rule, o, instance)
 		if !on {
 			continue
+		}
+		// A value set by hand is what the rule reads, whatever was just
+		// reported (#4549). It is read under the series lock, which a set or a
+		// clear holds from its evaluation to its commit.
+		if !handRead {
+			handRead = true
+			v, set, err := e.handSet(ctx, tx, r.ID, ownerID, key)
+			if err != nil {
+				return nil, err
+			}
+			if set {
+				value, source, managedBy = v.value, "", ""
+			}
 		}
 		evalRuleCountedOn(ctx, rule.ID, key)
 		history, err := e.p.ruleHistory(ctx, tx, r, o, instance)
@@ -495,7 +513,7 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 			e.waited = true
 			continue
 		}
-		if gone := e.lost[seriesMark{lane: lane, component: ownerID, key: key, instance: instance, source: source}]; len(gone) > 0 {
+		if gone := e.lost[lostOn]; len(gone) > 0 {
 			closed, err := e.p.closeOnLostPorts(ctx, tx, r, o, instance, gone, history)
 			if err != nil {
 				return nil, err
@@ -798,6 +816,20 @@ func laneTables(lane rules.Lane) (table, typeTable, value string) {
 // was. days is the metric lane's days (metricLane), which the series read's
 // block fallback needs.
 func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) string {
+	if lane == rules.LaneProperty {
+		// A value set by hand is the series' one observer (#4549).
+		return `select case when h.value is not null then ` + handObserversSQL + ` else s.value end as value
+			from (` + reportedNewestSQL(lane, component, typeID, instance, days) + `) s
+			left join lateral (` + handSetSQL("component_id", component, typeID) + `) h on ` + instance + ` = ''`
+	}
+	return reportedNewestSQL(lane, component, typeID, instance, days)
+}
+
+// handObserversSQL is the value set by hand, h, as seriesNewestSQL's array.
+const handObserversSQL = `jsonb_build_array(jsonb_build_array(h.source, h.value #>> '{}', h.source, null))`
+
+// reportedNewestSQL is seriesNewestSQL of what was reported or calculated.
+func reportedNewestSQL(lane rules.Lane, component, typeID, instance, days string) string {
 	transports, native := textArrayLiteral(transportNames()), textArrayLiteral(nativeKeys())
 	if lane == rules.LaneMetric {
 		key := `(select k.name from metric_type k where k.id = ` + typeID + `)`
@@ -844,6 +876,7 @@ func observerWalkSQL(component, typeID, instance string) string {
 func unobservedNewestSQL(component, typeID, instance string) string {
 	return fmt.Sprintf(`select t.source, t.value, t.source as observer, null::uuid as upstream_component_id from (select x.source, x.value #>> '{}' as value, x.provenance, x.ts from property x
 				where x.component_id = %[1]s and x.property_type_id = %[2]s and x.instance = %[3]s
+				  and not (x.provenance = 'declared' and x.instance = '')
 				order by x.ts desc, x.id desc limit 1) t
 			where t.provenance <> 'observed' and %[4]s`, component, typeID, instance, notOverSQL("null::uuid", component, typeID, "t.ts"))
 }
@@ -856,6 +889,14 @@ func unobservedNewestSQL(component, typeID, instance string) string {
 // seriesNewestSQL to find. That is rare, and its size costs a millisecond to plan
 // each time it is asked, on the path every evaluation takes.
 func propertyNewestSQL() string {
+	return `select case when h.value is not null then ` + handObserversSQL + ` else s.value end, h.value is null and s.short
+		from (` + reportedPropertyNewestSQL() + `) s(value, short)
+		left join lateral (` + handSetSQL("component_id", "$1::uuid", "$2::uuid") + `) h on $3 = ''`
+}
+
+// reportedPropertyNewestSQL is propertyNewestSQL of what was reported or
+// calculated.
+func reportedPropertyNewestSQL() string {
 	const component, typeID, instance, key = "$1::uuid", "$2::uuid", "$3", `(select k.name from property_type k where k.id = $2::uuid)`
 	transports, native := textArrayLiteral(transportNames()), textArrayLiteral(nativeKeys())
 	return observerWalkSQL(component, typeID, instance) + fmt.Sprintf(`, b as materialized (
@@ -954,6 +995,7 @@ func newestSamplesOn(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, compo
 				%[5]s as observer, %[1]s as value, s.provenance, s.upstream_component_id, s.record_id, s.ts, s.id, s.%[4]s_id as type_id
 			from %[2]s s join `+catalogRows(typeTable, "")+` t on t.id = s.%[4]s_id
 			where t.name = $1 and s.component_id is not null and ($2::uuid is null or s.component_id = $2::uuid)
+				and not (s.provenance = 'declared' and s.instance = '')
 			order by s.component_id, s.instance, %[5]s, s.upstream_component_id, s.record_id, s.ts desc, s.id desc) x
 		where (x.provenance <> 'observed' or $1 = any(%[6]s) or %[7]s) and %[8]s
 		order by x.component_id, x.instance, x.observer, x.upstream_component_id, x.ts desc, x.id desc`, value, table, typeTable, typeTable, observer, native,
@@ -983,7 +1025,13 @@ func newestSamplesOn(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, compo
 		}
 		out = append(out, s)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if lane != rules.LaneProperty {
+		return out, nil
+	}
+	return withHandSet(ctx, tx, out, key, componentID)
 }
 
 // newestOfSeries reads one series' newest sample: an index probe

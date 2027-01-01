@@ -1,0 +1,185 @@
+package storage_test
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+)
+
+// A value set by hand counts as data for every kind of rule (#4549, ADR-4549):
+// setting it runs the rules that read it, clearing it runs them again on what
+// is there then, and a reading that arrives while it stands does not take its
+// place.
+
+// set sets a property by hand on a component, or on the room.
+func (r *endedRig) set(owner, value string) {
+	r.t.Helper()
+	kind := "component"
+	if owner == "room" {
+		kind = "system"
+	}
+	_, err := r.gw.SetProperty(r.ctx, "", kind, owner, "power-state", "", json.RawMessage(`"`+value+`"`), all, all)
+	r.must(err)
+	r.settled()
+}
+
+func (r *endedRig) unset(owner string) {
+	r.t.Helper()
+	kind := "component"
+	if owner == "room" {
+		kind = "system"
+	}
+	r.must(r.gw.ClearProperty(r.ctx, "", kind, owner, "power-state", "", all, all))
+	r.settled()
+}
+
+// reports has a component report its power state.
+func (r *endedRig) reports(component, value string) {
+	r.t.Helper()
+	r.soon()
+	r.must(r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component",
+		OwnerID: r.ids[component], Key: "power-state", Value: value, Source: "feed", TS: time.Now().UTC()}}))
+	r.settled()
+}
+
+// handReaders are the rules that read a power state, one of each kind, each
+// with an alarm open only while what it reads is off.
+var handReaders = []struct {
+	name, owner string
+	arrange     func(r *endedRig)
+}{
+	{"event rule", "codec-2", func(r *endedRig) {
+		_, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "off", SampleKey: "power-state",
+			Fire: exprCriteria(`value == "off"`), Severity: "high", FireEventType: "rule-fired"}, all)
+		r.must(err)
+		bindComponents(r.t, r.gw, "off", "codec-2")
+	}},
+	{"component calc rule", "codec-1", func(r *endedRig) {
+		r.calcAlarm(endedCase{key: "power-state", calc: `any(n, # == "off") ? 1.0 : 0.0`})
+	}},
+	{"system calc rule", "codec-2", func(r *endedRig) {
+		r.seat()
+		r.offCalc(`any(p, # == "off") ? 1.0 : 0.0`)
+		r.systemAlarm("room", `system["trouble"] > 0`)
+	}},
+	{"system rule on a member", "codec-2", func(r *endedRig) {
+		r.systemAlarm("room", `any(members, #["power-state"] == "off")`)
+	}},
+	{"system rule on the system", "room", func(r *endedRig) {
+		r.systemAlarm("room", `system["power-state"] == "off"`)
+	}},
+}
+
+func TestAValueSetByHandRunsEveryKindOfRule(t *testing.T) {
+	t.Parallel()
+	for _, c := range handReaders {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := newEndedRig(t)
+			c.arrange(r)
+			r.settled()
+			r.set(c.owner, "off")
+			r.handAlarm("set off by hand", true)
+			r.set(c.owner, "on")
+			r.handAlarm("set on by hand", false)
+			r.set(c.owner, "off")
+			r.handAlarm("set off by hand again", true)
+			r.unset(c.owner)
+			r.handAlarm("cleared, with nothing else there", false)
+			r.set(c.owner, "off")
+			r.handAlarm("set off after a clear", true)
+		})
+	}
+}
+
+func TestAClearedValueRunsTheRulesOnWhatWasReported(t *testing.T) {
+	t.Parallel()
+	for _, c := range handReaders {
+		if c.owner == "room" {
+			continue // a system reports through a calc rule or a link
+		}
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := newEndedRig(t)
+			c.arrange(r)
+			r.reports(c.owner, "off")
+			r.handAlarm("reported off", true)
+			r.set(c.owner, "on")
+			r.handAlarm("set on by hand over a reported off", false)
+			r.unset(c.owner)
+			r.handAlarm("cleared, and the reported off is there", true)
+			r.set(c.owner, "off")
+			r.reports(c.owner, "on")
+			r.handAlarm("a reading of on while set off by hand", true)
+			r.unset(c.owner)
+			r.handAlarm("cleared, and the reported on is there", false)
+		})
+	}
+}
+
+func TestAReadingDoesNotTakeAHandSetValuesPlace(t *testing.T) {
+	t.Parallel()
+	for _, c := range handReaders {
+		if c.owner == "room" {
+			continue
+		}
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := newEndedRig(t)
+			c.arrange(r)
+			r.set(c.owner, "on")
+			r.reports(c.owner, "off")
+			r.handAlarm("a reading of off while set on by hand", false)
+		})
+	}
+}
+
+// One rule that cannot be evaluated on a value does not stop the others, and a
+// plan that sets values on many components opens every alarm.
+func TestAPlanOfHandSetValuesRunsTheRules(t *testing.T) {
+	t.Parallel()
+	r := newEndedRig(t)
+	for name, fire := range map[string]string{"off": `value == "off"`, "bad": `max(filter([1], # > len(value))) > 0`} {
+		_, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: name, SampleKey: "power-state",
+			Fire: exprCriteria(fire), Severity: "high", FireEventType: "rule-fired"}, all)
+		r.must(err)
+	}
+	bindEverywhere(t, r.gw, "off")
+	bindEverywhere(t, r.gw, "bad")
+	var product string
+	r.must(r.conn.QueryRow(r.ctx, `select name from product where id = (select product_id from component where id = $1::uuid)`, r.ids["codec-1"]).Scan(&product))
+	var plan storage.Plan
+	for _, name := range []string{"new-1", "new-2", "new-3"} {
+		plan.Components = append(plan.Components, storage.PlannedComponent{
+			Component:  storage.ComponentSpec{Name: name, ProductName: &product},
+			Properties: []storage.PlannedValue{{Name: "power-state", Value: json.RawMessage(`"off"`)}},
+		})
+	}
+	_, err := r.gw.CreatePlan(r.ctx, "", plan, storage.NewPlanScopes(func(string, string, ...string) scope.Set { return all }))
+	r.must(err)
+	r.settled()
+	if got := r.handAlarms(); got != 3 {
+		t.Errorf("%d open alarms, want one for each planned component", got)
+	}
+}
+
+// handAlarms is the open alarms of the rules under test: not the one the seeded
+// component-outage rule opens on the room for a member's alarm.
+func (r *endedRig) handAlarms() int {
+	return r.count(`select count(*) from alarm a where a.cleared_at is null and not exists
+		(select 1 from system_event_rule s where s.id = a.system_event_rule_id and s.name = 'component-outage')`)
+}
+
+func (r *endedRig) handAlarm(when string, open bool) {
+	r.t.Helper()
+	want := 0
+	if open {
+		want = 1
+	}
+	if got := r.handAlarms(); got != want {
+		r.t.Errorf("%s: %d open alarms, want %d", when, got, want)
+	}
+}

@@ -49,9 +49,19 @@ const propertyColumns = `p.property_type_id, p.instance, p.value, p.ts, p.id, p.
 // for newestStandingSQL. Each argument is an SQL expression but col, the
 // owner's column.
 func newestPropertySQL(col, owner, typeID, instance string) string {
+	return newestRowSQL(col, owner, typeID, instance, `p.provenance in ('observed', 'calculated')`)
+}
+
+// newestHandPropertySQL is newestPropertySQL for handFirstSQL, which also
+// finds a property that holds only a value set by hand.
+func newestHandPropertySQL(col, owner, typeID, instance string) string {
+	return newestRowSQL(col, owner, typeID, instance, handPropertySQL)
+}
+
+func newestRowSQL(col, owner, typeID, instance, among string) string {
 	return `select p.` + col + ` as owner_id, ` + propertyColumns + ` from property p
 		where p.` + col + ` = ` + owner + ` and p.property_type_id = ` + typeID + ` and p.instance = ` + instance + `
-			and p.provenance in ('observed', 'calculated') order by p.ts desc, p.id desc limit 1`
+			and ` + among + ` order by p.ts desc, p.id desc limit 1`
 }
 
 // newestStandingSQL is the newest property rows that still count, given a read
@@ -225,7 +235,7 @@ func foundAgain(ctx context.Context, tx pgx.Tx, owner, record string) error {
 func (p *PG) endCalcValues(ctx context.Context, tx pgx.Tx, r CalcRule, owners []string, days string) error {
 	t := calcTierOf(r.OwnerKind)
 	pf := &calcPrefetch{inputs: map[calcInputKey][]calcInputRow{}}
-	if err := prefetchInput(ctx, tx, pf, t, owners, r.OutputLane, r.outputID, "", true, days); err != nil {
+	if err := prefetchInput(ctx, tx, pf, t, owners, r.OutputLane, r.outputID, "", true, true, days); err != nil {
 		return err
 	}
 	var held []string

@@ -397,7 +397,8 @@ func calcOutputCol(lane rules.Lane) string {
 // worked out for a calc rule's, and never before the row's own ts. A property
 // is stored only when it changes, so ts alone is when it last changed.
 func propertySeenSQL(t calcTier, alias, owner string) string {
-	return `greatest(` + alias + `.ts, case when ` + alias + `.provenance = 'observed' then ` + observedStampSQL(alias, owner) + `
+	// A value set by hand stands until it is cleared, so it is never stale.
+	return `greatest(` + alias + `.ts, case when ` + alias + `.provenance = 'declared' then now() when ` + alias + `.provenance = 'observed' then ` + observedStampSQL(alias, owner) + `
 		else ` + calcWorkedOutSQL(t, rules.LaneProperty, alias+".source_rule_id", alias+".property_type_id", owner) + ` end)`
 }
 
@@ -1449,7 +1450,8 @@ func readCalcLeft(ctx context.Context, tx pgx.Tx, owners []string, in rules.Type
 	}
 	sql := `select n.owner_id::text, n.instance, n.value #>> '{}', n.ts, ` + propertySeenSQL(componentCalc, "n", "n.owner_id") + `, ` + calcWriterSQL("n") + `
 		from (select o.id as owner_id, $2::uuid as property_type_id, i.instance from unnest($1::uuid[]) o(id) cross join lateral (` + instances + `) i) d
-		cross join lateral (` + standingRowSQL(rules.OwnerComponent, "", liveRowSQL("$3::text[]", "$4::text[]")) + `) n
+		cross join lateral ((select h.* from (` + handSetSQL("component_id", "d.owner_id", "d.property_type_id") + `) h where d.instance = '')
+			union all (` + standingRowSQL(rules.OwnerComponent, "", liveRowSQL("$3::text[]", "$4::text[]")) + `) limit 1) n
 		order by 1, 2`
 	if in.Lane == rules.LaneMetric {
 		sql = `select distinct on (s.owner_id, s.instance) s.owner_id::text, s.instance, n.value::text, n.ts, ` + metricSeenSQL(componentCalc) + `, ` + calcMetricWriterSQL + `
@@ -1510,6 +1512,12 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 	var sql string
 	t := calcTierOf(owner.kind)
 	seen, writer := propertySeenSQL(t, "n", "$1::uuid"), calcWriterSQL("n")
+	// An input reads a value set by hand first; a rule's own output is what it
+	// wrote.
+	standing, newest := handFirstSQL, newestHandPropertySQL
+	if aggregateOnly {
+		standing, newest = newestStandingSQL, newestPropertySQL
+	}
 	if one == "" {
 		sql = fmt.Sprintf(`with recursive inst(instance) as (
 				(select instance from %[1]s where %[4]s = $1::uuid and %[2]s = $2::uuid order by instance limit 1)
@@ -1517,9 +1525,9 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 				select (select x.instance from %[1]s x where x.%[4]s = $1::uuid and x.%[2]s = $2::uuid and x.instance > inst.instance
 					order by x.instance limit 1) from inst where inst.instance is not null)
 			select i.instance, n.value #>> '{}', n.ts, %[5]s, %[6]s from inst i cross join lateral (%[3]s) n
-			where i.instance is not null`, table, typeCol, newestStandingSQL(owner.kind, newestPropertySQL(col, "$1::uuid", "$2::uuid", "i.instance")), col, seen, writer)
+			where i.instance is not null`, table, typeCol, standing(owner.kind, newest(col, "$1::uuid", "$2::uuid", "i.instance")), col, seen, writer)
 	} else {
-		sql = `select n.instance, n.value #>> '{}', n.ts, ` + seen + `, ` + writer + ` from (` + newestStandingSQL(owner.kind, newestPropertySQL(col, "$1::uuid", "$2::uuid", one)) + `) n`
+		sql = `select n.instance, n.value #>> '{}', n.ts, ` + seen + `, ` + writer + ` from (` + standing(owner.kind, newest(col, "$1::uuid", "$2::uuid", one)) + `) n`
 	}
 	if in.Lane == rules.LaneMetric {
 		// Each instance's newest observed or calculated sample, across the

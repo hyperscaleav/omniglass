@@ -1766,12 +1766,12 @@ func (p *PG) prefetchCalc(ctx context.Context, tx pgx.Tx, t calcTier, owners []s
 			}
 			continue
 		}
-		if err := prefetchInput(ctx, tx, pf, componentCalc, comps, in.Lane, in.KeyID, in.Instance, in.Instance != "", plan.days); err != nil {
+		if err := prefetchInput(ctx, tx, pf, componentCalc, comps, in.Lane, in.KeyID, in.Instance, in.Instance != "", false, plan.days); err != nil {
 			return nil, err
 		}
 	}
 	// The output's current value on each owner (currentOutput's read).
-	if err := prefetchInput(ctx, tx, pf, t, owners, r.OutputLane, r.outputID, "", true, plan.days); err != nil {
+	if err := prefetchInput(ctx, tx, pf, t, owners, r.OutputLane, r.outputID, "", true, true, plan.days); err != nil {
 		return nil, err
 	}
 	return pf, nil
@@ -1780,7 +1780,7 @@ func (p *PG) prefetchCalc(ctx context.Context, tx pgx.Tx, t calcTier, owners []s
 // prefetchInput reads the newest sample of each instance (or of the one
 // instance) of a key on every owner in one statement, as readCalcInput
 // reads it on one, and files each owner's rows, none included.
-func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier, owners []string, lane rules.Lane, keyID, instance string, one bool, days string) error {
+func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier, owners []string, lane rules.Lane, keyID, instance string, one, output bool, days string) error {
 	if len(owners) == 0 {
 		return nil
 	}
@@ -1808,9 +1808,13 @@ func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier,
 		}
 		// The newest row of each instance that stands first, then when its value was
 		// last seen, so the stamp is read once an instance and not once a row.
-		sql = `select n.owner_id::text, n.instance, n.value #>> '{}', n.ts, ` + propertySeenSQL(t, "n", "n.owner_id") + `, ` + calcWriterSQL("n") + ` from (` + newestStandingSQL(t.kind, `
+		standing, among := handFirstSQL, handPropertySQL
+		if output {
+			standing, among = newestStandingSQL, `p.provenance in ('observed', 'calculated')`
+		}
+		sql = `select n.owner_id::text, n.instance, n.value #>> '{}', n.ts, ` + propertySeenSQL(t, "n", "n.owner_id") + `, ` + calcWriterSQL("n") + ` from (` + standing(t.kind, `
 			select distinct on (p.`+col+`, p.instance) p.`+col+` as owner_id, `+propertyColumns+` from property p
-			where p.`+col+` = any($1::uuid[]) and p.property_type_id = $2::uuid and p.provenance in ('observed', 'calculated') `+only+`
+			where p.`+col+` = any($1::uuid[]) and p.property_type_id = $2::uuid and `+among+` `+only+`
 			order by p.`+col+`, p.instance, p.ts desc, p.id desc`) + `) n
 			order by n.owner_id, n.instance`
 	}

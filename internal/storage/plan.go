@@ -214,7 +214,7 @@ func (p *PG) createPlanTx(ctx context.Context, tx pgx.Tx, actorID string, plan P
 			return nil, &PlanError{Stage: "component", Err: err}
 		}
 		pc.Component.LocationName = loc
-		c, err := p.createPlannedComponentTx(ctx, tx, actorID, pc, sc)
+		c, err := p.createPlannedComponentTx(ctx, tx, actorID, pc, sc, deferred)
 		if err != nil {
 			return nil, err
 		}
@@ -240,7 +240,7 @@ func (p *PG) createPlannedSystemTx(ctx context.Context, tx pgx.Tx, actorID strin
 	for _, pc := range ps.Components {
 		// A system's component sits where the system sits.
 		pc.Component.LocationName = spec.LocationName
-		c, err := p.createPlannedComponentTx(ctx, tx, actorID, pc, sc)
+		c, err := p.createPlannedComponentTx(ctx, tx, actorID, pc, sc, deferred)
 		if err != nil {
 			return PlannedSystemResult{}, err
 		}
@@ -260,7 +260,7 @@ func (p *PG) createPlannedSystemTx(ctx context.Context, tx pgx.Tx, actorID strin
 		res.Components = append(res.Components, c)
 	}
 	for _, v := range ps.Properties {
-		if _, err := p.setPropertyTx(ctx, tx, actorID, "system", sys.ID, v.Name, "", v.Value, sc.SystemRead, sc.ownRow(sys.ID, sc.SystemUpdate)); err != nil {
+		if _, err := p.setPropertyTx(context.WithValue(ctx, deferredHealthKey{}, deferred), tx, actorID, "system", sys.ID, v.Name, "", v.Value, sc.SystemRead, sc.ownRow(sys.ID, sc.SystemUpdate)); err != nil {
 			return PlannedSystemResult{}, &PlanError{Stage: "system-property", Ref: v.Name, Err: err}
 		}
 	}
@@ -290,7 +290,7 @@ func (p *PG) BatchCreatePlannedSystems(ctx context.Context, actorID string, syst
 
 // createPlannedComponentTx creates one planned component, its endpoints and
 // its declared values.
-func (p *PG) createPlannedComponentTx(ctx context.Context, tx pgx.Tx, actorID string, pc PlannedComponent, sc PlanScopes) (*Component, error) {
+func (p *PG) createPlannedComponentTx(ctx context.Context, tx pgx.Tx, actorID string, pc PlannedComponent, sc PlanScopes, deferred *healthDeferral) (*Component, error) {
 	// The match and the system it joins reach rows the plan did not make, so
 	// both keep the caller's own update scopes.
 	pc.Component.Match = MatchUse{ComponentUpdate: sc.ComponentUpdate, SystemUpdate: sc.SystemUpdate}
@@ -312,7 +312,7 @@ func (p *PG) createPlannedComponentTx(ctx context.Context, tx pgx.Tx, actorID st
 		}
 	}
 	for _, v := range pc.Properties {
-		if _, err := p.setPropertyTx(ctx, tx, actorID, "component", c.ID, v.Name, "", v.Value, sc.ComponentRead, sc.ownRow(c.ID, sc.ComponentUpdate)); err != nil {
+		if _, err := p.setPropertyTx(context.WithValue(ctx, deferredHealthKey{}, deferred), tx, actorID, "component", c.ID, v.Name, "", v.Value, sc.ComponentRead, sc.ownRow(c.ID, sc.ComponentUpdate)); err != nil {
 			return nil, &PlanError{Stage: "property", Slot: pc.Slot, Ref: v.Name, Err: err}
 		}
 	}

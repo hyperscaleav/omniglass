@@ -318,6 +318,18 @@ func propertyMemberValues(ctx context.Context, q txQuerier, componentIDs, keys [
 	if len(componentIDs) == 0 || len(keys) == 0 {
 		return out, nil
 	}
+	// A value set by hand is the member's value, whatever was reported (#4549).
+	hand, err := handValues(ctx, q, componentIDs, keys)
+	if err != nil {
+		return nil, err
+	}
+	for comp, byKey := range hand {
+		out[comp] = map[string]map[string]string{}
+		for key, v := range byKey {
+			streakWritesFrom(ctx).noteMember(comp, v.at)
+			out[comp][key] = map[string]string{"": v.value}
+		}
+	}
 	rows, err := q.Query(ctx, `
 		select distinct on (p.component_id, t.name, p.instance) p.component_id::text, t.name, p.instance, p.value #>> '{}', p.ts, coalesce(p.upstream_component_id::text, '')
 		from property p join property_type_in_effect() t on t.id = p.property_type_id
@@ -337,6 +349,9 @@ func propertyMemberValues(ctx context.Context, q txQuerier, componentIDs, keys [
 		var at time.Time
 		if err := rows.Scan(&comp, &key, &inst, &v, &at, &by); err != nil {
 			return nil, fmt.Errorf("storage: scan member value: %w", err)
+		}
+		if _, set := hand[comp][key]; set && inst == "" {
+			continue
 		}
 		streakWritesFrom(ctx).noteMember(comp, at)
 		if v == nil {
@@ -443,8 +458,8 @@ func (p *PG) systemOwnValues(ctx context.Context, q txQuerier, systemIDs, props,
 	if len(props) > 0 {
 		rows, err := q.Query(ctx, `
 			select n.owner_id::text, t.name, n.value #>> '{}', coalesce(n.upstream_component_id::text, '')
-			from (`+newestStandingSQL(rules.OwnerSystem, `select p.* from unnest($1::uuid[]) s(id) cross join property_type_in_effect() t
-				cross join lateral (`+newestPropertySQL("system_id", "s.id", "t.id", "''")+`) p where t.name = any($2::text[])`)+`) n join property_type t on t.id = n.property_type_id`, systemIDs, props)
+			from (`+handFirstSQL(rules.OwnerSystem, `select p.* from unnest($1::uuid[]) s(id) cross join property_type_in_effect() t
+				cross join lateral (`+newestHandPropertySQL("system_id", "s.id", "t.id", "''")+`) p where t.name = any($2::text[])`)+`) n join property_type t on t.id = n.property_type_id`, systemIDs, props)
 		if err != nil {
 			return nil, fmt.Errorf("storage: system values: %w", err)
 		}
