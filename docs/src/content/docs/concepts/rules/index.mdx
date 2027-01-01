@@ -41,8 +41,10 @@ Only the rules that read what changed run, on the components and systems the cha
 A link matters even when no new value arrives. A port that still says it is down, with something newly plugged
 in, is evaluated again the moment the link is made.
 
-An ended row's values are gone, so a rule is worked out again on the rows that are left. If another row still
+An ended row's current values are gone, so a rule is worked out again on the rows that are left. If another row still
 trips it, the alarm stays open. A row that is only missing is late, not gone, and closes nothing.
+A rule over a window or a fold reads history, so an ended row's earlier readings stay there until they age
+out, and an alarm can stay open that long.
 
 ### Limits today
 
