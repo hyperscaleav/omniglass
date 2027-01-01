@@ -49,7 +49,7 @@ type ruleSet struct {
 }
 
 func newRuleSet(version int64, rules []correlate.Rule, whens *correlationWhens) *ruleSet {
-	return &ruleSet{version: version, rules: rules, whens: whens, round: roundInputsSQL(rules, whens.any()), marks: movedRootsSQL(rules)}
+	return &ruleSet{version: version, rules: rules, whens: whens, round: roundInputsSQL(rules, whens), marks: movedRootsSQL(rules)}
 }
 
 // readRuleSet reads the rules that are on, the forms of rules kept for the alarms
@@ -89,6 +89,9 @@ func readRuleSet(ctx context.Context, q querier) (*ruleSet, error) {
 	}
 	compiled, err := newCorrelationWhens(ctx, q, rules, whens)
 	if err != nil {
+		return nil, err
+	}
+	if compiled, err = withRelatedSaves(ctx, q, compiled); err != nil {
 		return nil, err
 	}
 	set := newRuleSet(version, rules, compiled)
@@ -279,10 +282,10 @@ func fewRowsSQL(columns, query string) string {
 // server that holds an older set to read them again. An alarm's row has the
 // version it opened at. With whens, a rule has a when to be asked, and the rows
 // carry what one reads: an alarm its saved facts, an edge the port it goes into.
-func roundInputsSQL(rules []correlate.Rule, whens bool) string {
+func roundInputsSQL(rules []correlate.Rule, whens *correlationWhens) string {
 	look, back := bySide(rules)
 	facts, dependentPort := "''", "''"
-	if whens {
+	if whens.any() {
 		facts, dependentPort = factsSQL, "coalesce(d.dependent_port, '')"
 	}
 	port := portSQL(rules)
@@ -362,7 +365,7 @@ func roundInputsSQL(rules []correlate.Rule, whens bool) string {
 	with recursive cause(key, protocols, on_port, causes, effect) as (` + causeRowsSQL(look) + `
 	), back(event, related, protocols) as (` + backRowsSQL(back) + `
 	), climb(causes, key, protocols) as (` + climbRowsSQL(look, back) + `
-	), named_rule(id, key) as materialized (` + namedRulesSQL(rules) + `
+	), named_rule(id, key) as materialized (` + namedRulesSQL(rules, whens.savedKeys()...) + `
 	), mine as (
 		select a.id, a.component_id, coalesce(k.key, '') as key, l.health_effect as effect, ` + port + ` as port
 		from alarm a join severity_level l on l.name = a.severity left join named_rule k on k.id = a.raised_by_rule_id
@@ -420,11 +423,12 @@ func portSQL(rules []correlate.Rule) string {
 	return `(case when ` + anyOfSQL("k.key", keys) + ` and a.dedup_key like 'rule:%' then ` + ruleKeyInstanceSQL("a.dedup_key") + ` else '' end)`
 }
 
-// namedRulesSQL is the event rules that read a value one of rules names.
-func namedRulesSQL(rules []correlate.Rule) string {
+// namedRulesSQL is the event rules that read a value one of rules names, or one
+// of the other keys an alarm's values are saved by (#4198).
+func namedRulesSQL(rules []correlate.Rule, saved ...string) string {
 	return `
 		select r.id, r.sample_key from component_event_rule r
-		where ` + anyOfSQL("r.sample_key", ruleKeys(rules, func(r correlate.Rule) []string { return []string{r.Event, r.Related} }))
+		where ` + anyOfSQL("r.sample_key", once(append(ruleKeys(rules, func(r correlate.Rule) []string { return []string{r.Event, r.Related} }), saved...)))
 }
 
 // alarmRowsSQL is the alarms a round reads, as its rows, up to the where the

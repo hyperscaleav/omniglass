@@ -684,7 +684,8 @@ omniglass correlation-rule update network-lost --enabled
 ```
 
 This one says a component with no signal lost it because what gives it its network stopped answering. The type
-`caused_by` says that: the alarm is grouped under its cause. It is the only type there is. A
+`caused_by` says that: the alarm is grouped under its cause. The other type,
+[`related_to`](#show-two-events-together), only shows the two together. A
 new rule starts off, so you can see what it would do before it does it. The time limit is from one minute to
 seven days.
 
@@ -696,6 +697,42 @@ A cause can also be on the other side of the connection: a component that depend
 Such a rule says `"side":"downstream"`, and it needs `"caused":true` in the related event and
 `"same_port":true` in the relationship. It then explains an alarm about a port by the component plugged into that
 port, and only when something else took that component down.
+
+### Show two events together
+
+Use `related_to` when two events belong together and you do not want either one hidden. It never groups an
+alarm, changes who is told or changes health
+([how links are made](/concepts/health-and-alarms/alarms-actions/#two-events-that-are-related)).
+
+This one shows a firmware change beside a link that dropped soon after. `firmware-changed` is your own
+[event type](/concepts/telemetry/events/), so create it first:
+
+```bash
+omniglass event-type create --name firmware-changed
+omniglass correlation-rule create --name link-lost-after-firmware \
+  --event '{"sample_key":"link-state"}' \
+  --related-event '{"event_type":"firmware-changed"}' \
+  --time-limit 10m --type related_to
+omniglass correlation-rule update link-lost-after-firmware --enabled
+```
+
+Only a `related_to` rule can do two things. It can name an event by its type, with `event_type`, so an event
+that opened no alarm can be linked. And it can leave out `--relationship`, which means the same system. The same
+component counts. To ask for a connection instead, name one as a `caused_by` rule does. A `caused_by` rule that
+tries either is refused, because grouping on a looser match could hide a real fault.
+
+`when` works here too. For a side named by `event_type` it can read the component's type and product, not values.
+
+Read an alarm or an event to see what it is related to:
+
+```bash
+omniglass component alarm list display-1
+omniglass component event list display-1
+```
+
+Each lists `related`, with the rule, the other event and, if it opened one, the other alarm. A list holds at most
+50 entries: the newest that you may open, then the names of components and systems you may not
+([what you see of them](/concepts/health-and-alarms/alarms-actions/#two-events-that-are-related)).
 
 ### Narrow a rule with an expression
 
@@ -728,7 +765,8 @@ field, under `correlation`.
 
 ### See what a change would do
 
-Preview a change before you make it. A preview changes nothing:
+Preview a change before you make it. A preview changes nothing. It shows what a change does to how alarms are
+grouped, so for a `related_to` rule it does not list links:
 
 ```bash
 omniglass correlation-rule preview --name battery-ran-out --enabled
@@ -801,6 +839,7 @@ correlation: `omniglass component alarm correlation display-1 <alarm-id>`.
 
 ## Limits today
 
+- **A preview does not list the links a `related_to` rule would make.** Switch the rule on to see them. Tracked in [#4579](https://github.com/hyperscaleav/omniglass/issues/4579).
 - **Correlation rules are written outside the console.** There is no page for them, so use the CLI or the API. Tracked in [#3759](https://github.com/hyperscaleav/omniglass/issues/3759).
 - **A correlation rule's preview lists component alarms only.** A system's own alarm follows the alarms of its members, so it can move too, and the preview does not list it. Tracked in [#4480](https://github.com/hyperscaleav/omniglass/issues/4480).
 - **A preview cannot see a host link that was removed.** Host links keep no history, so an alarm that cleared before the link went may read as standing alone. The preview says when a rule uses them. Tracked in [#3635](https://github.com/hyperscaleav/omniglass/issues/3635).

@@ -42,6 +42,7 @@ func (f fakeStore) RecordUnansweredExecution(context.Context, string, int64, str
 	return nil
 }
 func (f fakeStore) SweepCommandSettlements(context.Context) error    { return nil }
+func (f fakeStore) LinkRelated(context.Context) error                { return nil }
 func (f fakeStore) SweepEventRules(context.Context, time.Time) error { return nil }
 func (f fakeStore) CalcTick(context.Context) (storage.CalcDrain, error) {
 	return storage.CalcDrain{}, nil
