@@ -205,4 +205,4 @@ summary: "A generated **system** name suppresses the ordinal on the first of its
 - **Tracked under** [#686](https://github.com/hyperscaleav/omniglass/issues/686), the sixth slice of
   epic [#657](https://github.com/hyperscaleav/omniglass/issues/657), and amended by
   [#693](https://github.com/hyperscaleav/omniglass/issues/693).
-- **Amended (#4588):** a system has no parent, so it has two name buckets, its location or none, and its `:move` has no reparent arm ([ADR-4588](/developer/architecture/decisions/adr-4588/)).
+- **Amended (#4588):** a system has no parent, so it has two name buckets, its location or none, and its `:move` has no reparent arm. A name made for a system inside another has the first outer system's name in front ([ADR-4588](/developer/architecture/decisions/adr-4588/)).
