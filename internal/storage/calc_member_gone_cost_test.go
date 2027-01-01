@@ -18,7 +18,7 @@ func TestQueryCostOfTakingTheOnlyComponentOutOfASystem(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
 		Name:  "take the only component behind a system's calculated value out of it and work it out again",
-		Items: 500, // the other systems the rule runs on
+		Items: 1000, // the other systems the rule runs on
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw := db.Gateway(t)
