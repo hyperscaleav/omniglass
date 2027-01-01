@@ -12,6 +12,7 @@ import (
 
 type relatedWire struct {
 	Rule      string `json:"rule"`
+	RuleLabel string `json:"rule_label"`
 	EventID   string `json:"event_id"`
 	EventType string `json:"event_type"`
 	Message   string `json:"message"`
@@ -87,6 +88,14 @@ func TestRelatedEventsOverHTTP(t *testing.T) {
 	end := got.Alarms[0].Related[0]
 	if end.Message != "pdu firmware 9" || end.Component != "pdu-1" || end.Rule != "unreachable-after-firmware" || end.AlarmID != "" {
 		t.Errorf("the alarm is related to %+v", end)
+	}
+	// The rule's label is the one it has now, its name when it has none.
+	if end.RuleLabel != "unreachable-after-firmware" {
+		t.Errorf("a rule with no label reads %q", end.RuleLabel)
+	}
+	f.c.do(f.owner, http.MethodPatch, "/correlation-rules/local/unreachable-after-firmware", map[string]any{"label": "Unreachable after firmware"}, http.StatusOK)
+	if named, _ := f.related(f.owner, "/components/codec-1/alarms"); named.Alarms[0].Related[0].RuleLabel != "Unreachable after firmware" {
+		t.Errorf("a labelled rule reads %+v", named.Alarms[0].Related[0])
 	}
 	fleet, _ := f.related(f.owner, "/alarms")
 	if len(fleet.Alarms) != 1 || len(fleet.Alarms[0].Related) != 1 {

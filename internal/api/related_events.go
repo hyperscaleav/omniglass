@@ -16,6 +16,7 @@ import (
 type relatedBody struct {
 	Rule           string    `json:"rule" doc:"The correlation rule that linked the two, by name, as it was named then"`
 	RuleID         string    `json:"rule_id" doc:"The rule's uuid; the rule may since have been changed or deleted"`
+	RuleLabel      string    `json:"rule_label,omitempty" doc:"The rule's label as it is now, its name when it has none; absent once the rule is deleted"`
 	EventID        string    `json:"event_id" doc:"The other event's id, as an event read gives it"`
 	EventType      string    `json:"event_type" doc:"The other event's type, by name"`
 	ReceivedAt     time.Time `json:"received_at" doc:"When the server received the other event, which is what the rule compared"`
@@ -36,7 +37,7 @@ func toRelatedBodies(rs []storage.Related) []relatedBody {
 	}
 	out := make([]relatedBody, len(rs))
 	for i, r := range rs {
-		out[i] = relatedBody{Rule: r.Rule, RuleID: r.RuleID, EventID: strconv.FormatInt(r.EventID, 10), EventType: r.EventType,
+		out[i] = relatedBody{Rule: r.Rule, RuleID: r.RuleID, RuleLabel: r.RuleLabel, EventID: strconv.FormatInt(r.EventID, 10), EventType: r.EventType,
 			ReceivedAt: r.ReceivedAt, Message: r.Message, AlarmID: r.AlarmID, Severity: r.Severity,
 			Component: r.ComponentName, ComponentID: r.ComponentID, ComponentLabel: r.ComponentLabel,
 			System: r.SystemName, SystemID: r.SystemID, SystemLabel: r.SystemLabel}

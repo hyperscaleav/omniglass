@@ -17,10 +17,13 @@ const maxRelatedShown = 50
 // Related is the other end of a link, as one reader may see it.
 type Related struct {
 	RuleID, Rule string
-	EventID      int64
-	EventType    string
-	ReceivedAt   time.Time
-	Message      string
+	// RuleLabel is the rule's label as it is now, its name when it has none,
+	// and empty once the rule is deleted.
+	RuleLabel  string
+	EventID    int64
+	EventType  string
+	ReceivedAt time.Time
+	Message    string
 	// AlarmID and Severity are set when the other event opened an alarm.
 	AlarmID, Severity                          string
 	ComponentID, ComponentName, ComponentLabel string
@@ -89,7 +92,7 @@ func (p *PG) ListRelated(ctx context.Context, alarmIDs []string, eventIDs []int6
 		return out, err
 	}
 	rows, err := tx.Query(ctx, joinReadFilters(components, systems)+`
-		select h.alarm, h.event, h.rule_id::text, h.rule_name, o.id, et.name, o.received_at, o.message,
+		select h.alarm, h.event, h.rule_id::text, h.rule_name, coalesce(nullif(cr.label, ''), cr.name, ''), o.id, et.name, o.received_at, o.message,
 			coalesce(a.id::text, ''), coalesce(a.severity, ''),
 			coalesce(c.id::text, ''), coalesce(c.name, ''), coalesce(c.label, ''),
 			coalesce(s.id::text, ''), coalesce(s.name, ''), coalesce(s.label, '')
@@ -98,6 +101,7 @@ func (p *PG) ListRelated(ctx context.Context, alarmIDs []string, eventIDs []int6
 		) h
 		join event o on o.id = h.other
 		join event_type et on et.id = o.event_type_id
+		left join correlation_rule cr on cr.id = h.rule_id
 		left join alarm a on a.opening_event_id = o.id and a.id = o.alarm_id
 		left join component c on c.id = o.component_id
 		left join system s on s.id = o.system_id
@@ -109,7 +113,7 @@ func (p *PG) ListRelated(ctx context.Context, alarmIDs []string, eventIDs []int6
 	var event int64
 	var r Related
 	var received *time.Time
-	if _, err := pgx.ForEachRow(rows, []any{&alarm, &event, &r.RuleID, &r.Rule, &r.EventID, &r.EventType, &received, &r.Message,
+	if _, err := pgx.ForEachRow(rows, []any{&alarm, &event, &r.RuleID, &r.Rule, &r.RuleLabel, &r.EventID, &r.EventType, &received, &r.Message,
 		&r.AlarmID, &r.Severity, &r.ComponentID, &r.ComponentName, &r.ComponentLabel, &r.SystemID, &r.SystemName, &r.SystemLabel}, func() error {
 		x := r
 		if received != nil {

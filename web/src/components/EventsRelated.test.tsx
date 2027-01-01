@@ -13,7 +13,7 @@ const events = { events: [{ id: "7", ts: at, key: "link-down", message: "link do
 describe("what the picked events are related to", () => {
   for (const kind of ["components", "systems"] as const) {
     it(`reads it from the ${kind} events over the picked times alone`, async () => {
-      const server = serve({ "/components/{name}/events": events, "/systems/{name}/events": events });
+      const server = serve({ "/auth/me": { user: { id: "u-1", kind: "person" }, permissions: [">"], grants: [] }, "/components/{name}/events": events, "/systems/{name}/events": events });
       render(() => <EventsRelated kind={kind} id="x-1" rows={[{ id: 7, ts: at }]}>{(r) => <span>event {r.id}</span>}</EventsRelated>);
       await server.settle();
       expect((await screen.findByTestId("related")).textContent).toContain("firmware 2.1 installed");

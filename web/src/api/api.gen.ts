@@ -612,6 +612,8 @@ export type RelatedBody = {
   rule: string;
   /** The rule's uuid; the rule may since have been changed or deleted */
   rule_id: string;
+  /** The rule's label as it is now, its name when it has none; absent once the rule is deleted */
+  rule_label?: string;
   /** That alarm's severity level */
   severity?: string;
   /** The system the other event is on, by name; absent for a component's */

@@ -16156,6 +16156,9 @@ components:
         rule_id:
           description: The rule's uuid; the rule may since have been changed or deleted
           type: string
+        rule_label:
+          description: The rule's label as it is now, its name when it has none; absent once the rule is deleted
+          type: string
         severity:
           description: That alarm's severity level
           type: string

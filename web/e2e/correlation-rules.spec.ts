@@ -112,7 +112,7 @@ test.describe("correlation rules @simulator", () => {
         .poll(async () => (await openAlarm())?.related?.map((r) => r.rule), { timeout: 60_000, intervals: [2_000] })
         .toContain(LINK_NAME);
       await gotoSettled(page, `/web/alarms?open=${alarm.id}`);
-      await expect(page.getByTestId("related")).toContainText(`through ${LINK_NAME}`);
+      await expect(page.getByTestId("related")).toContainText(`through ${LINK_LABEL}`);
     } finally {
       await restore();
     }

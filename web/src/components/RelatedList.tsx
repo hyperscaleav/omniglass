@@ -6,6 +6,7 @@ import Time from "./Time";
 import type { RelatedBody } from "../api/api.gen";
 import { withBase } from "../lib/base";
 import { drawerHref } from "../lib/drawer_address";
+import { can, useMe } from "../lib/auth";
 
 // What a Related to rule linked an alarm or an event to (#4198): the other event,
 // where it is, and the rule. It is apart from a cause. Only what the reader may
@@ -25,6 +26,10 @@ const Where = (p: { r: RelatedBody }) => (
 );
 
 export default function RelatedList(p: { related?: RelatedBody[] | null }): JSX.Element {
+  const me = useMe();
+  // A rule since deleted has no label: it keeps the name the link was made
+  // under, with nowhere to go.
+  const opens = (r: RelatedBody) => Boolean(r.rule_label) && can(me.data, "rule", "read");
   return (
     <Show when={p.related?.length}>
       <section class="flex min-w-0 flex-col gap-2" aria-label="Related events" data-testid="related">
@@ -45,7 +50,12 @@ export default function RelatedList(p: { related?: RelatedBody[] | null }): JSX.
                   <span class="font-data">{r().event_type}</span>
                   <Where r={r()} />
                   <Time iso={r().received_at} />
-                  <span>through {r().rule}</span>
+                  <span>
+                    {"through "}
+                    <Show when={opens(r())} fallback={r().rule_label || r().rule}>
+                      <a class="link" href={withBase(drawerHref("correlation_rule", r().rule_id))}>{r().rule_label}</a>
+                    </Show>
+                  </span>
                 </span>
               </li>
             )}
