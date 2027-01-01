@@ -74,7 +74,8 @@ sits in such a location, filter by `path:` with its name.
 
 **A system inside another has its own location.** Add a system inside another with no location, and it
 gets the outer one's, written on it. Moving the outer system later leaves it where it is, unless you
-tick **Move them too** on the move form. If your access reaches only the inner system, you still see the
+tick **Move them too** on the move form. While both are at one location, the location's health counts
+only the outer system. If your access reaches only the inner system, you still see the
 locations above it by name, and nothing new about the outer one.
 
 **A component inside another shows where the outer one is.** A card in a rack, with no location of its own,

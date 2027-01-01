@@ -3,7 +3,7 @@ title: "A system inside another keeps its own location, tags, variables and serv
 date: 2026-12-31
 status: Accepted
 summary: "Nothing passes from an outer system to an inner one, by parent or by membership. The upgrade writes on each inner system what it took until then. Access, notifications and names still follow the parent."
-refs: [4569, 3780]
+refs: [4569, 3780, 4061]
 ---
 
 - **Date:** 2026-12-31 | **Status:** Accepted | **Pages:** [relationships](/concepts/fleet/relationships/), [cascade](/concepts/values/cascade/), [core entities](/concepts/fleet/core-entities/), [identity and access](/concepts/access/identity-access/)

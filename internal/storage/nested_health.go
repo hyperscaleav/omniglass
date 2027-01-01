@@ -14,11 +14,14 @@ import (
 // both. An outer system with no location of its own is where system_place puts
 // it.
 const countedAtItsPlace = `not exists (
-	select 1 from system o
-	where (o.id = s.parent_id or o.id in (
-			select m.downstream_system_id from membership_relationship m
-			where m.upstream_system_id = s.id and m.ended_at is null))
-	  and coalesce(o.location_id, system_place(o.id)) = s.location_id)`
+	select 1 from (
+		select s.parent_id as id
+		union all
+		select m.downstream_system_id from membership_relationship m
+		where m.upstream_system_id = s.id and m.ended_at is null
+	) around
+	join system o on o.id = around.id
+	where coalesce(o.location_id, system_place(o.id)) = s.location_id)`
 
 // HealNestedSystemHealth recomputes, at boot, each location recorded as not
 // healthy that holds a system it no longer counts (#4061): an install that
