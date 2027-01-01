@@ -6,6 +6,7 @@ import (
 )
 
 func TestValuesRead(t *testing.T) {
+	t.Parallel()
 	const base = `{"polls":[{"name":"status","schedule":{"every":"30s"},"emits":[{"name":"a"},{"name":"b"}]}],"listeners":[{"emits":[{"name":"c"}]}]}`
 	for _, tc := range []struct {
 		name, spec string
