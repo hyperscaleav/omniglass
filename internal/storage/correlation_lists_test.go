@@ -2,10 +2,12 @@ package storage_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/connection"
+	"github.com/hyperscaleav/omniglass/internal/correlate"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
@@ -156,5 +158,68 @@ func TestNothingSaysPowerWhenTheSwitchDies(t *testing.T) {
 	}
 	if got := r.reason(t, core); got != "" {
 		t.Errorf("the switch is under %q", got)
+	}
+}
+
+// A person's rule reads the same lists the shipped ones do. The preview says
+// what switching it on would do to the alarms open now, and switched on for the
+// alarms that open after, it is the one named.
+func TestAPersonsOwnRuleReadsWhatOtherComponentsShow(t *testing.T) {
+	t.Parallel()
+	r := newRack(t)
+	r.enable(t, "upstream-power-lost", false)
+	own := storage.CorrelationRuleSpec{Name: "own-power-lost", Label: "Own power lost",
+		Event:        storage.CorrelationEvent{SampleKey: correlate.ReachableKey},
+		Related:      storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{SampleKey: correlate.ReachableKey}, AlarmEffect: "outage"},
+		Relationship: storage.CorrelationRelationship{Side: "upstream", Protocols: []string{"ac_power"}},
+		TimeLimit:    10 * time.Minute, Type: "caused_by",
+		When: `len(related_event.powers) > 0 && all(related_event.powers, .down) && any(related_event.network_peers, .answers)`}
+	if _, err := r.gw.CreateCorrelationRule(r.ctx, "", own, r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.stops(t, "pdu-1", 30*time.Second)
+	tv := r.stops(t, "tv-1", 30*time.Second)
+	r.stops(t, "cam-1", 30*time.Second)
+	r.answered(t, "tv-1", "down", time.Now())
+	r.answered(t, "cam-1", "down", time.Now())
+	r.answered(t, "peer-1", "up", time.Now())
+	r.sweep(t)
+	if got := r.reason(t, tv); got != "pdu-1 upstream-down" {
+		t.Fatalf("with the person's rule off: %q, want pdu-1 upstream-down", got)
+	}
+	p := r.preview(t, turned("own-power-lost", true), r.all)
+	var relinked []string
+	for _, m := range p.Open.Moves {
+		if m.Change == storage.CorrelationRelinked {
+			relinked = append(relinked, m.ComponentName)
+		}
+	}
+	slices.Sort(relinked)
+	if !slices.Equal(relinked, []string{"cam-1", "tv-1"}) || p.Open.NotSaved != 0 || p.Failed != "" {
+		t.Errorf("the preview relinks %v (not saved %d, failed %q), want cam-1 and tv-1", relinked, p.Open.NotSaved, p.Failed)
+	}
+	r.enable(t, "own-power-lost", true)
+	r.sweep(t)
+	if got := r.reason(t, tv); got != "pdu-1 upstream-down" {
+		t.Errorf("an alarm open when the rule was switched on: %q, want it left as it was", got)
+	}
+}
+
+// Past the rule's time limit the reason stays as it is.
+func TestAReasonStopsChangingAfterTheTimeLimit(t *testing.T) {
+	t.Parallel()
+	r := newRack(t)
+	r.stops(t, "pdu-1", 30*time.Second)
+	tv := r.stops(t, "tv-1", 30*time.Second)
+	r.stops(t, "cam-1", 30*time.Second)
+	later := time.Now().Add(11 * time.Minute)
+	r.answered(t, "peer-1", "up", later)
+	r.answered(t, "tv-1", "down", later)
+	r.answered(t, "cam-1", "down", later)
+	if err := r.gw.SweepEventRules(r.ctx, later); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.reason(t, tv); got != "pdu-1 upstream-down" {
+		t.Errorf("after the time limit: %q, want pdu-1 upstream-down kept", got)
 	}
 }
