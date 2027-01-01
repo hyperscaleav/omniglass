@@ -45,7 +45,7 @@ every reader; the write gates decide who may change it.
   edits the label, description, unit, and precision; the name and data type are fixed at
   creation, since changing a series' value type under the rows that already use it is unsafe and a
   name is what every driver and contract maps onto. **Delete** (with `metric_type:delete`) removes
-  a custom metric, behind a confirm.
+  a custom metric, behind a confirm, if it [holds no history](#delete-a-metric-type).
   **New**, **Edit** and **Delete** show only to someone whose grant covers
   [everything](/admin-guide/catalog/#who-may-change-a-list).
 - An **official** metric is always read-only: the blade footer shows one note, "Official, read-only", with the reason on hover: "Official: ships with Omniglass and updates with it." The
@@ -67,6 +67,18 @@ every reader; the write gates decide who may change it.
 The catalog is also the collection vocabulary: a pushed sample lands in the metric series only if
 its name is registered here; an unregistered name is rejected and reported in the push response,
 not silently dropped and not invented.
+
+## Delete a metric type
+
+You can delete a custom metric type that holds no history. The delete is refused, with the reason, in
+the console, the CLI and the API:
+
+- **It has stored values.** History is always kept. This covers values of components that have since left
+  their system or lost their endpoint, and values a calculated rule wrote. Once every stored value has
+  aged out under [retention](/concepts/telemetry/properties/), hourly rollups included
+  (`retention.trend_days`, two years by default), the type can be deleted. A command's intended value never ages out, so a metric type that has one stays while its component does. Deleting a component removes that component's own values, so they no longer count.
+- **An alarm is still open** from a rule that reads it. Delete the type once the alarm clears.
+- A calculated rule or a correlation rule uses it, as the API refusal names.
 
 ## Declare a metric on a classifier
 

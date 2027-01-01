@@ -13,7 +13,7 @@ import (
 // Rows that ended before the upgrade wrote nothing down as lost. The one-time
 // backfill (#4548) writes it, and the next sweep runs the rules.
 
-const endedRowsBackfill = "20261231231000" // endedRowsFile
+const endedRowsBackfill = "20270101194044" // endedRowsFile
 
 // upgrade runs the backfill over the database as it stands.
 func (r *endRowRig) upgrade(t *testing.T) {
