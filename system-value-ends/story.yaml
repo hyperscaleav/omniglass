@@ -1,0 +1,28 @@
+title: A system's alarm closes when the only component behind it leaves
+description: A system works out a value from its one screen. Take the screen out of its slot, and the value ends and its alarm closes.
+setup:
+  - post: /metric-types
+    body: { name: screens-on-hdmi, data_type: float, label: Screens on HDMI }
+  - post: /system-calc-rules
+    body: { name: screens-on-hdmi, inputs: [{ alias: v, key: video-input }], reduce: { expr: 'any(v, # == "hdmi1") ? 1.0 : 0.0' }, output_key: screens-on-hdmi }
+  - post: /system-calc-rules/local/screens-on-hdmi/bindings
+    body: { system: hq-huddle-room-1 }
+  - post: /system-event-rules
+    body: { name: screen-on-hdmi, system: hq-huddle-room-1, fire_criteria: { expr: 'system["screens-on-hdmi"] > 0' }, severity: high, fire_event_type: rule-fired, message: A screen is showing HDMI 1 }
+ready:
+  goto: /systems/hq-huddle-room-1
+  wait: { text: A screen is showing HDMI 1, timeout: 120000 }
+steps:
+  - goto: /systems/hq-huddle-room-1
+    caption: This system works out a value from its one screen. An alarm is open on it.
+    hold: 2000
+  - cli: { run: 'omniglass system slot assignment delete hq-huddle-room-1 main-display hq-huddle-room-1-main-display-1 && echo Screen taken out', shows: Screen taken out }
+    caption: Take the screen out of its slot. Nothing else gives the value.
+  - goto: /systems/hq-huddle-room-1
+    caption: Only the warning for the empty slot is left.
+  - wait: { text: A slot has fewer components than it needs, timeout: 30000 }
+    caption: The value ended, so the rule that read it was evaluated again.
+    hold: 2000
+  - cli: { run: 'omniglass system alarm list hq-huddle-room-1 | grep -A4 "HDMI" | grep -E "message|active"', shows: '"active": false' }
+    caption: The screen alarm is closed, and it stays in the history.
+    poster: true
