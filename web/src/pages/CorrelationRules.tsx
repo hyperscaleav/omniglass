@@ -201,12 +201,12 @@ export default function CorrelationRules(): JSX.Element {
 
   const columns: FlatColumn<CorrelationRule>[] = [
     identityColumn<CorrelationRule>(),
-    { key: "event", label: "Event", width: "170px", sortVal: (r) => eventName(choices(), r.event.sample_key ?? ""), cell: (r) => <EventCell choices={choices()} sampleKey={r.event.sample_key ?? ""} /> },
-    { key: "cause", label: "Caused by", width: "170px", sortVal: (r) => eventName(choices(), r.related_event.sample_key ?? ""), cell: (r) => <EventCell choices={choices()} sampleKey={r.related_event.sample_key ?? ""} note={effectNote(r)} /> },
-    { key: "where", label: "Where", width: "130px", sortVal: (r) => r.relationship.side, cell: (r) => <WhereCell rule={r} /> },
-    { key: "within", label: "Within", width: "70px", cell: (r) => <span class="font-data text-[12px]">{withinWords(r.time_limit)}</span> },
-    { key: "official", label: "Origin", width: "78px", sortVal: (r) => String(r.official), cell: (r) => (r.official ? <span class="badge badge-ghost badge-sm">official</span> : <span class="badge badge-outline badge-sm">custom</span>) },
-    { key: "enabled", label: "On", width: "62px", sortVal: (r) => String(r.enabled), cell: (r) => <RuleSwitch rule={r} /> },
+    { key: "event", label: "Event", width: "150px", sortVal: (r) => eventName(choices(), r.event.sample_key ?? ""), cell: (r) => <EventCell choices={choices()} sampleKey={r.event.sample_key ?? ""} /> },
+    { key: "cause", label: "Caused by", width: "150px", sortVal: (r) => eventName(choices(), r.related_event.sample_key ?? ""), cell: (r) => <EventCell choices={choices()} sampleKey={r.related_event.sample_key ?? ""} note={effectNote(r)} /> },
+    { key: "where", label: "Where", width: "100px", sortVal: (r) => r.relationship.side, cell: (r) => <WhereCell rule={r} /> },
+    { key: "within", label: "Within", width: "60px", cell: (r) => <span class="font-data text-[12px]">{withinWords(r.time_limit)}</span> },
+    { key: "official", label: "Origin", width: "74px", sortVal: (r) => String(r.official), cell: (r) => (r.official ? <span class="badge badge-ghost badge-sm">official</span> : <span class="badge badge-outline badge-sm">custom</span>) },
+    { key: "enabled", label: "On", width: "58px", sortVal: (r) => String(r.enabled), cell: (r) => <RuleSwitch rule={r} /> },
   ];
 
   return (
