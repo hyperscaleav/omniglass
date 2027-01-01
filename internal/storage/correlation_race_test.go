@@ -208,7 +208,7 @@ func TestAPreviewListsTheAlarmsOtherRulesGrouped(t *testing.T) {
 	t.Parallel()
 	const own = "camera-lost-power"
 	for rule, want := range map[string]map[string]string{ // where each alarm the preview lists goes
-		own:             {"mid": "", "many-1": "mid"},
+		own:                     {"mid": "", "many-1": "mid"},
 		"upstream-network-lost": {"many-1": "", "both": "strip-1"},
 	} {
 		t.Run(rule, func(t *testing.T) {
