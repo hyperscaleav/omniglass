@@ -33,8 +33,8 @@ refs: [4578, 4174, 4197]
      network is not why the PDU stopped: the PDU is the root, whichever opens first, while a rule about power fits
      the switch. This narrows ADR-4174 point 8, which gives a loop to the alarm that opened first.
   7. **A caller is told no rule** when the reason could have been read off a component they may not open: any
-     component a step or two out, along the paths that rule names, from any component on the way from the alarm's up
-     to its cause.
+     component a step or two out, along the paths that rule or any rule in force names, from any component on the way
+     from the alarm's up to its cause. Which rule was named turns on what all of them read.
 - **Context:** a PDU that lost power and a PDU that lost its network both stop answering, and so does what they power. The
   one rule that spoke of power claimed it whenever the PDU and the display were both down.
 - **Rejected:** two lists made for the shipped rules, what a component powers and its peers on the network. They
