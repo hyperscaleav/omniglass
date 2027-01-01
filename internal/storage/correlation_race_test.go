@@ -209,7 +209,7 @@ func TestAPreviewListsTheAlarmsOtherRulesGrouped(t *testing.T) {
 	const own = "camera-lost-power"
 	for rule, want := range map[string]map[string]string{ // where each alarm the preview lists goes
 		own:             {"mid": "", "many-1": "mid"},
-		"upstream-down": {"many-1": "", "both": "strip-1"},
+		"upstream-network-lost": {"many-1": "", "both": "strip-1"},
 	} {
 		t.Run(rule, func(t *testing.T) {
 			t.Parallel()
@@ -217,10 +217,6 @@ func TestAPreviewListsTheAlarmsOtherRulesGrouped(t *testing.T) {
 			r.cameras(t, map[string]float64{"mid": -1, "both": -1})
 			r.many(t, 1, "mid", "network")
 			r.wire(t, "both < switch-1 "+connection.KindNetworkLink+" ge1")
-			if _, err := r.conn.Exec(r.ctx, `update correlation_rule set protocols = '{network}' where name = 'upstream-down'`); err != nil {
-				t.Fatal(err)
-			}
-			r.enable(t, "upstream-down", true)
 			r.own(t, powerRule(""))
 			open := map[string]*storage.Alarm{}
 			for _, name := range []string{"strip-1", "switch-1", "mid", "many-1", "both"} {

@@ -56,33 +56,33 @@ func TestAnAlarmSaysWhyItIsGroupedOrNotOverHTTP(t *testing.T) {
 	said := map[string]string{}
 	for _, r := range alone.Rules {
 		said[r.Rule] = r.Failed
-		if r.Rule == "upstream-down" && (r.Relationship == nil || r.Relationship.Name != "pdu-1" || r.Relationship.Protocol != "ac_power" || r.Relationship.Port != "3") {
-			t.Errorf("upstream-down looked along %+v, want ac_power from pdu-1's 3", r.Relationship)
+		if r.Rule == "upstream-power-lost" && (r.Relationship == nil || r.Relationship.Name != "pdu-1" || r.Relationship.Protocol != "ac_power" || r.Relationship.Port != "3") {
+			t.Errorf("upstream-power-lost looked along %+v, want ac_power from pdu-1's 3", r.Relationship)
 		}
 	}
-	if want := map[string]string{"connected-component-down": "event", "upstream-down": "related_event", "switch-port-down": "relationship", "source-down": "event"}; alone.Caused || alone.Cause != nil || !maps.Equal(said, want) {
+	if want := map[string]string{"connected-component-down": "event", "upstream-power-lost": "related_event", "upstream-network-lost": "relationship", "host-down": "relationship", "switch-port-down": "relationship", "source-down": "event"}; alone.Caused || alone.Cause != nil || !maps.Equal(said, want) {
 		t.Errorf("an alarm that stands alone says %+v, want %v", alone, want)
 	}
 	hidden := func(raw string, names bool) {
 		t.Helper()
-		if strings.Contains(raw, f.ids["pdu-1"]) || strings.Contains(raw, "ac_power") || names && strings.Contains(raw, "upstream-down") || !names && strings.Contains(raw, "pdu-1") {
+		if strings.Contains(raw, f.ids["pdu-1"]) || strings.Contains(raw, "ac_power") || names && strings.Contains(raw, "upstream-power-lost") || !names && strings.Contains(raw, "pdu-1") {
 			t.Errorf("a reader who may not open pdu-1 is told: %s", raw)
 		}
 	}
 	scoped, raw := f.correlation(codecOnly, "codec-1", child)
 	hidden(raw, false)
 	for _, r := range scoped.Rules {
-		if r.Rule == "upstream-down" && r.Failed != "relationship" {
-			t.Errorf("to a reader of the codec alone upstream-down failed on %q, want relationship", r.Failed)
+		if r.Rule == "upstream-power-lost" && r.Failed != "relationship" {
+			t.Errorf("to a reader of the codec alone upstream-power-lost failed on %q, want relationship", r.Failed)
 		}
 	}
 
 	root := f.stopAnswering("pdu-1", "secret pdu message")
 	got, _ := f.correlation(f.owner, "codec-1", child)
 	if !got.Caused || got.RootAlarm == nil || got.RootAlarm.ID != root || len(got.Rules) != 0 || got.Cause == nil ||
-		got.Cause.AlarmID != root || got.Cause.Component != "pdu-1" || got.Cause.Rule != "upstream-down" ||
+		got.Cause.AlarmID != root || got.Cause.Component != "pdu-1" || got.Cause.Rule != "upstream-power-lost" ||
 		got.Cause.Relationship == nil || *got.Cause.Relationship != (causeEdgeWire{f.ids["pdu-1"], "pdu-1", "ac_power", "3"}) {
-		t.Errorf("a grouped alarm says %+v cause %+v, want pdu-1's alarm by upstream-down over ac_power from 3", got, got.Cause)
+		t.Errorf("a grouped alarm says %+v cause %+v, want pdu-1's alarm by upstream-power-lost over ac_power from 3", got, got.Cause)
 	}
 	scoped, raw = f.correlation(codecOnly, "codec-1", child)
 	hidden(raw, true)
@@ -158,9 +158,9 @@ func TestCorrelationRulesOverHTTP(t *testing.T) {
 	f.c.do(f.owner, http.MethodPatch, rules+"/local/not-a-shipped-rule", map[string]any{"include_open_alarms": true}, http.StatusUnprocessableEntity)
 	f.c.do(f.owner, http.MethodPatch, rules+"/local/not-a-shipped-rule", map[string]any{"preview": "x"}, http.StatusUnprocessableEntity)
 
-	f.c.do(f.owner, http.MethodPatch, rules+"/builtin/upstream-down", map[string]any{"enabled": false}, http.StatusOK)
-	f.c.do(f.owner, http.MethodPatch, rules+"/builtin/upstream-down", map[string]any{"time_limit": "1h"}, http.StatusConflict)
-	f.c.do(f.owner, http.MethodDelete, rules+"/builtin/upstream-down", nil, http.StatusConflict)
+	f.c.do(f.owner, http.MethodPatch, rules+"/builtin/upstream-power-lost", map[string]any{"enabled": false}, http.StatusOK)
+	f.c.do(f.owner, http.MethodPatch, rules+"/builtin/upstream-power-lost", map[string]any{"time_limit": "1h"}, http.StatusConflict)
+	f.c.do(f.owner, http.MethodDelete, rules+"/builtin/upstream-power-lost", nil, http.StatusConflict)
 	f.c.do(f.owner, http.MethodGet, rules+"/builtin/no-such-rule", nil, http.StatusNotFound)
 	var port struct {
 		Related struct {
@@ -191,7 +191,7 @@ func TestCorrelationRulesOverHTTP(t *testing.T) {
 	for _, r := range list.Rules {
 		on[r.Name] = r.Enabled
 	}
-	if want := map[string]bool{"connected-component-down": true, "not-a-shipped-rule": true, "source-down": true, "switch-port-down": true, "upstream-down": false}; !maps.Equal(on, want) {
+	if want := map[string]bool{"connected-component-down": true, "not-a-shipped-rule": true, "source-down": true, "switch-port-down": true, "upstream-power-lost": false, "upstream-network-lost": true, "host-down": true}; !maps.Equal(on, want) {
 		t.Errorf("rules on = %v, want %v", on, want)
 	}
 	f.c.do(f.owner, http.MethodDelete, rules+"/local/not-a-shipped-rule", nil, http.StatusNoContent)
@@ -238,7 +238,7 @@ func TestACorrelationRuleIsPreviewedAndThenApplied(t *testing.T) {
 		return w, string(raw)
 	}
 	f.c.do(f.owner, http.MethodPost, "/relationships", connectBody("power-cord", "pdu-1", "3", "codec-1"), http.StatusCreated)
-	f.c.do(f.owner, http.MethodPatch, rules+"/builtin/upstream-down", map[string]any{"enabled": false}, http.StatusOK)
+	f.c.do(f.owner, http.MethodPatch, rules+"/builtin/upstream-power-lost", map[string]any{"enabled": false}, http.StatusOK)
 	f.stopAnswering("pdu-1", "pdu unreachable")
 	child := f.stopAnswering("codec-1", "codec unreachable")
 	rule := map[string]any{"event": map[string]any{"sample_key": "endpoint-reachable"}, "related_event": map[string]any{"sample_key": "endpoint-reachable", "alarm_effect": "outage"},
@@ -247,7 +247,7 @@ func TestACorrelationRuleIsPreviewedAndThenApplied(t *testing.T) {
 		t.Errorf("a new rule's preview says %s, want the codec grouped under pdu-1", raw)
 	}
 	f.c.do(f.owner, http.MethodPost, rules+":preview", map[string]any{"delete": true}, http.StatusUnprocessableEntity)
-	f.c.do(f.owner, http.MethodPost, rules+":preview", map[string]any{"name": "upstream-down", "time_limit": "1h"}, http.StatusConflict)
+	f.c.do(f.owner, http.MethodPost, rules+":preview", map[string]any{"name": "upstream-power-lost", "time_limit": "1h"}, http.StatusConflict)
 	f.c.do(f.owner, http.MethodPost, rules+":preview", map[string]any{"name": "no-such-rule"}, http.StatusNotFound)
 	rule["name"] = "pdu-off"
 	f.c.do(f.owner, http.MethodPost, rules, rule, http.StatusCreated)

@@ -67,6 +67,13 @@ func vocabularyRetired() []BannedTerm {
 // that are not a product noun.
 var retiredIdentifiers = []BannedTerm{
 	{
+		// One correlation rule covered lost power, lost network and a host that is
+		// down (#4574). Each has a rule of its own now.
+		Pattern:     regexp.MustCompile(`\bupstream-down\b`),
+		Replacement: "upstream-power-lost, upstream-network-lost or host-down",
+		Origin:      "ADR-4174",
+	},
+	{
 		// What a cable joins is a connection (#4165): a power, path or signal
 		// dependency was the API's word for it, and dependent_ports the rule
 		// language's word for the ports one leaves from.

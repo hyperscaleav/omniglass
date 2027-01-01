@@ -83,9 +83,9 @@ func TestATimeLimitSaysHowLongAfterItsCauseAnAlarmMayCome(t *testing.T) {
 			if got.Caused() != c.caused || told == c.caused {
 				t.Fatalf("the display's alarm: caused %v, people told %v, want caused %v and told %v", got.Caused(), told, c.caused, !c.caused)
 			}
-			if c.caused && (got.Cause == nil || got.Cause.AlarmID != pdu.ID || got.Cause.ComponentName != "pdu-1" || got.Cause.RuleName != "upstream-down" ||
+			if c.caused && (got.Cause == nil || got.Cause.AlarmID != pdu.ID || got.Cause.ComponentName != "pdu-1" || got.Cause.RuleName != "upstream-power-lost" ||
 				got.Cause.ViaName != "pdu-1" || got.Cause.Protocol != "ac_power" || got.Cause.Port != "1") {
-				t.Errorf("its cause = %+v, want pdu-1's alarm by upstream-down over ac_power from port 1", got.Cause)
+				t.Errorf("its cause = %+v, want pdu-1's alarm by upstream-power-lost over ac_power from port 1", got.Cause)
 			}
 			if !c.caused && got.Cause != nil {
 				t.Errorf("an alarm that stands alone names the cause %+v", got.Cause)
@@ -134,7 +134,7 @@ func TestAChainNamesEachDirectCauseAndOneRoot(t *testing.T) {
 		r.sweep(t)
 		for comp, up := range map[string]string{"display-1": "switch-1", "switch-1": "core-1"} {
 			got := r.alarm(t, comp, id[comp])
-			if got.RootAlarmID != id["core-1"] || got.Cause == nil || got.Cause.AlarmID != id[up] || got.Cause.RuleName != "upstream-down" {
+			if got.RootAlarmID != id["core-1"] || got.Cause == nil || got.Cause.AlarmID != id[up] || got.Cause.RuleName != "upstream-network-lost" {
 				t.Errorf("noticed %v: %s = root %s cause %+v, want root core-1 caused by %s", order, comp, got.RootAlarmID, got.Cause, up)
 			}
 		}
@@ -157,20 +157,20 @@ func TestAShippedRuleSwitchedOffStaysOff(t *testing.T) {
 		t.Fatalf("with the rule on the display is under %q, want switch-1", got)
 	}
 	off := false
-	if _, err := other.UpdateCorrelationRule(r.ctx, "", "upstream-down", storage.CorrelationRulePatch{Enabled: &off}, storage.CorrelationInclude{}, r.all); err != nil {
+	if _, err := other.UpdateCorrelationRule(r.ctx, "", "upstream-network-lost", storage.CorrelationRulePatch{Enabled: &off}, storage.CorrelationInclude{}, r.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.conn.Exec(r.ctx, `update correlation_rule set label = 'Old words' where name = 'upstream-down'`); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `update correlation_rule set label = 'Old words' where name = 'upstream-network-lost'`); err != nil {
 		t.Fatal(err)
 	}
 	if err := seed.Run(r.ctx, r.gw); err != nil {
 		t.Fatal(err)
 	}
-	rule, err := r.gw.GetCorrelationRule(r.ctx, "upstream-down")
+	rule, err := r.gw.GetCorrelationRule(r.ctx, "upstream-network-lost")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rule.Enabled || rule.Label != "Upstream down" || !rule.Official {
+	if rule.Enabled || rule.Label != "Upstream network lost" || !rule.Official {
 		t.Errorf("after the upgrade = %+v, want it off with the shipped words", rule)
 	}
 	display := r.down(t, "display-2")
@@ -180,15 +180,15 @@ func TestAShippedRuleSwitchedOffStaysOff(t *testing.T) {
 	if r.sent(t)[display.ID] == 0 {
 		t.Error("nobody was told of the display that stands alone")
 	}
-	r.enable(t, "upstream-down", true)
+	r.enable(t, "upstream-network-lost", true)
 	if got := r.root(t, r.down(t, "decoder-1")); got != "switch-1" {
 		t.Errorf("with the rule on again the decoder is under %q, want switch-1", got)
 	}
 	label := "Mine"
-	if _, err := r.gw.UpdateCorrelationRule(r.ctx, "", "upstream-down", storage.CorrelationRulePatch{Label: &label}, storage.CorrelationInclude{}, r.all); !errors.Is(err, storage.ErrCorrelationRuleOfficial) {
+	if _, err := r.gw.UpdateCorrelationRule(r.ctx, "", "upstream-network-lost", storage.CorrelationRulePatch{Label: &label}, storage.CorrelationInclude{}, r.all); !errors.Is(err, storage.ErrCorrelationRuleOfficial) {
 		t.Errorf("renaming a shipped rule = %v, want it refused", err)
 	}
-	if err := r.gw.DeleteCorrelationRule(r.ctx, "", "upstream-down", storage.CorrelationInclude{}, r.all); !errors.Is(err, storage.ErrCorrelationRuleOfficial) {
+	if err := r.gw.DeleteCorrelationRule(r.ctx, "", "upstream-network-lost", storage.CorrelationInclude{}, r.all); !errors.Is(err, storage.ErrCorrelationRuleOfficial) {
 		t.Errorf("deleting a shipped rule = %v, want it refused", err)
 	}
 }
@@ -197,7 +197,7 @@ func TestAShippedRuleSwitchedOffStaysOff(t *testing.T) {
 func TestWithNoRuleOnEveryAlarmStandsAlone(t *testing.T) {
 	t.Parallel()
 	r := newCauseRig(t)
-	for _, n := range []string{"upstream-down", "switch-port-down", "source-down"} {
+	for _, n := range []string{"upstream-power-lost", "upstream-network-lost", "host-down", "switch-port-down", "source-down"} {
 		r.enable(t, n, false)
 	}
 	r.down(t, "display-1")
@@ -500,7 +500,7 @@ func TestAnAlarmSaysWhyNoRuleLinksIt(t *testing.T) {
 	}
 	display := r.down(t, "display-1")
 	_, vs := ask("display-1", display.ID, r.all)
-	failed("nothing above is down", vs, map[string]correlate.Miss{"upstream-down": correlate.MissRelated, "switch-port-down": correlate.MissRelated, "source-down": correlate.MissOff})
+	failed("nothing above is down", vs, map[string]correlate.Miss{"upstream-power-lost": correlate.MissRelated, "upstream-network-lost": correlate.MissRelated, "host-down": correlate.MissRelationship, "switch-port-down": correlate.MissRelated, "source-down": correlate.MissOff})
 
 	pdu := r.down(t, "pdu-1")
 	if a, vs := ask("display-1", display.ID, r.all); !a.Caused() || a.Cause == nil || a.Cause.AlarmID != pdu.ID || len(vs) != 0 {
@@ -509,20 +509,20 @@ func TestAnAlarmSaysWhyNoRuleLinksIt(t *testing.T) {
 
 	other := r.down(t, "display-2")
 	_, vs = ask("display-2", other.ID, r.all)
-	failed("another display", vs, map[string]correlate.Miss{"upstream-down": correlate.MissRelated})
-	if v := vs["upstream-down"]; v.UpstreamName != "switch-1" || v.Protocol != "network" || v.AlarmID != "" {
+	failed("another display", vs, map[string]correlate.Miss{"upstream-network-lost": correlate.MissRelated})
+	if v := vs["upstream-network-lost"]; v.UpstreamName != "switch-1" || v.Protocol != "network" || v.AlarmID != "" {
 		t.Errorf("it looked along %+v, want the network from switch-1 and no alarm", v)
 	}
 	r.opened(t, other, time.Hour)
 	sw := r.down(t, "switch-1")
 	_, vs = ask("display-2", other.ID, r.all)
-	failed("the switch failed an hour later", vs, map[string]correlate.Miss{"upstream-down": correlate.MissTime})
-	if v := vs["upstream-down"]; v.AlarmID != sw.ID {
+	failed("the switch failed an hour later", vs, map[string]correlate.Miss{"upstream-network-lost": correlate.MissTime})
+	if v := vs["upstream-network-lost"]; v.AlarmID != sw.ID {
 		t.Errorf("the alarm it found = %q, want the switch's %s", v.AlarmID, sw.ID)
 	}
 	// A reader who may open the display alone learns of no switch.
 	_, vs = ask("display-2", other.ID, scope.Set{IDs: []string{r.comps["display-2"]}})
-	failed("a reader of the display alone", vs, map[string]correlate.Miss{"upstream-down": correlate.MissRelationship, "switch-port-down": correlate.MissRelationship})
+	failed("a reader of the display alone", vs, map[string]correlate.Miss{"upstream-network-lost": correlate.MissRelationship, "switch-port-down": correlate.MissRelationship})
 	for _, v := range vs {
 		if v.UpstreamID != "" || v.UpstreamName != "" || v.AlarmID != "" || v.Protocol != "" {
 			t.Errorf("a reader of the display alone is told %+v", v)
@@ -537,12 +537,12 @@ func TestAnAlarmSaysWhyNoRuleLinksIt(t *testing.T) {
 	}
 	r.opened(t, pdu, time.Minute)
 	_, vs = ask("display-2", other.ID, r.all)
-	failed("the switch's root opened too late", vs, map[string]correlate.Miss{"upstream-down": correlate.MissTime})
+	failed("the switch's root opened too late", vs, map[string]correlate.Miss{"upstream-network-lost": correlate.MissTime})
 	_, vs = ask("display-2", other.ID, scope.Set{IDs: []string{r.comps["display-2"], r.comps["switch-1"]}})
-	failed("a reader who may not open the switch's root", vs, map[string]correlate.Miss{"upstream-down": ""})
+	failed("a reader who may not open the switch's root", vs, map[string]correlate.Miss{"upstream-network-lost": ""})
 	hand := r.raise(t, "display-2", "high", "cracked panel")
 	_, vs = ask("display-2", hand.ID, r.all)
-	failed("raised by hand", vs, map[string]correlate.Miss{"upstream-down": correlate.MissEvent})
+	failed("raised by hand", vs, map[string]correlate.Miss{"upstream-network-lost": correlate.MissEvent})
 	if _, _, err := r.gw.ExplainAlarm(r.ctx, r.comps["display-1"], other.ID, r.all); !errors.Is(err, storage.ErrAlarmNotFound) {
 		t.Errorf("another component's alarm = %v, want not found", err)
 	}
@@ -571,8 +571,8 @@ func TestTheUpgradeNamesTheRuleOfAGroupedAlarm(t *testing.T) {
 	r.sweep(t)
 	r.sweep(t)
 	got := r.alarm(t, "display-1", display.ID)
-	if got.RootAlarmID != sw.ID || got.Cause == nil || got.Cause.AlarmID != sw.ID || got.Cause.RuleName != "upstream-down" || got.Cause.ViaName != "switch-1" {
-		t.Errorf("after the upgrade = root %s cause %+v, want the switch's by upstream-down", got.RootAlarmID, got.Cause)
+	if got.RootAlarmID != sw.ID || got.Cause == nil || got.Cause.AlarmID != sw.ID || got.Cause.RuleName != "upstream-network-lost" || got.Cause.ViaName != "switch-1" {
+		t.Errorf("after the upgrade = root %s cause %+v, want the switch's by upstream-network-lost", got.RootAlarmID, got.Cause)
 	}
 	if sent := r.sent(t); len(sent) != 0 {
 		t.Errorf("the upgrade told people of %v", sent)
@@ -601,7 +601,7 @@ func TestEveryShippedCorrelationRuleNamesShippedValues(t *testing.T) {
 			}
 		}
 	}
-	if want := []string{"connected-component-down", "source-down", "switch-port-down", "upstream-down"}; !slices.Equal(names, want) {
+	if want := []string{"connected-component-down", "host-down", "source-down", "switch-port-down", "upstream-network-lost", "upstream-power-lost"}; !slices.Equal(names, want) {
 		t.Errorf("shipped rules = %v, want %v", names, want)
 	}
 }

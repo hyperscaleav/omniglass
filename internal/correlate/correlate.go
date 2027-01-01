@@ -304,6 +304,7 @@ func (g *graph) offered(x Alarm, only string, tell seen) []offer {
 		var found, backs []offer
 		var next []visit
 		for _, v := range level {
+			var up []int // the rules that look the way the connections go
 			for _, ri := range g.byEvent[v.key] {
 				r := g.rules[ri]
 				if !r.covers(x) || depth == 0 && only != "" && r.ID != only {
@@ -315,13 +316,22 @@ func (g *graph) offered(x Alarm, only string, tell seen) []offer {
 					}
 					continue
 				}
-				limit := r.TimeLimit
-				if depth > 0 {
-					limit = min(limit, v.limit)
+				up = append(up, ri)
+			}
+			// A connection at a time, not a rule at a time: which one a cause is named
+			// by must not hang on whether one rule travels two protocols or two rules do.
+			for _, e := range g.up[v.component] {
+				if e.Upstream == x.Component {
+					continue
 				}
-				for _, e := range g.up[v.component] {
-					if e.Upstream == x.Component || !r.along(e) {
+				for _, ri := range up {
+					r := g.rules[ri]
+					if !r.along(e) {
 						continue
+					}
+					limit := r.TimeLimit
+					if depth > 0 {
+						limit = min(limit, v.limit)
 					}
 					first := v.first
 					if depth == 0 {
@@ -361,21 +371,21 @@ func (g *graph) offered(x Alarm, only string, tell seen) []offer {
 							tell(miss, a.ID, e.Upstream, e)
 						}
 					}
-					up := state{component: e.Upstream, key: r.Related}
-					had, stood := allowed[up]
+					at := state{component: e.Upstream, key: r.Related}
+					had, stood := allowed[at]
 					if over || stood && (had < 0 || had >= limit) {
 						continue
 					}
-					to := visit{up, first, limit, asks}
+					to := visit{at, first, limit, asks}
 					if len(asks) == 0 {
-						allowed[up] = limit
-					} else if known := asking[up]; slices.ContainsFunc(known, to.within) || len(known) >= maxWays {
+						allowed[at] = limit
+					} else if known := asking[at]; slices.ContainsFunc(known, to.within) || len(known) >= maxWays {
 						continue
 					} else {
 						if asking == nil {
 							asking = map[state][]visit{}
 						}
-						asking[up] = append(known, to)
+						asking[at] = append(known, to)
 					}
 					next = append(next, to)
 				}
@@ -422,9 +432,9 @@ func pick(found []offer) offer {
 		return cmp.Or(cmp.Compare(late(a), late(b)), cmp.Compare(port(a), port(b)),
 			cmp.Compare(a.alarm.Component, b.alarm.Component), cmp.Compare(a.alarm.Key, b.alarm.Key),
 			cmp.Compare(a.alarm.Instance, b.alarm.Instance), cmp.Compare(a.alarm.EventRule, b.alarm.EventRule), cmp.Compare(a.alarm.ID, b.alarm.ID),
-			cmp.Compare(a.first.rule, b.first.rule), cmp.Compare(a.first.edge.Upstream, b.first.edge.Upstream),
-			cmp.Compare(a.first.edge.Protocol, b.first.edge.Protocol), cmp.Compare(a.first.edge.Port, b.first.edge.Port),
-			cmp.Compare(a.first.edge.DependentPort, b.first.edge.DependentPort))
+			cmp.Compare(a.first.edge.Upstream, b.first.edge.Upstream), cmp.Compare(a.first.edge.Protocol, b.first.edge.Protocol),
+			cmp.Compare(a.first.edge.Port, b.first.edge.Port), cmp.Compare(a.first.edge.DependentPort, b.first.edge.DependentPort),
+			cmp.Compare(a.first.rule, b.first.rule))
 	})
 }
 

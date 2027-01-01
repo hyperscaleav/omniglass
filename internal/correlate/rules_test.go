@@ -212,7 +212,7 @@ func TestACausePassesThroughASilentComponent(t *testing.T) {
 	edges := []correlate.Edge{{Dependent: "display", Upstream: "strip", Protocol: "ac_power", Port: "3"}, {Dependent: "strip", Upstream: "pdu", Protocol: "ac_power", Port: "7"}}
 	display := outage("d", "display", 60)
 	got, _ := correlate.Root(display, shipped, edges, []correlate.Alarm{outage("p", "pdu", 0), display})
-	want := correlate.Rooting{Root: "p", Cause: correlate.Cause{Alarm: "p", Rule: "r-upstream-down", Via: "strip", Protocol: "ac_power", Port: "3"}}
+	want := correlate.Rooting{Root: "p", Cause: correlate.Cause{Alarm: "p", Rule: "r-upstream-power-lost", Via: "strip", Protocol: "ac_power", Port: "3"}}
 	if got != want {
 		t.Errorf("rooted %+v, want %+v", got, want)
 	}
@@ -506,17 +506,17 @@ func TestExplainNamesTheFirstThingThatFailed(t *testing.T) {
 		via   string
 	}{
 		{"another value", "r-source-down", []correlate.Edge{toSwitch}, nil, correlate.MissEvent, "", ""},
-		{"no relationship", "r-upstream-down", nil, nil, correlate.MissRelationship, "", ""},
-		{"a relationship of another kind", "r-upstream-down", []correlate.Edge{edge("display", "decoder", "video")}, []correlate.Alarm{outage("x", "decoder", 0)}, correlate.MissRelationship, "", ""},
-		{"nothing wrong above", "r-upstream-down", []correlate.Edge{toSwitch}, nil, correlate.MissRelated, "", "switch"},
-		{"not an outage", "r-upstream-down", []correlate.Edge{toSwitch}, []correlate.Alarm{degraded}, correlate.MissEffect, "s", "switch"},
+		{"no relationship", "r-upstream-network-lost", nil, nil, correlate.MissRelationship, "", ""},
+		{"a relationship of another kind", "r-upstream-network-lost", []correlate.Edge{edge("display", "decoder", "video")}, []correlate.Alarm{outage("x", "decoder", 0)}, correlate.MissRelationship, "", ""},
+		{"nothing wrong above", "r-upstream-network-lost", []correlate.Edge{toSwitch}, nil, correlate.MissRelated, "", "switch"},
+		{"not an outage", "r-upstream-network-lost", []correlate.Edge{toSwitch}, []correlate.Alarm{degraded}, correlate.MissEffect, "s", "switch"},
 		{"another port", "r-switch-port-down", []correlate.Edge{toSwitch}, []correlate.Alarm{port("ge3")}, correlate.MissPort, "l", "switch"},
-		{"too long before", "r-upstream-down", []correlate.Edge{toSwitch}, []correlate.Alarm{outage("s", "switch", minutes(9))}, correlate.MissTime, "s", "switch"},
-		{"too long after", "r-upstream-down", []correlate.Edge{toSwitch}, []correlate.Alarm{outage("s", "switch", minutes(26))}, correlate.MissTime, "s", "switch"},
-		{"caused by this alarm", "r-upstream-down", []correlate.Edge{toSwitch}, []correlate.Alarm{looped}, correlate.MissLoop, "s", "switch"},
+		{"too long before", "r-upstream-network-lost", []correlate.Edge{toSwitch}, []correlate.Alarm{outage("s", "switch", minutes(9))}, correlate.MissTime, "s", "switch"},
+		{"too long after", "r-upstream-network-lost", []correlate.Edge{toSwitch}, []correlate.Alarm{outage("s", "switch", minutes(26))}, correlate.MissTime, "s", "switch"},
+		{"caused by this alarm", "r-upstream-network-lost", []correlate.Edge{toSwitch}, []correlate.Alarm{looped}, correlate.MissLoop, "s", "switch"},
 		{"it fits now", "r-switch-port-down", []correlate.Edge{toSwitch}, []correlate.Alarm{port("ge2")}, "", "l", "switch"},
-		{"the closest of two", "r-upstream-down", []correlate.Edge{edge("display", "pdu", "ac_power"), toSwitch}, []correlate.Alarm{outage("s", "switch", 0)}, correlate.MissTime, "s", "switch"},
-		{"past a silent component", "r-upstream-down", []correlate.Edge{toSwitch, edge("switch", "pdu", "ac_power")}, []correlate.Alarm{outage("p", "pdu", 0)}, correlate.MissTime, "p", "pdu"},
+		{"the closest of two", "r-upstream-network-lost", []correlate.Edge{edge("display", "core", "network"), toSwitch}, []correlate.Alarm{outage("s", "switch", 0)}, correlate.MissTime, "s", "switch"},
+		{"past a silent component", "r-upstream-network-lost", []correlate.Edge{toSwitch, edge("switch", "pdu", "ac_power")}, []correlate.Alarm{outage("p", "pdu", 0)}, correlate.MissTime, "p", "pdu"},
 	} {
 		got := correlate.Explain(display, correlate.Round{Rules: shipped, Edges: c.edges, Alarms: append(c.open, display)})
 		if len(got) != len(shipped) {

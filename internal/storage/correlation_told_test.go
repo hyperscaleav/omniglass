@@ -35,7 +35,7 @@ func TestNobodyIsToldTwiceOfAnIncludedAlarmThatComesApart(t *testing.T) {
 		return p
 	}
 
-	if _, err := f.gw.UpdateCorrelationRule(f.ctx, "", "upstream-down", storage.CorrelationRulePatch{Enabled: new(false)}, storage.CorrelationInclude{}, f.all); err != nil {
+	if _, err := f.gw.UpdateCorrelationRule(f.ctx, "", "upstream-power-lost", storage.CorrelationRulePatch{Enabled: new(false)}, storage.CorrelationInclude{}, f.all); err != nil {
 		t.Fatal(err)
 	}
 

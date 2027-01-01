@@ -44,12 +44,30 @@ correlation_rules:
     time_limit: 10m
     type: caused_by
 
-  - name: upstream-down
-    label: Upstream down
-    description: A component stopped answering, so a component that depends on it stopped answering.
+  - name: upstream-power-lost
+    label: Upstream power lost
+    description: A component stopped answering, so a component it gives power to stopped answering.
     event: { sample_key: endpoint-reachable }
     related_event: { sample_key: endpoint-reachable, alarm_effect: outage }
-    relationship: { side: upstream, protocols: [network, ac_power, host] }
+    relationship: { side: upstream, protocols: [ac_power] }
+    time_limit: 10m
+    type: caused_by
+
+  - name: upstream-network-lost
+    label: Upstream network lost
+    description: A component stopped answering, so a component it gives a network to stopped answering.
+    event: { sample_key: endpoint-reachable }
+    related_event: { sample_key: endpoint-reachable, alarm_effect: outage }
+    relationship: { side: upstream, protocols: [network] }
+    time_limit: 10m
+    type: caused_by
+
+  - name: host-down
+    label: Host down
+    description: A component stopped answering, so a component that runs on it stopped answering.
+    event: { sample_key: endpoint-reachable }
+    related_event: { sample_key: endpoint-reachable, alarm_effect: outage }
+    relationship: { side: upstream, protocols: [host] }
     time_limit: 10m
     type: caused_by
 

@@ -28,12 +28,20 @@ func outage(id, comp string, since int) correlate.Alarm {
 var shipped = []correlate.Rule{
 	{ID: "r-switch-port-down", Name: "switch-port-down", Shipped: true, Event: correlate.ReachableKey, Related: correlate.LinkKey,
 		Protocols: []string{"network"}, SamePort: true, TimeLimit: 10 * time.Minute},
-	{ID: "r-upstream-down", Name: "upstream-down", Shipped: true, Event: correlate.ReachableKey, Related: correlate.ReachableKey,
-		Effect: correlate.EffectOutage, Protocols: []string{"network", "ac_power", "host"}, TimeLimit: 10 * time.Minute},
+	lost("upstream-power-lost", "ac_power"),
+	lost("upstream-network-lost", "network"),
+	lost("host-down", "host"),
 	{ID: "r-source-down", Name: "source-down", Shipped: true, Event: correlate.SignalKey, Related: correlate.ReachableKey,
 		Effect: correlate.EffectOutage, Protocols: []string{"video", "audio"}, TimeLimit: 10 * time.Minute},
 	{ID: "r-connected-component-down", Name: "connected-component-down", Shipped: true, Event: correlate.LinkKey, Related: correlate.ReachableKey,
 		Effect: correlate.EffectOutage, Protocols: []string{"network"}, SamePort: true, Downstream: true, Caused: true, TimeLimit: 10 * time.Minute},
+}
+
+// lost is a shipped rule about a component that stopped answering since the one
+// it depends on for protocols did.
+func lost(name string, protocols ...string) correlate.Rule {
+	return correlate.Rule{ID: "r-" + name, Name: name, Shipped: true, Event: correlate.ReachableKey, Related: correlate.ReachableKey,
+		Effect: correlate.EffectOutage, Protocols: protocols, TimeLimit: 10 * time.Minute}
 }
 
 // rootFrom is x's root by the shipped rules.

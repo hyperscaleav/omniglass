@@ -668,7 +668,7 @@ and you can switch each off:
 
 ```bash
 omniglass correlation-rule list
-omniglass correlation-rule update builtin/upstream-down --enabled=false
+omniglass correlation-rule update builtin/upstream-power-lost --enabled=false
 ```
 
 A shipped rule takes no other change. To change what one says, switch it off and create your own copy with
@@ -713,8 +713,8 @@ omniglass correlation-rule create --name battery-ran-out --label "Battery ran ou
 ```
 
 A camera last read at 80% stands alone and people are told. One last read at 4% is grouped under the outlet.
-The shipped `upstream-down` covers power too, and does not ask about batteries. Switch it off, and copy it
-without `ac_power`, or it still groups both.
+The shipped `upstream-power-lost` does not ask about batteries. Switch it off, or it still groups both. Alarms
+behind a dead switch, or on a host that is down, have shipped rules of their own and are still grouped.
 
 `when` only narrows. The other fields pick the two alarms, and `when` can then say no. It reads the two
 events and the connection between them. The [table of expressions](/concepts/rules/expressions/) lists each

@@ -319,7 +319,7 @@ func TestQueryCostOfKeepingEarlierFormsOfRules(t *testing.T) {
 			db.Exec(t, `update alarm a set correlation_version = o.n from (select id, row_number() over (order by component_id desc) as n from alarm) o where o.id = a.id and o.n <= $1`, forms)
 			db.Exec(t, `insert into past_correlation_rule (rule_id, rule_name, event_sample_key, related_sample_key, related_alarm_effect, related_caused, side, protocols, same_port, time_limit, "when", rule_official, since, until, replaced_at)
 				select r.id, r.name, r.event_sample_key, r.related_sample_key, r.related_alarm_effect, r.related_caused, r.side, r.protocols, r.same_port, r.time_limit, r."when", r.official, n, n + 1, now() - interval '1 day'
-				from correlation_rule r, generate_series(1, $1::int) n where r.name = 'upstream-down'`, forms)
+				from correlation_rule r, generate_series(1, $1::int) n where r.name = 'upstream-power-lost'`, forms)
 			db.Exec(t, `vacuum analyze`)
 			return func() error { return gw.ExportTendPastCorrelationRules(ctx) }
 		},
