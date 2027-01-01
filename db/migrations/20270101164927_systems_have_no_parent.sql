@@ -212,12 +212,14 @@ BEGIN
     coalesce((SELECT max(a.depth) FROM sp_above a WHERE a.inner_id = s.id), 1) AS depth,
     NULL::bigint AS n, NULL::text AS name
   FROM public.system s JOIN sp_edge e ON e.inner_id = s.id
-  WHERE EXISTS (SELECT 1 FROM public.system o
-    WHERE o.name = s.name AND o.id <> s.id AND o.location_id IS NOT DISTINCT FROM s.location_id);
+  -- One pass over the names, since a fleet holds one name at many locations.
+  JOIN (SELECT id FROM (SELECT id, count(*) OVER (PARTITION BY location_id, name) AS held
+      FROM public.system) h WHERE held > 1) d ON d.id = s.id;
   CREATE UNIQUE INDEX ON sp_name (id);
-  CREATE INDEX ON sp_name (depth, name);
+  CREATE INDEX ON sp_name (depth, name, (coalesce(location_id, '00000000-0000-0000-0000-000000000000')));
   ANALYZE sp_name;
-  CREATE INDEX system_name_upgrade_idx ON public.system (name);
+  CREATE INDEX system_name_upgrade_idx
+    ON public.system (name, (coalesce(location_id, '00000000-0000-0000-0000-000000000000')));
 
   -- The outermost first, so an inner system takes the outer one's new name.
   FOR level IN SELECT DISTINCT depth FROM sp_name ORDER BY depth LOOP
@@ -233,10 +235,12 @@ BEGIN
       FROM public.system o
       WHERE o.id = t.outer_id AND t.depth = level AND (
         EXISTS (SELECT 1 FROM public.system s WHERE s.name = t.name AND s.id <> t.id
-          AND s.location_id IS NOT DISTINCT FROM t.location_id
+          AND coalesce(s.location_id, '00000000-0000-0000-0000-000000000000')
+            = coalesce(t.location_id, '00000000-0000-0000-0000-000000000000')
           AND NOT EXISTS (SELECT 1 FROM sp_name q WHERE q.id = s.id AND q.depth = level))
         OR EXISTS (SELECT 1 FROM sp_name q WHERE q.depth = level AND q.name = t.name AND q.id < t.id
-          AND q.location_id IS NOT DISTINCT FROM t.location_id));
+          AND coalesce(q.location_id, '00000000-0000-0000-0000-000000000000')
+            = coalesce(t.location_id, '00000000-0000-0000-0000-000000000000')));
       EXIT WHEN NOT FOUND;
     END LOOP;
 

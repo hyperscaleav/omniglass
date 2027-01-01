@@ -295,21 +295,24 @@ func (p *PG) planPlaces(ctx context.Context, systems []PlannedSystem, sc PlanSco
 			case outer.absent:
 				// An earlier system of the plan may be the one. The write takes
 				// the one it may update, among those it may read.
-				known, readable, writable := len(ups) > 0, false, false
+				known, readable := len(ups) > 0, false
+				var writable []planPlace
 				for _, up := range ups {
 					known = known && up.known
 					readable = readable || sc.SystemRead.All || readsAt[up.location]
-					writable = writable || sc.SystemUpdate.All || writesAt[up.location]
+					if sc.SystemUpdate.All || writesAt[up.location] {
+						writable = append(writable, up)
+					}
 				}
 				switch {
 				case !known, !readable:
 					at.known = false
-				case !writable:
+				case len(writable) == 0:
 					at = planPlace{refused: ErrOuterSystemForbidden}
-				case len(ups) > 1:
-					at.known = false // two of one name: the write judges which
+				case len(writable) > 1:
+					at.known = false // two of one name: the write says which
 				default:
-					inherited = ups[0].location
+					inherited = writable[0].location
 				}
 			case len(ups) > 0, minted && outer.refused != nil:
 				// The write will find the earlier system by this name too, and

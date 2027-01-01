@@ -66,14 +66,21 @@ func (p *PG) ListMemberSystems(ctx context.Context, systemName string, read scop
 // memberSystemEnds resolves both ends of a membership between systems. Each
 // must be in the caller's system:read and system:update, the check filling a
 // slot with a system makes (assignChildOnce).
-func memberSystemEnds(ctx context.Context, q querier, systemName, memberName string, read, action scope.Set) (*System, *System, error) {
+func memberSystemEnds(ctx context.Context, q querier, systemName, memberName string, read, action scope.Set, add bool) (*System, *System, error) {
 	sys, err := resolveScoped(ctx, q, systemConfig, systemName, read, action)
 	if errors.Is(err, ErrSystemForbidden) {
 		return nil, nil, &SystemUpdateNeeded{System: systemName}
 	} else if err != nil {
 		return nil, nil, err
 	}
-	member, err := resolveChild(ctx, q, sys.ID, memberName, read, action)
+	// An add means any system by that name, so two of them are ambiguous even
+	// when one is in already. A removal means the one that is in.
+	var member *System
+	if add {
+		member, err = resolveScoped(ctx, q, systemConfig, memberName, read, action)
+	} else {
+		member, err = resolveChild(ctx, q, sys.ID, memberName, read, action)
+	}
 	if errors.Is(err, ErrSystemForbidden) {
 		return nil, nil, &SystemUpdateNeeded{System: memberName}
 	} else if err != nil {
@@ -170,7 +177,7 @@ func (p *PG) writeMemberSystem(ctx context.Context, actorID, systemName, memberN
 		return fmt.Errorf("storage: begin member system write: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	sys, member, err := memberSystemEnds(ctx, tx, systemName, memberName, read, action)
+	sys, member, err := memberSystemEnds(ctx, tx, systemName, memberName, read, action, add)
 	if err != nil {
 		return err
 	}
