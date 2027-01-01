@@ -1449,13 +1449,15 @@ func readCalcLeft(ctx context.Context, tx pgx.Tx, owners []string, in rules.Type
 	}
 	sql := `select n.owner_id::text, n.instance, n.value #>> '{}', n.ts, ` + propertySeenSQL(componentCalc, "n", "n.owner_id") + `, ` + calcWriterSQL("n") + `
 		from (select o.id as owner_id, $2::uuid as property_type_id, i.instance from unnest($1::uuid[]) o(id) cross join lateral (` + instances + `) i) d
-		cross join lateral (` + standingRowSQL(rules.OwnerComponent, "", liveRowSQL("$3::text[]", "$4::text[]")) + `) n
+		cross join lateral (` + standingRowSQL(rules.OwnerComponent, "", "("+liveRowSQL("$3::text[]", "$4::text[]")+
+		" or "+heldByRowSQL("p.component_id", "p.source", "p.instance", "(select k.name from property_type k where k.id = p.property_type_id)")+")") + `) n
 		order by 1, 2`
 	if in.Lane == rules.LaneMetric {
 		sql = `select distinct on (s.owner_id, s.instance) s.owner_id::text, s.instance, n.value::text, n.ts, ` + metricSeenSQL(componentCalc) + `, ` + calcMetricWriterSQL + `
 			from metric_series s cross join lateral (` + metricNewestSQL("s.id", days) + `) n
 			where s.owner_id = any($1::uuid[]) and s.metric_type_id = $2::uuid and s.provenance in ('observed', 'calculated')` + only + `
-				and ` + seriesStandsSQL("s", "n.ts") + ` and ` + liveSampleSQL("$3::text[]", "$4::text[]") + `
+				and ` + seriesStandsSQL("s", "n.ts") + ` and (` + liveSampleSQL("$3::text[]", "$4::text[]") + `
+					or ` + heldByRowSQL("s.owner_id", "s.source", "s.instance", "(select k.name from metric_type k where k.id = s.metric_type_id)") + `)
 			order by s.owner_id, s.instance, n.ts desc, n.id desc`
 	}
 	rows, err := tx.Query(ctx, sql, args...)

@@ -75,14 +75,15 @@ func readsTableSQL(d, fn string) string {
 // ended again.
 func (p *PG) EndTableInstances(ctx context.Context, now time.Time) (TableInstanceEnds, error) {
 	var out TableInstanceEnds
-	tag, err := p.pool.Exec(ctx, `update table_instance ti set ended_at = $1, end_reason = '`+EndReasonTableGone+`'
+	n, err := p.endRows(ctx, `update table_instance ti set ended_at = $1, end_reason = '`+EndReasonTableGone+`'
 		from table_read tr join endpoint e on e.id = tr.endpoint_id left join driver d on d.id = e.driver_id
 		where ti.endpoint_id = tr.endpoint_id and ti.function_name = tr.function_name and ti.ended_at is null
-		  and (d.id is null or not `+readsTableSQL("d", "tr.function_name")+`)`, now)
+		  and (d.id is null or not `+readsTableSQL("d", "tr.function_name")+`)
+		returning e.component::text, e.name, ti.instance`, now)
 	if err != nil {
 		return out, fmt.Errorf("storage: end the rows of tables no longer read: %w", err)
 	}
-	out.TableGone = tag.RowsAffected()
+	out.TableGone = n
 
 	// The tables holding a missing row, each with its poll as declared, so
 	// its expiry is parsed by the one rule the spec validates by.
@@ -118,14 +119,15 @@ func (p *PG) EndTableInstances(ctx context.Context, now time.Time) (TableInstanc
 		return out, fmt.Errorf("storage: read the tables holding a missing row: %w", err)
 	}
 	for _, t := range tables {
-		tag, err := p.pool.Exec(ctx, `update table_instance set ended_at = last_observed_at + $3 * interval '1 microsecond', end_reason = '`+EndReasonExpired+`'
-			where endpoint_id = $1 and function_name = $2 and missing_since is not null and ended_at is null
-			  and last_observed_at + $3 * interval '1 microsecond' <= $4`,
+		n, err := p.endRows(ctx, `update table_instance ti set ended_at = ti.last_observed_at + $3 * interval '1 microsecond', end_reason = '`+EndReasonExpired+`'
+			from endpoint e where e.id = ti.endpoint_id and ti.endpoint_id = $1 and ti.function_name = $2 and ti.missing_since is not null and ti.ended_at is null
+			  and ti.last_observed_at + $3 * interval '1 microsecond' <= $4
+			returning e.component::text, e.name, ti.instance`,
 			t.endpoint, t.function, t.expiry.Microseconds(), now)
 		if err != nil {
 			return out, fmt.Errorf("storage: end the expired rows of %s/%s: %w", t.endpoint, t.function, err)
 		}
-		out.Expired += tag.RowsAffected()
+		out.Expired += n
 	}
 	// What the rules hold on an instance now ended lets go, its alarm
 	// clearing with the end's reason (#2888): this pass's ends, and any an
@@ -135,7 +137,28 @@ func (p *PG) EndTableInstances(ctx context.Context, now time.Time) (TableInstanc
 		return out, err
 	}
 	out.Released = released
+	// After the releases: this pass's ends, and any a server stopped before
+	// it ran the rules of.
+	if err := p.rerunEndedRows(ctx, ""); err != nil {
+		return out, err
+	}
 	return out, nil
+}
+
+// endRows runs one statement that ends table rows, returning each row's
+// component, endpoint and instance, and writes down in the same transaction
+// what was lost with them.
+func (p *PG) endRows(ctx context.Context, update string, args ...any) (int64, error) {
+	var n int64
+	err := p.sampleWrite(ctx, "end table rows", func(ctx context.Context, tx pgx.Tx) error {
+		ended, err := scanEndedRows(tx.Query(ctx, update, args...))
+		if err != nil {
+			return err
+		}
+		n = int64(len(ended))
+		return p.noteRowsLost(ctx, tx, ended)
+	})
+	return n, err
 }
 
 // The presences a table instance reads as (ADR-2877 point 4): live while
@@ -274,13 +297,16 @@ func (p *PG) EndInstance(ctx context.Context, actorID, componentRef, instance st
 		}
 		return out, tx.Commit(ctx)
 	}
-	var now time.Time
+	var (
+		now       time.Time
+		endpoints []string
+	)
 	if err := tx.QueryRow(ctx, `with ended as (
 			update table_instance ti set ended_at = now(), end_reason = '`+EndReasonOperator+`'
 			from endpoint e where e.id = ti.endpoint_id and e.component = $1::uuid and ti.instance = $2 and ti.ended_at is null
 			  and ($3::text is null or (e.name = $3 and ti.function_name = $4))
-			returning ti.ended_at)
-		select coalesce(max(ended_at), now()) from ended`, compID, instance, tEndpoint, tPoll).Scan(&now); err != nil {
+			returning ti.ended_at, e.name)
+		select coalesce(max(ended_at), now()), coalesce(array_agg(distinct name), '{}') from ended`, compID, instance, tEndpoint, tPoll).Scan(&now, &endpoints); err != nil {
 		return nil, fmt.Errorf("storage: end instance %s: %w", instance, err)
 	}
 	image := func(presence string) map[string]any {
@@ -292,6 +318,13 @@ func (p *PG) EndInstance(ctx context.Context, actorID, componentRef, instance st
 	}
 	after := image(PresenceEnded)
 	after["ended_at"], after["end_reason"] = now, EndReasonOperator
+	var ended []endedRow
+	for _, e := range endpoints {
+		ended = append(ended, endedRow{component: compID, endpoint: e, instance: instance})
+	}
+	if err := p.noteRowsLost(ctx, tx, ended); err != nil {
+		return nil, err
+	}
 	if err := writeAuditRes(ctx, tx, actorID, "end_instance", "component", compID, image(before), after); err != nil {
 		return nil, err
 	}
@@ -306,6 +339,10 @@ func (p *PG) EndInstance(ctx context.Context, actorID, componentRef, instance st
 	// expiry sweep's to retry, the end standing.
 	if _, err := p.releaseEndedInstances(ctx, actorID, compID, instance); err != nil {
 		slog.Warn("an ended instance's rules could not be released; the expiry sweep retries them",
+			"facility", "rules", "component", compID, "instance", instance, "error", err.Error())
+	}
+	if err := p.rerunEndedRows(ctx, compID); err != nil {
+		slog.Warn("the rules of an ended instance could not be run; the expiry sweep retries them",
 			"facility", "rules", "component", compID, "instance", instance, "error", err.Error())
 	}
 	return &EndedInstance{Instance: instance, EndedAt: now, EndReason: EndReasonOperator, LastObservedAt: lastObserved}, nil
@@ -369,6 +406,9 @@ func (p *PG) PruneEndedInstances(ctx context.Context, before time.Time, limit in
 		stamps as (
 			delete from property_observed o using gone g
 			where o.component_id = g.component and o.instance = g.instance and o.observer = g.source and o.provenance = 'observed'),
+		lost as (
+			delete from value_lost v using gone g
+			where v.component_id = g.component and v.instance = g.instance),
 		series as (
 			delete from metric_series s using gone g
 			where s.owner_id = g.component and s.instance = g.instance and s.source = g.source and s.provenance = 'observed'),

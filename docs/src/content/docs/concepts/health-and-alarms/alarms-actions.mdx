@@ -261,6 +261,8 @@ carrying the reason (`expired`, `operator`, `table_gone`) and the timeline the s
 expired"). An operator's end releases its instance at once, the clear audited as the operator, and
 only on the keys the table it names emits
 ([removing a missing row](/user-guide/fleet-setup/entities/#a-keys-instances)).
+A calculated value or a system alarm that read the row is worked out again on the rows left. If none
+of them trips it, the alarm clears as `link_ended` ("what it stood on was removed").
 **Deleting an endpoint** clears, in the same transaction, the alarms on the series it alone observed,
 with the reason `endpoint_gone` ("endpoint snmp deleted"): before, no path ended a firing whose
 observer went away, so a deleted endpoint's alarm stayed open. A series another observer still speaks

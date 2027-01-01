@@ -238,7 +238,8 @@ A rule runs where samples are written, on a durable pending set and a server tic
   with the reason `link_ended`. The next value the rule works out counts again. While another input is
   missing for any other reason, nothing is written, as above. That holds for an input that lost only some of its
   values to a relationship, such as one outlet of three, and still had others: if those go missing later,
-  the old relationship is not the reason.
+  the old relationship is not the reason. A table row that [ends](/concepts/health-and-alarms/alarms-actions/),
+  such as a port or an outlet, is treated the same way.
 - **Writing.** The result is written on the aggregate instance through the same sample-write path, as a
   **calculated** sample naming the rule and its version (`source_rule`, `source_rule_version`), so event
   rules judge it and downstream calc rules are marked in turn. An unchanged result the rule wrote itself writes no row (one another rule left is written once under this rule's name), except

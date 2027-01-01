@@ -302,7 +302,7 @@ func (p *PG) lookAgain(ctx context.Context, actorID, only string) (bool, error) 
 	}
 	kept := map[string]bool{}
 	for _, h := range held {
-		if _, err := p.releaseSeries(ctx, actorID, h, clearCause{ClearReasonLinkEnded, "the record it stood on is not about this component any more"}); err != nil {
+		if _, err := p.releaseSeries(ctx, actorID, h, clearCause{ClearReasonLinkEnded, "what it stood on was removed"}); err != nil {
 			slog.Warn("a rule held on a record that left could not be released", "facility", "rules", "rule", h.ruleID, "component", h.component, "error", err.Error())
 			kept[h.component] = kept[h.component] || releaseMayPass(ctx, err)
 		}

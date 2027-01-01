@@ -35,15 +35,18 @@ Only the rules that read what changed run, on the components and systems the cha
 | A component is put in or taken out of a system's slot, or the slots change | That system's event rules and calc rules |
 | A service's record is linked or ended | The rules that read the record's values, on each component and system it reaches |
 | A network link is connected or ended, or the component at its far end is deleted | The component event rules that read the ports with a link (`connection_ports`), on the component the link leaves from |
+| A table row ends, or an ended row comes back, such as a port or an outlet | The calc rules and system event rules that read what the row gave |
 
 A link matters even when no new value arrives. A port that still says it is down, with something newly plugged
 in, is evaluated again the moment the link is made.
 
+An ended row's values are gone, so a rule is worked out again on the rows that are left. If another row still
+trips it, the alarm stays open. A row that is only missing is late, not gone, and closes nothing.
+
 ### Limits today
 
-- **A calculated value or a system alarm can stay when its last input is gone**, such as a port or an outlet
-  that is removed ([#4548](https://github.com/hyperscaleav/omniglass/issues/4548)) or the only component behind a
-  system alarm ([#4546](https://github.com/hyperscaleav/omniglass/issues/4546)).
+- **A system alarm can stay when the only component behind it is gone**
+  ([#4546](https://github.com/hyperscaleav/omniglass/issues/4546)).
 - **Deleting an endpoint, or a driver that stops reading a value, can leave alarms open**
   ([#4547](https://github.com/hyperscaleav/omniglass/issues/4547)).
 - **Only some rules notice a property that a person sets by hand**
