@@ -90,6 +90,8 @@ export const ROUTE_MANIFEST: RouteEntry[] = [
   { path: "/command-types", shell: "catalog", page: "CommandTypes", smoke: "/command-types" },
   // The event rule catalog (#921), live since the rules epic (#819).
   { path: "/event-rules", shell: "catalog", page: "Rules", smoke: "/event-rules" },
+  // Which alarm causes which (#3759).
+  { path: "/correlation-rules", shell: "catalog", page: "CorrelationRules", smoke: "/correlation-rules" },
   // The calc rule catalog (#999, epic #525), the event rules' sibling.
   { path: "/calc-rules", shell: "catalog", page: "CalcRules", smoke: "/calc-rules" },
   // The severity catalog the rules raise at (#917, read view #921).

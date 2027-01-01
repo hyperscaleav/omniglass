@@ -26,6 +26,7 @@ import CommandTypes from "./pages/CommandTypes";
 import Notifications from "./pages/Notifications";
 import NotificationTargets from "./pages/NotificationTargets";
 import ActionRules from "./pages/ActionRules";
+import CorrelationRules from "./pages/CorrelationRules";
 import Rules from "./pages/Rules";
 import CalcRules from "./pages/CalcRules";
 import SeverityLevels from "./pages/SeverityLevels";
@@ -82,6 +83,7 @@ export const PAGES: Record<string, Component> = {
   Notifications,
   NotificationTargets,
   ActionRules,
+  CorrelationRules,
   Rules,
   CalcRules,
   SeverityLevels,

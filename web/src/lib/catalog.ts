@@ -12,6 +12,7 @@ import { commandTypesQuery } from "./command_types";
 import { notificationTypesQuery } from "./notification_types";
 import { notificationTargetsQuery } from "./notification_targets";
 import { actionRulesQuery } from "./action_rules";
+import { correlationRulesQuery } from "./correlation_rules";
 import { calcRulesQuery } from "./calc_rules";
 import { listEventRules } from "./event_rules";
 import { listSystemEventRules } from "./system_event_rules";
@@ -118,12 +119,14 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
   },
   {
     header: "Actions",
-    copy: "What you send or run: commands (the instructions you issue, with a target and a settle window), rules (what opens an alarm, and when), calc rules (a value derived from others), severity (how bad that alarm is), notifications (what a message about an alarm says), action rules (when it is sent) and targets (where it goes).",
+    copy: "What you send or run: commands (the instructions you issue, with a target and a settle window), rules (what opens an alarm, and when), correlation rules (which alarm causes which), calc rules (a value derived from others), severity (how bad that alarm is), notifications (what a message about an alarm says), action rules (when it is sent) and targets (where it goes).",
     entries: [
       { label: "Commands", path: "/command-types", gate: ["command_type", "read"], read: commandTypesQuery },
       // Both event rule tiers on one page (#3329): the component rules and
       // the system event rules over a standard's slots.
       { label: "Event rules", path: "/event-rules", gate: ["rule", "read"], read: allEventRulesQuery },
+      // Which alarm causes which (#3759), beside the rules that raise them.
+      { label: "Correlation rules", path: "/correlation-rules", gate: ["rule", "read"], read: correlationRulesQuery },
       // The calc rules (#999), each catalog its own page beside the rules.
       { label: "Calc rules", path: "/calc-rules", gate: ["rule", "read"], read: calcRulesQuery },
       // The levels a rule raises at, beside the rules (#921).

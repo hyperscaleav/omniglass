@@ -59,6 +59,7 @@ export const DRAWER_PAGES = {
   template: "/templates",
   notification_type: "/notifications",
   action_rule: "/action-rules",
+  correlation_rule: "/correlation-rules",
   notification_target: "/notification-targets",
 } as const;
 
