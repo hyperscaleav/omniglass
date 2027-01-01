@@ -59,3 +59,4 @@ refs: [2368, 827, 2369]
     and a union muddies the generated CLI flags and the typed web client.
   - **Deferred:** a batch of slot assignments, a batch of declared values, `batchUpdate` and
     `batchDelete`. Each is its own call on its own collection when it is built.
+- **Amended (#4588):** a system has no parent, so a batch row names an earlier system with `member_of`, not as its parent ([ADR-4588](/developer/architecture/decisions/adr-4588/)).

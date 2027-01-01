@@ -25,7 +25,7 @@ What you see follows your grant, the same way as on [secrets](/admin-guide/value
 |---|---|
 | Everything | every location, system and component, and the platform |
 | A location | that location, the locations below it, and every system and component there |
-| A system | that system, the systems inside it, and the components in the one you were given |
+| A system | that system and the components in it, not the systems inside it |
 | A component | that component and the components below it |
 
 To give everything at a location one value, set it on the location.

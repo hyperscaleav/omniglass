@@ -284,9 +284,9 @@ type slotAssignmentPathInput struct {
 // slotChildPathInput addresses a child system's place in a slot of its
 // parent (#3657).
 type slotChildPathInput struct {
-	Name  string `path:"name" doc:"The parent system's name, or a dotted address (e.g. boi.17c.$sys.av)"`
+	Name  string `path:"name" doc:"The outer system's name, or a dotted address (e.g. boi.17c.$sys.av)"`
 	Slot  string `path:"slot" doc:"The slot name: one that holds systems"`
-	Child string `path:"child" doc:"The system that fills the slot: its name (looked up among this system's children first), uuid or dotted address" example:"codec-a"`
+	Child string `path:"child" doc:"The system that fills the slot: its name (looked up among this system's members first), uuid or dotted address" example:"codec-a"`
 }
 
 // setAssignmentRouteInput is the assignment's :setRoute verb (#3206).
@@ -550,7 +550,7 @@ func registerSystemSlotRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Path:          "/systems/{name}/slots/{slot}/system-assignments/{child}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Put a system in a slot",
-		Description:   "Puts a system in a slot that holds systems, which makes it a member of this system. Any system the caller may update fills a slot on any other. The child counts as satisfying the slot unless it has an outage-level open alarm, so the shipped system rules raise on the parent when the child is in outage; its own health never moves the parent's directly. Refused with a 409 naming both systems when this system is the child, or the child already holds this system: through systems that are its members or that it is the parent of, at any depth. Refused with a 409 when either system is the platform system, which takes no system as a member and joins none. Refused with a 422 when the slot holds components, or when the slot names standards and the child is built to none of them (a slot naming no standards takes any child). A child fills at most one slot on its parent: one already in another slot is a 409. Idempotent. Audited. Gated by system:update, needed on both systems: each resolves in the caller's system:read scope, so one outside it is a non-disclosing 404, and one readable but outside system:update a 403.",
+		Description:   "Puts a system in a slot that holds systems, which makes it a member of this system. Any system the caller may update fills a slot on any other. The child counts as satisfying the slot unless it has an outage-level open alarm, so the shipped system rules raise on this system when the child is in outage; its own health never moves this system's directly. Refused with a 409 naming both systems when this system is the child, or the child already holds this system: through systems that are its members, at any depth. Refused with a 409 when either system is the platform system, which takes no system as a member and joins none. Refused with a 422 when the slot holds components, or when the slot names standards and the child is built to none of them (a slot naming no standards takes any child). A child fills at most one slot on a system: one already in another slot is a 409. Idempotent. Audited. Gated by system:update, needed on both systems: each resolves in the caller's system:read scope, so one outside it is a non-disclosing 404, and one readable but outside system:update a 403.",
 	}, "system", "update"), func(ctx context.Context, in *slotChildPathInput) (*struct{}, error) {
 		if err := gw.AssignChildSystem(ctx, actorID(ctx), in.Name, in.Slot, in.Child,
 			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update")); err != nil {

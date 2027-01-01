@@ -569,15 +569,14 @@ guard: assign a component of the wrong type and you get both parties named
 sign you picked the wrong component or that the slot needs widening.
 
 **A slot can hold systems instead of components.** A meeting system with a codec system can have a slot
-for that codec system. Any system you may change can fill it, not only a child of this system, and
+for that codec system. Any system you may change can fill it, and
 the slot can name the standards a system must be built to. The system counts the way a component does: the
 slot is working unless it has an open alarm that means outage. Its picker lists the systems that are not in
 one of this system's slots yet, and **Assign** puts the one you pick in. The systems you can pick come
 first. The rest follow, greyed, and say why: built to a standard the slot does not take, or one you may
 not change (filling a slot changes that system too, so you also cannot take it out). A system in a slot links
-to its own page. No system can end up inside itself: if system B is already inside system A, as a member or
-a child, at any depth, putting system A in a slot of system B is refused, and the slot says why. Making B the
-parent of A is refused the same way.
+to its own page. No system can end up inside itself: if system B is already inside system A, at any depth,
+putting system A in a slot of system B is refused, and the slot says why.
 From the CLI:
 
 ```sh
