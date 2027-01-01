@@ -43,6 +43,28 @@ func relatedSeen(components, systems readFilter) string {
 	return `(o.component_id is not null and ` + components.Pred("o.component_id") + ` or o.system_id is not null and ` + systems.Pred("o.system_id") + `)`
 }
 
+// relatedOf is the links of each key in keys, an alarm or an event, whichever
+// end of a link it is: column holds it where it is the event side, and reverse
+// where it is the related one. For each key the newest other ends the reader may
+// see are picked first, each side through its index, so a key linked to by
+// thousands reads no more than it lists; then the rules that made those links.
+func relatedOf(alarm, event, keys, column, reverse, seen string) string {
+	newest := func(at, other string) string {
+		return `(select distinct l.` + other + ` as other from correlation_link l join event o on o.id = l.` + other + `
+			where l.` + at + ` = k.key and ` + seen + ` order by 1 desc limit ` + fmt.Sprint(maxRelatedShown) + `)`
+	}
+	return `
+		select ` + alarm + ` as alarm, ` + event + ` as event, top.other, made.rule_id, made.rule_name
+		from unnest(` + keys + `) k(key)
+		cross join lateral (` + newest(column, "related_event_id") + ` union ` + newest(reverse, "event_id") + `
+			order by other desc limit ` + fmt.Sprint(maxRelatedShown) + `) top
+		cross join lateral (select distinct on (u.rule_id) u.rule_id, u.rule_name from (
+			select rule_id, rule_name from correlation_link where ` + column + ` = k.key and related_event_id = top.other
+			union all
+			select rule_id, rule_name from correlation_link where ` + reverse + ` = k.key and event_id = top.other) u
+			order by u.rule_id, u.rule_name) made`
+}
+
 // ListRelated reads what the alarms and events given are related to, for a
 // reader with componentRead and systemRead. The caller has already admitted the
 // reader to the alarms and events themselves.
@@ -55,31 +77,20 @@ func (p *PG) ListRelated(ctx context.Context, alarmIDs []string, eventIDs []int6
 	systems := newNamedReadFilter(systemTable, systemRead, 3+len(components.Args), "related_system")
 	args := append([]any{uuidRoots(alarmIDs), eventIDs}, components.Args...)
 	args = append(args, systems.Args...)
+	seen := relatedSeen(components, systems)
 	rows, err := p.pool.Query(ctx, joinReadFilters(components, systems)+`
 		select h.alarm, h.event, h.rule_id::text, h.rule_name, o.id, et.name, o.received_at, o.message,
 			coalesce(a.id::text, ''), coalesce(a.severity, ''),
 			coalesce(c.id::text, ''), coalesce(c.name, ''), coalesce(c.label, ''),
 			coalesce(s.id::text, ''), coalesce(s.name, ''), coalesce(s.label, '')
-		from (
-			select distinct on (l.alarm, l.event, l.other, l.rule_id) l.*, dense_rank() over (partition by l.alarm, l.event order by l.other desc, l.rule_id) as place
-			from (
-				select alarm_id::text as alarm, 0::bigint as event, related_event_id as other, rule_id, rule_name from correlation_link where alarm_id = any($1::uuid[])
-				union all
-				select related_alarm_id::text, 0, event_id, rule_id, rule_name from correlation_link where related_alarm_id = any($1::uuid[])
-				union all
-				select '', event_id, related_event_id, rule_id, rule_name from correlation_link where event_id = any($2::bigint[])
-				union all
-				select '', related_event_id, event_id, rule_id, rule_name from correlation_link where related_event_id = any($2::bigint[])
-			) l
-			join event o on o.id = l.other
-			where `+relatedSeen(components, systems)+`
+		from (`+relatedOf("k.key::text", "0::bigint", "$1::uuid[]", "alarm_id", "related_alarm_id", seen)+`
+			union all`+relatedOf("''", "k.key", "$2::bigint[]", "event_id", "related_event_id", seen)+`
 		) h
 		join event o on o.id = h.other
 		join event_type et on et.id = o.event_type_id
 		left join alarm a on a.opening_event_id = o.id and a.id = o.alarm_id
 		left join component c on c.id = o.component_id
 		left join system s on s.id = o.system_id
-		where h.place <= `+fmt.Sprint(maxRelatedShown)+`
 		order by h.alarm, h.event, o.received_at desc, o.id desc, h.rule_name`, args...)
 	if err != nil {
 		return out, fmt.Errorf("storage: read related events: %w", err)

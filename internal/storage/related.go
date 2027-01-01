@@ -199,13 +199,14 @@ func (p *PG) linkRelatedStep(ctx context.Context, pass *relatedPass) (bool, erro
 // relatedStart is the event id to read on from so that every event received
 // within the last back is read. It walks down from newest a block of ids at a
 // time, so that it needs no index of its own on event, and over any run of ids
-// with no event in it.
+// with no event in it. A block of events written before received_at was kept is
+// as old as any.
 func relatedStart(ctx context.Context, q querier, newest int64, back time.Duration) (int64, error) {
 	hi := newest
 	for hi > 0 {
 		var older bool
 		var below int64
-		if err := q.QueryRow(ctx, `select coalesce((select max(received_at) < now() - $3::interval from event where id > $1 and id <= $2), false),
+		if err := q.QueryRow(ctx, `select coalesce((select coalesce(max(received_at) < now() - $3::interval, count(*) > 0) from event where id > $1 and id <= $2), false),
 				coalesce((select max(id) from event where id <= $1), 0)`, hi-relatedBlock, hi, back).Scan(&older, &below); err != nil {
 			return 0, fmt.Errorf("storage: read how old the events are: %w", err)
 		}
@@ -259,7 +260,7 @@ func takeCandidates(ctx context.Context, q querier, from, to int64, types, keys 
 		left join alarm a on a.id = e.alarm_id and a.opening_event_id = e.id
 		left join component_event_rule r on r.id = a.raised_by_rule_id and a.component_id is not null
 		left join severity_level l on l.name = a.severity
-		where e.id > $1 and e.id <= $2 and num_nonnulls(e.component_id, e.system_id) = 1
+		where e.id > $1 and e.id <= $2 and e.received_at is not null and num_nonnulls(e.component_id, e.system_id) = 1
 			and (et.name = any($3::text[]) or r.sample_key = any($4::text[]))
 		on conflict (event_id) do nothing returning event_id`, from, to, textArray(types), textArray(keys))
 	if err != nil {
@@ -458,6 +459,8 @@ func writeLinks(ctx context.Context, tx pgx.Tx, r *relatedRule, pairs []relatedP
 		select $1::uuid, $2, t.event_id, t.related_event_id, nullif(t.alarm, '')::uuid, nullif(t.other, '')::uuid, t.is_after, t.gap
 		from unnest($3::bigint[], $4::bigint[], $5::text[], $6::text[], $7::boolean[], $8::interval[]) as t(event_id, related_event_id, alarm, other, is_after, gap)
 		where exists (select 1 from event where id = t.event_id for key share) and exists (select 1 from event where id = t.related_event_id for key share)
+			and (t.alarm = '' or exists (select 1 from alarm where id = nullif(t.alarm, '')::uuid for key share))
+			and (t.other = '' or exists (select 1 from alarm where id = nullif(t.other, '')::uuid for key share))
 		on conflict (rule_id, event_id) do update set rule_name = excluded.rule_name, related_event_id = excluded.related_event_id,
 			related_alarm_id = excluded.related_alarm_id, is_after = excluded.is_after, gap = excluded.gap, linked_at = now()
 		where (excluded.is_after, excluded.gap, excluded.related_event_id) < (l.is_after, l.gap, l.related_event_id)`,

@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -25,7 +26,7 @@ type linkFixture struct {
 func newLinkFixture(t *testing.T) *linkFixture {
 	t.Helper()
 	f := &linkFixture{newCorrFixture(t)}
-	for _, n := range []string{"firmware-changed", "button-pressed"} {
+	for _, n := range []string{"test-firmware-changed", "test-button-pressed"} {
 		if _, err := f.gw.CreateEventType(f.ctx, "", storage.EventTypeSpec{Name: n}); err != nil {
 			t.Fatal(err)
 		}
@@ -35,7 +36,7 @@ func newLinkFixture(t *testing.T) *linkFixture {
 
 var (
 	noSignalEvent = storage.CorrelationEvent{SampleKey: correlate.SignalKey}
-	firmwareEvent = storage.CorrelationEvent{EventType: "firmware-changed"}
+	firmwareEvent = storage.CorrelationEvent{EventType: "test-firmware-changed"}
 )
 
 // rule creates a related_to rule, by default within one component or system,
@@ -207,19 +208,19 @@ func TestAnEventAndAnAlarmAreLinkedWhicheverArrivesFirst(t *testing.T) {
 			f.rule(t, "no-signal-after-firmware", noSignalEvent, firmwareEvent)
 			var alarm *storage.Alarm
 			if eventFirst {
-				f.event(t, "display-1", "firmware-changed", "firmware 2.1", 0)
+				f.event(t, "display-1", "test-firmware-changed", "firmware 2.1", 0)
 				f.link(t)
 				alarm = f.noSignal(t, "display-1")
 			} else {
 				alarm = f.noSignal(t, "display-1")
 				f.link(t)
-				f.event(t, "display-1", "firmware-changed", "firmware 2.1", 0)
+				f.event(t, "display-1", "test-firmware-changed", "firmware 2.1", 0)
 			}
-			f.event(t, "display-2", "firmware-changed", "another display's", 0)
+			f.event(t, "display-2", "test-firmware-changed", "another display's", 0)
 			f.link(t)
 			got := f.ofAlarm(t, alarm.ID, f.all)
 			wantRelated(t, "the alarm", messages(got), "firmware 2.1")
-			if len(got) == 1 && (got[0].AlarmID != "" || got[0].EventType != "firmware-changed") {
+			if len(got) == 1 && (got[0].AlarmID != "" || got[0].EventType != "test-firmware-changed") {
 				t.Errorf("the other end is %+v, want an event that opened no alarm", got[0])
 			}
 			if back := f.related(t, "firmware 2.1"); len(back) != 1 {
@@ -234,13 +235,13 @@ func TestAnEventAndAnAlarmAreLinkedWhicheverArrivesFirst(t *testing.T) {
 func TestTheNearestEventReceivedBeforeIsLinked(t *testing.T) {
 	t.Parallel()
 	f := newLinkFixture(t)
-	f.rule(t, "press-after-firmware", storage.CorrelationEvent{EventType: "button-pressed"}, firmwareEvent)
+	f.rule(t, "press-after-firmware", storage.CorrelationEvent{EventType: "test-button-pressed"}, firmwareEvent)
 	// The sender's clocks say the opposite of the order of receipt.
-	f.event(t, "display-1", "firmware-changed", "far", 0)
-	f.event(t, "display-1", "firmware-changed", "near", 48*time.Hour)
-	f.event(t, "display-1", "firmware-changed", "middle", -48*time.Hour)
-	f.event(t, "display-1", "button-pressed", "pressed", 72*time.Hour)
-	f.event(t, "display-1", "firmware-changed", "after", 0)
+	f.event(t, "display-1", "test-firmware-changed", "far", 0)
+	f.event(t, "display-1", "test-firmware-changed", "near", 48*time.Hour)
+	f.event(t, "display-1", "test-firmware-changed", "middle", -48*time.Hour)
+	f.event(t, "display-1", "test-button-pressed", "pressed", 72*time.Hour)
+	f.event(t, "display-1", "test-firmware-changed", "after", 0)
 	f.received(t, "far", 8*time.Minute)
 	f.received(t, "middle", 5*time.Minute)
 	f.received(t, "near", time.Minute)
@@ -256,19 +257,19 @@ func TestTheNearestEventReceivedBeforeIsLinked(t *testing.T) {
 func TestTheTimeLimitAndTheNoticeGapBound(t *testing.T) {
 	t.Parallel()
 	f := newLinkFixture(t)
-	f.rule(t, "press-after-firmware", storage.CorrelationEvent{EventType: "button-pressed"}, firmwareEvent,
+	f.rule(t, "press-after-firmware", storage.CorrelationEvent{EventType: "test-button-pressed"}, firmwareEvent,
 		func(s *storage.CorrelationRuleSpec) { s.TimeLimit = time.Hour })
-	f.event(t, "display-1", "button-pressed", "pressed", 0)
-	f.event(t, "display-1", "firmware-changed", "too old", 0)
-	f.event(t, "display-1", "firmware-changed", "too new", 0)
+	f.event(t, "display-1", "test-button-pressed", "pressed", 0)
+	f.event(t, "display-1", "test-firmware-changed", "too old", 0)
+	f.event(t, "display-1", "test-firmware-changed", "too new", 0)
 	f.received(t, "too old", 61*time.Minute)
 	f.sql(t, `update event set received_at = received_at + interval '6 minutes' where message = 'too new'`)
 	f.link(t)
 	wantRelated(t, "the press", f.related(t, "pressed"))
-	f.event(t, "display-1", "firmware-changed", "just after", 0)
+	f.event(t, "display-1", "test-firmware-changed", "just after", 0)
 	f.link(t)
 	wantRelated(t, "the press, with one just after", f.related(t, "pressed"), "just after")
-	f.event(t, "display-1", "firmware-changed", "long before", 0)
+	f.event(t, "display-1", "test-firmware-changed", "long before", 0)
 	f.received(t, "long before", 30*time.Minute)
 	f.link(t)
 	wantRelated(t, "the press, once one before turned up", f.related(t, "pressed"), "long before")
@@ -278,7 +279,7 @@ func TestTheTimeLimitAndTheNoticeGapBound(t *testing.T) {
 func TestTwoMatchingPassesAtOnce(t *testing.T) {
 	t.Parallel()
 	f := newLinkFixture(t)
-	f.rule(t, "press-after-firmware", storage.CorrelationEvent{EventType: "button-pressed"}, firmwareEvent)
+	f.rule(t, "press-after-firmware", storage.CorrelationEvent{EventType: "test-button-pressed"}, firmwareEvent)
 	other, err := storage.NewPG(f.ctx, f.dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -287,8 +288,8 @@ func TestTwoMatchingPassesAtOnce(t *testing.T) {
 	f.link(t)
 	var wg sync.WaitGroup
 	for i := range 10 {
-		f.event(t, "display-1", "firmware-changed", "firmware "+string(rune('a'+i)), 0)
-		f.event(t, "display-1", "button-pressed", "press "+string(rune('a'+i)), 0)
+		f.event(t, "display-1", "test-firmware-changed", "firmware "+string(rune('a'+i)), 0)
+		f.event(t, "display-1", "test-button-pressed", "press "+string(rune('a'+i)), 0)
 		for _, gw := range []*storage.PG{f.gw, other} {
 			wg.Go(func() {
 				if err := gw.LinkRelated(f.ctx); err != nil {
@@ -322,11 +323,11 @@ func TestSameSystemAndASharedComponent(t *testing.T) {
 			}
 		}
 	}
-	f.rule(t, "press-after-firmware", storage.CorrelationEvent{EventType: "button-pressed"}, firmwareEvent)
-	f.event(t, "decoder-1", "firmware-changed", "decoder firmware", 0)
-	f.event(t, "display-1", "button-pressed", "press in a", 0)
-	f.event(t, "display-2", "button-pressed", "press in b", 0)
-	f.event(t, "speaker-1", "button-pressed", "press elsewhere", 0)
+	f.rule(t, "press-after-firmware", storage.CorrelationEvent{EventType: "test-button-pressed"}, firmwareEvent)
+	f.event(t, "decoder-1", "test-firmware-changed", "decoder firmware", 0)
+	f.event(t, "display-1", "test-button-pressed", "press in a", 0)
+	f.event(t, "display-2", "test-button-pressed", "press in b", 0)
+	f.event(t, "speaker-1", "test-button-pressed", "press elsewhere", 0)
 	f.link(t)
 	wantRelated(t, "the shared component's event", f.related(t, "decoder firmware"), "press in a", "press in b")
 	wantRelated(t, "room a's press", f.related(t, "press in a"), "decoder firmware")
@@ -342,7 +343,7 @@ func TestARelatedEventTheReaderMayNotOpenIsNotThere(t *testing.T) {
 		func(s *storage.CorrelationRuleSpec) {
 			s.Relationship = storage.CorrelationRelationship{Side: "upstream", Protocols: []string{"network"}}
 		})
-	f.event(t, "switch-1", "firmware-changed", "secret firmware", 0)
+	f.event(t, "switch-1", "test-firmware-changed", "secret firmware", 0)
 	alarm := f.noSignal(t, "display-1")
 	f.link(t)
 	displayOnly := scope.Set{IDs: []string{f.comps["display-1"]}}
@@ -361,17 +362,17 @@ func TestARelatedEventTheReaderMayNotOpenIsNotThere(t *testing.T) {
 func TestALinkIsForNewEventsAndLastsAsLongAsItsEnds(t *testing.T) {
 	t.Parallel()
 	f := newLinkFixture(t)
-	f.event(t, "display-1", "button-pressed", "old press", 0)
-	f.event(t, "display-1", "firmware-changed", "old firmware", 0)
-	f.rule(t, "press-after-firmware", storage.CorrelationEvent{EventType: "button-pressed"}, firmwareEvent)
+	f.event(t, "display-1", "test-button-pressed", "old press", 0)
+	f.event(t, "display-1", "test-firmware-changed", "old firmware", 0)
+	f.rule(t, "press-after-firmware", storage.CorrelationEvent{EventType: "test-button-pressed"}, firmwareEvent)
 	f.link(t)
 	wantRelated(t, "a press from before the rule was on", f.related(t, "old press"))
-	f.event(t, "display-1", "button-pressed", "new press", 0)
+	f.event(t, "display-1", "test-button-pressed", "new press", 0)
 	f.link(t)
 	wantRelated(t, "a new press", f.related(t, "new press"), "old firmware")
 	f.enable(t, "press-after-firmware", false)
 	f.link(t)
-	f.event(t, "display-1", "button-pressed", "press while off", 0)
+	f.event(t, "display-1", "test-button-pressed", "press while off", 0)
 	f.link(t)
 	wantRelated(t, "a press while the rule is off", f.related(t, "press while off"))
 	wantRelated(t, "the link made before", f.related(t, "new press"), "old firmware")
@@ -391,11 +392,11 @@ func TestARelatedRulesWhen(t *testing.T) {
 	f.rule(t, "holds", noSignalEvent, firmwareEvent, func(s *storage.CorrelationRuleSpec) {
 		s.When = `event.value["signal-state"] == "absent" and related_event.type != "no-such-type"`
 	})
-	f.rule(t, "turns-away", storage.CorrelationEvent{EventType: "button-pressed"}, firmwareEvent, func(s *storage.CorrelationRuleSpec) {
+	f.rule(t, "turns-away", storage.CorrelationEvent{EventType: "test-button-pressed"}, firmwareEvent, func(s *storage.CorrelationRuleSpec) {
 		s.When = `related_event.product == "nothing-like-it"`
 	})
-	f.event(t, "display-1", "firmware-changed", "firmware", 0)
-	f.event(t, "display-1", "button-pressed", "press", 0)
+	f.event(t, "display-1", "test-firmware-changed", "firmware", 0)
+	f.event(t, "display-1", "test-button-pressed", "press", 0)
 	alarm := f.noSignal(t, "display-1")
 	f.link(t)
 	got := f.ofAlarm(t, alarm.ID, f.all)
@@ -472,7 +473,7 @@ func TestWhatEachTypeOfRuleMayName(t *testing.T) {
 		}, "takes a connection"},
 		"no relationship in caused_by": {func(s *storage.CorrelationRuleSpec) { s.Relationship = storage.CorrelationRelationship{} }, "side"},
 		"both names": {func(s *storage.CorrelationRuleSpec) {
-			s.Type, s.Event = storage.CorrelationRelatedTo, storage.CorrelationEvent{SampleKey: correlate.SignalKey, EventType: "button-pressed"}
+			s.Type, s.Event = storage.CorrelationRelatedTo, storage.CorrelationEvent{SampleKey: correlate.SignalKey, EventType: "test-button-pressed"}
 		}, "one of the two"},
 		"an unknown event type": {func(s *storage.CorrelationRuleSpec) {
 			s.Type, s.Event = storage.CorrelationRelatedTo, storage.CorrelationEvent{EventType: "no-such"}
@@ -512,7 +513,7 @@ func TestARelatedRulesWhenWithNoCausedByRuleOnItsKey(t *testing.T) {
 	f.rule(t, "signal-after-firmware", noSignalEvent, firmwareEvent, func(s *storage.CorrelationRuleSpec) {
 		s.When = `event.value["signal-state"] == "absent"`
 	})
-	f.event(t, "display-1", "firmware-changed", "firmware", 0)
+	f.event(t, "display-1", "test-firmware-changed", "firmware", 0)
 	alarm := f.noSignal(t, "display-1")
 	f.link(t)
 	wantRelated(t, "the alarm", messages(f.ofAlarm(t, alarm.ID, f.all)), "firmware")
@@ -523,10 +524,44 @@ func TestARelatedRulesWhenWithNoCausedByRuleOnItsKey(t *testing.T) {
 func TestANewRuleReadsPastAGapInTheEventIDs(t *testing.T) {
 	t.Parallel()
 	f := newLinkFixture(t)
-	f.event(t, "display-1", "firmware-changed", "firmware", 0)
+	f.event(t, "display-1", "test-firmware-changed", "firmware", 0)
 	f.sql(t, `select setval(pg_get_serial_sequence('event', 'id'), 50000)`)
-	f.rule(t, "press-after-firmware", storage.CorrelationEvent{EventType: "button-pressed"}, firmwareEvent)
-	f.event(t, "display-1", "button-pressed", "press", 0)
+	f.rule(t, "press-after-firmware", storage.CorrelationEvent{EventType: "test-button-pressed"}, firmwareEvent)
+	f.event(t, "display-1", "test-button-pressed", "press", 0)
 	f.link(t)
 	wantRelated(t, "the press", f.related(t, "press"), "firmware")
+}
+
+// Events written before event.received_at was kept have none. A rule reads past
+// them: it links none, and they do not stop it linking the ones that came after.
+func TestEventsFromBeforeTheReceiveTimeAreNeverLinked(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	f.event(t, "display-1", "test-firmware-changed", "old firmware", 0)
+	f.event(t, "display-1", "test-button-pressed", "old press", 0)
+	f.sql(t, `update event set received_at = null`)
+	f.rule(t, "press-after-firmware", storage.CorrelationEvent{EventType: "test-button-pressed"}, firmwareEvent)
+	f.link(t)
+	f.event(t, "display-1", "test-firmware-changed", "firmware", 0)
+	f.event(t, "display-1", "test-button-pressed", "press", 0)
+	f.link(t)
+	wantRelated(t, "the new press", f.related(t, "press"), "firmware")
+	wantRelated(t, "the old press", f.related(t, "old press"))
+}
+
+// One event linked to by many lists the newest it may show, and no count of the
+// rest.
+func TestAnEventListsTheNewestOfWhatIsLinkedToIt(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	f.rule(t, "press-after-firmware", storage.CorrelationEvent{EventType: "test-button-pressed"}, firmwareEvent)
+	f.event(t, "display-1", "test-firmware-changed", "firmware", 0)
+	for i := range 55 {
+		f.event(t, "display-1", "test-button-pressed", fmt.Sprintf("press %02d", i), 0)
+	}
+	f.link(t)
+	got := f.related(t, "firmware")
+	if len(got) != 50 || !slices.Contains(got, "press 54") || slices.Contains(got, "press 04") {
+		t.Errorf("the firmware change lists %d, %v", len(got), got)
+	}
 }

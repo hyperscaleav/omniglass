@@ -4443,14 +4443,14 @@ func relatedCost(t testing.TB, db *querycost.DB, items int) (*storage.PG, func()
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
-	for _, n := range []string{"firmware-changed", "button-pressed"} {
+	for _, n := range []string{"test-firmware-changed", "test-button-pressed"} {
 		if _, err := gw.CreateEventType(ctx, "", storage.EventTypeSpec{Name: n}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	db.Exec(t, `insert into component (name, product_id) select 'box-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
 	if _, err := gw.CreateCorrelationRule(ctx, "", storage.CorrelationRuleSpec{Name: "after-firmware", Type: storage.CorrelationRelatedTo,
-		Event: storage.CorrelationEvent{EventType: "button-pressed"}, Related: storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{EventType: "firmware-changed"}},
+		Event: storage.CorrelationEvent{EventType: "test-button-pressed"}, Related: storage.CorrelationRelated{CorrelationEvent: storage.CorrelationEvent{EventType: "test-firmware-changed"}},
 		TimeLimit: 10 * time.Minute}, all, all); err != nil {
 		t.Fatal(err)
 	}
@@ -4462,11 +4462,11 @@ func relatedCost(t testing.TB, db *querycost.DB, items int) (*storage.PG, func()
 		db.Exec(t, `insert into event (owner_kind, component_id, event_type_id, origin, ts, message, provenance)
 			select 'component', c.id, (select id from event_type where name = $1), 'caught', now(), 'x', 'observed' from component c where c.name like 'box-%'`, typ)
 	}
-	land("firmware-changed")
+	land("test-firmware-changed")
 	if err := gw.LinkRelated(ctx); err != nil {
 		t.Fatal(err)
 	}
-	return gw, func() { land("button-pressed") }
+	return gw, func() { land("test-button-pressed") }
 }
 
 // The pass that links related events takes a new event on every box.

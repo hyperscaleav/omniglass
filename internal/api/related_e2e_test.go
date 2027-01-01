@@ -50,19 +50,19 @@ func TestRelatedEventsOverHTTP(t *testing.T) {
 	f := newDependencyE2E(t)
 	codecOnly := userWithGrants(t, f.ctx, f.dsn, "codec-viewer", []grant{{role: "viewer", scopeKind: "component", scopeID: f.ids["codec-1"]}})
 	pduOnly := userWithGrants(t, f.ctx, f.dsn, "pdu-viewer", []grant{{role: "viewer", scopeKind: "component", scopeID: f.ids["pdu-1"]}})
-	f.c.do(f.owner, http.MethodPost, "/event-types", map[string]any{"name": "firmware-changed"}, http.StatusCreated)
+	f.c.do(f.owner, http.MethodPost, "/event-types", map[string]any{"name": "test-firmware-changed"}, http.StatusCreated)
 	f.c.do(f.owner, http.MethodPost, "/relationships", connectBody("power-cord", "pdu-1", "3", "codec-1"), http.StatusCreated)
 
 	rule := map[string]any{"name": "unreachable-after-firmware", "event": map[string]any{"sample_key": "endpoint-reachable"},
-		"related_event": map[string]any{"event_type": "firmware-changed"},
+		"related_event": map[string]any{"event_type": "test-firmware-changed"},
 		"relationship":  map[string]any{"side": "upstream", "protocols": []string{"ac_power"}}, "time_limit": "10m", "type": "related_to"}
 	made := string(f.c.do(f.owner, http.MethodPost, "/correlation-rules", rule, http.StatusCreated))
-	if !strings.Contains(made, `"event_type":"firmware-changed"`) || !strings.Contains(made, `"type":"related_to"`) {
+	if !strings.Contains(made, `"event_type":"test-firmware-changed"`) || !strings.Contains(made, `"type":"related_to"`) {
 		t.Errorf("the created rule reads %s", made)
 	}
 	// Leaving the relationship out is same_system, as the issue's example does.
 	bare := map[string]any{"name": "same-box", "event": map[string]any{"sample_key": "link-state"},
-		"related_event": map[string]any{"event_type": "firmware-changed"}, "time_limit": "10m", "type": "related_to"}
+		"related_event": map[string]any{"event_type": "test-firmware-changed"}, "time_limit": "10m", "type": "related_to"}
 	if got := string(f.c.do(f.owner, http.MethodPost, "/correlation-rules", bare, http.StatusCreated)); !strings.Contains(got, `"side":"same_system"`) {
 		t.Errorf("a rule with no relationship reads %s", got)
 	}
@@ -72,7 +72,7 @@ func TestRelatedEventsOverHTTP(t *testing.T) {
 	}
 	f.c.do(f.owner, http.MethodPatch, "/correlation-rules/local/unreachable-after-firmware", map[string]any{"enabled": true}, http.StatusOK)
 
-	if err := insertEvents(f.ctx, f.gw, []storage.EventWrite{{OwnerKind: "component", OwnerID: "pdu-1", Key: "firmware-changed", Message: "pdu firmware 9", TS: time.Now().Add(-72 * time.Hour)}}); err != nil {
+	if err := insertEvents(f.ctx, f.gw, []storage.EventWrite{{OwnerKind: "component", OwnerID: "pdu-1", Key: "test-firmware-changed", Message: "pdu firmware 9", TS: time.Now().Add(-72 * time.Hour)}}); err != nil {
 		t.Fatal(err)
 	}
 	alarm := f.stopAnswering("codec-1", "codec unreachable")
@@ -96,7 +96,7 @@ func TestRelatedEventsOverHTTP(t *testing.T) {
 	if !strings.Contains(acked, "pdu firmware 9") {
 		t.Errorf("the acknowledged alarm reads %s", acked)
 	}
-	events, _ := f.related(f.owner, "/components/pdu-1/events?key=firmware-changed&since=2026-01-01T00:00:00Z")
+	events, _ := f.related(f.owner, "/components/pdu-1/events?key=test-firmware-changed&since=2026-01-01T00:00:00Z")
 	if len(events.Events) != 1 || len(events.Events[0].Related) != 1 || events.Events[0].Related[0].AlarmID != alarm ||
 		events.Events[0].Related[0].Component != "codec-1" || events.Events[0].ID != end.EventID {
 		t.Errorf("the pdu's events read %+v, want the codec's alarm", events.Events)
